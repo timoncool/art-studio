@@ -1442,6 +1442,9 @@
     "searchExpressionInvalid": "Verifique as vírgulas, o sinal |, as aspas e os parênteses da busca.",
     "searchSeedInvalid": "Use seed: uma vez com um número inteiro de 0 a 18446744073709551615.",
     "searchSizeInvalid": "Use size: uma vez com LARGURAxALTURA, L:A, landscape, portrait ou square. Cada número deve estar entre 1 e 16384.",
+    "searchStepsInvalid": "Use steps: uma vez com um inteiro positivo ou intervalo inclusivo, como steps:20-32.",
+    "searchSamplerInvalid": "Use sampler: uma vez com um identificador de até 128 bytes. Coloque identificadores com espaços entre aspas duplas.",
+    "searchCfgInvalid": "Use cfg: uma vez com um número não negativo, como cfg:7.5.",
     "searchDateRange": "As datas não coincidem. Verifique a pesquisa e o filtro de data.",
     "searchHelp": {
       "label": "Como pesquisar obras",
@@ -1449,6 +1452,7 @@
       "expressionHint": "A vírgula exige os dois termos, | aceita qualquer alternativa e as aspas mantêm as palavras da expressão juntas.",
       "dateHint": "Pesquise a partir de uma data ou em um período recente, como os últimos 7 dias.",
       "seedHint": "Encontre obras com esta semente.",
+      "settingsHint": "Pesquise por etapas, amostrador ou CFG. Use aspas duplas em identificadores com espaços.",
       "sizeHint": "Pesquise por proporção ou tamanho exato. Você também pode usar landscape, portrait ou square."
     },
     "markFailed": "Não foi possível salvar a avaliação.",

@@ -13,6 +13,7 @@ export default function LibrarySearchHelp() {
     { key: "expression", words: [t("library.searchHelp.expressionExample")], hint: t("library.searchHelp.expressionHint") },
     { key: "date", words: ["from:2026-01-01", "7d"], hint: t("library.searchHelp.dateHint") },
     { key: "seed", words: ["seed:0"], hint: t("library.searchHelp.seedHint") },
+    { key: "settings", words: ["steps:20-32", "sampler:euler", "cfg:7.5"], hint: t("library.searchHelp.settingsHint") },
     { key: "size", words: ["size:16:9"], hint: t("library.searchHelp.sizeHint") },
   ];
 

@@ -57,9 +57,9 @@ describe("Library search help", () => {
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(panel.hidden).toBe(false);
     const examples = [...panel.querySelectorAll("li")];
-    expect(examples).toHaveLength(4);
+    expect(examples).toHaveLength(5);
     expect(examples.map((row) => [...row.querySelectorAll("code")].map((code) => code.textContent))).toEqual([
-      [en.library.searchHelp.expressionExample], ["from:2026-01-01", "7d"], ["seed:0"], ["size:16:9"],
+      [en.library.searchHelp.expressionExample], ["from:2026-01-01", "7d"], ["seed:0"], ["steps:20-32", "sampler:euler", "cfg:7.5"], ["size:16:9"],
     ]);
 
     panel.focus();

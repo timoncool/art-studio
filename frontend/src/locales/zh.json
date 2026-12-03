@@ -1414,6 +1414,9 @@
     "searchExpressionInvalid": "请检查搜索式中的逗号、|、引号和括号。",
     "searchSeedInvalid": "seed: 只能使用一次，值必须是 0 到 18446744073709551615 之间的整数。",
     "searchSizeInvalid": "size: 只能使用一次。可填写宽x高、宽:高、landscape、portrait 或 square。每个数字必须在 1 到 16384 之间。",
+    "searchStepsInvalid": "steps: 只能使用一次。请输入正整数或包含端点的范围，例如 steps:20-32。",
+    "searchSamplerInvalid": "sampler: 只能使用一次。请输入不超过 128 字节的标识符，含空格时请用双引号括起。",
+    "searchCfgInvalid": "cfg: 只能使用一次。请输入非负数，例如 cfg:7.5。",
     "searchDateRange": "日期范围没有交集。请检查搜索词和日期筛选。",
     "searchHelp": {
       "label": "如何搜索作品",
@@ -1421,6 +1424,7 @@
       "expressionHint": "逗号表示两个条件都要满足，| 表示满足任一选项，引号可将多个词作为一个短语。",
       "dateHint": "可从指定日期开始搜索，或搜索最近 7 天等相对时间范围。",
       "seedHint": "查找使用此种子的作品。",
+      "settingsHint": "按步数、采样器或引导系数搜索。采样器标识符含空格时请使用双引号。",
       "sizeHint": "可按宽高比或精确尺寸搜索，也可以使用 landscape、portrait 或 square。"
     },
     "markFailed": "无法保存评价。",
