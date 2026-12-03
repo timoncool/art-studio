@@ -11,6 +11,7 @@ import {
   remaining, repeatedSettings, requiredAction, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, wordsStops, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
 import { fourVariants, repeatExactly } from "../src/components/create/launchActions";
+import { RouteLine } from "../src/components/create/LaunchButton";
 import { ModelNeeds } from "../src/components/create/LaunchParts";
 import type { Problem } from "../src/components/create/sections";
 import { useReferences } from "../src/components/create/sections/references/store";
@@ -261,7 +262,7 @@ it("names missing inputs under the model and on the button, and Ctrl+Enter canno
   }
 });
 
-it("announces only the current Create estimate and keeps the memory refusal actionable", async () => {
+it("describes the Create button with the current formula and keeps launch priority and memory refusal", async () => {
   const previous = useCreate.getState();
   const reactGlobals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
   const previousAct = reactGlobals.IS_REACT_ACT_ENVIRONMENT;
@@ -277,12 +278,43 @@ it("announces only the current Create estimate and keeps the memory refusal acti
     throw new Error(`Unexpected request: ${url}`);
   });
   const estimate = () => host.querySelector('.cr-route [role="status"]')?.textContent;
+  const tooltip = () => document.body.querySelector('[role="tooltip"]')?.textContent;
+  const formula = "1 prompt × 4 → 4 pictures";
   try {
-    useCreate.setState({ models: [m1], modelId: m1.id, prompt: "a lake", mode: null, plan: fits, submitting: false, press });
+    useCreate.setState({ models: [m1], modelId: m1.id, prompt: "a lake", count: 4, mode: null, plan: fits, submitting: false, press });
     await act(async () => {
       root.render(createElement(Composer, { model: m1, task: null, busy: false, busyPct: null }));
     });
     expect(estimate()).toBe("~24 s");
+    const button = host.querySelector<HTMLButtonElement>("button.cr-main")!;
+    const route = host.querySelector(".cr-route")!;
+    const descriptionId = button.getAttribute("aria-describedby")!;
+    expect(descriptionId).toBeTruthy();
+    const description = document.getElementById(descriptionId);
+    expect(route.contains(description)).toBe(true);
+    expect(description?.textContent).toBe(formula);
+    expect(button.parentElement?.hasAttribute("tabindex")).toBe(false);
+    expect(button.tabIndex).toBe(0);
+    expect(tooltip()).toBeUndefined();
+
+    act(() => button.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    expect(tooltip()).toBe(formula);
+    act(() => button.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })));
+    expect(press).toHaveBeenCalledExactlyOnceWith({ ahead: true });
+    press.mockClear();
+    act(() => button.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
+    expect(tooltip()).toBeUndefined();
+
+    act(() => button.focus());
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-label")).toBe("Create");
+    expect(button.getAttribute("aria-describedby")).toBe(descriptionId);
+    expect(tooltip()).toBe(formula);
+    act(() => useCreate.setState({ count: 1 }));
+    expect(description?.textContent).toBe("1 prompt → 1 picture");
+    expect(tooltip()).toBe("1 prompt → 1 picture");
+    act(() => button.blur());
+    expect(tooltip()).toBeUndefined();
 
     act(() => useCreate.setState({ plan: { ...fits, otherStart: true } }));
     expect(estimate()).toBe("~24 s, measured on pictures that started otherwise (with or without loading the model)");
@@ -298,15 +330,23 @@ it("announces only the current Create estimate and keeps the memory refusal acti
 
     act(() => useCreate.setState({ plan: { ...fits, fit: "does_not_fit", seconds: null } }));
     expect(estimate()).toBe("time not known yet");
-    const button = host.querySelector<HTMLButtonElement>(".cr-main")!;
     expect(button.getAttribute("aria-expanded")).toBe("false");
-    act(() => button.click());
+    act(() => button.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })));
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelector('.cr-problems[role="group"]')?.textContent).toContain("This picture does not fit the memory");
     expect(press).not.toHaveBeenCalled();
 
     act(() => useCreate.setState({ plan: { state: "idle" } }));
     expect(estimate()).toBeUndefined();
+
+    act(() => {
+      useCreate.setState({ count: 4, plan: fits });
+      root.render(createElement(RouteLine, { model: m1, busy: true }));
+    });
+    expect(host.querySelector(".cr-route")?.textContent).toContain(formula);
+    expect(host.querySelector(".cr-route")?.textContent).toContain(m1.name);
+    expect(host.querySelector(".cr-route")?.textContent).toContain("Shift+click: first in the queue");
+    expect(estimate()).toBe("~24 s");
   } finally {
     act(() => root.unmount());
     host.remove();

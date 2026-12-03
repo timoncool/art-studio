@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, Maximize2, Mic, WandSparkles, X } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { EXTEND_ASPECTS, type Mode } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
-import { MainButton, ProblemList, RouteLine } from "./LaunchButton";
+import { LaunchRouteLine, MainButton, ProblemList } from "./LaunchButton";
+import { useLaunchEstimate } from "./launchEstimate";
 import { useLaunch, useLaunchCommands } from "./useLaunch";
 import { LaunchModeRow } from "./LaunchParts";
 import { takePromptFocus } from "./promptFocus";
@@ -111,6 +112,8 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
     if (mode && mode !== "upscale") box.current?.focus();
   }, [mode]);
   const launch = useLaunch({ model, task, busy, canvas: true, focusPrompt: () => box.current?.focus(), shake: () => setShaking(true) });
+  const estimate = useLaunchEstimate(model);
+  const formulaId = useId();
   useLaunchCommands(launch);
   const goRef = useRef(launch.go);
   useEffect(() => { goRef.current = launch.go; });
@@ -183,9 +186,9 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
             <span className="cr-muted mono">· {exactSize ? `${exactSize.width}×${exactSize.height}` : aspect} · ×{count}</span>
           </button>
         </div>
-        <MainButton launch={launch} />
+        <MainButton launch={launch} formula={{ text: estimate.formula, id: formulaId }} />
       </div>
-      <RouteLine model={model} busy={busy} />
+      <LaunchRouteLine current={estimate} busy={busy} formulaId={formulaId} />
       {upscale && (
         <UpscalePopover key={upscale.workId} workId={upscale.workId} models={refiners} initialModel={model?.id}
           onSubmit={(request, size, ahead) => useCreate.getState().queueUpscale(request, size, upscale.project, ahead)}

@@ -3,16 +3,13 @@ import { useTranslation } from "react-i18next";
 import { ArrowRight, Check, ChevronDown, Dices, Expand, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
+import { Tip } from "../Hint";
 import { useCreate } from "./createStore";
-import { useSize } from "./form/hooks";
-import { buttonMenu, countdown, ownsRecipe, remaining, requiredAction, routeOf, span, type MenuEntry } from "./launch";
+import { buttonMenu, countdown, ownsRecipe, remaining, requiredAction, span, type MenuEntry } from "./launch";
 import { fourVariants, openVariations, refineShown, shownWork } from "./launchActions";
-import { launchPlanOf, useVariants } from "./prompt/variantsStore";
+import { useLaunchEstimate } from "./launchEstimate";
 import { shownOf } from "./taskViews";
 import { useNow, type Launch } from "./useLaunch";
-import { useSections } from "./sections";
-import { useGrid } from "./sections/grid/store";
-import { gridCellsNow } from "./sections/grid/fields";
 
 /** What stops the launch, each reason with the button that fixes it; reasons that only spoil the result follow. */
 export function ProblemList({ launch }: { launch: Launch }) {
@@ -135,7 +132,7 @@ function ModeMenu({ off }: { off: boolean }) {
 }
 
 /** The main button: a click launches, Shift+click launches first in the queue, and a blocked button opens the list of reasons. */
-export function MainButton({ launch }: { launch: Launch }) {
+export function MainButton({ launch, formula }: { launch: Launch; formula?: { text: string; id: string } }) {
   const { t } = useTranslation();
   const submitting = useCreate((s) => s.submitting);
   const running = useCreate((s) => s.tasks.find((task) => task.units.some((unit) => unit.status === "running"))
@@ -156,48 +153,41 @@ export function MainButton({ launch }: { launch: Launch }) {
   }
   const [shown, swapping] = useSwap(label);
   const off = launch.stops.length > 0;
+  const button = (
+    <button
+      type="button" className={`cr-main gap-2${off ? " off" : ""}`} disabled={submitting} aria-label={time ? `${launch.name} · ${time}` : launch.name}
+      aria-describedby={formula?.id} aria-expanded={off ? launch.listOpen : undefined} onClick={(event) => launch.go({ ahead: event.shiftKey })}
+    >
+      <span className={swapping ? "sw" : ""}>{shown}</span>
+      {time && <span className="mono" role="timer">{time}</span>}
+    </button>
+  );
   return (
     <span className="cr-split">
-      <button
-        type="button" className={`cr-main gap-2${off ? " off" : ""}`} disabled={submitting} aria-label={time ? `${launch.name} · ${time}` : launch.name}
-        aria-expanded={off ? launch.listOpen : undefined} onClick={(event) => launch.go({ ahead: event.shiftKey })}
-      >
-        <span className={swapping ? "sw" : ""}>{shown}</span>
-        {time && <span className="mono" role="timer">{time}</span>}
-      </button>
+      {formula ? (
+        <Tip text={formula.text} className="inline-flex [@media(max-width:600px)]:min-w-0 [@media(max-width:600px)]:flex-1">
+          {button}
+        </Tip>
+      ) : button}
       <ModeMenu off={off} />
     </span>
   );
 }
 
-/** The line under the main button: what the press takes, what it makes, where the result goes and how long it lasts. */
 export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy: boolean }) {
+  const estimate = useLaunchEstimate(model);
+  return <LaunchRouteLine current={estimate} busy={busy} />;
+}
+
+/** The line under the main button: what the press takes, what it makes, where the result goes and how long it lasts. */
+export function LaunchRouteLine({ current, busy, formulaId }: { current: ReturnType<typeof useLaunchEstimate>; busy: boolean; formulaId?: string }) {
   const { t } = useTranslation();
-  const mode = useCreate((s) => s.mode);
-  const size = useSize(model);
-  const typedCount = useCreate((s) => s.count);
-  const everyWay = useVariants((s) => launchPlanOf(s)?.pictures ?? null);
-  const count = everyWay ?? typedCount;
-  const plan = useCreate((s) => s.plan);
-  const factor = useCreate((s) => s.factor);
-  const sides = useCreate((s) => s.sides);
-  const start = useCreate((s) => s.start);
+  const { mode, route, gridPlan, estimateState, seconds, formula } = current;
   const notice = useCreate((s) => s.notice);
-  const shown = useCreate((s) => shownOf(s).unit);
   const variation = useCreate((s) => s.variation);
   const pictureModel = useCreate((s) => { const id = shownOf(s).task?.model; return id ? s.models.find((card) => card.id === id)?.name ?? id : null; });
   useKeymap();
   const createKeys = ["create-go", "create-first"].map(keyLabel).filter(Boolean).join(" · ");
-  const route = routeOf({
-    mode, model, size, count, plan, factor, sides,
-    shown: mode === "refine" && start ? start.size : shown?.status === "done" ? shown.size : null,
-  });
-  const gridPlan = useGrid((s) => (s.on && !mode ? s.plan : null));
-  useSections((s) => s.revision);
-  const gridCells = gridPlan ? gridCellsNow(model) : null;
-  const pictures = gridPlan ? gridCells ?? 0 : route.pictures;
-  const estimateState = gridPlan ? gridPlan.state : plan.state;
-  const seconds = gridPlan ? (gridPlan.state === "ok" ? gridPlan.plan.seconds : null) : route.seconds;
   const planned = seconds !== null && Number.isFinite(seconds) && seconds > 0 ? span(seconds) : null;
   let estimate = null;
   if (planned) {
@@ -215,7 +205,7 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
       {busy && <span className="cr-route-part">{t("create.launch.firstHint")}</span>}
       <span className="cr-route-part">{(ownsRecipe(mode, variation) ? pictureModel : route.model) ?? t("create.noModel")}</span>
       {route.size && <span className="cr-route-part mono">{route.size.width} × {route.size.height}</span>}
-      <span className="cr-route-part">{t("create.launch.formula", { count: pictures })}</span>
+      <span className="cr-route-part"><span id={formulaId}>{formula}</span></span>
       <span className="cr-route-part cr-route-to"><ArrowRight size={13} aria-hidden="true" />{t("create.launch.toGallery")}</span>
       {!mode && estimate && <span className="cr-route-part mono" role="status">{estimate}</span>}
       {!gridPlan && route.slower && <span className="cr-route-part warn">{t("create.withOffload")}</span>}
