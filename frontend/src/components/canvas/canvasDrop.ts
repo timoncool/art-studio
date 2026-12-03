@@ -15,21 +15,25 @@ const maxSide = 8192;
 const pngHeader = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82];
 
 type Target = { kind: "raster"; position: Point } | { kind: "mask"; parentId: string };
+export type CanvasDropPreview = { layer: boolean; mask: boolean; active: Target["kind"] | null };
 type Scope = Pick<CanvasTab, "key" | "incarnation"> & { pid: string };
 type State = Pick<ReturnType<typeof useCanvas.getState>, "active" | "tabs" | "addLayer" | "report">;
 export type CanvasDropTextKey = "canvas.kind.raster" | "canvas.kind.mask" | "canvas.drop.invalidImage" | "canvas.drop.layer" | "canvas.drop.mask";
 
 class InvalidImage extends Error {}
 
+function hasPngItem(data: DataTransfer): boolean {
+  return Array.from(data.items).some((item) => item.kind === "file" && item.type === pngType);
+}
+
 function hasPng(data: DataTransfer): boolean {
-  return Array.from(data.items).some((item) => item.kind === "file" && item.type === pngType)
-    || Array.from(data.files).some((file) => file.type === pngType);
+  return hasPngItem(data) || Array.from(data.files).some((file) => file.type === pngType);
 }
 
 function maskParent(tab: CanvasTab, id: string | null): id is string {
   const layer = tab.layers.find((entry) => entry.id === id);
   return !!layer && layer.kind === "raster" && layer.node.kind === "layer"
-    && layer.editable && !layer.compositeParentId;
+    && layer.editable && !layer.inheritedLock && !layer.compositeParentId;
 }
 
 async function pngSize(png: Blob) {
@@ -62,9 +66,11 @@ function maskPng(image: ImageBitmap): Promise<Blob> {
 
 export function canvasDrop(
   scope: Scope, getState: () => State, text: (key: CanvasDropTextKey) => string,
-  showTarget: (kind: Target["kind"] | null) => void, pointAt: (x: number, y: number) => Point,
+  showTarget: (preview: CanvasDropPreview | null) => void, pointAt: (x: number, y: number) => Point,
 ) {
   let controller = new AbortController();
+  let previewing = false;
+  let active: Target["kind"] | null = null;
   const scopedTab = (state: State) => {
     const tab = state.tabs[scope.key];
     return state.active === scope.key && tab?.incarnation === scope.incarnation && tab.doc.pid === scope.pid ? tab : null;
@@ -72,9 +78,32 @@ export function canvasDrop(
   const writable = (tab: CanvasTab | null): tab is CanvasTab =>
     !!tab && !tab.transitioning && !tab.pendingStroke && !tab.painting && !tab.busy;
 
+  function refresh() {
+    const tab = scopedTab(getState());
+    if (!writable(tab)) {
+      active = null;
+      showTarget(null);
+      return;
+    }
+    const eligibleMask = maskParent(tab, tab.activeLayerId);
+    if (active === "mask" && !eligibleMask) active = null;
+    showTarget(previewing || active ? {
+      layer: previewing || active === "raster",
+      mask: eligibleMask && (previewing || active === "mask"),
+      active,
+    } : null);
+  }
+
+  function clear() {
+    previewing = false;
+    active = null;
+    showTarget(null);
+  }
+
   function hit(event: DragEvent): Target | null {
     const data = event.dataTransfer;
-    if (event.defaultPrevented || !data || (!data.types.includes(WORK_DRAG) && !hasPng(data))) return null;
+    if (event.defaultPrevented || !data
+      || (!data.types.includes(WORK_DRAG) && !(event.type === "drop" ? hasPng(data) : hasPngItem(data)))) return null;
     const tab = scopedTab(getState());
     if (!writable(tab)) return null;
     const point = pointAt(event.clientX, event.clientY);
@@ -143,16 +172,29 @@ export function canvasDrop(
   }
 
   return {
+    dragstart(event: DragEvent) {
+      if (!event.isTrusted || event.defaultPrevented || !event.dataTransfer?.types.includes(WORK_DRAG)) return;
+      previewing = true;
+      refresh();
+    },
+    dragenter(event: DragEvent) {
+      const data = event.dataTransfer;
+      // Dragenter can inspect item types but cannot read files or work IDs.
+      if (previewing || event.defaultPrevented || !data || data.types.includes(WORK_DRAG) || !hasPngItem(data)) return;
+      previewing = true;
+      refresh();
+    },
     dragover(event: DragEvent) {
       const target = hit(event);
-      showTarget(target?.kind ?? null);
+      active = target?.kind ?? null;
+      refresh();
       if (!target) return;
       event.preventDefault();
       event.stopPropagation();
       event.dataTransfer!.dropEffect = "copy";
     },
     drop(event: DragEvent) {
-      showTarget(null);
+      clear();
       const target = hit(event);
       const data = event.dataTransfer;
       if (target && data) return claim(event, data, target, data.types.includes(WORK_DRAG));
@@ -162,13 +204,16 @@ export function canvasDrop(
       if (event.defaultPrevented || typingIn(event.target) || !data || !hasPng(data) || !writable(scopedTab(getState()))) return;
       return claim(event, data, { kind: "raster", position: { x: 0, y: 0 } }, false);
     },
-    clear() {
-      showTarget(null);
+    leave() {
+      active = null;
+      refresh();
     },
+    clear,
+    refresh,
     abort() {
       controller.abort();
       controller = new AbortController();
-      showTarget(null);
+      clear();
     },
   };
 }

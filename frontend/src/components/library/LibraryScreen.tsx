@@ -110,6 +110,11 @@ export default function LibraryScreen() {
     !hiddenIds.has(id) && (promptExact === undefined || prompt === promptExact)), [works, hiddenIds, promptExact]);
   const order = useMemo(() => visibleWorks.map(({ id }) => id), [visibleWorks]);
   const [selection, setSelection] = useState<Selection>(NO_SELECTION);
+  const deletingSelection = useRef<Selection | null>(null);
+  const changeSelection = (next: Selection) => {
+    deletingSelection.current = null;
+    setSelection(next);
+  };
   const visibleSelection = pruned(selection, order);
   if (visibleSelection !== selection) setSelection(visibleSelection);
   const batchBusy = useLibraryBatch((state) => state.busy);
@@ -243,14 +248,36 @@ export default function LibraryScreen() {
   }, []);
   useEffect(() => {
     const unsubscribe = subscribeLibraryTrash(forgetViewed);
+    const unsubscribeSearch = useLibrarySearch.subscribe((next, previous) => {
+      if (next.state !== previous.state || next.projectId !== previous.projectId) deletingSelection.current = null;
+    });
+    const unsubscribeTrash = useLibraryTrash.subscribe((next) => {
+      const original = deletingSelection.current;
+      if (!original || original.cells.some((id) => next.hidden.includes(id))) return;
+      deletingSelection.current = null;
+      if (!next.failure) return;
+      const { found, state, queryIssue } = useLibrarySearch.getState();
+      if (queryIssue) return;
+      const failed = new Set(next.failure.ids);
+      const visibleFailed = found.filter(({ id, prompt }) =>
+        failed.has(id) && (state.promptExact === undefined || prompt === state.promptExact)).map(({ id }) => id);
+      const restored = pruned(original, visibleFailed);
+      if (restored.cells.length) setSelection(restored);
+    });
     const flush = () => { void useLibraryTrash.getState().flush(true); };
     window.addEventListener("pagehide", flush);
     return () => {
       unsubscribe();
+      unsubscribeSearch();
+      unsubscribeTrash();
+      deletingSelection.current = null;
       window.removeEventListener("pagehide", flush);
       flush();
     };
   }, [forgetViewed]);
+  useLayoutEffect(() => {
+    if (mode !== "works") deletingSelection.current = null;
+  }, [mode]);
   useChanged(WORKS_CHANGED, (notice) => {
     if (notice?.deleted && notice.work) {
       useLibrarySearch.getState().forget([notice.work]);
@@ -281,6 +308,7 @@ export default function LibraryScreen() {
   };
   const removeSelected = (ids: string[]) => {
     input.current?.focus();
+    if (visibleSelection.cells.length) deletingSelection.current = visibleSelection;
     setSelection(NO_SELECTION);
     useLibraryTrash.getState().remove(ids);
   };
@@ -317,6 +345,11 @@ export default function LibraryScreen() {
   return (
     <div className="lb-screen" ref={screen} tabIndex={-1} onKeyDown={(event) => {
       if (viewing || filterDialog.current?.open || event.defaultPrevented || event.nativeEvent.isComposing) return;
+      if (event.key === "Escape" && deletingSelection.current) {
+        changeSelection(NO_SELECTION);
+        event.preventDefault();
+        return;
+      }
       const cell = event.target instanceof Element ? event.target.closest(".lb-cell") : null;
       if (!grid.current?.contains(cell)) return;
       const remove = heard(event, "library-delete");
@@ -446,7 +479,7 @@ export default function LibraryScreen() {
             <LibraryPromptGroups query={groupQuery} onSelect={(prompt) => {
               changeExactPrompt(prompt);
               setMode("works");
-              setSelection(NO_SELECTION);
+              changeSelection(NO_SELECTION);
               worksModeButton.current?.focus();
             }} />
           )}
@@ -506,7 +539,7 @@ export default function LibraryScreen() {
                 }}>{t("create.search.retry")}</button>
               </div>}
               {!empty && <LibraryGrid works={visibleWorks} gridRef={grid} size={preferences.size} aspect={preferences.aspect}
-                thumbWidth={thumbWidth} selection={visibleSelection} onSelection={setSelection} onOpen={openWork}
+                thumbWidth={thumbWidth} selection={visibleSelection} onSelection={changeSelection} onOpen={openWork}
                 titleOf={(work) => work.prompt || searchOperationLabel(t, work.operation)}
                 pickLabel={(title) => t("library.pick", { title })} locale={i18n.language}
                 onFirstUp={() => input.current?.focus()} />}
@@ -540,7 +573,7 @@ export default function LibraryScreen() {
                 </button>
                 <button type="button" className="cr-chip cr-small" onClick={() => {
                   grid.current?.querySelector<HTMLButtonElement>('.lb-tile[tabindex="0"]')?.focus();
-                  setSelection(NO_SELECTION);
+                  changeSelection(NO_SELECTION);
                 }}>
                   <X size={14} aria-hidden="true" />{t("create.feed.clear")}
                 </button>

@@ -21,10 +21,10 @@ const previewModel: ModelCard = {
 const noPreviewModel: ModelCard = {
   ...previewModel, id: "no-preview-model", name: "No preview", caps: { ...previewModel.caps, preview: false },
 };
-const running: UnitView = {
+const running = {
   jobId: "running-job", index: 0, seed: 1, status: "running", position: null, stage: "sampling",
   step: 5, steps: 20, pct: 25, frame: 0, work: null, size: { width: 1024, height: 1024 }, error: null, refusal: {},
-};
+} satisfies UnitView;
 const task: TaskView = {
   id: "running-task", prompt: "a lighthouse at dusk", model: previewModel.id, operation: "create", units: [running],
 };
@@ -82,7 +82,7 @@ describe("waiting for the first preview on the Create stage", () => {
       })),
     }));
     expect(host.textContent).not.toContain(waiting);
-    expect(host.querySelector(".cr-frame")?.getAttribute("src")).toBe(art.previewUrl("running-job", 1));
+    expect(host.querySelector(".cr-frame")?.getAttribute("src")).toBe(art.previewUrl(running.jobId, 1));
     expect(host.querySelector(".cr-grain")).not.toBeNull();
   });
 
@@ -108,7 +108,7 @@ describe("waiting for the first preview on the Create stage", () => {
   });
 
   it("uses the replacement model without changing the earlier picture", () => {
-    const previous = { ...running, status: "done", work: "previous-work" } satisfies UnitView;
+    const previous = { ...running, jobId: "previous-job", status: "done", work: "previous-work" } satisfies UnitView;
     const previousTask = { ...task, id: "previous-task", model: noPreviewModel.id, units: [previous] };
     useCreate.setState({
       held: { task: task.id, work: previous.work, size: previous.size },
@@ -125,5 +125,44 @@ describe("waiting for the first preview on the Create stage", () => {
     expect(host.querySelector(".cr-picture-open img")).toBe(picture);
     expect(host.querySelector(".cr-frame")).toBeNull();
     expect(host.textContent).not.toContain(waiting);
+
+    const result = { work: "new-work", seed: running.seed, ...running.size };
+    act(() => useCreate.setState({
+      tasks: [{ ...task, units: [applied(running, { type: "done", result })] }, previousTask],
+      activeTask: task.id,
+      activeUnit: running.index,
+      held: null,
+    }));
+    expect(host.querySelector(".cr-picture-open img")?.getAttribute("src")).toBe(art.fileUrl(result.work));
+    expect(host.textContent).not.toContain(waiting);
+  });
+
+  it("clears the failed replacement when another task is selected", () => {
+    const previous = { ...running, jobId: "previous-job", status: "done", work: "previous-work" } satisfies UnitView;
+    const previousTask = { ...task, id: "previous-task", units: [previous] };
+    const next = { ...running, jobId: "next-job" } satisfies UnitView;
+    const nextTask = { ...task, id: "next-task", units: [next] };
+    useCreate.setState({ held: { task: task.id, work: previous.work, size: previous.size } });
+    render(previous, previousTask, [task, nextTask]);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(waiting);
+
+    const error = "Generation failed";
+    const failedTask = { ...task, units: [applied(running, { type: "error", error })] };
+    act(() => useCreate.setState({ tasks: [previousTask, failedTask, nextTask] }));
+    expect(host.querySelector(".cr-picture-open img")?.getAttribute("src")).toBe(art.fileUrl(previous.work));
+    expect(host.querySelector('.cr-failure[role="status"]')?.textContent).toBe(error);
+    expect(host.textContent).not.toContain(waiting);
+
+    act(() => useCreate.getState().select(nextTask.id, next.index));
+    expect(host.querySelector(".cr-failure")).toBeNull();
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(waiting);
+    expect(host.querySelector(".cr-picture-open")).toBeNull();
+
+    act(() => useCreate.setState({
+      tasks: [previousTask, failedTask, { ...nextTask, units: [applied(next, { type: "progress", preview: 1 })] }],
+    }));
+    expect(host.querySelector(".cr-frame")?.getAttribute("src")).toBe(art.previewUrl(next.jobId, 1));
+    expect(host.textContent).not.toContain(waiting);
+    expect(host.querySelector(".cr-failure")).toBeNull();
   });
 });

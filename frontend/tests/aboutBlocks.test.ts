@@ -66,11 +66,18 @@ describe("About blocks", () => {
     expect(el.innerHTML).not.toMatch(/neuro-cartel|artgeneration|MiniMax|ACE-Step/i);
   });
 
-  it("support has exactly two buttons: the card and Boosty", async () => {
+  it("support has exactly two keyboard-focusable links that open safely: the card and Boosty", async () => {
     const el = await show("en");
     const links = [...el.querySelectorAll("section")[2].querySelectorAll("a")];
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["https://dalink.to/nerual_dreming", "https://boosty.to/neuro_art"]);
     expect(links.map((a) => a.textContent)).toEqual(["Donate by card", "Subscribe on Boosty"]);
+    for (const link of links) {
+      expect(link.tabIndex).toBe(0);
+      link.focus();
+      expect(document.activeElement).toBe(link);
+      expect(link.target).toBe("_blank");
+      expect(link.relList.contains("noreferrer")).toBe(true);
+    }
   });
 
   for (const lang of Object.keys(BUNDLES) as (keyof typeof BUNDLES)[]) {

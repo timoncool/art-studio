@@ -1,0 +1,142 @@
+import { createInstance } from "i18next";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import LibraryScreen from "../src/components/library/LibraryScreen";
+import { useLibrarySearch } from "../src/components/library/librarySearch";
+import { art, type IndexedWork } from "../src/lib/art";
+import en from "../src/locales/en.json";
+
+const works: IndexedWork[] = ["A", "B", "C"].map((id, index) => ({
+  id, n: 3 - index, prompt: id, width: 512, height: 512, seed: index,
+  model: "test", operation: "create", created_at: index, parent: null, task: null,
+  favorite: false, disliked: false,
+}));
+
+let host: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  useLibrarySearch.setState(useLibrarySearch.getInitialState());
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function mount() {
+  vi.spyOn(art, "works").mockImplementation(async ({ prompt_exact: promptExact } = {}) => {
+    const matches = works.filter(({ prompt }) => promptExact === undefined || prompt === promptExact);
+    return {
+      works: matches,
+      next: null,
+      facets: { total: matches.length, model: [], operation: [], project: [], favorite: [], disliked: [] },
+    };
+  });
+  const i18n = createInstance();
+  await i18n.init({ resources: { en: { translation: en } }, lng: "en" });
+  await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(LibraryScreen))));
+}
+
+function tile(id: string) {
+  return host.querySelector<HTMLButtonElement>(`button[data-work-id="${id}"]`);
+}
+
+async function select(id: string) {
+  const button = tile(id)!;
+  await act(async () => {
+    button.focus();
+    button.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+  });
+  expect(button.closest(".lb-cell")?.querySelector("input")?.checked).toBe(true);
+}
+
+function filter(promptExact: string) {
+  return act(async () => {
+    const search = useLibrarySearch.getState();
+    search.applyState({ ...search.state, promptExact });
+  });
+}
+
+function action(label: string) {
+  return [...host.querySelectorAll("button")].find((button) => button.textContent === label)!;
+}
+
+function click(button: HTMLButtonElement) {
+  expect(button.disabled).toBe(false);
+  return act(async () => button.click());
+}
+
+function image() {
+  return new Response("image bytes", { headers: { "Content-Type": "image/png" } });
+}
+
+function captureDownloads() {
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:library-batch-fixture");
+  const filenames: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    filenames.push(this.download);
+  });
+  return filenames;
+}
+
+const download = en.create.feed.batchAction.download;
+const retry = en.create.search.retry;
+const alert = () => host.querySelector('[role="alert"]');
+
+it("downloads only the keyboard selection still visible after filtering", async () => {
+  const fetchImage = vi.spyOn(globalThis, "fetch").mockImplementation(async () => image());
+  const filenames = captureDownloads();
+  await mount();
+  await select("A");
+  await select("B");
+
+  await filter("A");
+  expect(tile("B")).toBeNull();
+  await click(action(download));
+
+  expect(fetchImage.mock.calls).toEqual([[art.fileUrl("A")]]);
+  expect(filenames).toEqual(["A.png"]);
+  expect(alert()).toBeNull();
+});
+
+it("retries only the failed work from the original download despite a new search and selection", async () => {
+  let finishFirstImage!: (response: Response) => void;
+  const firstImage = new Promise<Response>((resolve) => { finishFirstImage = resolve; });
+  const fetchImage = vi.spyOn(globalThis, "fetch")
+    .mockReturnValueOnce(firstImage)
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    .mockImplementation(async () => image());
+  const filenames = captureDownloads();
+  await mount();
+  await select("A");
+  await select("B");
+
+  await click(action(download));
+  expect(fetchImage.mock.calls).toEqual([[art.fileUrl("A")]]);
+  expect(host.querySelector(".lb-search-results")?.textContent).toContain(en.library.downloading);
+
+  await filter("C");
+  expect(tile("A")).toBeNull();
+  expect(tile("B")).toBeNull();
+  await select("C");
+  expect(action(download).disabled).toBe(true);
+  await act(async () => finishFirstImage(image()));
+
+  expect(fetchImage.mock.calls).toEqual([[art.fileUrl("A")], [art.fileUrl("B")]]);
+  expect(filenames).toEqual(["A.png"]);
+  expect(alert()?.textContent).toBe(en.create.feed.downloadFailed);
+  await click(action(retry));
+
+  expect(fetchImage.mock.calls).toEqual([[art.fileUrl("A")], [art.fileUrl("B")], [art.fileUrl("B")]]);
+  expect(filenames).toEqual(["A.png", "B.png"]);
+  expect(alert()).toBeNull();
+});

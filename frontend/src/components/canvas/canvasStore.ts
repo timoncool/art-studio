@@ -63,6 +63,7 @@ type State = {
   addCompositeResult(key: string, draft: CompositeResultDraft, knockoutPng: Blob, resize?: LayerPlacement["resize"]): { id: string; generation: number };
   patchLayer(key: string, id: string, patch: EditPatch): number;
   moveLayer(key: string, id: string, target: string, insertion?: LayerInsertion): void;
+  ungroupLayer(key: string, id: string): void;
   flush(key: string, retry?: boolean): Promise<boolean>;
   checkout(key: string, step: string): Promise<void>;
   undoEdit(key: string, generation: number): Promise<void>;
@@ -771,6 +772,46 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
           entries.splice(to, 0, entry);
         });
         applyEdit(tab, { ...tab.descriptor, stack }, { ...tab.tags, layers }, tab.activeLayerId, true);
+      },
+      ungroupLayer: (key, id) => {
+        const tab = writable(key);
+        const layer = locate(tab, id);
+        const { node } = layer;
+        if (node.kind !== "stack" || node.children.length === 0 || !layer.rendered || node.isolated
+          || node.op !== ordinaryBlend || node.opacity !== 1 || layer.locked || layer.inheritedLock
+          || Object.keys(layer.meta).length !== 0) {
+          throw canvasError("canvas_invalid_layer", id);
+        }
+        const position = tab.layers.indexOf(layer);
+        let depth = layer.depth;
+        for (let index = position - 1; index >= 0 && depth > 0; index--) {
+          const ancestor = tab.layers[index];
+          if (ancestor.depth !== depth - 1) continue;
+          if (ancestor.meta.compositeResult === true) throw canvasError("canvas_invalid_layer", id);
+          depth = ancestor.depth;
+        }
+        for (let index = position + 1; index < tab.layers.length && tab.layers[index].depth > layer.depth; index++) {
+          const child = tab.layers[index];
+          if (child.locked || child.compositeParentId || child.meta.compositeResult === true) {
+            throw canvasError("canvas_invalid_layer", id);
+          }
+        }
+        let selected = tab.activeLayerId;
+        const [stack, layers] = changeSiblings(tab.descriptor, tab.tags, id, (nodes, entries, at) => {
+          const children = entries[at].children!;
+          const childIds = new Set(children.map((child) => child.id));
+          if (tab.layers.some((other) => {
+            const parent = other.meta.parentId;
+            if (typeof parent !== "string") return false;
+            // Joining sibling lists must not activate a previously out-of-scope attachment.
+            return parent === id || (childIds.has(other.id) && layer.siblings.includes(parent))
+              || (other.siblings === layer.siblings && childIds.has(parent));
+          })) throw canvasError("canvas_invalid_layer", id);
+          nodes.splice(at, 1, ...node.children);
+          entries.splice(at, 1, ...children);
+          if (selected === id) selected = children[0].id;
+        });
+        applyEdit(tab, { ...tab.descriptor, stack }, { ...tab.tags, layers }, selected, false);
       },
       flush: async (key, retry = false) => {
         for (;;) {

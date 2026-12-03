@@ -1,11 +1,12 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import EnginesSection from "../src/components/settings/EnginesSection";
 import ShellNotices from "../src/components/shell/ShellNotices";
 import type { DownloadJob, SetupStatus } from "../src/lib/api";
 import { engineStep, fmtEngineBytes, stripText, type OfferQueue } from "../src/lib/engineOffers";
 import i18n from "../src/lib/i18n";
-import { checkProgram, postponeUpdate, SHELL_CHANGED, shellChanged, useEngineOffers, useUpdateCheck, type EngineOffer, type UpdatesView } from "../src/lib/shell";
+import { checkProgram, postponeUpdate, SHELL_CHANGED, shellChanged, useEngineOffers, useUpdateCheck, type EnginesView, type EngineOffer, type UpdatesView } from "../src/lib/shell";
 import { useStore } from "../src/store";
 
 const cuda = { id: "cuda", name: "CUDA 12", bytes: 800_000_000, postponed: false, reason: "" };
@@ -69,6 +70,27 @@ describe("engine offers", () => {
     }
   });
 
+  it.each(["paused", "interrupted"] as const)("keeps a %s catalogue download until that job is set aside", (stopped) => {
+    const active = { ...job("catalogue-job", "catalog:model", stopped), label: "Catalogue model" };
+    const status = setup(active);
+    expect(engineStep(queued, { offers, status, fresh: true })).toEqual({ start: null, state: queued });
+    expect(engineStep(queued, { offers, status, fresh: true, aside: "other-job" })).toEqual({ start: null, state: queued });
+    expect(engineStep(queued, { offers, status, fresh: false, aside: active.id })).toEqual({ start: null, state: queued });
+    expect(engineStep(queued, { offers, status, fresh: true, aside: active.id }).start).toBe(cuda.id);
+  });
+
+  it("does not let an aside bypass missing status or a running catalogue job", () => {
+    const active = { ...job("catalogue-job", "catalog:model", "downloading"), label: "Catalogue model" };
+    const snapshot = { offers, fresh: true, aside: active.id };
+    expect(engineStep(queued, { ...snapshot, status: null })).toEqual({ start: null, state: queued });
+    expect(engineStep(queued, { ...snapshot, status: setup(active) })).toEqual({ start: null, state: queued });
+  });
+
+  it.each(["completed", "failed"] as const)("does not block engines for a %s catalogue download", (terminal) => {
+    const active = { ...job("catalogue-job", "catalog:model", terminal), label: "Catalogue model" };
+    expect(engineStep(queued, { offers, status: setup(active), fresh: true }).start).toBe(cuda.id);
+  });
+
   it("prunes absent and postponed ids only after a successful read", () => {
     const status = setup(null);
     expect(engineStep(queued, { offers: null, status, fresh: true }).state).toBe(queued);
@@ -121,14 +143,14 @@ describe("engine offers", () => {
   });
 });
 
-describe("the shell engine strip", () => {
+describe("engine offers in the window", () => {
   const view = (engines: EngineOffer[]): UpdatesView => ({
     current: "1.0.0", checked: false, check: { round: 0, state: "idle" },
     program: null, engines, whats_new: null, progress: { state: "idle" },
   });
   let unmount: (() => Promise<void>) | undefined;
 
-  async function mount() {
+  async function mount(Component = ShellNotices) {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const host = document.createElement("div");
     const main = document.createElement("main");
@@ -139,10 +161,13 @@ describe("the shell engine strip", () => {
       host.remove();
       main.remove();
     };
-    await act(async () => root.render(createElement(ShellNotices)));
+    await act(async () => root.render(createElement(Component)));
     return {
       host, main,
-      button: (key: string) => [...host.querySelectorAll("button")].find((button) => button.textContent === i18n.t(key)),
+      button: (key: string, values: Record<string, string> = {}) => {
+        const label = i18n.t(key, values);
+        return [...host.querySelectorAll("button")].find((button) => button.textContent === label);
+      },
     };
   }
 
@@ -153,6 +178,61 @@ describe("the shell engine strip", () => {
     vi.useRealTimers();
     useEngineOffers.setState({ queue: [], current: null, refused: {}, waiting: null });
     useUpdateCheck.setState({ asked: null, round: null, checking: false, problem: null, refusalBaseline: null });
+  });
+
+  it("identifies the current build, stages its switch back, and names the unavailable backend without starting a download", async () => {
+    const componentId = "sd-cuda12";
+    const installedCommit = "b123456";
+    const previousCommit = "a123456";
+    const sha = "ab".repeat(32);
+    const url = "https://example.invalid/engine.zip";
+    const reason = "Vulkan requires a compatible graphics driver.";
+    const writes: { path: string; method: string | undefined; body: unknown }[] = [];
+    let staged = false;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (path.endsWith("/engines/components") && (!init?.method || init.method === "GET")) {
+        const data: EnginesView = {
+          program: "1.0.0", restart_needed: staged, compat: [],
+          cpu: { ok: true, required: [], missing: [] },
+          engines: [{
+            id: "sdcpp", name: "stable-diffusion.cpp", version: "1.0.0", pin: null,
+            about: { author: "", publisher: "", license: "", url: "" }, place: "", own_folder: null,
+            backends: [{
+              id: "cuda12", supported: true, reason: null, installed_commit: installedCommit,
+              previous_commit: previousCommit, rollback_staged: staged,
+              component: {
+                id: componentId, sha256: sha, url, listed_commit: installedCommit, size: cuda.bytes,
+                installed: true, held: false, update: false, update_bytes: 0,
+              },
+            }, {
+              id: vulkan.id, supported: false,
+              reason: { code: "driver_missing", detail: reason, text: reason },
+              component: null, installed_commit: null, previous_commit: null, rollback_staged: false,
+            }],
+          }],
+        };
+        return Response.json(data);
+      }
+      writes.push({ path, method: init?.method, body: JSON.parse(String(init?.body)) });
+      if (!path.endsWith("/engines/rollback")) throw new Error(`Unexpected request: ${path}`);
+      staged = true;
+      return Response.json({ restart_needed: true });
+    });
+
+    const { host, button } = await mount(EnginesSection);
+    const rollback = () => button("shell.engines.rollback", { commit: previousCommit });
+    expect(host.textContent).toContain(i18n.t("shell.engines.onDisk", { commit: installedCommit }));
+    expect(host.querySelector(`[title="${url}"]`)?.textContent).toContain(sha);
+    expect(button("shell.engines.current")?.disabled).toBe(true);
+    expect(host.textContent).toContain(reason);
+    expect(writes).toEqual([]);
+    expect(rollback()?.disabled).toBe(false);
+
+    await act(async () => rollback()?.click());
+    expect(writes).toEqual([{ path: expect.stringMatching(/\/engines\/rollback$/), method: "POST", body: { id: componentId } }]);
+    expect(host.textContent).toContain(i18n.t("shell.engines.restart"));
+    expect(host.textContent).toContain(i18n.t("shell.engines.onDisk", { commit: installedCommit }));
+    expect(rollback()?.disabled).toBe(true);
   });
 
   it("serializes program and engine postponements even when the first write fails", async () => {

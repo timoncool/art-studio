@@ -85,8 +85,10 @@ export default function RunsView() {
     if (value >= 1e3) return `${number(Math.round(value / 1e3))} ${t("units.kb")}`;
     return `${number(value)} ${t("units.b")}`;
   };
-  const activityText = (line: ActivityLine) => {
-    if (!line.verb) return line.text;
+  const activityText = (line: ActivityLine, classifiedLevel: ReturnType<typeof activityLevel>) => {
+    if (line.source !== "agent" || classifiedLevel === "neutral" || !line.verb?.trim() || !line.kind?.trim()) {
+      return line.text?.trim() ? line.text : missing;
+    }
     const verb = Object.hasOwn(en.journal.verb, line.verb) ? t(`journal.verb.${line.verb as keyof typeof en.journal.verb}`) : line.verb;
     const kind = Object.hasOwn(en.journal.kind, line.kind) ? t(`journal.kind.${line.kind as keyof typeof en.journal.kind}`) : line.kind;
     return t("journal.line", { verb, kind, target: line.target ? ` ${t("journal.quoted", { name: line.target })}` : "" });
@@ -210,16 +212,21 @@ export default function RunsView() {
           {visibleActivity?.length === 0 && <p className={`text-[12px] ${muted}`}>{t("runs.activity.empty")}</p>}
           {visibleActivity && visibleActivity.length > 0 && (
             <ul aria-label={t("runs.activity.title")} className="grid gap-1.5">
-              {visibleActivity.map((line) => (
-                <li key={line.id} className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-[12px]">
-                  <div className={`flex flex-wrap gap-x-3 text-[11px] ${muted}`}>
-                    <span className="mono">{new Date(line.at).toLocaleString(locale)}</span>
-                    <span>{t(`runs.activity.sources.${line.source}`)}</span>
-                    <span className={line.tone === "error" ? "text-[var(--color-warn)]" : undefined}>{t(`runs.activity.levels.${activityLevel(line)}`)}</span>
-                  </div>
-                  <p className="break-words">{activityText(line)}</p>
-                </li>
-              ))}
+              {visibleActivity.map((line) => {
+                const classifiedLevel = activityLevel(line);
+                const sourceLabel = classifiedLevel !== "neutral" && (line.source === "studio" || line.source === "agent")
+                  ? t(`runs.activity.sources.${line.source}`) : missing;
+                return (
+                  <li key={line.id} className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5 text-[12px]">
+                    <div className={`flex flex-wrap gap-x-3 text-[11px] ${muted}`}>
+                      <span className="mono">{new Date(line.at).toLocaleString(locale)}</span>
+                      <span>{sourceLabel}</span>
+                      <span className={classifiedLevel === "error" ? "text-[var(--color-warn)]" : undefined}>{t(`runs.activity.levels.${classifiedLevel}`)}</span>
+                    </div>
+                    <p className="break-words">{activityText(line, classifiedLevel)}</p>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </>

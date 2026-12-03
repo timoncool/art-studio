@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronRight, Pencil, Plus } from "lucide-react";
 import { ApiError } from "../../lib/api";
 import { useProjects } from "../projects/projectStore";
+import PipelineEditor, { type PipelineTranslation } from "./PipelineEditor";
 import { createPipelineDraft, getPipeline, listPipelines, renamePipeline, type Pipeline } from "./pipelineClient";
 
 type ReadResult<T> = { status: "loading" | "failed" } | { status: "ready"; value: T };
@@ -28,7 +29,7 @@ function compareRegistryOrder(a: Pipeline, b: Pipeline): number {
 }
 
 export default function PipelineIndex() {
-  const { t } = useTranslation();
+  const { t } = useTranslation() as { t: PipelineTranslation };
   const [list, setList] = useState<ReadResult<Pipeline[]>>({ status: "loading" });
   const [listAttempt, setListAttempt] = useState(0);
   const [selected, setSelected] = useState<{ pipeline: Pipeline; needsRead: boolean } | null>(null);
@@ -36,6 +37,7 @@ export default function PipelineIndex() {
   const [detailAttempt, setDetailAttempt] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [rename, setRename] = useState<Rename | null>(null);
+  const [editingSteps, setEditingSteps] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const draftButton = useRef<HTMLButtonElement>(null);
@@ -47,6 +49,8 @@ export default function PipelineIndex() {
   const renameInput = useRef<HTMLInputElement>(null);
   const restoreRename = useRef(false);
   const renameRequest = useRef<AbortController | null>(null);
+  const editStepsButton = useRef<HTMLButtonElement>(null);
+  const restoreEditSteps = useRef(false);
   const rows = useRef(new Map<string, HTMLButtonElement>());
   const restore = useRef<string | null>(null);
   const draftNameId = useId();
@@ -134,6 +138,13 @@ export default function PipelineIndex() {
     }
   }, [renameOpen]);
 
+  useLayoutEffect(() => {
+    if (!editingSteps && restoreEditSteps.current) {
+      restoreEditSteps.current = false;
+      (editStepsButton.current ?? backButton.current)?.focus();
+    }
+  }, [editingSteps]);
+
   function open(pipeline: Pipeline, known = false) {
     restore.current = pipeline.id;
     if (known) closedDraft.current = null;
@@ -147,7 +158,13 @@ export default function PipelineIndex() {
     renameRequest.current?.abort();
     renameRequest.current = null;
     setRename(null);
+    setEditingSteps(false);
     setSelected(null);
+  }
+
+  function closeStepEditor() {
+    restoreEditSteps.current = true;
+    setEditingSteps(false);
   }
 
   function closeRename() {
@@ -287,7 +304,7 @@ export default function PipelineIndex() {
               <Plus size={16} className="me-1.5" aria-hidden="true" />{t("scenarios.newDraft")}
             </button>
           )}
-          {selected && detail.status === "ready" && !renameOpen && (
+          {selected && detail.status === "ready" && !renameOpen && !editingSteps && (
             <button
               ref={renameButton} type="button" className="cr-chip min-h-11"
               onClick={() => setRename({ name: detail.value.name, phase: "editing" })}
@@ -353,16 +370,28 @@ export default function PipelineIndex() {
                 }}>{t("scenarios.retry")}</button>
               </div>
             )}
-            {detail.status === "ready" && (
+            {detail.status === "ready" && (editingSteps ? (
+              <PipelineEditor
+                key={detail.value.id} pipeline={detail.value} className={panel}
+                onClose={closeStepEditor} onDefinition={showDefinition}
+              />
+            ) : (
               <div className={`${panel} grid gap-2 p-4`}>
-                <h2 className="text-sm font-semibold">{t("scenarios.steps")}</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold">{t("scenarios.steps")}</h2>
+                  {!renameOpen && detail.value.steps.length > 0 && (
+                    <button ref={editStepsButton} type="button" className="cr-chip min-h-11" onClick={() => setEditingSteps(true)}>
+                      {t("scenarios.editor.edit")}
+                    </button>
+                  )}
+                </div>
                 {detail.value.steps.length ? (
                   <ol className="grid list-decimal gap-2 ps-6 text-sm marker:text-[var(--color-muted)]">
                     {detail.value.steps.map((step) => <li className="ps-1 wrap-anywhere" key={step.id}><bdi>{step.label}</bdi></li>)}
                   </ol>
                 ) : <p className="cr-note">{t("scenarios.noSteps")}</p>}
               </div>
-            )}
+            ))}
           </>
         ) : (
           <>

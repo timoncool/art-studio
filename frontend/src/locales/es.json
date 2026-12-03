@@ -2093,7 +2093,7 @@
     "branches": "Ramas",
     "recovery": "Puntos de recuperación",
     "historyState": {"ancestor": "Paso anterior", "undone": "Paso deshecho"},
-    "drop": {"mask": "Suelta para añadir una máscara", "layer": "Suelta para añadir una capa de imagen", "invalidImage": "No se pudo abrir este archivo como imagen."},
+    "drop": {"altKey": "Mantén Alt", "mask": "Suelta para añadir una máscara", "layer": "Suelta para añadir una capa de imagen", "invalidImage": "No se pudo abrir este archivo como imagen."},
     "historyStep": "{{reason}} el {{date}}",
     "thumbnailFailed": "No se pudo cargar la miniatura del historial.",
     "projectDocuments": "Documentos del lienzo",

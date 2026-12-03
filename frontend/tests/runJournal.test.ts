@@ -83,27 +83,45 @@ describe("the run journal of the window", () => {
     expect(filterActivity([], "any", "any")).toEqual([]);
   });
 
-  it("uses the agent level for structured entries with an omitted, blank, or unsupported tone", () => {
-    const older: ActivityLine = { ...activity(1, "agent", "agent"), source: "agent", verb: "save", kind: "project", tone: "" };
-    const omitted: ActivityLine = { id: 2, at: 2, source: "agent", verb: "save", kind: "project", target: "", text: "" };
-    const error = activity(3, "agent", "error");
-    const custom: ActivityLine = { ...omitted, id: 4, tone: "notice" };
-    const lines = [older, omitted, error, custom];
-    expect(filterActivity(lines, "agent", "agent")).toEqual([older, omitted, custom]);
-    expect(lines.map(activityLevel)).toEqual(["agent", "agent", "error", "agent"]);
+  it("filters historical rows without misclassifying them as agent", async () => {
+    const studio = activity(1, "studio", "work");
+    const agent = { ...activity(4, "agent", "agent"), verb: "save", kind: "project" };
+    const error = activity(8, "agent", "error");
+    const historical: ActivityLine = { id: 2, at: 2, verb: "save", kind: "project", target: "", text: "Original note" };
+    const fixtures: ActivityLine[] = [
+      studio,
+      historical,
+      { ...historical, id: 3, source: " ", tone: "agent" },
+      agent,
+      { ...historical, id: 5, source: "import", tone: "error" },
+      { ...historical, id: 6, source: "agent", tone: "" },
+      { ...historical, id: 7, source: "studio", tone: "notice" },
+      error,
+      { ...historical, id: 9, source: "agent" },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(fixtures))));
+    const lines: ActivityLine[] = await journalApi.read();
+    expect(lines.map(activityLevel)).toEqual(["work", "neutral", "neutral", "agent", "neutral", "neutral", "neutral", "error", "neutral"]);
+    expect(filterActivity(lines, "studio", "any")).toEqual([studio]);
+    expect(filterActivity(lines, "agent", "any")).toEqual([agent, error]);
+    expect(filterActivity(lines, "any", "agent")).toEqual([agent]);
+    expect(filterActivity(lines, "any", "error")).toEqual([error]);
+    expect(filterActivity(lines, "any", "neutral")).toEqual(fixtures.filter((row) => row !== studio && row !== agent && row !== error));
+    expect(filterActivity(lines, "any", "any")).toEqual(fixtures);
   });
 
-  it("keeps unknown non-agent tones neutral without hiding legacy entries", () => {
+  it("keeps unknown tones neutral without changing an explicit studio level", () => {
     const studio = activity(1, "studio", "work");
     const legacy = [{ ...studio, tone: "notice" }, { ...studio, id: 2, tone: "" }, { ...studio, id: 3, tone: undefined }];
     const agent = { ...legacy[0], id: 4, source: "agent" as const };
     const explicitAgent = activity(5, "studio", "agent");
     const lines = [...legacy, agent, explicitAgent];
 
-    expect(lines.map(activityLevel)).toEqual(["neutral", "neutral", "neutral", "agent", "agent"]);
-    expect(filterActivity(lines, "any", "neutral")).toEqual(legacy);
-    expect(filterActivity(lines, "any", "agent")).toEqual([agent, explicitAgent]);
-    expect(filterActivity(lines, "agent", "any")).toEqual([agent]);
+    expect(lines.map(activityLevel)).toEqual(["neutral", "neutral", "neutral", "neutral", "agent"]);
+    expect(filterActivity(lines, "any", "neutral")).toEqual([...legacy, agent]);
+    expect(filterActivity(lines, "any", "agent")).toEqual([explicitAgent]);
+    expect(filterActivity(lines, "studio", "any")).toEqual([explicitAgent]);
+    expect(filterActivity(lines, "agent", "any")).toEqual([]);
     expect(filterActivity(lines, "any", "any")).toEqual(lines);
   });
 

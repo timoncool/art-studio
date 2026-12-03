@@ -14,13 +14,18 @@ export type EngineRefusal = Shown & {
   downloadStatus?: Exclude<DownloadStatus, "downloading" | "completed">;
 };
 
-export function hasResumableCatalogueDownload(active: DownloadJob | null | undefined): boolean {
-  return active?.label != null && active.status !== "downloading" && active.status !== "completed";
+export function hasResumableCatalogueDownload(active: DownloadJob | null | undefined, aside?: string | null): boolean {
+  return active?.label != null && (active.status === "paused" || active.status === "interrupted") && active.id !== aside;
 }
 
 export function engineStep(
   state: OfferQueue,
-  { offers, status, fresh }: { offers: EngineOffer[] | null; status: SetupStatus | null; fresh: boolean },
+  { offers, status, fresh, aside }: {
+    offers: EngineOffer[] | null;
+    status: SetupStatus | null;
+    fresh: boolean;
+    aside?: string | null;
+  },
 ): { start: string | null; state: OfferQueue } {
   let { queue, current, refused } = state;
   if (offers !== null) {
@@ -48,7 +53,7 @@ export function engineStep(
 
   let start: string | null = null;
   if (!current && offers !== null && fresh && status &&
-    active?.status !== "downloading" && !hasResumableCatalogueDownload(active) && queue.length > 0) {
+    active?.status !== "downloading" && !hasResumableCatalogueDownload(active, aside) && queue.length > 0) {
     [start, ...queue] = queue;
     current = { id: start, downloadId: null };
   }

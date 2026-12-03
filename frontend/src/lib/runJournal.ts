@@ -58,9 +58,14 @@ export function appliedSettings(settings: RunLine["settings"], locale?: string):
 export type ActivitySource = JournalLine["source"] | "any";
 type NormalizedActivityLevel = JournalLine["tone"] | "neutral";
 export type ActivityLevel = NormalizedActivityLevel | "any";
-export type ActivityLine = Omit<JournalLine, "tone"> & { tone?: string };
+export type ActivityLine = Omit<JournalLine, "source" | "tone" | "text"> & {
+  source?: string | null;
+  tone?: string | null;
+  text?: string | null;
+};
 
 export function activityLevel(line: ActivityLine): NormalizedActivityLevel {
+  if (line.source !== "studio" && line.source !== "agent") return "neutral";
   switch (line.tone) {
     case "work":
     case "done":
@@ -68,10 +73,14 @@ export function activityLevel(line: ActivityLine): NormalizedActivityLevel {
     case "agent":
       return line.tone;
     default:
-      return line.source === "agent" ? "agent" : "neutral";
+      return "neutral";
   }
 }
 
 export function filterActivity(lines: ActivityLine[], source: ActivitySource, level: ActivityLevel): ActivityLine[] {
-  return lines.filter((line) => (source === "any" || line.source === source) && (level === "any" || activityLevel(line) === level));
+  return lines.filter((line) => {
+    const classifiedLevel = activityLevel(line);
+    return (source === "any" || (classifiedLevel !== "neutral" && line.source === source))
+      && (level === "any" || classifiedLevel === level);
+  });
 }

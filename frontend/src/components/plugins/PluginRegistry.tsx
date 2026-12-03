@@ -89,7 +89,7 @@ export default function PluginRegistry() {
       {state.kind === "error" && (
         <div className="space-y-2">
           <p role="alert" className="text-[13px] text-[var(--color-warn)]">{t("pluginRegistry.error")}</p>
-          <button type="button" onClick={retry} className={button}>
+          <button type="button" onClick={() => { heading.current?.focus(); retry(); }} className={button}>
             {t("shell.problem.retry")}
           </button>
         </div>
@@ -110,7 +110,16 @@ export default function PluginRegistry() {
                   {!plugin.blocked && (
                     <button type="button" className={button} disabled={pending}
                       aria-describedby={`${title}-${plugin.manifest.id}`}
-                      onClick={(event) => plugin.enabled ? void change(plugin, false) : setApproval({ plugin, trigger: event.currentTarget })}>
+                      onClick={(event) => {
+                        const trigger = event.currentTarget;
+                        if (mutation.current) return;
+                        if (plugin.enabled) {
+                          if (document.activeElement === trigger) heading.current?.focus();
+                          void change(plugin, false);
+                        } else {
+                          setApproval({ plugin, trigger });
+                        }
+                      }}>
                       {t(plugin.enabled ? "pluginRegistry.disableAction" : "pluginRegistry.enableAction")}
                     </button>
                   )}

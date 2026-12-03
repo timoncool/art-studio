@@ -14,6 +14,11 @@ export function usePlanAsk(): void {
     gridOn ? s.negative.trim() : "",
   ]));
   const asked = useRef("");
+  useEffect(() => useSections.subscribe((state, before) => {
+    if (state.revision !== before.revision && useCreate.getState().plan.state !== "idle") {
+      useCreate.setState({ plan: { state: "idle" } });
+    }
+  }), []);
   useEffect(() => {
     if (!loaded || asked.current === planKey) return;
     const timer = window.setTimeout(() => { asked.current = planKey; void askPlan(); }, 320);

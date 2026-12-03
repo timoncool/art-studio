@@ -2075,7 +2075,7 @@
     "branches": "Alternate branches",
     "recovery": "Recovery points",
     "historyState": {"ancestor": "Earlier step", "undone": "Undone step"},
-    "drop": {"mask": "Drop to add a mask", "layer": "Drop to add an image layer", "invalidImage": "This file could not be opened as an image."},
+    "drop": {"altKey": "Hold Alt", "mask": "Drop to add a mask", "layer": "Drop to add an image layer", "invalidImage": "This file could not be opened as an image."},
     "historyStep": "{{reason}} on {{date}}",
     "thumbnailFailed": "The history thumbnail could not be loaded.",
     "projectDocuments": "Canvas documents",
