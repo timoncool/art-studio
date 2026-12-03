@@ -244,10 +244,20 @@ fn running<'a>(doc: &'a Doc, listed: &'a families::Family, vram: u64, disk: &dyn
         .or(in_use)
 }
 
+#[derive(Clone, Copy)]
+struct ModelFiles<'a> {
+    root: &'a Path,
+    disk: &'a dyn families::Disk,
+    vram: u64,
+    /// Cards can offer an install against these settings. Run resolution needs only the model files.
+    download_models_root: Option<&'a Path>,
+}
+
 /// A family of the catalogue as a model: the quantization chosen for it once on disk, else the one on disk,
 /// else the one chosen for a card of `vram` bytes, with a file for each slot. None when no engine of this build
 /// offers the family or it lists no files.
-fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Path, disk: &dyn families::Disk, vram: u64, chosen: Option<&str>) -> Option<(Card, Resolved)> {
+fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, source: ModelFiles<'_>, chosen: Option<&str>) -> Option<(Card, Resolved)> {
+    let ModelFiles { root, disk, vram, download_models_root } = source;
     let entry = engines.entries().iter().find(|entry| entry.id == listed.engine)?;
     let manifest = entry.engine.describe();
     let family = manifest.family(&listed.id)?;
@@ -281,7 +291,12 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
         .with_missing_part(explicit_keys().next());
     let mut card = card(&listed.id, &listed.name, &manifest, family, unavailable, &components);
     if manifest.place == Place::Local {
-        card.model_parts = Some(ModelParts { quant: quant.clone(), missing: missing_parts(doc, listed, &files, &blocked, &explicitly_missing) });
+        let offer = |file: &PartFile| {
+            let models_root = download_models_root?;
+            let bytes = crate::app::exact_part_download_bytes(doc, root, models_root, vram, &listed.id, quant, &file.id)?;
+            Some(PartDownload { family: listed.id.clone(), quant: quant.clone(), only: [file.id.clone()], bytes })
+        };
+        card.model_parts = Some(ModelParts { quant: quant.clone(), missing: missing_parts(doc, listed, &files, &blocked, &explicitly_missing, offer) });
     }
     Some((card, resolved(&manifest, family, model, Some(quant.clone()))))
 }
@@ -297,7 +312,7 @@ fn missing_selected_parts<'a>(listed: &'a families::Family, files: &[PartFile], 
     }).collect()
 }
 
-fn missing_parts(doc: &Doc, listed: &families::Family, files: &[PartFile], blocked: &[String], explicitly_missing: &[&str]) -> Vec<MissingPart> {
+fn missing_parts(doc: &Doc, listed: &families::Family, files: &[PartFile], blocked: &[String], explicitly_missing: &[&str], offer: impl Fn(&PartFile) -> Option<PartDownload>) -> Vec<MissingPart> {
     listed.slots.iter().filter_map(|slot| {
         let blocking = blocked.contains(&slot.slot);
         let file = files.iter().find(|file| file.slot.as_deref() == Some(&slot.slot));
@@ -325,8 +340,7 @@ fn missing_parts(doc: &Doc, listed: &families::Family, files: &[PartFile], block
             role: slot.role,
             requirement,
             reason,
-            // The install route must verify its exact family/quant/only plan before a download can be offered.
-            download: None,
+            download: if reason == MissingPartReason::MissingFile { file.and_then(&offer) } else { None },
         })
     }).collect()
 }
@@ -407,24 +421,26 @@ fn set_id(listed: &families::Family, files: &[PartFile], root: &Path, local: &[L
     }
 }
 
-fn all(engines: &Engines) -> Vec<(Card, Resolved)> {
+fn all(engines: &Engines, offer_part_downloads: bool) -> Vec<(Card, Resolved)> {
     let (root, doc, vram) = (engines.root(), families::doc(), engines.card_for_choice());
-    let selection = crate::engines::selection::load_selection(&crate::app::models_root(root));
+    let models_root = crate::app::models_root(root);
+    let selection = crate::engines::selection::load_selection(&models_root);
     let disk = families::Folder::new(root).with_selection(&selection);
+    let source = ModelFiles { root, disk: &disk, vram, download_models_root: offer_part_downloads.then_some(models_root.as_path()) };
     doc.families
         .iter()
-        .filter_map(|listed| of_listed(doc, listed, engines, root, &disk, vram, chosen_quant(&selection, &listed.id).as_deref()))
+        .filter_map(|listed| of_listed(doc, listed, engines, source, chosen_quant(&selection, &listed.id).as_deref()))
         .chain(engines.entries().iter().flat_map(of_entry))
         .collect()
 }
 
 pub(crate) fn cards(engines: &Engines) -> Vec<Card> {
-    all(engines).into_iter().map(|(card, _)| card).collect()
+    all(engines, true).into_iter().map(|(card, _)| card).collect()
 }
 
 /// The model a recipe names; `None` when there is no such model.
 pub(crate) fn resolve(engines: &Engines, id: &str) -> Option<Resolved> {
-    all(engines).into_iter().find(|(card, _)| card.id == id).map(|(_, resolved)| resolved)
+    all(engines, false).into_iter().find(|(card, _)| card.id == id).map(|(_, resolved)| resolved)
 }
 
 /// The largest quantization of the family that is smaller than the one in use and stays on this card whole;
@@ -481,6 +497,10 @@ pub(crate) fn with_smaller_quant(problems: &mut [crate::engines::Problem], quant
 
 #[cfg(test)]
 mod tests {
+    fn fixture_files<'a>(root: &'a Path, disk: &'a dyn families::Disk) -> ModelFiles<'a> {
+        ModelFiles { root, disk, vram: 0, download_models_root: None }
+    }
+
     fn encoder_bytes(mark: &str) -> Vec<u8> {
         let header = serde_json::json!({
             "model.language_model.embed_tokens.weight": { "shape": [4, 2560] },
@@ -593,19 +613,21 @@ mod tests {
         entry.sha256 = crate::setup::read_and_keep_sha256(root.path(), &entry.dest, "").unwrap();
         let engine = Engines::bare();
         let auto = families::Folder::new(root.path());
-        let (_, present) = of_listed(&doc, &family, &engine, root.path(), &auto, 0, None).unwrap();
+        let (_, present) = of_listed(&doc, &family, &engine, fixture_files(root.path(), &auto), None).unwrap();
         assert!(present.model.set.parts.iter().any(|part| part.slot == "tae"));
         let selected_file = crate::families::files_of(&doc, &family, &families::pick(&doc, &family, 0, &auto, None).unwrap().chosen, &auto)
             .into_iter().find(|part| part.slot.as_deref() == Some("tae")).unwrap();
         let token = selected_file.selection_id.unwrap();
         let prefs = serde_json::json!({ (key): token });
         let selected = families::Folder::new(root.path()).with_selection(&prefs);
-        let (_, present) = of_listed(&doc, &family, &engine, root.path(), &selected, 0, None).unwrap();
+        let (_, present) = of_listed(&doc, &family, &engine, fixture_files(root.path(), &selected), None).unwrap();
         assert!(present.model.set.parts.iter().any(|part| part.slot == "tae"));
 
         std::fs::remove_file(dest).unwrap();
         let selected = families::Folder::new(root.path()).with_selection(&prefs);
-        let (card, gone) = of_listed(&doc, &family, &engine, root.path(), &selected, 0, None).unwrap();
+        let models_root = root.path().join("model-settings");
+        let source = ModelFiles { download_models_root: Some(&models_root), ..fixture_files(root.path(), &selected) };
+        let (card, gone) = of_listed(&doc, &family, &engine, source, None).unwrap();
         assert!(card.unavailable.is_some_and(|reason| reason.detail.contains(key)));
         let parts = card.model_parts.unwrap();
         let decoder = parts.missing.iter().find(|part| part.slot == "tae").unwrap();
@@ -614,7 +636,7 @@ mod tests {
         assert!(decoder.download.is_none());
         let request = art_engine_api::Request::new("flux3-klein", art_engine_api::Operation::Create, "a kite", 1024, 1024, 2, 7);
         assert!(matches!(engine.plan(&gone.model, &request), Err(EngineError::MissingFile { path }) if path == key));
-        let (automatic, auto) = of_listed(&doc, &family, &engine, root.path(), &families::Folder::new(root.path()), 0, None).unwrap();
+        let (automatic, auto) = of_listed(&doc, &family, &engine, fixture_files(root.path(), &families::Folder::new(root.path())), None).unwrap();
         let parts = automatic.model_parts.unwrap();
         assert!(parts.missing.iter().any(|part| part.slot == "tae" && part.reason == MissingPartReason::MissingFile));
         assert!(!matches!(engine.plan(&auto.model, &request), Err(EngineError::MissingFile { path }) if path == key));
@@ -758,9 +780,11 @@ mod tests {
 
         let engines = Engines::bare();
         let disk = families::Folder::new(root.path());
-        let (card, resolved) = of_listed(&doc, &flux, &engines, root.path(), &disk, 0, Some("Q8_0")).unwrap();
+        let models_root = root.path().join("model-settings");
+        let source = ModelFiles { download_models_root: Some(&models_root), ..fixture_files(root.path(), &disk) };
+        let (card, resolved) = of_listed(&doc, &flux, &engines, source, Some("Q8_0")).unwrap();
         let other = doc.family("krea2-turbo").unwrap();
-        let (other_card, _) = of_listed(&doc, other, &engines, root.path(), &disk, 0, None).unwrap();
+        let (other_card, _) = of_listed(&doc, other, &engines, source, None).unwrap();
         let body = serde_json::to_value(&card).unwrap();
         let parts = card.model_parts.unwrap();
         assert_eq!(parts.quant, "Q8_0");
@@ -784,8 +808,17 @@ mod tests {
         assert_eq!(missing[0]["reason"], "unrecognised");
         assert_eq!(missing[1]["requirement"], "one_of");
         assert!(!missing[0]["label"].as_str().unwrap().is_empty());
-        assert!(missing.iter().all(|part| part.get("download").is_some_and(serde_json::Value::is_null)));
+        assert!(missing[0].get("download").is_some_and(serde_json::Value::is_null));
+        for (part, id) in [(1, "image-vae-flux2"), (2, "image-tae-flux2")] {
+            assert_eq!(missing[part]["download"], serde_json::json!({
+                "family": "flux3-klein", "quant": "Q8_0", "only": [id], "bytes": doc.file(id).unwrap().bytes
+            }));
+        }
         assert_eq!(body["unavailable"]["code"], "not_installed");
+
+        crate::engines::selection::set_selection(&models_root, "offline", "on").unwrap();
+        let (offline, _) = of_listed(&doc, &flux, &engines, source, Some("Q8_0")).unwrap();
+        assert!(offline.model_parts.unwrap().missing.iter().all(|part| part.download.is_none()));
     }
 
     #[test]
@@ -803,9 +836,11 @@ mod tests {
         let engines = Engines::bare();
         let downloads: Vec<&str> = crate::setup::manifest().iter().map(|component| component.id).collect();
         let doc = families::doc();
+        let disk = families::Folder::new(engines.root());
+        let source = fixture_files(engines.root(), &disk);
         for id in ["krea2-turbo", "flux3-klein"] {
             let listed = doc.family(id).unwrap();
-            let (card, _) = of_listed(doc, listed, &engines, engines.root(), &families::Folder::new(engines.root()), 0, None).unwrap_or_else(|| panic!("{id}: no engine {} offers it", listed.engine));
+            let (card, _) = of_listed(doc, listed, &engines, source, None).unwrap_or_else(|| panic!("{id}: no engine {} offers it", listed.engine));
             for component in &card.components {
                 assert!(!cfg!(windows) && component.starts_with("sd-engine") || downloads.contains(&component.as_str()), "{id}: {component} is not in the manifest of downloads");
             }
@@ -828,16 +863,16 @@ mod tests {
             std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
             std::fs::write(dest, vec![0u8; bytes as usize]).unwrap();
         }
-        let parts = |doc: &Doc| of_listed(doc, &listed, &engines, root.path(), &families::Folder::new(root.path()), 0, None).unwrap().1.model.set.parts.len();
+        let parts = |doc: &Doc| of_listed(doc, &listed, &engines, fixture_files(root.path(), &families::Folder::new(root.path())), None).unwrap().1.model.set.parts.len();
         assert_eq!(parts(&doc), 3);
         // the next revision of the catalogue pins another build of the model: the file on disk is still the model
         small(&mut doc, "image-krea2-turbo", 9);
-        let (card, resolved) = of_listed(&doc, &listed, &engines, root.path(), &families::Folder::new(root.path()), 0, None).unwrap();
+        let (card, resolved) = of_listed(&doc, &listed, &engines, fixture_files(root.path(), &families::Folder::new(root.path())), None).unwrap();
         assert_eq!(resolved.model.set.parts.len(), 3);
         assert!(card.unavailable.as_ref().is_none_or(|reason| !reason.detail.contains("krea2-turbo-Q4_K_M.gguf")), "{:?}", card.unavailable);
         // a model whose file is not there at all still says so
         std::fs::remove_file(root.path().join("models/image/krea2-turbo-Q4_K_M.gguf")).unwrap();
-        let (card, _) = of_listed(&doc, &listed, &engines, root.path(), &families::Folder::new(root.path()), 0, None).unwrap();
+        let (card, _) = of_listed(&doc, &listed, &engines, fixture_files(root.path(), &families::Folder::new(root.path())), None).unwrap();
         assert!(card.unavailable.is_some_and(|reason| reason.code == "not_installed" && reason.detail.contains("krea2-turbo-Q4_K_M.gguf")));
     }
 
