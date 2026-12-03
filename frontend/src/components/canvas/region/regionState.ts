@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { ApiError, JobCancelledError } from "../../../lib/api";
 import { art, type ModelCard, type Sides, type Size, type SizeRule } from "../../../lib/art";
 import { useCanvas } from "../canvasStore";
+import type { CanvasHost } from "../canvasTypes";
 import type { GeneratedSource } from "../generatedLayer";
 import { layerCoverage } from "./layerCoverage";
 import {
@@ -18,6 +19,13 @@ export const MAX_FRAME_PIXELS = 16 * 1024 * 1024;
 export const band = (area: Area) => area.expansion + Math.max(area.blend, 3 * area.softness + 8);
 export const fullBounds = (size: Size): Bounds => ({ x: 0, y: 0, width: size.width, height: size.height });
 const sameSize = (a: Size, b: Size) => a.width === b.width && a.height === b.height;
+export type RegionHost = Host & Partial<Pick<CanvasHost, "readCompositeStamp">>;
+
+export function requireSourceStamp(expected: CompositeStamp, live: CompositeStamp | null | undefined) {
+  if (!live || live.incarnation !== expected.incarnation || live.generation !== expected.generation || !sameSize(expected, live)) {
+    throw new ApiError("source_changed", "");
+  }
+}
 
 export function defaultOperation(kind: "whole" | "object" | "area" | "empty", words: string, outside: boolean): Operation {
   if (outside) return "extend";
@@ -396,9 +404,10 @@ export type Draft = {
 export type Staged = {
   id: string; source: string; status: "accepted" | "to_check"; bounds: Bounds;
   size: Size; run: RepeatableRun | null; review: Review | null;
+  sourceStamp?: CompositeStamp;
   receipt?: Readonly<{ workId: string; launch: LaunchReceipt }>;
 };
-type Pending = { run: RepeatableRun; ticket: Ticket; remaining: string[] };
+type Pending = { run: RepeatableRun; ticket: Ticket; remaining: string[]; sourceStamp?: CompositeStamp };
 type DocState = {
   draft: Draft; staged: Staged[]; waiting: Pending | null; progress: Progress | null; preparing: boolean;
   error: unknown; last: RepeatableRun | null; cancelled: boolean; stopping: boolean;
@@ -420,8 +429,10 @@ export const useRegion = create<{
   })),
   stage: (key, item) => set((state) => {
     const doc = state.documents[key] ?? initialState;
-    if (doc.staged.some(({ id }) => id === item.id)) return state;
-    return { documents: { ...state.documents, [key]: { ...doc, staged: [...doc.staged, item] } } };
+    const existing = doc.staged.find(({ id }) => id === item.id);
+    if (existing && (existing.run || !item.run)) return state;
+    const staged = existing ? doc.staged.map((candidate) => candidate === existing ? item : candidate) : [...doc.staged, item];
+    return { documents: { ...state.documents, [key]: { ...doc, staged } } };
   }),
 }));
 
@@ -451,6 +462,7 @@ export async function stageJob(key: string, pending: Pending, signal: AbortSigna
         id: result.work, source: pending.run.source_work, status: result.status, size: pending.run.size,
         bounds: pending.run.bounds, run: pending.run,
         review: review && failed ? { step: review.step, check: failed.name, value: failed.value, limit: failed.limit } : null,
+        ...(pending.sourceStamp ? { sourceStamp: pending.sourceStamp } : {}),
         ...(launch ? { receipt: { workId: result.work, launch } } : {}),
       });
       remaining = remaining.slice(1);
@@ -466,12 +478,11 @@ export async function stageJob(key: string, pending: Pending, signal: AbortSigna
   }
 }
 
-export async function insertResult(host: Host, staged: Staged, name: string, hidden: boolean, signal: AbortSignal, current: () => Host): Promise<string> {
+export async function insertResult(host: RegionHost, staged: Staged, name: string, hidden: boolean, signal: AbortSignal, current: () => RegionHost): Promise<string> {
   signal.throwIfAborted();
   if (staged.status !== "accepted") throw new ApiError("review_no_candidate", "");
   // A staged full-size image must never cover edits made after its immutable input was chosen.
   if (staged.source !== host.doc.sourceWork || !sameSize(host.doc, staged.size)) throw new ApiError("source_changed", "");
-  if (host.doc.layers.some((layer) => layer.meta.regionWork === staged.id)) throw new ApiError("result_invalid", "");
   const stamp = staged.run?.compositeStamp;
   if (stamp && (!host.acceptComposite || !validStamp(stamp, host.doc) || staged.run?.source_work !== staged.source)) {
     throw new ApiError("source_changed", "");
@@ -481,9 +492,22 @@ export async function insertResult(host: Host, staged: Staged, name: string, hid
   if (launch && (!stamp || launch.stamp !== stamp || launch.kind !== staged.run?.kind ||
       launch.head !== staged.run.sourceHead || launch.head.pid !== host.doc.pid || launch.head.docId !== host.doc.id ||
       !sameSize(launch.head, host.doc))) throw new ApiError("source_changed", "");
+  const checkCurrent = () => {
+    const live = current();
+    if (live.doc.layers.some((layer) => layer.meta.regionWork === staged.id)) throw new ApiError("result_invalid", "");
+    if (live.doc !== host.doc) throw new ApiError("source_changed", "");
+    if (staged.sourceStamp) requireSourceStamp(staged.sourceStamp, live.readCompositeStamp?.());
+    else if (stamp && live.readCompositeStamp) requireSourceStamp(stamp, live.readCompositeStamp());
+    if (staged.run && "layerMask" in staged.run && layerMaskName(live, staged.run.layerMask) === undefined) {
+      throw new ApiError("source_changed", "");
+    }
+    return live;
+  };
+  checkCurrent();
   const source = staged.source;
   const work = await regionApi.work(staged.id);
   signal.throwIfAborted();
+  checkCurrent();
   if (work.id !== staged.id || work.parent?.work !== source || work.id === source) throw new ApiError("result_invalid", "");
   const resize = staged.run?.kind === "extend" ? staged.run.resize : undefined;
   const recipeSource = work.recipe?.source;
@@ -511,14 +535,16 @@ export async function insertResult(host: Host, staged: Staged, name: string, hid
       sourceHeads: [launch.head], mediaIds: { source: launch.source, ...(launch.kind === "region" ? { mask: launch.mask } : {}) },
     };
   }
-  if (!stamp) await verifySource(host, signal);
+  if (!stamp) {
+    await verifySource(host, signal);
+    checkCurrent();
+  }
   requireSize(work, resize ?? staged.size);
   const blob = await regionApi.file(staged.id, signal);
   signal.throwIfAborted();
   await verifyImageSize(blob, resize ?? staged.size, signal);
   signal.throwIfAborted();
-  const live = current();
-  if (live.doc !== host.doc) throw new ApiError("source_changed", "");
+  const live = checkCurrent();
   const draft = {
     name, png: blob.slice(0, blob.size, "image/png"), workId: staged.id, visible: !hidden,
     meta: {

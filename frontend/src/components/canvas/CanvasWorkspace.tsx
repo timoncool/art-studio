@@ -36,7 +36,7 @@ function CanvasProblem({ problem }: { problem: Problem }) {
 
 function Addon({ Component, base, slots, tab, setBusy }: {
   Component: ComponentType<CanvasAddonProps>;
-  base: Omit<CanvasHost, "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy" | "captureComposite" | "acceptComposite">;
+  base: Omit<CanvasHost, "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy" | "readCompositeStamp" | "captureComposite" | "acceptComposite">;
   slots: Slots; tab: CanvasTab; setBusy(active: boolean): void;
 }) {
   const { t } = useTranslation();
@@ -48,12 +48,21 @@ function Addon({ Component, base, slots, tab, setBusy }: {
   }, []);
   const { key, incarnation } = tab;
   const methods = useMemo(() => {
+    const isCurrent = (store: ReturnType<typeof useCanvas.getState>) =>
+      live.current && store.active === key && store.tabs[key]?.incarnation === incarnation;
     const check = () => {
       const store = useCanvas.getState();
-      if (!live.current || store.active !== key || store.tabs[key]?.incarnation !== incarnation) throw canvasError("canvas_stale_action");
+      if (!isCurrent(store)) throw canvasError("canvas_stale_action");
       return store;
     };
     return {
+      readCompositeStamp: (() => {
+        const store = useCanvas.getState();
+        if (!isCurrent(store)) return null;
+        const { generation, doc: { width, height }, previews, transitioning, painting, pendingStroke } = store.tabs[key];
+        if (previews.size || transitioning || painting || pendingStroke) return null;
+        return { incarnation, generation, width, height };
+      }) satisfies CanvasHost["readCompositeStamp"],
       captureComposite: (async () => {
         const store = check();
         const start = store.tabs[key];
@@ -97,6 +106,7 @@ function Addon({ Component, base, slots, tab, setBusy }: {
           const generated = draft.meta?.generatedSource;
           const source = generated?.sourceHeads[0];
           if (stamp.incarnation !== incarnation || stamp.generation !== current.generation || current.previews.size ||
+            current.transitioning || current.painting || current.pendingStroke ||
             stamp.width !== current.doc.width || stamp.height !== current.doc.height) throw canvasError("canvas_stale_action");
           if (!generated || generated.workId !== draft.workId || !source || source.head !== current.head ||
               source.docId !== current.doc.id || source.pid !== current.doc.pid) throw canvasError("canvas_stale_action");
@@ -211,7 +221,7 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
       toViewport: (point) => getSurface().toViewport(point),
       sample: (point) => getSurface().sample(point),
     } satisfies Omit<CanvasHost, "doc" | "viewport" | "selection" | "tool" | "settings" | "activeLayerId" | "temporaryPan" | "tools"
-      | "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy" | "captureComposite" | "acceptComposite">;
+      | "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy" | "readCompositeStamp" | "captureComposite" | "acceptComposite">;
   }, [key, incarnation, surface]);
 
   const { rail, options, viewport, properties, results, finishing } = slots;
