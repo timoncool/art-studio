@@ -980,6 +980,8 @@
       "notPicture": "Ese archivo no es una imagen. Añade un archivo PNG, JPEG o WebP.",
       "notKept": "No se guardó la imagen ({{code}}). Comprueba que el estudio esté en marcha y que haya espacio en el disco, y vuelve a añadirla.",
       "recallNone": "Esa obra no se hizo con palabras, así que no hay prompt que recuperar.",
+      "recallFileUnreadable": "No se pudieron leer los ajustes guardados en el PNG.",
+      "recallFileUnsupported": "Los ajustes guardados requieren un modelo o una función que aquí no está disponible.",
       "recallFailed": "No se pudo leer el prompt de la obra ({{code}}). Comprueba que el estudio esté en marcha y suéltala de nuevo.",
       "cut": "El modelo admite {{limit}} referencias como máximo: se desactivaron {{removed}} del final. Activa otra de nuevo para cambiarla.",
       "switchOff": "Este modelo admite {{limit}} referencias como máximo: se desactivaron {{count}} del final. Vuelven con un modelo que admita más.",

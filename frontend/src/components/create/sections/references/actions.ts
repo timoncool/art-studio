@@ -1,12 +1,15 @@
 import { art, sizeFor } from "../../../../lib/art";
-import { recalled } from "../../createLogic";
+import { currentProjectVersion } from "../../../projects/current";
+import { MAX_COUNT, recalled } from "../../createLogic";
 import { useCreate } from "../../createStore";
 import { useKept } from "../../form/kept";
-import { canonicalSizes, choiceOf, sizeNow } from "../../form/size";
-import { recallSections } from "../../sections";
+import { fieldsOf } from "../../form/settings";
+import { accepts, canonicalSizes, choiceOf, sizeNow } from "../../form/size";
+import { recallSections, useSections } from "../../sections";
 import { fromWorks } from "../../taskViews";
 import { addVerdict, aspectOfShape, codeOf, cropToShape, nearestAspect, sameShape, shapeOf, type Layout, type Slot } from "./logic";
 import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setLayout, setNotice, useReferences } from "./store";
+import { readPngRecipe } from "./recipeDrop";
 
 /** The data type a work of the feed or the library carries while it is dragged. */
 export const WORK_TYPE = "application/x-art-work";
@@ -40,6 +43,71 @@ export function takeDrop(data: DataTransfer): void {
   const work = data.getData(WORK_TYPE);
   if (work) void addReference(work);
   else void addFiles(Array.from(data.files).filter((file) => file.type.startsWith("image/")));
+}
+
+const recalledFields = [
+  "modelId", "prompt", "negative", "mode", "modePrompt", "activeTask", "activeUnit",
+  "aspect", "budget", "exactSize", "count", "steps", "guidance", "sampler", "scheduler", "raw", "seed", "seedMode",
+] as const;
+
+/** Only the prompt composer interprets native PNG metadata as a recipe. */
+export async function takeComposerDrop(data: DataTransfer, signal: AbortSignal): Promise<void> {
+  const work = data.getData(WORK_TYPE);
+  if (work) return recallWork(work);
+  const files = Array.from(data.files);
+  const file = files[0];
+  if (files.length !== 1 || !file || file.type !== "image/png") {
+    return takeDrop(data);
+  }
+
+  let stale = false;
+  const project = currentProjectVersion();
+  const stops = [
+    useCreate.subscribe((next, prior) => {
+      if (recalledFields.some((field) => next[field] !== prior[field])) stale = true;
+    }),
+    useSections.subscribe((next, prior) => {
+      if (next.revision !== prior.revision) stale = true;
+    }),
+  ];
+
+  let read;
+  try {
+    read = await readPngRecipe(file);
+  } catch {
+    if (!stale && !signal.aborted && currentProjectVersion() === project) {
+      setNotice({ key: "create.refs.recallFileUnreadable" });
+    }
+    return;
+  } finally {
+    stops.forEach((stop) => stop());
+  }
+  if (stale || signal.aborted || currentProjectVersion() !== project) return;
+  if (read.kind === "none") {
+    await addFiles(files);
+    return;
+  }
+  if (read.kind === "invalid") {
+    setNotice({ key: read.reason === "unsupported_recipe" ? "create.refs.recallFileUnsupported" : "create.refs.recallFileUnreadable" });
+    return;
+  }
+
+  const { recipe } = read;
+  const form = useCreate.getState();
+  const model = form.models.find((card) => card.id === recipe.model);
+  const { width, height } = recipe;
+  const validSize = width === undefined && height === undefined ||
+    width !== undefined && height !== undefined && !!model && accepts(model.size, { width, height });
+  const fields = model ? fieldsOf(model) : [];
+  const supportedSettings = (["guidance", "sampler", "scheduler"] as const)
+    .every((field) => recipe[field] === undefined || fields.includes(field));
+  if (!model?.caps.create || model.unavailable || !validSize ||
+    (recipe.negative && !model.caps.negative_prompt) || (recipe.count ?? 1) > MAX_COUNT ||
+    !supportedSettings || form.recallRecipe(recipe)) {
+    setNotice({ key: "create.refs.recallFileUnsupported" });
+    return;
+  }
+  form.setForm({ seed: recipe.seed === undefined ? "" : String(recipe.seed), seedMode: recipe.seed === undefined ? "random" : "locked" });
 }
 
 /** A work dropped on the prompt field brings its prompt and settings back, as a click on its task does. */

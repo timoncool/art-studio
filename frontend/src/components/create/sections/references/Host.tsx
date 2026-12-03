@@ -5,7 +5,7 @@ import type { ModelCard } from "../../../../lib/art";
 import { useCommands } from "../../../../lib/commands";
 import { useCreate } from "../../createStore";
 import { useSize } from "../../form/hooks";
-import { addFiles, carriesPicture, copyTag, cropToForm, layOutToForm, recallWork, takeDrop, WORK_TYPE } from "./actions";
+import { addFiles, carriesPicture, copyTag, cropToForm, layOutToForm, takeComposerDrop, WORK_TYPE } from "./actions";
 import { addVerdict, formatReferenceSize, layoutSize, limitOf, mentionAt, offered, pasteIsPicture, problemList, withMention, type Mention } from "./logic";
 import { applyFix, clear, cutTo, dismissNotice, dismissOffer, undoRemoval, urlOf, useReferences } from "./store";
 
@@ -84,6 +84,7 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
     const field = box.current;
     const composer = field?.closest(".cr-composer");
     if (!field || !composer) return;
+    let pending: AbortController | undefined;
     const onOver = (event: Event) => {
       const data = (event as DragEvent).dataTransfer;
       if (!carriesPicture(data)) return;
@@ -98,14 +99,15 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
       setOver(null);
       if (!carriesPicture(data) || !data) return;
       event.preventDefault();
-      const work = data.getData(WORK_TYPE);
-      if (work) void recallWork(work);
-      else takeDrop(data);
+      pending?.abort();
+      pending = new AbortController();
+      void takeComposerDrop(data, pending.signal);
     };
     composer.addEventListener("dragover", onOver);
     composer.addEventListener("dragleave", onLeave);
     composer.addEventListener("drop", onDrop);
     return () => {
+      pending?.abort();
       composer.removeEventListener("dragover", onOver);
       composer.removeEventListener("dragleave", onLeave);
       composer.removeEventListener("drop", onDrop);
