@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CatalogFailure, type Entry, type FileAsk, type Page, type SourceInfo } from "../src/lib/catalog";
 
 const entryOf = vi.fn();
@@ -39,6 +39,55 @@ beforeEach(() => {
     lineages: {}, pictures: {}, pictureProblems: {}, presets: {}, presetProblem: null, hiddenBases: [], ignored: [], banned: [], favourites: [], favouritesOnly: false, rereadProblem: null, hide: { installed: false, early: false, paid: false, banned: true },
   });
   usePicks.setState({ picks: [] });
+});
+
+describe("the saved 18+ setting", () => {
+  const adultKey = "art-studio:models-adult";
+
+  afterEach(() => {
+    localStorage.removeItem(adultKey);
+  });
+
+  it("starts with 18+ off in a clean profile without saving a choice", async () => {
+    localStorage.removeItem(adultKey);
+    vi.resetModules();
+    const { useModels: fresh } = await import("../src/components/models/modelsStore");
+    expect(fresh.getState().adult).toBe(false);
+    expect(localStorage.getItem(adultKey)).toBeNull();
+  });
+
+  it.each([
+    { before: "0", after: "1", adult: true, adultParam: "1" },
+    { before: "1", after: "0", adult: false, adultParam: null },
+  ])("switches from $before to $after in one click and keeps the choice after restart", async ({ before, after, adult, adultParam }) => {
+    localStorage.setItem(adultKey, before);
+    vi.resetModules();
+    const { useModels: fresh } = await import("../src/components/models/modelsStore");
+    expect(fresh.getState().adult).toBe(!adult);
+    fresh.setState({ sources: [civitai] });
+    fresh.getState().setTab("civitai");
+    search.mockClear();
+
+    fresh.getState().setAdult(!fresh.getState().adult);
+    expect(fresh.getState().adult).toBe(adult);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(new URLSearchParams(search.mock.calls[0][0]).get("adult")).toBe(adultParam);
+    expect(localStorage.getItem(adultKey)).toBe(after);
+
+    vi.resetModules();
+    const { useModels: restarted } = await import("../src/components/models/modelsStore");
+    expect(restarted.getState().adult).toBe(adult);
+  });
+
+  it("reports an invalid stored value and leaves 18+ off", async () => {
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    localStorage.setItem(adultKey, "true");
+    vi.resetModules();
+    const { useModels: fresh } = await import("../src/components/models/modelsStore");
+    expect(fresh.getState().adult).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`"${adultKey}" is invalid`));
+  });
 });
 
 describe("reading an open page again", () => {

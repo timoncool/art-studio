@@ -8,6 +8,7 @@ export const MINE = "mine";
 export const RECOMMENDED = "recommended";
 
 const ADULT_KEY = "art-studio:models-adult";
+const ADULT_DEFAULT = false;
 const TILE_KEY = "art-studio:models-tile";
 const FILTERS_KEY = "art-studio:models-filters";
 const HIDE_KEY = "art-studio:models-hide";
@@ -169,9 +170,14 @@ export const useModels = create<State>((set, get) => {
     keep(PRESETS_KEY, JSON.stringify(presets));
     set({ presets, presetProblem: null });
   };
+  const adultChoice = saved(ADULT_KEY);
+  if (adultChoice !== null && adultChoice !== "0" && adultChoice !== "1") {
+    console.warn(`[models] the setting kept under "${ADULT_KEY}" is invalid, 18+ is disabled`);
+  }
   return {
     sources: [], sourcesPhase: "idle", sourcesProblem: null, tab: MINE, filters: {}, mineText: "",
-    adult: saved(ADULT_KEY) === "1", tile: clampTile(Number(saved(TILE_KEY) ?? TILE_DEFAULT)),
+    adult: adultChoice === null ? ADULT_DEFAULT : adultChoice === "1",
+    tile: clampTile(Number(saved(TILE_KEY) ?? TILE_DEFAULT)),
     items: [], next: null, phase: "idle", problem: null, loadingMore: false, moreProblem: null,
     opened: null, entry: null, entryPhase: "idle", entryProblem: null, version: null, keysOf: null,
     lineages: {}, pictures: {}, pictureProblems: {}, presets: keptPresets(savedJson(PRESETS_KEY)), presetProblem: null, hiddenBases: keptWords(savedJson(BASES_KEY)),
