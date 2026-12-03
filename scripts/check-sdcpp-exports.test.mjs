@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { conditional, requiredExportNames } from './check-sdcpp-abi-manifest.mjs';
 import { checkSdcppExports } from './check-sdcpp-exports.mjs';
 
@@ -10,6 +15,24 @@ const windows = names => ['Dump of file stable-diffusion.dll', '    ordinal hint
 const linux = names => names.map(name => '0000000000041250 T ' + name).join('\n');
 
 const macos = names => names.map(name => '00000000000184b0 T _' + name).join('\n');
+
+const cliPath = fileURLToPath(new URL('./check-sdcpp-exports.mjs', import.meta.url));
+
+function runExportsCli(t, platform, engineReport, ggmlReport) {
+    const directory = mkdtempSync(join(tmpdir(), 'sdcpp-exports-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const engine = join(directory, 'engine report.txt');
+    const ggml = join(directory, 'ggml report.txt');
+    const args = [cliPath, platform, engine];
+    writeFileSync(engine, engineReport);
+    if (ggmlReport !== undefined) {
+        writeFileSync(ggml, ggmlReport);
+        args.push(ggml);
+    }
+    const result = spawnSync(process.execPath, args, { encoding: 'utf8' });
+    if (result.error) throw result.error;
+    return result;
+}
 
 test('accepts Windows dumpbin names and checks ggml only when supplied', () => {
     assert.deepEqual(checkSdcppExports('windows', windows(requiredExportNames)), []);
@@ -78,4 +101,28 @@ test('rejects unsupported platforms and malformed input', () => {
     assert.throws(() => checkSdcppExports('linux', linux(requiredExportNames) + '\ninvalid report'), /Invalid nm -D/);
     assert.throws(() => checkSdcppExports('windows', windows(requiredExportNames) + '\n' + windows([conditional])),
         /one dumpbin/);
+});
+
+test('CLI checks the engine and ggml files independently', t => {
+    const missingEngineName = 'sd_version';
+    const complete = runExportsCli(t, 'linux', linux(requiredExportNames), linux([conditional]));
+    assert.equal(complete.status, 0, complete.stderr);
+    assert.match(complete.stdout, /engine export names match/);
+    assert.doesNotMatch(complete.stdout, /ggml export unverified/);
+
+    const engineMissing = runExportsCli(t, 'linux',
+        linux(requiredExportNames.filter(name => name !== missingEngineName)), linux([conditional, missingEngineName]));
+    assert.equal(engineMissing.status, 1);
+    assert.equal(engineMissing.stderr.trim(), 'Missing engine export: ' + missingEngineName);
+    assert.doesNotMatch(engineMissing.stdout, /engine export names match/);
+
+    const ggmlMissing = runExportsCli(t, 'linux', linux([...requiredExportNames, conditional]), linux([missingEngineName]));
+    assert.equal(ggmlMissing.status, 1);
+    assert.equal(ggmlMissing.stderr.trim(), 'Missing ggml export: ' + conditional);
+});
+
+test('CLI explains which platforms are supported', t => {
+    const result = runExportsCli(t, 'other', linux(requiredExportNames), linux([conditional]));
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Unsupported platform: other\r?\nUsage: .*<windows\|linux\|macos>/);
 });
