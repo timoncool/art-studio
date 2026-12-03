@@ -1466,6 +1466,14 @@
     "retry": "Tentar novamente"
   },
   "library": {
+    "duplicates": {
+      "heading": "Duplicados",
+      "loading": "A procurar duplicados…",
+      "empty": "Nenhum duplicado exato corresponde a estes filtros.",
+      "failed": "Não foi possível carregar os duplicados.",
+      "more": "Mostrar mais",
+      "thumbnail": "Imagem {{index}} de {{count}} no grupo"
+    },
     "promptGroups": {
       "similarAction": "Prompts semelhantes",
       "similarBack": "Voltar aos prompts",

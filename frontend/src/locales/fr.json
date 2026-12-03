@@ -1466,6 +1466,14 @@
     "retry": "Réessayer"
   },
   "library": {
+    "duplicates": {
+      "heading": "Doublons",
+      "loading": "Recherche de doublons…",
+      "empty": "Aucun doublon exact ne correspond à ces filtres.",
+      "failed": "Impossible de charger les doublons.",
+      "more": "Afficher plus",
+      "thumbnail": "Image {{index}} sur {{count}} dans le groupe"
+    },
     "promptGroups": {
       "similarAction": "Prompts similaires",
       "similarBack": "Retour aux prompts",
