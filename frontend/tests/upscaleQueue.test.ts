@@ -191,9 +191,19 @@ describe("opening a queued Upscale in Create", () => {
     expect(useCreate.getState().prompt).toBe("Draft to keep");
   });
 
+  it("restores the recorded source dimensions without submitting", async () => {
+    const scale = { kind: "source_size", width: 512, height: 384 };
+    useQueue.setState({ tasks: [queued({ ...saved, scale })] });
+    expect(await useQueue.getState().duplicate("old-upscale")).toBe(true);
+    expect(useCreate.getState().upscaleRestore).toMatchObject({
+      workId: request.source_work, draft: { scale },
+    });
+    expect(art.createUpscale).not.toHaveBeenCalled();
+  });
+
   it.each([
     { ...saved, scale: null },
-    { ...saved, scale: { kind: "source_size", width: 512, height: 384 } },
+    { ...saved, scale: { kind: "source_size", width: 0, height: 384 } },
     { ...saved, scale: { kind: "factor", factor: 3 } },
     { ...saved, options: null },
     { ...saved, source: { work: "different-work" } },
