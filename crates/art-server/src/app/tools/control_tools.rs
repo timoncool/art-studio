@@ -41,7 +41,7 @@ fn edit_schema() -> Value {
                     "additionalProperties": false,
                     "properties": {
                         "work": { "type": ["string", "null"] }, "input": { "type": ["string", "null"] },
-                        "of": { "type": ["string", "null"] }, "strength": { "type": ["number", "null"] }
+                        "of": { "type": ["string", "null"] }
                     },
                     "oneOf": [
                         { "required": ["work"], "properties": { "work": { "type": "string" }, "input": { "type": "null" } } },

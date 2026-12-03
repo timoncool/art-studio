@@ -1,4 +1,4 @@
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{path::Path, sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 
 use art_engine_api::{
     validate, CancelFlag, Engine, EngineError, EngineManifest, Fit, Loaded, MemoryBudget, ModelFile, ModelSet,
@@ -91,7 +91,7 @@ fn depth_accepts_only_a_bounded_grid_of_positive_finite_meters() {
     assert_eq!(prepare_map(&FixedDepth, Kind::Depth, &Pixels::filled(1, 2, 3, 3)), Err(ControlError::Failed("depth")));
 }
 
-struct EditEngine(art_engine_mock::MockEngine);
+struct EditEngine(art_engine_mock::MockEngine, Arc<AtomicBool>);
 
 impl Engine for EditEngine {
     fn describe(&self) -> EngineManifest {
@@ -111,7 +111,8 @@ impl Engine for EditEngine {
 
     fn plan(&self, _set: &ModelSet, request: &Request, _budget: &MemoryBudget) -> Result<Plan, EngineError> {
         validate(&self.describe().families[0], request)?;
-        Ok(Plan { fit: Fit::Fits, vram_bytes: 0, ram_bytes: 0, seconds: None, strategy: "CPU".into() })
+        let fit = if self.1.load(Ordering::Relaxed) { Fit::DoesNotFit } else { Fit::Fits };
+        Ok(Plan { fit, vram_bytes: 0, ram_bytes: 0, seconds: None, strategy: "CPU".into() })
     }
 
     fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
@@ -195,6 +196,7 @@ async fn preview(router: &Router, map: &Value) -> image::DynamicImage {
     image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap()
 }
 
+#[cfg(debug_assertions)]
 #[tokio::test]
 async fn http_and_mcp_share_maps_and_reference_edits() {
     const CHILD: &str = "ART_TEST_CONTROL_ROUTER_CHILD";
@@ -209,10 +211,11 @@ async fn http_and_mcp_share_maps_and_reference_edits() {
     let root = tempfile::tempdir().unwrap();
     let mut state = AppState::new(root.path());
     let mock = art_engine_mock::MockEngine::set();
+    let blocked = Arc::new(AtomicBool::new(false));
     let other = ModelSet { id: "other-edit".into(), family: "other-edit".into(), parts: Vec::new() };
     let entry = Entry {
         id: "mock".into(),
-        engine: Arc::new(EditEngine(art_engine_mock::MockEngine::new(Duration::ZERO))),
+        engine: Arc::new(EditEngine(art_engine_mock::MockEngine::new(Duration::ZERO), blocked.clone())),
         own_sets: vec![mock, other],
     };
     state.set_engines(Arc::new(Engines::bare().with_replaced(entry)));
@@ -285,10 +288,15 @@ async fn http_and_mcp_share_maps_and_reference_edits() {
     let ask = json!({
         "kind": "color", "map_input": map["input"]["id"], "project": project,
         "recipe": {
-            "model": "mock", "operation": "edit", "prompt": "Recolor the coat.", "source": {"work":source,"strength":0.75},
+            "model": "mock", "operation": "edit", "prompt": "Recolor the coat.", "source": {"work":source},
             "references": [{"work":prior_work},{"input":prior_input}], "steps": 1, "seed": 53, "raw": {"detail": 2}
         }
     });
+    let mut truncated = std::fs::read(state.library.input(&prior_input).unwrap()).unwrap();
+    let idat = truncated.windows(4).position(|bytes| bytes == b"IDAT").unwrap();
+    truncated.truncate(idat + 5);
+    let truncated = state.library.add_input(&truncated).unwrap();
+    assert_eq!((truncated.width, truncated.height), (SIDE, SIDE));
     let before_plan = input_count(&state);
     for path in ["/control/plan", "/control/submit"] {
         for (field, value) in [
@@ -301,6 +309,18 @@ async fn http_and_mcp_share_maps_and_reference_edits() {
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
             assert_eq!(error["error"], "control_unsupported");
         }
+        for strength in [json!(0.75), Value::Null] {
+            let mut wrong = ask.clone();
+            wrong["recipe"]["source"]["strength"] = strength;
+            let (status, error) = post(&api, path, &wrong).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+            assert_eq!(error["error"], "control_unsupported");
+        }
+        let mut corrupt = ask.clone();
+        corrupt["map_input"] = json!(truncated.id);
+        let (status, error) = post(&api, path, &corrupt).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+        assert_eq!(error["error"], "control_invalid");
     }
     for (field, value, expected_status, code) in [
         ("project", json!(7), StatusCode::BAD_REQUEST, "control_invalid"),
@@ -341,6 +361,21 @@ async fn http_and_mcp_share_maps_and_reference_edits() {
     assert_eq!(state.library.list(&library::Query { limit: 10, ..Default::default() }).unwrap().works.len(), 2);
     assert_eq!(input_count(&state), before_plan);
     assert!(state.engines.status().loaded.is_none());
+
+    blocked.store(true, Ordering::Relaxed);
+    let (status, stopped) = post(&api, "/control/plan", &ask).await;
+    assert_eq!(status, StatusCode::OK, "{stopped}");
+    let problem = &stopped["problems"][0];
+    assert_eq!(problem["code"], "work_memory");
+    assert_eq!(problem["blocks"], true);
+    let (status, refused) = post(&api, "/control/submit", &ask).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"], problem["code"]);
+    let via_mcp = call(&api, "control_edit_create", &ask).await;
+    assert_eq!(via_mcp["isError"], true, "{via_mcp}");
+    assert!(via_mcp["content"][0]["text"].as_str().unwrap().contains("work_memory"), "{via_mcp}");
+    assert!(state.jobs.list(None).await.is_empty());
+    blocked.store(false, Ordering::Relaxed);
 
     let (status, first) = post(&api, "/control/submit", &ask).await;
     assert_eq!(status, StatusCode::OK, "{first}");
