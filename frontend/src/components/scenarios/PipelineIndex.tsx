@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronRight, Pencil, Plus } from "lucide-react";
 import { ApiError } from "../../lib/api";
+import { useProjects } from "../projects/projectStore";
 import { createPipelineDraft, getPipeline, listPipelines, renamePipeline, type Pipeline } from "./pipelineClient";
 
 type ReadResult<T> = { status: "loading" | "failed" } | { status: "ready"; value: T };
@@ -40,6 +41,7 @@ export default function PipelineIndex() {
   const draftButton = useRef<HTMLButtonElement>(null);
   const draftInput = useRef<HTMLInputElement>(null);
   const restoreDraft = useRef(false);
+  const closedDraft = useRef<Draft | null>(null);
   const draftRequest = useRef<AbortController | null>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const renameInput = useRef<HTMLInputElement>(null);
@@ -94,6 +96,15 @@ export default function PipelineIndex() {
     renameRequest.current?.abort();
   }, []);
 
+  useLayoutEffect(() => useProjects.subscribe((current, previous) => {
+    if (current.current?.id === previous.current?.id) return;
+    draftRequest.current?.abort();
+    draftRequest.current = null;
+    closedDraft.current = null;
+    restoreDraft.current = draftInput.current?.form?.contains(document.activeElement) ?? false;
+    setDraft(null);
+  }), []);
+
   useLayoutEffect(() => {
     if (selectedId !== undefined) {
       backButton.current?.focus();
@@ -125,6 +136,8 @@ export default function PipelineIndex() {
 
   function open(pipeline: Pipeline, known = false) {
     restore.current = pipeline.id;
+    if (known) closedDraft.current = null;
+    else if (draft) closedDraft.current = draft;
     setDraft(null);
     setDetail(known ? { status: "ready", value: pipeline } : { status: "loading" });
     setSelected({ pipeline, needsRead: !known });
@@ -195,8 +208,14 @@ export default function PipelineIndex() {
     }
   }
 
+  function openDraft() {
+    setDraft(closedDraft.current ?? { name: "", phase: "editing" });
+    closedDraft.current = null;
+  }
+
   function cancelDraft() {
     if (draftRequest.current) return;
+    closedDraft.current = draft;
     restoreDraft.current = true;
     setDraft(null);
   }
@@ -264,7 +283,7 @@ export default function PipelineIndex() {
             {selected ? <bdi>{detail.status === "ready" ? detail.value.name : selected.pipeline.name}</bdi> : t("rail.scenarios")}
           </h1>
           {!selected && list.status === "ready" && !draftOpen && (
-            <button ref={draftButton} type="button" className="cr-main min-h-11" onClick={() => setDraft({ name: "", phase: "editing" })}>
+            <button ref={draftButton} type="button" className="cr-main min-h-11" onClick={openDraft}>
               <Plus size={16} className="me-1.5" aria-hidden="true" />{t("scenarios.newDraft")}
             </button>
           )}
