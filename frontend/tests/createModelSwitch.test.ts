@@ -241,6 +241,18 @@ describe("callers that bring their own settings", () => {
     expect(useCreate.getState()).toMatchObject({ modelId: "fine", prompt: "typed", negative: "typed negative", seed: "5", steps: "", guidance: "9", exactSize: { width: 640, height: 480 } });
   });
 
+  it.each([
+    ["positive", { prompt: "an owl above the city" }, { prompt: "an owl above the city", negative: "typed negative" }],
+    ["negative", { negative: "fog" }, { prompt: "typed", negative: "fog" }],
+  ])("keeps %s prompt edits made after an example switched the model when Undo restores its settings", (_field, edits, expected) => {
+    useCreate.setState({ prompt: "typed", negative: "typed negative", guidance: "9" });
+    useCreate.getState().fill({ modelId: "turbo", prompt: "an owl", negative: "", size: null, steps: 12, seed: 99 });
+    useCreate.getState().set(edits);
+    expect(useSwitchNotice.getState().notice).not.toBeNull();
+    useSwitchNotice.getState().undo();
+    expect(useCreate.getState()).toMatchObject({ modelId: "fine", guidance: "9", ...expected });
+  });
+
   it("a recall with the recipe in hand is quiet and clears the notice of an earlier switch", () => {
     useCreate.setState({ steps: "30" });
     useCreate.getState().set({ modelId: "turbo" });
