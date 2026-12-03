@@ -4,6 +4,8 @@
 
 # Art Studio
 
+**English** · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
+
 **Create and edit images with open AI models on your own computer — FLUX.3 Image Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 and MiniMax H3-Image in one native app. No Python, no cloud, no subscription.**
 
 [![License](https://img.shields.io/github/license/timoncool/art-studio?style=flat-square)](LICENSE)
@@ -80,6 +82,13 @@ open API, Linux and macOS builds.
 | MiniMax H3-Image | the top quality | from 24 GB |
 
 Each model's licence is shown in the app before the download.
+
+## Manual Windows component downloads
+
+The paths below are relative to the Art Studio data folder. On Windows it is the folder next to the executable when writable, or `%LOCALAPPDATA%\Art Studio` otherwise. A portable copy always uses the folder next to the executable. If set, `ART_STUDIO_ROOT` specifies the data folder.
+
+<!-- downloads:start -->
+<!-- downloads:end -->
 
 ## Build from source
 
