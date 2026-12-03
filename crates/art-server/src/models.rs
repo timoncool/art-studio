@@ -23,12 +23,56 @@ pub(crate) struct Card {
     pub(crate) place: Place,
     /// Why the model cannot run on this computer now, as a code with its detail; absent when it can.
     pub(crate) unavailable: Option<Unavailable>,
+    /// Missing parts of the local quantization this card resolves, when described by the catalogue.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) model_parts: Option<ModelParts>,
     /// The downloads the model consists of, by their ids in the manifest of downloads.
     pub(crate) components: Vec<String>,
     pub(crate) caps: Capabilities,
     pub(crate) defaults: Defaults,
     pub(crate) size: SizeRule,
     pub(crate) params: Vec<ParamSpec>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct ModelParts {
+    quant: String,
+    missing: Vec<MissingPart>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct MissingPart {
+    slot: String,
+    label: String,
+    role: PartRole,
+    requirement: PartRequirement,
+    reason: MissingPartReason,
+    download: Option<PartDownload>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PartRequirement {
+    Required,
+    OneOf,
+    Optional,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum MissingPartReason {
+    MissingFile,
+    Unrecognised,
+    SavedChoiceUnavailable,
+    NoCatalogueFile,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct PartDownload {
+    family: String,
+    quant: String,
+    only: [String; 1],
+    bytes: u64,
 }
 
 /// A model resolved for a run.
@@ -150,6 +194,7 @@ fn card(id: &str, name: &str, manifest: &EngineManifest, family: &Family, unavai
         family: family.id.clone(),
         place: manifest.place,
         unavailable,
+        model_parts: None,
         components: components.iter().map(|component| component.to_string()).collect(),
         caps: family.caps.clone(),
         defaults: family.defaults.clone(),
@@ -211,11 +256,14 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
     let mut files: Vec<PartFile> = families::files_of(doc, listed, &picked.chosen, disk).into_iter().filter(|file| file.slot.is_some()).collect();
     let local = local_expectations(listed, &mut files, root);
     let explicitly_missing = missing_selected_parts(listed, &files, disk);
-    let mut missing: Vec<String> = families::blocking(listed, &files)
+    let blocked = families::blocking(listed, &files);
+    let quant = &picked.chosen.variant.quant;
+    let mut missing: Vec<String> = blocked
         .iter()
         .map(|slot| files.iter().find(|file| file.slot.as_deref() == Some(slot)).map_or_else(|| slot.clone(), |file| file.file.clone()))
         .collect();
-    missing.extend(explicitly_missing.iter().cloned());
+    let explicit_keys = || explicitly_missing.iter().map(|slot| format!("part.{}.{slot}", listed.id));
+    missing.extend(explicit_keys());
     // The engine's library is a download of the model like its weights: without it the model is not installed.
     let engine = engine_unavailable(&manifest);
     if let Some(reason) = engine.as_ref().filter(|reason| reason.code == "engine_library_missing") {
@@ -230,19 +278,70 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
     let mut components = engine_downloads(&listed.engine);
     components.extend(files.iter().filter(|file| doc.file(&file.id).is_some()).map(|file| file.id.as_str()));
     let model = Model::new(manifest.id.clone(), set).with_local_encoders(local)
-        .with_missing_part(explicitly_missing.into_iter().next());
-    Some((card(&listed.id, &listed.name, &manifest, family, unavailable, &components), resolved(&manifest, family, model, Some(picked.chosen.variant.quant.clone()))))
+        .with_missing_part(explicit_keys().next());
+    let mut card = card(&listed.id, &listed.name, &manifest, family, unavailable, &components);
+    if manifest.place == Place::Local {
+        card.model_parts = Some(ModelParts { quant: quant.clone(), missing: missing_parts(doc, listed, &files, &blocked, &explicitly_missing) });
+    }
+    Some((card, resolved(&manifest, family, model, Some(quant.clone()))))
 }
 
-fn missing_selected_parts(listed: &families::Family, files: &[PartFile], disk: &dyn families::Disk) -> Vec<String> {
+fn missing_selected_parts<'a>(listed: &'a families::Family, files: &[PartFile], disk: &dyn families::Disk) -> Vec<&'a str> {
     listed.slots.iter().filter_map(|slot| {
         let selected = disk.chosen_part(&listed.id, &slot.slot)?;
         let present = files.iter().any(|file| {
             file.slot.as_deref() == Some(slot.slot.as_str()) && file.selection_id.as_deref() == Some(selected)
                 && matches!(file.presence, Presence::Installed | Presence::Outdated)
         });
-        (!present).then(|| format!("part.{}.{}", listed.id, slot.slot))
+        (!present).then_some(slot.slot.as_str())
     }).collect()
+}
+
+fn missing_parts(doc: &Doc, listed: &families::Family, files: &[PartFile], blocked: &[String], explicitly_missing: &[&str]) -> Vec<MissingPart> {
+    listed.slots.iter().filter_map(|slot| {
+        let blocking = blocked.contains(&slot.slot);
+        let file = files.iter().find(|file| file.slot.as_deref() == Some(&slot.slot));
+        let reason = if explicitly_missing.contains(&slot.slot.as_str()) {
+            MissingPartReason::SavedChoiceUnavailable
+        } else {
+            match file {
+                Some(file) if file.presence == Presence::Missing && doc.file(&file.id).is_some() => MissingPartReason::MissingFile,
+                Some(file) if file.presence == Presence::Missing => MissingPartReason::Unrecognised,
+                Some(file) if file.presence == Presence::Unrecognised && (blocking || slot.encoder.is_some()) => MissingPartReason::Unrecognised,
+                None if blocking => MissingPartReason::NoCatalogueFile,
+                _ => return None,
+            }
+        };
+        let requirement = if slot.required {
+            PartRequirement::Required
+        } else if blocking && slot.one_of.is_some() {
+            PartRequirement::OneOf
+        } else {
+            PartRequirement::Optional
+        };
+        Some(MissingPart {
+            slot: slot.slot.clone(),
+            label: part_role_label(slot.role),
+            role: slot.role,
+            requirement,
+            reason,
+            // The install route must verify its exact family/quant/only plan before a download can be offered.
+            download: None,
+        })
+    }).collect()
+}
+
+fn part_role_label(role: PartRole) -> String {
+    match role {
+        PartRole::Diffusion => t!("families-role-diffusion"),
+        PartRole::UncondDiffusion => t!("families-role-uncond-diffusion"),
+        PartRole::TextEncoder => t!("families-role-text-encoder"),
+        PartRole::Projector => t!("families-role-projector"),
+        PartRole::Vae => t!("families-role-vae"),
+        PartRole::PreviewDecoder => t!("families-role-preview-decoder"),
+        PartRole::Connector => t!("families-role-connector"),
+        PartRole::Lora => t!("families-role-lora"),
+    }
 }
 
 fn local_expectations(listed: &families::Family, files: &mut [PartFile], root: &Path) -> Vec<LocalEncoder> {
@@ -508,9 +607,16 @@ mod tests {
         let selected = families::Folder::new(root.path()).with_selection(&prefs);
         let (card, gone) = of_listed(&doc, &family, &engine, root.path(), &selected, 0, None).unwrap();
         assert!(card.unavailable.is_some_and(|reason| reason.detail.contains(key)));
+        let parts = card.model_parts.unwrap();
+        let decoder = parts.missing.iter().find(|part| part.slot == "tae").unwrap();
+        assert_eq!(decoder.requirement, PartRequirement::Optional);
+        assert_eq!(decoder.reason, MissingPartReason::SavedChoiceUnavailable);
+        assert!(decoder.download.is_none());
         let request = art_engine_api::Request::new("flux3-klein", art_engine_api::Operation::Create, "a kite", 1024, 1024, 2, 7);
         assert!(matches!(engine.plan(&gone.model, &request), Err(EngineError::MissingFile { path }) if path == key));
-        let (_, auto) = of_listed(&doc, &family, &engine, root.path(), &families::Folder::new(root.path()), 0, None).unwrap();
+        let (automatic, auto) = of_listed(&doc, &family, &engine, root.path(), &families::Folder::new(root.path()), 0, None).unwrap();
+        let parts = automatic.model_parts.unwrap();
+        assert!(parts.missing.iter().any(|part| part.slot == "tae" && part.reason == MissingPartReason::MissingFile));
         assert!(!matches!(engine.plan(&auto.model, &request), Err(EngineError::MissingFile { path }) if path == key));
     }
 
@@ -620,12 +726,66 @@ mod tests {
     fn every_card_resolves_to_its_engine_and_family() {
         let engines = Engines::bare();
         let cards = cards(&engines);
-        assert!(cards.iter().any(|card| card.engine == art_engine_mock::ENGINE_ID), "the test engine brings a model in tests");
+        let own = cards.iter().find(|card| card.engine == art_engine_mock::ENGINE_ID).expect("the test engine brings a model in tests");
+        let wire = serde_json::to_value(own).unwrap();
+        assert!(wire.get("model_parts").is_none());
+        assert_eq!(wire["id"].as_str(), Some(own.id.as_str()));
+        assert!(wire.get("components").is_some());
+        assert!(wire.get("unavailable").is_some());
         for card in cards {
             let resolved = resolve(&engines, &card.id).unwrap();
             assert_eq!((resolved.model.engine, resolved.family.id), (card.engine, card.family));
         }
         assert!(resolve(&engines, "no-such-model").is_none());
+    }
+
+    #[test]
+    fn part_diagnostics_follow_the_effective_quant_and_only_its_family() {
+        let root = tempfile::tempdir().unwrap();
+        let mut doc = families::doc().clone();
+        let mut flux = doc.family("flux3-klein").unwrap().clone();
+        let encoder = flux.slots.iter_mut().find(|slot| slot.slot == "llm").unwrap();
+        encoder.files.truncate(1);
+        let occupied = root.path().join(&doc.file(&encoder.files[0]).unwrap().dest);
+        std::fs::create_dir_all(occupied.parent().unwrap()).unwrap();
+        std::fs::write(&occupied, b"not an encoder").unwrap();
+        for quant in ["Q4_K_M", "Q8_0"] {
+            let file = &flux.variants.iter().find(|variant| variant.quant == quant).unwrap().files["diffusion_model"];
+            let entry = doc.files.iter_mut().find(|entry| &entry.id == file).unwrap();
+            std::fs::write(root.path().join(&entry.dest), b"weight").unwrap();
+            entry.bytes = 6;
+        }
+
+        let engines = Engines::bare();
+        let disk = families::Folder::new(root.path());
+        let (card, resolved) = of_listed(&doc, &flux, &engines, root.path(), &disk, 0, Some("Q8_0")).unwrap();
+        let other = doc.family("krea2-turbo").unwrap();
+        let (other_card, _) = of_listed(&doc, other, &engines, root.path(), &disk, 0, None).unwrap();
+        let body = serde_json::to_value(&card).unwrap();
+        let parts = card.model_parts.unwrap();
+        assert_eq!(parts.quant, "Q8_0");
+        assert_eq!(resolved.quant.as_deref(), Some(parts.quant.as_str()));
+        assert_eq!(
+            parts.missing.iter().map(|one| (one.slot.as_str(), one.requirement, one.reason)).collect::<Vec<_>>(),
+            [
+                ("llm", PartRequirement::Required, MissingPartReason::Unrecognised),
+                ("vae", PartRequirement::OneOf, MissingPartReason::MissingFile),
+                ("tae", PartRequirement::Optional, MissingPartReason::MissingFile),
+            ],
+        );
+        let other_parts = other_card.model_parts.unwrap();
+        assert_eq!(other_parts.quant, "Q4_K_M");
+        assert!(other_parts.missing.iter().any(|part| part.slot == "diffusion_model"));
+        assert!(other_parts.missing.iter().all(|part| part.slot != "tae"));
+        assert_eq!(body["model_parts"]["quant"], "Q8_0");
+        let missing = body["model_parts"]["missing"].as_array().unwrap();
+        assert_eq!(missing[0]["role"], "text_encoder");
+        assert_eq!(missing[0]["requirement"], "required");
+        assert_eq!(missing[0]["reason"], "unrecognised");
+        assert_eq!(missing[1]["requirement"], "one_of");
+        assert!(!missing[0]["label"].as_str().unwrap().is_empty());
+        assert!(missing.iter().all(|part| part.get("download").is_some_and(serde_json::Value::is_null)));
+        assert_eq!(body["unavailable"]["code"], "not_installed");
     }
 
     #[test]
