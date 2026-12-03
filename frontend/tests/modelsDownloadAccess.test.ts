@@ -1,7 +1,7 @@
-import { act, createElement } from "react";
+import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelInstall } from "../src/components/create/useModelInstall";
+import { useModelInstall, type ModelInstall } from "../src/components/create/useModelInstall";
 import DownloadsBar from "../src/components/models/DownloadsBar";
 import { useAssets } from "../src/components/models/assetsStore";
 import type { DownloadJob } from "../src/lib/api";
@@ -24,6 +24,12 @@ let host: HTMLDivElement;
 let root: Root;
 let original: ReturnType<typeof useAssets.getState>;
 
+function deferredResponse() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((complete) => { resolve = complete; });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   original = useAssets.getState();
@@ -38,6 +44,7 @@ afterEach(() => {
   useAssets.setState(original, true);
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("access failures in Models downloads", () => {
@@ -184,7 +191,7 @@ it("binds a successful stop to its ID when the next download has the same name",
   };
   const next = { ...first, id: "second-copy", ids: ["second-weights"], downloaded: 7 };
   const requests: { path: string; method: string; body: unknown }[] = [];
-  const acknowledgement = Promise.withResolvers<Response>();
+  const acknowledgement = deferredResponse();
   vi.stubGlobal("fetch", vi.fn((path: string, options: RequestInit) => {
     const body: unknown = typeof options.body === "string" ? JSON.parse(options.body) : null;
     requests.push({ path: new URL(path).pathname, method: options.method ?? "GET", body });
@@ -216,4 +223,74 @@ it("binds a successful stop to its ID when the next download has the same name",
   expect(dialog()).toBeNull();
   expect(document.activeElement).toBe(remove());
   expect(requests).toEqual([{ path: "/setup/cancel", method: "POST", body: { expectedJobId: first.id } }]);
+});
+
+it("keeps the confirmed pause after an older failed status arrives and resyncs a busy resume", async () => {
+  vi.useFakeTimers();
+  const first: DownloadJob = {
+    id: "first-job", ids: ["first-weights"], label: "First weights",
+    status: "downloading", phase: "download", downloaded: 4, total: 10,
+    speedBps: 0, waitingS: 0, parts: [], startedAt: 1, updatedAt: 1,
+  };
+  const paused = { ...first, status: "paused" };
+  const failed = { ...first, status: "failed", errorCode: "http_status", error: "Old upstream failure" };
+  const next = { ...first, id: "next-job", ids: ["next-weights"], label: "Next weights", downloaded: 7 };
+  const lateFailure = deferredResponse();
+  const busyStatus = deferredResponse();
+  const posts: { path: string; body: unknown }[] = [];
+  let statusReads = 0;
+  let busy = false;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, options: RequestInit) => {
+    const path = new URL(url).pathname;
+    if (path === "/setup/status") {
+      statusReads++;
+      if (statusReads === 1) return Response.json({ active: first });
+      if (statusReads === 2) return lateFailure.promise;
+      if (busy) return busyStatus.promise;
+      return Response.json({ active: paused });
+    }
+    const body: unknown = typeof options.body === "string" ? JSON.parse(options.body) : null;
+    posts.push({ path, body });
+    if (path === "/setup/cancel") return Response.json({ paused: true });
+    if (path === "/setup/download") {
+      busy = true;
+      return Response.json({ code: "busy", detail: "Already downloading" }, { status: 409 });
+    }
+    throw new Error("Unexpected fixture request: " + path);
+  }));
+  const settled = vi.fn();
+  function ModelsDownloads() {
+    const settings = useModelInstall(settled);
+    useEffect(() => {
+      if (settings.status) useAssets.getState().seen(settings.status.active);
+    }, [settings.status]);
+    return createElement(DownloadsBar, { install: settings });
+  }
+  await act(async () => { root.render(createElement(ModelsDownloads)); });
+  const button = (key: string) => Array.from(host.querySelectorAll("button")).find((item) => item.textContent === key);
+  const busyAlert = () => Array.from(host.querySelectorAll('[role="alert"]')).find((item) => item.textContent?.includes("downloads.errBusy"));
+
+  await act(async () => { button("downloads.pause")!.click(); });
+  expect(button("downloads.resume")).toBeDefined();
+
+  await act(async () => { lateFailure.resolve(Response.json({ active: failed })); });
+  expect(host.textContent).not.toContain("Old upstream failure");
+  expect(button("downloads.resume")).toBeDefined();
+  expect(posts).toEqual([{ path: "/setup/cancel", body: { expectedJobId: first.id } }]);
+  expect(settled).toHaveBeenCalledTimes(1);
+  expect(settled.mock.calls[0][0]).toEqual(paused);
+
+  const readsBeforeResume = statusReads;
+  await act(async () => { button("downloads.resume")!.click(); });
+  expect(busyAlert()).toBeDefined();
+  expect(statusReads).toBe(readsBeforeResume + 1);
+  expect(host.textContent).toContain("First weights");
+  await act(async () => { busyStatus.resolve(Response.json({ active: next })); });
+  expect(host.textContent).toContain("Next weights");
+  expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("70");
+  expect(busyAlert()).toBeDefined();
+  expect(posts).toEqual([
+    { path: "/setup/cancel", body: { expectedJobId: first.id } },
+    { path: "/setup/download", body: { ids: first.ids } },
+  ]);
 });

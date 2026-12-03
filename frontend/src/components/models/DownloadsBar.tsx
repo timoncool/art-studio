@@ -124,7 +124,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
               {job.total > 0 && <span className="cr-dl-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><i style={{ width: `${pct}%` }} /></span>}
             </span>
             {running
-              ? <button type="button" className="md-btn" disabled={cancelling} onClick={install.pause}><Pause size={14} />{t("downloads.pause")}</button>
+              ? <button type="button" className="md-btn" disabled={cancelling} onClick={() => install.pause(job.id)}><Pause size={14} />{t("downloads.pause")}</button>
               : <button type="button" className="md-btn" disabled={cancelling} onClick={() => { void install.start(job.ids); }}>
                   {job.status === "failed" ? <RotateCw size={14} /> : <Play size={14} />}{job.status === "failed" ? t("models.error.retry") : t("downloads.resume")}
                 </button>}

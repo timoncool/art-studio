@@ -14,7 +14,10 @@ export function InstallConfirm({ install }: { install: ModelInstall }) {
 /** Download, resume or pause of one set. */
 export function InstallButton({ install, view }: { install: ModelInstall; view: InstallView }) {
   const { t } = useTranslation();
-  if (view.running) return <button type="button" className="cr-chip" onClick={install.pause}><Pause size={14} />{t("downloads.pause")}</button>;
+  if (view.job?.status === "downloading") {
+    const { id } = view.job;
+    return <button type="button" className="cr-chip" onClick={() => install.pause(id)}><Pause size={14} />{t("downloads.pause")}</button>;
+  }
   return (
     <button type="button" className="cr-chip" disabled={install.downloading || view.need.ids.length === 0} onClick={() => install.ask(view.need.ids)}>
       {view.paused ? <Play size={14} /> : <Download size={14} />}{view.paused ? t("downloads.resume") : t("setup.downloadOne")}

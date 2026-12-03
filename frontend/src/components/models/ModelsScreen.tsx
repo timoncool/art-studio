@@ -232,7 +232,7 @@ export default function ModelsScreen() {
     { id: "models-adult", label: t("models.adultHint"), group, run: () => act.setAdult(!useModels.getState().adult) },
     { id: "models-download", label: t("models.command.download"), group, disabled: !fileToGet, run: () => { if (fileToGet) act.setInstalling(fileToGet.name); } },
     { id: "models-delete", label: t("models.command.delete"), group, disabled: !assetShown, run: () => { if (assetShown) useAssets.getState().askDelete([assetShown]); } },
-    { id: "models-pause", label: t("models.command.pause"), group, disabled: job?.status !== "downloading", run: install.pause },
+    { id: "models-pause", label: t("models.command.pause"), group, disabled: job?.status !== "downloading", run: () => { if (job) install.pause(job.id); } },
     { id: "models-resume", label: t("models.command.resume"), group, disabled: !job || job.status === "downloading", run: () => { if (job) void install.start(job.ids); } },
     { id: "models-retry-failed", label: t("models.batch.retryFailed"), group, disabled: refused === 0, run: () => useAssets.getState().retryFailed() },
     { id: "models-links", label: t("models.links.title"), group, run: () => setLinking(true) },
