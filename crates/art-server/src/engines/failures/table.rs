@@ -65,6 +65,8 @@ pub(crate) fn linux_command(library: &str, distro: Distro) -> Option<String> {
         ("libvulkan", Distro::Suse) => "sudo zypper install libvulkan1",
         ("glibc", Distro::Debian) => "sudo apt install --only-upgrade libc6",
         ("glibc", Distro::Fedora) => "sudo dnf upgrade glibc",
+        ("glibc", Distro::Arch) => "pacman -Q glibc",
+        ("glibc", Distro::Suse) => "rpm -q glibc",
         _ => return None,
     };
     Some(package.to_string())

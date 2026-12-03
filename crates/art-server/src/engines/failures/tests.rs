@@ -100,24 +100,34 @@ fn a_glibc_version_error_offers_only_a_supported_system_package_update() {
     let _language = crate::i18n::test_language("en");
     let say = |os_release, detail| explain_engine("engine_library_failed", detail, Distro::of(os_release)).unwrap();
     let glibc = "/lib/libc.so.6: version 'GLIBC_2.38' not found (required by /a/libvulkan.so.1)";
+    let guidance = "The engine needs a newer glibc than this system has. Update the system, or use a build of the engine made for older systems.";
     for (os_release, expected) in [
         ("ID='ubuntu'\nID_LIKE=debian\n", "sudo apt install --only-upgrade libc6"),
         ("ID=\"fedora\"\n", "sudo dnf upgrade glibc"),
+        ("ID=arch\n", "pacman -Q glibc"),
+        ("ID=opensuse\n", "rpm -q glibc"),
+        ("ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"\n", "rpm -q glibc"),
     ] {
         let help = say(os_release, glibc);
         assert_eq!(help.cause, "glibc");
         assert_eq!(help.command.as_deref(), Some(expected));
-        assert!(help.text.contains("build of the engine made for older systems"));
-        assert_eq!(help.text.lines().last(), Some(expected));
+        assert_eq!(help.text, format!("{guidance}\n\n{expected}"));
     }
 
-    for os_release in ["ID=custom\n", "ID=arch\n", "ID=opensuse-tumbleweed\n"] {
-        let help = say(os_release, glibc);
+    let help = say("ID=custom\n", glibc);
+    assert_eq!(help.cause, "glibc");
+    assert_eq!(help.command, None);
+    assert_eq!(help.text, guidance);
+
+    for (os_release, detail) in [
+        ("ID=ubuntu\n", "/lib/libstdc++.so.6: version 'GLIBCXX_3.4.30' not found"),
+        ("ID=arch\n", "/lib/libstdc++.so.6: version 'CXXABI_1.3.13' not found"),
+    ] {
+        let help = say(os_release, detail);
+        assert_eq!(help.cause, "glibc");
         assert_eq!(help.command, None);
-        assert!(help.text.contains("build of the engine made for older systems"));
+        assert_eq!(help.text, guidance);
     }
-    let cxx = say("ID=ubuntu\n", "/lib/libstdc++.so.6: version 'GLIBCXX_3.4.30' not found");
-    assert_eq!(cxx.command, None);
     let windows = say("ID=ubuntu\n", r"C:\a\stable-diffusion.dll: The specified module could not be found. (os error 126)");
     assert_eq!(windows.cause, "dll_not_found");
     assert_eq!(windows.command, None);
