@@ -144,7 +144,13 @@ pub(super) async fn task_restore(State(st): State<AppState>, AxPath(id): AxPath<
 }
 
 pub(super) async fn task_repeat(State(st): State<AppState>, AxPath(id): AxPath<String>) -> Response {
-    match create::repeat_task(&deps(&st), &id).await {
+    let deps = deps(&st);
+    match deps.repeat_upscale(&id).await {
+        Ok(Some(task)) => return Json(task).into_response(),
+        Ok(None) => {}
+        Err(error) => return failed(&error),
+    }
+    match create::repeat_task(&deps, &id).await {
         Ok(task) => Json(task).into_response(),
         Err(error) => failed(&error),
     }
