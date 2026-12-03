@@ -15,6 +15,8 @@ use crate::AppState;
 use super::guard;
 use super::http::refuse;
 
+mod openapi;
+
 const SMALL_BODY: usize = 512 * 1024;
 const MAX_ARCHIVE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_BASE64_BYTES: usize = MAX_ARCHIVE_BYTES.div_ceil(3) * 4;
@@ -159,6 +161,13 @@ fn answer<T: Serialize>(result: Result<T, Response>) -> Response {
         Ok(value) => Json(value).into_response(),
         Err(response) => response,
     }
+}
+
+pub(super) async fn openapi(request: Request) -> Response {
+    if !guard::local_origin(request.headers()) {
+        return guard::foreign_origin();
+    }
+    answer(openapi::document().map_err(|error| failed(PluginError::Storage(error))))
 }
 
 pub(super) async fn list(State(state): State<AppState>, request: Request) -> Response {
