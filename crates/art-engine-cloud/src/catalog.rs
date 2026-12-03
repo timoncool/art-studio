@@ -562,6 +562,86 @@ fn fal_billing_unit(label: &str) -> Option<&'static str> {
     }
 }
 
+/// A single fal tariff with a confirmed per-output unit and an unrounded USD rate.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FalTariff {
+    pub(crate) usd_per_output: String,
+}
+
+/// Reads the pricing endpoint's original JSON bytes before any numeric conversion.
+/// Multiple rows are ambiguous even if their values currently agree.
+pub(crate) fn verified_fal_tariff(bytes: &[u8]) -> Option<FalTariff> {
+    use serde_json::value::RawValue;
+
+    #[derive(Deserialize)]
+    struct Pricing<'a> {
+        #[serde(borrow)]
+        prices: Vec<Row<'a>>,
+    }
+
+    #[derive(Deserialize)]
+    struct Row<'a> {
+        #[serde(borrow)]
+        unit_price: &'a RawValue,
+        unit: String,
+        currency: Option<String>,
+    }
+
+    let pricing: Pricing<'_> = serde_json::from_slice(bytes).ok()?;
+    let [row] = pricing.prices.as_slice() else {
+        return None;
+    };
+    if fal_billing_unit(&row.unit) != Some("output")
+        || row.currency.as_deref().is_some_and(|currency| currency != "USD")
+    {
+        return None;
+    }
+
+    let raw = row.unit_price.get();
+    let usd_per_output = if raw.starts_with('"') {
+        serde_json::from_str(raw).ok()?
+    } else {
+        raw.to_owned()
+    };
+    crate::spend::Decimal::parse(&usd_per_output)?;
+    Some(FalTariff { usd_per_output })
+}
+
+#[cfg(test)]
+mod fal_tariff_tests {
+    use super::verified_fal_tariff;
+    use crate::spend::quote_microusd;
+
+    #[test]
+    fn keeps_the_same_exact_quote_for_number_and_string_prices() {
+        for bytes in [
+            br#"{"prices":[{"unit_price":0.0001231,"unit":"image"}]}"#.as_slice(),
+            br#"{"prices":[{"unit_price":"0.0001231","unit":"image","currency":"USD"}]}"#,
+        ] {
+            let tariff = verified_fal_tariff(bytes).unwrap();
+            assert_eq!(tariff.usd_per_output, "0.0001231");
+            assert_eq!(quote_microusd([(tariff.usd_per_output.as_str(), 1)]), Ok(Some(124)));
+        }
+    }
+
+    #[test]
+    fn refuses_ambiguous_or_unverified_tariffs() {
+        for bytes in [
+            br#"{"prices":[]}"#.as_slice(),
+            br#"{"prices":[{"unit_price":0.03,"unit":"image"},{"unit_price":0.03,"unit":"image"}]}"#,
+            br#"{"prices":[{"unit_price":0.03,"unit":"image"},{"unit_price":0.06,"unit":"image"}]}"#,
+            br#"{"prices":[{"unit_price":0.03,"unit":"megapixel"}]}"#,
+            br#"{"prices":[{"unit_price":0.03,"unit":"unknown"}]}"#,
+            br#"{"prices":[{"unit_price":0.03,"unit":"image","currency":"EUR"}]}"#,
+            br#"{"prices":[{"unit_price":-0.03,"unit":"image"}]}"#,
+            br#"{"prices":[{"unit_price":null,"unit":"image"}]}"#,
+            br#"{"prices":[{"unit_price":0.03,"unit":"image","unit_price":0.03}]}"#,
+        ] {
+            assert_eq!(verified_fal_tariff(bytes), None, "{bytes:?}");
+        }
+    }
+}
+
 fn runware_prices_complete(schema: &Value, price: &PriceRule) -> bool {
     // A normalized rate cannot distinguish input from output area.
     let pricing = &schema["info"]["x-pricing"];
