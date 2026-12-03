@@ -7,6 +7,7 @@ import { compositeOps, isAttachedFilter } from "./canvasPixels";
 import { canMoveLayer, useCanvas, type CanvasTab, type LayerInsertion } from "./canvasStore";
 import type { HistoryStep } from "./canvasTypes";
 import CanvasAdjustment from "./adjustments/CanvasAdjustment";
+import TextLayers from "./adjust/TextLayers";
 
 const LAYER_DRAG = "application/x-art-canvas-layer";
 const REASONS = ["open", "import", "edit", "clear", "discard", "recovery"] as const;
@@ -91,6 +92,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
             onClick={() => { if (active && siblings) move(active.id, siblings[position + 1], "after"); }}><ArrowDown size={14} /></button>
         </div>
         <CanvasAdjustment key={tab.incarnation} tab={tab} />
+        <TextLayers key={`text-${tab.incarnation}`} tab={tab} />
         <ul className="cv-layer-list">
           {rows.map((layer, index) => (
             <li key={layer.id} className="cv-layer" data-current={tab.activeLayerId === layer.id}
