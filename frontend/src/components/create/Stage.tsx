@@ -93,7 +93,6 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   const enqueue = useCreate((s) => s.enqueue);
   const startFrom = useCreate((s) => s.startFrom);
   const mode = useCreate((s) => s.mode);
-  const factor = useCreate((s) => s.factor);
   const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
   const replacement = useCreate((s) => replacementOf(s, unit));
   const activity = replacement?.units[0] ?? unit;
@@ -139,11 +138,6 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
         <button key={finished} type="button" className="cr-picture-open" title={t("viewer.open")} aria-label={t("viewer.open")} disabled={!!mode} onClick={() => set({ viewing: finished })} onContextMenu={(event) => contextOf(event, finished)}>
           <img className="cr-picture" src={art.fileUrl(finished)} alt={task?.prompt ?? ""} draggable onDragStart={(event) => dragWork(event, finished)} />
         </button>
-      )}
-      {finished && unit && (
-        <div className={`cr-badge mono${mode === "upscale" ? " on" : ""}`} aria-hidden={mode !== "upscale"}>
-          {unit.size.width} × {unit.size.height} → {unit.size.width * factor} × {unit.size.height * factor}
-        </div>
       )}
       {finished && unit && mode === "extend" && <ExtendFrame source={unit.size} src={art.fileUrl(finished)} />}
       {activity && busy && (

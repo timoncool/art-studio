@@ -55,8 +55,6 @@
 .cr-glab { position: absolute; left: 16px; right: 16px; bottom: 16px; font-size: 13px; text-shadow: 0 1px 6px var(--color-bg); animation: cr-appear var(--base); }
 .cr-bar { height: 4px; border-radius: 2px; margin-top: 8px; overflow: hidden; background: color-mix(in oklab, var(--color-text) 15%, transparent); }
 .cr-bar i { display: block; height: 100%; background: var(--color-accent-fill); transition: width 360ms linear; }
-.cr-badge { position: absolute; left: 16px; top: 16px; font-size: 12px; padding: 4px 8px; border-radius: 8px; background: color-mix(in oklab, var(--color-bg) 85%, transparent); opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity var(--base), transform var(--base) var(--out); }
-.cr-badge.on { opacity: 1; transform: none; }
 
 .cr-oc { position: absolute; inset: 0; background: var(--color-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; container-type: size; animation: cr-appear var(--base); }
 .cr-xframe { width: min(92cqw, calc((100cqh - 48px) * var(--cr-fr, 1))); aspect-ratio: var(--cr-fr, 1); position: relative; border: 1px dashed var(--color-accent); border-radius: 8px; background: repeating-linear-gradient(45deg, color-mix(in oklab, var(--color-text) 4%, transparent) 0 8px, transparent 8px 16px); transition: width var(--slow) var(--out); }
