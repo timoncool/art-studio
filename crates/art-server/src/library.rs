@@ -162,6 +162,13 @@ impl Library {
         Ok(format!("{day}/{number:04}-{}.png", files::slug(prompt)))
     }
 
+    /// Checks a work and its image before an archive import starts publishing files.
+    pub(crate) fn check_import(work: &Work, png: &[u8]) -> Result<(), LibraryError> {
+        files::decode_png(png)?;
+        work.negative_prompt()?;
+        Ok(())
+    }
+
     /// Brings in a copy of a work made elsewhere (another project's, an exported archive's): `work` is its sidecar
     /// with the id, parent and project the caller chose, `png` the picture file. The id must be new; the file is
     /// placed like a picture made now, the time of making stays the work's own.

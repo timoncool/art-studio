@@ -387,10 +387,10 @@ fn a_project_packed_into_one_file_comes_back_as_a_new_project_every_time_and_a_b
     assert_eq!(refuse(&rewritten("other.zip", &|manifest| manifest["format"] = json!("something"), None)), "project_archive_invalid");
     assert_eq!(refuse(&rewritten("newer.zip", &|manifest| manifest["version"] = json!(2), None)), "project_archive_invalid");
     assert_eq!(refuse(&rewritten("short.zip", &|_| {}, Some("works/00001.png"))), "project_archive_invalid");
-    assert_eq!(refuse(&rewritten("garbled.zip", &|_| {}, Some("garble"))), "not_a_picture", "the third picture fails after two were made");
+    assert_eq!(refuse(&rewritten("garbled.zip", &|_| {}, Some("garble"))), "not_a_picture", "the third archived picture is not readable");
     assert_eq!(count(&projects), projects_before, "no project is made by a file that is refused");
     let library_after = sample.library.list(&crate::library::Query { limit: 100, ..Default::default() }).unwrap().works.len();
-    assert_eq!(library_after, library_before, "the pictures made before the failure were taken back");
+    assert_eq!(library_after, library_before, "a rejected archive leaves the library unchanged");
 }
 
 #[test]

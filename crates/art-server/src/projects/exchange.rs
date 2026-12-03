@@ -431,10 +431,13 @@ impl Projects {
                 sizes.get(hash).copied().ok_or_else(|| documents::DocumentError::Missing(hash.into()))
             }).map_err(|_| ProjectError::ArchiveInvalid(format!("canvas snapshot {}: media size", step.info.id)))?;
         }
-        for row in 0..manifest.works.len() {
-            if archive.index_for_name(&entry_of(row)).is_none() {
-                return Err(ProjectError::ArchiveInvalid(format!("{} is missing", entry_of(row))));
+        for (row, packed) in manifest.works.iter().enumerate() {
+            let entry = entry_of(row);
+            if archive.index_for_name(&entry).is_none() {
+                return Err(ProjectError::ArchiveInvalid(format!("{entry} is missing")));
             }
+            let png = read_entry(&mut archive, &entry, PICTURE_MAX_BYTES)?;
+            Library::check_import(&packed.work, &png).map_err(works)?;
         }
         let _guard = self.guard();
         let name = match manifest.project.name.trim() {
