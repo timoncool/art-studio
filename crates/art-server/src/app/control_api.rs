@@ -9,7 +9,7 @@ use axum::{
 };
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
 use serde::{de::IgnoredAny, Deserialize, Deserializer};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::{create_api, http::refuse, Localize};
 use crate::{
@@ -63,7 +63,7 @@ fn present<'de, D: Deserializer<'de>>(value: D) -> Result<bool, D::Error> {
 pub(super) struct EditAsk {
     kind: Kind,
     map_input: String,
-    recipe: Recipe,
+    recipe: Value,
     #[serde(default)]
     mode: Mode,
     #[serde(default, deserialize_with = "present")]
@@ -141,14 +141,19 @@ pub(super) async fn map_create(
     }
 }
 
-async fn reference(state: &AppState, asked: Result<Json<EditAsk>, JsonRejection>) -> Result<(Recipe, Option<String>), Response> {
-    let Ok(Json(EditAsk { kind, map_input, mut recipe, mode, strength, start, end, project })) = asked else {
+async fn reference(state: &AppState, asked: Result<Json<EditAsk>, JsonRejection>) -> Result<(create::Planned, Option<String>), Response> {
+    let Ok(Json(EditAsk { kind, map_input, recipe, mode, strength, start, end, project })) = asked else {
         return Err(rejected(ControlError::Invalid("JSON: kind, map_input, recipe, mode, project")));
     };
     let disabled = [strength, start, end, mode == Mode::Native];
     if let Some(field) = DISABLED.into_iter().zip(disabled).find_map(|(field, asked)| asked.then_some(field)) {
         return Err(rejected(ControlError::Unsupported(field)));
     }
+    if recipe.pointer("/source/strength").is_some() {
+        return Err(rejected(ControlError::Unsupported("recipe.source.strength")));
+    }
+    let mut recipe: Recipe = serde_json::from_value(recipe)
+        .map_err(|_| rejected(ControlError::Invalid("recipe")))?;
     if recipe.operation.name() != "edit" || recipe.count != 1 || recipe.source.is_none() {
         return Err(rejected(ControlError::Invalid("recipe (operation=edit, count=1, source)")));
     }
@@ -180,27 +185,39 @@ async fn reference(state: &AppState, asked: Result<Json<EditAsk>, JsonRejection>
         let map = state.library.input(&map_input).map_err(|error| library_error(error, "map_input"))?;
         let (width, height) = image::image_dimensions(&map).map_err(|_| rejected(ControlError::Invalid("map_input")))?;
         control::pixel_count(width, height).ok_or_else(|| rejected(ControlError::Invalid("map_input.width, map_input.height")))?;
+        library::read_pixels(&map, 3).map_err(|error| library_error(error, "map_input"))?;
         recipe.references.push(Default::default());
         recipe.references.last_mut().expect("the map is the last reference").input = Some(map_input);
         recipe.prompt.push_str(&format!("\n\nUse the last reference image as a guide for the {} of the edited image.", kind.name()));
         let planned = create::plan(recipe, &state.library, &state.engines, &state.assets, &state.prompts).map_err(recipe_error)?;
-        Ok((planned.recipe, project))
+        Ok((planned, project))
     })).await.map_err(|_| rejected(ControlError::Failed("recipe")))?
+}
+
+#[derive(serde::Serialize)]
+struct ReferencePlan {
+    mode: &'static str,
+    disabled: [&'static str; 4],
+    #[serde(flatten)]
+    planned: create::Planned,
 }
 
 pub(super) async fn plan(State(state): State<AppState>, asked: Result<Json<EditAsk>, JsonRejection>) -> Response {
     match reference(&state, asked).await {
-        Ok((recipe, _)) => Json(json!({ "mode": "reference", "recipe": recipe, "disabled": DISABLED })).into_response(),
+        Ok((planned, _)) => Json(ReferencePlan { mode: "reference", disabled: DISABLED, planned }).into_response(),
         Err(response) => response,
     }
 }
 
 pub(super) async fn submit(State(state): State<AppState>, asked: Result<Json<EditAsk>, JsonRejection>) -> Response {
-    let (recipe, project) = match reference(&state, asked).await {
+    let (planned, project) = match reference(&state, asked).await {
         Ok(ready) => ready,
         Err(response) => return response,
     };
-    match create::submit_in(&create_api::deps(&state), recipe, project, false).await {
+    if let Some(problem) = planned.advised.problems.iter().find(|problem| problem.blocks) {
+        return refuse(StatusCode::UNPROCESSABLE_ENTITY, problem.code, problem.text.clone());
+    }
+    match create::submit_in(&create_api::deps(&state), planned.recipe, project, false).await {
         Ok(task) => Json(task).into_response(),
         Err(error) => recipe_error(error),
     }
