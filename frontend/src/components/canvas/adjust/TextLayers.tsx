@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../../../lib/api";
 import { art, ArtError, type ModelCard } from "../../../lib/art";
 import type { CanvasTab } from "../canvasStore";
-import { acceptTextResult, applyText, stageText, stageTextRefinement, type StagedTextResult } from "./adjustApi";
+import { acceptTextResult, applyText, fontFamilies, stageText, stageTextRefinement, type StagedTextResult } from "./adjustApi";
 import { DEFAULT_TEXT, readText, startTextSession, type TextDraft, type TextSession, type TextStyle } from "./adjustState";
 
 type Panel = { kind: "text" | "refine"; draft: TextDraft; session: TextSession };
@@ -79,6 +79,48 @@ function NumberField({ label, value, min, max, step, change }: {
   </label>;
 }
 
+function FontFamily({ value, initial, signal, change }: {
+  value: string; initial: string; signal: AbortSignal; change(value: string): void;
+}) {
+  const { t } = useTranslation();
+  const [families, setFamilies] = useState<string[] | null>();
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const request = AbortSignal.any([signal, controller.signal]);
+    void fontFamilies(request).then(
+      names => { if (!request.aborted) setFamilies(names.length ? names : null); },
+      () => { if (!request.aborted) setFamilies(null); },
+    );
+    return () => controller.abort();
+  }, [signal]);
+
+  const catalog = !typing && families;
+  const outside = catalog ? [...new Set([value, initial])].filter(name => !catalog.includes(name)) : [];
+  return (
+    <div className={field}>
+      <label className={field}>{t("canvas.text.family")}
+        {catalog ? (
+          <select className={input} value={value} onChange={event => change(event.currentTarget.value)}>
+            {outside.map(name => (
+              <option key={name} value={name} disabled={!name}>
+                {name ? t("canvas.text.fontOutsideList", { family: name }) : t("canvas.text.family")}
+              </option>
+            ))}
+            {catalog.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+        ) : (
+          <input className={input} value={value} onChange={event => change(event.currentTarget.value)}
+            onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} />
+        )}
+      </label>
+      {!signal.aborted && families == null && <small role="status">
+        {t(families === null ? "canvas.text.fontsUnavailable" : "canvas.text.fontsLoading")}
+      </small>}
+    </div>
+  );
+}
+
 function TextEditor({ panel, close }: EditorProps) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(panel.draft);
@@ -115,8 +157,8 @@ function TextEditor({ panel, close }: EditorProps) {
       <details className="min-w-0">
         <summary className="cursor-pointer">{t("canvas.properties")}</summary>
         <div className="mt-2 grid gap-2">
-          <label className={field}>{t("canvas.text.family")}<input className={input} value={draft.style.family}
-            onChange={event => style({ family: event.currentTarget.value })} /></label>
+          <FontFamily value={draft.style.family} initial={panel.draft.style.family} signal={panel.session.signal}
+            change={family => style({ family })} />
           <div className={fields}>
             {numericStyles.map(([key, min, max, step]) => <NumberField key={key} label={t(`canvas.text.${key}`)}
               value={draft.style[key]} min={min} max={max} step={step} change={next => style({ [key]: next })} />)}

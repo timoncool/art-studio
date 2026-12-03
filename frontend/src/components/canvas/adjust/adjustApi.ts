@@ -44,6 +44,18 @@ async function post(path: string, body: unknown, signal?: AbortSignal): Promise<
   return value;
 }
 
+export async function fontFamilies(signal: AbortSignal): Promise<string[]> {
+  const response = await fetch(BASE + "/text/fonts", {
+    method: "GET", headers: { Accept: "application/json", "x-art-window": WINDOW_ID }, signal,
+  });
+  const catalog = await coded<unknown>(response);
+  signal.throwIfAborted();
+  if (!record(catalog) || !Array.isArray(catalog.families) || !catalog.families.every(isId)) {
+    throw error("adjust_bad_reply");
+  }
+  return [...new Set(catalog.families)];
+}
+
 async function readPng(url: string, signal: AbortSignal): Promise<Blob> {
   const response = await fetch(url, { signal, headers: { "x-art-window": WINDOW_ID } });
   if (!response.ok) return coded<never>(response);

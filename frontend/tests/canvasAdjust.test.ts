@@ -70,9 +70,9 @@ async function fixture() {
   await state.openProject("project", "one");
   const key = store.getState().active!;
   const tab = () => store.getState().tabs[key];
-  const addText = async () => {
+  const addText = async (family = draft.style.family) => {
     const { id } = state.addLayer(key, { kind: "text", name: draft.text, x: 1, y: 0, png, meta: {
-      text: { text: draft.text, boxWidth: draft.boxWidth, style: draft.style, anchorOffset: { x: -1, y: 0 } },
+      text: { text: draft.text, boxWidth: draft.boxWidth, style: { ...draft.style, family }, anchorOffset: { x: -1, y: 0 } },
     } });
     expect(await state.flush(key)).toBe(true);
     return id;
@@ -112,39 +112,186 @@ function refineWire(layerId: string, replyPng: Response = imageReply()) {
   return { fetch, watch, placement };
 }
 
+async function withMountedLayers(
+  canvas: Awaited<ReturnType<typeof fixture>>,
+  exercise: (ui: {
+    host: HTMLDivElement;
+    button(label: string): HTMLButtonElement;
+    click(label: string): Promise<void>;
+    font(): HTMLInputElement | HTMLSelectElement | null;
+  }) => Promise<void>,
+) {
+  const previous = useCanvas.getState();
+  const canvasTab = canvas.tab();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const i18n = createInstance();
+  await i18n.init({ lng: "en", fallbackLng: "en", defaultNS: "t", resources: { en: { t: {
+    common: { cancel: "Cancel" },
+    canvas: { text: {
+      add: "Add text", edit: "Edit text", title: "Text layer", content: "Text", family: "Font family",
+      preview: "Preview", apply: "Apply", fontsLoading: "Loading fonts…",
+      fontsUnavailable: "Font list unavailable. Enter the family name.", fontOutsideList: "{{family}} (outside the list)",
+    } },
+  } } } });
+  const button = (label: string) => [...host.querySelectorAll("button")].find(candidate => candidate.textContent === label)!;
+  const click = async (label: string) => act(async () => { button(label).click(); });
+  const font = () => [...host.querySelectorAll("label")].find(label => label.firstChild?.textContent === "Font family")
+    ?.querySelector<HTMLInputElement | HTMLSelectElement>("input, select") ?? null;
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  useCanvas.setState(canvas.store.getState(), true);
+  const unsubscribe = canvas.store.subscribe(current => useCanvas.setState(current, true));
+  try {
+    await act(async () => root.render(createElement(I18nextProvider, { i18n },
+      createElement(CanvasLayers, { tab: canvasTab, properties: () => {} }))));
+    await exercise({ host, button, click, font });
+  } finally {
+    await act(async () => root.unmount());
+    unsubscribe();
+    useCanvas.setState(previous, true);
+    host.remove();
+  }
+}
+
+const typeFamily = (field: HTMLInputElement, value: string) => act(async () => {
+  field.focus();
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+const chooseFamily = (field: HTMLSelectElement, value: string) => act(async () => {
+  field.value = value;
+  field.dispatchEvent(new Event("change", { bubbles: true }));
+});
+
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("editable canvas text", () => {
   it("opens Add text from the Layers panel and returns keyboard focus on Escape without writing", async () => {
-    const { tab, port } = await fixture();
-    const previous = useCanvas.getState();
-    const canvasTab = tab();
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    const i18n = createInstance();
-    await i18n.init({ lng: "en", fallbackLng: "en", defaultNS: "t", resources: { en: { t: { canvas: { text: {
-      add: "Add text", title: "Text layer", content: "Text",
-    } } } } } });
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    useCanvas.setState({ active: canvasTab.key, tabs: { [canvasTab.key]: canvasTab }, order: [canvasTab.key] });
-    try {
-      await act(async () => root.render(createElement(I18nextProvider, { i18n },
-        createElement(CanvasLayers, { tab: canvasTab, properties: () => {} }))));
-      const add = [...host.querySelectorAll("button")].find(button => button.textContent === "Add text")!;
-      await act(async () => { add.click(); });
+    const canvas = await fixture();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ families: ["Onest"] })));
+    await withMountedLayers(canvas, async ({ host, button, click }) => {
+      const add = button("Add text");
+      await click("Add text");
       const textarea = host.querySelector("textarea");
       expect(document.activeElement).toBe(textarea);
       await act(async () => { textarea?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
       expect(host.querySelector("textarea")).toBeNull();
       expect(document.activeElement).toBe(add);
-      expect(useCanvas.getState().tabs[canvasTab.key].generation).toBe(0);
-      expect(port.save).not.toHaveBeenCalled();
-    } finally {
-      await act(async () => root.unmount());
-      useCanvas.setState(previous, true);
-      host.remove();
-    }
+      expect(canvas.tab().generation).toBe(0);
+      expect(canvas.port.save).not.toHaveBeenCalled();
+    });
+  });
+
+  it("uses an installed font for the mask and records it only on Apply", async () => {
+    const canvas = await fixture();
+    await canvas.addText();
+    maskedPixels();
+    const fetch = vi.fn().mockResolvedValueOnce(json({ families: ["Noto Sans", "Onest"] }))
+      .mockResolvedValueOnce(json({ ...size, input_id: "mask" })).mockResolvedValueOnce(imageReply());
+    vi.stubGlobal("fetch", fetch);
+    await withMountedLayers(canvas, async ({ click, font }) => {
+      await click("Edit text");
+      const select = font() as HTMLSelectElement;
+      expect(select).toBeInstanceOf(HTMLSelectElement);
+      expect([...select.options].map(option => option.value)).toEqual(["Noto Sans", "Onest"]);
+      expect(select.value).toBe("Onest");
+      await chooseFamily(select, "Noto Sans");
+      expect(readText(canvas.tab().layers[0])?.style.family).toBe("Onest");
+      await click("Preview");
+      expect(fetch.mock.calls[0][0]).toMatch(/\/text\/fonts$/);
+      expect(fetch.mock.calls[0][1]).toMatchObject({
+        method: "GET", headers: { Accept: "application/json", "x-art-window": WINDOW_ID }, signal: expect.any(AbortSignal),
+      });
+      expect(fetch.mock.calls[1][0]).toMatch(/\/text\/mask$/);
+      expect(JSON.parse(fetch.mock.calls[1][1].body).font.family).toBe("Noto Sans");
+      expect(canvas.port.save).toHaveBeenCalledTimes(1);
+      await click("Apply");
+      expect(await canvas.state.flush(canvas.key)).toBe(true);
+      expect(readText(canvas.tab().layers[0])?.style.family).toBe("Noto Sans");
+      expect(canvas.port.save).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("keeps an absent saved font selected and available until the editor closes", async () => {
+    const canvas = await fixture();
+    await canvas.addText("Old Font");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({ families: ["Noto Sans", "Onest"] })));
+    await withMountedLayers(canvas, async ({ click, font }) => {
+      await click("Edit text");
+      const select = font() as HTMLSelectElement;
+      expect(select.value).toBe("Old Font");
+      expect(select.selectedOptions[0].textContent).toBe("Old Font (outside the list)");
+      await chooseFamily(select, "Noto Sans");
+      expect([...select.options].map(option => option.value)).toContain("Old Font");
+      expect(readText(canvas.tab().layers[0])?.style.family).toBe("Old Font");
+      await click("Cancel");
+      expect(canvas.port.save).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("keeps editable input and preserves the typed font through a catalogue refusal", async () => {
+    const canvas = await fixture();
+    await canvas.addText();
+    maskedPixels();
+    const blocked = deferred<Response>();
+    const fetch = vi.fn().mockReturnValueOnce(blocked.promise)
+      .mockResolvedValueOnce(json({ ...size, input_id: "mask" })).mockResolvedValueOnce(imageReply());
+    vi.stubGlobal("fetch", fetch);
+    await withMountedLayers(canvas, async ({ host, click, font }) => {
+      await click("Edit text");
+      const field = font() as HTMLInputElement;
+      expect(field).toBeInstanceOf(HTMLInputElement);
+      expect(field.value).toBe("Onest");
+      expect(host.textContent).toContain("Loading fonts…");
+      await typeFamily(field, "Manual Family");
+      await act(async () => blocked.resolve(json({ error: "font_catalog_unavailable" }, 503)));
+      expect(font()).toBe(field);
+      expect(field.value).toBe("Manual Family");
+      expect(host.textContent).toContain("Font list unavailable. Enter the family name.");
+      await click("Preview");
+      expect(JSON.parse(fetch.mock.calls[1][1].body).font.family).toBe("Manual Family");
+    });
+  });
+
+  it("waits until the focused manual entry blurs before showing a late successful catalogue", async () => {
+    const canvas = await fixture();
+    const pending = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn().mockReturnValueOnce(pending.promise));
+    await withMountedLayers(canvas, async ({ click, font }) => {
+      await click("Add text");
+      const field = font() as HTMLInputElement;
+      await typeFamily(field, "Manual Family");
+      await act(async () => pending.resolve(json({ families: ["Noto Sans", "Onest"] })));
+      expect(document.activeElement).toBe(field);
+      expect(font()).toBe(field);
+      await act(async () => field.blur());
+      const select = font() as HTMLSelectElement;
+      expect(select).toBeInstanceOf(HTMLSelectElement);
+      expect(select.value).toBe("Manual Family");
+      expect(select.selectedOptions[0].textContent).toBe("Manual Family (outside the list)");
+    });
+  });
+
+  it("aborts on close and ignores the old response after reopening the editor", async () => {
+    const canvas = await fixture();
+    const late = deferred<Response>();
+    const fetch = vi.fn().mockReturnValueOnce(late.promise).mockResolvedValueOnce(json({ families: ["Active Family", "Onest"] }));
+    vi.stubGlobal("fetch", fetch);
+    await withMountedLayers(canvas, async ({ click, font }) => {
+      await click("Add text");
+      const { signal: request } = fetch.mock.calls[0][1];
+      expect(request.aborted).toBe(false);
+      await click("Cancel");
+      expect(request.aborted).toBe(true);
+      await click("Add text");
+      await act(async () => late.resolve(json({ families: ["Stale Family", "Onest"] })));
+      const select = font() as HTMLSelectElement;
+      expect([...select.options].map(option => option.value)).toEqual(["Active Family", "Onest"]);
+      expect(select.value).toBe("Onest");
+      expect(canvas.port.save).not.toHaveBeenCalled();
+    });
   });
 
   it("sends the exact mask request, validates the JSON dimensions and follows the returned input", async () => {
