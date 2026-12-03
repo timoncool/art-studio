@@ -266,8 +266,19 @@ fn rejects_bad_bezier_coordinates_and_unsupported_wire_syntax() {
     );
     assert!(parse(json!({"unsupported": [{"frame": 0, "value": 8}]})).is_err());
     assert!(parse(json!({"angle": [{"frame": 0, "value": "sin(t)"}]})).is_err());
-    assert!(parse(
-        json!({"angle": [{"frame": 0, "value": 8, "interpolation": {"type": "step", "expr": "t"}}]})
-    )
-    .is_err());
+    for (mode, interpolation) in [
+        ("linear", Interpolation::Linear),
+        ("step", Interpolation::Step),
+    ] {
+        let wire = json!({"type": mode});
+        assert_eq!(serde_json::to_value(interpolation).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<Interpolation>(wire).unwrap(),
+            interpolation
+        );
+        assert!(parse(
+            json!({"angle": [{"frame": 0, "value": 8, "interpolation": {"type": mode, "expr": "t"}}]})
+        )
+        .is_err());
+    }
 }
