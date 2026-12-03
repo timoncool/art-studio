@@ -11,6 +11,21 @@ type RenamePhase = "editing" | "saving" | "failed" | "conflict" | "refreshing" |
 type Rename = { name: string; phase: RenamePhase };
 const utf8 = new TextEncoder();
 
+function compareRegistryOrder(a: Pipeline, b: Pipeline): number {
+  // Match the registry's UTF-8 byte order, including for supplementary characters.
+  const first = utf8.encode(a.name);
+  const second = utf8.encode(b.name);
+  const sharedLength = Math.min(first.length, second.length);
+  for (let index = 0; index < sharedLength; index++) {
+    const difference = first[index] - second[index];
+    if (difference !== 0) return difference;
+  }
+  if (first.length !== second.length) return first.length - second.length;
+  // Canonical UUIDs contain only ASCII characters.
+  if (a.id === b.id) return 0;
+  return a.id < b.id ? -1 : 1;
+}
+
 export default function PipelineIndex() {
   const { t } = useTranslation();
   const [list, setList] = useState<ReadResult<Pipeline[]>>({ status: "loading" });
@@ -125,7 +140,10 @@ export default function PipelineIndex() {
   function showDefinition(value: Pipeline) {
     setDetail({ status: "ready", value });
     setList((current) => current.status === "ready"
-      ? { ...current, value: current.value.map((pipeline) => pipeline.id === value.id ? value : pipeline) }
+      ? {
+        status: "ready",
+        value: current.value.map((pipeline) => pipeline.id === value.id ? value : pipeline).sort(compareRegistryOrder),
+      }
       : current);
   }
 

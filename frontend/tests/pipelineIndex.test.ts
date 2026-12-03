@@ -343,6 +343,36 @@ describe("renaming a saved scenario", () => {
     expect(document.activeElement).toBe(button(name));
   });
 
+  it.each(["save", "conflict refresh"])("keeps registry order and row focus after %s", async (operation) => {
+    const selected = { ...first, id: "selected" };
+    const bmp = pipeline("bmp", "\uFF21");
+    const emoji = pipeline("emoji", "📷");
+    const updated = { ...selected, name: emoji.name, revision: 2 };
+    request.mockResolvedValueOnce(answer({ pipelines: [selected, bmp, emoji] }))
+      .mockResolvedValueOnce(answer(selected));
+    if (operation === "conflict refresh") {
+      request.mockResolvedValueOnce(answer({ error: "pipeline_conflict", revision: 2 }, 409));
+    }
+    request.mockResolvedValueOnce(answer(updated));
+
+    await mount();
+    await openRename();
+    typeName(operation === "save" ? updated.name : "My proposed name");
+    await keyboardClick(button(text.renameSave));
+    if (operation === "conflict refresh") {
+      await keyboardClick(button(text.renameRefresh));
+      expect(nameField().value).toBe("My proposed name");
+      expect(document.activeElement).toBe(nameField());
+    }
+
+    await keyboardClick(button(text.back));
+    const rows = [...host.querySelectorAll("ul li button")];
+    expect(rows.map((row) => row.textContent)).toEqual([bmp.name, emoji.name, updated.name]);
+    expect(document.activeElement).toBe(rows[2]);
+    expect(request.mock.calls.map(([, init]) => init.method))
+      .toEqual(operation === "save" ? ["GET", "GET", "PUT"] : ["GET", "GET", "PUT", "GET"]);
+  });
+
   it("refreshes a conflict and sends fresh steps and pins on an explicit retry", async () => {
     const fresh = {
       ...first, name: "Updated elsewhere", revision: 5,
