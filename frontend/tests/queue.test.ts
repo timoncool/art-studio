@@ -476,6 +476,56 @@ describe("the orders of the window", () => {
     }
   });
 
+  it("keeps the replacement job's progress and stop marker through late cancel and reorder replies", async () => {
+    const old = task("a", "queued", [unit(0, "queued", { job_id: "old-job", position: 1 })]);
+    const replacement = task("a", "running", [unit(0, "running", { job_id: "new-job" })]);
+    const read = vi.spyOn(art, "queueTasks").mockResolvedValue(answer([old]));
+    const cancellation = Promise.withResolvers<QueueTask>();
+    const reorder = Promise.withResolvers<QueueTask>();
+    const stopped = vi.spyOn(art, "taskStop").mockReturnValueOnce(cancellation.promise);
+    const moved = vi.spyOn(art, "taskMove").mockReturnValueOnce(reorder.promise);
+    let stream: EventSource | undefined;
+    vi.stubGlobal("EventSource", class {
+      onmessage: EventSource["onmessage"] = null;
+      constructor(readonly url: string) { stream = this as unknown as EventSource; }
+      close() {}
+    });
+    try {
+      const queue = useQueue.getState();
+      await queue.load();
+      const cancelled = queue.cancel("a");
+      const reordered = queue.top("a");
+      expect(stopped).toHaveBeenCalledWith("a", "after_current");
+      expect(moved).toHaveBeenCalledExactlyOnceWith("a", "top");
+
+      read.mockResolvedValue(answer([replacement]));
+      await queue.load();
+      await queue.stop("a", "after_current");
+      expect(stream?.url).toMatch(/\/jobs\/new-job\/events$/);
+      stream?.onmessage?.call(stream, new MessageEvent("message", {
+        data: JSON.stringify({ type: "progress", stage: "sampling", step: 2, steps: 20, eta_s: 12 }),
+      }));
+      const progress = useQueue.getState().live;
+      expect(progress).toMatchObject({ jobId: "new-job", step: 2, eta: 12 });
+      const checkReplacement = () => {
+        expect(useQueue.getState().tasks).toEqual([replacement]);
+        expect(useQueue.getState().live).toBe(progress);
+        expect(useQueue.getState().asked).toEqual({ a: "after_current" });
+      };
+      checkReplacement();
+
+      cancellation.resolve({ ...old, status: "cancelled" });
+      await cancelled;
+      checkReplacement();
+      reorder.resolve(old);
+      await reordered;
+      checkReplacement();
+      expect(read).toHaveBeenCalledTimes(5);
+    } finally {
+      stopFollowing();
+    }
+  });
+
   it.each(["another task", "the same task"])("keeps the next job in %s free of a late stop indicator", async (target) => {
     const { createElement, act } = await import("react");
     const { createRoot } = await import("react-dom/client");
