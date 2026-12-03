@@ -7,7 +7,8 @@ use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, Transact
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::manifest::{valid_id, validate_manifest, PermissionScopes, PluginManifest};
+use super::manifest::{valid_id, validate_manifest, PermissionScopes, Platform, PluginManifest};
+use super::marketplace::{parse_index, MarketplaceIndex};
 use super::PluginError;
 
 const MAX_PACKAGE_BYTES: usize = 16 * 1024 * 1024;
@@ -21,6 +22,10 @@ const SCHEMA: &str = "
         enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1))
     );
     CREATE TABLE IF NOT EXISTS blocked_plugins (id TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS marketplace_cache (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        document BLOB NOT NULL
+    );
 ";
 const METADATA_QUERY: &str = "
     SELECT manifest, sha256, length(archive), approved_permissions, enabled,
@@ -127,6 +132,63 @@ fn get(connection: &Connection, id: &str) -> Result<Option<InstalledPlugin>, Plu
         .map_err(storage)
 }
 
+fn cached_index(connection: &Connection) -> Result<MarketplaceIndex, PluginError> {
+    let bytes: Vec<u8> = connection
+        .query_row(
+            "SELECT document FROM marketplace_cache WHERE singleton = 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(storage)?
+        .ok_or(PluginError::MarketplaceUnavailable)?;
+    parse_index(&bytes).map_err(storage)
+}
+
+fn install_package(
+    transaction: &Transaction<'_>,
+    package: VerifiedPackage,
+) -> Result<InstalledPlugin, PluginError> {
+    let id = &package.manifest.id;
+    if let Some(existing) = get(transaction, id)? {
+        if existing.manifest.version == package.manifest.version
+            && existing.sha256 == package.sha256
+        {
+            return Ok(existing);
+        }
+        return Err(PluginError::Conflict);
+    }
+    let manifest = serde_json::to_string(&package.manifest).map_err(storage)?;
+    transaction
+        .execute(
+            "INSERT INTO plugins (id, manifest, sha256, archive) VALUES (?1, ?2, ?3, ?4)",
+            params![id, manifest, package.sha256, package.archive],
+        )
+        .map_err(storage)?;
+    get(transaction, id)?.ok_or(PluginError::NotFound)
+}
+
+fn replace_blocklist(
+    transaction: &Transaction<'_>,
+    blocked_ids: &BTreeSet<String>,
+) -> Result<(), PluginError> {
+    transaction
+        .execute("DELETE FROM blocked_plugins", [])
+        .map_err(storage)?;
+    {
+        let mut insert = transaction
+            .prepare("INSERT INTO blocked_plugins (id) VALUES (?1)")
+            .map_err(storage)?;
+        for id in blocked_ids {
+            insert.execute([id]).map_err(storage)?;
+        }
+    }
+    transaction.execute(
+        "UPDATE plugins SET enabled = 0 WHERE enabled = 1 AND id IN (SELECT id FROM blocked_plugins)", [],
+    ).map_err(storage)?;
+    Ok(())
+}
+
 impl PluginService {
     pub(crate) fn new(root: PathBuf) -> Self {
         Self {
@@ -176,24 +238,53 @@ impl PluginService {
     }
 
     pub(crate) fn install(&self, package: VerifiedPackage) -> Result<InstalledPlugin, PluginError> {
-        let id = &package.manifest.id;
+        self.mutate(|transaction| install_package(transaction, package))
+    }
+
+    pub(crate) fn refresh_index(&self, bytes: &[u8]) -> Result<MarketplaceIndex, PluginError> {
+        let index = parse_index(bytes)?;
         self.mutate(|transaction| {
-            if let Some(existing) = get(transaction, id)? {
-                if existing.manifest.version == package.manifest.version
-                    && existing.sha256 == package.sha256
-                {
-                    return Ok(existing);
-                }
-                return Err(PluginError::Conflict);
-            }
-            let manifest = serde_json::to_string(&package.manifest).map_err(storage)?;
             transaction
                 .execute(
-                    "INSERT INTO plugins (id, manifest, sha256, archive) VALUES (?1, ?2, ?3, ?4)",
-                    params![id, manifest, package.sha256, package.archive],
+                    "INSERT INTO marketplace_cache (singleton, document) VALUES (1, ?1)
+                 ON CONFLICT(singleton) DO UPDATE SET document = excluded.document",
+                    [bytes],
                 )
                 .map_err(storage)?;
-            get(transaction, id)?.ok_or(PluginError::NotFound)
+            replace_blocklist(transaction, index.blocked_ids())
+        })?;
+        Ok(index)
+    }
+
+    pub(crate) fn cached_index(&self) -> Result<MarketplaceIndex, PluginError> {
+        cached_index(&self.open()?)
+    }
+
+    pub(crate) fn install_indexed(
+        &self,
+        id: &str,
+        version: &str,
+        platform: Platform,
+        bytes: Vec<u8>,
+    ) -> Result<InstalledPlugin, PluginError> {
+        check_id(id)?;
+        self.mutate(|transaction| {
+            // The same write lock serializes index refresh, enable, and indexed install.
+            let blocked: bool = transaction
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM blocked_plugins WHERE id = ?1)",
+                    [id],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            if blocked {
+                return Err(PluginError::Blocked);
+            }
+            let index = cached_index(transaction)?;
+            let release = index
+                .lookup(id, version, platform)
+                .ok_or(PluginError::IndexedReleaseNotFound)?;
+            install_package(transaction, release.verify(bytes)?)
         })
     }
 
@@ -257,19 +348,7 @@ impl PluginService {
         for id in blocked_ids {
             check_id(id)?;
         }
-        self.mutate(|transaction| {
-            transaction.execute("DELETE FROM blocked_plugins", []).map_err(storage)?;
-            {
-                let mut insert = transaction.prepare("INSERT INTO blocked_plugins (id) VALUES (?1)").map_err(storage)?;
-                for id in blocked_ids {
-                    insert.execute([id]).map_err(storage)?;
-                }
-            }
-            transaction.execute(
-                "UPDATE plugins SET enabled = 0 WHERE enabled = 1 AND id IN (SELECT id FROM blocked_plugins)", [],
-            ).map_err(storage)?;
-            Ok(())
-        })
+        self.mutate(|transaction| replace_blocklist(transaction, blocked_ids))
     }
 }
 
