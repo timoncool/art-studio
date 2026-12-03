@@ -321,6 +321,80 @@ async fn autosave_replaces_a_waiter_and_only_acknowledges_durable_state() {
 }
 
 #[tokio::test]
+async fn recovery_point_saves_reject_autosave_without_disturbing_a_queued_edit() {
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let router = routes(state.clone());
+    let (path, opened) = open_fixture(&router).await;
+    let (status, _, before) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{before}");
+    let mut edited = before["document"].clone();
+    edited["edit_metadata"] = json!({"queued": true});
+    let mut cleared = edited.clone();
+    cleared["stack"] = json!([]);
+
+    let mut pending = std::pin::pin!(call(
+        &router, Method::PUT, &path, "a", Some(1), json!({
+            "base_step": opened["head"], "document": edited, "reason": "edit", "autosave": true,
+        }),
+    ));
+    assert!(futures_util::poll!(&mut pending).is_pending());
+    let sequence = {
+        let slots = state.autosaves.0.lock().unwrap();
+        assert_eq!(slots.active, 1);
+        slots.sequence
+    };
+
+    for (reason, document) in [("clear", &cleared), ("discard", &before["document"])] {
+        let (status, _, error) = call(&router, Method::PUT, &path, "a", Some(1), json!({
+            "base_step": opened["head"], "document": document, "reason": reason, "autosave": true,
+        })).await;
+        assert_eq!((status, error["error"].as_str()), (StatusCode::BAD_REQUEST, Some("document_invalid")), "{reason}: {error}");
+    }
+    assert_eq!(state.autosaves.0.lock().unwrap().sequence, sequence);
+    let (status, _, unchanged) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{unchanged}");
+    assert_eq!(unchanged, before);
+
+    let (status, _, saved) = pending.await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["revision"], 2);
+    let (status, _, after_edit) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{after_edit}");
+    assert_eq!(after_edit["head"], saved["head"]);
+    assert_eq!(after_edit["document"], edited);
+    assert_eq!(after_edit["points"], json!([]));
+
+    let (status, _, clear) = call(&router, Method::PUT, &path, "a", Some(2), json!({
+        "base_step": saved["head"], "document": cleared, "reason": "clear", "autosave": false,
+    })).await;
+    assert_eq!(status, StatusCode::OK, "{clear}");
+    let (status, _, discard) = call(&router, Method::PUT, &path, "a", Some(3), json!({
+        "base_step": clear["head"], "document": before["document"], "reason": "discard",
+    })).await;
+    assert_eq!(status, StatusCode::OK, "{discard}");
+
+    let reopened = routes(AppState::new(root.path()));
+    let (status, _, view) = call(&reopened, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["head"], discard["head"]);
+    let points = view["points"].as_array().unwrap();
+    assert_eq!(points.len(), 2);
+    for (point, (reason, parent, document)) in points.iter().zip([
+        ("clear", &saved["head"], &edited),
+        ("discard", &clear["head"], &cleared),
+    ]) {
+        assert_eq!(point["name"], reason);
+        assert_eq!(&point["parent"], parent);
+        let point_path = format!("{path}?step={}", point["id"].as_str().unwrap());
+        let (status, _, restored) = call(&reopened, Method::GET, &point_path, "a", None, Value::Null).await;
+        assert_eq!(status, StatusCode::OK, "{restored}");
+        assert_eq!(restored["active"], point["id"]);
+        assert_eq!(&restored["document"], document);
+    }
+}
+
+#[tokio::test]
 async fn header_and_head_preconditions_are_independent() {
     let root = tempfile::tempdir().unwrap();
     let router = routes(AppState::new(root.path()));

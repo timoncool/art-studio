@@ -128,6 +128,27 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(saved.project.as_deref(), Some(project.as_str()));
     assert_eq!(saved.recipe["mask_input"], selection);
     assert!(saved.recipe.get("source_input").is_none());
+    let overlay_id = result["overlay"]["id"].as_str().unwrap();
+    assert_eq!(result["overlay"], json!({ "id": overlay_id, "work_id": saved.id, "width": SIDE, "height": SIDE }));
+    assert_eq!(saved.recipe["overlay"], json!({ "id": overlay_id, "width": SIDE, "height": SIDE }));
+    let media = Request::builder().uri(format!("/inputs/{overlay_id}"))
+        .header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap();
+    let response = router.clone().oneshot(media).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let png = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).unwrap();
+    let overlay = png.as_rgba8().unwrap();
+    assert_eq!(overlay.dimensions(), (SIDE, SIDE));
+    assert_eq!(&overlay.get_pixel(64, 64).0, rgba(&state, &saved.id).pixel(64, 64));
+    assert_eq!(overlay.get_pixel(57, 64).0[3], 255);
+    let inner_feather = overlay.get_pixel(55, 64).0[3];
+    let outer_feather = overlay.get_pixel(50, 64).0[3];
+    assert!(0 < outer_feather && outer_feather < inner_feather && inner_feather < 255);
+    for (x, y, pixel) in overlay.enumerate_pixels() {
+        if !(31..=96).contains(&x) || !(31..=96).contains(&y) {
+            assert_eq!(pixel.0, [0; 4], "{x}, {y}");
+        }
+    }
     let notice = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let event: Value = serde_json::from_str(&events.recv().await.unwrap()).unwrap();
@@ -149,6 +170,7 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     let (status, repeat) = request(&router, Method::POST, "/tasks", Some(repeat)).await;
     assert_eq!(status, StatusCode::OK, "{repeat}");
     assert!(repeat["recipe"].get("source_input").is_none());
+    assert!(repeat["recipe"].get("overlay").is_none());
     let repeated = state.jobs.wait(repeat["units"][0]["job_id"].as_str().unwrap(), 15).await.unwrap();
     assert_eq!(repeated["result"]["status"], "accepted", "{repeated}");
     assert_eq!(repeated["result"]["seed"], saved.origin.seed);
@@ -156,6 +178,8 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(repeated["result"]["height"], SIDE);
     let repeated_id = repeated["result"]["work"].as_str().unwrap();
     assert_ne!(repeated_id, saved.id);
+    assert_eq!(repeated["result"]["overlay"]["work_id"], repeated_id);
+    assert_eq!(repeated["result"]["overlay"]["id"], overlay_id);
     assert_eq!(state.library.get(repeated_id).unwrap().work.task.as_deref(), repeat["id"].as_str());
     assert_eq!(rgba(&state, repeated_id), rgba(&state, &saved.id));
 
@@ -177,6 +201,7 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     let completed = state.jobs.wait(queued["job_id"].as_str().unwrap(), 15).await.unwrap();
     assert_eq!(completed["status"], "done", "{completed}");
     assert_eq!(completed["result"]["status"], "to_check", "{completed}");
+    assert!(completed["result"].get("overlay").is_none());
     let id = completed["result"]["work"].as_str().unwrap();
     assert_eq!(rgba(&state, id), edge);
     let review = state.library.get(id).unwrap().work;
@@ -193,6 +218,19 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(empty["works"], json!([]));
     let (_, ordinary) = request(&router, Method::GET, "/works", None).await;
     assert_eq!(ordinary["works"].as_array().unwrap().len(), 4);
+
+    let overlay_path = state.library.input(overlay_id).unwrap();
+    std::fs::remove_file(&overlay_path).unwrap();
+    std::fs::create_dir(&overlay_path).unwrap();
+    let (status, replay) = request(&router, Method::POST, "/tasks", Some(saved.recipe)).await;
+    assert_eq!(status, StatusCode::OK, "{replay}");
+    let job = replay["units"][0]["job_id"].as_str().unwrap();
+    let failed = state.jobs.wait(job, 15).await.unwrap();
+    assert_eq!(failed["status"], "error", "{failed}");
+    assert_eq!(failed["error_details"]["code"], "library_io", "{failed}");
+    assert!(failed.get("result").is_none(), "{failed}");
+    let (_, after_failure) = request(&router, Method::GET, "/works", None).await;
+    assert_eq!(after_failure["works"], ordinary["works"]);
 }
 
 fn rgba_input(state: &AppState, pixels: &Pixels) -> String {

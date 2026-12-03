@@ -194,7 +194,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "document_save",
-            description: "Save a complete canvas snapshot based on its current head. Clear and discard save a recovery point. Autosave waits for the durable save or reports that a newer snapshot superseded it.",
+            description: "Save a complete canvas snapshot based on its current head. Clear and discard require an explicit save (omit autosave or set it to false) and save a recovery point of the previous head. Autosave waits for the durable save or reports that a newer snapshot superseded it.",
             schema: || object(json!({
                 "pid": pid(), "id": { "type": "string" }, "base_step": { "type": "string" },
                 "document": canvas_schema(), "reason": { "type": "string", "enum": ["edit", "clear", "discard"] },

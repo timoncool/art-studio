@@ -335,6 +335,9 @@ pub(super) async fn save(
 async fn save_document(state: AppState, pid: String, id: String, request: Request) -> Result<CanvasVersion, DocumentError> {
     let context = write_context(&request)?;
     let Save { base_step, document, reason, autosave } = json_body(request, JSON_LIMIT).await?;
+    if autosave && matches!(reason, SaveReason::Clear | SaveReason::Discard) {
+        return Err(DocumentError::Invalid("autosave=false (clear / discard)".into()));
+    }
     let pending = autosave.then(|| state.autosaves.reserve((pid.clone(), id.clone(), current_actor()))).transpose()?;
     let (project, canvas) = (pid.clone(), id.clone());
     let (projects, library) = (state.projects.clone(), state.library.clone());

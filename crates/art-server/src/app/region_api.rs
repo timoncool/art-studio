@@ -63,7 +63,7 @@ pub(super) async fn edit(State(state): State<AppState>, asked: Result<Json<Edit>
 
 pub(super) async fn repeat(state: &AppState, mut recipe: Value, project: Option<String>) -> Response {
     let fields = recipe.as_object_mut().expect("a region recipe is identified by its kind field");
-    for key in ["kind", "model", "prompt", "negative", "source", "attempts", "review"] {
+    for key in ["kind", "model", "prompt", "negative", "source", "attempts", "review", "overlay"] {
         fields.remove(key);
     }
     if fields.remove("count").is_some_and(|count| count.as_u64() != Some(1)) {

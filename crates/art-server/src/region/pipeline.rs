@@ -361,9 +361,16 @@ fn match_patch_colour(source: &Pixels, mut generated: Pixels, redraw: &Mask, pic
     Ok(generated)
 }
 
-fn merge_patch(merged: &mut Pixels, stitched: &Pixels, patch: &PatchArea, best: &mut [f32]) {
+fn merge_patch(
+    merged: &mut Pixels, overlay: &mut Pixels, stitched: &Pixels, matched: &Pixels,
+    patch: &PatchArea, best: &mut [f32],
+) {
     let (x, y, width, height) = patch.bounds;
     let width = width as usize;
+    let (merged_pixels, _) = merged.data.as_chunks_mut::<4>();
+    let (overlay_pixels, _) = overlay.data.as_chunks_mut::<4>();
+    let (stitched_pixels, _) = stitched.data.as_chunks::<4>();
+    let (matched_pixels, _) = matched.data.as_chunks::<4>();
     for row in 0..height as usize {
         let start = (y as usize + row) * merged.width as usize + x as usize;
         for column in 0..width {
@@ -373,7 +380,10 @@ fn merge_patch(merged: &mut Pixels, stitched: &Pixels, patch: &PatchArea, best: 
             let weight = patch.weights.data[index];
             let priority = if patch.picked.data()[index] != 0 { 2.0 + weight } else { weight };
             if priority > best[target] {
-                merged.data[target * 4..target * 4 + 4].copy_from_slice(&stitched.data[index * 4..index * 4 + 4]);
+                merged_pixels[target] = stitched_pixels[index];
+                let [r, g, b, alpha] = matched_pixels[index];
+                let alpha = (f32::from(alpha) * weight).round() as u8;
+                overlay_pixels[target] = if alpha == 0 { [0; 4] } else { [r, g, b, alpha] };
                 best[target] = priority;
             }
         }
@@ -428,11 +438,12 @@ fn run_with_detector(
     let mut engine_result = None;
     let mut timings = Timings::default();
     let mut attempts = Vec::new();
-    let mut accepted_image = None;
+    let mut candidate = None;
     let mut sink = RegionProgress { progress, pass: 0, passes: patches.len() * ladder.len(), step: ladder[0] };
     for step in ladder {
         sink.step = step;
         let mut merged = source.clone();
+        let mut overlay = Pixels::filled(source.width, source.height, 4, 0);
         let mut best = vec![0.0; selection.data().len()];
         for patch in &patches {
             check_cancel()?;
@@ -456,7 +467,7 @@ fn run_with_detector(
             let generated = redraw_pixels(output.image, &patch.cut, patch.bounds)?;
             let matched = match_patch_colour(&original, generated, &patch.redraw, &patch.picked)?;
             let stitched = stitch(&original, &matched, &patch.weights)?;
-            merge_patch(&mut merged, &stitched, patch, &mut best);
+            merge_patch(&mut merged, &mut overlay, &stitched, &matched, patch, &mut best);
             sink.pass += 1;
         }
         let mut checks = Vec::new();
@@ -484,12 +495,12 @@ fn run_with_detector(
         let passed = checks.iter().all(|check| check.passed);
         attempts.push(RegionAttempt { step: step.name(), checks });
         if passed {
-            accepted_image = Some(merged);
+            candidate = Some((merged, overlay));
             break;
         }
     }
     check_cancel()?;
-    let accepted = accepted_image.is_some();
+    let accepted = candidate.is_some();
     let mut options = spec.options.clone();
     options.seed = Some(seed);
     options.steps = Some(options.steps.unwrap_or(model.family.defaults.steps));
@@ -511,7 +522,11 @@ fn run_with_detector(
         engine: model.model.engine, engine_version, model: spec.options.model.clone(), family: model.family.id,
         place: match model.place { Place::Local => "local", Place::Cloud => "cloud" }.into(), seed, settings,
     };
-    Ok(RegionRun { image: accepted_image.unwrap_or_else(|| source.clone()), accepted, attempts, recipe, origin, timings })
+    let (image, overlay) = match candidate {
+        Some((image, overlay)) => (image, Some(overlay)),
+        None => (source.clone(), None),
+    };
+    Ok(RegionRun { image, overlay, accepted, attempts, recipe, origin, timings })
 }
 
 pub(crate) async fn enqueue_region(
@@ -597,6 +612,28 @@ fn publish(
     if jobs::current().is_some_and(|job| job.is_cancelled()) {
         return Err(CreateError::from(EngineError::Cancelled).into());
     }
+    let overlay = if run.accepted {
+        let pixels = run.overlay.take().ok_or_else(|| RegionError::failed("overlay"))?;
+        require_rgba(&pixels)?;
+        require_size((pixels.width, pixels.height), (run.image.width, run.image.height))?;
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::write_buffer_with_format(
+            &mut png, &pixels.data, pixels.width, pixels.height, image::ColorType::Rgba8, image::ImageFormat::Png,
+        ).map_err(|error| LibraryError::Image(error.to_string()))?;
+        let input = library.add_input(png.get_ref())?;
+        let path = library.input(&input.id)?;
+        let saved = std::fs::read(&path).map_err(|error| LibraryError::Io(format!("{}: {error}", path.display())))?;
+        if &saved != png.get_ref() {
+            return Err(RegionError::failed(format!("overlay: {}", input.id)));
+        }
+        run.recipe["overlay"] = json!(input);
+        if jobs::current().is_some_and(|job| job.is_cancelled()) {
+            return Err(CreateError::from(EngineError::Cancelled).into());
+        }
+        Some(input)
+    } else {
+        None
+    };
     run.recipe["source_work"] = json!(source_work);
     let prompt = spec.options.prompt;
     let work = library.add(NewWork {
@@ -607,6 +644,9 @@ fn publish(
     let status = if run.accepted { "accepted" } else { "to_check" };
     crate::app::publish(json!({ "changed": "works", "work": work.id, "task": work.task, "purpose": work.purpose }));
     let mut result = json!({ "work": work.id, "work_id": work.id, "status": status, "attempts": run.attempts });
+    if let Some(overlay) = overlay {
+        result["overlay"] = json!({ "id": overlay.id, "width": overlay.width, "height": overlay.height, "work_id": work.id });
+    }
     if work.task.is_some() {
         result["seed"] = json!(work.origin.seed);
         result["width"] = json!(work.width);
