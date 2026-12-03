@@ -52,7 +52,7 @@ const STATUS = {
   sampleUnavailable: "canvas.tool.sampleUnavailable",
 } as const;
 type Status = (typeof STATUS)[keyof typeof STATUS] | { selectionError: unknown } | { sampleError: unknown };
-type SelectionWork = { coverage: CanvasSelection | null; invertTail: Promise<void> | null };
+type SelectionWork = { coverage: CanvasSelection | null };
 type BrushField = keyof typeof brushRange;
 const BRUSH_FIELDS: readonly BrushField[] = ["size", "hardness", "opacity"];
 const COLORS = ["foreground", "background"] as const;
@@ -87,7 +87,8 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
   useKeymap();
   const latest = useRef(host);
   const versions = useRef({ sample: 0 });
-  const selectionWork = useRef<SelectionWork>({ coverage: host.selection, invertTail: null });
+  const selectionWork = useRef<SelectionWork>({ coverage: host.selection });
+  const pendingInvert = useRef<{ work: SelectionWork; tail: Promise<void> } | null>(null);
   const cancelGesture = useRef<(() => void) | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
@@ -96,16 +97,16 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
   const { rail, options } = slots;
   useLayoutEffect(() => {
     if (host.selection !== latest.current.selection && host.selection !== selectionWork.current.coverage) {
-      selectionWork.current = { coverage: host.selection, invertTail: null };
+      selectionWork.current = { coverage: host.selection };
     }
     latest.current = host;
   });
   useLayoutEffect(() => {
-    return () => { selectionWork.current = { coverage: latest.current.selection, invertTail: null }; };
+    return () => { selectionWork.current = { coverage: latest.current.selection }; };
   }, [viewport, width, height, host.setSelection]);
 
   function replaceSelectionWork() {
-    const work: SelectionWork = { coverage: selectionWork.current.coverage, invertTail: null };
+    const work: SelectionWork = { coverage: selectionWork.current.coverage };
     selectionWork.current = work;
     return work;
   }
@@ -157,13 +158,13 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
   function invertSelection() {
     cancelGesture.current?.();
     setStatus(null);
-    const work = selectionWork.current.invertTail ? selectionWork.current : replaceSelectionWork();
-    const next = work.invertTail
-      ? work.invertTail.then(() => selectCoverage(work, true))
-      : selectCoverage(work, true);
-    work.invertTail = next;
+    const previous = pendingInvert.current;
+    const tail = previous?.work === selectionWork.current ? previous.tail : null;
+    const work = tail ? selectionWork.current : replaceSelectionWork();
+    const next = tail ? tail.then(() => selectCoverage(work, true)) : selectCoverage(work, true);
+    pendingInvert.current = { work, tail: next };
     void next.then(() => {
-      if (work.invertTail === next) work.invertTail = null;
+      if (pendingInvert.current?.tail === next) pendingInvert.current = null;
     });
   }
 
