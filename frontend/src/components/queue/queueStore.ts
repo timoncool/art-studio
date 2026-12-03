@@ -185,6 +185,9 @@ const problemFrom = (problem: unknown): QueueProblem =>
 
 const windowProblem = (code: string, text: string): QueueProblem => ({ kind: "window", code, text });
 
+const runningJobOf = (tasks: QueueTask[], id: string): string | undefined =>
+  tasks.find((task) => task.id === id)?.units.find((unit) => unit.status === "running")?.job_id;
+
 /** Reads Create's models and tasks again when the last read failed or never happened, or always when a task made since is wanted; a failure comes back as a problem with Create's own words. */
 async function readCreate(always = false): Promise<QueueProblem | null> {
   const form = useCreate.getState();
@@ -229,10 +232,12 @@ export const useQueue = create<State>((set, get) => {
         const recovered = readProblem;
         const { tasks: previous, loaded } = get();
         readProblem = null;
-        const settled = new Set(tasks.filter((task) => task.status !== "running" && task.status !== "queued").map((task) => task.id));
         set((state) => ({
           tasks, queue, loaded: true, problem: state.problem === recovered ? null : state.problem,
-          asked: Object.fromEntries(Object.entries(state.asked).filter(([id]) => !settled.has(id))),
+          asked: Object.fromEntries(Object.entries(state.asked).filter(([id]) => {
+            const job = runningJobOf(tasks, id);
+            return job && job === runningJobOf(previous, id);
+          })),
           selected: state.selected && tasks.some((task) => task.id === state.selected) ? state.selected : null,
           undo: livingUndo(state.undo, Date.now()),
         }));
@@ -260,8 +265,11 @@ export const useQueue = create<State>((set, get) => {
     resume: () => done(art.queueResume),
     clearFinished: () => done(art.queueClearFinished),
     stop: async (id, when) => {
+      const job = runningJobOf(get().tasks, id);
       set({ confirm: null });
-      if (await attempt(() => art.taskStop(id, when))) set((state) => ({ asked: { ...state.asked, [id]: when } }));
+      if (await attempt(() => art.taskStop(id, when)) && job && job === runningJobOf(get().tasks, id)) {
+        set((state) => ({ asked: { ...state.asked, [id]: when } }));
+      }
       await get().load();
     },
     cancel: async (id) => {
