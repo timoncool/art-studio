@@ -9,7 +9,7 @@ use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::json;
 
 use super::{fail::Fail, http::refuse};
-use crate::pipelines::{Definition, Pin, PipelineError, PipelineStore, Step, BODY_LIMIT};
+use crate::pipelines::{Definition, FormItem, Pin, PipelineError, PipelineStore, Step, BODY_LIMIT};
 use crate::AppState;
 
 #[derive(Deserialize)]
@@ -20,6 +20,8 @@ struct Update {
     steps: Vec<Step>,
     #[serde(default)]
     pins: Vec<Pin>,
+    #[serde(default)]
+    layout: Option<Vec<FormItem>>,
 }
 
 pub(super) async fn list(State(state): State<AppState>) -> Result<impl IntoResponse, Fail> {
@@ -56,20 +58,22 @@ pub(super) async fn update(
         name,
         steps,
         pins,
+        layout,
     } = read_json(body).await?;
-    let definition = Definition { name, steps, pins };
+    let definition = Definition {
+        name,
+        steps,
+        pins,
+        layout,
+    };
     let pipeline = use_store(state, move |store| store.update(&id, revision, definition)).await?;
     Ok(Json(pipeline))
 }
 
 async fn read_json<T: DeserializeOwned>(body: Body) -> Result<T, Fail> {
-    let bytes = to_bytes(body, BODY_LIMIT).await.map_err(|_| {
-        Fail::of(refuse(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "pipeline_invalid",
-            t!("pipeline-invalid", detail = "body"),
-        ))
-    })?;
+    let bytes = to_bytes(body, BODY_LIMIT)
+        .await
+        .map_err(|_| failure(PipelineError::TooLarge))?;
     serde_json::from_slice(&bytes).map_err(|_| failure(PipelineError::Invalid("body")))
 }
 
@@ -90,6 +94,11 @@ fn failure(error: PipelineError) -> Fail {
             StatusCode::BAD_REQUEST,
             "pipeline_invalid",
             t!("pipeline-invalid", detail = field),
+        ),
+        PipelineError::TooLarge => refuse(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "pipeline_invalid",
+            t!("pipeline-invalid", detail = "body"),
         ),
         PipelineError::Missing => refuse(
             StatusCode::NOT_FOUND,

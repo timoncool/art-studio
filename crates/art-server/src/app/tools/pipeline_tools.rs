@@ -32,8 +32,34 @@ fn definition(updating: bool) -> Value {
         "name": label,
         "steps": { "type": "array", "maxItems": MAX_STEPS, "items": step },
         "pins": { "type": "array", "maxItems": MAX_PINS, "items": pin },
+        "layout": {
+            "type": "array",
+            "description": "Form items in display order. Each pin must exist in pins and appear at most once.",
+            "items": {
+                "oneOf": [
+                    {
+                        "type": "object", "additionalProperties": false,
+                        "properties": { "kind": { "const": "pin" }, "pin": item_id },
+                        "required": ["kind", "pin"],
+                    },
+                    {
+                        "type": "object", "additionalProperties": false,
+                        "properties": { "kind": { "const": "heading" }, "label": label },
+                        "required": ["kind", "label"],
+                    },
+                    {
+                        "type": "object", "additionalProperties": false,
+                        "properties": { "kind": { "const": "divider" } },
+                        "required": ["kind"],
+                    },
+                ],
+            },
+        },
     });
     if updating {
+        fields["layout"]["description"] = json!(
+            "Form items in display order. Each pin must exist in pins and appear at most once. Omit to keep the saved layout; send [] to remove all items."
+        );
         fields["id"] =
             json!({ "type": "string", "description": "pipeline id from pipelines_list" });
         fields["revision"] =

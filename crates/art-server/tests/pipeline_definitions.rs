@@ -66,6 +66,7 @@ async fn definitions_survive_state_restart_and_list_in_order() {
     assert_eq!(made["revision"], 1);
     assert_eq!(made["steps"], body["steps"]);
     assert_eq!(made["pins"], body["pins"]);
+    assert!(made.get("layout").is_none());
     let id = made["id"].as_str().unwrap();
     assert_eq!(uuid::Uuid::parse_str(id).unwrap().to_string(), id);
     let envelope = fs::read(definitions(root.path()).join(format!("{id}.json"))).unwrap();
@@ -105,6 +106,110 @@ async fn definitions_survive_state_restart_and_list_in_order() {
         .map(|pipeline| pipeline["id"].as_str().unwrap())
         .collect();
     assert_eq!(listed, expected);
+}
+
+#[tokio::test]
+async fn update_with_preserved_layout_must_still_fit_the_import_limit() {
+    const IMPORT_LIMIT: usize = 2 * 1024 * 1024;
+    let root = tempfile::tempdir().unwrap();
+    let api = build_router(AppState::new(root.path()));
+    let mut body = definition("Portable form");
+    body["pins"].as_array_mut().unwrap().push(json!({
+        "id": "variation", "label": "Variation", "step": "refine", "field": "seed"
+    }));
+    let mut layout = vec![json!({ "kind": "heading", "label": "Inputs" })];
+    layout.extend((0..9).map(|_| json!({ "kind": "heading", "label": "H".repeat(200) })));
+    layout.extend([
+        json!({ "kind": "pin", "pin": "variation" }),
+        json!({ "kind": "divider" }),
+        json!({ "kind": "pin", "pin": "words" }),
+    ]);
+    body["layout"] = json!(layout);
+    let (status, made) = json_request(&api, Method::POST, "/pipelines", body.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let id = made["id"].as_str().unwrap();
+    let path = format!("/pipelines/{id}");
+    let record = definitions(root.path()).join(format!("{id}.json"));
+    let before = fs::read(&record).unwrap();
+
+    body["steps"][0]["recipe"]["prompt"] = json!("");
+    let prompt_at_limit = IMPORT_LIMIT - body.to_string().len();
+    body["steps"][0]["recipe"]["prompt"] = json!("x".repeat(prompt_at_limit + 128));
+    assert_eq!(body.to_string().len(), IMPORT_LIMIT + 128);
+    let mut update = body.clone();
+    update.as_object_mut().unwrap().remove("layout").unwrap();
+    update["revision"] = json!(1);
+    assert!(update.to_string().len() < IMPORT_LIMIT);
+    let mut oversized_pipeline = body.clone();
+    oversized_pipeline["id"] = json!(id);
+    oversized_pipeline["revision"] = json!(2);
+    let oversized_record = json!({ "version": 1, "pipeline": oversized_pipeline });
+    assert!(oversized_record.to_string().len() < IMPORT_LIMIT + 1024);
+
+    let (status, answer) = json_request(&api, Method::PUT, &path, update.clone()).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(answer["error"], "pipeline_invalid");
+    assert!(answer["detail"].as_str().unwrap().contains("body"));
+    assert_eq!(fs::read(&record).unwrap(), before);
+    assert_eq!(get(&api, &path).await, (StatusCode::OK, made));
+
+    let allowed_prompt = json!("x".repeat(prompt_at_limit));
+    body["steps"][0]["recipe"]["prompt"] = allowed_prompt.clone();
+    update["steps"][0]["recipe"]["prompt"] = allowed_prompt;
+    let (status, updated) = json_request(&api, Method::PUT, &path, update).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["revision"], 2);
+    let (status, mut exported) = get(&api, &path).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(exported, updated);
+    let exported_fields = exported.as_object_mut().unwrap();
+    exported_fields.remove("id").unwrap();
+    exported_fields.remove("revision").unwrap();
+    assert_eq!(exported, body);
+    assert_eq!(exported.to_string().len(), IMPORT_LIMIT);
+
+    let other_root = tempfile::tempdir().unwrap();
+    let other = build_router(AppState::new(other_root.path()));
+    let (status, imported) = json_request(&other, Method::POST, "/pipelines", exported).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(imported["revision"], 1);
+    assert_eq!(imported["layout"], body["layout"]);
+    assert_eq!(imported["pins"], body["pins"]);
+    assert_eq!(imported["steps"], body["steps"]);
+    let other_path = format!("/pipelines/{}", imported["id"].as_str().unwrap());
+    drop(other);
+    let reopened = build_router(AppState::new(other_root.path()));
+    assert_eq!(get(&reopened, &other_path).await, (StatusCode::OK, imported));
+}
+
+#[tokio::test]
+async fn removing_a_pin_used_by_the_layout_does_not_change_the_revision() {
+    let root = tempfile::tempdir().unwrap();
+    let api = build_router(AppState::new(root.path()));
+    let mut body = definition("Pinned");
+    body["layout"] = json!([{ "kind": "pin", "pin": "words" }]);
+    let (status, made) = json_request(&api, Method::POST, "/pipelines", body.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let path = format!("/pipelines/{}", made["id"].as_str().unwrap());
+
+    let mut update = definition("Without pins");
+    update["revision"] = json!(1);
+    update["pins"] = json!([]);
+    let mut explicit_layout = update.clone();
+    explicit_layout["layout"] = body["layout"].clone();
+    for candidate in [explicit_layout, update.clone()] {
+        let (status, answer) = json_request(&api, Method::PUT, &path, candidate).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert_eq!(answer["error"], "pipeline_invalid");
+        assert!(answer["detail"].as_str().unwrap().contains("layout.pin"));
+        assert_eq!(get(&api, &path).await, (StatusCode::OK, made.clone()));
+    }
+
+    update["layout"] = json!([]);
+    let (status, cleared) = json_request(&api, Method::PUT, &path, update).await;
+    assert_eq!(status, StatusCode::OK, "{cleared}");
+    assert_eq!(cleared["revision"], 2);
+    assert_eq!(cleared["layout"], json!([]));
 }
 
 #[tokio::test]
@@ -156,6 +261,20 @@ async fn invalid_definitions_and_paths_leave_no_partial_write_and_corruption_is_
         ("pins.step", {
             let mut body = definition("Invalid");
             body["pins"][0]["step"] = json!("missing");
+            body
+        }),
+        ("layout.pin.duplicate", {
+            let mut body = definition("Invalid");
+            body["layout"] = json!([
+                { "kind": "pin", "pin": "words" },
+                { "kind": "divider" },
+                { "kind": "pin", "pin": "words" }
+            ]);
+            body
+        }),
+        ("layout.label", {
+            let mut body = definition("Invalid");
+            body["layout"] = json!([{ "kind": "heading", "label": "  " }]);
             body
         }),
         ("steps.recipe.source", {
@@ -278,7 +397,10 @@ async fn actual_mcp_calls_share_saved_rest_definitions() {
     }
     let root = tempfile::tempdir().unwrap();
     let api = build_router(AppState::new(root.path()));
-    let made = rpc(&api, "pipeline_create", definition("MCP")).await;
+    let mut body = definition("MCP");
+    body["layout"] = json!([{ "kind": "pin", "pin": "words" }]);
+    let made = rpc(&api, "pipeline_create", body.clone()).await;
+    assert_eq!(made["layout"], body["layout"]);
     let id = made["id"].as_str().unwrap();
     let path = format!("/pipelines/{id}");
     assert_eq!(get(&api, &path).await.1, made);
@@ -286,8 +408,14 @@ async fn actual_mcp_calls_share_saved_rest_definitions() {
     let mut changed = definition("Changed by MCP");
     changed["id"] = json!(id);
     changed["revision"] = json!(1);
+    changed["layout"] = json!([
+        { "kind": "heading", "label": "Prompt" },
+        { "kind": "pin", "pin": "words" }
+    ]);
+    let expected_layout = changed["layout"].clone();
     let updated = rpc(&api, "pipeline_update", changed).await;
     assert_eq!(updated["revision"], 2);
+    assert_eq!(updated["layout"], expected_layout);
     assert_eq!(get(&api, &path).await.1, updated);
     assert_eq!(
         rpc(&api, "pipelines_list", json!({})).await,

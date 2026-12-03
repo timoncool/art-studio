@@ -6,7 +6,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{validate_definition, Definition, Pipeline, PipelineError, BODY_LIMIT};
+use super::{validate_definition, validate_layout, Definition, Pipeline, PipelineError, BODY_LIMIT};
 use crate::platform::fs::write_atomic;
 
 const VERSION: u32 = 1;
@@ -67,7 +67,12 @@ impl PipelineStore {
     }
 
     pub(crate) fn create(&self, definition: Definition) -> Result<Pipeline, PipelineError> {
-        validate_definition(&definition.name, &definition.steps, &definition.pins)?;
+        validate_definition(
+            &definition.name,
+            &definition.steps,
+            &definition.pins,
+            definition.layout.as_deref(),
+        )?;
         let _guard = lock()?;
         fs::create_dir_all(&self.definitions).map_err(|error| storage(&self.definitions, error))?;
         let (id, file) = loop {
@@ -79,26 +84,38 @@ impl PipelineStore {
                 Err(error) => return Err(storage(&file, error)),
             }
         };
-        write(&file, pipeline(id, 1, definition))
+        write(&file, id, 1, definition)
     }
 
     pub(crate) fn update(
         &self,
         id: &str,
         expected: u64,
-        definition: Definition,
+        mut definition: Definition,
     ) -> Result<Pipeline, PipelineError> {
         let file = self.path_for(id)?;
-        validate_definition(&definition.name, &definition.steps, &definition.pins)?;
+        validate_definition(
+            &definition.name,
+            &definition.steps,
+            &definition.pins,
+            definition.layout.as_deref(),
+        )?;
         let _guard = lock()?;
-        let current = read(&file, id)?.revision;
-        if current != expected {
-            return Err(PipelineError::Conflict { current });
+        let current = read(&file, id)?;
+        if current.revision != expected {
+            return Err(PipelineError::Conflict {
+                current: current.revision,
+            });
+        }
+        if definition.layout.is_none() {
+            validate_layout(&definition.pins, current.layout.as_deref())?;
+            definition.layout = current.layout;
         }
         let revision = current
+            .revision
             .checked_add(1)
             .ok_or_else(|| storage(&file, "revision exhausted"))?;
-        write(&file, pipeline(id.to_string(), revision, definition))
+        write(&file, id.to_string(), revision, definition)
     }
 
     pub(crate) fn delete(&self, id: &str, expected: u64) -> Result<(), PipelineError> {
@@ -166,26 +183,42 @@ fn read(path: &Path, id: &str) -> Result<Pipeline, PipelineError> {
     if version != VERSION || pipeline.revision == 0 || pipeline.id != id {
         return Err(storage(path, "invalid definition envelope"));
     }
-    validate_definition(&pipeline.name, &pipeline.steps, &pipeline.pins)
-        .map_err(|_| storage(path, "invalid stored definition"))?;
+    validate_definition(
+        &pipeline.name,
+        &pipeline.steps,
+        &pipeline.pins,
+        pipeline.layout.as_deref(),
+    )
+    .map_err(|_| storage(path, "invalid stored definition"))?;
     Ok(pipeline)
 }
 
-fn pipeline(id: String, revision: u64, definition: Definition) -> Pipeline {
-    let Definition { name, steps, pins } = definition;
-    Pipeline {
-        id,
-        revision,
+fn write(
+    path: &Path,
+    id: String,
+    revision: u64,
+    definition: Definition,
+) -> Result<Pipeline, PipelineError> {
+    let portable = serde_json::to_vec(&definition).map_err(|error| storage(path, error))?;
+    if portable.len() > BODY_LIMIT {
+        return Err(PipelineError::TooLarge);
+    }
+    let Definition {
         name,
         steps,
         pins,
-    }
-}
-
-fn write(path: &Path, pipeline: Pipeline) -> Result<Pipeline, PipelineError> {
+        layout,
+    } = definition;
     let record = Record {
         version: VERSION,
-        pipeline,
+        pipeline: Pipeline {
+            id,
+            revision,
+            name,
+            steps,
+            pins,
+            layout,
+        },
     };
     let bytes = serde_json::to_vec(&record).map_err(|error| storage(path, error))?;
     if bytes.len() > RECORD_LIMIT {
@@ -207,6 +240,7 @@ mod tests {
             name: "Review".into(),
             steps: Vec::new(),
             pins: Vec::new(),
+            layout: None,
         };
         let id = store.create(definition()).unwrap().id;
         let reviewed = store.update(&id, 1, definition()).unwrap();

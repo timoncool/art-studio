@@ -22,6 +22,7 @@ pub(crate) const PIN_FIELDS: &[&str] = &[
 #[derive(Debug)]
 pub(crate) enum PipelineError {
     Invalid(&'static str),
+    TooLarge,
     Missing,
     Conflict { current: u64 },
     Storage(String),
@@ -35,11 +36,13 @@ pub(crate) struct Pipeline {
     pub(crate) revision: u64,
     pub(crate) steps: Vec<Step>,
     pub(crate) pins: Vec<Pin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) layout: Option<Vec<FormItem>>,
 }
 
 impl Pipeline {
     fn bind_pin_answers(&self, answers: &Map<String, Value>) -> Result<Vec<Step>, PipelineError> {
-        validate_definition(&self.name, &self.steps, &self.pins)?;
+        validate_definition(&self.name, &self.steps, &self.pins, self.layout.as_deref())?;
         if answers.len() != self.pins.len()
             || self.pins.iter().any(|pin| !answers.contains_key(&pin.id))
         {
@@ -73,18 +76,28 @@ impl Pipeline {
                 .ok_or(PipelineError::Invalid("steps.recipe"))?;
             recipe.insert(pin.field.clone(), answer.clone());
         }
-        validate_definition(&self.name, &steps, &self.pins)?;
+        validate_definition(&self.name, &steps, &self.pins, self.layout.as_deref())?;
         Ok(steps)
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Definition {
     pub(crate) name: String,
     pub(crate) steps: Vec<Step>,
     #[serde(default)]
     pub(crate) pins: Vec<Pin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) layout: Option<Vec<FormItem>>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum FormItem {
+    Pin { pin: String },
+    Heading { label: String },
+    Divider {},
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -193,7 +206,12 @@ fn validate_recipe(value: &Value, first: bool) -> Result<bool, PipelineError> {
     Ok(uses_previous)
 }
 
-fn validate_definition(name: &str, steps: &[Step], pins: &[Pin]) -> Result<(), PipelineError> {
+fn validate_definition(
+    name: &str,
+    steps: &[Step],
+    pins: &[Pin],
+    layout: Option<&[FormItem]>,
+) -> Result<(), PipelineError> {
     if !label(name) {
         return Err(PipelineError::Invalid("name"));
     }
@@ -239,6 +257,30 @@ fn validate_definition(name: &str, steps: &[Step], pins: &[Pin]) -> Result<(), P
             || !targets.insert((pin.step.as_str(), pin.field.as_str()))
         {
             return Err(PipelineError::Invalid("pins.field"));
+        }
+    }
+    validate_layout(pins, layout)
+}
+
+fn validate_layout(pins: &[Pin], layout: Option<&[FormItem]>) -> Result<(), PipelineError> {
+    let Some(layout) = layout else {
+        return Ok(());
+    };
+    let mut placed_pins = HashSet::new();
+    for item in layout {
+        match item {
+            FormItem::Pin { pin } => {
+                if !pins.iter().any(|candidate| candidate.id == *pin) {
+                    return Err(PipelineError::Invalid("layout.pin"));
+                }
+                if !placed_pins.insert(pin.as_str()) {
+                    return Err(PipelineError::Invalid("layout.pin.duplicate"));
+                }
+            }
+            FormItem::Heading { label: heading } if !label(heading) => {
+                return Err(PipelineError::Invalid("layout.label"));
+            }
+            FormItem::Heading { .. } | FormItem::Divider {} => {}
         }
     }
     Ok(())
