@@ -8,6 +8,18 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 pub(crate) fn write_atomic_with(path: &Path, write: impl FnOnce(&mut File) -> std::io::Result<()>) -> Result<(), String> {
+    write_staged(path, write, |staged| staged.persist(path))
+}
+
+pub(crate) fn write_atomic_new_with(path: &Path, write: impl FnOnce(&mut File) -> std::io::Result<()>) -> Result<(), String> {
+    write_staged(path, write, |staged| staged.persist_noclobber(path))
+}
+
+fn write_staged(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> std::io::Result<()>,
+    publish: impl FnOnce(TempPath) -> Result<(), tempfile::PathPersistError>,
+) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -22,7 +34,7 @@ pub(crate) fn write_atomic_with(path: &Path, write: impl FnOnce(&mut File) -> st
         return Err(cleanup(staged.into_temp_path(), format!("{}: {error}", path.display())));
     }
     // An open handle to a published file can block a concurrent replacement on Windows.
-    match staged.into_temp_path().persist(path) {
+    match publish(staged.into_temp_path()) {
         Ok(()) => Ok(()),
         Err(error) => Err(cleanup(error.path, format!("{}: {}", path.display(), error.error))),
     }

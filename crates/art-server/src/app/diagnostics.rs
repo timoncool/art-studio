@@ -4,7 +4,7 @@
 //! Keys never get in: they are not in the report, and anything in the log that looks like one is masked.
 
 use std::collections::VecDeque;
-use std::io::Write;
+use std::io::{self, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -17,6 +17,7 @@ use tracing::field::{Field, Visit};
 use tracing_subscriber::layer::Context;
 use tracing_subscriber::Layer;
 
+use crate::platform::{fs::write_atomic_new_with, ids::new_id};
 use crate::AppState;
 
 /// How many of the server's latest log lines are kept for the report.
@@ -343,48 +344,84 @@ fn gate_of(st: &AppState) -> Result<Vec<String>, String> {
     Ok(crate::first_run::gate(&st.repo_root, &st.models_root, &super::families_api::EngineRuns::of(&st.engines), saved.low_memory))
 }
 
-fn pack(root: &Path, gate: &Result<Vec<String>, String>) -> Result<PathBuf, String> {
-    let report = report(root, gate);
-    let log = recent_log();
+fn pack(
+    root: &Path,
+    timestamp: &str,
+    id: &str,
+    write: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+) -> Result<PathBuf, String> {
     let dir = root.join("reports");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let path = dir.join(format!("art-studio-report-{}.zip", chrono::Local::now().format("%Y%m%d-%H%M%S")));
-    let file = std::fs::File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let path = dir.join(format!("art-studio-report-{timestamp}-{id}.zip"));
+    write_atomic_new_with(&path, write)?;
+    Ok(path)
+}
+
+fn write_pack(file: impl Write + Seek, root: &Path, report: &Value, log: &[String]) -> io::Result<()> {
     let mut zip = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    let mut put = |name: &str, body: &[u8]| -> Result<(), String> {
-        zip.start_file(name, options).map_err(|e| e.to_string())?;
-        zip.write_all(body).map_err(|e| e.to_string())
+    let mut put = |name: &str, body: &[u8]| -> io::Result<()> {
+        zip.start_file(name, options).map_err(io::Error::other)?;
+        zip.write_all(body)
     };
-    put("diagnostics.txt", text(&report, &log).as_bytes())?;
-    put("diagnostics.json", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?.as_bytes())?;
-    if let Ok(journal) = std::fs::read_to_string(root.join("journal.jsonl")) {
-        put("journal.jsonl", masked(&journal).as_bytes())?;
-    }
-    for name in [LOG_FILE_OLD, LOG_FILE] {
-        if let Ok(log) = std::fs::read(root.join("logs").join(name)) {
-            put(name, masked(&String::from_utf8_lossy(&log)).as_bytes())?;
+    put("diagnostics.txt", text(report, log).as_bytes())?;
+    put("diagnostics.json", &serde_json::to_vec_pretty(report).map_err(io::Error::other)?)?;
+
+    let mut warnings = String::new();
+    let mut attach = |name: &str, source: io::Result<String>| -> io::Result<()> {
+        match source {
+            Ok(contents) => put(name, masked(&contents).as_bytes()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => {
+                warnings.push_str(&format!("Skipped {name}: {error}\n"));
+                Ok(())
+            }
         }
+    };
+    attach("journal.jsonl", std::fs::read_to_string(root.join("journal.jsonl")))?;
+    for name in [LOG_FILE_OLD, LOG_FILE] {
+        let source = std::fs::read(root.join("logs").join(name))
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        attach(name, source)?;
     }
-    zip.finish().map_err(|e| e.to_string())?;
-    Ok(path)
+    if !warnings.is_empty() {
+        put("attachment-warnings.txt", masked(&warnings).as_bytes())?;
+    }
+    zip.finish().map_err(io::Error::other)?;
+    Ok(())
 }
 
 /// POST /diagnostics/report: packs the bug report into the data folder and answers its path.
 pub async fn make_report(State(st): State<AppState>) -> Response {
-    match tokio::task::spawn_blocking(move || pack(&st.repo_root, &gate_of(&st))).await {
+    make_report_with(move || {
+        let root = &st.repo_root;
+        let report = report(root, &gate_of(&st));
+        let log = recent_log();
+        let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        pack(root, &timestamp, &new_id(), |file| write_pack(file, root, &report, &log))
+    })
+    .await
+}
+
+async fn make_report_with(build: impl FnOnce() -> Result<PathBuf, String> + Send + 'static) -> Response {
+    match tokio::task::spawn_blocking(build).await {
         Ok(Ok(path)) => Json(json!({ "path": path.to_string_lossy() })).into_response(),
         Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "report_failed", "detail": e }))).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
 
+fn is_report_path(dir: &Path, path: &Path) -> bool {
+    path.parent().is_some_and(|parent| parent == dir)
+        && path.extension().is_some_and(|extension| extension == "zip")
+        && path.is_file()
+}
+
 /// POST /diagnostics/report/reveal {path}: shows a report of the data folder in the file manager.
 pub async fn reveal_report(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
     let dir = st.repo_root.join("reports");
     let asked = PathBuf::from(body.get("path").and_then(Value::as_str).unwrap_or_default());
-    let inside = asked.parent().is_some_and(|p| p == dir) && asked.extension().is_some_and(|e| e == "zip") && asked.is_file();
-    if !inside {
+    if !is_report_path(&dir, &asked) {
         return (StatusCode::NOT_FOUND, Json(json!({ "error": "no_report", "detail": asked.to_string_lossy() }))).into_response();
     }
     crate::app::reveal_in_explorer(asked.to_string_lossy().into_owned());
@@ -406,7 +443,186 @@ pub async fn reveal_logs(State(st): State<AppState>) -> Response {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, File};
+    use std::io::{Read, SeekFrom};
+
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use axum::routing::post;
+    use axum::Router;
+    use tower::ServiceExt;
+
     use super::*;
+
+    const REPORT_TIMESTAMP: &str = "20261117-100500";
+    const FIRST_ID: &str = "0000000001";
+    const SECOND_ID: &str = "0000000002";
+
+    async fn post_report(
+        build: impl FnOnce() -> Result<PathBuf, String> + Clone + Send + Sync + 'static,
+    ) -> (StatusCode, Value) {
+        let response = Router::new()
+            .route("/diagnostics/report", post(move || make_report_with(build)))
+            .oneshot(Request::post("/diagnostics/report").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 1 << 16).await.unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    fn test_pack(root: &Path, id: &str, report: &Value) -> Result<PathBuf, String> {
+        pack(root, REPORT_TIMESTAMP, id, |file| write_pack(file, root, report, &[]))
+    }
+
+    #[tokio::test]
+    async fn reports_in_the_same_second_publish_separate_complete_archives() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let request = |id, version| {
+            let root = root.to_owned();
+            post_report(move || test_pack(&root, id, &json!({ "version": version })))
+        };
+        let (status, first) = request(FIRST_ID, "first").await;
+        assert_eq!(status, StatusCode::OK);
+
+        let logs = root.join("logs");
+        fs::create_dir(&logs).unwrap();
+        let sources = [
+            (root.join("journal.jsonl"), "journal.jsonl"),
+            (logs.join(LOG_FILE_OLD), LOG_FILE_OLD),
+            (logs.join(LOG_FILE), LOG_FILE),
+        ];
+        for (source, _) in &sources {
+            fs::write(source, b"key sk-or-v1-abcdef1234567890 used\n").unwrap();
+        }
+        let (status, second) = request(SECOND_ID, "second").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_ne!(first["path"], second["path"]);
+
+        for (answer, version, entry_count) in [(first, "first", 2), (second, "second", 5)] {
+            let path = Path::new(answer["path"].as_str().unwrap());
+            assert!(is_report_path(&root.join("reports"), path));
+            assert!(path.file_name().unwrap().to_str().unwrap().starts_with("art-studio-report-20261117-100500-"));
+            let mut zip = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
+            assert_eq!(zip.len(), entry_count);
+            let report = json!({ "version": version });
+            let mut contents = String::new();
+            zip.by_name("diagnostics.txt").unwrap().read_to_string(&mut contents).unwrap();
+            assert_eq!(contents, text(&report, &[]));
+            let saved: Value = serde_json::from_reader(zip.by_name("diagnostics.json").unwrap()).unwrap();
+            assert_eq!(saved, report);
+            if version == "second" {
+                for (_, name) in &sources {
+                    contents.clear();
+                    zip.by_name(name).unwrap().read_to_string(&mut contents).unwrap();
+                    assert_eq!(contents, "key [key] used\n");
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn report_name_collision_returns_an_error_without_replacing_the_archive() {
+        let root = tempfile::tempdir().unwrap();
+        let first = test_pack(root.path(), FIRST_ID, &json!({ "version": "first" })).unwrap();
+        let original = fs::read(&first).unwrap();
+        let report_root = root.path().to_owned();
+        let (status, answer) = post_report(move || test_pack(&report_root, FIRST_ID, &json!({ "version": "second" }))).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(answer["error"], "report_failed");
+        assert!(answer["detail"].as_str().unwrap().contains(first.to_str().unwrap()));
+        assert_eq!(fs::read(&first).unwrap(), original);
+        assert_eq!(fs::read_dir(root.path().join("reports")).unwrap().count(), 1);
+    }
+
+    struct FailingWriter<'a> {
+        file: &'a mut File,
+        fail_on: &'static [u8],
+    }
+
+    impl Write for FailingWriter<'_> {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if bytes.starts_with(self.fail_on) {
+                return Err(io::Error::other("injected ZIP write failure"));
+            }
+            self.file.write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    impl Seek for FailingWriter<'_> {
+        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+            self.file.seek(position)
+        }
+    }
+
+    #[tokio::test]
+    async fn report_writer_failure_returns_report_failed_and_publishes_nothing() {
+        let root = tempfile::tempdir().unwrap();
+        let first = test_pack(root.path(), FIRST_ID, &json!({ "version": "first" })).unwrap();
+        let original = fs::read(&first).unwrap();
+        let reports = root.path().join("reports");
+        let second = reports.join(format!("art-studio-report-{REPORT_TIMESTAMP}-{SECOND_ID}.zip"));
+
+        // The second entry name is written while adding entries; the central directory is written only by finish.
+        let fail_points: [&[u8]; 2] = [b"diagnostics.json", b"PK\x01\x02"];
+        for fail_on in fail_points {
+            let report_root = root.path().to_owned();
+            let (status, answer) = post_report(move || {
+                pack(&report_root, REPORT_TIMESTAMP, SECOND_ID, |file| {
+                    write_pack(FailingWriter { file, fail_on }, &report_root, &json!({ "version": "second" }), &[])
+                })
+            })
+            .await;
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(answer["error"], "report_failed");
+            assert!(answer["detail"].as_str().unwrap().contains("injected ZIP write failure"), "{answer}");
+            assert!(!second.exists());
+            assert_eq!(fs::read(&first).unwrap(), original);
+            assert_eq!(fs::read_dir(&reports).unwrap().count(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn unreadable_attachments_are_reported_without_losing_available_data() {
+        for (unreadable_log, available_log) in [(LOG_FILE_OLD, LOG_FILE), (LOG_FILE, LOG_FILE_OLD)] {
+            let root = tempfile::tempdir().unwrap();
+            let journal = root.path().join("journal.jsonl");
+            fs::write(&journal, [0xff]).unwrap();
+            let journal_error = fs::read_to_string(&journal).unwrap_err();
+            let logs = root.path().join("logs");
+            let unreadable_path = logs.join(unreadable_log);
+            fs::create_dir_all(&unreadable_path).unwrap();
+            let log_error = fs::read(&unreadable_path).unwrap_err();
+            fs::write(logs.join(available_log), b"key sk-or-v1-abcdef1234567890 used\n").unwrap();
+
+            let report = json!({ "version": "test" });
+            let report_root = root.path().to_owned();
+            let request_report = report.clone();
+            let (status, answer) = post_report(move || test_pack(&report_root, FIRST_ID, &request_report)).await;
+            assert_eq!(status, StatusCode::OK);
+
+            let mut zip = zip::ZipArchive::new(File::open(answer["path"].as_str().unwrap()).unwrap()).unwrap();
+            assert_eq!(zip.len(), 4);
+            let saved: Value = serde_json::from_reader(zip.by_name("diagnostics.json").unwrap()).unwrap();
+            assert_eq!(saved, report);
+            let mut contents = String::new();
+            zip.by_name("diagnostics.txt").unwrap().read_to_string(&mut contents).unwrap();
+            assert_eq!(contents, text(&report, &[]));
+            contents.clear();
+            zip.by_name(available_log).unwrap().read_to_string(&mut contents).unwrap();
+            assert_eq!(contents, "key [key] used\n");
+            contents.clear();
+            zip.by_name("attachment-warnings.txt").unwrap().read_to_string(&mut contents).unwrap();
+            assert_eq!(contents, format!("Skipped journal.jsonl: {journal_error}\nSkipped {unreadable_log}: {log_error}\n"));
+            assert!(zip.by_name("journal.jsonl").is_err());
+            assert!(zip.by_name(unreadable_log).is_err());
+        }
+    }
 
     #[test]
     fn keys_are_masked_in_the_log() {
