@@ -14,13 +14,17 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
 [![Status](https://img.shields.io/badge/status-work_in_progress-f59e0b?style=flat-square)](#status)
 
-![Art Studio — creating a picture](docs/screenshots/wip-create.jpg)
-
 </div>
 
-> **Work in progress.** Art Studio is not finished: it is being built in the open, nothing is released yet, and the
+## WIP — WORK IN PROGRESS
+
+**DO NOT INSTALL ART STUDIO UNLESS YOU KNOW WHAT YOU’RE DOING.**
+
+> Art Studio is not finished: it is being built in the open, nothing is released yet, and the
 > code changes every day. Do not use it for real work until the first release. The screenshots are of the
 > development build (its window in Russian); the release ones come with the release.
+
+![Art Studio — creating a picture](docs/screenshots/wip-create.jpg)
 
 ## What it is
 
