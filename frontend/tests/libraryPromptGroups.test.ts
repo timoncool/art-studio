@@ -29,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -50,7 +51,7 @@ function deferred() {
   return { promise, resolve };
 }
 
-const rows = () => [...host.querySelectorAll<HTMLButtonElement>("li button")];
+const rows = () => [...host.querySelectorAll<HTMLButtonElement>("li > button:first-child")];
 const prompts = () => rows().map((row) => row.querySelector("bdi")?.textContent);
 const action = () => host.querySelector<HTMLButtonElement>(".lb-prompt-groups > button")!;
 const at = (call: number) => {
@@ -168,5 +169,132 @@ describe("Library exact prompt groups", () => {
     await act(async () => retry.resolve(page([{ prompt: "last", count: 1 }])));
     expect(prompts()).toEqual([first.prompt, "last"]);
     expect(document.activeElement).toBe(rows()[1]);
+  });
+});
+
+const similar = () => host.querySelector<HTMLElement>(".lb-similar-prompts")!;
+const similarRows = () => [...similar().querySelectorAll<HTMLButtonElement>("li > button:first-child")];
+const similarAction = (scope: HTMLElement, label: string) =>
+  [...scope.querySelectorAll("button")].find((button) => button.textContent === label)!;
+const slider = () => similar().querySelector<HTMLInputElement>('input[type="range"]')!;
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const setThreshold = (value: number) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(slider(), String(value));
+  slider().dispatchEvent(new Event("input", { bubbles: true }));
+});
+const similarPage = (prompts: Array<PromptGroup & { score: number }>, next?: string) =>
+  Response.json({ algorithm: "unicode-trigram-dice-v1", prompts, next });
+
+describe("Library similar prompt groups", () => {
+  it("opens a scoped secondary lookup, forwards the opaque cursor, and selects exact result text", async () => {
+    const anchor = "    Red fox +\n ";
+    const match = "    Blue fox +\n ";
+    const last = "Red  fox +\n ";
+    const cursor = "opaque +/?=";
+    fetchGroups.mockResolvedValueOnce(page([{ prompt: anchor, count: 1 }]))
+      .mockResolvedValueOnce(similarPage([{ prompt: match, count: 2, score: 9200 }], cursor))
+      .mockResolvedValueOnce(similarPage([{ prompt: last, count: 1, score: 9100 }]));
+    const render = await mounted();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await render({ q: '"red fox"|dog', syntax: "expression", project: "p1", before: 2, facets: true, prompt_exact: "used by exact only" });
+    expect(at(0).url.searchParams.get("prompt_exact")).toBe("used by exact only");
+    const secondary = similarAction(host, en.library.promptGroups.similarAction);
+    expect(document.getElementById(secondary.getAttribute("aria-describedby")!)?.textContent).toBe(anchor);
+    await click(secondary);
+    expect(select).not.toHaveBeenCalled();
+    expect(similar().querySelector("p bdi")?.textContent).toBe(anchor);
+    const back = similarAction(similar(), en.library.promptGroups.similarBack);
+    expect(document.activeElement).toBe(back);
+    expect(slider().value).toBe("80");
+    expect(slider().getAttribute("aria-valuetext")).toBe("80%");
+    await advance(250);
+    expect(at(1).url.pathname).toBe("/works/prompts/similar");
+    const filters = { project: "p1", q: '"red fox"|dog', syntax: "expression", anchor, min_score: "8000" };
+    expect(Object.fromEntries(at(1).url.searchParams)).toEqual(filters);
+    await click(similarAction(similar(), en.create.search.showMore));
+    expect(Object.fromEntries(at(2).url.searchParams)).toEqual({ ...filters, cursor });
+    expect(similarRows().map((button) => button.querySelector("bdi")?.textContent)).toEqual([match, last]);
+    await click(similarRows()[1]);
+    expect(select).toHaveBeenCalledExactlyOnceWith(last);
+    await click(back);
+    expect(document.activeElement).toBe(secondary);
+    expect(fetchGroups).toHaveBeenCalledTimes(3);
+  });
+
+  it("debounces the slider and drops stale results after both threshold and project changes", async () => {
+    const staleThreshold = deferred();
+    const staleProject = deferred();
+    const anchor = "anchor ";
+    fetchGroups.mockResolvedValueOnce(page([{ prompt: anchor, count: 1 }]))
+      .mockReturnValueOnce(staleThreshold.promise)
+      .mockReturnValueOnce(staleProject.promise)
+      .mockResolvedValueOnce(similarPage([{ prompt: "actual result ", count: 1, score: 9600 }]));
+    const render = await mounted();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await render({ project: "old" });
+    await click(similarAction(host, en.library.promptGroups.similarAction));
+    await advance(250);
+    expect(fetchGroups).toHaveBeenCalledTimes(2);
+    await setThreshold(81);
+    expect(at(1).init?.signal?.aborted).toBe(true);
+    await advance(100);
+    await setThreshold(94);
+    await advance(249);
+    expect(fetchGroups).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(at(2).url.searchParams.get("min_score")).toBe("9400");
+    expect(at(2).url.searchParams.has("cursor")).toBe(false);
+
+    await render({ project: "new" });
+    expect(at(2).init?.signal?.aborted).toBe(true);
+    await advance(250);
+    expect(Object.fromEntries(at(3).url.searchParams)).toEqual({ project: "new", anchor, min_score: "9400" });
+    await act(async () => staleThreshold.resolve(similarPage([{ prompt: "wrong threshold", count: 9, score: 8000 }])));
+    await act(async () => staleProject.resolve(similarPage([{ prompt: "wrong project", count: 7, score: 9999 }])));
+    expect(similarRows().map((button) => button.querySelector("bdi")?.textContent)).toEqual(["actual result "]);
+  });
+
+  it("aborts when leaving an anchor and shows the filter guidance for an overly broad scan", async () => {
+    const stale = deferred();
+    fetchGroups.mockResolvedValueOnce(page([{ prompt: "old anchor", count: 1 }, { prompt: "new anchor", count: 1 }]))
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce(Response.json({ error: "prompt_groups_too_broad" }, { status: 422 }));
+    const render = await mounted();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await render({});
+    const actions = [...host.querySelectorAll<HTMLButtonElement>("li > button:nth-child(2)")];
+    await click(actions[0]);
+    await advance(250);
+    await click(similarAction(similar(), en.library.promptGroups.similarBack));
+    expect(at(1).init?.signal?.aborted).toBe(true);
+    await click(actions[1]);
+    await advance(250);
+    expect(at(2).url.searchParams.get("anchor")).toBe("new anchor");
+    await act(async () => stale.resolve(similarPage([{ prompt: "stale result", count: 1, score: 9999 }])));
+    expect(similarRows()).toHaveLength(0);
+    expect(similar().querySelector('[role="alert"]')?.textContent).toBe(en.library.promptGroups.similarTooBroad);
+    expect(similarAction(similar(), en.create.search.retry)).toBeUndefined();
+  });
+
+  it("requires an explicit restart for an expired similarity cursor", async () => {
+    fetchGroups.mockResolvedValueOnce(page([{ prompt: "anchor", count: 1 }]))
+      .mockResolvedValueOnce(similarPage([{ prompt: "old page", count: 1, score: 9999 }], "expired"))
+      .mockResolvedValueOnce(Response.json({ error: "prompt_groups_cursor_stale" }, { status: 409 }))
+      .mockResolvedValueOnce(similarPage([]));
+    const render = await mounted();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await render({ project: "p1" });
+    await click(similarAction(host, en.library.promptGroups.similarAction));
+    await advance(250);
+    await click(similarAction(similar(), en.create.search.showMore));
+    expect(at(2).url.searchParams.get("cursor")).toBe("expired");
+    expect(similar().querySelector('[role="alert"]')?.textContent).toBe(en.library.promptGroups.similarStale);
+    expect(similarRows()).toHaveLength(1);
+    await advance(1000);
+    expect(fetchGroups).toHaveBeenCalledTimes(3);
+    await click(similarAction(similar(), en.library.promptGroups.similarRestart));
+    expect(at(3).url.href).toBe(at(1).url.href);
+    expect(similarRows()).toHaveLength(0);
+    expect(similar().querySelector('[role="status"]')?.textContent).toBe(en.library.promptGroups.similarEmpty);
   });
 });
