@@ -780,6 +780,42 @@ describe("the press", () => {
     expect(useCreate.getState()).toMatchObject({ submitting: false, submitError: i18n.t("viewer.steps.cannotRepeat") });
   });
 
+  it("uses the supplied Upscale for an ID-only request without reading it again", async () => {
+    const saved = { ...(JSON.parse(upscale("18446744073709551615", "42")) as Work), width: 4096, height: 2048 };
+    let answer!: (response: Response) => void;
+    const reply = new Promise<Response>((resolve) => { answer = resolve; });
+    const requests = vi.fn(() => reply);
+    vi.stubGlobal("fetch", requests);
+    setCurrentProjectId("at-click");
+
+    const submission = repeatExactly("w1", { upscale: saved });
+    setCurrentProjectId("later");
+    expect(await repeatExactly("w1", { upscale: saved })).toBe(false);
+    await vi.waitFor(() => expect(requests).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/tasks$/),
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ kind: "image_upscale_replay", work_id: "w1", project: "at-click" }) }),
+    ));
+    answer(Response.json({
+      id: "replay", recipe: { operation: "upscale", source: { work: "original-image" } },
+      units: [{ index: 0, job_id: "replay-job", seed: 42 }],
+    }));
+    expect(await submission).toBe(true);
+    expect(useCreate.getState().tasks[0]).toMatchObject({
+      project: "at-click", units: [{ size: { width: 4096, height: 2048 } }],
+    });
+  });
+
+  it.each(["wrong ID", "without a tag"])("refuses a supplied work with %s without fetching", async (problem) => {
+    const saved = JSON.parse(problem === "wrong ID"
+      ? upscale("42", "42").replace('"id":"w1"', '"id":"other-result"')
+      : workBody) as Work;
+    const requests = vi.fn();
+    vi.stubGlobal("fetch", requests);
+
+    expect(await repeatExactly("w1", { upscale: saved })).toBe(false);
+    expect(requests).not.toHaveBeenCalled();
+  });
+
   it("reports unsupported ID-only replay without retrying with a browser recipe", async () => {
     workBody = upscale("42", "42");
     const requests = vi.fn((_url: string, init: RequestInit = {}) => {

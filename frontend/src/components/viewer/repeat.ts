@@ -2,7 +2,12 @@ import type { ParseKeys } from "i18next";
 import type { Work } from "../../lib/art";
 import type { RecallPart } from "../create/createLogic";
 import { useCreate } from "../create/createStore";
+import { repeatExactly } from "../create/launchActions";
 import type { ViewerSteps } from "./Lightbox";
+
+export function repeatSavedUpscale(id: string, work: Work): Promise<boolean> {
+  return repeatExactly(id, { upscale: work });
+}
 
 /** Puts the settings of a work, or one part of them, into the Create form; the key of the reason when it cannot. Reads the model list first when Create has not loaded it, because the model is part of the settings. */
 export async function repeatSettings(work: Work, part: RecallPart): Promise<ParseKeys | null> {

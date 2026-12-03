@@ -1,4 +1,4 @@
-import { art, type Size } from "../../lib/art";
+import { art, type Size, type Work } from "../../lib/art";
 import i18n from "../../lib/i18n";
 import { isAdvancedUpscaleRecipe } from "../upscale/upscaleState";
 import { useCreate } from "./createStore";
@@ -25,18 +25,20 @@ export async function fourVariants(work: string, options: { ahead?: boolean } = 
 }
 
 /** "Repeat exactly": the picture again with its own settings and seed; the form stays as it is. */
-export async function repeatExactly(work: string, options: { ahead?: boolean } = {}): Promise<void> {
-  await useCreate.getState().queue(async () => {
+export function repeatExactly(work: string, { ahead, upscale }: { ahead?: boolean; upscale?: Work } = {}): Promise<boolean> {
+  const expected = upscale ? { width: upscale.width, height: upscale.height } : sizeOf(work);
+  return useCreate.getState().queue(async () => {
     if (!work || work !== work.trim()) throw new Error(i18n.t("viewer.steps.cannotRepeat"));
-    const saved = await art.work(work);
+    const saved = upscale ?? await art.work(work);
     if (isAdvancedUpscaleRecipe(saved.recipe)) {
       if (saved.id !== work) throw new Error(i18n.t("viewer.steps.cannotRepeat"));
       return { replayUpscaleWork: work };
     }
+    if (upscale) throw new Error(i18n.t("viewer.steps.cannotRepeat"));
     const recipe = exactRecipe(saved);
     if (!recipe) throw new Error(i18n.t("viewer.steps.cannotRepeat"));
     return recipe;
-  }, sizeOf(work), options);
+  }, expected, { ahead });
 }
 
 /** "Repeat the settings": the picture's prompt, steps, seed and sections go to the form; its size and a model that is not installed do not. */
