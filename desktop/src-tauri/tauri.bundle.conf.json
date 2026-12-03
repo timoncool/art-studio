@@ -4,6 +4,7 @@
   },
   "bundle": {
     "active": true,
+    "useLocalToolsDir": true,
     "resources": {
       "staging/frontend/dist": "frontend/dist",
       "staging/models/engine": "models/engine"
