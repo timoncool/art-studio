@@ -54,6 +54,12 @@ impl Localize for art_engine_api::EngineError {
                 t!("engine-out-of-memory", needed = gigabytes(*needed_bytes), budget = gigabytes(*budget_bytes))
             }
             EngineError::Cancelled => crate::jobs::CANCELLED.to_string(),
+            EngineError::Unavailable { code, detail } if code == crate::models::LOCAL_ENCODER_CHANGED => {
+                t!("engine-local-encoder-changed", name = file_name_of(detail))
+            },
+            EngineError::Unavailable { code, detail } if code == crate::models::LOCAL_ENCODER_UNTRUSTED => {
+                t!("engine-local-encoder-untrusted", name = file_name_of(detail))
+            },
             EngineError::Unavailable { code, detail } => match crate::engines::failures::explain_engine(code, detail, crate::engines::failures::Distro::this_system()) {
                 Some(explained) => explained.text,
                 None => t!("engine-unavailable", detail = format!("{code}: {detail}")),
