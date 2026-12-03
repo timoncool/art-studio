@@ -1,0 +1,41 @@
+mod checkpoint;
+mod dataset;
+mod profile;
+
+pub use checkpoint::{read_checkpoint_metadata, CheckpointMetadata};
+pub use dataset::{scan_dataset, validate_caption, write_caption, Dataset, Sample};
+pub use profile::{build_plan, Family, TrainingPlan, TrainingProfile};
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, thiserror::Error)]
+pub enum TrainerError {
+    #[error("could not {operation} at {path}: {source}")]
+    Io {
+        operation: &'static str,
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("invalid dataset entry at {path}: {reason}")]
+    InvalidDataset { path: PathBuf, reason: String },
+    #[error("invalid caption ({location}): {reason}")]
+    InvalidCaption { location: String, reason: String },
+    #[error("invalid training profile: {0}")]
+    InvalidProfile(&'static str),
+    #[error("invalid training plan: {0}")]
+    InvalidPlan(String),
+    #[error("invalid checkpoint at {path}: {reason}")]
+    InvalidCheckpoint { path: PathBuf, reason: String },
+}
+
+impl TrainerError {
+    fn io(operation: &'static str, path: &Path, source: io::Error) -> Self {
+        Self::Io {
+            operation,
+            path: path.to_owned(),
+            source,
+        }
+    }
+}
