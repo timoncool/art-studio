@@ -59,6 +59,19 @@ pub(crate) struct Page {
     pub(crate) facets: Option<Facets>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct PromptGroup {
+    pub(crate) prompt: String,
+    pub(crate) count: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct PromptGroupsPage {
+    pub(crate) prompts: Vec<PromptGroup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) next: Option<PromptGroup>,
+}
+
 fn io(path: &Path, error: impl std::fmt::Display) -> LibraryError {
     LibraryError::Io(format!("{}: {error}", path.display()))
 }
@@ -185,6 +198,11 @@ impl Library {
         let guard = self.index()?;
         let (works, next) = index::list(guard.as_ref().expect("opened above"), query)?;
         Ok(Page { works, next, facets: None })
+    }
+
+    pub(crate) fn prompt_groups(&self, query: &Query, after: Option<&PromptGroup>) -> Result<PromptGroupsPage, LibraryError> {
+        let guard = self.index()?;
+        index::prompt_groups(guard.as_ref().expect("opened above"), query, after)
     }
 
     pub(crate) fn facets(&self, query: &Query) -> Result<Facets, LibraryError> {
