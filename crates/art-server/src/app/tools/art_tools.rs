@@ -496,7 +496,8 @@ pub(super) fn tools() -> Vec<Tool> {
                 "task": { "type": "string", "description": "works of this task id" },
                 "project": { "type": "string", "description": "works in this project id" },
                 "purpose": { "type": "string", "enum": ["all"], "description": "also include pictures made for previews" },
-                "q": { "type": "string", "description": "all words must occur in the prompt or negative prompt; the last word can be a prefix" },
+                "q": { "type": "string", "description": "search text in the prompt or negative prompt; by default all words must match and the last can be a prefix" },
+                "syntax": { "type": "string", "enum": ["expression"], "description": "interpret q as a text expression: whitespace or comma for AND, | for OR, parentheses for grouping, double quotes for an exact phrase" },
                 "model": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these model ids; an array or a comma-separated string" },
                 "operation": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these operations; an array or a comma-separated string" },
                 "favorite": { "type": "boolean", "description": "true for favorites, false for works not marked favorite" },
@@ -509,7 +510,10 @@ pub(super) fn tools() -> Vec<Tool> {
                 "facets": { "type": "boolean", "description": "include the total and counts by model, operation, project, favorite and disliked" },
             }), &[]),
             call: |args| {
-                let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "favorite", "disliked", "since", "until", "min_width", "min_height", "parent"]
+                if args.get("syntax").is_some_and(|value| !value.is_string()) {
+                    return Err("syntax: expected text".into());
+                }
+                let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "favorite", "disliked", "since", "until", "min_width", "min_height", "parent"]
                     .into_iter()
                     .map(|name| (name, given(args, name)))
                     .collect();
@@ -807,7 +811,7 @@ mod tests {
     fn works_list_advertises_and_forwards_search_filters() {
         let tool = tools().into_iter().find(|tool| tool.name == "works_list").unwrap();
         let schema = (tool.schema)();
-        for name in ["limit", "before", "task", "project", "purpose", "q", "model", "operation", "favorite", "disliked", "since", "until", "min_width", "min_height", "parent", "facets"] {
+        for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "model", "operation", "favorite", "disliked", "since", "until", "min_width", "min_height", "parent", "facets"] {
             assert!(schema["properties"][name]["description"].is_string(), "{name}");
         }
         let call = (tool.call)(&json!({
@@ -816,5 +820,9 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(call.path, "/works?q=cat%20dog&favorite=0&disliked=1&parent=a&model=mock&model=other&operation=edit%2Crefine&facets=1");
+        assert_eq!(schema["properties"]["syntax"]["enum"], json!(["expression"]));
+        let expression = (tool.call)(&json!({ "q": "cat|dog", "syntax": "expression", "facets": true })).unwrap();
+        assert_eq!(expression.path, "/works?q=cat%7Cdog&syntax=expression&facets=1");
+        assert!((tool.call)(&json!({ "q": "cat", "syntax": true })).is_err());
     }
 }

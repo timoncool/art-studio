@@ -217,6 +217,30 @@ fn bad_works_parameter(key: &str, expected: &str) -> Fail {
     Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: {expected}")))
 }
 
+fn invalid_works_expression(error: library::SearchExpressionError) -> Fail {
+    use library::SearchExpressionErrorKind as Kind;
+
+    let reason = match error.kind {
+        Kind::TooLong => "too_long",
+        Kind::TooManyTerms => "too_many_terms",
+        Kind::TooDeep => "too_deep",
+        Kind::ControlCharacter => "control_character",
+        Kind::EmptyTerm => "empty_term",
+        Kind::UnclosedQuote => "unclosed_quote",
+        Kind::UnclosedGroup => "unclosed_group",
+        Kind::UnexpectedClose => "unexpected_close",
+        Kind::ExpectedTerm => "expected_term",
+        Kind::ExpectedOperator => "expected_operator",
+    };
+    Fail::of((StatusCode::BAD_REQUEST, Json(json!({
+        "error": "works_expression_invalid",
+        "detail": t!("works-expression-invalid"),
+        "reason": reason,
+        "start_utf16": error.start_utf16,
+        "end_utf16": error.end_utf16,
+    }))).into_response())
+}
+
 fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fail> {
     let single = |key: &str| {
         let mut values = asked.iter().filter(|(name, _)| name == key).map(|(_, value)| value.as_str());
@@ -271,16 +295,27 @@ fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fai
     if since.zip(until).is_some_and(|(since, until)| since > until) {
         return Err(bad_works_parameter("until", "at or after since"));
     }
-    let text = single("q")?;
-    if text.is_some_and(|text| text.contains('\0')) {
-        return Err(bad_works_parameter("q", "text without null characters"));
-    }
+    let q = single("q")?;
+    let (text, expression) = match single("syntax")? {
+        None => {
+            if q.is_some_and(|text| text.contains('\0')) {
+                return Err(bad_works_parameter("q", "text without null characters"));
+            }
+            (q.map(str::to_owned), None)
+        }
+        Some("expression") => {
+            let expression = library::WorksExpression::parse(q.unwrap_or_default()).map_err(invalid_works_expression)?;
+            (None, expression)
+        }
+        Some(_) => return Err(bad_works_parameter("syntax", "expression")),
+    };
     Ok((library::Query {
         limit: number("limit")?.unwrap_or(60).clamp(1, 200) as u32,
         before: number("before")?,
         task: id("task")?,
         project: id("project")?,
-        text: text.map(str::to_owned),
+        text,
+        expression,
         model: list("model")?,
         operation: list("operation")?,
         favorite: flag("favorite")?,
@@ -423,6 +458,41 @@ mod library_tests {
         let (status, answer) = get("/works").await;
         assert_eq!(status, StatusCode::OK, "{answer}");
         assert!(answer.get("facets").is_none());
+
+        let (status, answer) = get("/works?q=cat+do&facets=1").await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["works"].as_array().unwrap().len(), 2);
+        assert_eq!(answer["facets"]["total"], 2);
+        let (status, answer) = get("/works?syntax=expression&q=cat+do&facets=1").await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["works"], json!([]));
+        assert_eq!(answer["facets"]["total"], 0);
+        let (status, answer) = get("/works?syntax=expression&q=%22cat+dog%22&model=mock&facets=1").await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["works"].as_array().unwrap().len(), 1);
+        assert_eq!(answer["works"][0]["id"], work.id);
+        assert_eq!(answer["facets"]["total"], 1);
+        assert_eq!(answer["facets"]["model"], json!([{ "value": "mock", "count": 1 }, { "value": "other", "count": 1 }]));
+        let (status, answer) = get("/works?syntax=expression&q=dog%7COR&limit=1&facets=1").await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["works"].as_array().unwrap().len(), 1);
+        assert_eq!(answer["facets"]["total"], 3);
+        let before = answer["next"].as_i64().unwrap();
+        let (status, answer) = get(&format!("/works?syntax=expression&q=dog%7COR&before={before}&limit=1")).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["works"].as_array().unwrap().len(), 1);
+        assert!(answer["works"][0]["n"].as_i64().unwrap() < before);
+        let (status, answer) = get("/works?syntax=expression&facets=1").await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["facets"]["total"], 3);
+
+        let (status, answer) = get("/works?q=%F0%9F%A6%8Acat+%7C&syntax=expression&facets=1").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert_eq!(answer["error"], "works_expression_invalid");
+        assert_eq!(answer["reason"], "expected_term");
+        assert_eq!(answer["start_utf16"], 6);
+        assert_eq!(answer["end_utf16"], 7);
+        assert!(answer.get("facets").is_none());
         for (uri, key) in [
             ("/works?since=not-a-date", "since"),
             ("/works?until=-1", "until"),
@@ -436,6 +506,9 @@ mod library_tests {
             ("/works?operation=", "operation"),
             ("/works?facets=yes", "facets"),
             ("/works?q=cat&q=dog", "q"),
+            ("/works?q=cat%00", "q"),
+            ("/works?syntax=unknown", "syntax"),
+            ("/works?syntax=expression&syntax=expression", "syntax"),
         ] {
             let (status, answer) = get(uri).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {answer}");

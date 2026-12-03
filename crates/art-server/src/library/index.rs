@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::files;
 use super::work::{LibraryError, Summary, Work};
+use super::WorksExpression;
 
 const SCHEMA: i32 = 4;
 pub(super) const FILE: &str = "library.db";
@@ -354,6 +355,7 @@ pub(crate) struct Query {
     pub(crate) task: Option<String>,
     pub(crate) project: Option<String>,
     pub(crate) text: Option<String>,
+    pub(crate) expression: Option<WorksExpression>,
     pub(crate) model: Vec<String>,
     pub(crate) operation: Vec<String>,
     pub(crate) favorite: Option<bool>,
@@ -414,7 +416,10 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
     } else if !query.with_purposes {
         clauses.push("purpose IS NULL");
     }
-    if let Some(text) = query.text.as_deref().filter(|text| !text.trim().is_empty()) {
+    if let Some(expression) = &query.expression {
+        clauses.push("n IN (SELECT rowid FROM works_text WHERE works_text MATCH ?)");
+        values.push(expression.0.clone().into());
+    } else if let Some(text) = query.text.as_deref().filter(|text| !text.trim().is_empty()) {
         let mut words: Vec<_> = text.split(|character: char| !character.is_alphanumeric())
             .filter(|word| !word.is_empty())
             .map(|word| format!("\"{word}\""))
