@@ -309,6 +309,31 @@ fn a_recipe_repeated_through_the_tool_carries_its_template_and_styles_so_it_is_f
 }
 
 #[test]
+fn image_tools_forward_loopback_count_to_the_same_recipe_contract() {
+    for (name, path) in [("image_create", "/tasks"), ("image_plan", "/tasks/plan")] {
+        let tool = tools().iter().find(|tool| tool.name == name).unwrap();
+        let call = (tool.call)(&json!({
+            "model": "mock", "operation": "refine", "source_work": "original", "loopback_count": 3
+        }))
+        .unwrap();
+        assert_eq!(call.path, path);
+        let Payload::Json(body) = call.payload else { panic!("a JSON recipe") };
+        assert_eq!(body["loopback_count"], 3);
+        assert_eq!(body["source"]["work"], "original");
+        assert!(body.get("count").is_none());
+        let schema = (tool.schema)();
+        assert_eq!(schema["properties"]["loopback_count"]["minimum"], 1);
+        assert_eq!(schema["properties"]["loopback_count"]["maximum"], 64);
+
+        let Payload::Json(default_body) = (tool.call)(&json!({ "model": "mock" })).unwrap().payload
+        else {
+            panic!("a JSON recipe")
+        };
+        assert!(default_body.get("loopback_count").is_none());
+    }
+}
+
+#[test]
 fn the_tools_that_change_prompts_are_journaled_with_words_the_window_has() {
     for name in ["wildcard_put", "wildcards_delete", "wildcards_import", "style_create", "style_update", "style_delete", "styles_import", "style_render_preview"] {
         assert!(JOURNAL.iter().any(|(tool, _, _)| *tool == name), "{name} is not journaled");
