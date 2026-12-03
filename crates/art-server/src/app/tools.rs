@@ -46,16 +46,13 @@ use summaries::*;
 pub(crate) use window::{track, REV_HEADER};
 pub use window::{window_events, window_focus, window_result};
 
-/// The studio's API router, set once the service has built it.
-static API: OnceLock<Router> = OnceLock::new();
+tokio::task_local! {
+    /// The API belonging to the MCP request currently being handled.
+    static API: Router;
+}
 
-/// Takes the API router before the Origin/Host guard is layered: the guard
-/// wraps this router together with `/mcp` and `/mcp/status` from outside, so
-/// the MCP endpoints are guarded and the tools' own calls do not go through it.
-/// The tools' requests still carry `Host: 127.0.0.1`, so they pass the guard
-/// should it be put inside this router.
-pub fn install(api: Router) {
-    let _ = API.set(api);
+pub(super) async fn with_api<R>(api: Router, request: impl std::future::Future<Output = R>) -> R {
+    API.scope(api, request).await
 }
 
 /// The skill an agent reads, served as a resource and a prompt.
