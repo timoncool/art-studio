@@ -1197,6 +1197,9 @@
       "indexFailed": "A biblioteca não concluiu a busca.",
       "offline": "O serviço do estúdio não respondeu. Confira se ele está em execução.",
       "retry": "Tentar de novo",
+      "open": "Buscar trabalhos",
+      "close": "Fechar a busca de trabalhos",
+      "foundTitle": "Trabalhos encontrados",
       "operationLabels": {
         "add": "Adição",
         "remove": "Remoção",

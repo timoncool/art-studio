@@ -3,6 +3,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CreateScreen from "../src/components/create/CreateScreen";
 import { useCreate } from "../src/components/create/createStore";
+import { useFeed } from "../src/components/create/feedStore";
+import { useFeedSearch } from "../src/components/create/search/feedSearch";
 import { section } from "../src/components/create/sections/parts";
 import type { ModelCard } from "../src/lib/art";
 import type { FamilyView, Overview, PartFile } from "../src/lib/families";
@@ -47,6 +49,29 @@ afterEach(() => {
   host.remove();
   vi.unstubAllGlobals();
   useCreate.setState({ panelOpen: false });
+  useFeedSearch.getState().closeSearch();
+  useFeed.setState({ hidden: [] });
+});
+
+it("opens a found picture on the Create screen and moves to the next when it is hidden", async () => {
+  const found = ["first", "second"].map((id) => ({
+    id, prompt: `Found ${id}`, width: 64, height: 64, created_at: 1, seed: 1, model: "m",
+    operation: "create", parent: null, task: null, project: "outside", favorite: false, disliked: false,
+  }));
+  await act(async () => root.render(createElement(CreateScreen)));
+  await act(async () => {
+    useCreate.setState({ viewing: null, tasksOpen: true, tasks: [] });
+    useFeedSearch.setState({ open: true, state: { ...useFeedSearch.getState().state, words: "Found" },
+      found, phase: "ready" });
+  });
+  const button = host.querySelector<HTMLButtonElement>('[data-cell="work:first"] button.cr-cell-main');
+  expect(button).toBeTruthy();
+  await act(async () => button!.click());
+  expect(document.querySelector(".lx-overlay")?.getAttribute("aria-label")).toBe("Found first");
+  await act(async () => useFeed.setState({ hidden: ["first"] }));
+  expect(document.querySelector(".lx-overlay")?.getAttribute("aria-label")).toBe("Found second");
+  await act(async () => useFeed.setState({ hidden: ["first", "second"] }));
+  expect(document.querySelector(".lx-overlay")).toBeNull();
 });
 
 const hidden = (element: Element) => element.closest("[inert], [aria-hidden='true']") !== null;

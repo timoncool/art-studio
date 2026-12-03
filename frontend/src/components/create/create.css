@@ -6,6 +6,9 @@
 .tasks-open .cr-strip { width: 304px; }
 .no-tasks .cr-strip { width: 0; opacity: 0; padding-left: 0; padding-right: 0; border-right-width: 0; }
 .cr-sh { display: flex; align-items: center; height: 40px; margin: 0 -4px 4px; flex: none; }
+.cr-sh-search-collapsed .cr-icon:not(.cr-st2) { flex: 0 0 32px; width: 32px; height: 32px; }
+.cr-search-panel { flex: none; max-height: min(45vh, 320px); overflow: auto; padding: 2px; }
+.cr-search-heading { margin-top: 2px; }
 .cr-st2 { opacity: 0; width: 0; overflow: hidden; white-space: nowrap; transition: opacity var(--base); }
 .tasks-open .cr-st2 { opacity: 1; width: auto; }
 .cr-task-list { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; scrollbar-width: none; margin: 0 -8px; padding: 4px 8px; }

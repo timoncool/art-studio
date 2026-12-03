@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { SlidersHorizontal } from "lucide-react";
+import type { WorkSummary } from "../../lib/art";
 import { FAMILIES_CHANGED, GRIDS_CHANGED, QUEUE_CHANGED, useChanged, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
 import { gridTasks, useGrids } from "./grid/gridsStore";
 import GridStage from "./grid/GridStage";
@@ -11,7 +12,7 @@ import CanvasWorkspace from "../canvas/CanvasWorkspace";
 import { canOpenCanvas } from "../canvas/canvasApi";
 import { openCanvasWork, useCanvas } from "../canvas/canvasStore";
 import Lightbox from "../viewer/Lightbox";
-import { itemsOfTask } from "../viewer/lightboxLogic";
+import { itemOfWork, itemsOfTask } from "../viewer/lightboxLogic";
 import { CREATE_STEPS } from "../viewer/repeat";
 import { useCreate } from "./createStore";
 import { inProject, useProjects } from "../projects/projectStore";
@@ -20,9 +21,11 @@ import { LaunchWorkActions } from "./LaunchParts";
 import { useLaunchKeys } from "./useLaunch";
 import { useReplanOnSettings } from "./useReplan";
 import { shownOf } from "./taskViews";
-import { withoutWorks, WORK_DRAG } from "./feedLogic";
+import { orderOf, withoutWorks, WORK_DRAG } from "./feedLogic";
 import { useFeed } from "./feedStore";
 import { useFeedSearch } from "./search/feedSearch";
+import { viewingAfter as searchViewingAfter } from "./search/searchStore";
+import { isFiltered } from "./search/worksQuery";
 import BatchBar from "./BatchBar";
 import FeedCommands from "./FeedCommands";
 import { PictureContext } from "./PictureMenu";
@@ -65,6 +68,7 @@ export default function CreateScreen() {
   const stored = useCreate((s) => s.tasks);
   const hidden = useFeed((s) => s.hidden);
   const project = useProjects((s) => s.current?.id ?? null);
+  const projectName = useProjects((s) => s.current?.name ?? null);
   useLayoutEffect(() => {
     const search = useFeedSearch.getState();
     const sameQuery = search.projectId === project || search.state.scope === "all";
@@ -76,6 +80,15 @@ export default function CreateScreen() {
   const grids = useMemo(() => gridList.filter((grid) => (grid.project ?? null) === project), [gridList, project]);
   const gridShown = useGrids((s) => s.shown);
   const tasks = useMemo(() => inProject(withoutWorks(stored, hidden), project).filter((task) => !owner.has(task.id)), [stored, hidden, project, owner]);
+  const searching = useFeedSearch((s) => s.open && isFiltered(s.state));
+  const matches = useFeedSearch((s) => s.found);
+  const foundViewing = useFeedSearch((s) => s.viewing);
+  const feedOrder = useMemo(() => orderOf(tasks, matches, hidden, searching), [tasks, matches, hidden, searching]);
+  const found = useMemo(() => {
+    const byId = new Map(matches.map((work) => [`work:${work.id}`, work]));
+    return feedOrder.flatMap((id) => byId.get(id) ?? []);
+  }, [matches, feedOrder]);
+  const hiddenCount = matches.filter(({ id }) => hidden.includes(id)).length;
   const chosenTask = useCreate((s) => s.activeTask);
   const activeTask = tasks.some((one) => one.id === chosenTask) ? chosenTask : tasks[0]?.id ?? null;
   const activeUnit = useCreate((s) => s.activeUnit);
@@ -84,6 +97,13 @@ export default function CreateScreen() {
   const mode = useCreate((s) => s.mode);
   const viewing = useCreate((s) => s.viewing);
   const viewingCompare = useCreate((s) => s.viewingCompare);
+  const previousFound = useRef<WorkSummary[]>([]);
+  const foundItems = useMemo(() => found.map(itemOfWork), [found]);
+  useLayoutEffect(() => {
+    const next = viewing || !searching ? null : searchViewingAfter(foundViewing, previousFound.current, found);
+    previousFound.current = found;
+    if (next !== foundViewing) useFeedSearch.getState().view(next);
+  }, [found, foundViewing, searching, viewing]);
   const set = useCreate((s) => s.set);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
   const showCanvas = useCanvas((s) => s.active !== null || s.opening);
@@ -128,12 +148,16 @@ export default function CreateScreen() {
   const running = units.find((one) => one.status === "running");
   const busy = units.some((one) => one.status === "queued" || one.status === "running");
   const state = [
-    panelOpen && "panel-open", tasksOpen && "tasks-open", tasks.length === 0 && grids.length === 0 && "no-tasks", unit?.status === "done" && "has-result",
+    panelOpen && "panel-open", tasksOpen && "tasks-open", unit?.status === "done" && "has-result",
     mode && "editing", mode === "upscale" && "m-up", mode === "extend" && "m-out",
   ].filter(Boolean).join(" ");
   return (
     <div className={`cr-screen ${state}`}>
-      <Strip tasks={tasks} active={gridShown ? null : activeTask} grids={grids} />
+      <Strip tasks={tasks} active={gridShown ? null : activeTask} grids={grids} order={feedOrder} found={found}
+        projectId={project} projectName={projectName} hiddenCount={hiddenCount} onOpenFound={(id) => {
+          set({ viewing: null, viewingCompare: false });
+          useFeedSearch.getState().view(id);
+        }} />
       <section className="cr-center" onDragOver={(event) => {
         if (canDropWork && !event.defaultPrevented && event.dataTransfer.types.includes(WORK_DRAG)) {
           event.preventDefault();
@@ -147,7 +171,7 @@ export default function CreateScreen() {
         <button type="button" className="cr-chip cr-edge" aria-expanded={panelOpen} inert={panelOpen} onClick={() => set({ panelOpen: true })}><SlidersHorizontal size={16} />{t("create.settings")}</button>
         <LayoutTabs />
         {loadError && <div className="cr-failure">{loadError}</div>}
-        <BatchBar tasks={tasks} />
+        <BatchBar tasks={tasks} order={feedOrder} found={found} />
         <CanvasWorkspace />
         {!showCanvas && (gridShown ? <GridStage id={gridShown} /> : (
           <>
@@ -158,7 +182,7 @@ export default function CreateScreen() {
         <InstallTrouble />
         <Composer model={model} task={task} busy={busy} busyPct={running ? running.pct : null} />
       </section>
-      <FeedCommands tasks={tasks} unit={unit} />
+      <FeedCommands tasks={tasks} unit={unit} order={feedOrder} found={found} />
       <PictureContext />
       <FieldMenu />
       <Panel model={model} open={panelOpen} install={install} />
@@ -174,6 +198,11 @@ export default function CreateScreen() {
           onClose={() => set({ viewing: null, viewingCompare: false })}
           actions={(item) => <LaunchWorkActions work={item.id} onPick={() => set({ viewing: null, viewingCompare: false })} />}
         />
+      )}
+      {!viewing && foundViewing && foundItems.some(({ id }) => id === foundViewing) && (
+        <Lightbox items={foundItems} currentId={foundViewing} steps={CREATE_STEPS}
+          onChange={(id) => useFeedSearch.getState().view(id)} onClose={() => useFeedSearch.getState().view(null)}
+          actions={(item) => <LaunchWorkActions work={item.id} onPick={() => useFeedSearch.getState().view(null)} />} />
       )}
     </div>
   );

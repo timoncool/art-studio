@@ -2,13 +2,16 @@ import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, Heart, ImagePlus, Trash2, Undo2, ThumbsDown, X, type LucideIcon } from "lucide-react";
 import type { TaskView } from "./createStore";
+import type { WorkSummary } from "../../lib/art";
 import { batchFor, pendingOf, worksOf, type BatchId } from "./feedLogic";
 import { referencesReady, useFeed } from "./feedStore";
 
 const ICONS: Record<BatchId, LucideIcon> = { like: Heart, dislike: ThumbsDown, reference: ImagePlus, download: Download, remove: Trash2 };
 
 /** Over the feed: the actions for the selected cells, the "Undo" of a deletion that waits, and what went wrong. */
-export default function BatchBar({ tasks }: { tasks: TaskView[] }) {
+export default function BatchBar({ tasks, order: feedOrder, found }: {
+  tasks: TaskView[]; order?: string[]; found?: WorkSummary[];
+}) {
   const { t } = useTranslation();
   const selection = useFeed((s) => s.selection);
   const hidden = useFeed((s) => s.hidden);
@@ -22,9 +25,9 @@ export default function BatchBar({ tasks }: { tasks: TaskView[] }) {
   const removeWorks = useFeed((s) => s.removeWorks);
   const undoRemove = useFeed((s) => s.undoRemove);
   const dismissNotice = useFeed((s) => s.dismissNotice);
-  const order = useMemo(() => tasks.map((task) => task.id), [tasks]);
+  const order = useMemo(() => feedOrder ?? tasks.map((task) => task.id), [feedOrder, tasks]);
   useEffect(() => { prune(order); }, [order, prune]);
-  const works = worksOf(tasks, selection.cells);
+  const works = worksOf(tasks, selection.cells, found);
   const run = (id: BatchId) => {
     switch (id) {
       case "like": void markWorks(works, "favorite"); break;

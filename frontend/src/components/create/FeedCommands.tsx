@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useCommands, type Command } from "../../lib/commands";
-import { heard } from "../../lib/keyStore";
+import { heard, runHandler } from "../../lib/keyStore";
+import type { WorkSummary } from "../../lib/art";
 import type { TaskView, UnitView } from "./createStore";
 import { batchFor, cellOf, pendingOf, worksOf } from "./feedLogic";
 import { branchedFrom, branchesOf } from "./promptHistory";
@@ -11,7 +12,9 @@ import { menuOf, runMenuItem } from "./pictureActions";
 import { useCreate } from "./createStore";
 
 /** The feed's actions in the command palette: what the bar, the menu and the lineage do, without the mouse. */
-export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit: UnitView | null }) {
+export default function FeedCommands({ tasks, unit, order: feedOrder, found }: {
+  tasks: TaskView[]; unit: UnitView | null; order?: string[]; found?: WorkSummary[];
+}) {
   const { t } = useTranslation();
   const group = t("palette.groups.create");
   const selection = useFeed((s) => s.selection);
@@ -35,8 +38,8 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const order = tasks.map((task) => task.id);
-  const works = worksOf(tasks, selection.cells);
+  const order = feedOrder ?? tasks.map((task) => task.id);
+  const works = worksOf(tasks, selection.cells, found);
   const batch = Object.fromEntries(batchFor(works.length, referencesReady).map((item) => [item.id, item.enabled]));
   const shown = unit?.status === "done" ? unit.work : null;
   const menu = shown ? menuOf(shown).flatMap((one) => one.items) : [];
@@ -45,6 +48,7 @@ export default function FeedCommands({ tasks, unit }: { tasks: TaskView[]; unit:
   });
   const step = (label: string, id: string, run: (work: string) => unknown): Command => ({ id, label, group, disabled: !shown, run: () => { if (shown) void run(shown); } });
   useCommands("create-feed", [
+    { id: "create-feed-search", action: "feed-search", label: t("create.search.open"), group, run: () => runHandler("feed-search") },
     { id: "create-feed-all", action: "feed-select-all", label: t("create.feed.cmd.selectAll"), group, disabled: order.length === 0, run: () => feed.selectEvery(order) },
     { id: "create-feed-clear", action: "feed-clear-selection", label: t("create.feed.cmd.clear"), group, disabled: selection.cells.length === 0, run: () => feed.clearSelection() },
     { id: "create-feed-sel-like", label: t("create.feed.cmd.like"), group, disabled: !batch.like, run: () => { void feed.markWorks(works, "favorite"); } },

@@ -39,7 +39,7 @@ export const ACTIONS: readonly ActionDef[] = [
   a("feed", "create-elsewhere", ["Ctrl+Alt+Enter"]),
   a("feed", "feed-cancel", ["Shift+X"]),
   a("feed", "feed-to-prompt", ["Alt+A"]),
-  a("feed", "feed-search", ["/"]),
+  a("feed", "feed-search", ["/"], true),
   a("feed", "feed-prev", ["ArrowUp", "ArrowLeft"], true),
   a("feed", "feed-next", ["ArrowDown", "ArrowRight"], true),
   a("feed", "feed-mark", ["Space"], true),
