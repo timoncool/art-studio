@@ -200,11 +200,28 @@ describe("work search mounted in Library", () => {
     const oversized = saveLibraryView("Oversized", { ...search, promptExact: "+".repeat(22_000) });
     expect(oversized).toEqual({ error: "writeFailed" });
     const read = vi.spyOn(art, "works").mockResolvedValue(page([{ ...work("saved", 1), prompt: exact }]));
+    const applySaved = async () => {
+      const summary = [...host.querySelectorAll("summary")].find((item) => item.textContent === en.library.savedViews.label);
+      if (!(summary?.parentElement as HTMLDetailsElement | null)?.open) await click(summary);
+      await click(host.querySelector('[aria-label="Apply Exact fox"]')!);
+    };
+    const savedQuery = { limit: 60, q: "fox", prompt_exact: exact, favorite: true, facets: true };
     await mount();
-    const summary = [...host.querySelectorAll("summary")].find((item) => item.textContent === en.library.savedViews.label);
-    await click(summary);
-    await click(host.querySelector('[aria-label="Apply Exact fox"]')!);
-    expect(read).toHaveBeenLastCalledWith({ limit: 60, q: "fox", prompt_exact: exact, favorite: true, facets: true }, false);
+    await applySaved();
+    expect(read).toHaveBeenLastCalledWith(savedQuery, false);
+    await act(async () => {
+      root?.unmount();
+      root = undefined;
+      host.remove();
+      useLibrarySearch.setState(useLibrarySearch.getInitialState());
+    });
+    await mount();
+    expect(read).toHaveBeenLastCalledWith({ limit: 60, facets: true }, false);
+    await applySaved();
+    expect(read).toHaveBeenLastCalledWith(savedQuery, false);
+    await click(host.querySelector(`[aria-label="${en.library.promptGroups.clearExact}"]`)!);
+    expect(read).toHaveBeenLastCalledWith({ limit: 60, q: "fox", favorite: true, facets: true }, false);
+    await applySaved();
     await click(action(en.create.search.reset));
     expect(read).toHaveBeenLastCalledWith({ limit: 60, q: "fox", facets: true }, false);
     expect(useLibrarySearch.getState().state.promptExact).toBeUndefined();
