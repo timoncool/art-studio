@@ -42,6 +42,9 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
     `facets: true` includes the total and counts by model, operation, project and both marks, independently of
     the page. Each facet excludes its own filter but keeps the rest. Counts are lists of `{value, count}`; a
     project value of `null` means no project. Style preview pictures are left out unless `purpose: "all"`.
+  - `works_prompts_list` groups matching works by exact prompt. Blank prompts are omitted. Groups are
+    ordered by count descending, then by exact prompt text. To continue, pass `next.count` as
+    `after_count` and `next.prompt` as `after_prompt`. Keep the same work filters.
 - Saved scenarios: `pipelines_list`, `pipeline_get`, `pipeline_create` and `pipeline_update`. Updates require the current
   revision. Definitions store steps and pins and have no execution command.
 - Profile policy: `cloud_policy_get` and `cloud_policy_set` store the chosen routes for Create, Edit and Upscale.
