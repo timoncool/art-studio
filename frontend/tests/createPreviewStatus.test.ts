@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Stage from "../src/components/create/Stage";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
+import { applied, shownOf } from "../src/components/create/taskViews";
 import { art, type ModelCard } from "../src/lib/art";
 import en from "../src/locales/en.json";
 
@@ -48,18 +49,25 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function render(unit: UnitView, view = task) {
-  act(() => root.render(createElement(I18nextProvider, { i18n },
-    createElement(Stage, { task: { ...view, units: [unit] }, unit }))));
+function StageFixture() {
+  return createElement(Stage, shownOf(useCreate()));
+}
+
+function render(unit: UnitView, view = task, otherTasks: TaskView[] = []) {
+  act(() => {
+    useCreate.setState({ tasks: [{ ...view, units: [unit, ...view.units.filter((one) => one.index !== unit.index)] }, ...otherTasks], activeTask: view.id, activeUnit: unit.index });
+    root.render(createElement(I18nextProvider, { i18n }, createElement(StageFixture)));
+  });
 }
 
 describe("waiting for the first preview on the Create stage", () => {
-  it("shows waiting only after the run starts and removes it at the first frame", () => {
+  it("announces waiting while queued and running and clears it at the active job's first frame", () => {
     render({ ...running, status: "queued" });
-    expect(host.textContent).not.toContain(waiting);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(waiting);
 
-    render(running);
-    expect(host.querySelector(".cr-glab")?.textContent).toContain(waiting);
+    const other = { ...running, index: 1, jobId: "other-job" };
+    render(running, { ...task, units: [running, applied(other, { type: "progress", preview: 2 })] });
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(waiting);
     expect(host.querySelector(".cr-glab")?.textContent).toContain(
       i18n.t("create.launch.stepOf", { step: running.step, steps: running.steps }),
     );
@@ -67,10 +75,20 @@ describe("waiting for the first preview on the Create stage", () => {
     expect(host.querySelector(".cr-grain")).not.toBeNull();
     expect(host.querySelector(".cr-frame")).toBeNull();
 
-    render({ ...running, frame: 1 });
+    act(() => useCreate.setState({
+      tasks: useCreate.getState().tasks.map((view) => ({
+        ...view,
+        units: view.units.map((unit) => unit.jobId === running.jobId ? applied(unit, { type: "progress", preview: 1 }) : unit),
+      })),
+    }));
     expect(host.textContent).not.toContain(waiting);
     expect(host.querySelector(".cr-frame")?.getAttribute("src")).toBe(art.previewUrl("running-job", 1));
     expect(host.querySelector(".cr-grain")).not.toBeNull();
+  });
+
+  it.each(["queued", "running"] as const)("does not wait for a %s unit without a job ID", (status) => {
+    render({ ...running, status, jobId: null });
+    expect(host.textContent).not.toContain(waiting);
   });
 
   it.each(["done", "error", "cancelled"] as const)("clears waiting on %s without a preview", (status) => {
@@ -93,15 +111,17 @@ describe("waiting for the first preview on the Create stage", () => {
     const previous = { ...running, status: "done", work: "previous-work" } satisfies UnitView;
     const previousTask = { ...task, id: "previous-task", model: noPreviewModel.id, units: [previous] };
     useCreate.setState({
-      tasks: [task, previousTask],
       held: { task: task.id, work: previous.work, size: previous.size },
     });
-    render(previous, previousTask);
+    render(previous, previousTask, [task]);
     const picture = host.querySelector(".cr-picture-open img");
     expect(picture?.getAttribute("src")).toBe(art.fileUrl(previous.work));
     expect(host.querySelector(".cr-glab")?.textContent).toContain(waiting);
 
-    act(() => useCreate.setState({ tasks: [{ ...task, units: [{ ...running, frame: 1 }] }, previousTask] }));
+    act(() => useCreate.setState({ tasks: [{ ...task, model: noPreviewModel.id }, previousTask] }));
+    expect(host.textContent).not.toContain(waiting);
+
+    act(() => useCreate.setState({ tasks: [{ ...task, units: [applied(running, { type: "progress", preview: 1 })] }, previousTask] }));
     expect(host.querySelector(".cr-picture-open img")).toBe(picture);
     expect(host.querySelector(".cr-frame")).toBeNull();
     expect(host.textContent).not.toContain(waiting);

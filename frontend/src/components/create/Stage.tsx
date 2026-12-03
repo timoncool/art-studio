@@ -231,11 +231,11 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   const decimal = (value: number) => value.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const runningTask = replacement ?? task;
   const previewCapable = useCreate((s) => s.models.find((card) => card.id === runningTask?.model)?.caps?.preview === true);
-  const waitingForPreview = activity?.status === "running" && activity.frame === 0 && previewCapable;
+  const waitingForPreview = busy && !!activity?.jobId && activity.frame === 0 && previewCapable;
   const loadingBps = useQueue((s) => s.live?.jobId === activity?.jobId ? s.live?.loadingBps : undefined);
   const phase = runningTask && activity && busy ? progressLine(runningTask, activity, now, decimal, false).map((words) => t(words.key, words.values ?? {})) : [];
   const rate = activity?.stage === "loading" ? loadingSpeed(loadingBps, i18n.language) : null;
-  const line = [...phase, rate, waitingForPreview ? t("create.launch.firstPreview") : null].filter(Boolean).join(" · ");
+  const line = [...phase, rate].filter(Boolean).join(" · ");
   const left = activity?.status === "running" ? countdown(activity.eta, activity.etaAt, now) : null;
   const estimate = left === null ? null : remaining(left, true);
   const time = estimate ? t(estimate.key, estimate.values ?? {}) : null;
@@ -273,7 +273,11 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
       {finished && unit && mode === "extend" && <ExtendFrame source={unit.size} src={art.fileUrl(finished)} />}
       {activity && busy && (
         <div className={left === null ? "cr-glab" : "cr-glab flex items-center gap-3"} style={{ pointerEvents: "none" }}>
-          <span>{line}</span>
+          <span>
+            {line}
+            {line && waitingForPreview && <span aria-hidden="true">{" · "}</span>}
+            <span role="status">{waitingForPreview ? t("create.previewWaiting") : null}</span>
+          </span>
           {left === null ? <div className="cr-bar"><i style={{ width: `${activity.pct}%` }} /></div> : (
             <div className="ml-auto shrink-0 rounded-full p-0.5" style={{ background: `conic-gradient(var(--color-accent-fill) ${activity.pct}%, var(--color-border) 0)` }}>
               <span className="mono flex h-14 min-w-14 items-center justify-center rounded-full bg-surface px-2" role="timer" aria-label={time ?? undefined}>

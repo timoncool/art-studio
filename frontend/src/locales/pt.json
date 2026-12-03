@@ -602,6 +602,7 @@
     "refused": "Não foi possível colocar a ampliação na fila."
   },
   "create": {
+    "previewWaiting": "Aguardando a primeira prévia",
     "install": {
       "expectedBytes": "Total {{total}}. Download {{download}}. Requer {{disk}} no disco.",
       "unknownPart": "O arquivo obrigatório {{id}} não consta na lista de componentes.",
@@ -1432,7 +1433,6 @@
       "placeholderVary": "Opcional: o que mudar. Vazio usa o pedido da imagem.",
       "placeholderRefine": "No que a imagem deve se tornar? Vazio usa o pedido dela.",
       "startPicture": "Imagem inicial",
-      "firstPreview": "Aguardando a primeira prévia",
       "otherPicture": "Outra imagem…",
       "strength": "Força",
       "needsPicture": "precisa da sua imagem",

@@ -602,6 +602,7 @@
     "refused": "No se pudo añadir la ampliación a la cola."
   },
   "create": {
+    "previewWaiting": "Esperando la primera vista previa",
     "install": {
       "expectedBytes": "Total {{total}}. Descarga {{download}}. Requiere {{disk}} en disco.",
       "unknownPart": "El archivo requerido {{id}} no figura en la lista de componentes.",
@@ -1432,7 +1433,6 @@
       "placeholderVary": "Opcional: qué cambiar. Vacío toma la petición de la imagen.",
       "placeholderRefine": "¿En qué debe convertirse la imagen? Vacío toma su petición.",
       "startPicture": "Imagen de partida",
-      "firstPreview": "Esperando la primera vista previa",
       "otherPicture": "Otra imagen…",
       "strength": "Fuerza",
       "needsPicture": "necesita tu imagen",

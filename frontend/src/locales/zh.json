@@ -598,6 +598,7 @@
     "refused": "无法将放大任务加入队列。"
   },
   "create": {
+    "previewWaiting": "正在等待首次预览",
     "install": {
       "expectedBytes": "总计 {{total}}，需下载 {{download}}，需要 {{disk}} 磁盘空间。",
       "unknownPart": "组件列表中没有必需文件 {{id}}。",
@@ -1406,7 +1407,6 @@
       "placeholderVary": "可选：要改变什么。留空则使用图片的提示词。",
       "placeholderRefine": "图片应变成什么样？留空则使用它的提示词。",
       "startPicture": "起始图片",
-      "firstPreview": "正在等待首次预览",
       "otherPicture": "换一张图片…",
       "strength": "强度",
       "needsPicture": "需要你的图片",
