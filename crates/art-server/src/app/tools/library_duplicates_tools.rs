@@ -3,20 +3,109 @@
 use serde_json::{json, Value};
 
 use super::art_tools::{works_list_query_pairs, works_list_tool};
-use super::{get, query, Call, Tool};
+use super::{get, given, post, query, Call, Tool};
 
 const FORBIDDEN_FIELDS: &[&str] = &["before", "facets", "purpose"];
 const DEFAULT_LIMIT: u64 = 30;
 const MAX_LIMIT: u64 = 100;
 const MAX_CURSOR_BYTES: usize = 1024;
+const MAX_MAINTENANCE_LIMIT: u64 = 32;
+const MAX_PROJECT_BYTES: usize = 256;
 
 pub(super) fn tools() -> Vec<Tool> {
-    vec![Tool {
-        name: "works_duplicates_list",
-        description: "List exact duplicate groups of Library works within the selected filters. Pass the opaque next value as cursor with the same filters to continue.",
-        schema,
-        call,
-    }]
+    vec![
+        Tool {
+            name: "works_duplicates_list",
+            description: "List exact duplicate groups of Library works within the selected filters. Pass the opaque next_cursor value as cursor with the same filters to continue.",
+            schema,
+            call,
+        },
+        Tool {
+            name: "works_duplicates_readiness_status",
+            description: "Check how many Library works still need duplicate fingerprints, up to the requested limit.",
+            schema: || maintenance_schema(false),
+            call: |args| {
+                validate_maintenance_args(args, false)?;
+                let pairs = [("project", given(args, "project")), ("limit", given(args, "limit"))];
+                get(format!("/works/duplicates/readiness{}", query(&pairs)))
+            },
+        },
+        Tool {
+            name: "works_duplicates_backfill",
+            description: "Explicitly compute missing duplicate fingerprints for a batch of legacy Library works. Pass the opaque next value as after with the same project scope to continue.",
+            schema: || maintenance_schema(true),
+            call: |args| {
+                validate_maintenance_args(args, true)?;
+                post("/works/duplicates/backfill".into(), args.clone())
+            },
+        },
+    ]
+}
+
+fn maintenance_schema(backfill: bool) -> Value {
+    let mut schema = json!({
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "project": {
+                "type": ["string", "null"], "minLength": 1, "maxLength": MAX_PROJECT_BYTES,
+                "description": "project id up to 256 UTF-8 bytes; omit or use null for all projects"
+            },
+            "limit": {
+                "type": "integer", "minimum": 1, "maximum": MAX_MAINTENANCE_LIMIT,
+                "default": MAX_MAINTENANCE_LIMIT
+            }
+        }
+    });
+    if backfill {
+        schema["properties"]["after"] = json!({
+            "type": ["string", "null"], "minLength": 1, "maxLength": MAX_CURSOR_BYTES,
+            "description": "opaque next token up to 1024 UTF-8 bytes from the preceding batch in the same project scope"
+        });
+    }
+    schema
+}
+
+fn validate_maintenance_args(args: &Value, backfill: bool) -> Result<(), String> {
+    let fields = args.as_object().ok_or("expected an argument object")?;
+    for (name, value) in fields {
+        match name.as_str() {
+            "project" => {
+                if !value.is_null()
+                    && !value
+                        .as_str()
+                        .is_some_and(|id| !id.trim().is_empty() && id.len() <= MAX_PROJECT_BYTES)
+                {
+                    return Err(format!("project: expected a nonblank project id up to {MAX_PROJECT_BYTES} UTF-8 bytes or null"));
+                }
+            }
+            "limit" => {
+                if !value
+                    .as_u64()
+                    .is_some_and(|n| (1..=MAX_MAINTENANCE_LIMIT).contains(&n))
+                {
+                    return Err(format!(
+                        "limit: expected an integer from 1 to {MAX_MAINTENANCE_LIMIT}"
+                    ));
+                }
+            }
+            "after" if backfill => {
+                if !value.is_null()
+                    && !value
+                        .as_str()
+                        .is_some_and(|token| !token.is_empty() && token.len() <= MAX_CURSOR_BYTES)
+                {
+                    return Err(format!("after: expected a nonempty opaque token up to {MAX_CURSOR_BYTES} UTF-8 bytes or null"));
+                }
+            }
+            _ => {
+                return Err(format!(
+                    "{name}: unavailable for this duplicate maintenance tool"
+                ))
+            }
+        }
+    }
+    Ok(())
 }
 
 fn schema() -> Value {
@@ -97,10 +186,104 @@ fn call(args: &Value) -> Result<Call, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::tools::{annotations, Payload};
+    use axum::http::Method;
+
+    fn tool(name: &str) -> Tool {
+        tools().into_iter().find(|tool| tool.name == name).unwrap()
+    }
+
+    #[test]
+    fn duplicate_readiness_is_a_read_only_get_with_nullable_scope() {
+        let tool = tool("works_duplicates_readiness_status");
+        let metadata = annotations(tool.name);
+        assert_eq!(metadata["readOnlyHint"], true);
+        assert_eq!(metadata["idempotentHint"], true);
+        assert_eq!(metadata["openWorldHint"], false);
+        let schema = (tool.schema)();
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(
+            schema["properties"]["project"]["type"],
+            json!(["string", "null"])
+        );
+        assert!(schema["properties"].get("after").is_none());
+        let call = (tool.call)(&json!({"project": "p /é+", "limit": 32})).unwrap();
+        assert_eq!(call.method, Method::GET);
+        assert_eq!(
+            call.path,
+            "/works/duplicates/readiness?project=p%20%2F%C3%A9%2B&limit=32"
+        );
+        assert!(matches!(call.payload, Payload::None));
+        for args in [json!({}), json!({"project": null})] {
+            assert_eq!(
+                (tool.call)(&args).unwrap().path,
+                "/works/duplicates/readiness"
+            );
+        }
+        assert!((tool.call)(&json!({"after": null})).is_err());
+    }
+
+    #[test]
+    fn duplicate_backfill_posts_the_explicit_batch_as_json() {
+        let tool = tool("works_duplicates_backfill");
+        let metadata = annotations(tool.name);
+        assert_eq!(metadata["readOnlyHint"], false);
+        assert_eq!(metadata["idempotentHint"], false);
+        assert_eq!(metadata["destructiveHint"], false);
+        assert_eq!(metadata["openWorldHint"], false);
+        let schema = (tool.schema)();
+        assert_eq!(schema["additionalProperties"], false);
+        assert_eq!(schema["properties"]["limit"]["maximum"], 32);
+        assert_eq!(schema["properties"]["after"]["maxLength"], 1024);
+        for args in [
+            json!({}),
+            json!({"project": null, "limit": 1, "after": null}),
+            json!({"project": "p /é+", "limit": 32, "after": "+opaque/é="}),
+        ] {
+            let call = (tool.call)(&args).unwrap();
+            assert_eq!(call.method, Method::POST);
+            assert_eq!(call.path, "/works/duplicates/backfill");
+            assert!(matches!(call.payload, Payload::Json(payload) if payload == args));
+        }
+    }
+
+    #[test]
+    fn duplicate_maintenance_refuses_invalid_arguments_before_dispatch() {
+        let readiness = tool("works_duplicates_readiness_status");
+        let backfill = tool("works_duplicates_backfill");
+        for tool in [readiness, backfill] {
+            for args in [
+                json!(null),
+                json!({"project": []}),
+                json!({"project": " "}),
+                json!({"project": "é".repeat(129)}),
+                json!({"limit": 0}),
+                json!({"limit": 33}),
+                json!({"limit": "32"}),
+                json!({"limit": 1.0}),
+                json!({"limit": null}),
+                json!({"cursor": "scope"}),
+            ] {
+                assert!((tool.call)(&args).is_err(), "{args}");
+            }
+        }
+        let backfill = tool("works_duplicates_backfill");
+        for after in [
+            json!(""),
+            json!(false),
+            json!({"value": "cursor"}),
+            json!("é".repeat(513)),
+        ] {
+            assert!((backfill.call)(&json!({"after": after})).is_err());
+        }
+        assert!(
+            (backfill.call)(&json!({"project": "é".repeat(128), "after": "é".repeat(512)})).is_ok()
+        );
+    }
 
     #[test]
     fn duplicate_groups_inherit_work_selectors_and_encode_the_cursor() {
-        let tool = tools().pop().unwrap();
+        let tool = tool("works_duplicates_list");
         let schema = (tool.schema)();
         let base = (works_list_tool().schema)();
         let properties = schema["properties"].as_object().unwrap();
