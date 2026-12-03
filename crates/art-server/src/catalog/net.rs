@@ -25,13 +25,25 @@ pub(crate) struct Request {
     pub(crate) span: Option<Span>,
 }
 
-/// A range of a file's bytes asked with one `Range` request. The transport stops reading as soon as `enough`
-/// says so, so a server that ignores `Range` does not make us read a model.
+/// A bounded `Range` request. When a server ignores `Range`, `enough` limits reading to the prefix needed.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Span {
     pub(crate) first: u64,
     pub(crate) last: u64,
+    pub(crate) size: Option<u64>,
     pub(crate) enough: fn(&[u8]) -> bool,
+}
+
+impl Span {
+    fn partial_length(self, value: &str) -> Option<usize> {
+        let (bounds, total) = value.strip_prefix("bytes ")?.split_once('/')?;
+        let (first, last) = bounds.split_once('-')?;
+        let (first, last, total) = (first.parse::<u64>().ok()?, last.parse::<u64>().ok()?, total.parse::<u64>().ok()?);
+        if first != self.first || last < first || last != self.last.min(total.checked_sub(1)?) || self.size.is_some_and(|size| total != size) {
+            return None;
+        }
+        usize::try_from(last - first + 1).ok()
+    }
 }
 
 /// What came back, with the headers the catalogue reads.
@@ -61,52 +73,94 @@ impl Reply {
     }
 }
 
-/// Sends one GET. `Err` is a request that did not get through, with why.
+pub(crate) enum TransportError {
+    Network(String),
+    BadRange(String),
+}
+
 pub(crate) trait Transport: Send + Sync {
-    fn get(&self, request: Request) -> BoxFuture<'static, Result<Reply, String>>;
+    fn get(&self, request: Request) -> BoxFuture<'static, Result<Reply, TransportError>>;
 }
 
 /// The real transport: reqwest through the studios' proxy route.
 pub(crate) struct Http {
     client: Result<reqwest::Client, String>,
+    range_client: Result<reqwest::Client, String>,
 }
 
 impl Http {
     pub(crate) fn new() -> Self {
-        Http { client: dub_llm::net::async_builder().timeout(TIMEOUT).build().map_err(|error| error.to_string()) }
+        let redirects = reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 || attempt.previous().iter().any(|url| url.origin() != attempt.url().origin()) {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        });
+        Http {
+            client: dub_llm::net::async_builder().timeout(TIMEOUT).build().map_err(|error| error.to_string()),
+            range_client: dub_llm::net::async_builder().timeout(TIMEOUT).redirect(redirects).build().map_err(|error| error.to_string()),
+        }
     }
 }
 
 impl Transport for Http {
-    fn get(&self, request: Request) -> BoxFuture<'static, Result<Reply, String>> {
-        let client = self.client.clone();
+    fn get(&self, request: Request) -> BoxFuture<'static, Result<Reply, TransportError>> {
+        let client = if request.span.is_some() { &self.range_client } else { &self.client }.clone();
         Box::pin(async move {
-            let client = client.map_err(|error| format!("the HTTP client was not built: {error}"))?;
+            let client = client.map_err(|error| TransportError::Network(format!("the HTTP client was not built: {error}")))?;
             let mut builder = client.get(request.url);
             if let Some(key) = request.bearer {
                 builder = builder.bearer_auth(key);
             }
             if let Some(span) = request.span {
-                builder = builder.header("Range", format!("bytes={}-{}", span.first, span.last));
+                builder = builder.header("Range", format!("bytes={}-{}", span.first, span.last)).header("Accept-Encoding", "identity");
             }
-            let mut response = builder.send().await.map_err(|error| dub_llm::net::why(&error))?;
+            let mut response = builder.send().await.map_err(|error| TransportError::Network(dub_llm::net::why(&error)))?;
             let header = |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok()).map(str::to_string);
             let (retry_after, link, error_code) = (header("retry-after"), header("link"), header("x-error-code"));
             let status = response.status().as_u16();
             let body = match request.span {
-                None => response.bytes().await.map_err(|error| dub_llm::net::why(&error))?.to_vec(),
-                Some(span) => {
-                    let most = (span.last - span.first + 1) as usize;
+                None => response.bytes().await.map_err(|error| TransportError::Network(dub_llm::net::why(&error)))?.to_vec(),
+                Some(span) if matches!(status, 200 | 206) => {
+                    let partial = if status == 206 {
+                        let length = header("content-range").as_deref().and_then(|value| span.partial_length(value))
+                            .ok_or_else(|| TransportError::BadRange("Content-Range does not match the requested file prefix".into()))?;
+                        if response.content_length().is_some_and(|bytes| bytes != length as u64) {
+                            return Err(TransportError::BadRange("Content-Length does not match Content-Range".into()));
+                        }
+                        Some(length)
+                    } else {
+                        if response.headers().contains_key("content-range") || span.size.zip(response.content_length()).is_some_and(|(size, bytes)| size != bytes) {
+                            return Err(TransportError::BadRange("the full response does not match the selected file".into()));
+                        }
+                        None
+                    };
+                    let most = partial.unwrap_or((span.last - span.first + 1) as usize);
                     let mut body = Vec::new();
-                    while body.len() < most && !(span.enough)(&body) {
-                        match response.chunk().await.map_err(|error| dub_llm::net::why(&error))? {
-                            Some(chunk) => body.extend_from_slice(&chunk),
-                            None => break,
+                    if let Some(length) = partial {
+                        let mut received = 0;
+                        while let Some(chunk) = response.chunk().await.map_err(|error| TransportError::BadRange(dub_llm::net::why(&error)))? {
+                            received += chunk.len();
+                            if received > length {
+                                return Err(TransportError::BadRange("the response is longer than Content-Range".into()));
+                            }
+                            if !(span.enough)(&body) {
+                                body.extend_from_slice(&chunk);
+                            }
+                        }
+                        if received != length {
+                            return Err(TransportError::BadRange("the response ended before the end of Content-Range".into()));
+                        }
+                    } else {
+                        while body.len() < most && !(span.enough)(&body) {
+                            let Some(chunk) = response.chunk().await.map_err(|error| TransportError::Network(dub_llm::net::why(&error)))? else { break };
+                            body.extend_from_slice(&chunk[..chunk.len().min(most - body.len())]);
                         }
                     }
-                    body.truncate(most);
                     body
                 }
+                Some(_) => Vec::new(),
             };
             Ok(Reply { status, retry_after, link, error_code, body })
         })
@@ -184,6 +238,10 @@ pub(crate) struct Auth<'a> {
     pub(crate) key: Option<&'a str>,
 }
 
+pub(crate) fn is_key_origin(url: &Url, host: &str) -> bool {
+    url.scheme() == "https" && url.host_str() == Some(host) && url.port().is_none()
+}
+
 impl Net {
     pub(crate) fn new(transport: Arc<dyn Transport>) -> Self {
         Net { transport, gate: Mutex::new(Gate::default()) }
@@ -213,8 +271,11 @@ impl Net {
                 return Err(CatalogError::RateLimited { host, retry_after_seconds: seconds });
             }
         }
-        let bearer = auth.key.filter(|_| auth.host == host).map(str::to_string);
-        let reply = self.transport.get(Request { url, bearer, span }).await.map_err(|detail| CatalogError::Unreachable { host: host.clone(), detail })?;
+        let bearer = auth.key.filter(|_| is_key_origin(&url, auth.host)).map(str::to_string);
+        let reply = self.transport.get(Request { url, bearer, span }).await.map_err(|error| match error {
+            TransportError::Network(detail) => CatalogError::Unreachable { host: host.clone(), detail },
+            TransportError::BadRange(detail) => CatalogError::BadResponse { source: host.clone(), detail },
+        })?;
         if reply.status == 429 {
             let wait = retry_after(reply.retry_after.as_deref(), chrono::Utc::now());
             let seconds = self.gate().refuse(&host, Instant::now(), wait);
@@ -257,7 +318,7 @@ impl Fake {
 
 #[cfg(test)]
 impl Transport for Fake {
-    fn get(&self, request: Request) -> BoxFuture<'static, Result<Reply, String>> {
+    fn get(&self, request: Request) -> BoxFuture<'static, Result<Reply, TransportError>> {
         let url = request.url.to_string();
         self.seen.lock().unwrap().push((url.clone(), request.bearer.clone()));
         self.spans.lock().unwrap().push(request.span.map(|span| (span.first, span.last)));
@@ -267,7 +328,7 @@ impl Transport for Fake {
             Some((_, answers)) => answers.front().cloned().unwrap(),
             None => Ok(Reply { status: 599, retry_after: None, link: None, error_code: None, body: format!("no fake answer for {url}").into_bytes() }),
         };
-        Box::pin(async move { answer })
+        Box::pin(async move { answer.map_err(TransportError::Network) })
     }
 }
 
@@ -352,9 +413,49 @@ mod tests {
         let net = Net::new(fake.clone());
         net.get(url("https://civitai.com/api/v1/me"), Auth { host: "civitai.com", key: Some("k1") }).await.unwrap();
         net.get(url("https://image.civitai.com/x.jpeg"), Auth { host: "civitai.com", key: Some("k1") }).await.unwrap();
+        net.get(url("https://civitai.com:444/x"), Auth { host: "civitai.com", key: Some("k1") }).await.unwrap();
+        net.get(url("http://civitai.com/x"), Auth { host: "civitai.com", key: Some("k1") }).await.unwrap();
         let seen = fake.requests();
         assert_eq!(seen[0].1.as_deref(), Some("k1"));
-        assert_eq!(seen[1].1, None);
+        assert!(seen[1..].iter().all(|(_, bearer)| bearer.is_none()));
         assert!(seen.iter().all(|(url, _)| !url.contains("k1")), "a key never goes into a URL");
+    }
+
+    #[tokio::test]
+    async fn peeks_check_the_entire_claimed_range_and_stop_at_another_origin() {
+        use axum::http::StatusCode;
+        use axum::response::Redirect;
+        use axum::routing::get;
+
+        let other = crate::setup::testserver::serve(b"0123456789abcdef".to_vec(), true);
+        let location = other.url.clone();
+        let app = axum::Router::new()
+            .route("/complete", get(|| async { (StatusCode::PARTIAL_CONTENT, [("content-range", "bytes 0-7/16")], "01234567") }))
+            .route("/offset", get(|| async { (StatusCode::PARTIAL_CONTENT, [("content-range", "bytes 1-8/16")], "12345678") }))
+            .route("/size", get(|| async { (StatusCode::PARTIAL_CONTENT, [("content-range", "bytes 0-7/17")], "01234567") }))
+            .route("/short", get(|| async {
+                let stream = futures_util::stream::once(async { Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"0123")) });
+                (StatusCode::PARTIAL_CONTENT, [("content-range", "bytes 0-7/16")], axum::body::Body::from_stream(stream))
+            }))
+            .route("/redirect", get(move || async move { Redirect::temporary(&location) }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = Http::new();
+        let request = |path: &str| Request {
+            url: url(&format!("http://{address}/{path}")),
+            bearer: Some("fixture-key".into()),
+            span: Some(Span { first: 0, last: 7, size: Some(16), enough: |body| body.len() >= 4 }),
+        };
+        let reply = http.get(request("complete")).await.map_err(|_| "range rejected").unwrap();
+        assert_eq!(reply.status, 206);
+        assert!(reply.body.starts_with(b"0123"));
+        for path in ["offset", "size", "short"] {
+            assert!(matches!(http.get(request(path)).await, Err(TransportError::BadRange(_))), "{path}");
+        }
+        let reply = http.get(request("redirect")).await.map_err(|_| "redirect failed").unwrap();
+        assert_eq!(reply.status, 307);
+        assert!(other.heads().is_empty());
+        server.abort();
     }
 }

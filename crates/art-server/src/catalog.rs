@@ -300,6 +300,17 @@ pub(crate) struct FileRef {
     pub(crate) installed: Option<String>,
 }
 
+impl FileRef {
+    pub(crate) fn normalized_sha256(&self) -> Option<String> {
+        let hash = self.sha256.as_deref()?.trim();
+        (hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())).then(|| hash.to_ascii_lowercase())
+    }
+
+    pub(crate) fn can_peek(&self) -> bool {
+        self.format == FileFormat::Safetensors && text::format(&self.name, None) == FileFormat::Safetensors
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Example {
     pub(crate) media: Media,
@@ -364,7 +375,7 @@ impl Entry {
     pub(crate) fn mark_installed(&mut self, installed: &dyn Installed) {
         for version in &mut self.versions {
             for file in &mut version.files {
-                file.installed = file.sha256.as_deref().and_then(|hash| installed.by_sha256(hash));
+                file.installed = file.normalized_sha256().as_deref().and_then(|hash| installed.by_sha256(hash));
             }
             version.installed = version.files.iter().find_map(|file| file.installed.clone());
         }
@@ -607,16 +618,17 @@ impl Catalog {
     pub(crate) fn download_key(&self, source: &str, url: &str) -> Option<String> {
         let host = self.source(source).ok()?.spec().key_host;
         let address = Url::parse(url).ok()?;
-        (address.host_str() == Some(host)).then(|| self.key(source)).flatten().map(|(key, _)| key)
+        net::is_key_origin(&address, host).then(|| self.key(source)).flatten().map(|(key, _)| key)
     }
 
     /// The first bytes of a file at its download address with one `Range` request: read until `enough` says so
     /// and never past `most`.
-    pub(crate) async fn prefix(&self, source: &str, url: &str, most: u64, enough: fn(&[u8]) -> bool) -> Result<Vec<u8>, CatalogError> {
+    pub(crate) async fn prefix(&self, source: &str, file: &FileRef, most: u64, enough: fn(&[u8]) -> bool) -> Result<Vec<u8>, CatalogError> {
         let host = self.source(source)?.spec().key_host;
+        let url = &file.url;
         let address = Url::parse(url).map_err(|error| CatalogError::BadResponse { source: source.to_string(), detail: format!("{url}: {error}") })?;
         let key = self.key(source).map(|(key, _)| key);
-        let span = net::Span { first: 0, last: most.max(1) - 1, enough };
+        let span = net::Span { first: 0, last: most.max(1) - 1, size: (file.bytes > 0).then_some(file.bytes), enough };
         let reply = self.net.get_span(address, net::Auth { host, key: key.as_deref() }, span).await?;
         match reply.status {
             200 | 206 => Ok(reply.body),

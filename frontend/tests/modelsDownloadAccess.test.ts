@@ -183,6 +183,37 @@ it.each([["row", 200], ["queue", 200], ["queue", 409]] as const)("keeps the succ
   }
 });
 
+it("only cancels waiting downloads visible when the batch confirmation opened", async () => {
+  const active: DownloadJob = {
+    id: "visible-job", ids: ["catalog:hf:owner/first:v1:first.gguf"], label: "First weights",
+    status: "downloading", phase: "download", downloaded: 4, total: 10,
+    speedBps: 0, waitingS: 0, parts: [], startedAt: 0, updatedAt: 0,
+  };
+  const waiting = [{
+    ask: { source: "hf", entry: "owner/second", version: "v1", file: "second.gguf", adult: false, accept_unverified: false },
+    name: "Second weights", bytes: 10, url: null, problem: null, ran: false, part: 0, old: [], then: "ask",
+  }] satisfies ReturnType<typeof useAssets.getState>["waiting"];
+  const later = { ...waiting[0], name: "Later weights", ask: { ...waiting[0].ask, file: "later.gguf" } };
+  const requests: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_path: string, options: RequestInit) => {
+    requests.push(JSON.parse(String(options.body)));
+    return Response.json({ paused: true });
+  }));
+  useAssets.setState({ job: active, waiting, cancelled: [], drive: vi.fn(async () => {}) });
+  act(() => root.render(createElement(DownloadsBar, { install })));
+
+  const trigger = Array.from(host.querySelectorAll("button")).find((button) => button.textContent === "models.bar.cancelQueue")!;
+  act(() => trigger.click());
+  act(() => useAssets.setState({ waiting: [...waiting, later] }));
+  const confirm = host.querySelector('[role="alertdialog"]')!.querySelectorAll("button")[1];
+  await act(async () => { confirm.click(); });
+
+  expect(requests).toEqual([{ expectedJobId: active.id }]);
+  expect(useAssets.getState().waiting).toEqual([later]);
+  expect(useAssets.getState().cancelled.map((item) => item.name)).toContain("Second weights");
+  expect(useAssets.getState().cancelled.map((item) => item.name)).not.toContain("Later weights");
+});
+
 it("binds a successful stop to its ID when the next download has the same name", async () => {
   const first: DownloadJob = {
     id: "first-copy", ids: ["first-weights"], label: "Model weights",
