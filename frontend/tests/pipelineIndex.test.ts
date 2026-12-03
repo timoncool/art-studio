@@ -153,26 +153,26 @@ describe("Scenarios index with the Pipeline HTTP client", () => {
   });
 });
 
+function form() {
+  return host.querySelector<HTMLFormElement>("form")!;
+}
+
+function nameField() {
+  return host.querySelector<HTMLInputElement>("form input")!;
+}
+
+function typeName(name: string) {
+  act(() => {
+    const input = nameField();
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    set.call(input, name);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+const submit = () => form().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
 describe("creating a scenario draft", () => {
-  function form() {
-    return host.querySelector<HTMLFormElement>("form")!;
-  }
-
-  function nameField() {
-    return host.querySelector<HTMLInputElement>("form input")!;
-  }
-
-  function typeName(name: string) {
-    act(() => {
-      const input = nameField();
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      set.call(input, name);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  }
-
-  const submit = () => form().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-
   it("validates trimmed UTF-8 names and returns focus when the form is cancelled by Escape", async () => {
     request.mockResolvedValueOnce(answer({ pipelines: [first] }));
     await mount();
@@ -295,5 +295,143 @@ describe("creating a scenario draft", () => {
     await act(async () => finish(answer(pipeline("late", "Pending draft"), 201)));
     expect(host.textContent).toBe("");
     expect(request).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("renaming a saved scenario", () => {
+  async function openRename() {
+    await keyboardClick(button(first.name));
+    await keyboardClick(button(text.rename));
+  }
+
+  it("prefills the name and saves the original step and pin JSON once under the current revision", async () => {
+    const rawSteps = String.raw`[ { "id":"draft", "label":"Draft", "kind":"recipe", "recipe":{"seed":18446744073709551615,"raw":{"label":"Nested ] and \"quote\"", "pins":[1,2]}} } ]`;
+    const rawPins = String.raw`[ {"id":"seed","label":"Seed, [1]","step":"draft","field":"seed"} ]`;
+    const definition = (name: string, revision: number) => new Response(
+      `{"pins":${rawPins},"id":"first","name":${JSON.stringify(name)},"revision":${revision},"steps":${rawSteps}}`,
+    );
+    let finish!: (response: Response) => void;
+    const waiting = new Promise<Response>((resolve) => { finish = resolve; });
+    request.mockResolvedValueOnce(answer({ pipelines: [first, second] }))
+      .mockResolvedValueOnce(definition(first.name, 1)).mockReturnValueOnce(waiting);
+    await mount();
+    await openRename();
+    expect(nameField().value).toBe(first.name);
+    expect(document.activeElement).toBe(nameField());
+
+    const name = 'Draft "preview"';
+    typeName(`  ${name}  `);
+    act(() => {
+      form().requestSubmit();
+      submit();
+    });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(paths()[2]).toBe("/pipelines/first");
+    const [, init] = request.mock.calls[2];
+    expect(init.method).toBe("PUT");
+    expect(new Headers(init.headers).get("content-type")).toBe("application/json");
+    expect(new Headers(init.headers).get("x-art-window")).toBe(WINDOW_ID);
+    expect(init.body).toBe(`{"revision":1,"name":${JSON.stringify(name)},"steps":${rawSteps},"pins":${rawPins}}`);
+    expect(nameField().readOnly).toBe(true);
+
+    await act(async () => finish(definition(name, 2)));
+    expect(heading()).toBe(name);
+    expect(steps()).toEqual(["Draft"]);
+    expect(form()).toBeNull();
+    expect(document.activeElement).toBe(button(text.rename));
+    await keyboardClick(button(text.back));
+    expect(document.activeElement).toBe(button(name));
+  });
+
+  it("refreshes a conflict and sends fresh steps and pins on an explicit retry", async () => {
+    const fresh = {
+      ...first, name: "Updated elsewhere", revision: 5,
+      steps: [...first.steps, ...pipeline("a", "Unused", "Upscale").steps],
+      pins: [{ id: "scale", label: "Scale", step: "upscale", field: "value" }],
+    };
+    const name = "My new name";
+    request.mockResolvedValueOnce(answer({ pipelines: [first] }))
+      .mockResolvedValueOnce(answer(first))
+      .mockResolvedValueOnce(answer({ error: "pipeline_conflict", revision: 5 }, 409))
+      .mockResolvedValueOnce(answer(first))
+      .mockResolvedValueOnce(answer(fresh))
+      .mockResolvedValueOnce(answer({ ...fresh, name, revision: 6 }));
+    await mount();
+    await openRename();
+    typeName(name);
+    await keyboardClick(button(text.renameSave));
+    expect(alert()).toBe(text.renameConflict);
+    expect(nameField().value).toBe(name);
+    expect(steps()).toEqual(["Draft"]);
+    act(() => { submit(); });
+    expect(request).toHaveBeenCalledTimes(3);
+    await keyboardClick(button(text.renameRefresh));
+    expect(alert()).toBe(text.renameRefreshFailed);
+    act(() => { submit(); });
+    expect(request).toHaveBeenCalledTimes(4);
+    await keyboardClick(button(text.renameRefresh));
+    expect(status()).toBe(text.renameRefreshed);
+    expect(nameField().value).toBe(name);
+    expect(heading()).toBe(fresh.name);
+    expect(steps()).toEqual(["Draft", "Upscale"]);
+    expect(request).toHaveBeenCalledTimes(5);
+    expect(request.mock.calls[4][1].cache).toBe("no-store");
+
+    await keyboardClick(button(text.renameSave));
+    expect(request.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "GET", "PUT", "GET", "GET", "PUT"]);
+    expect(JSON.parse(String(request.mock.calls[5][1].body))).toEqual({ name, revision: 5, steps: fresh.steps, pins: fresh.pins });
+    expect(heading()).toBe(name);
+    expect(steps()).toEqual(["Draft", "Upscale"]);
+  });
+
+  it("keeps the loaded definition after a failed update and cancels back to the rename control", async () => {
+    request.mockResolvedValueOnce(answer({ pipelines: [first] })).mockResolvedValueOnce(answer(first))
+      .mockResolvedValueOnce(answer({ error: "pipeline_failed" }, 500));
+    await mount();
+    await openRename();
+    typeName("   ");
+    act(() => form().requestSubmit());
+    expect(request).toHaveBeenCalledTimes(2);
+    typeName("📷".repeat(51));
+    expect(nameField().getAttribute("aria-invalid")).toBe("true");
+    act(() => form().requestSubmit());
+    expect(request).toHaveBeenCalledTimes(2);
+    typeName("Proposed");
+    await keyboardClick(button(text.renameSave));
+    expect(alert()).toBe(text.renameFailed);
+    expect(heading()).toBe(first.name);
+    expect(nameField().value).toBe("Proposed");
+
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => nameField().dispatchEvent(escape));
+    expect(escape.defaultPrevented).toBe(true);
+    expect(form()).toBeNull();
+    expect(document.activeElement).toBe(button(text.rename));
+    await keyboardClick(button(text.rename));
+    expect(nameField().value).toBe(first.name);
+    await keyboardClick(button(en.common.cancel));
+    expect(document.activeElement).toBe(button(text.rename));
+  });
+
+  it("aborts an update on Back and leaves a different scenario alone when an old response arrives", async () => {
+    let finish!: (response: Response) => void;
+    const waiting = new Promise<Response>((resolve) => { finish = resolve; });
+    request.mockResolvedValueOnce(answer({ pipelines: [first, second] }))
+      .mockResolvedValueOnce(answer(first)).mockReturnValueOnce(waiting).mockResolvedValueOnce(answer(second));
+    await mount();
+    await openRename();
+    typeName("Old rename");
+    await keyboardClick(button(text.renameSave));
+    const signal = request.mock.calls[2][1].signal!;
+    await keyboardClick(button(text.back));
+    expect(signal.aborted).toBe(true);
+    expect(document.activeElement).toBe(button(first.name));
+    await keyboardClick(button(second.name));
+    await act(async () => finish(answer({ ...first, name: "Old rename", revision: 2 })));
+    expect(heading()).toBe(second.name);
+    expect(steps()).toEqual(["Finish", "Share"]);
+    await keyboardClick(button(text.back));
+    expect(document.activeElement).toBe(button(second.name));
+    expect(button(first.name)).toBeDefined();
   });
 });
