@@ -127,6 +127,7 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(saved.parent.unwrap().relation, "region_edit");
     assert_eq!(saved.project.as_deref(), Some(project.as_str()));
     assert_eq!(saved.recipe["mask_input"], selection);
+    assert!(saved.recipe.get("source_input").is_none());
     let notice = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let event: Value = serde_json::from_str(&events.recv().await.unwrap()).unwrap();
@@ -147,6 +148,7 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     repeat["project"] = json!(project);
     let (status, repeat) = request(&router, Method::POST, "/tasks", Some(repeat)).await;
     assert_eq!(status, StatusCode::OK, "{repeat}");
+    assert!(repeat["recipe"].get("source_input").is_none());
     let repeated = state.jobs.wait(repeat["units"][0]["job_id"].as_str().unwrap(), 15).await.unwrap();
     assert_eq!(repeated["result"]["status"], "accepted", "{repeated}");
     assert_eq!(repeated["result"]["seed"], saved.origin.seed);
@@ -191,4 +193,118 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(empty["works"], json!([]));
     let (_, ordinary) = request(&router, Method::GET, "/works", None).await;
     assert_eq!(ordinary["works"].as_array().unwrap().len(), 4);
+}
+
+fn rgba_input(state: &AppState, pixels: &Pixels) -> String {
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::write_buffer_with_format(
+        &mut png, &pixels.data, pixels.width, pixels.height, image::ColorType::Rgba8, image::ImageFormat::Png,
+    ).unwrap();
+    state.library.add_input(png.get_ref()).unwrap().id
+}
+
+#[tokio::test]
+async fn composite_input_drives_region_pixels_while_replay_preserves_the_parent() {
+    const CHILD: &str = "ART_TEST_REGION_COMPOSITE_CHILD";
+    const TEST: &str = "app::region_api::tests::composite_input_drives_region_pixels_while_replay_preserves_the_parent";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST, "--nocapture"]).env(CHILD, "1").output().unwrap();
+        assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let mut state = AppState::new(root.path());
+    state.set_engines(std::sync::Arc::new(Engines::bare()));
+    let router = crate::build_router(state.clone());
+    let original = Pixels::filled(SIDE, SIDE, 4, 64);
+    let parent = picture(&state, &original);
+    let original_bytes = std::fs::read(state.library.image(&parent).unwrap()).unwrap();
+    let mut composite = Pixels::filled(SIDE, SIDE, 4, 112);
+    composite.data[3] = 73;
+    let source_input = rgba_input(&state, &composite);
+    let selection = mask(&state, |x, y| (60..68).contains(&x) && (60..68).contains(&y));
+    let wrong_size = rgba_input(&state, &Pixels::filled(SIDE - 1, SIDE, 4, 85));
+    let corrupt = rgba_input(&state, &Pixels::filled(SIDE, SIDE, 4, 13));
+    let corrupt_path = state.library.input(&corrupt).unwrap();
+    let mut broken = std::fs::read(&corrupt_path).unwrap();
+    broken.truncate(broken.len() - 24);
+    std::fs::write(corrupt_path, broken).unwrap();
+
+    let body = json!({
+        "source_work": parent, "source_input": source_input, "mask_input": selection, "operation": "fill",
+        "options": { "model": "mock", "strength": 0.5, "steps": 1, "seed": 7 },
+    });
+    for (key, input, code) in [
+        ("source_input", json!("not-an-input"), "work_not_found"),
+        ("source_input", json!(crate::platform::ids::new_id()), "work_not_found"),
+        ("source_input", json!(null), "region_invalid"),
+        ("source_input", json!(wrong_size), "region_size_mismatch"),
+        ("mask_input", json!(wrong_size), "region_size_mismatch"),
+    ] {
+        let mut invalid = body.clone();
+        invalid[key] = input;
+        let (status, error) = request(&router, Method::POST, "/region/edit", Some(invalid)).await;
+        assert!(status.is_client_error(), "{status}: {error}");
+        assert_eq!(error["error"], code, "{error}");
+    }
+    let mut invalid = body.clone();
+    invalid["source_input"] = json!(corrupt);
+    let (status, error) = request(&router, Method::POST, "/region/edit", Some(invalid)).await;
+    assert!(!status.is_success(), "{error}");
+    assert!(state.jobs.list(None).await.is_empty());
+
+    let (status, queued) = request(&router, Method::POST, "/region/edit", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
+    let done = state.jobs.wait(queued["job_id"].as_str().unwrap(), 15).await.unwrap();
+    assert_eq!(done["status"], "done", "{done}");
+    assert_eq!(done["result"]["status"], "accepted", "{done}");
+    let id = done["result"]["work"].as_str().unwrap();
+    assert_ne!(id, parent);
+    assert_eq!(done["info"]["source_work"], parent);
+    assert_eq!(done["info"]["source_input"], source_input);
+    let saved = state.library.get(id).unwrap().work;
+    assert_eq!(saved.parent.as_ref().map(|record| record.work.as_str()), Some(parent.as_str()));
+    assert_eq!(saved.recipe["source_input"], source_input);
+    assert_eq!(saved.recipe["mask_input"], selection);
+    let rendered = rgba(&state, id);
+    assert_eq!(rendered.pixel(0, 0), composite.pixel(0, 0));
+    assert_ne!(rendered, composite);
+
+    let mut replay = saved.recipe.clone();
+    replay["seed"] = json!(saved.origin.seed);
+    let (status, repeat) = request(&router, Method::POST, "/tasks", Some(replay)).await;
+    assert_eq!(status, StatusCode::OK, "{repeat}");
+    assert_eq!(repeat["recipe"]["source_input"], source_input);
+    assert_eq!(repeat["recipe"]["source"]["work"], parent);
+    let ended = state.jobs.wait(repeat["units"][0]["job_id"].as_str().unwrap(), 15).await.unwrap();
+    assert_eq!(ended["status"], "done", "{ended}");
+    let repeated_id = ended["result"]["work"].as_str().unwrap();
+    assert_ne!(repeated_id, id);
+    let repeated = state.library.get(repeated_id).unwrap().work;
+    assert_eq!(repeated.parent.as_ref().map(|record| record.work.as_str()), Some(parent.as_str()));
+    assert_eq!(repeated.recipe["source_input"], source_input);
+    assert_eq!(rgba(&state, repeated_id), rendered);
+
+    // Running from a library work that has the composite's bytes is the reference pixel behaviour.
+    let reference_source = picture(&state, &composite);
+    let mut reference = body;
+    let fields = reference.as_object_mut().unwrap();
+    fields.remove("source_input");
+    fields.insert("source_work".into(), json!(reference_source));
+    let (status, queued) = request(&router, Method::POST, "/region/edit", Some(reference)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
+    let done = state.jobs.wait(queued["job_id"].as_str().unwrap(), 15).await.unwrap();
+    assert_eq!(done["result"]["status"], "accepted", "{done}");
+    assert_eq!(rgba(&state, done["result"]["work"].as_str().unwrap()), rendered);
+    assert_eq!(std::fs::read(state.library.image(&parent).unwrap()).unwrap(), original_bytes);
+    assert_eq!(rgba(&state, &parent), original);
+
+    std::fs::remove_file(state.library.input(&source_input).unwrap()).unwrap();
+    let jobs_before = state.jobs.list(None).await.len();
+    let (status, refused) = request(&router, Method::POST, "/tasks", Some(saved.recipe)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+    assert_eq!(refused["error"], "work_not_found");
+    assert_eq!(state.jobs.list(None).await.len(), jobs_before);
 }

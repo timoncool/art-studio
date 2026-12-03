@@ -58,11 +58,19 @@ fn file_size(path: &Path) -> Result<(u32, u32), RegionError> {
 pub(crate) struct QueuedMask {
     mask: Mask,
     input: Option<String>,
+    source_input: Option<String>,
 }
 
 impl From<Mask> for QueuedMask {
     fn from(mask: Mask) -> Self {
-        Self { mask, input: None }
+        Self { mask, input: None, source_input: None }
+    }
+}
+
+impl QueuedMask {
+    pub(crate) fn with_source_input(mut self, source_input: Option<String>) -> Self {
+        self.source_input = source_input;
+        self
     }
 }
 
@@ -71,7 +79,7 @@ pub(crate) fn read_selection(library: &Library, input: String) -> Result<QueuedM
     let size = file_size(&path)?;
     let mask = library::read_pixels(&path, 1)?;
     require_size((mask.width, mask.height), size)?;
-    Ok(QueuedMask { mask: Mask::new(mask.width, mask.height, mask.data)?, input: Some(input) })
+    Ok(QueuedMask { mask: Mask::new(mask.width, mask.height, mask.data)?, input: Some(input), source_input: None })
 }
 
 fn supported(
@@ -521,13 +529,25 @@ pub(crate) async fn enqueue_region_for_feed(
 async fn enqueue(
     deps: &Deps, source_work: String, pid: Option<String>, selection: QueuedMask, spec: RegionSpec, feed_task: Option<String>,
 ) -> Result<String, RegionError> {
-    let QueuedMask { mask: selection, input } = selection;
+    let QueuedMask { mask: selection, input, source_input } = selection;
     let preflight = deps.clone();
     let work_id = source_work.clone();
-    let (path, size, selection, spec, input) = tokio::task::spawn_blocking(crate::app::carry(move || {
+    let (path, size, selection, spec, input, source_input) = tokio::task::spawn_blocking(crate::app::carry(move || {
         let path = preflight.library.image(&work_id)?;
         let size = file_size(&path)?;
         supported(&preflight, &selection, size, &spec, false)?;
+        let path = if let Some(input) = &source_input {
+            let composite = preflight.library.input(input)?;
+            require_size(file_size(&composite)?, size)?;
+            // Decode before queueing so a corrupt upload does not launch a job.
+            // Retain its file path rather than keeping a full raster in each waiting job.
+            let pixels = library::read_pixels(&composite, 4)?;
+            require_size((pixels.width, pixels.height), size)?;
+            require_rgba(&pixels)?;
+            composite
+        } else {
+            path
+        };
         let input = if let Some(input) = input {
             input
         } else {
@@ -536,9 +556,13 @@ async fn enqueue(
                 .map_err(|error| LibraryError::Image(error.to_string()))?;
             preflight.library.add_input(png.get_ref())?.id
         };
-        Ok::<_, RegionError>((path, size, selection, spec, input))
+        Ok::<_, RegionError>((path, size, selection, spec, input, source_input))
     })).await.map_err(|_| RegionError::failed("source_work"))??;
-    let meta = JobMeta::new(JobKind::Edit, pid.as_deref()).ahead().with_info(json!({ "source_work": source_work }));
+    let mut info = json!({ "source_work": source_work });
+    if let Some(input) = &source_input {
+        info["source_input"] = json!(input);
+    }
+    let meta = JobMeta::new(JobKind::Edit, pid.as_deref()).ahead().with_info(info);
     let deps = deps.clone();
     let queue = deps.jobs.clone();
     let work = move |progress: ProgressFn| {
@@ -546,6 +570,9 @@ async fn enqueue(
         require_size((pixels.width, pixels.height), size)?;
         let mut run = super::run_region(&deps, &pixels, &selection, &spec, &progress)?;
         run.recipe["mask_input"] = json!(input);
+        if let Some(input) = source_input {
+            run.recipe["source_input"] = json!(input);
+        }
         publish(&deps.library, source_work, pid, spec, run, feed_task, &progress)
     };
     queue.enqueue(meta, Box::new(crate::app::carry_job(move |progress| {
