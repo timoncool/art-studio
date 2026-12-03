@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{kind_of, prepare, run_unit, preview, CreateError, Deps, Prepared, Recipe};
+use super::{failed, kind_of, prepare, run_unit, preview, CreateError, Deps, Prepared, Recipe};
+use super::recipe::SourceRef;
 use crate::app::Localize;
 use crate::jobs::store as job_store;
 use crate::jobs::{EnqueueError, JobMeta, MoveTo, QueueError, Target, UnitEnd};
@@ -348,6 +349,18 @@ impl Tasks {
         self.lock().get(id).cloned()
     }
 
+    fn predecessor_work(&self, task: &str, index: u32) -> Result<String, CreateError> {
+        // The serial queue tells our observer the terminal state before it runs the next job.
+        self.lock().get(task)
+            .and_then(|batch| batch.units.iter().find(|unit| unit.index == index))
+            .filter(|unit| unit.state == "done")
+            .and_then(|unit| unit.work.clone())
+            .ok_or_else(|| CreateError::Engine(art_engine_api::EngineError::BadRequest {
+                field: "source.work".into(),
+                detail: format!("loopback stage {} has no completed predecessor work", index + 2),
+            }))
+    }
+
     fn newest_first(&self) -> Vec<Batch> {
         let mut all: Vec<Batch> = self.lock().values().cloned().collect();
         all.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));
@@ -538,13 +551,15 @@ fn queue_error(error: EnqueueError) -> CreateError {
 
 /// Queues one picture of a task as a job that keeps its record, and answers the job's id.
 pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, project: Option<&str>, index: u32, seed: u64, ahead: bool) -> Result<String, CreateError> {
+    let loopback = prepared.recipe.loopback_count > 1;
     let mut one = prepared.clone();
     one.recipe.seed = Some(seed);
     one.recipe.count = 1;
+    one.recipe.loopback_count = 1;
     let mut info = json!({
         "task": task,
         "index": index,
-        "count": prepared.recipe.count,
+        "count": prepared.recipe.unit_count(),
         "operation": one.recipe.operation.name(),
         "model": one.recipe.model,
         "prompt": one.recipe.prompt,
@@ -563,7 +578,17 @@ pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, p
     }
     let slot = Arc::new(preview::Slot::default());
     let (unit_deps, unit_task, unit_slot, unit_project) = (deps.clone(), task.to_string(), slot.clone(), project.map(str::to_string));
-    let body: crate::jobs::JobFn = Box::new(move |progress| run_unit(&unit_deps, &one, &unit_task, unit_project.as_deref(), index, &unit_slot, progress));
+    let body: crate::jobs::JobFn = Box::new(move |progress| {
+        if let Some(predecessor) = index.checked_sub(1).filter(|_| loopback) {
+            let work = unit_deps.tasks.predecessor_work(&unit_task, predecessor).map_err(failed)?;
+            one.recipe.source = Some(SourceRef {
+                work: Some(work),
+                strength: one.recipe.source.as_ref().and_then(|source| source.strength),
+                ..Default::default()
+            });
+        }
+        run_unit(&unit_deps, &one, &unit_task, unit_project.as_deref(), index, &unit_slot, progress, loopback)
+    });
     let job_id = deps.jobs.enqueue(meta, body).await.map_err(queue_error)?;
     deps.previews.bind(&job_id, &slot);
     Ok(job_id)
@@ -606,7 +631,8 @@ async fn requeue(deps: &Deps, id: &str, from: &str, what: &'static str) -> Resul
     };
     prepared.purpose = batch.purpose.clone();
     for (position, unit) in taken.iter().enumerate() {
-        let Some(launch) = written.get(unit.index as usize) else {
+        let text_index = if prepared.recipe.loopback_count > 1 { 0 } else { unit.index as usize };
+        let Some(launch) = written.get(text_index) else {
             deps.tasks.give_back(id, &taken[position..]);
             return Err(CreateError::Queue(format!("task {id}: no text for picture {}", unit.index)).into());
         };

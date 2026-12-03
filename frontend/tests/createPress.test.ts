@@ -51,6 +51,24 @@ describe("press sends the prompt without its comments", () => {
     expect(sent[0].prompt).toBe("a sea");
   });
 
+  it.each([1, 3])("sends one server-owned refinement chain for %i passes", async (loopbackCount) => {
+    const model = card("m", false);
+    model.caps.refine = true;
+    useCreate.setState({
+      models: [model], modelId: model.id, tasks: [shown], activeTask: "t", activeUnit: 0,
+      mode: "refine", modePrompt: "a sea // note", count: 2, loopbackCount,
+    });
+    expect(await useCreate.getState().press()).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ operation: "refine", prompt: "a sea", source: { work: "w1" } });
+    if (loopbackCount === 1) {
+      expect(sent[0]).toHaveProperty("count", 2);
+      expect(sent[0]).not.toHaveProperty("loopback_count");
+    } else {
+      expect(sent[0]).toMatchObject({ count: 1, loopback_count: loopbackCount });
+    }
+  });
+
   it("keeps the typed negative while effective guidance is one and sends it again when guidance changes", async () => {
     const model = card("guided", true);
     model.defaults.guidance = 1;
