@@ -1,3 +1,4 @@
+#[cfg(test)]
 use super::UpscaleError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
