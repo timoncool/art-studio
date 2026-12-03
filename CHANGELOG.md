@@ -7,6 +7,9 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Preview comparison:** Compare two retained generation preview frames while their exact frame data is available.
+- **Seeded Library order:** REST and MCP can page through a repeatable random order using the same seed and filters.
+
 - **Exact image duplicates:** Review groups of pixel-identical images by project in the Library, using the current search and filters.
 - **Saved Library searches:** Save a search and restore its query and filters together. The field includes examples for expressions, dates, seeds and sizes.
 - **Canvas text fonts:** Choose from the families the renderer can use. Open an existing text layer with its original family name intact.
@@ -33,6 +36,11 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Editable text as a mask or guide:** Render a reusable text mask, refine a picture with a text guide, or redraw the shaped text region while keeping the source picture and text layer intact.
 
 ### Fixed
+
+- **Canvas result origin:** Reopening a saved Canvas preserves the source and region of an accepted generated layer.
+- **Upscale recovery:** A saved setup can be edited before retrying, and settings for a different source are refused.
+- **Create plan:** The displayed Grid plan refreshes when the Avoid prompt changes.
+- **Search keyboard focus:** Removing a filter chip keeps focus on a remaining chip or the search field.
 
 - **Canvas region results:** Extend the visible canvas while preserving the source layers, transparency and one-step undo. Canvas keeps the result and its clearing mask together.
 - **Queue messages:** Keep the latest action's refusal visible when the queue reconnects or an older action finishes.
