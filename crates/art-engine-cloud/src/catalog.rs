@@ -779,6 +779,138 @@ mod fal_tariff_tests {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct RunwareTariff {
+    pub(crate) usd_per_output: String,
+    pub(crate) usd_per_input: Option<String>,
+}
+
+/// Reads the original Runware schema. Exact billing currently covers only
+/// unqualified output and input image rates with known integer quantities.
+pub(crate) fn verified_runware_tariff(
+    bytes: &[u8], billable_inputs: u64,
+) -> Option<RunwareTariff> {
+    #[derive(Deserialize)]
+    struct Schema<'a> {
+        #[serde(borrow)]
+        info: Info<'a>,
+        currency: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    struct Info<'a> {
+        #[serde(borrow, rename = "x-pricing")]
+        pricing: Pricing<'a>,
+        currency: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Pricing<'a> {
+        #[serde(borrow)]
+        rates: Vec<Row<'a>>,
+        overview: Option<String>,
+        currency: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Row<'a> {
+        #[serde(borrow)]
+        amount: &'a RawValue,
+        unit: String,
+        label: Option<String>,
+        currency: Option<String>,
+    }
+
+    let usd = |currency: Option<&str>| currency.is_none_or(|currency| currency == "USD");
+    let schema: Schema<'_> = serde_json::from_slice(bytes).ok()?;
+    let info = schema.info;
+    let pricing = info.pricing;
+    if !usd(schema.currency.as_deref()) || !usd(info.currency.as_deref())
+        || !usd(pricing.currency.as_deref())
+        || pricing.overview.as_deref().is_some_and(|note| !note.trim().is_empty())
+    {
+        return None;
+    }
+
+    let mut output = None;
+    let mut input = None;
+    for row in pricing.rates {
+        if !usd(row.currency.as_deref())
+            || row.label.as_deref().is_some_and(|label| !label.trim().is_empty())
+        {
+            return None;
+        }
+        let (lexeme, _) = raw_decimal_rate(row.amount)?;
+        let target = match row.unit.as_str() {
+            "output" => &mut output,
+            "inputImage" => &mut input,
+            _ => return None,
+        };
+        if target.replace(lexeme).is_some() {
+            return None;
+        }
+    }
+    if billable_inputs > 0 && input.is_none() {
+        return None;
+    }
+    Some(RunwareTariff { usd_per_output: output?, usd_per_input: input })
+}
+
+#[cfg(test)]
+mod runware_tariff_tests {
+    use super::verified_runware_tariff;
+    use crate::spend::quote_microusd;
+
+    #[test]
+    fn preserves_decimal_rates_and_requires_a_rate_for_billable_inputs() {
+        for output in ["0.0001231", "\"0.0001231\""] {
+            let body = format!(r#"{{"info":{{"description":"Runware fixture","x-pricing":{{"rates":[
+                {{"amount":{output},"unit":"output"}},
+                {{"amount":"5e-7","unit":"inputImage","currency":"USD"}}
+            ]}}}}}}"#);
+            let tariff = verified_runware_tariff(body.as_bytes(), 2).unwrap();
+            assert_eq!(tariff.usd_per_output, "0.0001231");
+            assert_eq!(quote_microusd([
+                (tariff.usd_per_output.as_str(), 1),
+                (tariff.usd_per_input.as_deref().unwrap(), 2),
+            ]), Ok(Some(125)));
+        }
+
+        let output_only = br#"{"info":{"x-pricing":{"rates":[{"amount":0.02,"unit":"output"}]}}}"#;
+        assert!(verified_runware_tariff(output_only, 0).is_some());
+        assert_eq!(verified_runware_tariff(output_only, 1), None);
+    }
+
+    #[test]
+    fn rejects_partial_or_conditional_prices() {
+        let output = r#"{"amount":0.02,"unit":"output"}"#;
+        for row in [
+            r#"{"unit":"inputImage"}"#,
+            r#"{"amount":null,"unit":"inputImage"}"#,
+            r#"{"amount":-0.02,"unit":"inputImage"}"#,
+            r#"{"amount":0.02,"unit":"output"}"#,
+            r#"{"amount":0.02,"unit":"outputMegapixel"}"#,
+            r#"{"amount":0.02,"unit":"inputMegapixel"}"#,
+            r#"{"amount":0.02,"unit":"points"}"#,
+            r#"{"amount":0.02,"unit":"inputImage","label":"premium"}"#,
+            r#"{"amount":0.02,"unit":"inputImage","currency":"EUR"}"#,
+            r#"{"amount":0.02,"unit":"inputImage","surcharge":true}"#,
+        ] {
+            let body = format!(r#"{{"info":{{"x-pricing":{{"rates":[{output},{row}]}}}}}}"#);
+            assert_eq!(verified_runware_tariff(body.as_bytes(), 0), None, "{row}");
+        }
+        for body in [
+            br#"{"info":{"x-pricing":{"rates":[{"amount":0.01,"unit":"inputImage"}]}}}"#.as_slice(),
+            br#"{"info":{"x-pricing":{"currency":"EUR","rates":[{"amount":0.02,"unit":"output"}]}}}"#,
+            br#"{"info":{"x-pricing":{"overview":"Extra fees may apply","rates":[{"amount":0.02,"unit":"output"}]}}}"#,
+        ] {
+            assert_eq!(verified_runware_tariff(body, 0), None);
+        }
+    }
+}
+
 fn runware_prices_complete(schema: &Value, price: &PriceRule) -> bool {
     // A normalized rate cannot distinguish input from output area.
     let pricing = &schema["info"]["x-pricing"];
