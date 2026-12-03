@@ -119,4 +119,54 @@ describe("Library duplicate groups", () => {
     expect(status?.textContent).toBe(labels.empty);
     expect(document.activeElement).toBe(status);
   });
+
+  it("loads one page for two activations in the same tick and leaves the new filter's focus alone", async () => {
+    const first = { project: "old", digest: "first", work_ids: ["first", "second"] };
+    const next = deferred();
+    load.mockResolvedValueOnce({ groups: [first], next_cursor: "opaque" })
+      .mockReturnValueOnce(next.promise)
+      .mockResolvedValueOnce({
+        groups: [{ project: "new", digest: "new", work_ids: ["new", "newer"] }], next_cursor: null,
+      });
+
+    await render({ project: "old" });
+    const trigger = action();
+    trigger.focus();
+    await act(async () => {
+      trigger.click();
+      trigger.click();
+    });
+    expect(load.mock.calls.map(([, cursor]) => cursor)).toEqual([null, "opaque"]);
+
+    await render({ project: "new" });
+    expect(load.mock.calls[1][2].aborted).toBe(true);
+    thumbnails()[1].focus();
+    await act(async () => next.resolve({
+      groups: [{ project: "old", digest: "late", work_ids: ["late", "later"] }], next_cursor: null,
+    }));
+    expect(thumbnails().map(({ dataset }) => dataset.workId)).toEqual(["new", "newer"]);
+    expect(document.activeElement).toBe(thumbnails()[1]);
+  });
+
+  it("aborts pagination when opening a work unmounts the groups", async () => {
+    const page = deferred();
+    load.mockResolvedValueOnce({
+      groups: [{ project: null, digest: "first", work_ids: ["first", "second"] }], next_cursor: "opaque",
+    }).mockReturnValueOnce(page.promise);
+    onOpen.mockImplementation(() => root.render(createElement("button", null, "Viewer")));
+
+    await render({});
+    await click(action());
+    await click(thumbnails()[0]);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("first");
+    expect(load.mock.calls[1][2].aborted).toBe(true);
+
+    const viewerControl = host.querySelector("button")!;
+    viewerControl.focus();
+    await act(async () => page.resolve({
+      groups: [{ project: null, digest: "late", work_ids: ["late", "later"] }], next_cursor: null,
+    }));
+    expect(thumbnails()).toHaveLength(0);
+    expect(document.activeElement).toBe(viewerControl);
+  });
 });
