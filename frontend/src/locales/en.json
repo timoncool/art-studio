@@ -1414,6 +1414,7 @@
       "writeFailed": "The change could not be saved."
     },
     "searchDateInvalid": "Use a valid date in YYYY-MM-DD format, or use date:today or to:yesterday.",
+    "searchExpressionInvalid": "Check the commas, |, quotes, and parentheses in your search expression.",
     "searchDateRange": "These dates have no days in common. Check the date tokens and the When filter.",
     "markFailed": "Couldn't save the rating.",
     "marking": "Saving ratings…",

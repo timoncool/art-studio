@@ -126,7 +126,7 @@ export default function LibraryScreen() {
   const wide = useSyncExternalStore(subscribeLibraryWidth, wideLibrary);
   const [desktopFiltersOpen, setDesktopFiltersOpen] = useState(true);
   const filterId = useId();
-  const dateIssueId = useId();
+  const searchIssueId = useId();
   const filterTrigger = useRef<HTMLButtonElement>(null);
   const filterDialog = useRef<HTMLDialogElement>(null);
   const pressingScrim = useRef(false);
@@ -282,7 +282,7 @@ export default function LibraryScreen() {
     }}>
       <div className="lb-search-toolbar">
         <SearchField store={useLibrarySearch} inputRef={input} invalid={queryIssue !== null}
-          describedBy={queryIssue ? dateIssueId : undefined}
+          describedBy={queryIssue ? searchIssueId : undefined}
           onDown={empty ? undefined : () => grid.current?.querySelector<HTMLButtonElement>(".lb-tile")?.focus()} />
         <button type="button" ref={filterTrigger} className="cr-chip lb-filter-trigger"
           aria-controls={filterId} aria-expanded={wide ? desktopFiltersOpen : undefined} aria-haspopup={wide ? undefined : "dialog"}
@@ -319,9 +319,10 @@ export default function LibraryScreen() {
       </div>
       <LibrarySavedViews state={searchState} onApply={applySearchState} canSave={!queryIssue} />
       {queryIssue && (
-        <p id={dateIssueId} role="alert" className="cr-note warn wrap-anywhere">
-          {t(queryIssue.reason === "date" ? "library.searchDateInvalid" : "library.searchDateRange")}
-          {queryIssue.span && <>{" "}<mark className="bg-transparent font-semibold text-[var(--color-bad)]">
+        <p id={searchIssueId} role="alert" className="cr-note warn wrap-anywhere">
+          {t(queryIssue.reason === "expression" ? "library.searchExpressionInvalid"
+            : queryIssue.reason === "date" ? "library.searchDateInvalid" : "library.searchDateRange")}
+          {queryIssue.span && queryIssue.span.start < queryIssue.span.end && <>{" "}<mark className="bg-transparent font-semibold text-[var(--color-bad)]">
             <bdi>{invalidWords.slice(queryIssue.span.start, queryIssue.span.end)}</bdi>
           </mark></>}
         </p>
