@@ -7,8 +7,9 @@ members = [
     "crates/art-engine-testkit",
     "crates/art-plugin-animation",
     "crates/art-server",
+    "crates/art-trainer",
 ]
-# The Tauri shell and the LoRA trainer are build units of their own.
+# The Tauri shell and native LoRA trainer package build separately.
 exclude = ["desktop/src-tauri", "trainer"]
 
 [workspace.package]
