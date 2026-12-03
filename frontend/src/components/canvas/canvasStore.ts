@@ -50,6 +50,7 @@ type State = {
   frame(key: string, frame: CanvasBounds | null): void;
   preview(key: string, id: string, png: Blob | null): void;
   layerPixels(key: string, id: string): Promise<Blob>;
+  compositePixels(key: string): Promise<Blob>;
   addLayer(key: string, draft: NewCanvasLayer, placement?: LayerPlacement): { id: string; generation: number };
   patchLayer(key: string, id: string, patch: EditPatch): number;
   moveLayer(key: string, id: string, target: string, insertion?: LayerInsertion): void;
@@ -568,6 +569,20 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         const layer = locate(tab, id);
         if (layer.node.kind !== "layer") throw canvasError("canvas_invalid_layer", id);
         return layer.node.png instanceof Blob ? layer.node.png : port.media(tab.doc.pid, tab.doc.id, layer.node.png.hash);
+      },
+      compositePixels: async (key) => {
+        const start = writable(key);
+        if (get().active !== key) throw canvasError("canvas_stale_action");
+        if (start.painting) throw canvasError("canvas_busy");
+        const png = await merge(start.descriptor, start.tags,
+          (hash) => port.media(start.doc.pid, start.doc.id, hash), start.previews);
+        const current = tabOf(key);
+        if (get().active !== key || start.incarnation !== current.incarnation || start.generation !== current.generation ||
+          current.transitioning || current.painting || current.pendingStroke || start.previews !== current.previews) {
+          throw canvasError("canvas_stale_action");
+        }
+        validatePng(png);
+        return png;
       },
       addLayer: (key, draft, placement = {}, stroke?: ReleasedStroke) => {
         const tab = writable(key, stroke);
