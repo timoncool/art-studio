@@ -265,8 +265,10 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
         }
         const context = drawing(source ? source.width : tab.doc.width, source ? source.height : tab.doc.height);
         if (source) context.drawImage(source, 0, 0);
+        const above = selected?.inheritedLock || (selected && !selected.rendered && selected.depth > 0)
+          ? undefined : selected?.compositeParentId ?? selected?.id;
         const ink: InkGesture = { kind: "ink", pointer: event.pointerId, id: target?.id ?? null,
-          brush: tab.settings, generation: tab.generation, above: selected?.inheritedLock || (selected && !selected.rendered && selected.depth > 0) ? undefined : selected?.id, raster: context.canvas,
+          brush: tab.settings, generation: tab.generation, above, raster: context.canvas,
           x: target?.x ?? 0, y: target?.y ?? 0, eraser, point };
         const local = pointInRaster(point, ink);
         drawBrush(context, local, local, ink.brush, eraser, { ...bounds, x: -ink.x, y: -ink.y });
