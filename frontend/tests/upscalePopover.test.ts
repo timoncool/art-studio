@@ -58,8 +58,82 @@ const mount = (props: Partial<Props> = {}) => act(async () => {
   root.render(createElement(UpscalePopover, { workId: "selected", models: [], onSubmit: vi.fn().mockResolvedValue(false), onClose: vi.fn(), ...props }));
 });
 const submit = () => form().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+const child = { ...work("selected", 80, 50), parent: { work: "parent", relation: "refine" } };
+const originalRequest = {
+  kind: "image_upscale", source_work: child.id, mode: "fast",
+  scale: { kind: "source_size", width: 160, height: 104 },
+};
+const originalRestore = restoreUpscaleRecipe(originalRequest);
+if (!originalRestore) throw new Error("The original-size receipt fixture must be restorable");
+
+function selectScale(value: string) {
+  const scale = form().querySelectorAll<HTMLSelectElement>("select")[1];
+  scale.value = value;
+  scale.dispatchEvent(new Event("change", { bubbles: true }));
+}
 
 describe("the advanced Upscale dialog", () => {
+  it.each([
+    ["larger direct parent", work("parent", 160, 104), 160, 104],
+    ["parent smaller on one side", work("parent", 160, 49), 80, 50],
+    ["standalone source", null, 80, 50],
+  ] as const)("previews and queues the exact original size for a %s", async (_name, parent, width, height) => {
+    const read = vi.spyOn(art, "work").mockResolvedValueOnce(parent ? child : work("selected", 80, 50));
+    if (parent) read.mockResolvedValueOnce({ ...parent, parent: { work: "grandparent", relation: "refine" } });
+    const onSubmit = vi.fn<Props["onSubmit"]>().mockResolvedValue(true);
+    await mount({ onSubmit });
+    expect(read.mock.calls).toEqual([["selected"]]);
+    expect(form().querySelector('option[value="source_size"]')?.textContent).toBe("viewer.original");
+    await act(async () => selectScale("source_size"));
+    expect(read.mock.calls).toEqual(parent ? [["selected"], ["parent"]] : [["selected"]]);
+    expect(form().textContent).toContain(`80 × 50 → ${width} × ${height}`);
+    expect(enqueue().disabled).toBe(false);
+    await act(async () => { submit(); });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
+      ...originalRequest, scale: { kind: "source_size", width, height },
+    }, { width, height }, false);
+  });
+
+  it("blocks a failed required parent read and retries a matching original-size receipt", async () => {
+    const read = vi.spyOn(art, "work").mockResolvedValueOnce(child)
+      .mockRejectedValueOnce(new Error("Parent unavailable"))
+      .mockResolvedValueOnce(child).mockResolvedValueOnce(work("parent", 160, 104));
+    const onSubmit = vi.fn<Props["onSubmit"]>().mockResolvedValue(true);
+    await mount({ restore: originalRestore, onSubmit });
+    expect(form().querySelector('[role="alert"]')?.textContent).toBe("upscale.sourceFailed");
+    expect(enqueue().disabled).toBe(true);
+    act(() => { submit(); });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    const retry = [...form().querySelectorAll("button")].find((button) => button.textContent === "create.prompt.retry")!;
+    await act(async () => retry.click());
+    expect(read.mock.calls).toEqual([["selected"], ["parent"], ["selected"], ["parent"]]);
+    expect(form().textContent).toContain("80 × 50 → 160 × 104");
+    await act(async () => { submit(); });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(originalRequest, { width: 160, height: 104 }, false);
+  });
+
+  it("ignores a stale parent read and refuses a restored size that differs from the current reference", async () => {
+    const oldParent = deferred<Work>();
+    const currentParent = deferred<Work>();
+    vi.spyOn(art, "work").mockResolvedValueOnce(child)
+      .mockReturnValueOnce(oldParent.promise).mockReturnValueOnce(currentParent.promise);
+    const onSubmit = vi.fn<Props["onSubmit"]>();
+    await mount({ restore: originalRestore, onSubmit });
+    await act(async () => selectScale("2"));
+    await act(async () => selectScale("source_size"));
+    await act(async () => oldParent.resolve(work("parent", 160, 104)));
+    expect(form().textContent).toContain("upscale.loading");
+    expect(enqueue().disabled).toBe(true);
+    act(() => { submit(); });
+
+    await act(async () => currentParent.resolve(work("parent", 160, 105)));
+    expect(form().querySelector('[role="alert"]')?.textContent).toBe("viewer.steps.cannotRepeat");
+    expect(enqueue().disabled).toBe(true);
+    act(() => { submit(); });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it("rejects a different source ID and lets the user retry the requested work", async () => {
     const read = vi.spyOn(art, "work").mockResolvedValueOnce(work("other", 300, 300)).mockResolvedValueOnce(work("selected"));
     const onSubmit = vi.fn<Props["onSubmit"]>();

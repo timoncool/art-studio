@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { art } from "../../lib/art";
+import { art, type Work } from "../../lib/art";
 import { useEscapeLayer } from "../../lib/escape";
 import { planUpscale, type UpscaleDraft, type UpscaleRequest, type UpscaleRestore, type UpscaleSize } from "./upscaleState";
 import "./upscale.css";
@@ -16,15 +16,17 @@ type Props = {
   onClose: () => void;
 };
 
-type Source = UpscaleSize & { id: string };
-type SourceRead = { id: string; attempt: number; source: Source | null };
+type SourceRead = { id: string; attempt: number; source: Work | null };
 type Submission = { id: string; status: "submitting" | "refused" };
 const MODES = ["fast", "detail", "huge"] as const;
 const FACTORS = { "1.5": 1.5, "2": 2, "4": 4 } as const;
 const PIXELS_PER_MEGAPIXEL = 1_000_000;
 const LARGE_OUTPUT_PIXELS = 50_000_000;
-type Scale = keyof typeof FACTORS | "width" | "size";
+type Scale = keyof typeof FACTORS | "width" | "size" | "source_size";
 const numberOf = (words: string) => words.trim() ? Number(words) : NaN;
+const validWork = (work: Work, id: string) =>
+  work?.id === id && Number.isSafeInteger(work.width) && Number.isSafeInteger(work.height) &&
+  work.width > 0 && work.height > 0;
 
 export default function UpscalePopover(props: Props) {
   const hasMatchingRestore = props.restore?.workId === props.workId;
@@ -37,6 +39,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const dialog = useRef<HTMLFormElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [read, setRead] = useState<SourceRead | null>(null);
+  const [parentRead, setParentRead] = useState<SourceRead | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
   const ticket = useRef<object | null>(null);
   const matchingRestore = restore?.workId === workId ? restore : undefined;
@@ -60,9 +63,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
     let current = true;
     void art.work(workId).then((work) => {
       if (!current) return;
-      const valid = work?.id === workId && Number.isSafeInteger(work.width) && Number.isSafeInteger(work.height) &&
-        work.width > 0 && work.height > 0;
-      setRead({ id: workId, attempt, source: valid ? { id: work.id, width: work.width, height: work.height } : null });
+      setRead({ id: workId, attempt, source: validWork(work, workId) ? work : null });
     }, () => {
       if (current) setRead({ id: workId, attempt, source: null });
     });
@@ -76,6 +77,26 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
 
   const currentRead = read?.id === workId && read.attempt === attempt ? read : null;
   const source = currentRead?.source;
+  const parentId = scale === "source_size" ? source?.parent?.work : undefined;
+  useEffect(() => {
+    if (parentId === undefined) return;
+    let current = true;
+    void art.work(parentId).then((work) => {
+      if (current) setParentRead({ id: parentId, attempt, source: validWork(work, parentId) ? work : null });
+    }, () => {
+      if (current) setParentRead({ id: parentId, attempt, source: null });
+    });
+    return () => { current = false; };
+  }, [parentId, attempt]);
+
+  const currentParentRead = parentRead?.id === parentId && parentRead?.attempt === attempt ? parentRead : null;
+  const parent = currentParentRead?.source;
+  const reference = source && parentId === undefined ? source
+    : source && parent ? (parent.width >= source.width && parent.height >= source.height ? parent : source)
+    : undefined;
+  const sourceSize = savedScale?.kind === "source_size" ? savedScale : reference;
+  const mismatchedReference = scale === "source_size" && sourceSize && reference &&
+    (sourceSize.width !== reference.width || sourceSize.height !== reference.height);
   const pending = submission?.id === workId && submission.status === "submitting";
   const refused = submission?.id === workId && submission.status === "refused";
   const card = models.find(({ id }) => id === selectedModel);
@@ -83,15 +104,18 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const selectedStrength = matchingRestore ? strength : Math.min(strength, maxStrength);
   const exceedsCurrentStrength = matchingRestore && mode !== "fast" && card && strength > maxStrength;
   const missingSavedModel = Boolean(matchingRestore && selectedModel && !card);
-  const draft: UpscaleDraft = {
-    mode, model: card?.id ?? "", strength: selectedStrength, tile: numberOf(tile), overlap: numberOf(overlap),
-    scale: scale === "width" ? { kind: "width", width: numberOf(width) }
+  const draftScale: UpscaleDraft["scale"] | undefined =
+    scale === "source_size" ? (sourceSize && { kind: "source_size", width: sourceSize.width, height: sourceSize.height })
+      : scale === "width" ? { kind: "width", width: numberOf(width) }
       : scale === "size" ? { kind: "size", width: numberOf(width), height: numberOf(height) }
-      : { kind: "factor", factor: FACTORS[scale] },
-  };
-  const plan = source ? planUpscale(source, draft) : null;
-  const geometry = source && plan && "error" in plan && plan.error !== "size"
-    ? planUpscale(source, { ...draft, mode: "fast" })
+      : { kind: "factor", factor: FACTORS[scale] };
+  const draft: UpscaleDraft | null = draftScale ? {
+    mode, model: card?.id ?? "", strength: selectedStrength, tile: numberOf(tile), overlap: numberOf(overlap),
+    scale: draftScale,
+  } : null;
+  const plan = source && draft && (scale !== "source_size" || reference) ? planUpscale(source, draft, reference) : null;
+  const geometry = source && draft && plan && "error" in plan && plan.error !== "size"
+    ? planUpscale(source, { ...draft, mode: "fast" }, reference)
     : plan;
   const target = geometry && "size" in geometry ? geometry.size : null;
   const outputPixels = target ? target.width * target.height : null;
@@ -148,8 +172,9 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
         className="upscale-popover glass-panel anim-pop" onKeyDown={keepFocus} onSubmit={(event) => void submit(event)}
         onChange={() => { if (refused) setSubmission(null); }}>
         <h2 id={title} className="font-semibold">{t("upscale.title")}</h2>
-        {!currentRead && <p role="status" className="upscale-note">{t("upscale.loading")}</p>}
-        {currentRead && !source && (
+        {(!currentRead || (parentId !== undefined && !currentParentRead)) &&
+          <p role="status" className="upscale-note">{t("upscale.loading")}</p>}
+        {(currentRead?.source === null || currentParentRead?.source === null) && (
           <div className="upscale-feedback">
             <p role="alert">{t("upscale.sourceFailed")}</p>
             <button type="button" className="cr-chip" onClick={() => {
@@ -158,7 +183,8 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
             }}>{t("create.prompt.retry")}</button>
           </div>
         )}
-        {mismatchedRestore && <p role="alert" className="upscale-feedback">{t("viewer.steps.cannotRepeat")}</p>}
+        {(mismatchedRestore || mismatchedReference) &&
+          <p role="alert" className="upscale-feedback">{t("viewer.steps.cannotRepeat")}</p>}
         {source && matchingRestore?.partial && <p role="status" className="upscale-note">{t("upscale.restorePartial")}</p>}
         {source && (
           <fieldset className="upscale-fields" disabled={pending}>
@@ -171,12 +197,16 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
               </label>
               <label>
                 {t("upscale.scaleLabel")}
-                <select className="cr-input" value={scale} onChange={(event) => setScale(event.target.value as Scale)}>
+                <select className="cr-input" value={scale} onChange={(event) => {
+                  setParentRead(null);
+                  setScale(event.target.value as Scale);
+                }}>
                   <optgroup label={t("upscale.scaleMode.factor")}>
                     {Object.entries(FACTORS).map(([key, factor]) => <option key={key} value={key}>{format.format(factor) + "×"}</option>)}
                   </optgroup>
                   <option value="width">{t("upscale.scaleMode.width")}</option>
                   <option value="size">{t("upscale.scaleMode.size")}</option>
+                  <option value="source_size">{t("viewer.original")}</option>
                 </select>
               </label>
             </div>
@@ -233,7 +263,8 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
             )}
           </div>
         )}
-        {plan && "error" in plan && <p role="status" className="upscale-feedback">{t(`upscale.error.${plan.error}`)}</p>}
+        {plan && "error" in plan && !mismatchedReference &&
+          <p role="status" className="upscale-feedback">{t(`upscale.error.${plan.error}`)}</p>}
         {exceedsCurrentStrength && <p role="status" className="upscale-feedback">
           {t("upscale.restoreStrength", { limit: format.format(maxStrength) })}
         </p>}
