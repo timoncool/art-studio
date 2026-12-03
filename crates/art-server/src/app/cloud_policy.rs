@@ -89,10 +89,22 @@ fn file(root: &Path) -> PathBuf {
     root.join("data").join(FILE_NAME)
 }
 
-pub(crate) fn load(root: &Path) -> Result<CloudStagePolicy, PolicyError> {
+fn first_run_policy(root: &Path) -> Result<CloudStagePolicy, PolicyError> {
+    let saved = crate::first_run::saved(root).map_err(|_| PolicyError::Storage)?;
+    Ok(match (saved.passed, saved.how.as_deref()) {
+        (true, Some("cloud")) => CloudStagePolicy {
+            mode: Mode::Cloud,
+            stages: StageRoutes { create: Route::Cloud, edit: Route::Cloud, upscale: Route::Cloud },
+        },
+        (true, Some("mixed")) => CloudStagePolicy { mode: Mode::Mixed, ..CloudStagePolicy::default() },
+        _ => CloudStagePolicy::default(),
+    })
+}
+
+fn read_policy(root: &Path) -> Result<Option<CloudStagePolicy>, PolicyError> {
     let path = file(root);
     match fs::symlink_metadata(&path) {
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(CloudStagePolicy::default()),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Ok(metadata) if metadata.is_file() => {}
         _ => return Err(PolicyError::Storage),
     }
@@ -107,7 +119,14 @@ pub(crate) fn load(root: &Path) -> Result<CloudStagePolicy, PolicyError> {
     if !policy.valid() {
         return Err(PolicyError::Storage);
     }
-    Ok(policy)
+    Ok(Some(policy))
+}
+
+pub(crate) fn load(root: &Path) -> Result<CloudStagePolicy, PolicyError> {
+    match read_policy(root)? {
+        Some(policy) => Ok(policy),
+        None => first_run_policy(root),
+    }
 }
 
 pub(super) fn replace(root: &Path, policy: CloudStagePolicy) -> Result<CloudStagePolicy, PolicyError> {
@@ -115,7 +134,7 @@ pub(super) fn replace(root: &Path, policy: CloudStagePolicy) -> Result<CloudStag
         return Err(PolicyError::Invalid);
     }
     let _write = WRITES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    load(root)?;
+    read_policy(root)?;
     let path = file(root);
     let data = path.parent().expect("a policy belongs to the profile's data directory");
     fs::create_dir_all(data).map_err(|_| PolicyError::Storage)?;
