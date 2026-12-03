@@ -200,15 +200,17 @@ const stampOf = (at: Date): string => `${at.getFullYear()}${two(at.getMonth() + 
 
 export const useQueue = create<State>((set, get) => {
   let recallRequest = 0;
+  let orderRequest = 0;
   /** The outcome of an order the person gave: off the Queue section the panel slides out, so it is seen where the order was given. */
   const tell = (patch: Partial<State>) => set(useStore.getState().section === "queue" ? patch : { ...patch, panelOpen: true });
   const attempt = async (order: () => Promise<unknown>): Promise<boolean> => {
+    const mine = ++orderRequest;
     try {
       await order();
-      set({ problem: null });
+      if (mine === orderRequest) set({ problem: null });
       return true;
     } catch (problem) {
-      tell({ problem: problemFrom(problem) });
+      if (mine === orderRequest) tell({ problem: problemFrom(problem) });
       return false;
     }
   };
