@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 import Details from "../src/components/viewer/Details";
 import Lightbox from "../src/components/viewer/Lightbox";
+import { useWork } from "../src/components/viewer/useWork";
 import en from "../src/locales/en.json";
 import { appliedRows, differenceOf, dividerAt, moveDivider, pngText, sameShape, ViewerError } from "../src/components/viewer/viewerLogic";
 import { isOriginalKey, keyAction } from "../src/components/viewer/lightboxLogic";
@@ -172,6 +173,55 @@ describe("Details memory peak", () => {
       await render(incomplete, incomplete);
       expect(fact(en.runs.col.peak)).toBeUndefined();
       expect(fact(en.viewer.applied.time)).toBe("3.5 s");
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reads one peak per work from GET and retries after a sidecar read error", async () => {
+    const first = work({}, { peak_vram_bytes: 4_123_456_789, peak_source: "process" });
+    const second = work({ id: "w2" }, { peak_vram_bytes: 2_345_678_901, peak_source: "engine" });
+    const fetchWork = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(first))
+      .mockResolvedValueOnce(Response.json({ error: "library_io", detail: "Invalid sidecar" }, { status: 500 }))
+      .mockResolvedValueOnce(Response.json(second));
+    vi.stubGlobal("fetch", fetchWork);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      const i18n = createInstance();
+      await i18n.init({ resources: { en: { translation: en } }, lng: "en" });
+      function SelectedDetails({ item }: { item: Work }) {
+        const info = useWork(item.id, false);
+        return createElement(Details, { item, info, variant: null });
+      }
+      const render = (item: Work) => act(async () => root.render(createElement(
+        I18nextProvider, { i18n }, createElement(SelectedDetails, { item }),
+      )));
+      const peaks = () => [...host.querySelectorAll("dt")]
+        .filter((term) => term.textContent === en.runs.col.peak)
+        .map((term) => term.nextElementSibling?.textContent);
+
+      await render(first);
+      expect(peaks()).toEqual(["4,123,456,789 B (by the engine's process)"]);
+      await render(second);
+      expect(peaks()).toEqual([]);
+      const alert = host.querySelector('[role="alert"]');
+      expect(alert?.querySelector("p")?.textContent).toBe(i18n.t("viewer.info.failed", {
+        reason: en.viewer.error.unexpected,
+      }));
+      const retry = alert!.querySelector("button")!;
+      expect(retry.textContent).toBe(en.viewer.info.retry);
+      await act(async () => retry.click());
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      expect(peaks()).toEqual(["2,345,678,901 B (by the engine)"]);
+      expect(fetchWork.mock.calls.map(([url]) => url)).toEqual([
+        expect.stringMatching(/\/works\/w1$/),
+        expect.stringMatching(/\/works\/w2$/),
+        expect.stringMatching(/\/works\/w2$/),
+      ]);
     } finally {
       await act(async () => root.unmount());
       vi.unstubAllGlobals();

@@ -767,27 +767,74 @@ mod tests {
     async fn local_work_keeps_its_measured_peak_after_reopening_the_library() {
         let root = tempfile::tempdir().unwrap();
         let deps = deps(root.path());
-        let task = submit(&deps, recipe(json!({
-            "model": "mock", "prompt": "a red kite", "width": 64, "height": 64, "steps": 2, "seed": 41,
-        }))).await.unwrap();
-        let works = made_works(&deps, &task).await;
-        let work = &works[0];
-        let journal = deps.engines.runs().read(Some("mock"), 1);
-        let run = &journal["runs"][0];
-        assert_eq!(run["work"], work.id);
-        assert!(run["peak_vram_bytes"].as_u64().is_some_and(|bytes| bytes > 0));
-        assert_eq!(run["peak_source"], "engine");
+        let mut measured = Vec::new();
+        for width in [64, 96] {
+            let task = submit(&deps, recipe(json!({
+                "model": "mock", "prompt": "a red kite", "width": width, "height": 64, "steps": 2, "seed": 41,
+            }))).await.unwrap();
+            let work = made_works(&deps, &task).await.remove(0);
+            let journal = deps.engines.runs().read(Some("mock"), 1);
+            let run = &journal["runs"][0];
+            assert_eq!(run["work"], work.id);
+            let bytes = run["peak_vram_bytes"].as_u64().unwrap();
+            assert!(bytes > 0);
+            assert_eq!(run["peak_source"], "engine");
+            measured.push((work, bytes));
+        }
+        assert_ne!(measured[0].0.id, measured[1].0.id);
+        assert_ne!(measured[0].1, measured[1].1);
+        let old = deps.library.add(crate::library::tests::new_work("old kite", 7)).unwrap();
+        drop(deps);
 
-        let library = Library::new(root.path().join("data"));
-        let reopened = library.get(&work.id).unwrap().work;
-        assert_eq!(reopened.origin.settings["peak_vram_bytes"], run["peak_vram_bytes"]);
-        assert_eq!(reopened.origin.settings["peak_source"], run["peak_source"]);
-        assert_eq!(reopened.created_at, work.created_at);
-        assert_eq!(reopened.timings, work.timings);
-        assert_eq!(reopened.recipe, work.recipe);
-        assert_eq!(reopened.origin.seed, 41);
-        assert!(reopened.recipe.get("peak_vram_bytes").is_none());
-        assert!(reopened.recipe.get("peak_source").is_none());
+        let state = crate::app::AppState::new(root.path());
+        assert_eq!(state.engines.runs().read(Some("mock"), 1)["runs"], json!([]));
+        let app = crate::build_router(state.clone());
+        let get_work = |id: &str| {
+            let app = app.clone();
+            let request = axum::http::Request::get(format!("/works/{id}"))
+                .header(header::HOST, "127.0.0.1:8798")
+                .body(Body::empty()).unwrap();
+            async move {
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+                (status, serde_json::from_slice::<Value>(&body).unwrap())
+            }
+        };
+        for (work, bytes) in &measured {
+            let (status, reopened) = get_work(&work.id).await;
+            assert_eq!(status, StatusCode::OK, "{reopened}");
+            assert_eq!(reopened["id"], work.id);
+            assert_eq!(reopened["origin"]["settings"]["peak_vram_bytes"].as_u64(), Some(*bytes));
+            assert_eq!(reopened["origin"]["settings"]["peak_source"], "engine");
+            assert_eq!(reopened["created_at"], json!(work.created_at));
+            assert_eq!(reopened["timings"], json!(work.timings));
+            assert_eq!(reopened["recipe"], work.recipe);
+            assert_eq!(reopened["origin"]["seed"], 41);
+            assert!(reopened["recipe"].get("peak_vram_bytes").is_none());
+            assert!(reopened["recipe"].get("peak_source").is_none());
+        }
+
+        let (status, reopened) = get_work(&old.id).await;
+        assert_eq!(status, StatusCode::OK, "{reopened}");
+        let settings = reopened["origin"]["settings"].as_object().unwrap();
+        assert!(!settings.contains_key("peak_vram_bytes"));
+        assert!(!settings.contains_key("peak_source"));
+
+        let (work, bytes) = &measured[0];
+        let sidecar = state.library.image(&work.id).unwrap().with_extension("json");
+        let saved = std::fs::read(&sidecar).unwrap();
+        std::fs::write(&sidecar, b"{").unwrap();
+        let (status, error) = get_work(&work.id).await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{error}");
+        assert_eq!(error["error"], "library_io");
+
+        std::fs::write(&sidecar, saved).unwrap();
+        let (status, reopened) = get_work(&work.id).await;
+        assert_eq!(status, StatusCode::OK, "{reopened}");
+        assert_eq!(reopened["id"], work.id);
+        assert_eq!(reopened["origin"]["settings"]["peak_vram_bytes"].as_u64(), Some(*bytes));
+        assert_eq!(reopened["origin"]["settings"]["peak_source"], "engine");
     }
 
     #[tokio::test]
