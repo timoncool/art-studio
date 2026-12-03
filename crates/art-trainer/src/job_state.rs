@@ -81,6 +81,17 @@ impl<'a> JobState<'a> {
         sequence: u64,
         event: JobEvent,
     ) -> Result<JobSnapshot, JobStateError> {
+        let next = self.preview_event(generation, sequence, event)?;
+        self.snapshot = next;
+        Ok(next)
+    }
+
+    pub(crate) fn preview_event(
+        &self,
+        generation: u64,
+        sequence: u64,
+        event: JobEvent,
+    ) -> Result<JobSnapshot, JobStateError> {
         if generation != self.snapshot.generation {
             return Err(JobStateError::StaleGeneration);
         }
@@ -125,7 +136,6 @@ impl<'a> JobState<'a> {
             _ => return Err(JobStateError::InvalidTransition),
         }
         next.sequence = sequence;
-        self.snapshot = next;
         Ok(next)
     }
 

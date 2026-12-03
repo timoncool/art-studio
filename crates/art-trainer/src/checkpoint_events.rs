@@ -3,8 +3,8 @@ use std::path::Path;
 
 use crate::checkpoint::verify_open_checkpoint;
 use crate::{
-    JobSnapshot, JobState, NativeCheckpointClaim, NativeCheckpointConfirmation, NativeEvent,
-    NativeEventError, TrainerError,
+    JobEvent, JobSnapshot, JobState, NativeCheckpointClaim, NativeCheckpointConfirmation,
+    NativeEvent, NativeEventError, TrainerError,
 };
 
 pub struct OpenedCheckpoint<'a> {
@@ -33,6 +33,13 @@ pub fn apply_checkpoint_event(
     let claim = event
         .checkpoint_claim()
         .ok_or(NativeEventError::UnexpectedConfirmation)?;
+    state
+        .preview_event(
+            claim.generation,
+            claim.sequence,
+            JobEvent::CheckpointConfirmed(claim.step),
+        )
+        .map_err(NativeEventError::from)?;
     let checkpoint = checkpoint
         .filter(|checkpoint| checkpoint.position == claim)
         .ok_or(NativeEventError::UnconfirmedCheckpoint)?;
@@ -53,7 +60,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        build_plan, Dataset, Family, JobEvent, JobStateError, RunSchedule, Sample, TrainingPlan,
+        build_plan, Dataset, Family, JobStateError, RunSchedule, Sample, TrainingPlan,
         TrainingProfile,
     };
 
@@ -203,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_checkpoint_resolved_for_another_attempt_or_position() {
+    fn resumes_and_retries_only_the_current_checkpoint_position() {
         let plan = plan();
         let mut state = JobState::new(RunSchedule::from_plan(&plan).unwrap());
         state.apply(1, 1, JobEvent::Started).unwrap();
@@ -256,12 +263,44 @@ mod tests {
             ));
             assert_eq!(state.snapshot(), before);
         }
+        let mut pending = checkpoint_header();
         assert!(matches!(
-            apply(&mut state, &initial, &mut file, initial_position),
+            apply(&mut state, &initial, &mut pending, initial_position),
             Err(CheckpointEventError::Event(NativeEventError::JobState(
                 JobStateError::StaleGeneration
             )))
         ));
         assert_eq!(state.snapshot(), before);
+
+        let previous_step = NativeEvent::parse(
+            br#"{"version":1,"generation":2,"sequence":4,"event":{"type":"checkpoint_saved","step":2}}"#,
+        ).unwrap();
+        let previous_position = NativeCheckpointClaim {
+            step: 2,
+            ..position
+        };
+        assert!(matches!(
+            apply(&mut state, &previous_step, &mut pending, previous_position),
+            Err(CheckpointEventError::Event(NativeEventError::JobState(
+                JobStateError::InvalidCheckpoint
+            )))
+        ));
+        assert_eq!(state.snapshot(), before);
+
+        assert!(matches!(
+            apply(&mut state, &event, &mut pending, position),
+            Err(CheckpointEventError::Artifact(
+                TrainerError::InvalidCheckpoint { .. }
+            ))
+        ));
+        assert_eq!(state.snapshot(), before);
+
+        let mut published = checkpoint_header();
+        published.write_all(&[0; 4]).unwrap();
+        let saved = apply(&mut state, &event, &mut published, position).unwrap();
+        assert_eq!(
+            (saved.generation, saved.sequence, saved.last_checkpoint),
+            (2, 4, Some(4))
+        );
     }
 }
