@@ -452,7 +452,8 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     if (!item) return;
     if (!steps?.upscale) return setSay(t("viewer.steps.openInCreate"));
     const reason = upscaleWhy ?? steps.upscale(item);
-    if (reason) setSay(t(reason));
+    if (reason != null) setSay(t(reason));
+    else onClose();
   };
   const openCompare = (to?: CompareMode) => {
     if (to) setMode(to);
