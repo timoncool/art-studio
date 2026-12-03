@@ -67,6 +67,11 @@ pub(super) fn listed(root: &Path) -> Vec<Entry> {
             own_sets: vec![art_engine_mock::MockEngine::set()],
         });
     }
+    match super::cloud_entry::from_profile(root) {
+        Ok(Some(entry)) => all.push(entry),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(code = error.code(), "[ERROR] the Cloud snapshot could not be registered"),
+    }
     all
 }
 

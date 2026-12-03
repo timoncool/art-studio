@@ -133,6 +133,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "art-engine-api",
+ "art-engine-cloud",
  "art-engine-mock",
  "art-engine-sdcpp",
  "art-engine-testkit",
@@ -177,6 +178,7 @@ dependencies = [
  "trash",
  "ureq",
  "uuid",
+ "vs-providers",
  "windows-sys 0.61.2",
  "zip",
 ]
