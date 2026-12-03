@@ -5,7 +5,8 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch, useLibraryTrash } from "../src/components/library/librarySearch";
-import { art, type IndexedWork, type Work } from "../src/lib/art";
+import Lightbox from "../src/components/viewer/Lightbox";
+import { art, ArtError, type IndexedWork, type Work } from "../src/lib/art";
 import en from "../src/locales/en.json";
 
 const language = "de-DE";
@@ -69,7 +70,7 @@ async function mount(narrow: boolean, parent?: Work["parent"]) {
   root = createRoot(host);
   await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(LibraryScreen))));
   await click(host.querySelector<HTMLButtonElement>(`.lb-tile[data-work-id="${b.id}"]`));
-  return { list, read, deleted };
+  return { list, read, deleted, i18n };
 }
 
 const viewer = () => document.querySelector(".lx-overlay");
@@ -108,6 +109,82 @@ async function trashCurrent() {
   await click(trash);
   await act(async () => useLibraryTrash.getState().flush());
 }
+
+function deferredWork() {
+  let resolve!: (work: Work) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<Work>((accept, refuse) => { resolve = accept; reject = refuse; });
+  return { promise, resolve, reject };
+}
+
+it("deduplicates a deferred details retry for the current frame", async () => {
+  const { read, i18n } = await mount(false);
+  const original = await read.mock.results[0].value;
+  const current = { ...original, recipe: { ...original.recipe, prompt: "Updated metadata prompt" } };
+  const refusal = new ArtError("forbidden", "Metadata permission denied", {}, {}, 403);
+  const retry = () => Array.from(panel()!.querySelectorAll("button"))
+    .find((button) => button.textContent === en.viewer.info.retry);
+  const failure = en.viewer.info.failed.replace("{{reason}}", refusal.message);
+
+  await click(control(en.viewer.previous));
+  read.mockClear();
+  read.mockRejectedValueOnce(refusal);
+  await click(control(en.viewer.next));
+  await click(control(labels.toggle));
+  await choose(c.id);
+  expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain(failure);
+  expect(read.mock.calls).toEqual([[b.id]]);
+
+  const image = viewer()?.querySelector(".lx-area img");
+  expect(image).toBeTruthy();
+  const refused = deferredWork();
+  read.mockReturnValueOnce(refused.promise);
+  const button = retry()!;
+  await act(async () => { button.click(); button.click(); });
+  expect(read.mock.calls).toEqual([[b.id], [b.id]]);
+  expect(retry()).toBeUndefined();
+  expect(panel()?.querySelector('[role="alert"]')).toBeNull();
+  expect(Array.from(panel()!.querySelectorAll('[role="status"]'))
+    .filter((status) => status.textContent === en.viewer.info.loading)).toHaveLength(1);
+  expect(viewer()?.querySelector(".lx-area img")).toBe(image);
+  expect(viewer()?.querySelector<HTMLSelectElement>(".lx-cmp-pick select")?.value).toBe(c.id);
+  expect(panel()?.textContent).toContain(b.prompt);
+  expect(facts(labels.this)).toEqual(expected(b));
+  expect(facts(labels.other)).toEqual(expected(c));
+
+  await act(async () => refused.reject(refusal));
+  expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain(failure);
+  expect(read.mock.calls).toEqual([[b.id], [b.id]]);
+  const succeeded = deferredWork();
+  read.mockReturnValueOnce(succeeded.promise);
+  await click(retry());
+  await act(async () => succeeded.resolve(current));
+  expect(panel()?.textContent).toContain(current.recipe.prompt);
+  expect(retry()).toBeUndefined();
+
+  await click(control(en.viewer.previous));
+  read.mockRejectedValueOnce(refusal);
+  await click(control(en.viewer.next));
+  const older = deferredWork();
+  read.mockReturnValueOnce(older.promise);
+  await click(retry());
+  await click(control(en.viewer.previous));
+  await act(async () => older.resolve(current));
+  expect(panel()?.textContent).toContain(a.prompt);
+  expect(panel()?.textContent).not.toContain(current.recipe.prompt);
+  expect(facts(labels.this)).toEqual(expected(a));
+  expect(facts(labels.other)).toEqual(expected(c));
+  expect(read.mock.calls).toEqual([[b.id], [b.id], [b.id], [a.id], [b.id], [b.id], [a.id]]);
+
+  read.mockClear();
+  await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(Lightbox, {
+    items: [{ ...b, remote: { file: "/remote.png", thumb: "/remote-thumb.png" } }],
+    currentId: b.id, onChange: vi.fn(), onClose: vi.fn(),
+  }))));
+  expect(panel()?.textContent).toContain(b.model);
+  expect(panel()?.textContent).not.toContain(en.viewer.info.loading);
+  expect(read).not.toHaveBeenCalled();
+});
 
 describe("Library Lightbox comparison facts", () => {
   it.each([false, true])("tracks the exact pair across panel and trash changes (narrow: %s)", async (narrow) => {

@@ -40,6 +40,7 @@ const section = SECTIONS.find((one) => one.id === "lora");
 if (!section) throw new Error("the LoRA section is not found in the sections folder");
 
 beforeEach(() => {
+  useCreate.setState({ models: [], modelId: null });
   useFamilies.setState({ phase: "ready" });
   useLora.setState({ entries: [], assets: [detail, style, other, unknown], phase: "ready", error: null, notice: null, recent: [], picker: null, modelKey: null });
 });
@@ -280,6 +281,70 @@ describe("what is removed can be taken back", () => {
 });
 
 describe("the picker's list", () => {
+  it("keeps the picker open and explains a refusal after the active model changed", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const add = useLora.getState().add;
+    try {
+      useCreate.setState({ models: [krea, flux], modelId: krea.id });
+      useLora.setState({ picker: { quick: true } });
+      await act(async () => root.render(createElement(Picker, { quick: true })));
+      const staleChoice = Array.from(host.querySelectorAll<HTMLElement>('[role="option"]'))
+        .find((row) => row.querySelector("b")?.textContent === "Detail");
+      if (!staleChoice) throw new Error("LoRA fixture did not show the compatible option");
+      useLora.setState({ add: (asset) => {
+        useCreate.setState({ modelId: flux.id });
+        return add(asset);
+      } });
+      act(() => staleChoice.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+      expect(useLora.getState().picker).toEqual({ quick: true });
+      expect(useLora.getState().entries).toEqual([]);
+      expect(useLora.getState().recent).toEqual([]);
+      expect(host.querySelector('[aria-live="polite"] .bad')?.textContent).toBe(
+        en.lora.reason.wrongFamily.replace("{{base}}", "krea2").replace("{{model}}", "flux"),
+      );
+    } finally {
+      act(() => root.unmount());
+      useLora.setState({ add });
+      host.remove();
+    }
+  });
+
+  it("refusing an incompatible LoRA leaves the selected stack untouched", () => {
+    useCreate.setState({ models: [krea, plain, flux], modelId: krea.id });
+    const { add, setWeight, toggle } = useLora.getState();
+    expect(add(detail)).toBeNull();
+    expect(add(style)).toBeNull();
+    setWeight(detail.id, 0.64);
+    setWeight(style.id, 1.25);
+    toggle(style.id);
+    const { entries, recent } = useLora.getState();
+    expect(entries.map(({ asset, weight, triggers, enabled }) => [asset, weight, triggers, enabled])).toEqual([
+      [detail.id, 0.64, ["detail xl"], true],
+      [style.id, 1.25, ["inkwash"], false],
+    ]);
+
+    expect(add(other)).toEqual({ key: "lora.reason.wrongFamily", values: { base: other.base, model: krea.name } });
+    expect(useLora.getState().entries).toBe(entries);
+    // Change only the selection to isolate admission from model-switch reconciliation.
+    useCreate.setState({ modelId: plain.id });
+    expect(add(lora("extra", krea.family))).toEqual({ key: "lora.reason.unsupported", values: { model: plain.name } });
+    expect(useLora.getState().entries).toBe(entries);
+    expect(useLora.getState().recent).toBe(recent);
+
+    useCreate.setState({ modelId: krea.id });
+    expect(add(unknown)).toBeNull();
+    useCreate.getState().set({ modelId: flux.id });
+    expect(useLora.getState().entries.map(({ asset, weight, triggers, enabled }) => [asset, weight, triggers, enabled])).toEqual([
+      [detail.id, 0.64, ["detail xl"], false],
+      [style.id, 1.25, ["inkwash"], false],
+      [unknown.id, 0.75, [], true],
+    ]);
+    expect(add(other)).toBeNull();
+    expect(useLora.getState().entries.at(-1)).toMatchObject({ asset: other.id, enabled: true });
+  });
+
   it("lists only the model's family, with compatible recent ones ahead", () => {
     const names = (recent: string[], text = "") => pickerItems([other, detail, style, unknown], krea, text, recent).map((pick) => [pick.asset.id, pick.fit]);
     expect(names([])).toEqual([["detail", "ok"], ["style", "ok"]]);

@@ -95,8 +95,15 @@ export default function Picker({ quick }: { quick: boolean }) {
       return;
     }
     const lora = useLora.getState();
-    if (lora.entries.some((entry) => entry.asset === pick.asset.id)) lora.toggle(pick.asset.id);
-    else lora.add(pick.asset);
+    if (lora.entries.some((entry) => entry.asset === pick.asset.id)) {
+      lora.toggle(pick.asset.id);
+    } else {
+      const refusal = lora.add(pick.asset);
+      if (refusal) {
+        setSaid(t(refusal.key, refusal.values ?? {}));
+        return;
+      }
+    }
     close();
   };
   const onKey = (event: KeyboardEvent) => {
