@@ -1413,6 +1413,17 @@
     }
   },
   "scenarios": {
+    "newDraft": "Nouveau scénario",
+    "draftName": "Nom du scénario",
+    "draftNameInvalid": "Choisissez un nom plus court.",
+    "draftCreate": "Créer le brouillon",
+    "draftCreating": "Création du brouillon…",
+    "draftRejected": "Impossible de créer le brouillon. Vérifiez le nom et réessayez.",
+    "draftUnconfirmed": "Le brouillon a peut-être été enregistré. Actualisez la liste avant de réessayer.",
+    "draftRefresh": "Actualiser la liste",
+    "draftRefreshing": "Actualisation de la liste…",
+    "draftRefreshFailed": "Impossible d’actualiser la liste. Réessayez.",
+    "draftReview": "Vérifiez si le brouillon figure dans la liste avant d’en créer un autre.",
     "listLoading": "Chargement des scénarios…",
     "listFailed": "Impossible de charger les scénarios.",
     "empty": "Aucun scénario enregistré.",

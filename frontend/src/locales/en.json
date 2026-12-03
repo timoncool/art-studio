@@ -1399,6 +1399,17 @@
     }
   },
   "scenarios": {
+    "newDraft": "New scenario",
+    "draftName": "Scenario name",
+    "draftNameInvalid": "Enter a shorter name.",
+    "draftCreate": "Create draft",
+    "draftCreating": "Creating draft…",
+    "draftRejected": "Could not create the draft. Check the name and try again.",
+    "draftUnconfirmed": "The draft may have been saved. Refresh the list before trying again.",
+    "draftRefresh": "Refresh list",
+    "draftRefreshing": "Refreshing list…",
+    "draftRefreshFailed": "Could not refresh the list. Try refreshing again.",
+    "draftReview": "Check the list for your draft before creating another.",
     "listLoading": "Loading scenarios…",
     "listFailed": "Could not load scenarios.",
     "empty": "No saved scenarios yet.",
