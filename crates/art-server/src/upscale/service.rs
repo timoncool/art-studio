@@ -48,10 +48,11 @@ enum ScaleSpec {
     SourceSize { width: u32, height: u32 },
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Enlargement {
     source_work: String,
+    #[serde(skip_serializing)]
     pid: Option<String>,
     mode: Mode,
     scale: ScaleSpec,
@@ -441,7 +442,7 @@ impl UpscaleZones {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub(crate) struct ZoneReplay {
     source_work: String,
     #[serde(skip)]
@@ -453,7 +454,7 @@ pub(crate) struct ZoneReplay {
     zones: Vec<SavedZone>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 struct SavedZone {
     class: usize,
     #[serde(rename = "box")]
@@ -464,7 +465,7 @@ struct SavedZone {
     region: Option<OldZoneRegion>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 struct OldZoneRegion {
     options: RegionOptions,
 }
@@ -541,6 +542,56 @@ enum Planned {
     Zones(ZonePlan),
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", content = "request", rename_all = "snake_case")]
+pub(crate) enum UpscaleRecord {
+    ImageUpscale(Enlargement),
+    ImageDetailZones(ZoneReplay),
+}
+
+impl UpscaleRecord {
+    fn new(asked: RequestKind) -> Result<Self, UpscaleError> {
+        match asked {
+            RequestKind::Enlarge(mut asked) => {
+                if let Some(options) = &mut asked.options {
+                    options.seed.get_or_insert_with(create::new_seed);
+                }
+                Ok(Self::ImageUpscale(asked))
+            }
+            RequestKind::ReplayZones(asked) => Ok(Self::ImageDetailZones(asked)),
+            RequestKind::Zones(_) => Err(zone_invalid("recipe: saved zones are required")),
+        }
+    }
+
+    pub(crate) fn request(&self, project: Option<String>) -> RequestKind {
+        match self {
+            Self::ImageUpscale(asked) => RequestKind::Enlarge(Enlargement { pid: project, ..asked.clone() }),
+            Self::ImageDetailZones(asked) => RequestKind::ReplayZones(ZoneReplay { pid: project, ..asked.clone() }),
+        }
+    }
+
+    fn seed(&self) -> u64 {
+        match self {
+            Self::ImageUpscale(asked) => asked.options.as_ref().and_then(|options| options.seed).unwrap_or(0),
+            Self::ImageDetailZones(asked) => match asked.zones.as_slice() {
+                [zone] => zone.seed.or_else(|| zone.region.as_ref().and_then(|region| region.options.seed)).unwrap_or(0),
+                _ => 0,
+            },
+        }
+    }
+
+    pub(crate) fn recipe(&self) -> Value {
+        let (kind, operation, source, mut recipe) = match self {
+            Self::ImageUpscale(asked) => ("image_upscale", "upscale", &asked.source_work, json!(asked)),
+            Self::ImageDetailZones(asked) => ("image_detail_zones", "refine", &asked.source_work, json!(asked)),
+        };
+        recipe["kind"] = json!(kind);
+        recipe["operation"] = json!(operation);
+        recipe["source"] = json!({ "work": source });
+        recipe
+    }
+}
+
 fn preflight(library: &Library, asked: RequestKind) -> Result<(String, PathBuf, Size, Planned), Failure> {
     let source_work = match &asked {
         RequestKind::Enlarge(asked) => asked.source_work.clone(),
@@ -585,17 +636,48 @@ fn preflight(library: &Library, asked: RequestKind) -> Result<(String, PathBuf, 
 
 pub(crate) async fn enqueue(deps: Deps, asked: RequestKind, feed: Option<(String, bool)>) -> Result<String, Failure> {
     let pid = asked.project().map(str::to_owned);
+    match feed {
+        Some((task, first)) => {
+            let record = UpscaleRecord::new(asked)?;
+            enqueue_job(deps, record.request(pid), Some(StoredUnit { task, first, record, fresh: true })).await
+        }
+        None => enqueue_job(deps, asked, None).await,
+    }
+}
+
+pub(crate) async fn enqueue_recorded(
+    deps: Deps, record: UpscaleRecord, task: String, project: Option<String>, first: bool,
+) -> Result<String, Failure> {
+    enqueue_job(deps, record.request(project), Some(StoredUnit { task, first, record, fresh: false })).await
+}
+
+struct StoredUnit {
+    task: String,
+    first: bool,
+    record: UpscaleRecord,
+    fresh: bool,
+}
+
+async fn enqueue_job(deps: Deps, asked: RequestKind, feed: Option<StoredUnit>) -> Result<String, Failure> {
+    let pid = asked.project().map(str::to_owned);
     let library = deps.library.clone();
     let (source_work, path, size, plan) = tokio::task::spawn_blocking(app::carry(move || preflight(&library, asked)))
         .await.map_err(|_| failed("source_work"))??;
     let mut meta = JobMeta::new(JobKind::Upscale, pid.as_deref()).with_info(json!({ "source_work": source_work }));
-    let task = match feed {
-        Some((task, first)) => {
-            meta = meta.with_task(&task).with_unit(0);
-            if first {
+    let task = match &feed {
+        Some(unit) => {
+            let seed = unit.record.seed();
+            if unit.fresh {
+                deps.tasks.create_upscale(&unit.task, unit.record.clone(), pid.clone(), unit.first, seed)
+                    .map_err(CreateError::Queue)?;
+            }
+            let info = json!({ "source_work": source_work, "task": unit.task, "index": 0, "count": 1, "seed": seed, "project": pid });
+            let args = json!({ "task": unit.task, "index": 0, "recipe": unit.record });
+            meta = meta.with_task(&unit.task).with_unit(0).with_info(info).stored(deps.tasks.upscale_unit_dir(&unit.task), args);
+            if unit.first {
                 meta = meta.ahead();
             }
-            Some(task)
+            Some(unit.task.clone())
         }
         None => {
             meta = meta.ahead();
@@ -603,7 +685,8 @@ pub(crate) async fn enqueue(deps: Deps, asked: RequestKind, feed: Option<(String
         }
     };
     let queue = deps.jobs.clone();
-    queue.enqueue(meta, Box::new(move |progress| {
+    let tasks = deps.tasks.clone();
+    let result = queue.enqueue(meta, Box::new(move |progress| {
         let work = || {
             check_cancel()?;
             if let Planned::Zones(zones) = &plan {
@@ -652,7 +735,15 @@ pub(crate) async fn enqueue(deps: Deps, asked: RequestKind, feed: Option<(String
             jobs::fail_details(error.details);
             error.detail
         })
-    })).await.map_err(|_| failed("queue").into())
+    })).await.map_err(|_| failed("queue").into());
+    if let Some(unit) = feed {
+        match &result {
+            Ok(job) => tasks.set_upscale_job(&unit.task, job),
+            Err(_) if unit.fresh => tasks.discard_upscale(&unit.task),
+            Err(_) => {}
+        }
+    }
+    result
 }
 
 struct Rendered {
