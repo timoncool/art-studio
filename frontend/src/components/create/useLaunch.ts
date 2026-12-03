@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ModelCard, Size } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
@@ -16,10 +16,6 @@ import { runMemoryExit } from "./useMemoryExit";
 import { useGrid } from "./sections/grid/store";
 import { gridCellsNow } from "./sections/grid/fields";
 import { compareKey } from "./sections/grid/entry";
-import { JobCancelledError } from "../../lib/api";
-import { activeContextTab, canvasContext, isCurrentContext, launchCanvasContext } from "../canvas/contextLaunch";
-import { useCanvas, type CanvasTab } from "../canvas/canvasStore";
-import { regionError } from "../canvas/region/regionApi";
 
 const LABEL_KEYS = {
   go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend",
@@ -55,9 +51,6 @@ export type Launch = {
   listOpen: boolean;
   closeList: () => void;
   go: (options?: { ahead?: boolean }) => void;
-  context: boolean;
-  contextError: string | null;
-  cancelContext: (() => void) | null;
 };
 
 /** The main button's state: what it is called now, what stops it, and the press itself. */
@@ -82,21 +75,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   const press = useCreate((s) => s.press);
   useSections((s) => s.revision + s.shown);
   const [listOpen, setListOpen] = useState(false);
-  const tab = useCanvas(activeContextTab);
-  const words = prompt.trim();
-  const context = canvasContext(tab, model, words);
-  const onCanvas = context.kind !== "create";
-  const [pending, setPending] = useState<{ tab: CanvasTab; controller: AbortController } | null>(null);
-  const pendingRef = useRef(pending);
-  const [failure, setFailure] = useState<{ tab: CanvasTab; error: string } | null>(null);
-  const currentPending = pending && isCurrentContext(pending.tab) ? pending : null;
-  useEffect(() => () => pendingRef.current?.controller.abort(), []);
-  const contextReason = context.reason ?? (onCanvas && (tab?.busy || tab?.painting || tab?.transitioning || tab?.previews.size)
-    ? "canvas.working" : null);
-  const problems: Problem[] = onCanvas ? (contextReason ? [{
-    id: contextReason === "canvasRegion.reason.needPrompt" ? "empty-prompt" : "canvas-context",
-    blocks: true, words: { key: contextReason },
-  }] : []) : launchProblems(
+  const problems = launchProblems(
     {
       mode, variation, model, prompt, plan, sides, hasStart: !!start || hasPicture, sections: problemsOf(model),
       noWords: mode === "refine" && !!start && modePrompt.trim() === "" && prompt.trim() === "",
@@ -119,12 +98,10 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   }
   if (listOpen && stops.length === 0) setListOpen(false);
   const sent = model && prompt.trim() ? contributed({ model: model.id, prompt: prompt.trim() }, model).prompt ?? prompt : prompt;
-  const gridOn = !onCanvas && !mode && useGrid.getState().on;
+  const gridOn = !mode && useGrid.getState().on;
   const launching = useGrid((s) => s.launching);
   const cells = gridOn ? gridCellsNow(model) : null;
-  const base = currentPending ? t("canvas.working")
-    : context.kind !== "create" ? t(`canvasRegion.verb.${context.kind}`)
-    : launching
+  const base = launching
     ? t("grid.launching")
     : gridOn
     ? t("grid.launch", { cells: cells ?? "…" })
@@ -132,13 +109,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   const label = stops.length ? t("create.launch.problems", { label: base, count: stops.length }) : base;
   const reasons = stops.map((problem) => t(problem.words.key, problem.words.values ?? {})).join("; ");
   const go = (options: { ahead?: boolean } = {}) => {
-    const current = activeContextTab(useCanvas.getState());
-    const live = useCreate.getState();
-    const active = pendingRef.current;
-    if (live.submitting || (active && isCurrentContext(active.tab))) return;
-    if (current?.incarnation !== tab?.incarnation || current?.doc !== tab?.doc ||
-      current?.selection !== tab?.selection || current?.generation !== tab?.generation ||
-      live.mode !== mode || (model && live.modelId !== model.id)) return;
+    if (submitting) return;
     if (stops.length) {
       setListOpen(true);
       if (stops.some((problem) => problem.id === "empty-prompt")) {
@@ -147,37 +118,10 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
       }
       return;
     }
-    if (onCanvas) {
-      if (!current || !model || current.busy || current.previews.size || !isCurrentContext(current)) return;
-      const controller = new AbortController();
-      const run = { tab: current, controller };
-      pendingRef.current = run;
-      setPending(run);
-      setFailure(null);
-      const strength = Math.min(live.strength / 100, context.kind === "refine" ? model.caps.max_refine_strength ?? 1 : 1);
-      void launchCanvasContext(current, model, { model: model.id, prompt: words, strength }, controller)
-        .catch((error: unknown) => {
-          if (isCurrentContext(current) && controller.signal.reason?.code !== "canvas_stale_action" &&
-              error !== controller.signal.reason && !(error instanceof JobCancelledError)) {
-            setFailure({ tab: current, error: regionError(error) });
-          }
-        }).finally(() => {
-          if (pendingRef.current === run) {
-            pendingRef.current = null;
-            setPending(null);
-          }
-        });
-      return;
-    }
     askToNotify();
     void press(options);
   };
-  return {
-    label, name: reasons ? `${label}: ${reasons}` : label, problems, stops, listOpen: listOpen && stops.length > 0,
-    closeList: () => setListOpen(false), go, context: onCanvas,
-    contextError: onCanvas && failure && isCurrentContext(failure.tab) ? failure.error : null,
-    cancelContext: currentPending ? () => currentPending.controller.abort() : null,
-  };
+  return { label, name: reasons ? `${label}: ${reasons}` : label, problems, stops, listOpen: listOpen && stops.length > 0, closeList: () => setListOpen(false), go };
 }
 
 const KINDS = { slight: "create.launch.variation.slight", strong: "create.launch.variation.strong", alike: "create.launch.variation.alike" } as const;
