@@ -22,11 +22,79 @@ export type UpscaleRequest = {
   overlap?: number;
 };
 
+export type UpscaleRestore = { workId: string; draft: UpscaleDraft; partial: boolean };
+
 const MAX_SIDE = 16_384;
 const MAX_PIXELS = 64 * 1024 * 1024;
 const MAX_TILES = 256;
 const MAX_TILE_EDGE = 2048;
 const MAX_U32 = 0xffff_ffff;
+const DEFAULT_TILE = 512;
+const DEFAULT_OVERLAP = 64;
+const SAVED_FIELDS = new Set(["kind", "source_work", "operation", "source", "mode", "scale", "options", "tile", "overlap"]);
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export function isAdvancedUpscaleRecipe(value: unknown): value is Record<string, unknown> & { kind: "image_upscale" } {
+  return record(value) && value.kind === "image_upscale";
+}
+
+function savedScale(value: unknown): UpscaleDraft["scale"] | null {
+  if (!record(value)) return null;
+  if (value.kind === "factor" && (value.factor === 1.5 || value.factor === 2 || value.factor === 4)) {
+    return { kind: "factor", factor: value.factor };
+  }
+  if (typeof value.width !== "number" || !positiveU32(value.width)) return null;
+  if (value.kind === "width") return { kind: "width", width: value.width };
+  if (value.kind === "size" && typeof value.height === "number" && positiveU32(value.height)) {
+    return { kind: "size", width: value.width, height: value.height };
+  }
+  return null;
+}
+
+function hasUnrestoredOptions(options: Record<string, unknown>): boolean {
+  return Object.entries(options).some(([key, value]) => {
+    if (key === "model" || key === "strength" || value == null) return false;
+    if (key === "prompt") return value !== "";
+    if (key === "loras") return !Array.isArray(value) || value.length > 0;
+    if (key === "raw") return !record(value) || Object.keys(value).length > 0;
+    return true;
+  });
+}
+
+/** Reads the persisted task fields the dialog can apply. Unsupported options must be disclosed. */
+export function restoreUpscaleRecipe(value: unknown): UpscaleRestore | null {
+  if (!isAdvancedUpscaleRecipe(value)) return null;
+  const { source_work: workId, mode, scale: saved, options } = value;
+  if (typeof workId !== "string" || !workId || workId !== workId.trim() ||
+    (mode !== "fast" && mode !== "detail" && mode !== "huge")) return null;
+  if (value.operation != null && value.operation !== "upscale") return null;
+  if (value.source != null && (!record(value.source) || value.source.work !== workId)) return null;
+  const scale = savedScale(saved);
+  if (!scale) return null;
+
+  const tile = value.tile ?? DEFAULT_TILE;
+  const overlap = value.overlap ?? DEFAULT_OVERLAP;
+  if (mode === "huge") {
+    if (typeof tile !== "number" || typeof overlap !== "number" || !validTileGeometry(tile, overlap)) return null;
+  } else if (value.tile != null || value.overlap != null) return null;
+
+  const partial = Object.entries(value).some(([key, saved]) => !SAVED_FIELDS.has(key) && saved != null);
+  const draft: UpscaleDraft = { mode, scale, model: "", strength: 0.35, tile: DEFAULT_TILE, overlap: DEFAULT_OVERLAP };
+  if (mode === "fast") return options == null ? { workId, draft, partial } : null;
+  if (!record(options) || typeof options.model !== "string" || !options.model.trim() ||
+    typeof options.strength !== "number" || !(options.strength > 0 && options.strength <= 1)) return null;
+  return {
+    workId,
+    draft: {
+      ...draft, model: options.model, strength: options.strength,
+      tile: typeof tile === "number" ? tile : DEFAULT_TILE,
+      overlap: typeof overlap === "number" ? overlap : DEFAULT_OVERLAP,
+    },
+    partial: partial || hasUnrestoredOptions(options),
+  };
+}
 
 function positiveU32(value: number): boolean {
   return Number.isInteger(value) && value > 0 && value <= MAX_U32;
@@ -54,10 +122,13 @@ function targetSize(source: UpscaleSize, scale: UpscaleDraft["scale"]): UpscaleS
   }
 }
 
+function validTileGeometry(tile: number, overlap: number): boolean {
+  return Number.isInteger(tile) && tile >= 1 && tile <= MAX_TILE_EDGE
+    && Number.isInteger(overlap) && overlap >= 0 && overlap < tile;
+}
+
 function validTiles(size: UpscaleSize, tile: number, overlap: number): boolean {
-  if (!Number.isInteger(tile) || tile < 1 || tile > MAX_TILE_EDGE || !Number.isInteger(overlap) || overlap < 0 || overlap >= tile) {
-    return false;
-  }
+  if (!validTileGeometry(tile, overlap)) return false;
   const count = (side: number) => 1 + Math.ceil(Math.max(0, side - tile) / (tile - overlap));
   const total = count(size.width) * count(size.height);
   const tilePixels = Math.min(size.width, tile) * Math.min(size.height, tile);

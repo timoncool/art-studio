@@ -14,13 +14,14 @@ import { guidanceOverride } from "./prompt/avoid";
 import { stripComments } from "./prompt/syntax";
 import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, queuedUnit, shownOf } from "./taskViews";
+import { mergedTasks, summaryOf } from "./feedLogic";
 import { currentProjectId } from "../projects/current";
 import { usePromptHistory } from "../projects/historyStore";
 import { useGrid } from "./sections/grid/store";
 import { fieldsNow, promptNow } from "./sections/grid/fields";
 import { axesOf, baseOf } from "./sections/grid/logic";
 import { useGrids } from "./grid/gridsStore";
-import type { UpscaleRequest } from "../upscale/upscaleState";
+import type { UpscaleRequest, UpscaleRestore } from "../upscale/upscaleState";
 
 export type UnitView = {
   jobId: string | null;
@@ -109,6 +110,8 @@ type State = {
   tasksOpen: boolean;
   /** A mode works on the picture on screen; its own prompt stands in for the screen's prompt while it is on. */
   mode: Mode;
+  /** One pending dialog handoff from a saved advanced task. */
+  upscaleRestore: UpscaleRestore | null;
   modePrompt: string;
   factor: 2 | 4;
   extendAspect: ExtendAspect;
@@ -167,6 +170,7 @@ type State = {
    * the form refuses to open is found only after the model and the source picture were chosen.
    */
   recallRecipe: (recipe: Recipe) => RecallFailure | null;
+  recallUpscale: (restore: UpscaleRestore, read?: Work) => boolean;
   /** Gives the form one part of the settings a picture was made with; false when the picture has no such part. */
   recallWork: (work: Work, part: RecallPart) => boolean;
   stop: (task: string, unit: number) => Promise<void>;
@@ -339,6 +343,14 @@ export const useCreate = create<State>((set, get) => {
       };
     }, request.source_work);
   let recallAsk = 0;
+  const finishedSource = (work: string | undefined, tasks = get().tasks) => {
+    if (!work) return null;
+    for (const task of tasks) {
+      const unit = task.units.find((one) => one.work === work && one.status === "done");
+      if (unit) return { task: task.id, unit: unit.index };
+    }
+    return null;
+  };
   const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
   const switchModel = (before: State, patch: Partial<State>, quiet: boolean) => {
     const kept = useKept.getState();
@@ -383,7 +395,7 @@ export const useCreate = create<State>((set, get) => {
     budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false,
     setForm: (patch) => { set(patch); touchSections(); },
     tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: false,
-    tasksOpen: savedTasksOpen(), mode: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
+    tasksOpen: savedTasksOpen(), mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null, viewingCompare: false,
     variation: "slight", strength: REFINE.initial, start: null, held: null, notice: null,
     queue,
@@ -535,7 +547,7 @@ export const useCreate = create<State>((set, get) => {
         return;
       }
       const sides = mode === "extend" && unit && model ? sidesFor(unit.size, state.extendAspect, model.size) : state.sides;
-      set({ mode, modePrompt: "", sides, start: mode === "refine" ? state.start : null });
+      set({ mode, upscaleRestore: null, modePrompt: "", sides, start: mode === "refine" ? state.start : null });
     },
     setExtendAspect: (extendAspect) => {
       const state = get();
@@ -575,7 +587,7 @@ export const useCreate = create<State>((set, get) => {
     select: (task, unit = 0) => {
       selectionRevision++;
       useGrids.getState().close();
-      set({ activeTask: task, activeUnit: unit, mode: null, modePrompt: "", start: null, held: null });
+      set({ activeTask: task, activeUnit: unit, mode: null, upscaleRestore: null, modePrompt: "", start: null, held: null });
     },
     recall: async (id) => {
       const task = get().tasks.find((one) => one.id === id);
@@ -597,11 +609,9 @@ export const useCreate = create<State>((set, get) => {
     recallRecipe: (recipe) => {
       const operation = recipe.operation ?? "create";
       if (operation === "upscale") {
-        const work = recipe.source?.work;
-        const owner = work ? get().tasks.find((task) => task.units.some((unit) => unit.work === work && unit.status === "done")) : undefined;
-        const picture = owner?.units.find((unit) => unit.work === work && unit.status === "done");
-        if (!owner || !picture) return { why: "source" };
-        get().select(owner.id, picture.index);
+        const source = finishedSource(recipe.source?.work);
+        if (!source) return { why: "source" };
+        get().select(source.task, source.unit);
         set({ factor: recipe.upscale?.factor === 4 ? 4 : 2 });
         get().setMode("upscale");
         return null;
@@ -631,6 +641,21 @@ export const useCreate = create<State>((set, get) => {
         set({ strength: Math.min(REFINE.max, Math.max(REFINE.min, percent)) });
       } else if (recipe.extend) set({ sides: recipe.extend });
       return null;
+    },
+    recallUpscale: (restore, read) => {
+      let source = finishedSource(restore.workId);
+      if (!source && read?.id === restore.workId) {
+        const work = { ...summaryOf(read), project: read.project ?? null };
+        const tasks = mergedTasks(get().tasks, fromWorks([work]));
+        source = finishedSource(restore.workId, tasks);
+        if (source) set((state) => ({
+          tasks, lineage: { ...state.lineage, [read.id]: { parent: work.parent, operation: work.operation } },
+        }));
+      }
+      if (!source) return false;
+      get().select(source.task, source.unit);
+      set({ mode: "upscale", upscaleRestore: restore });
+      return true;
     },
     recallWork: (work, part) => {
       const given = recalledOfWork(work, part, get().models);
