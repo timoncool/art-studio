@@ -1,8 +1,8 @@
 use super::{files::*, jobs_api::*, pose_api, setup_api::*, ui_api::*};
 use super::documents_api;
 use crate::app::{
-    assets_api, catalog_api, control_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, projects_api, prompts_api,
-    queue_api, region_api, secrets_api, service, studio_settings, text_mask_api, timings, tools, updates_api, upscale_api, vision_api,
+    assets_api, catalog_api, cloud_policy, cloud_policy_api, control_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, pipelines_api, projects_api, prompts_api,
+    queue_api, region_api, secrets_api, service, studio_settings, text_fonts_api, text_mask_api, timings, tools, updates_api, upscale_api, vision_api,
 };
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
@@ -118,6 +118,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/vision/text", post(vision_api::text).layer(vision_api::body_limit()))
         .route("/vision/background", post(vision_api::background).layer(vision_api::body_limit()))
         .route("/vision/depth", post(vision_api::depth).layer(vision_api::body_limit()))
+        .route("/text/fonts", get(text_fonts_api::list))
         .route("/text/mask", post(text_mask_api::render))
         .route("/text/refine", post(text_mask_api::refine))
         .route("/text/redraw", post(text_mask_api::redraw))
@@ -183,6 +184,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/pose/import", post(pose_api::import))
         .route("/pose/export", post(pose_api::export))
         .route("/pose/render", post(pose_api::render))
+        .route("/cloud/policy", get(cloud_policy_api::get).put(cloud_policy_api::put).layer(axum::extract::DefaultBodyLimit::max(cloud_policy::JSON_LIMIT)))
+        .route("/pipelines", get(pipelines_api::list).post(pipelines_api::create))
+        .route("/pipelines/{id}", get(pipelines_api::get).put(pipelines_api::update))
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(axum::middleware::from_fn(tools::track))

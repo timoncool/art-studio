@@ -211,6 +211,7 @@ pub(super) fn tools() -> &'static [Tool] {
         all.extend(window::tools());
         all.extend(art_tools::tools());
         all.extend(control_tools::tools());
+        all.extend(cloud_policy_tools::tools());
         all.extend(first_run_tools::tools());
         all.extend(project_tools::tools());
         all.extend(queue_tools::tools());
@@ -219,6 +220,8 @@ pub(super) fn tools() -> &'static [Tool] {
         all.extend(studio_tools::tools());
         all.extend(shell_tools::tools());
         all.extend(pose_tools::tools());
+        all.extend(pipeline_tools::tools());
+        all.extend(text_fonts_tools::tools());
         all.extend(guides::tools());
         all
     })
@@ -321,7 +324,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "prompt_random",
     ];
     // writes over what was stored, so the earlier content is gone: a client asks first
-    const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop", "jobs_clear"];
+    const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop", "jobs_clear", "pipeline_update"];
     let changes = CHANGES.iter().any(|verb| name.split('_').any(|word| word == *verb));
     let read_only =
         READ_NAMES.contains(&name) || !changes && READS.iter().any(|part| name.ends_with(part) || name.contains(&format!("{part}_")));

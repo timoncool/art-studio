@@ -1412,6 +1412,17 @@
       "failedTitle": "No se pudo crear la imagen"
     }
   },
+  "scenarios": {
+    "listLoading": "Cargando escenarios…",
+    "listFailed": "No se pudieron cargar los escenarios.",
+    "empty": "Aún no hay escenarios guardados.",
+    "back": "Volver a los escenarios",
+    "detailLoading": "Cargando escenario…",
+    "detailFailed": "No se pudo abrir este escenario.",
+    "steps": "Pasos",
+    "noSteps": "Este escenario no tiene pasos.",
+    "retry": "Reintentar"
+  },
   "library": {
     "savedViews": {
       "label": "Búsquedas guardadas",
