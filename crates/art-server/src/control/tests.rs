@@ -91,6 +91,108 @@ fn depth_accepts_only_a_bounded_grid_of_positive_finite_meters() {
     assert_eq!(prepare_map(&FixedDepth, Kind::Depth, &Pixels::filled(1, 2, 3, 3)), Err(ControlError::Failed("depth")));
 }
 
+#[test]
+fn viewpoint_identity_and_translation_project_two_planes_with_occlusion() {
+    let source = Pixels::new(6, 1, 3, vec![
+        10, 0, 0, 20, 0, 0, 0, 30, 0, 0, 40, 0, 0, 0, 50, 0, 0, 60,
+    ]).unwrap();
+    let depth = DepthMap::new(6, 1, vec![4.0, 4.0, 2.0, 2.0, 4.0, 4.0]).unwrap();
+    let calibration = CameraCalibration::new([1.0, 2.0], [2.5, 0.0]).unwrap();
+
+    let neutral = CameraPose::new([0.0; 3], [0.0; 3]).unwrap();
+    let identity: ViewpointProjection = project_viewpoint(&source, &depth, calibration, neutral).unwrap();
+    assert_eq!(identity.rough, source);
+    assert_eq!(identity.depth_meters, [4.0, 4.0, 2.0, 2.0, 4.0, 4.0]);
+    assert_eq!(identity.disocclusions, Pixels::filled(6, 1, 1, 0));
+
+    let right = CameraPose::new([4.0, 0.0, 0.0], [0.0; 3]).unwrap();
+    let projected = project_viewpoint(&source, &depth, calibration, right).unwrap();
+    assert_eq!(projected.rough.data, [
+        0, 30, 0, 0, 40, 0, 0, 0, 0, 0, 0, 50, 0, 0, 60, 0, 0, 0,
+    ]);
+    assert_eq!(projected.depth_meters, [2.0, 2.0, 0.0, 4.0, 4.0, 0.0]);
+    assert_eq!(projected.disocclusions.data, [0, 0, 255, 0, 0, 255]);
+
+    let left = CameraPose::new([-4.0, 0.0, 0.0], [0.0; 3]).unwrap();
+    let projected = project_viewpoint(&source, &depth, calibration, left).unwrap();
+    assert_eq!(projected.rough.data, [
+        0, 0, 0, 10, 0, 0, 20, 0, 0, 0, 0, 0, 0, 30, 0, 0, 40, 0,
+    ]);
+    assert_eq!(projected.depth_meters, [0.0, 4.0, 4.0, 0.0, 2.0, 2.0]);
+    assert_eq!(projected.disocclusions.data, [255, 0, 0, 255, 0, 0]);
+}
+
+#[test]
+fn viewpoint_projects_yaw_and_discards_nonpositive_target_depth() {
+    let source = Pixels::new(3, 1, 3, vec![10, 0, 0, 20, 0, 0, 30, 0, 0]).unwrap();
+    let depth = DepthMap::new(3, 1, vec![1.0; 3]).unwrap();
+    let calibration = CameraCalibration::new([1.0; 2], [1.0, 0.0]).unwrap();
+    let yawed = CameraPose::new([0.0; 3], [45.0, 0.0, 0.0]).unwrap();
+    let projected = project_viewpoint(&source, &depth, calibration, yawed).unwrap();
+    assert_eq!(projected.rough.data, [20, 0, 0, 30, 0, 0, 0, 0, 0]);
+    assert!((projected.depth_meters[0] - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-12);
+    assert!((projected.depth_meters[1] - std::f64::consts::SQRT_2).abs() < 1e-12);
+    assert_eq!(projected.depth_meters[2], 0.0);
+    assert_eq!(projected.disocclusions.data, [0, 0, 255]);
+
+    let depth = DepthMap::new(3, 1, vec![1.0, 2.0, 3.0]).unwrap();
+    let calibration = CameraCalibration::new([1.0; 2], [2.0, 0.0]).unwrap();
+    let forward = CameraPose::new([0.0, 0.0, 2.0], [0.0; 3]).unwrap();
+    let projected = project_viewpoint(&source, &depth, calibration, forward).unwrap();
+    assert_eq!(projected.rough.data, [0, 0, 0, 0, 0, 0, 30, 0, 0]);
+    assert_eq!(projected.depth_meters, [0.0, 0.0, 1.0]);
+    assert_eq!(projected.disocclusions.data, [255, 255, 0]);
+}
+
+#[test]
+fn viewpoint_rejects_invalid_rgb_depth_and_camera() {
+    let source = Pixels::filled(2, 1, 3, 7);
+    let calibration = CameraCalibration::new([1.0; 2], [0.0; 2]).unwrap();
+    let camera = CameraPose::new([0.0; 3], [0.0; 3]).unwrap();
+    let depth = DepthMap::new(2, 1, vec![1.0; 2]).unwrap();
+    let grayscale = Pixels::filled(2, 1, 1, 7);
+    let short_rgb = Pixels { data: vec![7; 5], ..source.clone() };
+    for invalid in [&grayscale, &short_rgb] {
+        assert_eq!(
+            project_viewpoint(invalid, &depth, calibration, camera).unwrap_err(),
+            ControlError::Invalid("source (RGB8)"),
+        );
+    }
+
+    for invalid in [
+        DepthMap::new(1, 2, vec![1.0; 2]).unwrap(),
+        DepthMap { width: 2, height: 1, meters: vec![1.0] },
+    ] {
+        assert_eq!(
+            project_viewpoint(&source, &invalid, calibration, camera).unwrap_err(),
+            ControlError::Invalid("depth.width, depth.height, depth.meters"),
+        );
+    }
+    for z in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        let invalid = DepthMap { width: 2, height: 1, meters: vec![1.0, z] };
+        assert_eq!(
+            project_viewpoint(&source, &invalid, calibration, camera).unwrap_err(),
+            ControlError::Invalid("depth.meters"),
+        );
+    }
+    for (focal, principal) in [
+        ([0.0, 1.0], [0.0; 2]),
+        ([1.0, 4_194_305.0], [0.0; 2]),
+        ([1.0; 2], [f64::NAN, 0.0]),
+        ([1.0; 2], [0.0, -4_194_305.0]),
+    ] {
+        assert_eq!(CameraCalibration::new(focal, principal).unwrap_err(), ControlError::Invalid("camera calibration"));
+    }
+    for (position, angles) in [
+        ([101.0, 0.0, 0.0], [0.0; 3]),
+        ([0.0, f64::INFINITY, 0.0], [0.0; 3]),
+        ([0.0; 3], [0.0, 0.0, -181.0]),
+        ([0.0; 3], [f64::NAN, 0.0, 0.0]),
+    ] {
+        assert_eq!(CameraPose::new(position, angles).unwrap_err(), ControlError::Invalid("camera pose"));
+    }
+}
+
 struct EditEngine(art_engine_mock::MockEngine, Arc<AtomicBool>);
 
 impl Engine for EditEngine {

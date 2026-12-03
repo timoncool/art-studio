@@ -18,23 +18,99 @@ const DEFAULT_HIRES_DENOISE: f64 = 0.5;
 
 /// The settings of the second pass and of the step cache a family that was checked with them offers.
 pub(crate) fn params(hires: bool, cache: bool) -> Vec<ParamSpec> {
+    let localized = |kind, translations: [(&str, &str, &str); 6]| {
+        let mut kind = ParamKind::Configured(Box::new((kind, Default::default())));
+        let ParamKind::Configured(configured) = &mut kind else { unreachable!() };
+        for (language, label, hint) in translations {
+            configured.1.label.insert(language.into(), label.into());
+            configured.1.hint.insert(language.into(), hint.into());
+        }
+        kind
+    };
     let mut all = Vec::new();
     if hires {
-        all.push(ParamSpec { key: HIRES_SCALE.into(), kind: ParamKind::Float, min: Some(1.0), max: Some(MAX_HIRES_SCALE), step: Some(0.05), default: json!(1.0), choices: Vec::new() });
-        all.push(ParamSpec { key: HIRES_DENOISE.into(), kind: ParamKind::Float, min: Some(0.05), max: Some(1.0), step: Some(0.05), default: json!(DEFAULT_HIRES_DENOISE), choices: Vec::new() });
-        all.push(ParamSpec { key: HIRES_STEPS.into(), kind: ParamKind::Int, min: Some(0.0), max: Some(60.0), step: Some(1.0), default: json!(0), choices: Vec::new() });
+        all.push(ParamSpec {
+            key: HIRES_SCALE.into(),
+            kind: localized(ParamKind::Float, [
+                ("en", "Second-pass scale", "Multiplies the image width and height for the second pass. A scale of 1 skips that pass."),
+                ("ru", "Масштаб второго прохода", "Во столько раз увеличиваются ширина и высота изображения для второго прохода. При масштабе 1 второго прохода нет."),
+                ("zh", "第二遍放大倍率", "按此倍率放大图像的宽和高，再进行第二遍处理。倍率为 1 时跳过第二遍。"),
+                ("es", "Escala de la segunda pasada", "Multiplica el ancho y el alto de la imagen en la segunda pasada. Con una escala de 1 se omite esa pasada."),
+                ("fr", "Facteur d’agrandissement de la seconde passe", "Multiplie la largeur et la hauteur de l’image pour la seconde passe. Un facteur de 1 désactive cette passe."),
+                ("pt", "Escala da segunda passagem", "Multiplica a largura e a altura da imagem na segunda passagem. A escala 1 pula essa passagem."),
+            ]),
+            min: Some(1.0),
+            max: Some(MAX_HIRES_SCALE),
+            step: Some(0.05),
+            default: json!(1.0),
+            choices: Vec::new(),
+        });
+        all.push(ParamSpec {
+            key: HIRES_DENOISE.into(),
+            kind: localized(ParamKind::Float, [
+                ("en", "Second-pass denoising", "Controls how much the second pass redraws the enlarged image. Higher values allow more change."),
+                ("ru", "Сила перерисовки во втором проходе", "Чем выше значение, тем сильнее второй проход меняет увеличенное изображение."),
+                ("zh", "第二遍去噪强度", "控制第二遍处理重绘放大图像的程度。值越高，图像变化可能越大。"),
+                ("es", "Reducción de ruido en la segunda pasada", "Controla cuánto se redibuja la imagen ampliada. Los valores más altos permiten cambios mayores."),
+                ("fr", "Débruitage de la seconde passe", "Détermine dans quelle mesure la seconde passe redessine l’image agrandie. Une valeur plus élevée permet davantage de changements."),
+                ("pt", "Redução de ruído na segunda passagem", "Controla quanto da imagem ampliada é redesenhado. Valores maiores permitem mudanças mais acentuadas."),
+            ]),
+            min: Some(0.05),
+            max: Some(1.0),
+            step: Some(0.05),
+            default: json!(DEFAULT_HIRES_DENOISE),
+            choices: Vec::new(),
+        });
+        all.push(ParamSpec {
+            key: HIRES_STEPS.into(),
+            kind: localized(ParamKind::Int, [
+                ("en", "Second-pass steps", "Sets the number of steps in the second pass. Set it to 0 to use the first pass’s step count."),
+                ("ru", "Шаги второго прохода", "Задаёт число шагов второго прохода. При значении 0 используется число шагов первого прохода."),
+                ("zh", "第二遍步数", "设置第二遍处理的步数。设为 0 时沿用第一遍的步数。"),
+                ("es", "Pasos de la segunda pasada", "Fija el número de pasos de la segunda pasada. Con 0 se usa el mismo número de pasos que en la primera."),
+                ("fr", "Étapes de la seconde passe", "Définit le nombre d’étapes de la seconde passe. Avec 0, elle utilise le même nombre d’étapes que la première."),
+                ("pt", "Etapas da segunda passagem", "Define o número de etapas da segunda passagem. Use 0 para manter o mesmo número de etapas da primeira."),
+            ]),
+            min: Some(0.0),
+            max: Some(60.0),
+            step: Some(1.0),
+            default: json!(0),
+            choices: Vec::new(),
+        });
     }
     if cache {
         all.push(ParamSpec {
             key: CACHE_MODE.into(),
-            kind: ParamKind::Choice,
+            kind: localized(ParamKind::Choice, [
+                ("en", "Step cache mode", "EasyCache reuses computations from earlier steps to speed up generation. You can also leave the cache off."),
+                ("ru", "Режим кеширования шагов", "EasyCache ускоряет генерацию, повторно используя вычисления предыдущих шагов. Кеш можно оставить выключенным."),
+                ("zh", "步进缓存模式", "EasyCache 复用先前步骤的计算结果来加快生成，也可以关闭缓存。"),
+                ("es", "Modo de caché de pasos", "EasyCache reutiliza cálculos de pasos anteriores para acelerar la generación. También puedes dejar la caché desactivada."),
+                ("fr", "Mode de cache des étapes", "EasyCache réutilise les calculs des étapes précédentes pour accélérer la génération. Le cache peut aussi rester désactivé."),
+                ("pt", "Modo de cache de etapas", "O EasyCache reutiliza cálculos de etapas anteriores para acelerar a geração. Você também pode deixar o cache desativado."),
+            ]),
             min: None,
             max: None,
             step: None,
             default: json!("disabled"),
             choices: vec!["disabled".into(), "easycache".into()],
         });
-        all.push(ParamSpec { key: CACHE_THRESHOLD.into(), kind: ParamKind::Float, min: Some(0.05), max: Some(1.0), step: Some(0.05), default: json!(0.2), choices: Vec::new() });
+        all.push(ParamSpec {
+            key: CACHE_THRESHOLD.into(),
+            kind: localized(ParamKind::Float, [
+                ("en", "Cache reuse threshold", "Controls when EasyCache reuses previous computations. It has no effect when the cache is off."),
+                ("ru", "Порог повторного использования кеша", "Определяет, когда EasyCache повторно использует результаты вычислений. Не действует, если кеш выключен."),
+                ("zh", "缓存复用阈值", "控制 EasyCache 何时复用先前的计算结果。关闭缓存时，此设置不起作用。"),
+                ("es", "Umbral de reutilización de la caché", "Controla cuándo EasyCache reutiliza cálculos anteriores. No tiene efecto si la caché está desactivada."),
+                ("fr", "Seuil de réutilisation du cache", "Détermine quand EasyCache réutilise les calculs précédents. Sans effet si le cache est désactivé."),
+                ("pt", "Limiar de reutilização do cache", "Controla quando o EasyCache reutiliza cálculos anteriores. Não tem efeito quando o cache está desativado."),
+            ]),
+            min: Some(0.05),
+            max: Some(1.0),
+            step: Some(0.05),
+            default: json!(0.2),
+            choices: Vec::new(),
+        });
     }
     all
 }
@@ -173,6 +249,43 @@ mod tests {
 
     fn raw(pairs: &[(&str, Value)]) -> Map<String, Value> {
         pairs.iter().map(|(key, value)| (key.to_string(), value.clone())).collect()
+    }
+
+    #[test]
+    fn the_manifest_localizes_every_second_pass_and_cache_parameter() {
+        use art_engine_api::Engine;
+
+        let manifest = crate::SdcppEngine::new(Vec::new()).describe();
+        let family = manifest.family("krea2-turbo").unwrap();
+        let expected = [
+            (HIRES_SCALE, "float", json!(1.0), json!(2.0), json!(0.05)),
+            (HIRES_DENOISE, "float", json!(0.05), json!(1.0), json!(0.05)),
+            (HIRES_STEPS, "int", json!(0.0), json!(60.0), json!(1.0)),
+            (CACHE_MODE, "choice", Value::Null, Value::Null, Value::Null),
+            (CACHE_THRESHOLD, "float", json!(0.05), json!(1.0), json!(0.05)),
+        ];
+        assert_eq!(family.params.len(), expected.len());
+        for (spec, (key, kind, min, max, step)) in family.params.iter().zip(expected) {
+            let wire = serde_json::to_value(spec).unwrap();
+            assert_eq!(wire["key"], json!(key));
+            assert_eq!(wire["kind"], json!(kind), "{key}");
+            assert_eq!(wire["min"], min, "{key}");
+            assert_eq!(wire["max"], max, "{key}");
+            assert_eq!(wire["step"], step, "{key}");
+            for field in ["label", "hint"] {
+                let translations = wire[field].as_object().unwrap_or_else(|| panic!("{key}: missing {field}"));
+                for language in ["en", "ru", "zh", "es", "fr", "pt"] {
+                    assert!(
+                        translations.get(language).and_then(Value::as_str).is_some_and(|text| {
+                            let text = text.trim();
+                            !text.is_empty() && text != key
+                        }),
+                        "{key}: missing localized {field} for {language}"
+                    );
+                }
+                assert_eq!(translations.len(), 6, "{key}: {field}");
+            }
+        }
     }
 
     #[test]
