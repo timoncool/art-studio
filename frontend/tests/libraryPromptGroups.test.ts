@@ -186,6 +186,53 @@ const similarPage = (prompts: Array<PromptGroup & { score: number }>, next?: str
   Response.json({ algorithm: "unicode-trigram-dice-v1", prompts, next });
 
 describe("Library similar prompt groups", () => {
+  it("closes from a focused similar result on Escape and restores its original trigger", async () => {
+    fetchGroups.mockResolvedValueOnce(page([{ prompt: "anchor", count: 1 }]))
+      .mockResolvedValueOnce(similarPage([{ prompt: "match", count: 1, score: 9999 }]));
+    const render = await mounted();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await render({});
+    const trigger = similarAction(host, en.library.promptGroups.similarAction);
+    await click(trigger);
+    await advance(250);
+    const result = similarRows()[0];
+    result.focus();
+    await act(async () => result.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(similar()).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("returns focus to the prompts heading if Back replaces the originating results", async () => {
+    fetchGroups.mockResolvedValueOnce(page([{ prompt: "anchor", count: 1 }]))
+      .mockResolvedValueOnce(page([{ prompt: "new result", count: 1 }]));
+    const render = await mounted();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await render({ project: "old" });
+    const trigger = similarAction(host, en.library.promptGroups.similarAction);
+    await click(trigger);
+    await render({ project: "new" });
+    await click(similarAction(similar(), en.library.promptGroups.similarBack));
+    expect(trigger.isConnected).toBe(false);
+    expect(document.activeElement).toBe(host.querySelector("h2[tabindex='-1']"));
+    expect(document.activeElement?.textContent).toBe(en.library.promptGroups.prompts);
+    expect(prompts()).toEqual(["new result"]);
+  });
+
+  it("preserves focus moved outside the similar section before it closes", async () => {
+    fetchGroups.mockResolvedValueOnce(page([{ prompt: "anchor", count: 1 }]));
+    const render = await mounted();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await render({});
+    await click(similarAction(host, en.library.promptGroups.similarAction));
+    const external = document.createElement("button");
+    host.append(external);
+    external.focus();
+    expect(document.activeElement).toBe(external);
+    await click(similarAction(similar(), en.library.promptGroups.similarBack));
+    expect(similar()).toBeNull();
+    expect(document.activeElement).toBe(external);
+  });
+
   it("opens a scoped secondary lookup, forwards the opaque cursor, and selects exact result text", async () => {
     const anchor = "    Red fox +\n ";
     const match = "    Blue fox +\n ";
