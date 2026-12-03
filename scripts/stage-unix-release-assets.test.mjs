@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('./stage-unix-release-assets.mjs', import.meta.url));
+const verifier = fileURLToPath(new URL('./verify-release-assets.mjs', import.meta.url));
 const version = '1.2.3-rc.1+build';
 const debName = 'Art-Studio-1.2.3-rc.1+build-linux-amd64-experimental.deb';
 const appimageName = 'Art-Studio-1.2.3-rc.1+build-linux-x86_64-experimental.AppImage';
@@ -15,11 +17,11 @@ const dmgName = 'Art-Studio_1.2.3-rc.1+build_aarch64.dmg';
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'art-unix-assets-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const staging = join(root, 'release');
+  const staging = join(root, 'release Ω');
   await mkdir(staging);
-  const deb = join(root, 'actual-build.deb');
-  const appimage = join(root, 'actual-build.AppImage');
-  const dmg = join(root, 'actual-build.dmg');
+  const deb = join(root, 'Linux сборка.deb');
+  const appimage = join(root, 'Linux сборка.AppImage');
+  const dmg = join(root, 'macOS сборка.dmg');
   await writeFile(deb, 'Debian package');
   await writeFile(appimage, 'AppImage');
   await writeFile(dmg, 'Disk image');
@@ -42,6 +44,61 @@ test('stages the Apple Silicon DMG under the verifier name', async (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(await readdir(staging), [dmgName]);
   assert.deepEqual(await readFile(join(staging, dmgName)), await readFile(dmg));
+});
+
+test('the release verifier writes and checks sums for staged Unix assets', async (t) => {
+  const { staging, deb, appimage, dmg, run } = await fixture(t);
+  for (const args of [['--deb', deb, '--appimage', appimage], ['--dmg', dmg]]) {
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stderr);
+  }
+
+  const installer = `Art.Studio_${version}_x64-setup.exe`;
+  const portable = `Art-Studio-${version}-portable-windows-x64.zip`;
+  const signature = 'fixture-signature';
+  const releaseUrl = `https://github.com/timoncool/art-studio/releases/download/v${version}/${installer}`;
+  const components = {
+    'art-trainer-cpu/windows-x86_64': 'trainer-cpu-win.zip',
+    'art-trainer-cuda/windows-x86_64': 'trainer-cuda-win.zip',
+    'art-trainer-cpu/linux-x86_64': 'trainer-cpu-linux.tar.gz',
+    'art-trainer-cuda/linux-x86_64': 'trainer-cuda-linux.tar.gz',
+    'art-trainer-cpu/macos-aarch64': 'trainer-cpu-mac.tar.gz',
+    'art-trainer-mlx/macos-aarch64': 'trainer-mlx-mac.tar.gz',
+    'art-plugin-animation/windows-x86_64': 'animation-win.zip',
+    'art-plugin-animation/linux-x86_64': 'animation-linux.tar.gz',
+    'art-plugin-animation/macos-aarch64': 'animation-mac.tar.gz',
+  };
+  const payloads = {
+    [installer]: 'synthetic NSIS package',
+    [installer + '.sig']: signature + '\r\n',
+    [portable]: 'synthetic portable package',
+    'latest.json': JSON.stringify({
+      version,
+      platforms: {
+        'windows-x86_64': { url: releaseUrl, signature },
+        'windows-x86_64-nsis': { url: releaseUrl, signature },
+      },
+    }),
+    ...Object.fromEntries(Object.values(components).map((name) => [name, 'synthetic: ' + name])),
+  };
+  for (const [name, content] of Object.entries(payloads)) await writeFile(join(staging, name), content);
+  const inventory = join(staging, 'components.json');
+  await writeFile(inventory, JSON.stringify(components));
+
+  const verify = (mode) => spawnSync(process.execPath,
+    [verifier, mode, '--staging', staging, '--version', version, '--component-inventory', inventory],
+    { encoding: 'utf8' });
+  const write = verify('--write-checksums');
+  assert.equal(write.status, 0, write.stderr);
+  const sumsPath = join(staging, 'SHA256SUMS.txt');
+  const sums = await readFile(sumsPath, 'utf8');
+  for (const [name, source] of [[debName, deb], [appimageName, appimage], [dmgName, dmg]]) {
+    const hash = createHash('sha256').update(await readFile(source)).digest('hex');
+    assert.ok(sums.split('\n').includes(`${hash} *${name}`), name);
+  }
+  const check = verify('--check');
+  assert.equal(check.status, 0, check.stderr);
+  assert.equal(await readFile(sumsPath, 'utf8'), sums);
 });
 
 test('refuses partial Linux and mixed platform inputs without staging files', async (t) => {
