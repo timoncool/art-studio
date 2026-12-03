@@ -876,11 +876,18 @@ impl Deps {
         if let Some(patch) = patch {
             let fields = patch.as_object().ok_or_else(|| TaskError::BadPatch(t!("queue-patch-not-object")))?;
             if !fields.is_empty() {
-                if !matches!(record.as_ref(), UpscaleRecord::ImageUpscale(_)) {
-                    return Err(TaskError::BadPatch("image_detail_zones: patch {}".into()));
-                }
-                if let Some(field) = fields.keys().find(|field| !matches!(field.as_str(), "scale" | "mode" | "options" | "tile" | "overlap")) {
+                let allowed = match record.as_ref() {
+                    UpscaleRecord::ImageUpscale(_) => &["scale", "mode", "options", "tile", "overlap"][..],
+                    UpscaleRecord::ImageDetailZones(_) => &["settings"][..],
+                };
+                if let Some(field) = fields.keys().find(|field| !allowed.contains(&field.as_str())) {
                     return Err(TaskError::BadPatch(field.clone()));
+                }
+                if let (UpscaleRecord::ImageDetailZones(_), Some(settings)) = (record.as_ref(), fields.get("settings")) {
+                    let settings = settings.as_object().ok_or_else(|| TaskError::BadPatch("settings".into()))?;
+                    if let Some(field) = settings.keys().find(|field| !matches!(field.as_str(), "expansion" | "blend" | "softness")) {
+                        return Err(TaskError::BadPatch(format!("settings.{field}")));
+                    }
                 }
                 let mut recipe = record.recipe();
                 merge_patch(&mut recipe, patch);

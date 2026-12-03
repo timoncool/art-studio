@@ -113,6 +113,61 @@ async fn the_queue_is_paused_ordered_stopped_and_cleared_through_its_routes() {
 }
 
 #[tokio::test]
+async fn duplicate_detail_zones_changes_only_the_copy_and_rejects_invalid_patches() {
+    let root = tempfile::tempdir().unwrap();
+    let state = crate::AppState::new(root.path());
+    let mut work = crate::library::tests::new_work("source", 7);
+    work.image = art_engine_api::Pixels::filled(64, 64, 4, 80);
+    work.task = None;
+    let source = state.library.add(work).unwrap().id;
+    let app = crate::build_router(state.clone());
+    let (status, task) = call(&app, "POST", "/tasks", Some(json!({
+        "kind": "image_detail_zones",
+        "source_work": source,
+        "settings": { "expansion": 4, "blend": 5, "softness": 6 },
+        "min_score": 0.5,
+        "class_options": { "0": { "model": "mock", "strength": 0.6 } },
+        "zones": [{ "class": 0, "box": [20, 18, 40, 42], "score": 0.9, "seed": 23, "steps": 1 }],
+    }))).await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+    let id = task["id"].as_str().unwrap();
+    let original = until_task(&app, id, "done").await;
+    state.jobs.set_paused(true).await;
+
+    let duplicate_path = format!("/tasks/{id}/duplicate");
+    let (status, copy) = call(&app, "POST", &duplicate_path, Some(json!({ "patch": { "settings": { "blend": 9 } } }))).await;
+    assert_eq!(status, StatusCode::OK, "{copy}");
+    let copy_id = copy["id"].as_str().unwrap();
+    assert_ne!(copy_id, id);
+    let queued = until_task(&app, copy_id, "queued").await;
+    let mut expected = original["recipe"].clone();
+    expected["settings"]["blend"] = json!(9);
+    assert_eq!(copy["recipe"], expected);
+    assert_eq!(queued["recipe"], expected);
+    assert_eq!(queued["units"][0]["seed"], 23);
+    assert_ne!(queued["units"][0]["job_id"], original["units"][0]["job_id"]);
+    let (_, unchanged) = call(&app, "GET", &format!("/tasks/{id}"), None).await;
+    assert_eq!(unchanged["recipe"], original["recipe"]);
+
+    let (_, tasks_before) = call(&app, "GET", "/tasks", None).await;
+    let (_, jobs_before) = call(&app, "GET", "/jobs", None).await;
+    for patch in [
+        json!({ "source_work": "another-work" }),
+        json!({ "settings": { "unknown": null } }),
+        json!({ "settings": { "blend": -1 } }),
+        json!({ "settings": null }),
+    ] {
+        let (status, refused) = call(&app, "POST", &duplicate_path, Some(json!({ "patch": patch }))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(refused["error"], "bad_patch");
+    }
+    let (_, tasks_after) = call(&app, "GET", "/tasks", None).await;
+    let (_, jobs_after) = call(&app, "GET", "/jobs", None).await;
+    assert_eq!(tasks_after["tasks"].as_array().unwrap().len(), tasks_before["tasks"].as_array().unwrap().len());
+    assert_eq!(jobs_after["jobs"].as_array().unwrap().len(), jobs_before["jobs"].as_array().unwrap().len());
+}
+
+#[tokio::test]
 async fn cancelling_everything_stops_the_picture_in_hand_and_cancels_the_waiting_ones() {
     let root = tempfile::tempdir().unwrap();
     let app = crate::build_router(crate::AppState::new(root.path()));
