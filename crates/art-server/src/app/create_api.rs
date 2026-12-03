@@ -272,7 +272,7 @@ fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fai
         Some(seconds) if seconds < 0 => Err(bad_works_parameter(key, "nonnegative Unix seconds")),
         seconds => Ok(seconds),
     };
-    let size = |key: &str| {
+    let dimension = |key: &str| {
         single(key)?.map(|value| value.parse::<u32>().map_err(|_| bad_works_parameter(key, "a nonnegative pixel count"))).transpose()
     };
     let flag = |key: &str| match single(key)? {
@@ -309,6 +309,19 @@ fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fai
         }
         Some(_) => return Err(bad_works_parameter("syntax", "expression")),
     };
+    let seed = single("seed")?.map(|value| {
+        if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+            if let Ok(seed) = value.parse::<u64>() {
+                return Ok(seed);
+            }
+        }
+        Err(bad_works_parameter("seed", "an unsigned decimal integer"))
+    }).transpose()?;
+    let size = single("size")?.map(|value| {
+        library::Query::parse_size_filter(value).ok_or_else(|| {
+            bad_works_parameter("size", "WIDTHxHEIGHT or W:H (each part 1 to 16384), landscape, portrait, or square")
+        })
+    }).transpose()?;
     Ok((library::Query {
         limit: number("limit")?.unwrap_or(60).clamp(1, 200) as u32,
         before: number("before")?,
@@ -322,8 +335,10 @@ fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fai
         disliked: flag("disliked")?,
         since,
         until,
-        min_width: size("min_width")?,
-        min_height: size("min_height")?,
+        seed,
+        size,
+        min_width: dimension("min_width")?,
+        min_height: dimension("min_height")?,
         parent: id("parent")?,
         purpose: None,
         with_purposes,
@@ -509,11 +524,86 @@ mod library_tests {
             ("/works?q=cat%00", "q"),
             ("/works?syntax=unknown", "syntax"),
             ("/works?syntax=expression&syntax=expression", "syntax"),
+            ("/works?seed=", "seed"),
+            ("/works?seed=-1", "seed"),
+            ("/works?seed=%2B1", "seed"),
+            ("/works?seed=1e2", "seed"),
+            ("/works?seed=18446744073709551616", "seed"),
+            ("/works?seed=1&seed=1", "seed"),
+            ("/works?size=land", "size"),
+            ("/works?size=9x0", "size"),
+            ("/works?size=0%3A9", "size"),
+            ("/works?size=9X16", "size"),
+            ("/works?size=16385x9", "size"),
+            ("/works?size=4294967296%3A1", "size"),
+            ("/works?size=9%3A16%3A9", "size"),
+            ("/works?size=landscape&size=landscape", "size"),
         ] {
             let (status, answer) = get(uri).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {answer}");
             assert_eq!(answer["error"], "bad_request");
             assert!(answer["detail"].as_str().unwrap().starts_with(&format!("{key}:")), "{answer}");
         }
+    }
+
+    #[tokio::test]
+    async fn works_route_filters_seed_and_size_across_pages_and_facets() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let add = |prompt, seed, width, height, model: &str| {
+            let mut work = library::tests::new_work(prompt, seed);
+            work.image = art_engine_api::Pixels::filled(width, height, 3, 0);
+            work.origin.model = model.into();
+            state.library.add(work).unwrap().id
+        };
+        let wide = add("red fox", u64::MAX, 16, 9, "mock");
+        let larger = add("red fox", 2, 32, 18, "mock");
+        let tall = add("blue fox", u64::MAX, 9, 16, "other");
+        let square = add("square", 0, 12, 12, "mock");
+        let near = add("purple fox", u64::MAX, 31, 18, "mock");
+        let old = add("blue dog", 3, 16, 9, "other");
+        let app = crate::build_router(state);
+        let get = |uri: &str| {
+            let request = Request::builder().uri(uri).header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap();
+            let app = app.clone();
+            async move {
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                assert_eq!(status, StatusCode::OK, "{body:?}");
+                serde_json::from_slice::<Value>(&body).unwrap()
+            }
+        };
+        for (uri, expected) in [
+            ("/works?facets=1", vec![&wide, &larger, &tall, &square, &near, &old]),
+            ("/works?size=16x9&facets=1", vec![&wide, &old]),
+            ("/works?size=16%3A9&facets=1", vec![&wide, &larger, &old]),
+            ("/works?size=32%3A18&min_width=20&min_height=10&facets=1", vec![&larger]),
+            ("/works?size=landscape&facets=1", vec![&wide, &larger, &near, &old]),
+            ("/works?size=portrait&facets=1", vec![&tall]),
+            ("/works?size=square&seed=0&facets=1", vec![&square]),
+        ] {
+            let answer = get(uri).await;
+            let actual = answer["works"].as_array().unwrap().iter().map(|work| work["id"].as_str().unwrap())
+                .collect::<std::collections::BTreeSet<_>>();
+            let expected_ids = expected.iter().map(|id| id.as_str()).collect::<std::collections::BTreeSet<_>>();
+            assert_eq!(actual, expected_ids, "{uri}: {answer}");
+            assert_eq!(answer["facets"]["total"].as_u64(), Some(expected.len() as u64), "{uri}");
+        }
+        let answer = get("/works?seed=18446744073709551615&size=16%3A9&syntax=expression&q=%22red+fox%22%7Cdog&facets=1").await;
+        assert_eq!(answer["works"].as_array().unwrap().len(), 1);
+        assert_eq!(answer["works"][0]["id"], wide);
+        assert_eq!(answer["works"][0]["seed"].as_u64(), Some(u64::MAX));
+        assert_eq!(answer["facets"]["total"], 1);
+        assert_eq!(answer["facets"]["model"], json!([{ "value": "mock", "count": 1 }]));
+
+        let first = get("/works?size=16x9&model=mock&facets=1").await;
+        assert_eq!(first["facets"]["total"], 1);
+        assert_eq!(first["facets"]["model"], json!([{ "value": "mock", "count": 1 }, { "value": "other", "count": 1 }]));
+        let first = get("/works?size=16x9&limit=1&facets=1").await;
+        let before = first["next"].as_i64().unwrap();
+        let second = get(&format!("/works?size=16x9&limit=1&before={before}&facets=1")).await;
+        assert_ne!(first["works"][0]["id"], second["works"][0]["id"]);
+        assert_eq!(second["facets"]["total"], 2);
     }
 }

@@ -504,6 +504,8 @@ pub(super) fn tools() -> Vec<Tool> {
                 "disliked": { "type": "boolean", "description": "true for dislikes, false for works not marked disliked" },
                 "since": { "type": "integer", "minimum": 0, "description": "created at or after these Unix seconds" },
                 "until": { "type": "integer", "minimum": 0, "description": "created at or before these Unix seconds" },
+                "seed": { "type": ["string", "integer"], "minimum": 0, "pattern": "^[0-9]+$", "description": "exact unsigned 64-bit seed; use decimal text for values greater than 9007199254740991 to preserve precision" },
+                "size": { "type": "string", "description": "exact WIDTHxHEIGHT, ratio W:H (parts 1 to 16384), or landscape, portrait, square" },
                 "min_width": { "type": "integer", "minimum": 0, "description": "minimum image width in pixels" },
                 "min_height": { "type": "integer", "minimum": 0, "description": "minimum image height in pixels" },
                 "parent": { "type": "string", "description": "only direct children of this work id" },
@@ -513,7 +515,13 @@ pub(super) fn tools() -> Vec<Tool> {
                 if args.get("syntax").is_some_and(|value| !value.is_string()) {
                     return Err("syntax: expected text".into());
                 }
-                let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "favorite", "disliked", "since", "until", "min_width", "min_height", "parent"]
+                if args.get("seed").is_some_and(|value| !value.is_string() && value.as_u64().is_none()) {
+                    return Err("seed: expected an unsigned integer or decimal text".into());
+                }
+                if args.get("size").is_some_and(|value| !value.is_string()) {
+                    return Err("size: expected text".into());
+                }
+                let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "favorite", "disliked", "since", "until", "seed", "size", "min_width", "min_height", "parent"]
                     .into_iter()
                     .map(|name| (name, given(args, name)))
                     .collect();
@@ -811,7 +819,7 @@ mod tests {
     fn works_list_advertises_and_forwards_search_filters() {
         let tool = tools().into_iter().find(|tool| tool.name == "works_list").unwrap();
         let schema = (tool.schema)();
-        for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "model", "operation", "favorite", "disliked", "since", "until", "min_width", "min_height", "parent", "facets"] {
+        for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "model", "operation", "favorite", "disliked", "since", "until", "seed", "size", "min_width", "min_height", "parent", "facets"] {
             assert!(schema["properties"][name]["description"].is_string(), "{name}");
         }
         let call = (tool.call)(&json!({
@@ -824,5 +832,11 @@ mod tests {
         let expression = (tool.call)(&json!({ "q": "cat|dog", "syntax": "expression", "facets": true })).unwrap();
         assert_eq!(expression.path, "/works?q=cat%7Cdog&syntax=expression&facets=1");
         assert!((tool.call)(&json!({ "q": "cat", "syntax": true })).is_err());
+        for seed in [json!("18446744073709551615"), json!(u64::MAX)] {
+            let call = (tool.call)(&json!({ "seed": seed, "size": "16:9", "facets": true })).unwrap();
+            assert_eq!(call.path, "/works?seed=18446744073709551615&size=16%3A9&facets=1");
+        }
+        assert!((tool.call)(&json!({ "seed": true })).is_err());
+        assert!((tool.call)(&json!({ "size": ["square"] })).is_err());
     }
 }
