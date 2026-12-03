@@ -281,3 +281,64 @@ impl Decimal {
         u64::try_from(units).ok()
     }
 }
+
+/// Sums a complete schedule of USD rates and integer billable quantities.
+/// An empty schedule is unknown. The caller must reject unsupported billing units
+/// before passing a schedule to this function.
+pub(crate) fn quote_microusd<'a>(
+    lines: impl IntoIterator<Item = (&'a str, u64)>,
+) -> Result<Option<u64>, CloudError> {
+    let mut total = Decimal::ZERO;
+    let mut has_rates = false;
+    for (rate, quantity) in lines {
+        let charge = Decimal::parse(rate)
+            .and_then(|rate| rate.checked_mul(quantity, 0))
+            .ok_or(CloudError::PriceUnknown)?;
+        total = total.checked_add(charge).ok_or(CloudError::PriceUnknown)?;
+        has_rates = true;
+    }
+    if has_rates {
+        total.microusd().map(Some).ok_or(CloudError::PriceUnknown)
+    } else {
+        Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::*;
+
+    #[test]
+    fn sums_integer_quantities_before_rounding_up() {
+        assert_eq!(quote_microusd([("0.000123", 1)]), Ok(Some(123)));
+        assert_eq!(quote_microusd([("0.0001231", 1)]), Ok(Some(124)));
+        assert_eq!(
+            quote_microusd([("0.000123", 2), ("0.0001231", 3)]),
+            Ok(Some(616))
+        );
+        assert_eq!(quote_microusd([("5e-7", 1), ("0.0000005", 1)]), Ok(Some(1)));
+    }
+
+    #[test]
+    fn distinguishes_no_schedule_from_known_zero() {
+        assert_eq!(quote_microusd([]), Ok(None));
+        assert_eq!(quote_microusd([("0", u64::MAX), ("0.000123", 0)]), Ok(Some(0)));
+    }
+
+    #[test]
+    fn rejects_bad_rates_and_overflow() {
+        for rates in [
+            [("-1", 0), ("0", 1)],
+            [("null", 1), ("0", 1)],
+            [("340282366920938463463374607431768211455", 2), ("0", 1)],
+            [("340282366920938463463374607431768211455", 1), ("1", 1)],
+            [("18446744073709.551615", 1), ("1e-7", 1)],
+        ] {
+            assert_eq!(quote_microusd(rates), Err(CloudError::PriceUnknown));
+        }
+        assert_eq!(
+            quote_microusd([("18446744073709.551615", 1)]),
+            Ok(Some(u64::MAX))
+        );
+    }
+}
