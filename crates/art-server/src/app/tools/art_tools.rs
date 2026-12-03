@@ -437,7 +437,8 @@ pub(super) fn tools() -> Vec<Tool> {
             name: "region_edit",
             description: "Queue a crop, redraw and stitch of a white mask on a library work. Wait on job_id with studio_wait; the result names the new work and reports accepted or to_check, with attempts and measurements. Remove requires a detector; Extend takes an already padded work.",
             schema: || object(json!({
-                "source_work": { "type": "string", "description": "the library work to edit" },
+                "source_work": { "type": "string", "description": "the original library work; the new result keeps it as its parent" },
+                "source_input": { "type": "string", "description": "optional input_add id providing composite pixels, with the same dimensions as the original and mask" },
                 "mask_input": { "type": "string", "description": "input_add id of the white-coverage mask, the size of the source" },
                 "pid": pid(),
                 "operation": { "type": "string", "enum": ["remove", "fill", "add", "replace", "edit", "extend", "refine"] },
@@ -549,7 +550,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "input_add",
-            description: "Hand the studio a picture for an operation without making it a work: a mask (white where a fill redraws) or a picture to start from. path names a PNG, JPEG or WebP file on this computer; answers its id (for mask_input or source_input of image_create) and size. The same file handed twice is one input.",
+            description: "Hand the studio a picture for an operation without making it a work: a mask (white where a fill redraws) or a picture to start from. path names a PNG, JPEG or WebP file on this computer; answers its id (for mask_input or source_input of image_create or region_edit) and size. The same file handed twice is one input.",
             schema: || id_only("path", "the picture file on this computer"),
             call: |args| post("/inputs".into(), json!({ "path": text(args, "path")? })),
         },
