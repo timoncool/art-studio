@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Boxes, Cloud, Cpu, Gauge, Globe, Info, Keyboard, Languages, Plug, X, type LucideIcon, BarChart3 } from "lucide-react";
 import { parseSettingsTarget, SECTION_LABEL, type SettingsSection } from "../../lib/settingsNav";
 import { useEscapeLayer } from "../../lib/escape";
+import { containModalTab } from "../../lib/modalTab";
 import { dropUnsaved, hasUnsaved } from "../../lib/unsaved";
 import ConfirmDialog from "../ConfirmDialog";
 import DiagnosticsPanel from "./DiagnosticsPanel";
@@ -79,6 +80,7 @@ export default function SettingsModal({ target, request, panes, onClose: closeNo
   return (
     <div className="fixed inset-0 z-[68] grid place-items-center glass-scrim anim-fade" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-labelledby={titleId}
+        tabIndex={-1} onKeyDown={asking ? undefined : containModalTab}
         className="w-[min(94vw,900px)] h-[min(88vh,760px)] flex rounded-xl glass-panel anim-pop overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <nav aria-label={t("prefs.title")} className="hidden sm:flex w-56 shrink-0 flex-col gap-1 border-r border-[var(--color-border)] p-3 overflow-y-auto">
           <h2 className="px-2 pt-1 pb-2 font-semibold">{t("prefs.title")}</h2>

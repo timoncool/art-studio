@@ -45,6 +45,10 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **LoRA selection:** If the active model changes before an add, the picker keeps the current stack and explains the refusal.
 - **Library viewer:** Changing duplicate groups or filters discards an older work read. Retrying details for a picture starts one request.
 - **Canvas Smart Select:** Text and depth controls stay available when the service only supports those modes. Empty or outdated results keep the existing selection.
+- **Modal keyboard focus:** Tab stays in confirmation and settings dialogs. A destructive confirmation opens with focus on Cancel.
+- **First-run download size:** The setup strip shows the download size and available disk space before a user starts a download.
+- **Queue controls:** On narrow screens, the queue actions have larger touch targets.
+- **Read errors:** A failed model status or Library details read shows a localized message. Retrying scenario details keeps focus in the scenario.
 
 - **Canvas region results:** Extend the visible canvas while preserving the source layers, transparency and one-step undo. Canvas keeps the result and its clearing mask together.
 - **Queue messages:** Keep the latest action's refusal visible when the queue reconnects or an older action finishes.

@@ -121,10 +121,13 @@ it("deduplicates a deferred details retry for the current frame", async () => {
   const { read, i18n } = await mount(false);
   const original = await read.mock.results[0].value;
   const current = { ...original, recipe: { ...original.recipe, prompt: "Updated metadata prompt" } };
-  const refusal = new ArtError("forbidden", "Metadata permission denied", {}, {}, 403);
+  const privatePath = "/dummy-private/record.json";
+  const privateBody = '{"diagnostic":"dummy-private-body"}';
+  const refusal = new ArtError("forbidden", `Metadata permission denied: ${privatePath} ${privateBody}`, {}, { reason: privateBody }, 403);
+  const unknown = new Error("Unexpected metadata read diagnostic");
   const retry = () => Array.from(panel()!.querySelectorAll("button"))
     .find((button) => button.textContent === en.viewer.info.retry);
-  const failure = en.viewer.info.failed.replace("{{reason}}", refusal.message);
+  const failure = en.viewer.info.failed.replace("{{reason}}", en.viewer.error.unexpected);
 
   await click(control(en.viewer.previous));
   read.mockClear();
@@ -132,7 +135,12 @@ it("deduplicates a deferred details retry for the current frame", async () => {
   await click(control(en.viewer.next));
   await click(control(labels.toggle));
   await choose(c.id);
-  expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain(failure);
+  const alert = panel()?.querySelector('[role="alert"]');
+  expect(alert?.querySelector("p")?.textContent).toBe(failure);
+  expect(alert?.contains(retry()!)).toBe(true);
+  expect(viewer()?.textContent).not.toContain(privatePath);
+  expect(viewer()?.textContent).not.toContain("dummy-private-body");
+  expect(viewer()?.textContent).not.toContain(refusal.code);
   expect(read.mock.calls).toEqual([[b.id]]);
 
   const image = viewer()?.querySelector(".lx-area img");
@@ -152,14 +160,17 @@ it("deduplicates a deferred details retry for the current frame", async () => {
   expect(facts(labels.this)).toEqual(expected(b));
   expect(facts(labels.other)).toEqual(expected(c));
 
-  await act(async () => refused.reject(refusal));
+  await act(async () => refused.reject(unknown));
   expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain(failure);
+  expect(viewer()?.textContent).not.toContain(unknown.message);
   expect(read.mock.calls).toEqual([[b.id], [b.id]]);
   const succeeded = deferredWork();
   read.mockReturnValueOnce(succeeded.promise);
   await click(retry());
   await act(async () => succeeded.resolve(current));
   expect(panel()?.textContent).toContain(current.recipe.prompt);
+  expect(panel()?.querySelector('[role="alert"]')).toBeNull();
+  expect(viewer()?.querySelector(".lx-area img")).toBe(image);
   expect(retry()).toBeUndefined();
 
   await click(control(en.viewer.previous));

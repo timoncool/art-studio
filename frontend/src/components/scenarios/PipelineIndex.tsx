@@ -346,8 +346,8 @@ export default function PipelineIndex() {
             {detail.status === "failed" && (
               <div className={`${panel} grid justify-items-start gap-3 p-4`}>
                 <p role="alert">{t("scenarios.detailFailed")}</p>
-                <button type="button" className="cr-chip min-h-11" onClick={() => {
-                  backButton.current?.focus();
+                <button type="button" className="cr-chip min-h-11" onClick={(event) => {
+                  if (event.currentTarget === document.activeElement) backButton.current?.focus();
                   setDetail({ status: "loading" });
                   setDetailAttempt((attempt) => attempt + 1);
                 }}>{t("scenarios.retry")}</button>

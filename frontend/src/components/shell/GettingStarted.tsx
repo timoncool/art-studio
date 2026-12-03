@@ -49,6 +49,7 @@ export default function GettingStarted() {
         if (first.mode === "local") timer = window.setTimeout(look, active ? WHILE_DOWNLOADING_MS : IDLE_MS);
       }, (e: Error) => {
         if (!alive) return;
+        setAsking(false);
         setUnread(e.message);
         timer = window.setTimeout(look, WHILE_DOWNLOADING_MS);
       });
@@ -64,6 +65,7 @@ export default function GettingStarted() {
   if (done || !report || !least || report.mode !== "local" || report.verdict === "cannot") return done ? null : unreadBanner;
   const engine = least.builds.every((build) => build.installed);
   const models = least.models_ready || least.files.every((file) => file.presence !== "missing");
+  const sizeText = t("firstRun.total", { size: fmtBytes(least.missing_bytes) });
   const say = (e: unknown) => setError(e instanceof SetupError ? `${errText(e.code)} · ${e.detail}` : e instanceof Error ? e.message : String(e));
   const run = (work: () => Promise<unknown>) => {
     setWorking(true);
@@ -90,14 +92,26 @@ export default function GettingStarted() {
           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] font-semibold disabled:opacity-40">
           {working ? <Loader2 size={12} className="animate-spin" /> : <ImagePlus size={12} />}{working ? t("strip.making") : t("strip.example")}
         </button>
-      ) : (
-        <button type="button" disabled={working || downloading || asking} onClick={() => setAsking(true)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] font-semibold disabled:opacity-40">
-          {working || downloading ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}{downloading ? t("strip.downloading") : t("strip.download")}
-        </button>
+      ) : (downloading || !unread) && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          {!downloading && (
+            <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-[var(--color-muted)] break-words">
+              <span>{sizeText}</span>
+              {report.free_bytes == null ? <span>{t("downloads.freeUnknown")}</span>
+                : report.free_bytes < least.missing_bytes
+                  ? <span className="text-[var(--color-warn)]">{t("downloads.noSpace", { need: fmtBytes(least.missing_bytes), free: fmtBytes(report.free_bytes) })}</span>
+                  : <span>{t("firstRun.free", { free: fmtBytes(report.free_bytes) })}</span>}
+            </div>
+          )}
+          <button type="button" disabled={working || downloading || asking} onClick={() => setAsking(true)}
+            className="inline-flex min-w-0 items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] font-semibold disabled:opacity-40">
+            {working || downloading ? <Loader2 size={12} className="shrink-0 animate-spin" /> : <Download size={12} className="shrink-0" />}
+            <span className="min-w-0 break-words">{downloading ? t("strip.downloading") : t("strip.download")}</span>
+          </button>
+        </div>
       )}
-      {asking && (
-        <FirstRunAsk name={least.picture_name} sizeText={t("firstRun.total", { size: fmtBytes(least.missing_bytes) })} need={least.missing_bytes} free={report.free_bytes}
+      {asking && !downloading && !(engine && models) && (
+        <FirstRunAsk name={least.picture_name} sizeText={sizeText} need={least.missing_bytes} free={report.free_bytes}
           modelTerms={firstRunModelTerms(least)}
           onConfirm={() => { setAsking(false); run(async () => { await api.firstRunStart(); setMark((n) => n + 1); }); }} onCancel={() => setAsking(false)} />
       )}

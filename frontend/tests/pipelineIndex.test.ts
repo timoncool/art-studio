@@ -113,37 +113,80 @@ describe("Scenarios index with the Pipeline HTTP client", () => {
     expect(host.textContent).toContain(text.empty);
   });
 
-  it("keeps the selected detail when it fails and retries that exact definition", async () => {
+  it("keeps the keyboard path through pending, failed, and successful detail retries", async () => {
+    let fail!: (response: Response) => void;
+    const pendingFailure = new Promise<Response>((resolve) => { fail = resolve; });
     request.mockResolvedValueOnce(answer({ pipelines: [first, second] }))
       .mockResolvedValueOnce(answer({ error: "pipeline_missing" }, 404))
+      .mockReturnValueOnce(pendingFailure)
       .mockResolvedValueOnce(answer(pipeline("first", first.name)));
     await mount();
     await keyboardClick(button(first.name));
     expect(alert()).toBe(text.detailFailed);
     expect(heading()).toBe(first.name);
+    const back = button(text.back);
     await keyboardClick(button(text.retry));
-    expect(paths()).toEqual(["/pipelines", "/pipelines/first", "/pipelines/first"]);
+    expect(status()).toBe(text.detailLoading);
     expect(alert()).toBeUndefined();
+    expect(host.textContent).not.toContain(text.noSteps);
+    expect(document.activeElement).toBe(back);
+
+    await act(async () => fail(answer({ error: "pipeline_missing" }, 404)));
+    expect(alert()).toBe(text.detailFailed);
+    expect(document.activeElement).toBe(back);
+    await keyboardClick(button(text.retry));
+    expect(paths()).toEqual(["/pipelines", "/pipelines/first", "/pipelines/first", "/pipelines/first"]);
+    expect(alert()).toBeUndefined();
+    expect(heading()).toBe(first.name);
     expect(host.textContent).toContain(text.noSteps);
+    expect(document.activeElement).toBe(back);
+    await keyboardClick(back);
+    expect(document.activeElement).toBe(button(first.name));
   });
 
-  it("aborts the abandoned detail and ignores its late reply after selecting a new scenario", async () => {
+  it("preserves focus elsewhere when detail retry is activated without focus", async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    request.mockResolvedValueOnce(answer({ pipelines: [first] }))
+      .mockResolvedValueOnce(answer({ error: "pipeline_missing" }, 404))
+      .mockReturnValueOnce(pending);
+    await mount();
+    await keyboardClick(button(first.name));
+    const retry = button(text.retry);
+    const title = host.querySelector("h1")!;
+    retry.focus();
+    title.focus();
+    await act(async () => retry.click());
+    expect(status()).toBe(text.detailLoading);
+    expect(document.activeElement).toBe(title);
+
+    await act(async () => finish(answer(pipeline("first", first.name))));
+    expect(host.textContent).toContain(text.noSteps);
+    expect(document.activeElement).toBe(title);
+  });
+
+  it("aborts the abandoned detail retry and ignores its late reply after selecting a new scenario", async () => {
     let finish!: (response: Response) => void;
     const pending = new Promise<Response>((resolve) => { finish = resolve; });
     request.mockResolvedValueOnce(answer({ pipelines: [first, second] }))
+      .mockResolvedValueOnce(answer({ error: "pipeline_missing" }, 404))
       .mockReturnValueOnce(pending).mockResolvedValueOnce(answer(second));
     await mount();
     await keyboardClick(button(first.name));
+    await keyboardClick(button(text.retry));
     expect(status()).toBe(text.detailLoading);
-    const firstSignal = request.mock.calls[1][1].signal!;
+    const retrySignal = request.mock.calls[2][1].signal!;
     await keyboardClick(button(text.back));
-    expect(firstSignal.aborted).toBe(true);
+    expect(retrySignal.aborted).toBe(true);
     expect(document.activeElement).toBe(button(first.name));
     await keyboardClick(button(second.name));
+    const rename = button(text.rename);
+    rename.focus();
     await act(async () => finish(answer(first)));
-    expect(paths()).toEqual(["/pipelines", "/pipelines/first", "/pipelines/second"]);
+    expect(paths()).toEqual(["/pipelines", "/pipelines/first", "/pipelines/first", "/pipelines/second"]);
     expect(heading()).toBe(second.name);
     expect(steps()).toEqual(["Finish", "Share"]);
+    expect(document.activeElement).toBe(rename);
   });
 
   it("aborts a pending list when the screen unmounts", async () => {
