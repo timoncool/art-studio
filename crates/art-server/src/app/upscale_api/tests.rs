@@ -1,0 +1,205 @@
+use art_engine_api::Pixels;
+use axum::{
+    body::{to_bytes, Body},
+    http::{header, Method, Request},
+    Router,
+};
+use futures_util::StreamExt;
+use serde_json::Value;
+use tower::ServiceExt;
+
+use super::*;
+use crate::{engines::Engines, jobs::{JobKind, JobMeta}, library};
+
+async fn request(router: &Router, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let request = Request::builder().method(method).uri(path)
+        .header(header::HOST, "127.0.0.1:8798")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string()))).unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    (status, serde_json::from_slice(&body).unwrap_or_else(|_| panic!("{status}: {}", String::from_utf8_lossy(&body))))
+}
+
+async fn call(router: &Router, name: &str, args: Value) -> Value {
+    let (status, answer) = request(router, Method::POST, "/mcp", Some(json!({
+        "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": name, "arguments": args }
+    }))).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["result"]["isError"], false, "{answer}");
+    answer["result"]["structuredContent"].clone()
+}
+
+#[tokio::test]
+async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
+    const CHILD: &str = "ART_TEST_UPSCALE_ROUTER_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "app::upscale_api::tests::http_and_mcp_enlarge_library_work_and_serve_the_fixture", "--nocapture"])
+            .env(CHILD, "1").output().unwrap();
+        assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let mut state = AppState::new(root.path());
+    state.set_engines(std::sync::Arc::new(Engines::bare()));
+    let router = crate::build_router(state.clone());
+    let mut work = library::tests::new_work("source", 7);
+    let source_image = Pixels::filled(64, 64, 4, 80);
+    work.image = source_image.clone();
+    work.task = None;
+    let source = state.library.add(work).unwrap().id;
+    let project = state.projects.create(Some("Test project")).unwrap().id;
+
+    let body = json!({ "source_work": source, "mode": "fast", "scale": { "kind": "factor", "factor": 2 }, "pid": project });
+    let mut invalid = body.clone();
+    invalid["unrecognized"] = json!(true);
+    let (status, error) = request(&router, Method::POST, "/upscale", Some(invalid)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"], "upscale_request_invalid");
+    let (status, error) = request(&router, Method::POST, "/upscale/zones", Some(json!({
+        "source_work": source, "tensor": {"shape": [1,7,7], "values": [], "input_width":64, "input_height":64 },
+        "zones": [{"class":0,"options":{"model":"mock","strength":0.5}}]
+    }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"], "yolo_unknown_layout");
+    assert!(error["detail"].as_str().unwrap().contains("[1, N, 6]"));
+    assert!(state.jobs.list(None).await.is_empty());
+
+    state.jobs.set_paused(true).await;
+    let batch = state.jobs.enqueue(JobMeta::new(JobKind::Image, None), Box::new(|_| Ok(json!({})))).await.unwrap();
+    let (status, fast) = request(&router, Method::POST, "/upscale", Some(body)).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{fast}");
+    assert_eq!(fast["project_id"], project);
+    let detail = call(&router, "image_upscale", json!({
+        "source_work": source, "mode": "detail", "scale": {"kind": "factor", "factor": 2},
+        "options": {"model":"mock", "strength":0.75, "steps":1, "seed":23}
+    })).await;
+    assert_eq!(state.jobs.snapshot(fast["job_id"].as_str().unwrap()).await.unwrap()["position"], 0);
+    assert_eq!(state.jobs.snapshot(detail["job_id"].as_str().unwrap()).await.unwrap()["position"], 1);
+    assert_eq!(state.jobs.snapshot(&batch).await.unwrap()["position"], 2);
+    state.jobs.set_paused(false).await;
+    let end = state.jobs.wait(fast["job_id"].as_str().unwrap(), 10).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    assert_eq!(end["kind"], "upscale");
+    assert_eq!(end["info"]["source_work"], source);
+    let fast_id = end["result"]["work_id"].as_str().unwrap();
+    let fast_work = state.library.get(fast_id).unwrap().work;
+    assert_eq!(fast_work.project.as_deref(), Some(project.as_str()));
+    assert_eq!((fast_work.width, fast_work.height), (128, 128));
+    let end = state.jobs.wait(detail["job_id"].as_str().unwrap(), 10).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    let detail_id = end["result"]["work"].as_str().unwrap();
+    let detail_work = state.library.get(detail_id).unwrap().work;
+    assert_eq!(detail_work.parent.unwrap().work, source);
+    assert_eq!(detail_work.origin.model, "mock");
+    assert_eq!(detail_work.origin.seed, 23);
+    assert_ne!(state.library.pixels(detail_id).unwrap(), state.library.pixels(fast_id).unwrap());
+    assert_eq!(library::read_pixels(&state.library.image(&source).unwrap(), 4).unwrap(), source_image);
+
+    let (status, catalogue) = request(&router, Method::GET, "/upscale/catalogue?q=ULTRASHARP", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(catalogue["source"], "openmodeldb");
+    assert_eq!(catalogue["mode"], "fixture");
+    assert_eq!(catalogue["items"][0]["name"], "4x UltraSharp");
+    assert_eq!(catalogue["items"][0]["compatible"], false);
+    assert_eq!(call(&router, "upscale_catalogue_list", json!({"compatible_only": true})).await["items"], json!([]));
+
+    let zones = json!({
+        "source_work": source, "pid": project,
+        "tensor": {
+            "shape": [1, 1, 6], "values": [20, 18, 40, 42, 0.9, 0], "layout": "end_to_end", "classes": 1,
+            "input_width": 64, "input_height": 64
+        },
+        "zones": [{"class":0, "options":{"model":"mock","strength":0.6,"steps":1,"seed":5}}]
+    });
+    let window = router.clone().oneshot(Request::builder()
+        .uri("/mcp/window").header(header::HOST, "127.0.0.1:8798")
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(window.status(), StatusCode::OK);
+    let mut notices = window.into_body().into_data_stream();
+
+    state.jobs.set_paused(true).await;
+    let batch = state.jobs.enqueue(JobMeta::new(JobKind::Image, None), Box::new(|_| Ok(json!({})))).await.unwrap();
+    let (status, direct) = request(&router, Method::POST, "/upscale/zones", Some(zones.clone())).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{direct}");
+    let agent = call(&router, "image_detail_zones", zones).await;
+    let agent_job = agent["job_id"].as_str().unwrap();
+    let notice = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let event = notices.next().await.unwrap().unwrap();
+            let event = std::str::from_utf8(&event).unwrap().trim();
+            if let Some(data) = event.strip_prefix("data: ") {
+                let notice: Value = serde_json::from_str(data).unwrap();
+                if notice["changed"] == "jobs" && notice["job_id"] == agent_job {
+                    break notice;
+                }
+            }
+        }
+    }).await.unwrap();
+    assert_eq!(notice["kind"], "upscale");
+    assert_eq!(notice["by"], "agent");
+    assert_eq!(notice["project_id"], project);
+    assert_eq!(state.jobs.snapshot(&batch).await.unwrap()["position"], 2);
+    state.jobs.set_paused(false).await;
+
+    let wait = |job: Value| {
+        let jobs = state.jobs.clone();
+        async move {
+            let end = jobs.wait(job["job_id"].as_str().unwrap(), 30).await.unwrap();
+            assert_eq!(end["status"], "done", "{end}");
+            assert_eq!(end["result"]["zones"], 1);
+            end["result"]["work_id"].as_str().unwrap().to_owned()
+        }
+    };
+    let direct_work = wait(direct).await;
+    let agent_work = wait(agent).await;
+    assert_eq!(state.library.pixels(&direct_work).unwrap(), state.library.pixels(&agent_work).unwrap());
+
+    let (status, huge) = request(&router, Method::POST, "/upscale", Some(json!({
+        "source_work": source, "mode": "huge", "scale": {"kind": "factor", "factor": 2}, "tile": 64, "overlap": 0,
+        "options": {"model":"mock", "strength":0.75, "steps":1, "seed":43}
+    }))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{huge}");
+    let end = state.jobs.wait(huge["job_id"].as_str().unwrap(), 30).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    let huge_work = end["result"]["work_id"].as_str().unwrap();
+
+    for (original, legacy_zone) in [(huge_work, false), (&direct_work, false), (&direct_work, true)] {
+        let saved = state.library.get(original).unwrap().work;
+        let mut recipe = saved.recipe;
+        if legacy_zone {
+            let class_options = recipe.as_object_mut().unwrap().remove("class_options").unwrap();
+            let zone = &mut recipe["zones"][0];
+            let mut options = class_options["0"].clone();
+            options["seed"] = zone.as_object_mut().unwrap().remove("seed").unwrap();
+            options["steps"] = zone.as_object_mut().unwrap().remove("steps").unwrap();
+            zone["region"] = json!({ "options": options });
+        }
+        recipe["seed"] = json!(saved.origin.seed);
+        recipe["count"] = json!(1);
+        recipe["project"] = json!(project);
+        let (status, task) = request(&router, Method::POST, "/tasks", Some(recipe)).await;
+        assert_eq!(status, StatusCode::OK, "{task}");
+        assert_eq!(task["recipe"]["source"]["work"], source);
+        let end = state.jobs.wait(task["units"][0]["job_id"].as_str().unwrap(), 30).await.unwrap();
+        assert_eq!(end["status"], "done", "{end}");
+        let repeated = end["result"]["work_id"].as_str().unwrap();
+        let made = state.library.get(repeated).unwrap().work;
+        assert_ne!(repeated, original);
+        assert_eq!(made.parent.unwrap().work, source);
+        assert_eq!(made.project.as_deref(), Some(project.as_str()));
+        assert_eq!(made.task.as_deref(), task["id"].as_str());
+        assert_eq!(made.origin.seed, saved.origin.seed);
+        assert_eq!(state.library.pixels(repeated).unwrap(), state.library.pixels(original).unwrap());
+        if original == huge_work {
+            assert_eq!(task["recipe"]["operation"], "upscale");
+            assert_eq!(made.recipe["tile"], 64);
+            assert_eq!(made.recipe["overlap"], 0);
+        } else {
+            assert_eq!(task["recipe"]["operation"], "refine");
+            assert_eq!(made.operation, "refine");
+        }
+    }
+}

@@ -32,6 +32,7 @@ mod text_mask_api;
 mod timings;
 mod tools;
 mod updates_api;
+mod upscale_api;
 mod vision_api;
 
 mod downloads;

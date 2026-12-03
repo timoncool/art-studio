@@ -2,7 +2,7 @@ use super::{files::*, jobs_api::*, pose_api, setup_api::*, ui_api::*};
 use super::documents_api;
 use crate::app::{
     assets_api, catalog_api, control_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, projects_api, prompts_api,
-    queue_api, region_api, secrets_api, service, studio_settings, text_mask_api, timings, tools, updates_api, vision_api,
+    queue_api, region_api, secrets_api, service, studio_settings, text_mask_api, timings, tools, updates_api, upscale_api, vision_api,
 };
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
@@ -94,7 +94,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/engines/folder", axum::routing::put(engines_api::folder))
         .route("/runs", get(create_api::runs_get))
         .route("/models", get(create_api::models_get))
-        .route("/tasks", get(queue_api::tasks_list).post(create_api::task_create))
+        .route("/tasks", get(queue_api::tasks_list).post(upscale_api::task_create))
         .route("/tasks/plan", post(create_api::task_plan))
         .route("/grids", get(grids_api::list).post(grids_api::create))
         .route("/grids/plan", post(grids_api::plan))
@@ -110,6 +110,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/control/submit", post(control_api::submit).layer(axum::extract::DefaultBodyLimit::max(control_api::JSON_LIMIT)))
         .route("/region/edit", post(region_api::edit))
         .route("/region/review", get(region_api::review))
+        .route("/upscale", post(upscale_api::submit).layer(axum::extract::DefaultBodyLimit::max(upscale_api::UPSCALE_BODY_LIMIT)))
+        .route("/upscale/zones", post(upscale_api::zones).layer(axum::extract::DefaultBodyLimit::max(upscale_api::ZONE_BODY_LIMIT)))
+        .route("/upscale/catalogue", get(upscale_api::catalogue))
         .route("/vision/status", get(vision_api::status))
         .route("/vision/select", post(vision_api::select).layer(vision_api::body_limit()))
         .route("/vision/text", post(vision_api::text).layer(vision_api::body_limit()))

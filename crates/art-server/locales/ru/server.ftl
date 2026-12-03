@@ -433,3 +433,11 @@ grid-field-scheduler = Расписание
 grid-field-width = Ширина
 grid-field-height = Высота
 grid-field-size = Размер
+
+upscale-request-invalid = Недопустимые настройки увеличения: { $detail }.
+upscale-request-failed = Не удалось завершить увеличение: { $detail }.
+upscale-method-unavailable = Этот способ увеличения недоступен для выбранной модели: { $detail }.
+upscale-zone-invalid = Недопустимые настройки распознавания или обработки зон: { $detail }.
+upscale-zone-review = Одна из зон не прошла проверку. Изменённое изображение не сохранено: { $detail }.
+upscale-catalogue-invalid = Не удалось прочитать ответ каталога OpenModelDB: { $detail }.
+upscale-catalogue-unsupported = Сервис не поддерживает установку этой модели из каталога: { $detail }.

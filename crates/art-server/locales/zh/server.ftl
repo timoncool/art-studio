@@ -421,3 +421,11 @@ grid-field-scheduler = 调度
 grid-field-width = 宽度
 grid-field-height = 高度
 grid-field-size = 尺寸
+
+upscale-request-invalid = 放大设置无效：{ $detail }。
+upscale-request-failed = 无法完成放大：{ $detail }。
+upscale-method-unavailable = 所选模型不支持此放大方式：{ $detail }。
+upscale-zone-invalid = 检测或区域设置无效：{ $detail }。
+upscale-zone-review = 有一个区域未通过检查，未保存编辑结果：{ $detail }。
+upscale-catalogue-invalid = 无法读取 OpenModelDB 目录的响应：{ $detail }。
+upscale-catalogue-unsupported = 此服务无法安装该目录中的模型：{ $detail }。

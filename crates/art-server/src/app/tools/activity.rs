@@ -50,6 +50,8 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
     ("task_duplicate", "create", "image"),
     ("image_create", "create", "image"),
     ("region_edit", "create", "image"),
+    ("image_upscale", "create", "image"),
+    ("image_detail_zones", "create", "image"),
     ("text_mask_render", "create", "image"),
     ("text_refine", "create", "image"),
     ("text_redraw", "create", "image"),
