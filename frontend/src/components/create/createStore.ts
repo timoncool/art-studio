@@ -385,8 +385,13 @@ export const useCreate = create<State>((set, get) => {
     const wrote = Object.fromEntries(Object.keys(patch).map((key) => [key, before[key as keyof State]]));
     const back = () => {
       recallAsk += 1;
+      const edited = get();
       useKept.setState({ typed: typedBefore });
-      set({ ...wrote, ...settingsOf(before), budget: before.budget, exactSize: before.exactSize, modelId: before.modelId });
+      set({
+        ...wrote, ...settingsOf(before), budget: before.budget, exactSize: before.exactSize, modelId: before.modelId,
+        prompt: edited.prompt === now.prompt ? before.prompt : edited.prompt,
+        negative: edited.negative === now.negative ? before.negative : edited.negative,
+      });
       touchSections();
     };
     useSwitchNotice.getState().show([...own, ...sections.flatMap((change) => change.lines)], [...sections.map((change) => change.undo), back]);
