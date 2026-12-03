@@ -2,12 +2,13 @@
 //! a card. A set comes from the catalogue of families (`families`: files the downloads put on the disk) or from
 //! the engine itself (the test engine, which has no files).
 
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
-use art_engine_api::{Capabilities, Defaults, EngineManifest, Family, ModelPart, ModelSet, ParamSpec, Place, Role, SizeRule, Unavailable};
+use art_engine_api::{Capabilities, Defaults, EngineError, EngineManifest, Family, ModelPart, ModelSet, ParamSpec, Place, Role, SizeRule, Unavailable};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use crate::assets::Assets;
 use crate::engines::{Engines, Entry, Model};
 use crate::families::{self, Doc, PartFile, PartRole, Presence};
 
@@ -38,6 +39,67 @@ pub(crate) struct Resolved {
     pub(crate) place: Place,
     /// The quantization of the catalogue's files the model runs on; none for a model an engine brings itself.
     pub(crate) quant: Option<String>,
+}
+
+const ENCODER_FOLDER: &str = "models/image";
+pub(crate) const LOCAL_ENCODER_CHANGED: &str = "local_encoder_changed";
+pub(crate) const LOCAL_ENCODER_UNTRUSTED: &str = "local_encoder_untrusted";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EncoderStamp {
+    kind: &'static str,
+    width: u64,
+    bytes: u64,
+    header_sha256: [u8; 32],
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct LocalEncoder {
+    relative: PathBuf,
+    slot: String,
+    role: Role,
+    stamp: EncoderStamp,
+}
+
+impl LocalEncoder {
+    pub(crate) fn verify(&self, root: &Path, set: &ModelSet) -> Result<(), EngineError> {
+        let bound = set.parts.iter().any(|part| {
+            part.path == root.join(&self.relative) && part.slot == self.slot && part.role == self.role
+        });
+        if !bound || read_local_encoder(root, &self.relative)? != self.stamp {
+            return Err(encoder_refusal(LOCAL_ENCODER_CHANGED, &self.relative));
+        }
+        Ok(())
+    }
+}
+
+fn encoder_refusal(code: &str, relative: &Path) -> EngineError {
+    EngineError::Unavailable { code: code.into(), detail: relative.display().to_string() }
+}
+
+fn read_local_encoder(root: &Path, relative: &Path) -> Result<EncoderStamp, EngineError> {
+    let untrusted = || encoder_refusal(LOCAL_ENCODER_UNTRUSTED, relative);
+    let changed = || encoder_refusal(LOCAL_ENCODER_CHANGED, relative);
+    let io = |error: std::io::Error| match error.kind() {
+        std::io::ErrorKind::NotFound => EngineError::MissingFile { path: relative.display().to_string() },
+        _ => changed(),
+    };
+    let mut name = relative.strip_prefix(ENCODER_FOLDER).map_err(|_| untrusted())?.components();
+    let Some(Component::Normal(name_part)) = name.next() else { return Err(untrusted()) };
+    if name.next().is_some() {
+        return Err(untrusted());
+    }
+    let parent = root.canonicalize().map_err(io)?.join(ENCODER_FOLDER);
+    if parent.canonicalize().map_err(io)? != parent {
+        return Err(untrusted());
+    }
+    let path = parent.join(name_part);
+    if !path.symlink_metadata().map_err(io)?.is_file() || path.canonicalize().map_err(io)? != path {
+        return Err(untrusted());
+    }
+    let opened = std::fs::File::open(&path).map_err(io)?;
+    let (kind, width, bytes, header_sha256) = Assets::encoder_stamp(&opened, &path).ok_or_else(changed)?;
+    Ok(EncoderStamp { kind, width, bytes, header_sha256 })
 }
 
 /// A file's role as the engine contract names it; the engine's own slot goes with the part.
@@ -96,8 +158,8 @@ fn card(id: &str, name: &str, manifest: &EngineManifest, family: &Family, unavai
     }
 }
 
-fn resolved(manifest: &EngineManifest, family: &Family, set: ModelSet, quant: Option<String>) -> Resolved {
-    Resolved { model: Model { engine: manifest.id.clone(), set }, family: family.clone(), place: manifest.place, quant }
+fn resolved(manifest: &EngineManifest, family: &Family, model: Model, quant: Option<String>) -> Resolved {
+    Resolved { model, family: family.clone(), place: manifest.place, quant }
 }
 
 fn of_entry(entry: &Entry) -> Vec<(Card, Resolved)> {
@@ -108,7 +170,7 @@ fn of_entry(entry: &Entry) -> Vec<(Card, Resolved)> {
         .iter()
         .filter_map(|set| {
             let family = manifest.family(&set.family)?;
-            Some((card(&set.id, &family.name, &manifest, family, unavailable.clone(), &[]), resolved(&manifest, family, set.clone(), None)))
+            Some((card(&set.id, &family.name, &manifest, family, unavailable.clone(), &[]), resolved(&manifest, family, Model::new(manifest.id.clone(), set.clone()), None)))
         })
         .collect()
 }
@@ -146,7 +208,8 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
     let family = manifest.family(&listed.id)?;
     let picked = running(doc, listed, vram, disk, chosen, engines.rules().weights == crate::engines::rules::Weights::Full)?;
     // a file of the set that takes no slot of the engine is not a part of the model
-    let files: Vec<PartFile> = families::files_of(doc, listed, &picked.chosen, disk).into_iter().filter(|file| file.slot.is_some()).collect();
+    let mut files: Vec<PartFile> = families::files_of(doc, listed, &picked.chosen, disk).into_iter().filter(|file| file.slot.is_some()).collect();
+    let local = local_expectations(listed, &mut files, root);
     let mut missing: Vec<String> = families::blocking(listed, &files)
         .iter()
         .map(|slot| files.iter().find(|file| file.slot.as_deref() == Some(slot)).map_or_else(|| slot.clone(), |file| file.file.clone()))
@@ -158,13 +221,31 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, root: &Pat
     }
     let unavailable = if missing.is_empty() { engine } else { Some(Unavailable { code: "not_installed".into(), detail: missing.join(", ") }) };
     let set = ModelSet {
-        id: set_id(listed, &files, root),
+        id: set_id(listed, &files, root, &local),
         family: listed.id.clone(),
         parts: resolved_parts(listed, &files, root),
     };
     let mut components = engine_downloads(&listed.engine);
     components.extend(files.iter().filter(|file| doc.file(&file.id).is_some()).map(|file| file.id.as_str()));
-    Some((card(&listed.id, &listed.name, &manifest, family, unavailable, &components), resolved(&manifest, family, set, Some(picked.chosen.variant.quant.clone()))))
+    let model = Model::new(manifest.id.clone(), set).with_local_encoders(local);
+    Some((card(&listed.id, &listed.name, &manifest, family, unavailable, &components), resolved(&manifest, family, model, Some(picked.chosen.variant.quant.clone()))))
+}
+
+fn local_expectations(listed: &families::Family, files: &mut [PartFile], root: &Path) -> Vec<LocalEncoder> {
+    files.iter_mut().filter(|file| file.id.starts_with("local:")).filter_map(|file| {
+        let expected = listed.slots.iter().find(|slot| file.slot.as_deref() == Some(slot.slot.as_str()))
+            .filter(|slot| slot.role == PartRole::TextEncoder)
+            .and_then(|slot| slot.encoder.as_ref());
+        let relative = PathBuf::from(&file.file);
+        if let Some(stamp) = read_local_encoder(root, &relative).ok().filter(|actual| {
+            file.role == PartRole::TextEncoder && actual.bytes == file.bytes
+                && expected.is_some_and(|expected| expected.kind == actual.kind && expected.width == actual.width)
+        }) {
+            return Some(LocalEncoder { relative, slot: file.slot.clone().expect("an encoder names its slot"), role: Role::TextEncoder, stamp });
+        }
+        file.presence = Presence::Missing;
+        None
+    }).collect()
 }
 
 fn resolved_parts(listed: &families::Family, files: &[PartFile], root: &Path) -> Vec<ModelPart> {
@@ -178,7 +259,7 @@ fn resolved_parts(listed: &families::Family, files: &[PartFile], root: &Path) ->
     }).collect()
 }
 
-fn set_id(listed: &families::Family, files: &[PartFile], root: &Path) -> String {
+fn set_id(listed: &families::Family, files: &[PartFile], root: &Path, local: &[LocalEncoder]) -> String {
     let mut stamp = Sha256::new();
     let mut different = false;
     let replacements = files.iter().filter(|file| {
@@ -191,7 +272,10 @@ fn set_id(listed: &families::Family, files: &[PartFile], root: &Path) -> String 
         stamp.update((file.id.len() as u64).to_le_bytes());
         stamp.update(file.id.as_bytes());
         stamp.update(file.bytes.to_le_bytes());
-        if let Ok(modified) = std::fs::metadata(root.join(&file.file)).and_then(|meta| meta.modified()) {
+        if let Some(encoder) = local.iter().find(|encoder| encoder.relative == Path::new(&file.file)) {
+            stamp.update(encoder.stamp.header_sha256);
+            stamp.update(encoder.stamp.width.to_le_bytes());
+        } else if let Ok(modified) = std::fs::metadata(root.join(&file.file)).and_then(|meta| meta.modified()) {
             if let Ok(modified) = modified.duration_since(std::time::UNIX_EPOCH) {
                 stamp.update(modified.as_nanos().to_le_bytes());
             }
@@ -279,6 +363,95 @@ pub(crate) fn with_smaller_quant(problems: &mut [crate::engines::Problem], quant
 
 #[cfg(test)]
 mod tests {
+    fn encoder_bytes(mark: &str) -> Vec<u8> {
+        let header = serde_json::json!({
+            "model.language_model.embed_tokens.weight": { "shape": [4, 2560] },
+            "model.language_model.layers.0.input_layernorm.weight": { "shape": [2560] },
+            "model.language_model.layers.0.self_attn.q_proj.weight": { "shape": [2560, 2560] },
+            "model.visual.patch_embed.proj.weight": { "shape": [16, 3, 2, 16, 16] },
+            "model.visual.deepstack_merger_list.0.linear_fc2.weight": { "shape": [2560, 16] },
+            "__metadata__": { "revision": mark }
+        });
+        let header = serde_json::to_vec(&header).unwrap();
+        let mut file = (header.len() as u64).to_le_bytes().to_vec();
+        file.extend(header);
+        file
+    }
+
+    #[test]
+    fn a_queued_run_rejects_a_same_length_header_replacement_even_with_a_warm_model() {
+        use art_engine_api::{CancelFlag, Operation, Pixels, Progress, Request, Sink};
+
+        struct Quiet;
+        impl Sink for Quiet {
+            fn progress(&mut self, _progress: Progress) {}
+            fn preview(&mut self, _image: &Pixels) {}
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let relative = "models/image/encoder.safetensors";
+        let path = root.path().join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let before = encoder_bytes("A");
+        let after = encoder_bytes("B");
+        assert_eq!(before.len(), after.len());
+        std::fs::write(&path, before).unwrap();
+
+        let engines = Engines::new(root.path());
+        let entry = engines.entries().iter().find(|entry| entry.id == art_engine_mock::ENGINE_ID).unwrap();
+        let mut set = entry.own_sets[0].clone();
+        set.parts.push(ModelPart { role: Role::TextEncoder, slot: "llm".into(), path: path.clone() });
+        let part = PartFile {
+            id: format!("local:{relative}"), file: relative.into(), name: "encoder.safetensors".into(),
+            bytes: after.len() as u64, role: PartRole::TextEncoder, slot: Some("llm".into()), quant: None,
+            presence: Presence::Installed, required: true,
+        };
+        let family = families::doc().family("flux3-klein").unwrap();
+        let local = local_expectations(family, &mut [part], root.path());
+        assert_eq!(local.len(), 1);
+        let model = Model::new(entry.id.clone(), set).with_local_encoders(local);
+        let request = Request::new(model.set.family.clone(), Operation::Create, "a red kite", 64, 64, 2, 7);
+        let run = || engines.run(&model, &request, &CancelFlag::new(), &mut Quiet);
+        assert!(run().is_ok());
+        assert_eq!(engines.status().loaded.map(|loaded| loaded.set), Some(model.set.id.clone()));
+        std::fs::write(&path, after).unwrap();
+        let error = run().unwrap_err();
+        assert_eq!(error, encoder_refusal(LOCAL_ENCODER_CHANGED, Path::new(relative)));
+        assert_eq!(engines.explain(&model, &request, &error, None)["reason"]["code"], LOCAL_ENCODER_CHANGED);
+        assert_eq!(engines.status().loaded.map(|loaded| loaded.set), Some(model.set.id.clone()));
+
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(run().unwrap_err(), EngineError::MissingFile { path: relative.into() });
+    }
+
+    #[test]
+    fn a_local_encoder_must_be_a_regular_file_in_the_trusted_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join(ENCODER_FOLDER);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = Path::new("models/image/../encoder.safetensors");
+        std::fs::write(root.path().join("models/encoder.safetensors"), encoder_bytes("A")).unwrap();
+        assert_eq!(read_local_encoder(root.path(), path), Err(encoder_refusal(LOCAL_ENCODER_UNTRUSTED, path)));
+
+        let path = Path::new("models/image/encoder.safetensors");
+        std::fs::create_dir(root.path().join(path)).unwrap();
+        assert_eq!(read_local_encoder(root.path(), path), Err(encoder_refusal(LOCAL_ENCODER_UNTRUSTED, path)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_compatible_encoder_outside_the_trusted_directory_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let dir = root.path().join(ENCODER_FOLDER);
+        std::fs::create_dir_all(&dir).unwrap();
+        let original = outside.path().join("encoder.safetensors");
+        std::fs::write(&original, encoder_bytes("A")).unwrap();
+        let path = Path::new("models/image/encoder.safetensors");
+        std::os::unix::fs::symlink(original, root.path().join(path)).unwrap();
+        assert_eq!(read_local_encoder(root.path(), path), Err(encoder_refusal(LOCAL_ENCODER_UNTRUSTED, path)));
+    }
+
     #[test]
     fn generation_drops_an_unrecognised_encoder_and_uses_the_resolved_local_part() {
         let doc = families::doc();
@@ -296,11 +469,11 @@ mod tests {
         assert_eq!(parts.len(), 1);
         assert_eq!((parts[0].role, parts[0].slot.as_str()), (Role::TextEncoder, "llm"));
         assert_eq!(parts[0].path, root.join(&matched.file));
-        let local_id = set_id(family, files, root);
+        let local_id = set_id(family, files, root, &[]);
         let slot = family.slots.iter().find(|slot| slot.slot == "llm").unwrap();
         let registered = |index: usize| PartFile { id: slot.files[index].clone(), ..matched.clone() };
-        assert_eq!(set_id(family, &[registered(0)], root), family.id);
-        let alternate = set_id(family, &[registered(1)], root);
+        assert_eq!(set_id(family, &[registered(0)], root, &[]), family.id);
+        let alternate = set_id(family, &[registered(1)], root, &[]);
         assert_ne!(alternate, family.id);
         assert_ne!(alternate, local_id);
     }
@@ -447,7 +620,7 @@ mod tests {
         let engines = crate::engines::heavy_bench(limit + 4 * GIB, 48 * GIB, &models_root);
         assert_eq!((engines.card_for_choice(), engines.card_for_fit()), (48 * GIB, limit));
         let entry = engines.entries().iter().find(|entry| entry.id == crate::engines::testing::HEAVY).unwrap();
-        let model = Model { engine: entry.id.clone(), set: entry.own_sets[0].clone() };
+        let model = Model::new(entry.id.clone(), entry.own_sets[0].clone());
         let request = art_engine_api::Request::new(model.set.family.clone(), art_engine_api::Operation::Create, "a red kite", 1024, 1024, 4, 7);
 
         let mut advised = engines.plan(&model, &request).unwrap();

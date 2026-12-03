@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 
 use super::safetensors::{self, Facts, HeaderError};
 use super::{layout, sidecar};
@@ -99,35 +101,60 @@ fn header_of(path: &Path) -> (Option<Facts>, Option<String>, Option<String>) {
 }
 
 impl super::Assets {
-    /// The standalone HF-profile Qwen3-VL encoder, established by text and vision tensors and their shapes.
     pub(crate) fn encoder_fingerprint(path: &Path) -> Option<(&'static str, u64)> {
-        let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-        if !HEADER_FILES.contains(&extension.as_str()) {
+        if !is_safetensors(path) {
             return None;
         }
-        let header = safetensors::header_of(path).ok()?;
-        if safetensors::tensor_names(&header).any(|name| {
-            !name.starts_with("model.language_model.") && !name.starts_with("model.visual.") && name != "lm_head.weight"
-        }) {
-            return None;
-        }
-        let shape = |name: &str, rank: usize| {
-            let dims = header.get(name)?.get("shape")?.as_array()?;
-            (dims.len() == rank && dims.iter().all(|dim| dim.as_u64().is_some_and(|n| n > 0))).then_some(dims)
-        };
-        let embedding = shape("model.language_model.embed_tokens.weight", 2)?;
-        let width = embedding[1].as_u64()?;
-        let norm = shape("model.language_model.layers.0.input_layernorm.weight", 1)?;
-        let attention = shape("model.language_model.layers.0.self_attn.q_proj.weight", 2)?;
-        let patch = shape("model.visual.patch_embed.proj.weight", 5)?;
-        let merger = shape("model.visual.deepstack_merger_list.0.linear_fc2.weight", 2)?;
-        if norm[0].as_u64() != Some(width) || attention[1].as_u64() != Some(width)
-            || patch[1].as_u64() != Some(3) || merger[0].as_u64() != Some(width)
-        {
-            return None;
-        }
-        Some(("qwen3vl", width))
+        encoder_profile(&safetensors::header_of(path).ok()?)
     }
+
+    pub(crate) fn encoder_stamp(file: &std::fs::File, path: &Path) -> Option<(&'static str, u64, u64, [u8; 32])> {
+        if !is_safetensors(path) {
+            return None;
+        }
+        let before = file.metadata().ok()?;
+        if !before.is_file() {
+            return None;
+        }
+        let bytes = safetensors::read_header(file, path).ok()?;
+        let (kind, width) = encoder_profile(&safetensors::header(&bytes).ok()?)?;
+        let after = file.metadata().ok()?;
+        if before.len() != after.len() || before.modified().ok()? != after.modified().ok()? {
+            return None;
+        }
+        let sha256 = Sha256::digest(&bytes[8..]).into();
+        Some((kind, width, after.len(), sha256))
+    }
+}
+
+fn is_safetensors(path: &Path) -> bool {
+    path.extension().and_then(|extension| extension.to_str())
+        .is_some_and(|extension| HEADER_FILES.iter().any(|known| extension.eq_ignore_ascii_case(known)))
+}
+
+/// The standalone HF-profile Qwen3-VL encoder, established by text and vision tensors and their shapes.
+fn encoder_profile(header: &Map<String, Value>) -> Option<(&'static str, u64)> {
+    if safetensors::tensor_names(header).any(|name| {
+        !name.starts_with("model.language_model.") && !name.starts_with("model.visual.") && name != "lm_head.weight"
+    }) {
+        return None;
+    }
+    let shape = |name: &str, rank: usize| {
+        let dims = header.get(name)?.get("shape")?.as_array()?;
+        (dims.len() == rank && dims.iter().all(|dim| dim.as_u64().is_some_and(|n| n > 0))).then_some(dims)
+    };
+    let embedding = shape("model.language_model.embed_tokens.weight", 2)?;
+    let width = embedding[1].as_u64()?;
+    let norm = shape("model.language_model.layers.0.input_layernorm.weight", 1)?;
+    let attention = shape("model.language_model.layers.0.self_attn.q_proj.weight", 2)?;
+    let patch = shape("model.visual.patch_embed.proj.weight", 5)?;
+    let merger = shape("model.visual.deepstack_merger_list.0.linear_fc2.weight", 2)?;
+    if norm[0].as_u64() != Some(width) || attention[1].as_u64() != Some(width)
+        || patch[1].as_u64() != Some(3) || merger[0].as_u64() != Some(width)
+    {
+        return None;
+    }
+    Some(("qwen3vl", width))
 }
 
 impl Index {

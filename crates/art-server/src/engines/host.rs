@@ -15,6 +15,7 @@ use super::calibration::{self, Calibration, Key, PhasePeaks, Sample};
 use super::layout;
 use super::rules::{self, Mode, Rules};
 use super::{registry, Entry};
+use crate::models::{LocalEncoder, LOCAL_ENCODER_CHANGED, LOCAL_ENCODER_UNTRUSTED};
 use crate::runs::Runs;
 
 /// A model set and the engine that runs it.
@@ -22,6 +23,18 @@ use crate::runs::Runs;
 pub(crate) struct Model {
     pub(crate) engine: String,
     pub(crate) set: ModelSet,
+    local_encoders: Vec<LocalEncoder>,
+}
+
+impl Model {
+    pub(crate) fn new(engine: String, set: ModelSet) -> Self {
+        Self { engine, set, local_encoders: Vec::new() }
+    }
+
+    pub(crate) fn with_local_encoders(mut self, encoders: Vec<LocalEncoder>) -> Self {
+        self.local_encoders = encoders;
+        self
+    }
 }
 
 struct Held {
@@ -840,6 +853,9 @@ impl Engines {
         }
         started();
         let checked = self.checked(model, request)?;
+        for encoder in &model.local_encoders {
+            encoder.verify(&self.root, &model.set)?;
+        }
         let entry = checked.entry;
         let rules = self.rules();
         let on_card = arbiter::computes_on_a_card(&checked.manifest);
@@ -1028,6 +1044,11 @@ impl Engines {
     /// and the symptoms the guide knows. `stage` is the last one the run reported.
     pub(crate) fn explain(&self, model: &Model, request: &Request, error: &EngineError, stage: Option<Stage>) -> Value {
         let mut details = json!({});
+        if let EngineError::Unavailable { code, detail } = error {
+            if matches!(code.as_str(), LOCAL_ENCODER_CHANGED | LOCAL_ENCODER_UNTRUSTED) {
+                details["reason"] = json!({ "code": code, "detail": detail });
+            }
+        }
         let code = error.code();
         let detail = match error {
             EngineError::Backend { code, detail } | EngineError::Unavailable { code, detail } => format!("{code} {detail}"),
@@ -1200,7 +1221,7 @@ pub(crate) mod tests {
 
     fn test_model(engines: &Engines) -> Model {
         let entry = engines.entries().iter().find(|entry| entry.id == art_engine_mock::ENGINE_ID).expect("the test engine is registered in tests");
-        Model { engine: entry.id.clone(), set: entry.own_sets[0].clone() }
+        Model::new(entry.id.clone(), entry.own_sets[0].clone())
     }
 
     fn request(model: &Model) -> Request {
@@ -1254,7 +1275,7 @@ pub(crate) mod tests {
     #[test]
     fn an_engine_that_is_not_registered_is_an_error_with_its_name() {
         let engines = Engines::bare();
-        let model = Model { engine: "nothing".into(), set: test_model(&engines).set };
+        let model = Model::new("nothing".into(), test_model(&engines).set);
         let error = engines.run(&model, &request(&model), &CancelFlag::new(), &mut Quiet).unwrap_err();
         assert_eq!(error, EngineError::Unavailable { code: "engine_not_registered".into(), detail: "nothing".into() });
     }
@@ -1288,7 +1309,7 @@ pub(crate) mod tests {
         let engine = Arc::new(engine);
         let rules = Arc::new(Mutex::new(rules));
         let entry = heavy(engine.clone());
-        let model = Model { engine: HEAVY.into(), set: entry.own_sets[0].clone() };
+        let model = Model::new(HEAVY.into(), entry.own_sets[0].clone());
         let read = rules.clone();
         let engines = Engines::on_machine(entry, machine.clone(), move || *read.lock().unwrap());
         Bench { engines, engine, machine, rules, model }
@@ -1740,7 +1761,7 @@ pub(crate) mod tests {
         let entry = Entry { id: HEAVY.into(), engine: engine.clone(), own_sets: vec![set.clone()] };
         let mut engines = Engines::on_machine(entry, machine, Rules::default);
         engines.calibration = Calibration::open(&file);
-        let model = Model { engine: HEAVY.into(), set };
+        let model = Model::new(HEAVY.into(), set);
         let family = &model.set.family;
         let full = engines.calibrate(&model, family, &CancelFlag::new(), &|_| {}).unwrap().unwrap();
         assert!(full.applied);
@@ -1810,7 +1831,7 @@ pub(crate) mod tests {
         let rules = Arc::new(Mutex::new(eight_gigabytes()));
         let read = rules.clone();
         engines.rules = Box::new(move || *read.lock().unwrap());
-        let model = Model { engine: art_engine_sdcpp::ENGINE_ID.into(), set };
+        let model = Model::new(art_engine_sdcpp::ENGINE_ID.into(), set);
         let request = Request::new("krea2-turbo", Operation::Create, "a red fox in the snow, morning light", 768, 768, 8, 7);
 
         let stopped = engines.plan(&model, &request).unwrap();

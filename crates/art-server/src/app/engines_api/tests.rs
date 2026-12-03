@@ -162,7 +162,7 @@ async fn a_download_of_a_build_that_was_interrupted_does_not_keep_pictures_of_it
     std::fs::write(root.path().join("models/.setup-download.json"), job.to_string()).unwrap();
     let state = crate::AppState::new(root.path());
     let set = art_engine_mock::MockEngine::set();
-    let model = crate::engines::Model { engine: art_engine_sdcpp::ENGINE_ID.into(), set: set.clone() };
+    let model = crate::engines::Model::new(art_engine_sdcpp::ENGINE_ID.into(), set.clone());
     let request = art_engine_api::Request::new(set.family.clone(), art_engine_api::Operation::Create, "a red kite", 64, 64, 2, 7);
     assert_eq!(state.downloads.active().unwrap().status, crate::app::downloads::DownloadStatus::Interrupted);
     let planned = state.engines.plan(&model, &request);
