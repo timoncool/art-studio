@@ -2,15 +2,17 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelCard } from "../src/lib/art";
 import type { FamilyView, Overview, PartFile } from "../src/lib/families";
 import { launchProblems, type Fixes, type LaunchState } from "../src/components/create/launch";
-import { problemsOf } from "../src/components/create/sections";
+import { problemsOf, useSections } from "../src/components/create/sections";
 import { section } from "../src/components/create/sections/parts";
 import Body from "../src/components/create/sections/parts/Body";
 import en from "../src/locales/en.json";
 import { useFamilies } from "../src/components/models/familiesStore";
+import { useCreate } from "../src/components/create/createStore";
+import { useReplanOnSettings } from "../src/components/create/useReplan";
 
 const GIB = 1024 ** 3;
 const vae: PartFile = { id: "vae", name: "ae.safetensors", role: "vae", slot: "vae", quant: null, bytes: 300, file: "ae.safetensors", presence: "missing", required: true };
@@ -110,5 +112,159 @@ describe("content-checked component candidates", () => {
     expect(launchProblems(state(notInstalled), fixes)).toEqual([expect.objectContaining({ id: "parts.llm", words: { key: "create.parts.problem", values: { text: needs } } })]);
     expect(problemsOf(notInstalled, [section])[0].fix).toBeUndefined();
     expect(section.summary?.(notInstalled)).toEqual({ key: "create.parts.summaryMissing", values: { done: 1, count: 2 } });
+  });
+});
+
+describe("saved component choices", () => {
+  const absentPreviewId = `part:${"a".repeat(64)}`;
+  const savedEncoderId = `part:${"b".repeat(64)}`;
+  const replacementId = `part:${"c".repeat(64)}`;
+  const previewKey = "part.fam.preview";
+  const encoderKey = "part.fam.llm";
+  const quantKey = "quant.fam";
+  const encoder = { ...main, id: "enc", selection_id: savedEncoderId, name: "Text encoder Q8", role: "text_encoder", slot: "llm", quant: null } as const;
+  const replacement = { ...main, id: "replacement", selection_id: replacementId, name: "Suitable preview decoder", role: "preview_decoder", slot: "preview", quant: null, required: false } as const;
+  const legacyPreview = { ...replacement, id: "old-catalogue-id", name: "Unverified preview decoder", selection_id: undefined };
+  const selectable: FamilyView = {
+    ...family,
+    files: [main, encoder],
+    missing: [],
+    blocking: [],
+    slots: [
+      { slot: "preview", label: "Preview decoder", role: "preview_decoder", required: false, one_of: null, default: false, encoder: null, choices: [legacyPreview, replacement] },
+      { slot: "llm", label: "Text encoder", role: "text_encoder", required: true, one_of: null, default: true, encoder: null, choices: [encoder] },
+    ],
+  };
+  const affected = card({ code: "not_installed", detail: previewKey });
+  const healthy = card(null);
+
+  async function mount(run: (host: HTMLDivElement, render: (model: ModelCard) => void) => Promise<void>) {
+    const i18n = createInstance();
+    await i18n.init({ resources: { en: { translation: en } }, lng: "en", fallbackLng: false });
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const env = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const prior = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = true;
+    function Replan() {
+      useReplanOnSettings();
+      return null;
+    }
+    const render = (model: ModelCard) => root.render(createElement(I18nextProvider, { i18n },
+      createElement(Body, { model }), createElement(Replan)));
+    try {
+      await act(async () => { render(affected); });
+      await run(host, render);
+    } finally {
+      act(() => root.unmount());
+      env.IS_REACT_ACT_ENVIRONMENT = prior;
+      vi.unstubAllGlobals();
+    }
+  }
+
+  function mockService(fail = false, waitForSave?: Promise<void>) {
+    const selection: Record<string, string> = { [previewKey]: absentPreviewId, [encoderKey]: savedEncoderId, [quantKey]: "Q4" };
+    const posts: unknown[] = [];
+    const settings = vi.fn(() => Response.json({ selection }));
+    const models = vi.fn(() => Response.json({ models: [healthy] }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/engine/settings")) return settings();
+      if (url.endsWith("/models")) return models();
+      if (url.endsWith("/engine/select") && init?.method === "POST") {
+        const body: { key: string; value: string } = JSON.parse(String(init.body));
+        posts.push(body);
+        await waitForSave;
+        if (fail) return Response.json({ code: "invalid_part_candidate" }, { status: 400 });
+        if (body.value === "auto") delete selection[body.key];
+        else selection[body.key] = body.value;
+        return Response.json(selection);
+      }
+      throw new Error(`Unexpected request ${url}`);
+    }));
+    useFamilies.setState({ overview: { ...overview, families: [selectable, { ...selectable, id: "other" }] } });
+    return { selection, posts, settings, models };
+  }
+
+  it("shows a missing optional saved choice, and Auto recovers only that slot and rereads settings and the plan", async () => {
+    const service = mockService();
+    const initial = useCreate.getState();
+    const askPlan = vi.fn(async () => undefined);
+    useCreate.setState({ loaded: true, models: [affected], askPlan });
+    try {
+      await mount(async (host) => {
+        const [preview, textEncoder] = host.querySelectorAll("select");
+        expect(preview.value).toBe(absentPreviewId);
+        expect(preview.selectedOptions[0]).toMatchObject({ disabled: true, textContent: en.create.parts.choiceMissingOption });
+        expect(host.textContent).toContain(en.create.parts.choiceMissing);
+        expect(host.textContent).not.toContain(absentPreviewId);
+        expect(Array.from(preview.options).map(({ value }) => value)).toEqual(["auto", absentPreviewId, replacementId]);
+        expect(textEncoder.value).toBe(savedEncoderId);
+        expect(section.summary?.(affected)).toEqual({ key: "create.parts.choiceMissingOption" });
+        const previousSectionRequest = useSections.getState().asked;
+        problemsOf(affected, [section])[0].fix?.run();
+        expect(useSections.getState().asked).toMatchObject({ id: "parts" });
+        useSections.setState({ asked: previousSectionRequest });
+
+        await act(async () => {
+          preview.value = "auto";
+          preview.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+
+        expect(service.posts).toEqual([{ key: previewKey, value: "auto" }]);
+        expect(service.settings).toHaveBeenCalledTimes(2);
+        expect(askPlan).toHaveBeenCalledOnce();
+        expect(service.models).toHaveBeenCalledOnce();
+        expect(useCreate.getState().models).toEqual([healthy]);
+        expect(service.selection).toEqual({ [encoderKey]: savedEncoderId, [quantKey]: "Q4" });
+        expect(preview.value).toBe("auto");
+        expect(textEncoder.value).toBe(savedEncoderId);
+        expect(host.textContent).not.toContain(en.create.parts.choiceMissing);
+      });
+    } finally {
+      useCreate.setState(initial);
+    }
+  });
+
+  it("keeps the previous choice and shows an inline error when a listed file is refused", async () => {
+    const service = mockService(true);
+    await mount(async (host) => {
+      const [preview, textEncoder] = host.querySelectorAll("select");
+      await act(async () => {
+        preview.value = replacementId;
+        preview.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(preview.value).toBe(absentPreviewId);
+      expect(textEncoder.value).toBe(savedEncoderId);
+      expect(service.selection[quantKey]).toBe("Q4");
+      expect(service.posts).toEqual([{ key: previewKey, value: replacementId }]);
+      expect(service.settings).toHaveBeenCalledOnce();
+      expect(host.textContent).toContain(en.create.parts.choiceFailed);
+      expect(host.textContent).not.toContain("invalid_part_candidate");
+    });
+  });
+
+  it("keeps siblings enabled while saving and ignores a rejection after the family changes", async () => {
+    let finishSave!: () => void;
+    const save = new Promise<void>((resolve) => { finishSave = resolve; });
+    const service = mockService(true, save);
+    await mount(async (host, render) => {
+      const [preview, textEncoder] = host.querySelectorAll("select");
+      await act(async () => {
+        preview.value = replacementId;
+        preview.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(preview.disabled).toBe(true);
+      expect(textEncoder.disabled).toBe(false);
+      expect(host.textContent).toContain(en.create.parts.choiceSaving);
+
+      await act(async () => { render({ ...healthy, family: "other" }); });
+      await act(async () => { finishSave(); });
+
+      const [otherPreview] = host.querySelectorAll("select");
+      expect(otherPreview.value).toBe("auto");
+      expect(otherPreview.disabled).toBe(false);
+      expect(host.textContent).not.toContain(en.create.parts.choiceFailed);
+      expect(service.posts).toEqual([{ key: previewKey, value: replacementId }]);
+    });
   });
 });

@@ -14,6 +14,7 @@ export type Access = "open" | "on_request";
 export type PartFile = {
   id: string; name: string; role: Role; slot: string | null; quant: string | null; bytes: number;
   file: string; presence: Presence; required: boolean;
+  selection_id?: string;
 };
 export type Variant = {
   quant: string; format: FormatId; bytes: number; files: PartFile[]; need: Need; fit: Fit; offload: Offload | null;
