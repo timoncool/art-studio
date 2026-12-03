@@ -30,6 +30,27 @@ describe("library date tokens", () => {
     });
   });
 
+  it("maps all three short tokens to inclusive local calendar intervals across DST", () => {
+    const spring = new Date(2026, 2, 10, 18);
+    for (const [token, days] of [["7d", 7], ["2w", 14], ["1m", 30]] as const) {
+      expect(parseLibraryDateQuery(`fox ${token}`, spring)).toEqual({
+        q: "fox", since: seconds(new Date(2026, 2, 11 - days)), until: seconds(new Date(2026, 2, 11)) - 1,
+      });
+    }
+  });
+
+  it("intersects the short window with explicit dates and reports an empty intersection", () => {
+    expect(parseLibraryDateQuery("1m 7d from:2026-07-12 to:yesterday", now)).toEqual({
+      q: "", since: seconds(new Date(2026, 6, 12)), until: seconds(new Date(2026, 6, 16)) - 1,
+    });
+    expect(parseLibraryDateQuery("to:2026-07-01 7d", now)).toEqual({ error: "range", start: 14, end: 16 });
+  });
+
+  it("treats quoted tokens and words with a matching prefix or suffix as ordinary text", () => {
+    const text = '"7d 2w 1m" 7days 2weeks 1month project-7d 31m';
+    expect(parseLibraryDateQuery(text, now)).toEqual({ q: text });
+  });
+
   it.each(["from:", "from:2026-7-14", "to:2026-02-31", "to:2025-02-29", "date:tomorrow", "from:yesterday", 'from:"not a date"'])(
     "reports a precise UTF-16 span for malformed or nonexistent token %s",
     (token) => {
