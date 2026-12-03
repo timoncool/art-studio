@@ -62,8 +62,13 @@ pub(crate) fn metadata(bytes: &[u8]) -> Result<Map<String, Value>, HeaderError> 
 
 /// The header of a file on disk: only its header is read.
 pub(crate) fn header_of(path: &Path) -> Result<Map<String, Value>, HeaderError> {
+    let file = std::fs::File::open(path).map_err(|error| HeaderError::Io(format!("{}: {error}", path.display())))?;
+    header(&read_header(&file, path)?)
+}
+
+/// The exact bounded header bytes, including their length prefix, from an already opened file.
+pub(crate) fn read_header(mut file: &std::fs::File, path: &Path) -> Result<Vec<u8>, HeaderError> {
     let io = |error: std::io::Error| HeaderError::Io(format!("{}: {error}", path.display()));
-    let mut file = std::fs::File::open(path).map_err(io)?;
     let mut head = [0u8; 8];
     if let Err(error) = file.read_exact(&mut head) {
         return match error.kind() {
@@ -77,7 +82,7 @@ pub(crate) fn header_of(path: &Path) -> Result<Map<String, Value>, HeaderError> 
     }
     let mut bytes = head.to_vec();
     file.take(length).read_to_end(&mut bytes).map_err(io)?;
-    header(&bytes)
+    Ok(bytes)
 }
 
 
