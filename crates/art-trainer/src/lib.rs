@@ -1,6 +1,7 @@
 mod checkpoint;
 mod dataset;
 mod job_state;
+mod native_events;
 mod profile;
 mod run_inputs;
 mod run_plan;
@@ -8,6 +9,10 @@ mod run_plan;
 pub use checkpoint::{read_checkpoint_metadata, CheckpointMetadata};
 pub use dataset::{scan_dataset, validate_caption, write_caption, Dataset, Sample};
 pub use job_state::{JobEvent, JobPhase, JobSnapshot, JobState, JobStateError};
+pub use native_events::{
+    NativeCheckpointClaim, NativeCheckpointConfirmation, NativeEvent, NativeEventError,
+    MAX_NATIVE_EVENT_BYTES, NATIVE_EVENT_VERSION,
+};
 pub use profile::{build_plan, Family, TrainingPlan, TrainingProfile};
 pub use run_inputs::{CaptionCandidate, RunInput, RunInputs, RunInputsError};
 pub use run_plan::{RunSchedule, RUN_SCHEDULE_VERSION};
