@@ -61,7 +61,7 @@ function Addon({ Component, base, slots, tab, setBusy }: {
         if (check().tabs[key].generation !== generation) throw canvasError("canvas_stale_action");
         return { png, stamp: { incarnation, generation, width, height } };
       }) satisfies CanvasHost["captureComposite"],
-      acceptComposite: (async (stamp, draft, signal) => {
+      acceptComposite: (async (stamp, draft, signal, options) => {
         signal?.throwIfAborted();
         const checkStamp = () => {
           const store = check();
@@ -71,14 +71,16 @@ function Addon({ Component, base, slots, tab, setBusy }: {
           return store;
         };
         const store = checkStamp();
-        const mask = drawing(stamp.width, stamp.height);
-        mask.fillRect(0, 0, stamp.width, stamp.height);
+        const { resize } = options ?? {};
+        const bounds = resize ?? stamp;
+        const mask = drawing(bounds.width, bounds.height);
+        mask.fillRect(0, 0, bounds.width, bounds.height);
         const png = await encodePng(mask.canvas);
         signal?.throwIfAborted();
         if (!await store.flush(key)) throw canvasError("canvas_unsaved");
         signal?.throwIfAborted();
         const result = checkStamp().addCompositeResult(key,
-          { ...draft, ...stamp, knockoutName: t("canvasRegion.compositeKnockout") }, png);
+          { ...draft, ...stamp, knockoutName: t("canvasRegion.compositeKnockout") }, png, resize);
         receipt.current = result.generation;
         return result.id;
       }) satisfies CanvasHost["acceptComposite"],

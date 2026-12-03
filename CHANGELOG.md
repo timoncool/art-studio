@@ -33,6 +33,11 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Canvas region results:** Extend the visible canvas while preserving the source layers, transparency and one-step undo. Canvas keeps the result and its clearing mask together.
+- **Queue messages:** Keep the latest action's refusal visible when the queue reconnects or an older action finishes.
+- **Scenario order:** Keep the list in registry order after renaming a scenario.
+- **Similar prompts:** Return keyboard focus to the originating control when closing results.
+- **Model access:** The prompt guide distinguishes the downloadable Krea 2 Turbo quant from the gated original weights. Failed component downloads show where to check access and terms.
 - **Missing model files:** After restoring a missing file, retry the generation check with the same prompt.
 - **Canvas fit:** The document fits in the visible workspace with the inspector open, and the toolbar displays the current zoom.
 - **Closing the studio window:** Art Studio waits for canvas changes to be saved. If the current stroke or a save needs attention, the window stays open.
