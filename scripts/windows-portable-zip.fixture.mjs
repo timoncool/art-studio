@@ -6,7 +6,7 @@ export const portableEntries = [
   ['portable.flag', ''],
 ];
 
-export function portableZip(entries = portableEntries, { zip64 = false, deflate = false } = {}) {
+export function portableZip(entries = portableEntries, { zip64 = false, deflate = false, comment = '' } = {}) {
   const local = [];
   const central = [];
   let offset = 0;
@@ -50,13 +50,15 @@ export function portableZip(entries = portableEntries, { zip64 = false, deflate 
   }
 
   const directory = Buffer.concat(central);
+  const commentBytes = Buffer.from(comment);
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50);
   end.writeUInt16LE(zip64 ? 0xffff : entries.length, 8);
   end.writeUInt16LE(zip64 ? 0xffff : entries.length, 10);
   end.writeUInt32LE(zip64 ? 0xffffffff : directory.length, 12);
   end.writeUInt32LE(zip64 ? 0xffffffff : offset, 16);
-  if (!zip64) return Buffer.concat([...local, directory, end]);
+  end.writeUInt16LE(commentBytes.length, 20);
+  if (!zip64) return Buffer.concat([...local, directory, end, commentBytes]);
 
   const extended = Buffer.alloc(56);
   extended.writeUInt32LE(0x06064b50);
@@ -71,5 +73,5 @@ export function portableZip(entries = portableEntries, { zip64 = false, deflate 
   locator.writeUInt32LE(0x07064b50);
   locator.writeBigUInt64LE(BigInt(offset + directory.length), 8);
   locator.writeUInt32LE(1, 16);
-  return Buffer.concat([...local, directory, extended, locator, end]);
+  return Buffer.concat([...local, directory, extended, locator, end, commentBytes]);
 }
