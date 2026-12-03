@@ -48,6 +48,7 @@ async function stage(directory, assets) {
       copied.push([join(directory, name), temporary]);
       await copyFile(source, temporary);
     }
+    // Competing Linux invocations contend for the Debian name first. Only its owner can publish the AppImage.
     for (const [destination, temporary] of copied) {
       try {
         await link(temporary, destination);
