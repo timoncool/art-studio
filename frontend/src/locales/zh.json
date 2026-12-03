@@ -2685,7 +2685,7 @@
       "source": "来源",
       "level": "级别",
       "sources": { "any": "所有来源", "studio": "工作室", "agent": "代理" },
-      "levels": { "any": "所有级别", "work": "进行中", "done": "已完成", "error": "错误", "agent": "代理操作" },
+      "levels": { "any": "所有级别", "work": "进行中", "done": "已完成", "error": "错误", "agent": "代理操作", "neutral": "事件" },
       "empty": "没有符合这些筛选条件的活动。",
       "problem": "无法读取活动日志：{{detail}}。请点击“刷新”重试。"
     },

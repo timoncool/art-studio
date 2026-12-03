@@ -18,7 +18,7 @@ const cell = "px-2 py-1 text-right whitespace-nowrap";
 const label = "px-2 py-1 text-left whitespace-nowrap";
 const head = `font-normal ${muted}`;
 const sources = ["any", "studio", "agent"] as const;
-const levels = ["any", "work", "done", "error", "agent"] as const;
+const levels = ["any", "work", "done", "error", "agent", "neutral"] as const;
 const summaryColumns = ["model", "quant", "backend", "installedBuild", "size", "runs", "load", "stepsTotal", "perStep", "decode", "peak"] as const;
 
 export default function RunsView() {

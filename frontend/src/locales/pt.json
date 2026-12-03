@@ -2725,7 +2725,7 @@
       "source": "Origem",
       "level": "Nível",
       "sources": { "any": "Todas as origens", "studio": "Estúdio", "agent": "Agente" },
-      "levels": { "any": "Todos os níveis", "work": "Em andamento", "done": "Concluído", "error": "Erro", "agent": "Ação do agente" },
+      "levels": { "any": "Todos os níveis", "work": "Em andamento", "done": "Concluído", "error": "Erro", "agent": "Ação do agente", "neutral": "Evento" },
       "empty": "Nenhuma atividade corresponde a estes filtros.",
       "problem": "Não foi possível ler o registro de atividades: {{detail}}. Clique em Atualizar para tentar novamente."
     },

@@ -74,6 +74,8 @@ describe("the run journal of the window", () => {
       activity(4, "agent", "agent"), agentError];
     expect(filterActivity(lines, "any", "any")).toEqual(lines);
     expect(filterActivity(lines, "studio", "any")).toEqual(lines.slice(0, 3));
+    expect(filterActivity(lines, "any", "work")).toEqual([lines[0]]);
+    expect(filterActivity(lines, "any", "done")).toEqual([lines[1]]);
     expect(filterActivity(lines, "any", "error")).toEqual([studioError, agentError]);
     expect(filterActivity(lines, "agent", "error")).toEqual([agentError]);
     expect(filterActivity(lines, "studio", "error")).toEqual([studioError]);
@@ -89,6 +91,20 @@ describe("the run journal of the window", () => {
     const lines = [older, omitted, error, custom];
     expect(filterActivity(lines, "agent", "agent")).toEqual([older, omitted, custom]);
     expect(lines.map(activityLevel)).toEqual(["agent", "agent", "error", "agent"]);
+  });
+
+  it("keeps unknown non-agent tones neutral without hiding legacy entries", () => {
+    const studio = activity(1, "studio", "work");
+    const legacy = [{ ...studio, tone: "notice" }, { ...studio, id: 2, tone: "" }, { ...studio, id: 3, tone: undefined }];
+    const agent = { ...legacy[0], id: 4, source: "agent" as const };
+    const explicitAgent = activity(5, "studio", "agent");
+    const lines = [...legacy, agent, explicitAgent];
+
+    expect(lines.map(activityLevel)).toEqual(["neutral", "neutral", "neutral", "agent", "agent"]);
+    expect(filterActivity(lines, "any", "neutral")).toEqual(legacy);
+    expect(filterActivity(lines, "any", "agent")).toEqual([agent, explicitAgent]);
+    expect(filterActivity(lines, "agent", "any")).toEqual([agent]);
+    expect(filterActivity(lines, "any", "any")).toEqual(lines);
   });
 
   it("notifies Activity once when an already pending local journal write succeeds", async () => {

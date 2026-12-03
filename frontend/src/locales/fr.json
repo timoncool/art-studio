@@ -2725,7 +2725,7 @@
       "source": "Origine",
       "level": "Niveau",
       "sources": { "any": "Toutes les origines", "studio": "Application", "agent": "Agent logiciel" },
-      "levels": { "any": "Tous les niveaux", "work": "En cours", "done": "Terminé", "error": "Erreur", "agent": "Action de l’agent" },
+      "levels": { "any": "Tous les niveaux", "work": "En cours", "done": "Terminé", "error": "Erreur", "agent": "Action de l’agent", "neutral": "Événement" },
       "empty": "Aucune activité ne correspond à ces filtres.",
       "problem": "Impossible de lire le journal d’activité : {{detail}}. Appuyez sur Actualiser pour réessayer."
     },
