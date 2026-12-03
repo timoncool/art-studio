@@ -1385,6 +1385,17 @@
     }
   },
   "scenarios": {
+    "newDraft": "新建场景",
+    "draftName": "场景名称",
+    "draftNameInvalid": "请输入更短的名称。",
+    "draftCreate": "创建草稿",
+    "draftCreating": "正在创建草稿…",
+    "draftRejected": "无法创建草稿。请检查名称后重试。",
+    "draftUnconfirmed": "草稿可能已保存。请先刷新列表再重试。",
+    "draftRefresh": "刷新列表",
+    "draftRefreshing": "正在刷新列表…",
+    "draftRefreshFailed": "无法刷新列表，请重试。",
+    "draftReview": "创建另一个草稿前，请先确认此草稿是否在列表中。",
     "listLoading": "正在加载场景…",
     "listFailed": "无法加载场景。",
     "empty": "尚无已保存的场景。",

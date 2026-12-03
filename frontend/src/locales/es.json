@@ -1413,6 +1413,17 @@
     }
   },
   "scenarios": {
+    "newDraft": "Nuevo escenario",
+    "draftName": "Nombre del escenario",
+    "draftNameInvalid": "Introduce un nombre más corto.",
+    "draftCreate": "Crear borrador",
+    "draftCreating": "Creando borrador…",
+    "draftRejected": "No se pudo crear el borrador. Revisa el nombre e inténtalo de nuevo.",
+    "draftUnconfirmed": "Es posible que el borrador se haya guardado. Actualiza la lista antes de volver a intentarlo.",
+    "draftRefresh": "Actualizar lista",
+    "draftRefreshing": "Actualizando lista…",
+    "draftRefreshFailed": "No se pudo actualizar la lista. Vuelve a intentarlo.",
+    "draftReview": "Comprueba si el borrador aparece en la lista antes de crear otro.",
     "listLoading": "Cargando escenarios…",
     "listFailed": "No se pudieron cargar los escenarios.",
     "empty": "Aún no hay escenarios guardados.",

@@ -1413,6 +1413,17 @@
     }
   },
   "scenarios": {
+    "newDraft": "Novo cenário",
+    "draftName": "Nome do cenário",
+    "draftNameInvalid": "Digite um nome mais curto.",
+    "draftCreate": "Criar rascunho",
+    "draftCreating": "Criando rascunho…",
+    "draftRejected": "Não foi possível criar o rascunho. Confira o nome e tente novamente.",
+    "draftUnconfirmed": "O rascunho pode ter sido salvo. Atualize a lista antes de tentar novamente.",
+    "draftRefresh": "Atualizar lista",
+    "draftRefreshing": "Atualizando lista…",
+    "draftRefreshFailed": "Não foi possível atualizar a lista. Tente novamente.",
+    "draftReview": "Confira se o rascunho está na lista antes de criar outro.",
     "listLoading": "Carregando cenários…",
     "listFailed": "Não foi possível carregar os cenários.",
     "empty": "Ainda não há cenários salvos.",
