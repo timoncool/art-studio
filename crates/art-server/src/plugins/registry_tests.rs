@@ -1,5 +1,6 @@
 use super::*;
 use crate::plugins::manifest::{FolderScope, NetworkScope};
+use serde_json::json;
 
 const ANIMATION: &str = include_str!("../../../art-plugin-animation/plugin.json");
 const PACKAGE: &[u8] = b"opaque synthetic archive";
@@ -13,6 +14,158 @@ fn manifest() -> PluginManifest {
 
 fn package(manifest: PluginManifest, bytes: &[u8]) -> VerifiedPackage {
     VerifiedPackage::verify(manifest, bytes.to_vec(), bytes.len() as u64, &digest(bytes)).unwrap()
+}
+
+fn index(version: &str, archive: &[u8], blocked_ids: &[&str]) -> Vec<u8> {
+    let mut manifest = manifest();
+    manifest.version = version.into();
+    manifest.platforms = vec![Platform::LinuxX86_64];
+    serde_json::to_vec(&json!({
+        "schema_version": 1, "blocked_ids": blocked_ids, "entries": [{
+            "manifest": manifest, "description": "Local fixture", "stars": 0, "updated_at": "fixture",
+            "tier": "community", "releases": [{
+                "platform": "linux-x86_64", "size": archive.len(), "sha256": digest(archive), "asset_id": "animation-linux",
+            }],
+        }],
+    })).unwrap()
+}
+
+#[test]
+fn indexed_install_requires_cached_exact_verified_release_and_preserves_existing_records() {
+    let root = tempfile::tempdir().unwrap();
+    let service = PluginService::new(root.path().to_path_buf());
+    let install = |version: &str, platform: Platform, bytes: &[u8]| {
+        service.install_indexed("animation", version, platform, bytes.to_vec())
+    };
+    let linux = Platform::LinuxX86_64;
+    assert!(matches!(
+        service.cached_index(),
+        Err(PluginError::MarketplaceUnavailable)
+    ));
+    assert!(matches!(
+        install("0.1.0", linux, PACKAGE),
+        Err(PluginError::MarketplaceUnavailable)
+    ));
+    service
+        .refresh_index(&index("0.1.0", PACKAGE, &[]))
+        .unwrap();
+    assert!(matches!(
+        install("0.1.1", linux, PACKAGE),
+        Err(PluginError::IndexedReleaseNotFound)
+    ));
+    assert!(matches!(
+        install("0.1.0", Platform::MacosAarch64, PACKAGE),
+        Err(PluginError::IndexedReleaseNotFound)
+    ));
+    assert!(matches!(
+        install("0.1.0", linux, b"wrong size"),
+        Err(PluginError::Integrity)
+    ));
+    let wrong = vec![b'x'; PACKAGE.len()];
+    assert!(matches!(
+        install("0.1.0", linux, &wrong),
+        Err(PluginError::Integrity)
+    ));
+    assert!(service.list().unwrap().is_empty());
+    assert!(!install("0.1.0", linux, PACKAGE).unwrap().enabled);
+    service
+        .enable("animation", &manifest().permissions)
+        .unwrap();
+    assert!(install("0.1.0", linux, PACKAGE).unwrap().enabled);
+
+    service
+        .refresh_index(&index("0.1.1", b"new archive", &[]))
+        .unwrap();
+    assert!(matches!(
+        install("0.1.1", linux, b"new archive"),
+        Err(PluginError::Conflict)
+    ));
+    assert_eq!(service.get("animation").unwrap().manifest.version, "0.1.0");
+    assert_eq!(service.get("animation").unwrap().sha256, digest(PACKAGE));
+}
+
+#[test]
+fn refresh_replaces_cache_and_blocklist_together_and_survives_reopen() {
+    let root = tempfile::tempdir().unwrap();
+    let service = PluginService::new(root.path().to_path_buf());
+    let approvals = manifest().permissions;
+    let linux = Platform::LinuxX86_64;
+    service
+        .refresh_index(&index("0.1.0", PACKAGE, &["retired"]))
+        .unwrap();
+    service
+        .install_indexed("animation", "0.1.0", linux, PACKAGE.to_vec())
+        .unwrap();
+    service.enable("animation", &approvals).unwrap();
+    service
+        .refresh_index(&index("0.1.0", PACKAGE, &["animation"]))
+        .unwrap();
+    assert!(matches!(
+        service.refresh_index(b"{invalid"),
+        Err(PluginError::InvalidIndex(_))
+    ));
+    drop(service);
+
+    let reopened = PluginService::new(root.path().to_path_buf());
+    let cache = reopened.cached_index().unwrap();
+    assert_eq!(cache.blocked_ids(), &BTreeSet::from(["animation".into()]));
+    assert!(cache.lookup("animation", "0.1.0", linux).is_some());
+    let installed = reopened.get("animation").unwrap();
+    assert!(installed.blocked);
+    assert!(!installed.enabled);
+    assert!(matches!(
+        reopened.enable("animation", &approvals),
+        Err(PluginError::Blocked)
+    ));
+    assert!(matches!(
+        reopened.install_indexed("animation", "0.1.0", linux, PACKAGE.to_vec()),
+        Err(PluginError::Blocked)
+    ));
+    reopened
+        .refresh_index(&index("0.1.0", PACKAGE, &[]))
+        .unwrap();
+    assert!(!reopened.get("animation").unwrap().enabled);
+}
+
+#[test]
+fn refresh_rolls_back_new_cache_and_blocks_when_disabling_fails() {
+    let root = tempfile::tempdir().unwrap();
+    let service = PluginService::new(root.path().to_path_buf());
+    service
+        .refresh_index(&index("0.1.0", PACKAGE, &["retired"]))
+        .unwrap();
+    service
+        .install_indexed(
+            "animation",
+            "0.1.0",
+            Platform::LinuxX86_64,
+            PACKAGE.to_vec(),
+        )
+        .unwrap();
+    service
+        .enable("animation", &manifest().permissions)
+        .unwrap();
+    service
+        .open()
+        .unwrap()
+        .execute_batch(
+            "
+        CREATE TRIGGER reject_disable BEFORE UPDATE OF enabled ON plugins
+        WHEN NEW.enabled = 0 BEGIN SELECT RAISE(ABORT, 'fixture'); END;
+    ",
+        )
+        .unwrap();
+
+    assert!(matches!(
+        service.refresh_index(&index("0.1.1", PACKAGE, &["animation"])),
+        Err(PluginError::Storage(_))
+    ));
+    let cached = service.cached_index().unwrap();
+    assert_eq!(cached.entries()[0].manifest.version, "0.1.0");
+    assert_eq!(cached.blocked_ids(), &BTreeSet::from(["retired".into()]));
+    let installed = service.get("animation").unwrap();
+    assert!(installed.enabled);
+    assert!(!installed.blocked);
 }
 
 #[test]

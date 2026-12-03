@@ -12,6 +12,8 @@ use std::fmt;
 pub(crate) enum PluginError {
     InvalidManifest(&'static str),
     InvalidIndex(String),
+    MarketplaceUnavailable,
+    IndexedReleaseNotFound,
     NotFound,
     Conflict,
     Scope,
@@ -28,6 +30,12 @@ impl fmt::Display for PluginError {
             }
             Self::InvalidIndex(detail) => {
                 write!(output, "invalid plugin marketplace index: {detail}")
+            }
+            Self::MarketplaceUnavailable => {
+                output.write_str("no validated marketplace index is cached")
+            }
+            Self::IndexedReleaseNotFound => {
+                output.write_str("plugin release is not in the cached index")
             }
             Self::NotFound => output.write_str("plugin is not installed"),
             Self::Conflict => {
