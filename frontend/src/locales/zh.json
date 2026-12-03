@@ -1438,6 +1438,18 @@
     "retry": "重试"
   },
   "library": {
+    "duplicateMaintenance": {
+      "run": "检查旧作品",
+      "disclosure": "Art Studio 每次读取最多 32 张图片以查找完全相同的作品。图片文件保持不变。",
+      "pending": "待检查：{{count}}{{more}}",
+      "result": "已检查：{{examined}} · 已添加：{{updated}} · 已跳过：{{skipped}}",
+      "loading": "正在检查重复图片索引…",
+      "readinessFailed": "无法检查重复图片索引。",
+      "running": "正在检查图片…",
+      "runFailed": "无法检查这批图片。",
+      "confirm": "检查这批图片",
+      "continue": "检查下一批"
+    },
     "duplicates": {
       "heading": "重复图片",
       "loading": "正在查找重复图片…",

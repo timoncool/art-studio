@@ -1466,6 +1466,18 @@
     "retry": "Réessayer"
   },
   "library": {
+    "duplicateMaintenance": {
+      "run": "Vérifier les anciennes créations",
+      "disclosure": "Art Studio lit jusqu’à 32 images à la fois pour trouver les correspondances exactes. Les fichiers image restent inchangés.",
+      "pending": "À vérifier : {{count}}{{more}}",
+      "result": "Vérifiées : {{examined}} · Ajoutées : {{updated}} · Ignorées : {{skipped}}",
+      "loading": "Vérification de l’index des doublons…",
+      "readinessFailed": "Impossible de vérifier l’index des doublons.",
+      "running": "Vérification des images…",
+      "runFailed": "Impossible de vérifier ce lot.",
+      "confirm": "Vérifier ce lot",
+      "continue": "Vérifier le lot suivant"
+    },
     "duplicates": {
       "heading": "Doublons",
       "loading": "Recherche de doublons…",

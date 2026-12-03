@@ -295,6 +295,15 @@ export const art = {
     const encoded = params.toString();
     return call<DuplicateWorksPage>(encoded ? `/works/duplicates?${encoded}` : "/works/duplicates", { signal });
   },
+  duplicateReadiness: ({ project, limit }: { project: string | null; limit: number }, signal: AbortSignal) => {
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (project !== null) query.set("project", project);
+    return call<{ remaining: number; has_more: boolean }>(`/works/duplicates/readiness?${query}`, { signal });
+  },
+  backfillDuplicates: (request: { project: string | null; limit: number; after: string | null }, signal: AbortSignal) =>
+    call<{ examined: number; updated: number; skipped: number; next: string | null }>("/works/duplicates/backfill", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal,
+    }),
   work: (id: string, polled = false) => call<Work>(`/works/${encodeURIComponent(id)}`, polled ? POLLED : {}),
   deleteWork: (id: string, keepalive = false) => call<{ deleted: string }>(`/works/${encodeURIComponent(id)}`, { method: "DELETE", keepalive }),
   /** A like takes a dislike away and the other way round; the answer carries both marks as they now are. */

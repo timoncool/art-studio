@@ -1466,6 +1466,18 @@
     "retry": "Reintentar"
   },
   "library": {
+    "duplicateMaintenance": {
+      "run": "Revisar obras anteriores",
+      "disclosure": "Art Studio lee hasta 32 imágenes por lote para encontrar coincidencias exactas. Los archivos de imagen no se modifican.",
+      "pending": "Pendientes: {{count}}{{more}}",
+      "result": "Revisadas: {{examined}} · Añadidas: {{updated}} · Omitidas: {{skipped}}",
+      "loading": "Comprobando el índice de duplicados…",
+      "readinessFailed": "No se pudo comprobar el índice de duplicados.",
+      "running": "Revisando imágenes…",
+      "runFailed": "No se pudo revisar este lote.",
+      "confirm": "Revisar este lote",
+      "continue": "Revisar siguiente lote"
+    },
     "duplicates": {
       "heading": "Duplicados",
       "loading": "Buscando duplicados…",
