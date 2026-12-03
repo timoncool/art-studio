@@ -13,6 +13,8 @@ import {
 
 
 const btn = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] text-[12px] hover:border-[var(--color-accent)] disabled:opacity-40";
+const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]";
+const buildButton = `${btn} ${focus} min-w-0 max-w-full text-left aria-disabled:opacity-40`;
 const heading = "text-[11px] uppercase tracking-[0.14em] text-[var(--color-muted)] mb-2";
 
 /** The revisions of the engine this version of the program takes, and which one is on the disk. */
@@ -46,8 +48,10 @@ function Build({ engine, build, act, busy }: { engine: EngineView; build: Backen
   const { t } = useTranslation();
   const component = build.component;
   const key = `${engine.id}-${build.id}`;
+  const updating = busy === `${key}-update`;
+  const rollingBack = busy === `${key}-back`;
   return (
-    <div className="px-3 py-2.5 space-y-1.5">
+    <div className="px-3 py-2.5 space-y-1.5 wrap-anywhere">
       <div className="flex flex-wrap items-center gap-2">
         <b className="text-[13px] font-semibold">{backendName(t, build.id)}</b>
         <span className={`text-[11px] ${build.supported ? "text-[var(--color-accent)]" : "text-[var(--color-warn)]"}`}>
@@ -59,25 +63,30 @@ function Build({ engine, build, act, busy }: { engine: EngineView; build: Backen
       </div>
       {build.reason && <p className="text-[12px] leading-snug text-[var(--color-muted)] break-words">{build.reason.text}</p>}
       {component && (
-        <p className="mono text-[10px] text-[var(--color-muted)] break-all" title={component.url ?? undefined}>
-          {t("shell.engines.sha")} {component.sha256} · {fmtBytes(component.size)}{component.listed_commit ? ` · ${component.listed_commit}` : ""}
+        <p className="mono text-[10px] text-[var(--color-muted)]" title={component.url ?? undefined}>
+          {component.sha256 && <span className="block">{t("shell.engines.sha")} {component.sha256}</span>}
+          {fmtBytes(component.size)}{component.listed_commit ? ` · ${component.listed_commit}` : ""}
         </p>
       )}
       {component && (
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           <label className="inline-flex items-center gap-1.5 text-[12px] cursor-pointer">
-            <input type="checkbox" className="h-3.5 w-3.5 accent-[var(--color-accent)]" checked={component.held} disabled={busy !== null}
+            <input type="checkbox" className={`h-3.5 w-3.5 shrink-0 accent-[var(--color-accent)] ${focus}`} checked={component.held} disabled={busy !== null}
               onChange={(e) => act(`${key}-hold`, () => holdEngine(component.id, e.target.checked))} />
             {t("shell.engines.hold")}
           </label>
-          <button type="button" className={btn} disabled={busy !== null || component.held || (component.installed && !component.update)}
-            onClick={() => act(`${key}-update`, () => updateEngine(component.id))}>
-            {busy === `${key}-update` ? <Loader2 size={12} className="animate-spin" /> : null}
-            {component.installed ? (component.update ? t("shell.engines.update", { size: fmtBytes(component.update_bytes) }) : t("shell.engines.current")) : t("shell.engines.download", { size: fmtBytes(component.update_bytes || component.size) })}
+          <button type="button" className={buildButton} aria-disabled={updating || undefined}
+            disabled={(busy !== null && !updating) || component.held || (component.installed && !component.update)}
+            onClick={() => { if (busy === null) act(`${key}-update`, () => updateEngine(component.id)); }}>
+            {updating && <Loader2 size={12} className="shrink-0 animate-spin" />}
+            <span className="min-w-0">{component.installed ? (component.update ? t("shell.engines.update", { size: fmtBytes(component.update_bytes) }) : t("shell.engines.current")) : t("shell.engines.download", { size: fmtBytes(component.update_bytes || component.size) })}</span>
           </button>
           {build.previous_commit && (
-            <button type="button" className={btn} disabled={busy !== null || build.rollback_staged} onClick={() => act(`${key}-back`, () => rollbackEngine(component.id))}>
-              <RotateCcw size={12} />{t("shell.engines.rollback", { commit: build.previous_commit })}
+            <button type="button" className={buildButton} aria-disabled={rollingBack || undefined}
+              disabled={(busy !== null && !rollingBack) || build.rollback_staged}
+              onClick={() => { if (busy === null) act(`${key}-back`, () => rollbackEngine(component.id)); }}>
+              <RotateCcw size={12} className="shrink-0" />
+              <span className="min-w-0">{t("shell.engines.rollback", { commit: build.previous_commit })}</span>
             </button>
           )}
         </div>
@@ -199,7 +208,7 @@ export default function EnginesSection() {
   };
   const data = view.value;
   return (
-    <div className="max-w-2xl space-y-5">
+    <div className="min-w-0 max-w-2xl space-y-5">
       {problem && <Problem problem={problem.shown} actions={[{ label: t("shell.problem.retry"), run: problem.again }, { label: t("shell.whatsNew.dismiss"), run: () => setProblem(null) }]} />}
       {!problem && view.error && <Problem problem={view.error} actions={[{ label: t("shell.problem.retry"), run: view.reload }]} />}
       {data?.restart_needed && <p className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-[12px]">{t("shell.engines.restart")}</p>}
@@ -212,7 +221,7 @@ export default function EnginesSection() {
       {!data && !view.error && <Loader2 size={14} className="animate-spin text-[var(--color-muted)]" />}
       {data?.engines.map((engine) => (
         <section key={engine.id} data-settings-part={`engine-${engine.id}`} className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)]/40">
-          <div className="px-3 py-2.5">
+          <div className="px-3 py-2.5 wrap-anywhere">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h4 className="text-[14px] font-semibold">{engine.name}</h4>
               <span className="mono text-[11px] text-[var(--color-muted)]">{engine.version}{engine.pin ? ` · ${t("shell.engines.pin", { pin: engine.pin })}` : ""}</span>
@@ -221,7 +230,7 @@ export default function EnginesSection() {
               {t("shell.engines.about", { author: engine.about.author, publisher: engine.about.publisher, license: engine.about.license })}
             </p>
             {engine.about.url && (
-              <a href={engine.about.url} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-[12px] text-[var(--color-accent)] hover:underline">
+              <a href={engine.about.url} target="_blank" rel="noreferrer" className={`mt-1 inline-flex items-center gap-1 text-[12px] text-[var(--color-accent)] hover:underline ${focus}`}>
                 {t("shell.engines.source")}<ExternalLink size={11} />
               </a>
             )}
@@ -236,7 +245,7 @@ export default function EnginesSection() {
         <section data-settings-part="compat">
           <h4 className={heading}>{t("shell.engines.compat.title")}</h4>
           <p className="mb-2 text-[11px] text-[var(--color-muted)]">{t("shell.engines.compat.hint", { program: data.program })}</p>
-          <CompatTable rows={data.compat} />
+          <div className="wrap-anywhere"><CompatTable rows={data.compat} /></div>
         </section>
       )}
     </div>

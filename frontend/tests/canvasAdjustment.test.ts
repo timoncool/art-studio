@@ -1,10 +1,15 @@
 import { inflateSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import {
-  adjustBrightnessContrast, commitBrightnessContrast, readAdjustmentPng, resolveAdjustmentTarget, writeAdjustmentPng,
+  adjustBrightnessContrast, applyBrightnessContrastAsLayer, commitBrightnessContrast, readAdjustmentPng,
+  resolveAdjustmentTarget, writeAdjustmentPng,
 } from "../src/components/canvas/adjustments/brightnessContrast";
-import { renderDocument } from "../src/components/canvas/canvasPixels";
-import type { CanvasHost, CanvasLayer, CanvasNode, EditorDescriptor, EditorMetadata, HashRef } from "../src/components/canvas/canvasTypes";
+import { documentApi, documentTools } from "../src/components/canvas/canvasApi";
+import { ordinaryBlend, renderDocument } from "../src/components/canvas/canvasPixels";
+import { createCanvasStore } from "../src/components/canvas/canvasStore";
+import type {
+  CanvasHost, CanvasLayer, CanvasNode, EditorDescriptor, EditorMetadata, HashRef, MediaRef, StoredDocument,
+} from "../src/components/canvas/canvasTypes";
 
 const png = (base64: string) => new Blob([Uint8Array.from(atob(base64), value => value.charCodeAt(0))], { type: "image/png" });
 const source = png("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAGklEQVR4nGNgaDjB+N+BqYFRUPYkg3bS9v8AMzIGRpQr934AAAAASUVORK5CYII=");
@@ -170,5 +175,164 @@ describe("applying a child adjustment", () => {
     draws.length = 0;
     render();
     expect(draws).toEqual([["parent", -3, 8, 0.4, "multiply"]]);
+  });
+});
+
+describe("applying an adjustment as a raster", () => {
+  const normalParent = { ...parent, node: { ...node, op: ordinaryBlend } };
+
+  it.each([
+    { fixture: source, expected: adjusted, selectedSettings: settings, depth: 8 },
+    { fixture: rgba16, expected: [26356, 26357, 33422, 1, 26358, 26359, 65535, 1011],
+      selectedSettings: { brightness: 1, contrast: 0 }, depth: 16 },
+  ])("writes straight RGBA$depth from the original PNG and leaves the filter untouched", async ({
+    fixture, expected, selectedSettings, depth,
+  }) => {
+    const pixels = await readAdjustmentPng(fixture);
+    const port = fakePort();
+    const encode = vi.fn(writeAdjustmentPng);
+    const layers = [normalParent, filter];
+    await applyBrightnessContrastAsLayer(port, normalParent, layers, fixture, pixels,
+      { brightness: 0, contrast: 0 }, "Brightness", encode);
+    expect(encode).not.toHaveBeenCalled();
+    expect(port.addLayer).toHaveBeenCalledExactlyOnceWith({
+      name: "Brightness", kind: "raster", x: -3, y: 8, opacity: 0.4, png: fixture,
+    }, { above: parent.id, hideOnAccept: true });
+    await applyBrightnessContrastAsLayer(port, normalParent, layers, fixture, pixels, selectedSettings, "Brightness", encode);
+    const output = port.addLayer.mock.calls[1][0].png;
+    expect(new DataView(await output.arrayBuffer()).getUint8(24)).toBe(depth);
+    expect([...(await readAdjustmentPng(output)).rgba]).toEqual(expected);
+    expect(port.patchLayer).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { reason: "blend mode", raster: parent, layers: [parent] },
+    { reason: "hidden raster", raster: { ...normalParent, visible: false }, layers: [normalParent] },
+    { reason: "attached mask", raster: normalParent,
+      layers: [normalParent, { ...filter, id: "other", kind: "mask" as const, visible: false }] },
+  ])("refuses an unsupported $reason before encoding or writing", async ({ raster, layers }) => {
+    const port = fakePort();
+    const encode = vi.fn(writeAdjustmentPng);
+    await expect(applyBrightnessContrastAsLayer(port, raster, layers, source, await readAdjustmentPng(source),
+      settings, "Brightness", encode)).rejects.toMatchObject({ code: "canvas_adjustment_apply_as_layer_unsupported" });
+    expect(encode).not.toHaveBeenCalled();
+    expect(port.prepare).not.toHaveBeenCalled();
+    expect(port.addLayer).not.toHaveBeenCalled();
+  });
+
+  it.each(["cancel", "selection change", "source change", "encoding failure"] as const)(
+    "does not write on %s during encoding", async reason => {
+      const session = { cancelled: false, selected: filter.id, generation: 0 };
+      const port = {
+        ...fakePort(),
+        check() {
+          if (session.cancelled || session.selected !== filter.id || session.generation !== 0) throw new Error("stale");
+        },
+      };
+      let release!: () => void;
+      const wait = new Promise<void>(resolve => { release = resolve; });
+      const encode = vi.fn(async () => {
+        await wait;
+        if (reason === "encoding failure") throw new Error("cannot encode");
+        return source;
+      });
+      const task = applyBrightnessContrastAsLayer(port, normalParent, [normalParent, filter], source,
+        await readAdjustmentPng(source), settings, "Brightness", encode);
+      expect(encode).toHaveBeenCalledOnce();
+      if (reason === "cancel") session.cancelled = true;
+      if (reason === "selection change") session.selected = parent.id;
+      if (reason === "source change") session.generation++;
+      release();
+      await expect(task).rejects.toThrow(reason === "encoding failure" ? "cannot encode" : "stale");
+      expect(port.addLayer).not.toHaveBeenCalled();
+    },
+  );
+
+  it("replaces the composite once and undoes the insertion and hide in one edit", async () => {
+    const original = { ...normalParent.node, png: { hash: "parent" } };
+    const rendition = { ...original, png: { hash: "filter" } };
+    const root: StoredDocument = {
+      pid: "project", id: "canvas", head: "root", active: "root", revision: 1,
+      document: { width: 20, height: 20, merged: { hash: "merged" }, work_ids: [], stack: [rendition, original],
+        edit_metadata: { art_studio_canvas: { version: 1, layers: [
+          { id: filter.id, kind: "filter", locked: false, meta: filter.meta },
+          { id: parent.id, kind: "raster", locked: false },
+        ] } } },
+      steps: [{ id: "root", timestamp: 1, parent: null, reason: "open" }], points: [],
+    };
+    let current = root;
+    const toHash = (ref: MediaRef): HashRef => "hash" in ref ? ref : { hash: ref.input_id };
+    const api: typeof documentApi = {
+      ...documentApi,
+      discover: vi.fn(async () => new Set(documentTools)),
+      get: vi.fn(async () => current),
+      save: vi.fn<typeof documentApi.save>(async (_pid, _id, { document }) => {
+        const stack = document.stack.map(layer => {
+          if (layer.kind !== "layer") throw new Error("Expected flat fixture");
+          return { ...layer, png: toHash(layer.png) };
+        });
+        current = { ...root, head: "applied", active: "applied", revision: 2,
+          document: { ...document, stack, merged: toHash(document.merged) },
+          steps: [{ id: "applied", timestamp: 2, parent: "root", reason: "edit" }, ...root.steps] };
+        return current;
+      }),
+      checkout: vi.fn(async (_pid, _id, step) => {
+        if (step !== root.head) throw new Error("Expected undo to root");
+        current = { ...root, revision: 3 };
+        return current;
+      }),
+      media: vi.fn(async (_pid, _id, hash) => {
+        if (hash !== "parent") throw new Error("Expected original raster pixels");
+        return source;
+      }),
+      upload: vi.fn(async (blob) => ({ input_id: blob === source ? "merged" : "baked" })),
+    };
+    const store = createCanvasStore(api, async () => source);
+    const state = store.getState();
+    await state.openProject(root.pid, root.id);
+    const key = store.getState().active!;
+    const tab = () => store.getState().tabs[key];
+    const target = resolveAdjustmentTarget(tab().layers, tab().activeLayerId);
+    if (typeof target === "string") throw new Error(target);
+    const pixels = await state.layerPixels(key, target.parent.id);
+    const port = {
+      ...fakePort(),
+      check() {
+        expect(tab().generation).toBe(0);
+        expect(tab().activeLayerId).toBe(filter.id);
+      },
+      prepare: async () => { expect(await state.flush(key)).toBe(true); },
+      addLayer: vi.fn<CanvasHost["addLayer"]>(async (draft, placement) => state.addLayer(key, draft, placement).id),
+    };
+    const draws: string[] = [];
+    const context = {
+      canvas: { width: 20, height: 20 }, save: vi.fn(), restore: vi.fn(), resetTransform: vi.fn(), setTransform: vi.fn(),
+      clearRect: vi.fn(), beginPath: vi.fn(), clip: vi.fn(), rect: vi.fn(), globalAlpha: 1, globalCompositeOperation: "",
+      drawImage(image: string) { draws.push(image); },
+    };
+    const render = () => {
+      draws.length = 0;
+      renderDocument(context as unknown as CanvasRenderingContext2D, tab().descriptor, tab().tags,
+        ref => (ref as HashRef).hash as unknown as ImageBitmap, { scale: 1, x: 0, y: 0 });
+      return [...draws];
+    };
+    expect(render()).toEqual(["filter"]);
+    await applyBrightnessContrastAsLayer(port, target.parent, tab().layers, pixels, await readAdjustmentPng(pixels),
+      settings, "Brightness");
+    expect(await state.flush(key)).toBe(true);
+    expect(api.save).toHaveBeenCalledOnce();
+    expect(tab().layers).toMatchObject([
+      { id: filter.id, visible: true, meta: filter.meta, node: rendition },
+      { kind: "raster", name: "Brightness", x: -3, y: 8, opacity: 0.4, visible: true },
+      { id: parent.id, visible: false, node: { ...original, visible: false } },
+    ]);
+    expect(render()).toEqual(["baked"]);
+    await state.undoEdit(key, tab().generation);
+    expect(api.checkout).toHaveBeenCalledExactlyOnceWith(root.pid, root.id, root.head, 2);
+    expect(tab().layers).toMatchObject([
+      { id: filter.id, visible: true, meta: filter.meta, node: rendition },
+      { id: parent.id, visible: true, node: original },
+    ]);
+    expect(render()).toEqual(["filter"]);
   });
 });

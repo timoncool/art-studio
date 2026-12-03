@@ -11,6 +11,7 @@ import { useKept } from "../src/components/create/form/kept";
 import type { ModelInstall } from "../src/components/create/useModelInstall";
 import { useFamilies } from "../src/components/models/familiesStore";
 import type { ModelCard } from "../src/lib/art";
+import { useFrame } from "../src/lib/frame";
 import en from "../src/locales/en.json";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -34,6 +35,7 @@ await i18n.init({
     ...en, a11y: { ...en.a11y, fieldHelp: "Field help" },
     create: { ...en.create, form: { ...en.create.form, help: {
       defaultValue: "Default: {{value}}.", range: "Range: {{min}} to {{max}}.", enabledWhen: "Available when {{name}} is set to {{value}}.",
+      requiredField: "Required: {{name}}",
     } } },
   } } },
 });
@@ -43,6 +45,7 @@ let root: Root;
 const originalCreate = useCreate.getState();
 const originalKept = useKept.getState();
 const originalFamilies = useFamilies.getState();
+const originalFrame = useFrame.getState();
 
 beforeEach(() => {
   vi.stubGlobal("innerWidth", 240);
@@ -61,14 +64,15 @@ afterEach(() => {
   useCreate.setState(originalCreate);
   useKept.setState(originalKept);
   useFamilies.setState(originalFamilies);
+  useFrame.setState(originalFrame);
   vi.unstubAllGlobals();
 });
 
-function mountCreate(onSubmit = vi.fn(), onKeyDown = vi.fn()) {
+function mountCreate(onSubmit = vi.fn(), onKeyDown = vi.fn(), selectedModel = model) {
   act(() => root.render(createElement(I18nextProvider, { i18n },
     createElement("form", { className: "cr-screen panel-open", onSubmit, onKeyDown },
-      createElement(Composer, { model, busy: false, busyPct: null, task: null }),
-      createElement(Panel, { model, install, open: true }),
+      createElement(Composer, { model: selectedModel, busy: false, busyPct: null, task: null }),
+      createElement(Panel, { model: selectedModel, install, open: true }),
     ),
   )));
 }
@@ -90,6 +94,38 @@ function openRow(name: string) {
 const tooltip = () => document.querySelector<HTMLElement>('[role="tooltip"]');
 
 describe("Create field help", () => {
+  it("opens the empty-prompt reason by keyboard instead of launching, then launches a valid draft", () => {
+    const submit = vi.fn();
+    const launch = vi.fn(async () => false);
+    useCreate.setState({ prompt: "", plan: { state: "idle" }, press: launch });
+    mountCreate(submit);
+
+    const reason = en.create.launch.problem.emptyPrompt;
+    const blockedLabel = i18n.t("create.launch.problems", { label: en.create.go, count: 1 });
+    const blocked = host.querySelector<HTMLButtonElement>(`button[aria-label="${blockedLabel}: ${reason}"]`)!;
+    const problems = () => host.querySelector<HTMLElement>(`[role="group"][aria-label="${en.create.launch.problemList}"]`);
+    expect(blocked.getAttribute("aria-expanded")).toBe("false");
+    expect(problems()).toBeNull();
+    act(() => blocked.focus());
+    expect(document.activeElement).toBe(blocked);
+    // Happy DOM does not synthesize the native button click for Enter.
+    if (!press("Enter").defaultPrevented) act(() => blocked.click());
+    expect(blocked.getAttribute("aria-expanded")).toBe("true");
+    expect(problems()?.querySelector("li")?.textContent).toContain(reason);
+    expect(document.activeElement).toBe(host.querySelector(`textarea[placeholder="${en.create.placeholder}"]`));
+    expect(submit).not.toHaveBeenCalled();
+    expect(launch).not.toHaveBeenCalled();
+
+    act(() => useCreate.setState({ prompt: "A tree" }));
+    expect(problems()).toBeNull();
+    const ready = host.querySelector<HTMLButtonElement>(`button[aria-label="${en.create.go}"]`)!;
+    act(() => ready.focus());
+    expect(document.activeElement).toBe(ready);
+    if (!press("Enter").defaultPrevented) act(() => ready.click());
+    expect(launch).toHaveBeenCalledExactlyOnceWith({ ahead: false });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it("reads guidance and disabled fields by keyboard at narrow width without submitting", () => {
     const submit = vi.fn();
     const formKey = vi.fn();
@@ -156,6 +192,69 @@ describe("Create field help", () => {
     expect(existing.parentElement!.tabIndex).toBe(-1);
     act(() => existing.focus());
     expect(tooltip()?.textContent).toBe("Button explanation.");
+  });
+
+  it("names the missing required setting before Advanced is opened", () => {
+    const requiredModel: ModelCard = {
+      ...model, id: "required", params: [
+        { ...model.params[0], required: true },
+        { ...model.params[1], key: "offset", required: true, default: 0, min: 0, enabled_if: undefined },
+        { ...model.params[1], required: true, default: null },
+        { ...model.params[2], required: true, default: [] },
+      ],
+    };
+    const submit = vi.fn();
+    const launch = vi.fn(async () => false);
+    const openHelp = vi.fn();
+    useFrame.setState({ openHelp });
+    useCreate.setState({ models: [requiredModel, model], modelId: requiredModel.id, press: launch });
+    mountCreate(submit, vi.fn(), requiredModel);
+    const row = [...host.querySelectorAll<HTMLButtonElement>("button.cr-layer")]
+      .find((button) => button.textContent?.startsWith(en.create.form.advanced))!;
+    const summary = row.querySelector(".cr-lv")!;
+    const setRaw = (raw: Record<string, unknown>) => act(() => useCreate.setState({ raw }));
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    expect(summary.textContent).toBe(en.create.form.asModel);
+    setRaw({ advanced: true });
+    expect(summary.textContent).toBe("Required: Detail radius");
+    expect(host.querySelector(".cr-fields")).toBeNull();
+
+    openRow(en.create.form.advanced);
+    const missing = host.querySelector('fieldset[aria-invalid="true"] input[aria-label="Detail radius"]')!;
+    expect(missing.closest("fieldset")?.querySelector('[role="alert"]')?.textContent).toBe(en.setup.required);
+    const fieldHelp = missing.closest("fieldset")!.querySelector<HTMLElement>("legend .hint-mark")!;
+    act(() => fieldHelp.focus());
+    expect(tooltip()?.textContent).toContain("Measured in pixels.");
+    expect(press(" ").defaultPrevented).toBe(true);
+    expect(press("Enter").defaultPrevented).toBe(true);
+    act(() => row.focus());
+    // Happy DOM does not synthesize the native click for Space.
+    if (!press(" ").defaultPrevented) act(() => row.click());
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+
+    setRaw({ advanced: true, detail: 2 });
+    expect(summary.textContent).toBe("Required: effects");
+    setRaw({ advanced: true, detail: 2, effects: ["bright"] });
+    expect(summary.textContent).toBe(i18n.t("create.form.changedN", { n: 3 }));
+    setRaw({ advanced: true });
+    expect(summary.textContent).toBe("Required: Detail radius");
+    act(() => useKept.setState({ defaults: { [requiredModel.id]: { "raw.detail": 3 } } }));
+    expect(summary.textContent).toBe("Required: effects");
+    setRaw({ advanced: false });
+    expect(summary.textContent).toBe(en.create.form.asModel);
+    setRaw({ advanced: true });
+    act(() => useCreate.setState({ modelId: model.id, raw: {} }));
+    mountCreate(submit);
+    expect(summary.textContent).toBe(en.create.form.asModel);
+
+    const panelHelp = host.querySelector<HTMLButtonElement>(`.cr-panel button[aria-label="${en.frame.hints.panel}"]`)!;
+    act(() => panelHelp.focus());
+    expect(press("F1").defaultPrevented).toBe(true);
+    expect(openHelp).toHaveBeenCalledWith("settings");
+    expect(host.textContent).toContain("It cannot be made as set: The requested size is unavailable.");
+    expect(host.querySelectorAll("button.cr-main")).toHaveLength(1);
+    expect(submit).not.toHaveBeenCalled();
+    expect(launch).not.toHaveBeenCalled();
   });
 
   it("refreshes the outside-fold summary without adding a principal action", () => {

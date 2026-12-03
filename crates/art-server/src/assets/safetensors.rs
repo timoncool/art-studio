@@ -41,6 +41,119 @@ pub(crate) fn header(bytes: &[u8]) -> Result<Map<String, Value>, HeaderError> {
     serde_json::from_slice(json).map_err(|error| HeaderError::NotSafetensors(error.to_string()))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExportHeaderError {
+    InvalidHomeRoots,
+    InvalidHeader,
+    KnownHomeRoot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExportHomeRoot<'a> {
+    Posix(&'a str),
+    Windows(&'a str),
+}
+
+/// Checks literal occurrences of configured home roots, not whether the artifact is safe to publish.
+pub(crate) fn check_export_header_for_known_home_roots(
+    bytes: &[u8],
+    home_roots: &[ExportHomeRoot<'_>],
+) -> Result<(), ExportHeaderError> {
+    if home_roots.is_empty() {
+        return Err(ExportHeaderError::InvalidHomeRoots);
+    }
+    let roots = home_roots.iter().copied().map(HomeRoot::parse).collect::<Result<Vec<_>, _>>()?;
+    header(bytes).map_err(|_| ExportHeaderError::InvalidHeader)?;
+    let length = length(bytes).ok_or(ExportHeaderError::InvalidHeader)? as usize;
+
+    // A JSON map drops earlier values for duplicate keys; scan the validated string tokens instead.
+    let mut json = &bytes[8..8 + length];
+    while let Some(start) = json.iter().position(|&byte| byte == b'"') {
+        let mut escaped = false;
+        let end = json[start + 1..].iter().position(|&byte| {
+            let closing_quote = byte == b'"' && !escaped;
+            escaped = byte == b'\\' && !escaped;
+            closing_quote
+        }).ok_or(ExportHeaderError::InvalidHeader)? + start + 1;
+        let decoded: String = serde_json::from_slice(&json[start..=end])
+            .map_err(|_| ExportHeaderError::InvalidHeader)?;
+        if roots.iter().any(|root| root.occurs_in(&decoded)) {
+            return Err(ExportHeaderError::KnownHomeRoot);
+        }
+        json = &json[end + 1..];
+    }
+    Ok(())
+}
+
+struct HomeRoot {
+    path: String,
+    windows: bool,
+}
+
+impl HomeRoot {
+    fn parse(root: ExportHomeRoot<'_>) -> Result<Self, ExportHeaderError> {
+        let invalid = ExportHeaderError::InvalidHomeRoots;
+        let (path, windows) = match root {
+            ExportHomeRoot::Posix(path) => (path.to_owned(), false),
+            ExportHomeRoot::Windows(path) => (path.replace('\\', "/").to_lowercase(), true),
+        };
+        let drive = windows
+            && matches!(path.as_bytes(), [letter, b':', b'/', ..] if letter.is_ascii_alphabetic());
+        let double_slash = path.starts_with("//");
+        let components = if drive {
+            &path[3..]
+        } else if double_slash {
+            &path[2..]
+        } else if !windows {
+            path.strip_prefix('/').ok_or(invalid)?
+        } else {
+            return Err(invalid);
+        };
+        let components = components.trim_end_matches('/');
+        if double_slash && (components.is_empty() || (windows && !components.contains('/'))) {
+            return Err(invalid);
+        }
+        let invalid_component = |part: &str| {
+            matches!(part, "" | "." | "..") || (windows && (
+                part.ends_with([' ', '.'])
+                || part.chars().any(|ch| ch.is_control() || matches!(ch, ':' | '?' | '*' | '"' | '<' | '>' | '|'))
+            ))
+        };
+        if path.contains('\0') || (!components.is_empty() && components.split('/').any(invalid_component)) {
+            return Err(ExportHeaderError::InvalidHomeRoots);
+        }
+
+        let trimmed = path.trim_end_matches('/');
+        let path = if components.is_empty() {
+            if drive { path[..3].to_owned() } else { "/".to_owned() }
+        } else {
+            trimmed.to_owned()
+        };
+        Ok(Self { path, windows })
+    }
+
+    fn occurs_in(&self, text: &str) -> bool {
+        let normalized;
+        let text = if self.windows {
+            normalized = text.replace('\\', "/").to_lowercase();
+            normalized.as_str()
+        } else {
+            text
+        };
+        let delimiter = |ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | '\x60' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '=' | ',' | ';');
+        text.match_indices(self.path.as_str()).any(|(start, matched)| {
+            let before = text[..start].chars().next_back();
+            let suffix = &text[start + matched.len()..];
+            let colon = suffix.strip_prefix(':').is_some_and(|rest| {
+                self.windows || rest.chars().next().is_none_or(delimiter)
+            });
+            before.is_none_or(|ch| delimiter(ch) || ch == ':')
+                && (self.path.ends_with('/') || colon
+                    || suffix.chars().next().is_none_or(|ch| delimiter(ch) || ch == '/'))
+        })
+    }
+}
+
 /// `__metadata__` of a header; empty when the file carries none.
 pub(crate) fn metadata_in(header: &Map<String, Value>) -> Result<Map<String, Value>, HeaderError> {
     match header.get("__metadata__") {
@@ -60,10 +173,25 @@ pub(crate) fn metadata(bytes: &[u8]) -> Result<Map<String, Value>, HeaderError> 
     metadata_in(&header(bytes)?)
 }
 
-/// The header of a file on disk: only its header is read.
+/// The header of a file on disk, with tensor ends checked against the file length without reading weights.
 pub(crate) fn header_of(path: &Path) -> Result<Map<String, Value>, HeaderError> {
-    let file = std::fs::File::open(path).map_err(|error| HeaderError::Io(format!("{}: {error}", path.display())))?;
-    header(&read_header(&file, path)?)
+    let io = |error: std::io::Error| HeaderError::Io(format!("{}: {error}", path.display()));
+    let file = std::fs::File::open(path).map_err(io)?;
+    let bytes = read_header(&file, path)?;
+    let header = header(&bytes)?;
+    let payload_bytes = file.metadata().map_err(io)?.len().checked_sub(bytes.len() as u64)
+        .ok_or_else(|| HeaderError::NotSafetensors("the file ends before the header does".into()))?;
+    for name in tensor_names(&header) {
+        let end = header[name].get("data_offsets")
+            .and_then(Value::as_array)
+            .filter(|offsets| offsets.len() == 2)
+            .and_then(|offsets| offsets[1].as_u64())
+            .ok_or_else(|| HeaderError::NotSafetensors("a tensor has no valid data_offsets end".into()))?;
+        if end > payload_bytes {
+            return Err(HeaderError::NotSafetensors(format!("a tensor ends at payload byte {end}, but only {payload_bytes} payload bytes are present")));
+        }
+    }
+    Ok(header)
 }
 
 /// The exact bounded header bytes, including their length prefix, from an already opened file.
@@ -146,5 +274,68 @@ pub(crate) fn facts(metadata: &Map<String, Value>) -> Facts {
         kind: lora.then_some(Kind::Lora),
         tags: tags(metadata),
         modelspec: metadata.iter().filter_map(|(key, value)| Some((key.strip_prefix("modelspec.")?.to_string(), value.clone()))).collect(),
+    }
+}
+
+#[cfg(test)]
+mod publication_tests {
+    use crate::assets::{
+        check_export_header_for_known_home_roots as check, ExportHeaderError,
+        ExportHomeRoot::{Posix, Windows},
+    };
+
+    fn framed(json: &str) -> Vec<u8> {
+        let mut bytes = (json.len() as u64).to_le_bytes().to_vec();
+        bytes.extend_from_slice(json.as_bytes());
+        bytes
+    }
+
+    #[test]
+    fn publication_home_root_leaks() {
+        let roots = [Windows(r"C:\Users\Example"), Posix("/home/example/")];
+        for json in [
+            r#"{"__metadata__":{"source":"Loaded from c:\\USERS\\Example/datasets"}}"#,
+            r#"{"__metadata__":{"source":"C:/users/EXAMPLE"}}"#,
+            r#"{"\u002fhome/example/weights":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#,
+            r#"{"__metadata__":{"/home/example":"source"}}"#,
+            r#"{"__metadata__":{"source":"/home/example","source":"clean"}}"#,
+            r#"{"__metadata__":{"source":"permission denied at /home/example:"}}"#,
+            r#"{"__metadata__":{"source":"/home/example: permission denied"}}"#,
+            r#"{"__metadata__":{"source":"C:/users/example:stream"}}"#,
+        ] {
+            assert_eq!(check(&framed(json), &roots), Err(ExportHeaderError::KnownHomeRoot));
+        }
+        let clean = framed(r#"{"__metadata__":{"notes":"C:\\Users\\Example-backup /home/example2 /home/example.txt prefix/home/example /home/Example home/example"}}"#);
+        assert_eq!(check(&clean, &roots), Ok(()));
+        assert_eq!(check(&clean[..clean.len() - 1], &roots), Err(ExportHeaderError::InvalidHeader));
+        assert_eq!(check(&framed(r#"{"__metadata__":"/home/example""#), &roots), Err(ExportHeaderError::InvalidHeader));
+        for invalid in [
+            &[][..],
+            &[Posix("")][..],
+            &[Posix("home/example")][..],
+            &[Posix(r"C:\Users\Example")][..],
+            &[Windows("/home/example")][..],
+            &[Windows(r"C:Users\Example")][..],
+            &[Windows(r"\\server")][..],
+            &[Windows(r"\\?\C:\Users\Example")][..],
+            &[Windows(r"\\server\share\..")][..],
+        ] {
+            assert_eq!(check(&clean, invalid), Err(ExportHeaderError::InvalidHomeRoots));
+        }
+
+        for (root, leaked, clean) in [
+            (Posix(r"/\home/Example"), r"/\home/Example/work", "//home/Example/work"),
+            (Posix("/home/Example"), "/home/Example/work", "/home/example/work"),
+            (Posix("//home/Example"), "//home/Example/work", "//home/example/work"),
+            (Posix("/home/example"), "/home/example/work", r"/home/example\work"),
+            (Posix("/home/example"), "/home/example:", "/home/example:sibling"),
+            (Windows(r"\\Server\Share\Home"), "//server/share/HOME/work", "//server/share/home-backup"),
+            (Windows("//Server/Share/Home"), r"\\server\share\HOME/work", r"prefix\\server\share\home"),
+        ] {
+            let leaked = serde_json::json!({ "__metadata__": { "source": leaked } }).to_string();
+            let clean = serde_json::json!({ "__metadata__": { "source": clean } }).to_string();
+            assert_eq!(check(&framed(&leaked), &[root]), Err(ExportHeaderError::KnownHomeRoot));
+            assert_eq!(check(&framed(&clean), &[root]), Ok(()));
+        }
     }
 }

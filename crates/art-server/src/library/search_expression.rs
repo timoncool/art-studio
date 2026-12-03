@@ -1,6 +1,13 @@
 const MAX_BYTES: usize = 4096;
 const MAX_TERMS: usize = 64;
 const MAX_DEPTH: usize = 16;
+pub(super) const MATCH_MEMBERSHIP: &str = "n IN (SELECT rowid FROM works_text WHERE works_text MATCH ?)";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CompiledExpression {
+    pub(super) predicate: String,
+    pub(super) matches: Vec<String>,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SearchExpressionErrorKind {
@@ -45,13 +52,14 @@ enum TokenKind<'a> {
     Phrase(&'a str),
     And,
     Or,
+    Minus,
     Left,
     Right,
 }
 
 impl TokenKind<'_> {
     fn starts_term(self) -> bool {
-        matches!(self, Self::Word(_) | Self::Phrase(_) | Self::Left)
+        matches!(self, Self::Word(_) | Self::Phrase(_) | Self::Left | Self::Minus)
     }
 }
 
@@ -65,9 +73,53 @@ enum Expression<'a> {
     Literal(&'a str),
     All(Vec<Expression<'a>>),
     Any(Vec<Expression<'a>>),
+    Exclude(Box<Expression<'a>>),
 }
 
 impl Expression<'_> {
+    fn has_exclusion(&self) -> bool {
+        match self {
+            Self::Literal(_) => false,
+            Self::All(children) | Self::Any(children) => children.iter().any(Self::has_exclusion),
+            Self::Exclude(_) => true,
+        }
+    }
+
+    fn write_predicate(&self, out: &mut CompiledExpression) {
+        // Positive subtrees can still use one index lookup and retain the same cursor scope.
+        if !self.has_exclusion() {
+            let mut matching = String::new();
+            self.write_match(&mut matching);
+            out.predicate.push_str(MATCH_MEMBERSHIP);
+            out.matches.push(matching);
+            return;
+        }
+
+        let (children, connector) = match self {
+            Self::Exclude(operand) => {
+                out.predicate.push_str("NOT (");
+                operand.write_predicate(out);
+                out.predicate.push(')');
+                return;
+            }
+            Self::All(children) => (children, " AND "),
+            Self::Any(children) => (children, " OR "),
+            Self::Literal(_) => unreachable!("a literal has no exclusion"),
+        };
+        if children.len() == 1 {
+            children[0].write_predicate(out);
+            return;
+        }
+        out.predicate.push('(');
+        for (index, child) in children.iter().enumerate() {
+            if index != 0 {
+                out.predicate.push_str(connector);
+            }
+            child.write_predicate(out);
+        }
+        out.predicate.push(')');
+    }
+
     fn write_match(&self, out: &mut String) {
         let (children, connector) = match self {
             Self::Literal(value) => {
@@ -83,6 +135,7 @@ impl Expression<'_> {
             }
             Self::All(children) => (children, " AND "),
             Self::Any(children) => (children, " OR "),
+            Self::Exclude(_) => unreachable!("only positive subtrees compile to FTS MATCH"),
         };
         if children.len() == 1 {
             children[0].write_match(out);
@@ -117,6 +170,7 @@ fn lex(text: &str) -> Result<Vec<Token<'_>>, SearchExpressionError> {
         let (kind, end) = match character {
             ',' => (TokenKind::And, single),
             '|' => (TokenKind::Or, single),
+            '-' => (TokenKind::Minus, single),
             '(' => (TokenKind::Left, single),
             ')' => (TokenKind::Right, single),
             '"' => {
@@ -222,6 +276,15 @@ impl<'a> Parser<'a> {
         })?;
         match token.kind {
             TokenKind::Word(value) | TokenKind::Phrase(value) => Ok(Expression::Literal(value)),
+            TokenKind::Minus => {
+                if !self.peek().is_some_and(|next| next.kind.starts_term()) {
+                    return Err(token.span.error(self.text, Error::ExpectedTerm));
+                }
+                if depth == MAX_DEPTH {
+                    return Err(token.span.error(self.text, Error::TooDeep));
+                }
+                Ok(Expression::Exclude(Box::new(self.term(depth + 1)?)))
+            }
             TokenKind::Left => {
                 if depth == MAX_DEPTH {
                     return Err(token.span.error(self.text, Error::TooDeep));
@@ -255,10 +318,10 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// Compiles a text-only expression for a bound FTS5 MATCH parameter.
+/// Compiles a SQL predicate with bound FTS5 MATCH parameters.
 /// Whitespace and comma join terms with AND, which takes precedence over OR.
 /// Errors name half-open UTF-16 offsets for the input field.
-pub(crate) fn parse_search_expression(text: &str) -> Result<Option<String>, SearchExpressionError> {
+pub(super) fn parse_search_expression(text: &str) -> Result<Option<CompiledExpression>, SearchExpressionError> {
     use SearchExpressionErrorKind as Error;
 
     if text.len() > MAX_BYTES {
@@ -293,8 +356,8 @@ pub(crate) fn parse_search_expression(text: &str) -> Result<Option<String>, Sear
     if let Some(token) = parser.peek() {
         return Err(token.span.error(text, Error::UnexpectedClose));
     }
-    let mut compiled = String::new();
-    expression.write_match(&mut compiled);
+    let mut compiled = CompiledExpression { predicate: String::new(), matches: Vec::new() };
+    expression.write_predicate(&mut compiled);
     Ok(Some(compiled))
 }
 
@@ -304,7 +367,10 @@ mod tests {
     use SearchExpressionErrorKind as Error;
 
     fn compiled(text: &str) -> String {
-        parse_search_expression(text).unwrap().unwrap()
+        let expression = parse_search_expression(text).unwrap().unwrap();
+        assert_eq!(expression.predicate, MATCH_MEMBERSHIP);
+        let [matching] = expression.matches.try_into().unwrap();
+        matching
     }
 
     fn issue(text: &str, kind: Error, start_utf16: usize, end_utf16: usize) {
@@ -339,6 +405,8 @@ mod tests {
     #[test]
     fn search_expression_reports_exact_utf16_spans() {
         issue("🦊red | ", Error::ExpectedTerm, 6, 7);
+        issue("🦊red -", Error::ExpectedTerm, 6, 7);
+        issue("(-)", Error::ExpectedTerm, 1, 2);
         issue("🦊red, \"blue", Error::UnclosedQuote, 7, 12);
         issue("fox | | lake", Error::ExpectedTerm, 6, 7);
         issue("fox (lake", Error::UnclosedGroup, 4, 5);
@@ -357,6 +425,10 @@ mod tests {
         let at_term_limit = "a ".repeat(MAX_TERMS);
         assert!(parse_search_expression(&at_term_limit).unwrap().is_some());
         issue(&(at_term_limit + "b"), Error::TooManyTerms, 128, 129);
+        let at_term_limit = "-a ".repeat(MAX_TERMS);
+        assert!(parse_search_expression(&at_term_limit).unwrap().is_some());
+        issue(&(at_term_limit + "-b"), Error::TooManyTerms, 193, 194);
+        issue(&format!("{}a", "-".repeat(MAX_DEPTH + 1)), Error::TooDeep, MAX_DEPTH, MAX_DEPTH + 1);
         let nested = |depth: usize| format!("{}x{}", "(".repeat(depth), ")".repeat(depth));
         assert_eq!(compiled(&nested(MAX_DEPTH)), r#""x""#);
         issue(

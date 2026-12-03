@@ -5,6 +5,7 @@ import { art, type ModelCard } from "../../lib/art";
 import { useFloatable } from "../../lib/useFloatable";
 import Hint from "../Hint";
 import PanelHelp from "../shell/PanelHelp";
+import { useSettingsGeometry } from "../shell/framePanels";
 import ModelFit from "./ModelFit";
 import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
@@ -129,7 +130,9 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const [sizesOpen, setSizesOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
   const size = useSize(model);
-  const float = useFloatable("create.settings", { x: window.innerWidth - 380, y: 72 });
+  const geometry = useSettingsGeometry((s) => s.geometry);
+  const writeGeometry = useSettingsGeometry((s) => s.write);
+  const float = useFloatable("create.settings", { x: window.innerWidth - 380, y: 72 }, { geometry, writeGeometry });
   useEffect(() => {
     const stop = followLaunches();
     return () => {

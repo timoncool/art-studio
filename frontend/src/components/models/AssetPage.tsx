@@ -46,6 +46,7 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
   );
   const base = baseWord(asset, families);
   const words = asset.triggers.map((one) => one.word);
+  const frequencyFormat = new Intl.NumberFormat(i18n.language);
   const date = asset.installed_at === null ? null : new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(asset.installed_at * 1000);
   const { origin } = asset;
   const toSite = () => {
@@ -131,7 +132,17 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
               <section className="md-block">
                 <span className="md-kick">{t("models.page.triggers")}</span>
                 <div className="md-words">
-                  {words.map((word) => <button key={word} type="button" className="md-pick" onClick={() => { addToPrompt([word]); setAdded(true); }}>{word}</button>)}
+                  {words.map((word) => {
+                    const count = asset.header?.tags.find((tag) => tag.word === word)?.count;
+                    const frequency = typeof count === "number" && Number.isInteger(count) && count > 0
+                      ? frequencyFormat.format(count)
+                      : null;
+                    return (
+                      <button key={word} type="button" className="md-pick" aria-label={word} onClick={() => { addToPrompt([word]); setAdded(true); }}>
+                        {word}{frequency !== null && <small> ({frequency})</small>}
+                      </button>
+                    );
+                  })}
                 </div>
                 <div className="md-acts">
                   <button type="button" className="md-btn" onClick={() => { addToPrompt(words); setAdded(true); }}>{t("models.page.allToPrompt")}</button>

@@ -19,7 +19,14 @@ export default function HistoryPanel({ anchor, onClose, onUse }: { anchor: RefOb
   const [error, setError] = useState<string | null>(null);
   const [ask, setAsk] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => {
+    const editor = anchor.current?.closest(".cr-composer")?.querySelector<HTMLTextAreaElement>('textarea[data-key-area="prompt"]');
+    const frame = window.requestAnimationFrame(() => input.current?.focus());
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (editor?.isConnected) editor.focus();
+    };
+  }, [anchor]);
   useEffect(() => {
     let live = true;
     const timer = window.setTimeout(() => {
@@ -39,7 +46,6 @@ export default function HistoryPanel({ anchor, onClose, onUse }: { anchor: RefOb
       if (event.key !== "Escape") return;
       event.stopPropagation();
       onClose();
-      anchor.current?.focus();
     };
     document.addEventListener("mousedown", away);
     document.addEventListener("keydown", key, true);

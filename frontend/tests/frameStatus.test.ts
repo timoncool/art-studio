@@ -1,4 +1,11 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { createInstance } from "i18next";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
+import { describe, expect, it, vi } from "vitest";
+import ResourceMonitor from "../src/components/ResourceMonitor";
+import { api, type HwSnapshot } from "../src/lib/api";
 import { chipsOf, type StatusFacts } from "../src/lib/statusChips";
 import { COMPACT_BELOW, RAIL_ICONS_BELOW, TIGHT_BELOW, headerLevel, inMenu, placeOf, railShowsWords } from "../src/lib/headerLevels";
 import { HELP_TOPICS, searchHelp } from "../src/lib/helpTopics";
@@ -56,6 +63,54 @@ describe("the chips of the status line", () => {
   it("keep one order: device, run mode, model, queue, gallery, autosave, notices", () => {
     expect(ids({ online: true, device: "gpu", runMode: "cloud", loaded: { name: "m", vramBytes: null }, queue: { waiting: 1, paused: false }, unseenErrors: 1, autosave: "saved", gallery: 0 }))
       .toEqual(["device", "runMode", "model", "queue", "gallery", "autosave", "notices"]);
+  });
+});
+
+describe("the resource meter", () => {
+  it("distinguishes measured zero and a missing counter, and retains the last reading while a poll is hung", async () => {
+    const snapshot: HwSnapshot = {
+      gpuName: "Synthetic GPU", gpuUtilization: 0, temperature: 0,
+      totalVram: 8 * 1024 ** 3, usedVram: 0, freeVram: 8 * 1024 ** 3,
+      powerDraw: 0, powerLimit: 0, totalRam: 0, usedRam: 0, processRam: 0, message: "",
+    };
+    const hung = new Promise<HwSnapshot>(() => {});
+    const i18n = createInstance();
+    await i18n.init({ resources: { en: { translation: en } }, lng: "en" });
+    const host = document.createElement("header");
+    const dock = document.createElement("div");
+    dock.id = "dock-slot";
+    host.append(dock);
+    document.body.append(host);
+    const root = createRoot(host.appendChild(document.createElement("div")));
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ loaded: { busy: false } })));
+    vi.useFakeTimers();
+    const read = vi.spyOn(api, "hwSnapshot")
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce({ ...snapshot, gpuUtilization: 42, totalVram: 0 })
+      .mockReturnValue(hung);
+    const label = () => dock.querySelector("button")?.getAttribute("aria-label");
+    const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+    try {
+      await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(ResourceMonitor))));
+      expect(label()).toBe("Resources: GPU 0% · VRAM 0.0 GB / 8.0 GB");
+
+      await tick(1000);
+      expect(label()).toBe("Resources: GPU 42%");
+
+      await tick(3000);
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(label()).toBe("Resources: GPU 42%");
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      read.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      localStorage.removeItem("fl:monitor:on");
+      localStorage.removeItem("fl:monitor:pos");
+    }
   });
 });
 

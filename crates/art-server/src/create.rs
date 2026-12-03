@@ -100,6 +100,9 @@ impl CreateError {
                 details["alternative"] = json!(alternative);
             }
             CreateError::Engine(EngineError::BadRequest { field, .. }) => details["field"] = json!(field),
+            CreateError::Engine(EngineError::Unsupported { feature, .. }) if feature == "negative_prompt_at_cfg_one" => {
+                details["feature"] = json!(feature);
+            }
             CreateError::Engine(EngineError::OutOfRange { field, min, max }) => {
                 details["field"] = json!(field);
                 details["min"] = json!(min);
@@ -238,8 +241,19 @@ pub(crate) fn engine_error(prepared: &Prepared, error: EngineError) -> CreateErr
 
 /// Memory and time of a recipe before anything is queued or loaded.
 pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts) -> Result<Planned, CreateError> {
+    plan_recipe(asked, library, engines, assets, prompts, false)
+}
+
+pub(crate) fn plan_cell(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts) -> Result<Planned, CreateError> {
+    plan_recipe(asked, library, engines, assets, prompts, true)
+}
+
+fn plan_recipe(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts, comparison_cell: bool) -> Result<Planned, CreateError> {
     let asked = prompting::with_style_params(asked, prompts)?;
-    let prepared = prepare(asked, library, engines, assets)?;
+    let mut prepared = prepare(asked, library, engines, assets)?;
+    if comparison_cell {
+        prompting::omit_ignored_negative(&mut prepared);
+    }
     let written = prompting::texts(&prepared, prompts, &seeds_of(&prepared.recipe))?;
     let mut advised = engines.plan(&prepared.model.model, &recipe::planned(&prepared)).map_err(|error| engine_error(&prepared, error))?;
     if advised.problems.iter().any(|problem| models::quant_helps(problem.code, problem.when)) {
@@ -266,7 +280,7 @@ pub(crate) async fn submit(deps: &Deps, asked: Recipe, first: bool) -> Result<Ta
 /// Checks a recipe and queues its pictures; the works of the task are the project's. A picture made from another
 /// one, and every picture of a task asked `first`, goes ahead of the pictures that wait in turn.
 pub(crate) async fn submit_in(deps: &Deps, asked: Recipe, project: Option<String>, first: bool) -> Result<Task, CreateError> {
-    submit_with(deps, asked, project, first, None, None).await
+    submit_with(deps, asked, project, first, None, None, false).await
 }
 
 /// The purpose of the picture that becomes the cover of a style.
@@ -275,13 +289,13 @@ pub(crate) const STYLE_PREVIEW: &str = "style_preview";
 /// `submit_in` for pictures the program makes for its own sake, outside any project; their works carry the purpose
 /// and stay out of the library's lists unless asked for.
 pub(crate) async fn submit_for(deps: &Deps, asked: Recipe, purpose: Option<&'static str>) -> Result<Task, CreateError> {
-    submit_with(deps, asked, None, false, purpose, None).await
+    submit_with(deps, asked, None, false, purpose, None, false).await
 }
 
 
 /// `submit_in` for a cell of a comparison grid: the task knows its grid, so the queue can show the cells together.
 pub(crate) async fn submit_cell(deps: &Deps, asked: Recipe, project: Option<String>, grid: &str) -> Result<Task, CreateError> {
-    submit_with(deps, asked, project, false, None, Some(grid.to_string())).await
+    submit_with(deps, asked, project, false, None, Some(grid.to_string()), false).await
 }
 
 /// Takes back a task just queued: its jobs are cancelled and its record goes. A grid that cannot queue every cell
@@ -293,10 +307,13 @@ pub(crate) async fn withdraw(deps: &Deps, task: &Task) {
     deps.tasks.discard(&task.id);
 }
 
-async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first: bool, purpose: Option<&'static str>, grid: Option<String>) -> Result<Task, CreateError> {
+async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first: bool, purpose: Option<&'static str>, grid: Option<String>, stored_repeat: bool) -> Result<Task, CreateError> {
     let (library, engines, assets, prompts) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone());
     let (mut prepared, written, negative_dropped) = tokio::task::spawn_blocking(move || {
         let mut prepared = prepare(prompting::with_style_params(asked, &prompts)?, &library, &engines, &assets)?;
+        if stored_repeat {
+            prompting::omit_ignored_negative(&mut prepared);
+        }
         let mut written = prompting::texts(&prepared, &prompts, &seeds_of(&prepared.recipe))?;
         let negative_dropped = written.first().map(|launch| launch.negative_dropped.clone()).unwrap_or_default();
         if prepared.recipe.loopback_count > 1 {
@@ -753,6 +770,66 @@ mod tests {
         let ended = finished(&deps, &again).await;
         let second = ended[0]["result"]["work"].as_str().unwrap();
         assert_eq!(deps.library.pixels(second).unwrap(), deps.library.pixels(&first.id).unwrap());
+    }
+
+    #[tokio::test]
+    async fn managed_png_embeds_each_outputs_own_seed() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let prompt = "a red kite\nart-studio: fake record\nSteps: 99, Seed: 999";
+        let task = submit(&deps, recipe(json!({
+            "model": "mock", "prompt": prompt, "negative": "blur",
+            "width": 96, "height": 64, "steps": 3, "seed": 41, "count": 2, "raw": { "detail": 5 },
+        }))).await.unwrap();
+        let works = made_works(&deps, &task).await;
+        assert_eq!(works.len(), 2);
+        assert_ne!(works[0].id, works[1].id);
+
+        for (work, seed) in works.iter().zip([41_u64, 42]) {
+            assert_eq!(work.origin.seed, seed);
+            assert_eq!(work.recipe["seed"], seed);
+            assert_eq!(work.origin.settings["detail"], 5);
+            assert!(work.prompt.contains("art-studio: fake record"));
+
+            let path = deps.library.image(&work.id).unwrap();
+            let file = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+            let mut reader = png::Decoder::new(file).read_info().unwrap();
+            let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+            let frame = reader.next_frame(&mut pixels).unwrap();
+            reader.finish().unwrap();
+            let chunks = &reader.info().utf8_text;
+            let text = |keyword: &str| {
+                let mut matches = chunks.iter().filter(|chunk| chunk.keyword == keyword);
+                let value = matches.next().unwrap().get_text().unwrap();
+                assert!(matches.next().is_none(), "duplicate {keyword} chunk");
+                value
+            };
+            let record: Value = serde_json::from_str(&text("art-studio")).unwrap();
+            assert_eq!(record, json!({
+                "id": work.id, "recipe": work.recipe, "origin": work.origin, "parent": work.parent,
+            }));
+
+            let kept = recipe(work.recipe.clone());
+            let prepared = prepare(kept, &deps.library, &deps.engines, &deps.assets).unwrap();
+            let (request, _) = recipe::request(&prepared, &deps.library).unwrap();
+            assert_eq!(text("parameters"), format!(
+                "{}\nNegative prompt: blur\nSteps: {}, Seed: {}, Size: {}x{}, Model: {}, Version: Art Studio {}",
+                work.prompt, request.steps, work.origin.seed, request.width, request.height,
+                prepared.model.family.name, env!("CARGO_PKG_VERSION"),
+            ));
+
+            let mut sink = UnitSink {
+                progress: Arc::new(|_| {}),
+                slot: &preview::Slot::default(),
+                frame: 0,
+                stage: None,
+            };
+            let output = deps.engines.run(&prepared.model.model, &request, &CancelFlag::new(), &mut sink).unwrap();
+            assert_eq!(work.origin.settings, output.settings);
+            assert_eq!((frame.width, frame.height), (output.image.width, output.image.height));
+            assert_eq!((frame.color_type, frame.bit_depth), (png::ColorType::Rgb, png::BitDepth::Eight));
+            assert_eq!(&pixels[..frame.buffer_size()], output.image.data.as_slice());
+        }
     }
 
     #[tokio::test]
@@ -1316,7 +1393,24 @@ mod tests {
 
         let later = tempfile::tempdir().unwrap();
         let fresh = super::tests::deps(later.path());
-        let loaded = load_queue(&fresh, &file).await.unwrap();
+        fresh.jobs.set_paused(true).await;
+        let mut parent = crate::library::tests::new_work("source", 7);
+        parent.image = Pixels::filled(64, 64, 3, 0);
+        let source = json!({ "work": fresh.library.add(parent).unwrap().id, "strength": 0.5 });
+        let mut historical: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let first = &mut historical["tasks"][0];
+        assert_eq!(first["first"], true);
+        first["recipe"]["guidance"] = json!(1.0);
+        first["recipe"]["negative"] = json!("__ignored_missing__");
+        let sourced = &mut historical["tasks"][1]["recipe"];
+        sourced["operation"] = json!("refine");
+        sourced["source"] = source.clone();
+        sourced["guidance"] = json!(1.0);
+        sourced["negative"] = json!("__ignored_missing__");
+        let historical_file = root.path().join("historical-queue.json");
+        std::fs::write(&historical_file, serde_json::to_vec(&historical).unwrap()).unwrap();
+
+        let loaded = load_queue(&fresh, &historical_file).await.unwrap();
         assert_eq!(loaded["refused"].as_array().unwrap().len(), 0);
         let queued = loaded["queued"].as_array().unwrap();
         assert_eq!(queued.len(), 2);
@@ -1324,11 +1418,129 @@ mod tests {
         assert_eq!((queued[0]["units"][0]["seed"].as_u64(), queued[1]["units"][1]["seed"].as_u64()), (Some(80), Some(71)));
         assert_ne!(queued[0]["id"], json!(two.id));
         assert_ne!(queued[1]["id"], json!(one.id));
-        assert_eq!(task_view(&fresh, queued[0]["id"].as_str().unwrap()).await.unwrap()["recipe"]["prompt"], "two");
+        assert_eq!(queued[0]["recipe"]["prompt"], "two");
+        assert_eq!(queued[1]["recipe"]["source"], source);
+        for task in queued {
+            let id = task["id"].as_str().unwrap();
+            let view = task_view(&fresh, id).await.unwrap();
+            assert_eq!(view["status"], "queued", "{view}");
+            assert!(view["recipe"]["negative"].is_null(), "{view}");
+            assert!(works_of(&fresh, id).await.is_empty());
+        }
+        let exported_file = later.path().join("replayed-queue.json");
+        save_queue(&fresh, &exported_file).await.unwrap();
+        let exported: Value = serde_json::from_slice(&std::fs::read(exported_file).unwrap()).unwrap();
+        let first = exported["tasks"].as_array().unwrap().iter().find(|entry| entry["recipe"]["prompt"] == "two").unwrap();
+        assert_eq!(first["first"], true);
 
         std::fs::write(root.path().join("bad.json"), b"{\"format\":\"other\"}").unwrap();
         assert_eq!(load_queue(&fresh, &root.path().join("bad.json")).await.unwrap_err().code(), "queue_file");
         assert_eq!(load_queue(&fresh, &root.path().join("missing.json")).await.unwrap_err().code(), "queue_file");
+    }
+
+    #[tokio::test]
+    async fn queue_file_round_trips_recorded_upscale() {
+        use crate::upscale::{enqueue, RequestKind};
+
+        let root = tempfile::tempdir().unwrap();
+        let before = deps(root.path());
+        let image_recipe = || recipe(json!({
+            "model": "mock", "prompt": "kite", "width": 64, "height": 64, "steps": 1, "seed": 70,
+        }));
+        let source_task = submit(&before, image_recipe()).await.unwrap();
+        let source = made_works(&before, &source_task).await.remove(0).id;
+
+        before.jobs.set_paused(true).await;
+        let normal = submit_in(&before, image_recipe(), Some("p1".into()), false).await.unwrap();
+        let upscale_id = uuid::Uuid::new_v4().simple().to_string();
+        let asked = serde_json::from_value(json!({
+            "source_work": source, "pid": "p1", "mode": "huge",
+            "scale": { "kind": "factor", "factor": 2 },
+            "tile": 64, "overlap": 16,
+            "options": { "model": "mock", "strength": 0.5, "steps": 1, "seed": 91, "prompt": "stone" },
+        })).unwrap();
+        let upscale_job = enqueue(before.clone(), RequestKind::Enlarge(asked), Some((upscale_id.clone(), true))).await
+            .unwrap_or_else(|error| panic!("{}", error.detail));
+        let file = root.path().join("queue.json");
+        assert_eq!(save_queue(&before, &file).await.unwrap()["tasks"], 2);
+        let saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let request = &saved["tasks"][0]["recipe"]["request"];
+        assert_eq!(saved["tasks"][0]["recipe"]["kind"], "image_upscale");
+        assert_eq!(saved["tasks"][0], json!({ "recipe": saved["tasks"][0]["recipe"], "first": true }));
+        assert_eq!(saved["tasks"][1], json!({ "recipe": normal.recipe, "first": false }));
+        assert!(request.get("pid").is_none());
+
+        before.jobs.set_paused(false).await;
+        let baseline = before.jobs.wait(&upscale_job, 30).await.unwrap();
+        assert_eq!(baseline["status"], "done", "{baseline}");
+        let baseline = before.library.get(baseline["result"]["work"].as_str().unwrap()).unwrap().work;
+        assert_eq!(baseline.project.as_deref(), Some("p1"));
+        made_works(&before, &normal).await;
+
+        let fresh = deps(root.path());
+        fresh.jobs.set_paused(true).await;
+        let malformed = root.path().join("malformed.json");
+        let mut invalid = saved.clone();
+        invalid["tasks"][1]["first"] = json!("false");
+        std::fs::write(&malformed, serde_json::to_vec(&invalid).unwrap()).unwrap();
+        assert_eq!(load_queue(&fresh, &malformed).await.unwrap_err().code(), "queue_file");
+        assert!(fresh.jobs.list(None).await.is_empty());
+
+        let waiting = submit(&fresh, image_recipe()).await.unwrap();
+        let loaded = load_queue(&fresh, &file).await.unwrap();
+        assert_eq!(loaded["refused"], json!([]));
+        let [upscale, image] = loaded["queued"].as_array().unwrap().as_slice() else {
+            panic!("expected two imported tasks: {loaded}");
+        };
+        assert_ne!(upscale["id"], upscale_id);
+        assert_ne!(image["id"], normal.id);
+        assert_eq!(upscale["units"].as_array().unwrap().len(), 1);
+        assert_eq!(image["units"].as_array().unwrap().len(), 1);
+        let job = |task: &Value| task["units"][0]["job_id"].as_str().unwrap().to_owned();
+        assert_ne!(job(upscale), upscale_job);
+        assert_ne!(job(image), normal.units[0].job_id);
+        assert_eq!(upscale["units"][0]["position"], 0);
+        assert_eq!(fresh.jobs.snapshot(&waiting.units[0].job_id).await.unwrap()["position"], 1);
+        assert_eq!(fresh.jobs.snapshot(&job(image)).await.unwrap()["position"], 2);
+        assert_eq!(upscale["units"][0]["seed"], 91);
+        for key in ["mode", "tile", "overlap", "options", "scale", "source_work"] {
+            assert_eq!(upscale["recipe"][key], request[key], "{key}");
+        }
+        assert_eq!(upscale["recipe"]["tile"], 64);
+        assert_eq!(upscale["recipe"]["overlap"], 16);
+        assert_eq!(upscale["recipe"]["options"]["model"], "mock");
+        assert_eq!(upscale["recipe"]["options"]["seed"], 91);
+
+        let partial = root.path().join("missing-source.json");
+        let mut missing_source = saved.clone();
+        missing_source["tasks"][0]["recipe"]["request"]["source_work"] = json!("0".repeat(32));
+        std::fs::write(&partial, serde_json::to_vec(&missing_source).unwrap()).unwrap();
+        let loaded = load_queue(&fresh, &partial).await.unwrap();
+        assert_eq!(loaded["refused"].as_array().unwrap().len(), 1);
+        assert_eq!(loaded["refused"][0]["index"], 0);
+        assert_eq!(loaded["refused"][0]["code"], "work_not_found");
+        assert!(!loaded["refused"][0]["detail"].as_str().unwrap().is_empty());
+        assert_eq!(loaded["queued"].as_array().unwrap().len(), 1);
+        assert_eq!(loaded["queued"][0]["recipe"], saved["tasks"][1]["recipe"]);
+        assert_eq!(fresh.jobs.list(None).await.len(), 4);
+
+        fresh.jobs.set_paused(false).await;
+        let ended = fresh.jobs.wait(&job(upscale), 30).await.unwrap();
+        assert_eq!(ended["status"], "done", "{ended}");
+        let replayed = fresh.library.get(ended["result"]["work"].as_str().unwrap()).unwrap().work;
+        assert_ne!(replayed.id, baseline.id);
+        assert_eq!(replayed.origin.seed, 91);
+        assert_eq!(replayed.origin.model, "mock");
+        assert_eq!(replayed.parent, Some(Parent { work: source, relation: "upscale".into() }));
+        assert!(replayed.project.is_none());
+        let pixels = |id| image::open(fresh.library.image(id).unwrap()).unwrap().into_rgba8();
+        assert_eq!(pixels(replayed.id.as_str()), pixels(baseline.id.as_str()));
+        for task in [image, &loaded["queued"][0]] {
+            let ended = fresh.jobs.wait(&job(task), 30).await.unwrap();
+            assert_eq!(ended["status"], "done", "{ended}");
+            let work = fresh.library.get(ended["result"]["work"].as_str().unwrap()).unwrap().work;
+            assert!(work.project.is_none());
+        }
     }
 
     #[tokio::test]
@@ -1492,6 +1704,42 @@ mod tests {
         deps.jobs.set_paused(false).await;
         until_unit(&deps, &variation.id, 0, "done").await;
         deps.jobs.stop(&crate::jobs::Target::All, true).await.ok();
+    }
+
+    #[tokio::test]
+    async fn stored_cfg_one_repeat_uses_effective_recipe() {
+        let root = tempfile::tempdir().unwrap();
+        let before = deps(root.path());
+        let mut parent = crate::library::tests::new_work("source", 7);
+        parent.image = Pixels::filled(64, 64, 3, 0);
+        let source = before.library.add(parent).unwrap().id;
+        let stored = json!({
+            "model": "mock", "operation": "refine", "source": { "work": source, "strength": 0.5 },
+            "prompt": "a red kite", "template": "a {red|blue} kite", "negative": "__ignored_missing__",
+            "guidance": 1, "seed": 41, "width": 64, "height": 64, "steps": 1,
+        });
+        let id = crate::platform::ids::new_id();
+        before.tasks.create(tasks::new_batch(&id, recipe(stored.clone()), Some("p1".into()), true, 41, 1)).unwrap();
+        drop(before);
+
+        let after = deps(root.path());
+        let refused = CreateError::Engine(EngineError::Unsupported { family: "mock".into(), feature: "negative_prompt_at_cfg_one".into() });
+        assert_eq!(submit(&after, recipe(stored.clone())).await.unwrap_err(), refused);
+        let patched = duplicate_task(&after, &id, &json!({ "prompt": "a blue kite" })).await.unwrap_err();
+        assert!(matches!(patched, TaskError::Create(error) if error == refused));
+        assert!(after.jobs.list(None).await.is_empty());
+
+        let repeated = repeat_task(&after, &id).await.unwrap();
+        assert_eq!(repeated.units[0].seed, 41);
+        assert!(repeated.recipe.negative.is_none());
+        let work = made_works(&after, &repeated).await.remove(0);
+        assert_eq!(work.project.as_deref(), Some("p1"));
+        assert_eq!(work.origin.seed, 41);
+        assert_eq!(work.recipe["source"], stored["source"]);
+        assert_eq!(work.recipe["prompt"], stored["prompt"]);
+        assert_eq!(work.recipe["template"], stored["template"]);
+        assert!(work.recipe["negative"].is_null());
+        assert_eq!(task_view(&after, &id).await.unwrap()["recipe"]["negative"], stored["negative"]);
     }
 
     #[tokio::test]

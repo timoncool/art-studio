@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Download, FolderOpen, Loader2, PanelRight, Scan, X } from "lucide-react";
+import { Download, FolderOpen, Loader2, PanelRight, Scan, Undo2, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { isPaletteOpen, isRecording, pressed, withKey } from "../../lib/keyStore";
 import { comboOf, typingIn } from "../../lib/shortcuts";
@@ -8,9 +8,9 @@ import { currentProjectId } from "../projects/current";
 import CanvasLayers from "./CanvasLayers";
 import CanvasSurface, { type SurfaceApi } from "./CanvasSurface";
 import { canvasError } from "./canvasApi";
-import { drawing, encodePng } from "./canvasPixels";
+import { compositeOps, drawing, encodePng, isAttachedFilter } from "./canvasPixels";
 import { isCanvasConflict, useCanvas, useCanvasAvailability, type CanvasTab } from "./canvasStore";
-import { checkoutHistory } from "./historyRows";
+import { canCheckoutHistory, checkoutHistory, historyTarget } from "./historyRows";
 import type { CanvasAddonProps, CanvasHost, CompositeSourceHead } from "./canvasTypes";
 import { pngSha256 } from "./generatedLayer";
 import "./canvas.css";
@@ -225,6 +225,21 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
   }, [key, incarnation, surface]);
 
   const { rail, options, viewport, properties, results, finishing } = slots;
+  const active = tab.layers.find((layer) => layer.id === tab.activeLayerId);
+  const editingLocked = tab.transitioning || !!tab.pendingStroke;
+  const { head, revision } = tab;
+  const patch = (id: string, change: Parameters<ReturnType<typeof useCanvas.getState>["patchLayer"]>[2]) => {
+    const store = useCanvas.getState();
+    const live = store.tabs[key];
+    if (store.active !== key || live?.incarnation !== incarnation) return;
+    try {
+      if (live.head !== head || live.revision !== revision) throw canvasError("canvas_stale_action");
+      store.patchLayer(key, id, change);
+      store.clearNotice(key);
+    } catch (error) {
+      store.report(key, error);
+    }
+  };
   const inspector = properties?.closest(".cv-inspector");
   const zoomLabel = new Intl.NumberFormat(i18n.language, {
     style: "percent", maximumFractionDigits: zoom < 0.01 ? 3 : 1,
@@ -235,6 +250,39 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
     <div id={panelId} className="cv-editor" role="tabpanel" aria-label={tab.doc.name} data-inspector={panel}>
       <div className="cv-view">
         <div className="cv-options">
+          {active && (
+            <div className="cv-property-fields flex flex-wrap items-center" key={active.id}>
+              <label>{t("canvas.name")}
+                <input key={active.name} className="cr-input" defaultValue={active.name} disabled={active.locked || active.inheritedLock || editingLocked}
+                  onBlur={(event) => {
+                    const name = event.currentTarget.value.trim();
+                    if (name && name !== active.name) patch(active.id, { name });
+                    else event.currentTarget.value = active.name;
+                  }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+              </label>
+              {isAttachedFilter(active) ? <small>{t("canvas.filterCompositing")}</small> : <>
+                <label>{t("canvas.opacity")}
+                  <input key={active.opacity} className="cr-input" type="number" min={0} max={100} step={1} defaultValue={Math.round(100 * active.opacity)}
+                    disabled={active.locked || active.inheritedLock || !!active.compositeParentId || editingLocked} onBlur={(event) => {
+                      const field = event.currentTarget;
+                      const value = field.valueAsNumber;
+                      if (field.validity.valid && Number.isFinite(value) && value !== Math.round(active.opacity * 100)) patch(active.id, { opacity: value / 100 });
+                      else field.value = String(Math.round(active.opacity * 100));
+                    }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+                </label>
+                <label>{t("canvas.blend")}
+                  <select className="cr-input" value={active.node.op}
+                    disabled={active.locked || active.inheritedLock || !!active.compositeParentId || active.meta.compositeResult === true || editingLocked}
+                    onChange={(event) => patch(active.id, { op: event.target.value })}>
+                    {!compositeOps.has(active.node.op) && <option value={active.node.op}>{active.node.op}</option>}
+                    {[...compositeOps].map(([op, name]) => <option key={op} value={op}>{t(`canvas.blends.${name}`)}</option>)}
+                  </select>
+                </label>
+              </>}
+            </div>
+          )}
+          <button type="button" className="cr-chip cr-small" {...named(t("canvas.undo"))} disabled={!canCheckoutHistory(tab) || !historyTarget(tab, "undo")}
+            onClick={() => checkoutHistory(tab, { direction: "undo" })}><Undo2 size={14} /></button>
           <div className="cv-addon-options" ref={slotRef} data-canvas-slot="options" />
           <button type="button" className="cr-chip cr-small" {...named(withKey(t("keys.action.canvas-fit"), "canvas-fit"))}
             onClick={() => surface.current?.fit()}><Scan size={14} /></button>

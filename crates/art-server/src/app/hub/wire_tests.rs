@@ -25,14 +25,11 @@ async fn fake_hub() -> (String, Arc<Mutex<Vec<Value>>>) {
     (url, reports)
 }
 
-fn isolate_shared_dir() {
-    static SHARED: OnceLock<tempfile::TempDir> = OnceLock::new();
-    let dir = SHARED.get_or_init(|| tempfile::tempdir().unwrap());
-    std::env::set_var("TIMONCOOL_SHARED_DIR", dir.path());
-}
-
-async fn hub_to(url: &str, data: &Path, lang: &str) -> studio_hub_client::Hub {
-    isolate_shared_dir();
+fn hub_to(url: &str, data: &Path, lang: &str, env: &mut crate::test_env::EnvGuard) -> studio_hub_client::Hub {
+    env.set("TIMONCOOL_SHARED_DIR", data.join("shared"));
+    for name in ["STUDIO_HUB_URL", "DO_NOT_TRACK", "STUDIO_TELEMETRY"] {
+        env.remove(name);
+    }
     let config = studio_hub_client::HubConfig {
         app: "art".into(),
         version: "1.0.0".into(),
@@ -43,9 +40,7 @@ async fn hub_to(url: &str, data: &Path, lang: &str) -> studio_hub_client::Hub {
         ui_lang: lang.into(),
         urls: vec![url.to_string()],
     };
-    let hub = studio_hub_client::Hub::new(config).unwrap();
-    hub.acknowledge(true);
-    hub
+    studio_hub_client::Hub::new(config).unwrap()
 }
 
 fn unit() -> UnitWork<'static> {
@@ -54,9 +49,11 @@ fn unit() -> UnitWork<'static> {
 
 #[tokio::test]
 async fn a_report_carries_the_engine_seconds_the_model_set_and_the_real_language() {
+    let mut env = crate::test_env::EnvGuard::take().await;
     let (url, reports) = fake_hub().await;
     let data = tempfile::tempdir().unwrap();
-    let hub = hub_to(&url, data.path(), "ru").await;
+    let hub = hub_to(&url, data.path(), "ru", &mut env);
+    hub.acknowledge(true);
     record_unit(&hub, &unit());
     record_unit(&hub, &unit());
     hub.send_reports().await;
@@ -75,9 +72,11 @@ async fn a_report_carries_the_engine_seconds_the_model_set_and_the_real_language
 
 #[tokio::test]
 async fn the_wire_has_no_new_field_and_the_flagged_payload_has_them() {
+    let mut env = crate::test_env::EnvGuard::take().await;
     let (url, reports) = fake_hub().await;
     let data = tempfile::tempdir().unwrap();
-    let hub = hub_to(&url, data.path(), "en").await;
+    let hub = hub_to(&url, data.path(), "en", &mut env);
+    hub.acknowledge(true);
     record_unit(&hub, &unit());
     let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
     extra::add_work(&day, "flux3-klein-q4", 1024, 1024, 4);
@@ -95,11 +94,43 @@ async fn the_wire_has_no_new_field_and_the_flagged_payload_has_them() {
 
 #[tokio::test]
 async fn the_language_the_window_reports_reaches_the_next_report() {
+    let mut env = crate::test_env::EnvGuard::take().await;
     let (url, reports) = fake_hub().await;
     let data = tempfile::tempdir().unwrap();
-    let hub = hub_to(&url, data.path(), "en").await;
+    let hub = hub_to(&url, data.path(), "en", &mut env);
+    hub.acknowledge(true);
     hub.set_ui_lang("fr");
     record_unit(&hub, &unit());
     hub.send_reports().await;
     assert_eq!(reports.lock().unwrap()[0]["ui_lang"], "fr");
+}
+
+#[tokio::test]
+async fn opted_out_units_do_not_enter_work_mp_steps() {
+    let mut env = crate::test_env::EnvGuard::take().await;
+    let (url, reports) = fake_hub().await;
+    let data = tempfile::tempdir().unwrap();
+    let hub = hub_to(&url, data.path(), "en", &mut env);
+    let day = "2099-01-04";
+    let set = "work-consent-fixture";
+    let large = UnitWork { kind: "work-consent-fixture", set, steps: 20, ..unit() };
+    let small = UnitWork { kind: large.kind, set, width: 512, height: 512, steps: 10, ..unit() };
+    let total = || extra::fields(day, 0, 0, "local").work_mp_steps.and_then(|sets| sets.get(set).copied());
+
+    record_completed_unit(None, day, &large);
+    record_completed_unit(Some(&hub), day, &large);
+    hub.acknowledge(false);
+    record_completed_unit(Some(&hub), day, &large);
+    assert_eq!(total(), None);
+
+    hub.acknowledge(true);
+    assert_eq!(total(), None);
+    record_completed_unit(Some(&hub), day, &large);
+    record_completed_unit(Some(&hub), day, &small);
+    assert_eq!(total(), Some(23.59));
+
+    hub.set_telemetry(false);
+    record_completed_unit(Some(&hub), day, &large);
+    assert_eq!(total(), Some(23.59));
+    assert!(reports.lock().unwrap().is_empty());
 }

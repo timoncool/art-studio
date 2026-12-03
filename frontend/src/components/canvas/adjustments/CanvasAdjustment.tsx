@@ -3,13 +3,15 @@ import { useTranslation } from "react-i18next";
 import { canvasError } from "../canvasApi";
 import { isCanvasConflict, useCanvas, type CanvasTab } from "../canvasStore";
 import {
-  adjustmentLimit, adjustmentPreview, commitBrightnessContrast, readAdjustmentPng,
+  adjustmentLimit, adjustmentPreview, applyBrightnessContrastAsLayer, canApplyAdjustmentAsLayer,
+  commitBrightnessContrast, readAdjustmentPng,
   resolveAdjustmentTarget, type AdjustmentPixels, type AdjustmentRefusal, type AdjustmentTarget, type BrightnessContrast,
 } from "./brightnessContrast";
 
 type Session = {
   key: string;
   target: AdjustmentTarget;
+  layers: CanvasTab["layers"];
   signal: AbortSignal;
   check(): void;
   write<T>(action: () => T): T;
@@ -23,6 +25,7 @@ function startSession(tab: CanvasTab, target: AdjustmentTarget): Session {
     const live = state.tabs[key];
     return state.active === key && live?.incarnation === incarnation && live.generation === generation
       && live.activeLayerId === activeLayerId && !live.transitioning && !live.painting && !live.pendingStroke
+      && live.layers.some(layer => layer.id === target.parent.id)
       && !isCanvasConflict(live);
   };
   const check = () => {
@@ -32,7 +35,7 @@ function startSession(tab: CanvasTab, target: AdjustmentTarget): Session {
   let writing = false;
   const stopTracking = useCanvas.subscribe(state => { if (!writing && !valid(state)) controller.abort(); });
   return {
-    key, target, signal: controller.signal, check,
+    key, target, layers: tab.layers, signal: controller.signal, check,
     write: (action) => {
       check();
       writing = true;
@@ -66,12 +69,14 @@ function Preview({ pixels, settings, label }: { pixels: AdjustmentPixels; settin
 
 function Editor({ session, close, id }: { session: Session; close(): void; id: string }) {
   const { t } = useTranslation();
+  const rasterText = t as typeof t & ((key: "canvas.adjustment.applyAsLayer" | "canvas.adjustment.applyAsLayerUnsupported") => string);
   const [settings, setSettings] = useState(session.target.settings);
   const [data, setData] = useState<{ source: Blob; pixels: AdjustmentPixels }>();
   const [failure, setFailure] = useState<"stale" | "failed">();
   const [applying, setApplying] = useState(false);
   const pending = useRef(false);
   const first = useRef<HTMLInputElement>(null);
+  const supported = canApplyAdjustmentAsLayer(session.target.parent, session.layers);
   useEffect(() => {
     let mounted = true;
     const stale = () => { if (mounted) setFailure("stale"); };
@@ -96,23 +101,29 @@ function Editor({ session, close, id }: { session: Session; close(): void; id: s
     };
   }, [session]);
 
-  const apply = async () => {
+  const apply = async (asLayer: boolean) => {
     if (!data || pending.current || session.signal.aborted) return;
     pending.current = true;
     setApplying(true);
     setFailure(undefined);
     try {
       const { key, check, write } = session;
-      await commitBrightnessContrast({
+      const port: Parameters<typeof commitBrightnessContrast>[0] = {
         check,
         prepare: async () => {
           if (!await useCanvas.getState().flush(key)) throw canvasError("canvas_unsaved");
         },
-        addLayer: async (draft) => write(() => useCanvas.getState().addLayer(key, draft).id),
+        addLayer: async (draft, placement) => write(() => useCanvas.getState().addLayer(key, draft, placement).id),
         patchLayer: async (layer, patch) => {
           write(() => useCanvas.getState().patchLayer(key, layer, patch));
         },
-      }, session.target, data.source, data.pixels, settings, t("canvas.adjustment.title"));
+      };
+      const name = t("canvas.adjustment.title");
+      if (asLayer) {
+        await applyBrightnessContrastAsLayer(port, session.target.parent, session.layers, data.source, data.pixels, settings, name);
+      } else {
+        await commitBrightnessContrast(port, session.target, data.source, data.pixels, settings, name);
+      }
       close();
     } catch {
       if (!session.signal.aborted) setFailure("failed");
@@ -123,7 +134,7 @@ function Editor({ session, close, id }: { session: Session; close(): void; id: s
   };
 
   return <form id={id} aria-labelledby={`${id}-title`} style={{ display: "grid", gap: 6 }}
-    onSubmit={event => { event.preventDefault(); void apply(); }}
+    onSubmit={event => { event.preventDefault(); void apply(false); }}
     onKeyDown={event => {
       if (event.key !== "Escape") return;
       event.stopPropagation();
@@ -142,8 +153,11 @@ function Editor({ session, close, id }: { session: Session; close(): void; id: s
     {data ? <Preview pixels={data.pixels} settings={settings} label={t("canvas.adjustment.preview")} />
       : !failure && <small role="status">{t("canvas.working")}</small>}
     {failure && <small role="alert">{t(failure === "stale" ? "canvas.stale" : "canvas.adjustment.failed")}</small>}
+    {!supported && <small>{rasterText("canvas.adjustment.applyAsLayerUnsupported")}</small>}
     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
       <button type="submit" className="cr-chip cr-small" disabled={!data || applying || failure === "stale"}>{t("canvas.adjustment.apply")}</button>
+      <button type="button" className="cr-chip cr-small" disabled={!supported || !data || applying || failure === "stale"}
+        onClick={() => void apply(true)}>{rasterText("canvas.adjustment.applyAsLayer")}</button>
       <button type="button" className="cr-chip cr-small" onClick={close}>{t("common.cancel")}</button>
     </div>
   </form>;

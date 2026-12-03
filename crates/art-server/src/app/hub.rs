@@ -255,10 +255,16 @@ pub(crate) struct UnitWork<'a> {
 }
 
 pub(crate) fn unit_done(work: &UnitWork) {
-    extra::add_work(&chrono::Utc::now().format("%Y-%m-%d").to_string(), work.set, work.width, work.height, work.steps);
-    if let Some(hub) = HUB.get().and_then(Option::as_ref) {
-        record_unit(hub, work);
+    let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    record_completed_unit(HUB.get().and_then(Option::as_ref), &day, work);
+}
+
+fn record_completed_unit(hub: Option<&studio_hub_client::Hub>, day: &str, work: &UnitWork) {
+    let Some(hub) = hub else { return };
+    if hub.telemetry_on() {
+        extra::add_work(day, work.set, work.width, work.height, work.steps);
     }
+    record_unit(hub, work);
 }
 
 fn record_unit(hub: &studio_hub_client::Hub, work: &UnitWork) {

@@ -225,6 +225,7 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
   const list = useRef<HTMLUListElement>(null);
   const order = rows.filter((row) => row.state === "waiting").map((row) => row.id);
   const paused = queue?.paused ?? false;
+  const canStopAll = queue !== null && !queue.cancelling && (queue.running !== null || queue.waiting > 0 || queue.removed > 0);
   const drag = {
     from,
     start: (id: string) => setFrom(id),
@@ -270,6 +271,11 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
         <button type="button" className="qu-btn" onClick={() => void (paused ? useQueue.getState().resume() : useQueue.getState().pause())}>
           {paused ? <Play size={14} /> : <Pause size={14} />}{t(paused ? "queue.resume" : "queue.pause")}
         </button>
+        {!compact && (
+          <button type="button" className="qu-btn icon" {...named(t("queue.command.stopAll"))} disabled={!canStopAll} onClick={() => useQueue.getState().ask({ kind: "stopAll" })}>
+            <Square size={14} aria-hidden="true" />
+          </button>
+        )}
         <button type="button" className="qu-btn" disabled={counts.waiting === 0} onClick={() => void useQueue.getState().save()}><Save size={14} />{t("queue.save")}</button>
         <button type="button" className="qu-btn" disabled={counts.finished === 0} onClick={() => void useQueue.getState().clearFinished()}><Eraser size={14} />{t("queue.clearFinished")}</button>
       </header>

@@ -36,12 +36,16 @@ const toggle = (target: Element) => press(target, "k", { code: "KeyK", ctrlKey: 
 const search = () => document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
 const commandsButton = () => document.querySelector<HTMLButtonElement>(`header button[aria-label="${en.palette.title}"]`)!;
 
-function selectCommand(label: string) {
+function searchFor(query: string) {
   const input = search();
   act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, label);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
+}
+
+function selectCommand(label: string) {
+  searchFor(label);
   expect(document.querySelector('[role="option"]')?.textContent).toContain(label);
   press(document.activeElement!, "Enter");
 }
@@ -110,6 +114,32 @@ describe("command palette focus", () => {
     press(search(), "Escape");
     expect(search()).toBeNull();
     expect(document.activeElement).toBe(button);
+  });
+
+  it("restores focus once on Escape from no results and runs a keyboard command after reopening", () => {
+    toggle(prompt);
+    searchFor("no matching command in the focus fixture");
+    const input = search();
+    const list = input.closest('[role="dialog"]')!.querySelector('[role="listbox"]')!;
+    expect(list.querySelector('[role="option"]')).toBeNull();
+    expect(list.textContent).toBe(en.palette.none);
+    expect(document.activeElement).toBe(input);
+
+    const restored = vi.fn();
+    prompt.addEventListener("focus", restored);
+    press(input, "Escape");
+    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull();
+    expect(document.activeElement).toBe(prompt);
+    expect(restored).toHaveBeenCalledOnce();
+
+    toggle(prompt);
+    expect(document.activeElement).toBe(search());
+    expect(search().value).toBe("");
+    selectCommand("Open a new field");
+    expect(document.querySelector('[role="dialog"], [role="alertdialog"]')).toBeNull();
+    const newField = host.querySelector('[aria-label="New field"]');
+    expect(newField).not.toBeNull();
+    expect(document.activeElement).toBe(newField);
   });
 
   it("restores the opener on Escape after focus moves outside the palette", () => {

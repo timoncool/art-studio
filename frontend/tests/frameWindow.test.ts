@@ -229,6 +229,76 @@ describe("the layouts in the header", () => {
   });
 });
 
+it("restores Settings geometry on its existing mounted host", async () => {
+  localStorage.setItem("fl:create.settings:on", "1");
+  localStorage.setItem("fl:create.settings:pos", JSON.stringify({ x: 900, y: 580 }));
+  const { useFramePanels, useSettingsGeometry } = await import("../src/components/shell/framePanels");
+  const { default: Panel } = await import("../src/components/create/Panel");
+  const { useCreate } = await import("../src/components/create/createStore");
+  const { useModelInstall } = await import("../src/components/create/useModelInstall");
+  const { panelOpen, prompt } = useCreate.getState();
+  const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(500);
+  const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(400);
+  const Settings = () => {
+    useFramePanels();
+    const open = useCreate((state) => state.panelOpen);
+    const install = useModelInstall(() => {});
+    return createElement(Panel, { model: undefined, open, install });
+  };
+  try {
+    useCreate.getState().set({ panelOpen: true, prompt: "Keep this Create draft" });
+    await mount(Settings, UndoHost, () => createElement("button", { id: "outside-settings" }));
+    const host = document.querySelector<HTMLElement>(".cr-panel")!;
+    const position = () => [host.style.left, host.style.top];
+    const raw = () => useLayouts.getState().nowGeometry?.["create.settings"];
+    expect(host.classList.contains("cr-float")).toBe(true);
+    expect(position()).toEqual(["440px", "360px"]);
+    await act(async () => { useLayouts.getState().saveAs("Floating Settings"); });
+    expect(useLayouts.getState().kept.custom[0].geometry?.["create.settings"]).toEqual({
+      placement: "floating", x: 900, y: 580,
+    });
+    expect(localStorage.getItem("fl:create.settings:pos")).toBe('{"x":900,"y":580}');
+
+    width.mockReturnValue(1200);
+    height.mockReturnValue(800);
+    await act(async () => { window.dispatchEvent(new Event("resize")); });
+    expect(position()).toEqual(["900px", "580px"]);
+    const pointer = (target: EventTarget, event: string, clientX: number, clientY: number) => act(async () => {
+      target.dispatchEvent(new MouseEvent(event, { bubbles: true, button: 0, clientX, clientY }));
+    });
+    await pointer(host.querySelector(".cr-panel-head")!, "pointerdown", 920, 590);
+    await pointer(window, "pointermove", 220, 160);
+    await pointer(window, "pointerup", 220, 160);
+    expect(position()).toEqual(["200px", "150px"]);
+    await click(named(en.frame.panel.dock));
+    expect(raw()).toEqual({ placement: "dock", x: 200, y: 150 });
+
+    await act(async () => { useLayouts.getState().revert(); });
+    expect(position()).toEqual(["900px", "580px"]);
+    await click(byText("[data-undo-notice] button", "Undo"));
+    expect(host.classList.contains("cr-float")).toBe(false);
+    expect(raw()).toEqual({ placement: "dock", x: 200, y: 150 });
+    await click(named(en.frame.panel.detach));
+    expect(position()).toEqual(["200px", "150px"]);
+
+    const outside = document.querySelector<HTMLButtonElement>("#outside-settings")!;
+    outside.focus();
+    await act(async () => { useLayouts.getState().apply(BUILT_IN_ID); });
+    expect(host.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(outside);
+    expect(raw()).toEqual({ placement: "floating", x: 200, y: 150 });
+    expect(document.querySelector(".cr-panel")).toBe(host);
+    expect(useCreate.getState().prompt).toBe("Keep this Create draft");
+  } finally {
+    width.mockRestore();
+    height.mockRestore();
+    await act(async () => {
+      useSettingsGeometry.getState().write({ placement: "dock" });
+      useCreate.getState().set({ panelOpen, prompt });
+    });
+  }
+});
+
 describe("the help beside the work", () => {
   const topics = () => Array.from(document.querySelectorAll("[data-help-topic]")).map((row) => row.getAttribute("data-help-topic"));
 

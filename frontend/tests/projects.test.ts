@@ -11,6 +11,7 @@ import { makeDefault } from "../src/components/create/form/actions";
 import { useKept } from "../src/components/create/form/kept";
 import { changedFields } from "../src/components/create/form/settings";
 import { useFeed } from "../src/components/create/feedStore";
+import HomeScreen from "../src/components/home/HomeScreen";
 import { createAutosave, type SaveOutcome, type SaveStatus } from "../src/components/projects/autosave";
 import { currentProjectId } from "../src/components/projects/current";
 import { usePromptHistory } from "../src/components/projects/historyStore";
@@ -232,7 +233,9 @@ function service(projects: Record<string, Project>) {
         projects[made.id] = made;
         return json(made);
       }
-      return json({ projects: Object.values(projects).map((one) => summary(one.id, { name: one.name, revision: one.revision, running: state.running[one.id] ?? 0 })), total: Object.keys(projects).length, continue: null });
+      const query = new URL(path, "http://stand.in").searchParams.get("q");
+      const matches = Object.values(projects).filter((one) => query === null || nameMatches(one.name, query));
+      return json({ projects: matches.map((one) => summary(one.id, { name: one.name, revision: one.revision, running: state.running[one.id] ?? 0 })), total: matches.length, continue: null });
     }
     if (path === "/tasks") return json({ id: `t${calls.length}`, recipe: body, units: [], ...(state.historyError ? { history_error: state.historyError } : {}) });
     const pid = /^\/projects\/([^/]+)/.exec(path)?.[1] ?? "";
@@ -506,6 +509,49 @@ describe("the open project", () => {
     expect([host.querySelectorAll(".pj-ring").length, deleteOf()?.disabled]).toEqual([0, false]);
     expect(await useProjects.getState().leave()).toBe(true);
     expect(currentProjectId()).toBeNull();
+  });
+
+  it("preserves project search and selection on a media update for another project", async () => {
+    const fake = service({
+      active: project("active", { settings: saved }),
+      kite: project("kite", { name: "Kite studies", settings: { ...saved, form: { ...saved.form, prompt: "kite studies" } } }),
+      sea: project("sea", { name: "Sea studies", settings: { ...saved, form: { ...saved.form, prompt: "waves at dusk" } } }),
+    });
+    expect(await useProjects.getState().open("active")).toBe(true);
+    useStore.setState({ section: "home" });
+    useProjects.setState({ page: true });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(HomeScreen)));
+      await act(async () => useProjects.getState().setQuery("kite"));
+      const search = () => host.querySelector<HTMLInputElement>(`input[aria-label="${i18n.t("projects.search")}"]`);
+      expect(search()?.value).toBe("kite");
+      expect(useProjects.getState().projects.map((one) => one.id)).toEqual(["kite"]);
+
+      const before = fake.calls.length;
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works", work: "w-sea", task: "t-sea", project_id: "sea" } }));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const projectCalls = fake.calls.slice(before).filter((call) => call.path.startsWith("/projects"));
+      expect(projectCalls).toHaveLength(1);
+      expect(projectCalls[0].method).toBe("GET");
+      expect(new URL(projectCalls[0].path, "http://stand.in").searchParams.get("q")).toBe("kite");
+      expect(search()?.value).toBe("kite");
+      expect(useProjects.getState().projects.map((one) => one.id)).toEqual(["kite"]);
+      expect([useStore.getState().section, useProjects.getState().page, currentProjectId(), useCreate.getState().prompt]).toEqual(["home", true, "active", "a red kite"]);
+
+      const reopen = host.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t("projects.openNamed", { name: "Kite studies" })}"]`);
+      expect(reopen).not.toBeNull();
+      await act(async () => reopen?.click());
+      expect([useStore.getState().section, currentProjectId(), useCreate.getState().prompt]).toEqual(["create", "kite", "kite studies"]);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      useProjects.setState({ page: false });
+    }
   });
 
   it("reads the list again when pictures made elsewhere are announced, and lets the project go once the service counts none", async () => {

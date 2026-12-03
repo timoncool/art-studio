@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { OctagonAlert, Plus, RotateCcw, Search, TriangleAlert, X } from "lucide-react";
 import { ACTIONS, AREAS, conflictsOf, keysIn, plainEverywhere, showKey, typedInField, type ActionDef, type Overrides } from "../../lib/keymap";
@@ -21,8 +21,11 @@ export default function KeysSection() {
   const [note, setNote] = useState<Note | null>(null);
 
   const nameOf = (def: ActionDef) => actionName(t, def.id);
-  const stop = () => setRecordingId(null);
-  useEscapeLayer(stop, recording !== null);
+  const cancelledAction = useRef<string | null>(null);
+  useEscapeLayer(() => {
+    cancelledAction.current = recording;
+    setRecordingId(null);
+  }, recording !== null);
 
   useEffect(() => {
     if (recording === null) return;
@@ -180,7 +183,12 @@ export default function KeysSection() {
                     })}
                     {recording === def.id
                       ? <span role="status" className="rounded border border-[var(--color-accent)] px-2 py-0.5 text-[11px] text-[var(--color-accent)]">{t("keys.press")}</span>
-                      : <button type="button" onClick={() => { setNote(null); setRecordingId(def.id); }} aria-label={t("keys.addKey", { name: nameOf(def) })} title={t("keys.addKey", { name: nameOf(def) })}
+                      : <button type="button" ref={(button) => {
+                          if (button && cancelledAction.current === def.id) {
+                            cancelledAction.current = null;
+                            button.focus();
+                          }
+                        }} onClick={() => { setNote(null); setRecordingId(def.id); }} aria-label={t("keys.addKey", { name: nameOf(def) })} title={t("keys.addKey", { name: nameOf(def) })}
                           className="rounded border border-[var(--color-border)] p-1 text-[var(--color-muted)] hover:text-[var(--color-text)]"><Plus size={12} /></button>}
                     {changed && <button type="button" onClick={() => resetOne(def)} aria-label={t("keys.resetOne", { name: nameOf(def) })} title={t("keys.resetOne", { name: nameOf(def) })}
                       className="rounded border border-[var(--color-border)] p-1 text-[var(--color-muted)] hover:text-[var(--color-text)]"><RotateCcw size={12} /></button>}

@@ -746,6 +746,57 @@ mod library_tests {
     }
 
     #[tokio::test]
+    async fn works_expression_exclusion_pages_and_counts_without_broadening() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let add = |prompt, project: &str, seed, negative: Option<&str>| {
+            let mut work = library::tests::new_work(prompt, seed);
+            work.project = Some(project.into());
+            if let Some(negative) = negative {
+                work.recipe["negative"] = json!(negative);
+            }
+            state.library.add(work).unwrap().id
+        };
+        let red = add("red fox", "p1", 1, None);
+        let blue = add("blue sky", "p1", 1, None);
+        let blocked = add("red fox", "p1", 1, Some("cat's glare"));
+        let blank = add("", "p1", 2, None);
+        add("blue sky", "p2", 1, None);
+        let app = crate::build_router(state);
+
+        let filter = "project=p1&syntax=expression&q=(red-fox%7C%22blue+sky%22)+-%22cat%27s+glare%22";
+        let uri = format!("/works?{filter}&limit=1&facets=1");
+        let first = get_json(&app, &uri).await;
+        assert_eq!(first["works"][0]["id"], blue);
+        assert_eq!(first["facets"]["total"], 2);
+        let before = first["next"].as_i64().unwrap();
+        let last = get_json(&app, &format!("{uri}&before={before}")).await;
+        assert_eq!(last["works"][0]["id"], red);
+        assert!(last["next"].is_null());
+        assert_eq!(last["facets"], first["facets"]);
+
+        let prompts = get_json(&app, &format!("/works/prompts?{filter}&limit=1")).await;
+        assert_eq!(prompts["prompts"], json!([{"prompt":"blue sky","count":1}]));
+        let tail = get_json(&app, &format!("/works/prompts?{filter}&limit=1&after_count=1&after_prompt=blue+sky")).await;
+        assert_eq!(tail, json!({"prompts":[{"prompt":"red fox","count":1}]}));
+        let duplicates = get_json(&app, &format!("/works/duplicates?{filter}")).await;
+        let mut ids = [red, blue];
+        ids.sort_unstable();
+        assert_eq!(duplicates["groups"].as_array().unwrap().len(), 1);
+        assert_eq!(duplicates["groups"][0]["work_ids"], json!(ids));
+        assert!(duplicates["next_cursor"].is_null());
+
+        let bare = get_json(&app, "/works?project=p1&syntax=expression&q=-(red%7Cblue)&facets=1").await;
+        assert_eq!(bare["facets"]["total"], 1);
+        assert_eq!(bare["works"][0]["id"], blank);
+        for query in ["q=-glare", "syntax=expression&q=%22-glare%22"] {
+            let positive = get_json(&app, &format!("/works?project=p1&{query}&facets=1")).await;
+            assert_eq!(positive["facets"]["total"], 1);
+            assert_eq!(positive["works"][0]["id"], blocked);
+        }
+    }
+
+    #[tokio::test]
     async fn prompt_exact_preserves_encoded_prompts_up_to_the_http_request_target_limit() {
         // This is the limit of http::Uri and the Hyper HTTP/1 request target.
         const MAX_TARGET: usize = 65_534;

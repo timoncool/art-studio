@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::Arc};
 
 use art_engine_api::{CancelFlag, CancelKind, EngineError, Operation, Pixels, Place, Progress, Request, Sink, Source, Timings};
 use image::{imageops, RgbaImage};
@@ -6,18 +6,25 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{
+    calibration::{self, Calibration, CalibrationRequest},
     tiles::{assemble, plan, target_size, Scale, Tile},
     yolo::{decode, letterbox, Detection, Layout, Letterbox},
     UpscaleError,
 };
 use crate::{
     app::{self, Localize},
+    assets::{AssetError, Assets},
+    catalog::Kind,
     create::{self, CreateError, Deps},
     jobs::{self, JobKind, JobMeta, ProgressFn},
     library::{self, Library, LibraryError, NewWork, Origin, Parent},
     models,
     region::{self, Mask, RegionError, RegionOperation, RegionOptions, RegionSettings, RegionSpec},
 };
+
+mod tile_recipe;
+
+use tile_recipe::TileRecipe;
 
 const MAX_SIDE: u32 = 16_384;
 const MAX_PIXELS: u64 = 64 * 1024 * 1024;
@@ -59,6 +66,24 @@ pub(crate) struct Enlargement {
     options: Option<RegionOptions>,
     tile: Option<u32>,
     overlap: Option<u32>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct RecordedEnlargement {
+    #[serde(flatten)]
+    asked: Enlargement,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tile_recipe: Option<TileRecipe>,
+}
+
+impl<'de> Deserialize<'de> for RecordedEnlargement {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut fields = serde_json::Map::<String, Value>::deserialize(deserializer)?;
+        let tile_recipe = fields.remove("tile_recipe").map(serde_json::from_value).transpose()
+            .map_err(serde::de::Error::custom)?;
+        let asked = serde_json::from_value(Value::Object(fields)).map_err(serde::de::Error::custom)?;
+        Ok(Self { asked, tile_recipe })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -130,6 +155,7 @@ pub(crate) struct UpscaleZones {
 
 pub(crate) enum RequestKind {
     Enlarge(Enlargement),
+    EnlargeTiles(RecordedEnlargement),
     Zones(UpscaleZones),
     ReplayZones(ZoneReplay),
 }
@@ -138,6 +164,7 @@ impl RequestKind {
     pub(crate) fn project(&self) -> Option<&str> {
         match self {
             Self::Enlarge(asked) => asked.pid.as_deref(),
+            Self::EnlargeTiles(record) => record.asked.pid.as_deref(),
             Self::Zones(asked) => asked.pid.as_deref(),
             Self::ReplayZones(asked) => asked.pid.as_deref(),
         }
@@ -158,7 +185,7 @@ impl RequestKind {
         first: bool,
     ) -> Result<Value, Failure> {
         let project = self.project().map(str::to_owned);
-        let record = UpscaleRecord::new(self)?;
+        let record = UpscaleRecord::new(&deps, self)?;
         let recipe = record.recipe();
         let seed = record.seed();
         let unit = StoredUnit {
@@ -183,9 +210,8 @@ impl RequestKind {
         {
             return Err(invalid("work_id: saved image_upscale result"));
         }
-        let Self::Enlarge(asked) = replay(&work.recipe, project, None)? else {
-            return Err(invalid("work_id: saved image_upscale result"));
-        };
+        let record = saved_enlargement(&work.recipe, project)?;
+        let asked = &record.asked;
         let matches_parent = work
             .parent
             .as_ref()
@@ -206,7 +232,10 @@ impl RequestKind {
         if matches!(asked.mode, Mode::Huge) && (asked.tile.is_none() || asked.overlap.is_none()) {
             return Err(invalid("work_id: exact saved tile and overlap"));
         }
-        Ok(Self::Enlarge(asked))
+        if let Some(recipe) = &record.tile_recipe {
+            recipe.check_resolved(asked)?;
+        }
+        Ok(record.into_request())
     }
 }
 
@@ -260,6 +289,48 @@ fn bounded((width, height): Size, max_side: u32, max_pixels: u64) -> bool {
         && u64::from(width) * u64::from(height) <= max_pixels
 }
 
+#[allow(dead_code)]
+pub(crate) fn calibrate(
+    assets: &Assets,
+    library: &Library,
+    data: &Path,
+    asked: CalibrationRequest,
+) -> Result<Calibration, Failure> {
+    let asset = assets.get(&asked.model_id).map_err(|error| match error {
+        AssetError::NotFound(_) => invalid(format!("model_id: {}", asked.model_id)),
+        _ => failed(format!("model_id: {}; {}", asked.model_id, error.details())),
+    })?;
+    if asset.kind != Kind::Upscaler {
+        return Err(invalid(format!("model_id: {} is not an installed upscaler", asset.id)).into());
+    }
+
+    let agreement_db = calibration::agreement(library, &asked, |size| bounded(size, MAX_SIDE, MAX_PIXELS))?;
+    let sha256 = crate::setup::sha256_file(&assets.file(&asset), &|| false)
+        .map_err(|error| failed(format!("model_id: {}; {error}", asset.id)))?
+        .ok_or_else(|| failed(format!("model_id: {}; SHA-256 interrupted", asset.id)))?;
+    if sha256 != asset.sha256 {
+        return Err(invalid(format!("model_id: {} no longer matches its installed SHA-256", asset.id)).into());
+    }
+
+    let record = Calibration {
+        id: uuid::Uuid::new_v4().simple().to_string(),
+        model_id: asset.id,
+        model_sha256: sha256,
+        source_input: asked.source_input.id,
+        result_input: asked.result_input.id,
+        result_crop: asked.result_crop,
+        agreement_db,
+        engine_version: asked.engine_version,
+    };
+    let directory = data.join("upscale-calibrations");
+    let path = directory.join(format!("{}.json", record.id));
+    let bytes = serde_json::to_vec(&record).map_err(|error| failed(format!("calibration: {error}")))?;
+    std::fs::create_dir_all(&directory)
+        .map_err(|error| failed(format!("calibration: {}: {error}", directory.display())))?;
+    crate::platform::fs::write_atomic(&path, &bytes).map_err(failed)?;
+    Ok(record)
+}
+
 impl ScaleSpec {
     fn target(self, source: Size, reference: Size) -> Result<Size, UpscaleError> {
         let scale = match self {
@@ -294,6 +365,7 @@ struct Tiled {
     tiles: Vec<Tile>,
     edge: u32,
     overlap: u32,
+    recipe: Option<TileRecipe>,
 }
 
 impl Enlargement {
@@ -320,7 +392,7 @@ impl Enlargement {
         if total > MAX_TILES as u64 || total * tile_pixels > 2 * MAX_PIXELS {
             return Err(invalid(format!("tiles <= {MAX_TILES}; total tile px <= {}", 2 * MAX_PIXELS)));
         }
-        Ok(Some(Tiled { tiles: plan(size, edge, overlap), edge, overlap }))
+        Ok(Some(Tiled { tiles: plan(size, edge, overlap), edge, overlap, recipe: None }))
     }
 }
 
@@ -516,8 +588,27 @@ pub(crate) struct ZoneReplay {
     settings: RegionSettings,
     min_score: f32,
     iou: Option<f32>,
+    #[serde(default, deserialize_with = "read_class_options")]
     class_options: Option<BTreeMap<usize, RegionOptions>>,
     zones: Vec<SavedZone>,
+}
+
+// Untagged batch recipes buffer JSON object keys as strings. Restore numeric class IDs explicitly.
+fn read_class_options<'de, D: serde::Deserializer<'de>>(d: D)
+    -> Result<Option<BTreeMap<usize, RegionOptions>>, D::Error>
+{
+    let values = Option::<BTreeMap<String, RegionOptions>>::deserialize(d)?;
+    values.map(|entries| {
+        let mut result = BTreeMap::new();
+        for (key, value) in entries {
+            let id = key.parse::<usize>().map_err(serde::de::Error::custom)?;
+            if id.to_string() != key {
+                return Err(serde::de::Error::custom("invalid class ID"));
+            }
+            result.insert(id, value);
+        }
+        Ok(result)
+    }).transpose()
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -581,14 +672,37 @@ impl ZoneReplay {
     }
 }
 
+fn saved_enlargement(recipe: &Value, project: Option<String>) -> Result<RecordedEnlargement, UpscaleError> {
+    let fields = ["source_work", "mode", "scale", "options", "tile", "overlap", "tile_recipe"];
+    let mut record: RecordedEnlargement = serde_json::from_value(Value::Object(
+        fields.into_iter().filter_map(|key| Some((key.to_string(), recipe.get(key)?.clone()))).collect()
+    )).map_err(|_| invalid("recipe: source_work, mode, scale, options, tile_recipe"))?;
+    record.asked.pid = project;
+    Ok(record)
+}
+
+impl RecordedEnlargement {
+    fn into_request(self) -> RequestKind {
+        if self.tile_recipe.is_some() {
+            RequestKind::EnlargeTiles(self)
+        } else {
+            RequestKind::Enlarge(self.asked)
+        }
+    }
+
+    fn resolve_tiles(&mut self, deps: &Deps) -> Result<(), Failure> {
+        let recipe = self.tile_recipe.as_mut().ok_or_else(|| invalid("tile_recipe"))?;
+        recipe.resolve(deps, &mut self.asked)
+    }
+}
+
 pub(crate) fn replay(recipe: &Value, project: Option<String>, seed: Option<u64>) -> Result<RequestKind, UpscaleError> {
     match recipe.get("kind").and_then(Value::as_str) {
         Some("image_upscale") => {
-            let fields = ["source_work", "mode", "scale", "options", "tile", "overlap"];
-            let mut asked: Enlargement = serde_json::from_value(Value::Object(
-                fields.into_iter().filter_map(|key| Some((key.to_string(), recipe.get(key)?.clone()))).collect()
-            )).map_err(|_| invalid("recipe: source_work, mode, scale, options"))?;
-            asked.pid = project;
+            if recipe.get("tile_recipe").is_some() {
+                return Err(invalid("tile_recipe: replay a saved work or repeat a recorded task"));
+            }
+            let mut asked = saved_enlargement(recipe, project)?.asked;
             if let (Some(seed), Some(options)) = (seed, &mut asked.options) {
                 options.seed = Some(seed);
             }
@@ -611,34 +725,42 @@ enum Planned {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", content = "request", rename_all = "snake_case")]
 pub(crate) enum UpscaleRecord {
-    ImageUpscale(Enlargement),
+    ImageUpscale(RecordedEnlargement),
     ImageDetailZones(ZoneReplay),
 }
 
 impl UpscaleRecord {
-    fn new(asked: RequestKind) -> Result<Self, UpscaleError> {
+    fn new(deps: &Deps, asked: RequestKind) -> Result<Self, Failure> {
         match asked {
             RequestKind::Enlarge(mut asked) => {
                 if let Some(options) = &mut asked.options {
                     options.seed.get_or_insert_with(create::new_seed);
                 }
-                Ok(Self::ImageUpscale(asked))
+                Ok(Self::ImageUpscale(RecordedEnlargement { asked, tile_recipe: None }))
+            }
+            RequestKind::EnlargeTiles(mut record) => {
+                record.resolve_tiles(deps)?;
+                Ok(Self::ImageUpscale(record))
             }
             RequestKind::ReplayZones(asked) => Ok(Self::ImageDetailZones(asked)),
-            RequestKind::Zones(_) => Err(zone_invalid("recipe: saved zones are required")),
+            RequestKind::Zones(_) => Err(zone_invalid("recipe: saved zones are required").into()),
         }
     }
 
     pub(crate) fn request(&self, project: Option<String>) -> RequestKind {
         match self {
-            Self::ImageUpscale(asked) => RequestKind::Enlarge(Enlargement { pid: project, ..asked.clone() }),
+            Self::ImageUpscale(record) => {
+                let mut record = record.clone();
+                record.asked.pid = project;
+                record.into_request()
+            }
             Self::ImageDetailZones(asked) => RequestKind::ReplayZones(ZoneReplay { pid: project, ..asked.clone() }),
         }
     }
 
     fn seed(&self) -> u64 {
         match self {
-            Self::ImageUpscale(asked) => asked.options.as_ref().and_then(|options| options.seed).unwrap_or(0),
+            Self::ImageUpscale(record) => record.asked.options.as_ref().and_then(|options| options.seed).unwrap_or(0),
             Self::ImageDetailZones(asked) => match asked.zones.as_slice() {
                 [zone] => zone.seed.or_else(|| zone.region.as_ref().and_then(|region| region.options.seed)).unwrap_or(0),
                 _ => 0,
@@ -648,7 +770,7 @@ impl UpscaleRecord {
 
     pub(crate) fn recipe(&self) -> Value {
         let (kind, operation, source, mut recipe) = match self {
-            Self::ImageUpscale(asked) => ("image_upscale", "upscale", &asked.source_work, json!(asked)),
+            Self::ImageUpscale(record) => ("image_upscale", "upscale", &record.asked.source_work, json!(record)),
             Self::ImageDetailZones(asked) => ("image_detail_zones", "refine", &asked.source_work, json!(asked)),
         };
         recipe["kind"] = json!(kind);
@@ -661,6 +783,7 @@ impl UpscaleRecord {
 fn preflight(library: &Library, asked: RequestKind) -> Result<(String, PathBuf, Size, Planned), Failure> {
     let source_work = match &asked {
         RequestKind::Enlarge(asked) => asked.source_work.clone(),
+        RequestKind::EnlargeTiles(record) => record.asked.source_work.clone(),
         RequestKind::Zones(asked) => asked.source_work.clone(),
         RequestKind::ReplayZones(asked) => asked.source_work.clone(),
     };
@@ -669,20 +792,31 @@ fn preflight(library: &Library, asked: RequestKind) -> Result<(String, PathBuf, 
     if !bounded(size, MAX_SIDE, MAX_PIXELS) {
         return Err(invalid(format!("source_work: {} x {}", size.0, size.1)).into());
     }
-    let plan = match asked {
-        RequestKind::Enlarge(asked) => {
-            let mut reference = size;
-            if matches!(asked.scale, ScaleSpec::SourceSize { .. }) {
-                if let Some(parent) = library.get(&source_work)?.work.parent {
-                    let original = library.get(&parent.work)?.work;
-                    if original.width >= size.0 && original.height >= size.1 {
-                        reference = (original.width, original.height);
-                    }
+    let plan_enlargement = |asked: Enlargement, recipe: Option<TileRecipe>| -> Result<Planned, Failure> {
+        let mut reference = size;
+        if matches!(asked.scale, ScaleSpec::SourceSize { .. }) {
+            if let Some(parent) = library.get(&source_work)?.work.parent {
+                let original = library.get(&parent.work)?.work;
+                if original.width >= size.0 && original.height >= size.1 {
+                    reference = (original.width, original.height);
                 }
             }
-            let target = asked.scale.target(size, reference)?;
-            let tiles = asked.tiles(target)?;
-            Planned::Enlarge(asked, target, tiles)
+        }
+        let target = asked.scale.target(size, reference)?;
+        let mut tiles = asked.tiles(target)?;
+        if let Some(recipe) = recipe {
+            recipe.check_resolved(&asked)?;
+            let tiled = tiles.as_mut().ok_or_else(|| invalid("tile_recipe: huge"))?;
+            recipe.check_layout(&source_work, &tiled.tiles)?;
+            tiled.recipe = Some(recipe);
+        }
+        Ok(Planned::Enlarge(asked, target, tiles))
+    };
+    let plan = match asked {
+        RequestKind::Enlarge(asked) => plan_enlargement(asked, None)?,
+        RequestKind::EnlargeTiles(record) => {
+            let recipe = record.tile_recipe.ok_or_else(|| invalid("tile_recipe"))?;
+            plan_enlargement(record.asked, Some(recipe))?
         }
         RequestKind::Zones(asked) => {
             if !bounded(size, 8192, 16 * 1024 * 1024) {
@@ -704,10 +838,16 @@ pub(crate) async fn enqueue(deps: Deps, asked: RequestKind, feed: Option<(String
     let pid = asked.project().map(str::to_owned);
     match feed {
         Some((task, first)) => {
-            let record = UpscaleRecord::new(asked)?;
+            let record = UpscaleRecord::new(&deps, asked)?;
             enqueue_job(deps, record.request(pid), Some(StoredUnit { task, first, record, fresh: true, validate_settings: false })).await
         }
-        None => enqueue_job(deps, asked, None).await,
+        None => {
+            let mut asked = asked;
+            if let RequestKind::EnlargeTiles(record) = &mut asked {
+                record.resolve_tiles(&deps)?;
+            }
+            enqueue_job(deps, asked, None).await
+        }
     }
 }
 
@@ -732,7 +872,7 @@ async fn enqueue_job(deps: Deps, asked: RequestKind, feed: Option<StoredUnit>) -
     let (source_work, path, size, plan) = tokio::task::spawn_blocking(app::carry(move || {
         let prepared = preflight(&library, asked)?;
         if let (Some(deps), Planned::Enlarge(asked, size, tiles)) = (validate, &prepared.3) {
-            if let Some(options) = &asked.options {
+            if let Some(options) = asked.options.as_ref().filter(|_| tiles.as_ref().is_none_or(|tiled| tiled.recipe.is_none())) {
                 check_enlargement(&deps, options, *size, tiles.as_ref())?;
             }
         }
@@ -926,6 +1066,14 @@ fn check_enlargement(deps: &Deps, options: &RegionOptions, size: Size, tiled: Op
     Ok(())
 }
 
+fn refine_source(canvas: &RgbaImage, crop: Tile, native: Size) -> Pixels {
+    let pixels = image::RgbImage::from_fn(native.0, native.1, |x, y| {
+        let pixel = canvas.get_pixel(crop.x + x.min(crop.w - 1), crop.y + y.min(crop.h - 1));
+        image::Rgb([pixel[0], pixel[1], pixel[2]])
+    });
+    Pixels { width: native.0, height: native.1, channels: 3, data: pixels.into_raw() }
+}
+
 fn enlarge(deps: &Deps, source: Pixels, asked: &Enlargement, size: Size, tiled: Option<Tiled>, progress: &ProgressFn) -> Result<Rendered, Failure> {
     let resize = || -> Result<RgbaImage, Failure> {
         check_cancel()?;
@@ -944,21 +1092,35 @@ fn enlarge(deps: &Deps, source: Pixels, asked: &Enlargement, size: Size, tiled: 
             origin: studio_origin("lanczos3"), recipe, timings: Timings::default(), prompt: String::new(),
         });
     };
-    let (model, native_size) = refine_geometry(deps, options, size, tiled.as_ref())?;
+    let custom = tiled.as_ref().and_then(|tiled| tiled.recipe.as_ref().map(|recipe| (tiled, recipe)));
+    let uniform = if custom.is_none() {
+        Some(refine_geometry(deps, options, size, tiled.as_ref())?)
+    } else {
+        None
+    };
+    let canvas = resize()?;
+    let mut options = options.clone();
+    let mut prepared = match custom {
+        Some((tiled, settings)) => {
+            recipe["tile_recipe"] = json!(settings);
+            settings.prepare(deps, &options, size, tiled, &canvas)?
+        }
+        None => Vec::new(),
+    }.into_iter();
     let (tiles, overlap) = match tiled {
         None => (vec![Tile { x: 0, y: 0, w: size.0, h: size.1 }], 0),
-        Some(Tiled { tiles, edge, overlap }) => {
+        Some(Tiled { tiles, edge, overlap, .. }) => {
             recipe["tile"] = json!(edge);
             recipe["overlap"] = json!(overlap);
             (tiles, overlap)
         }
     };
-    let canvas = resize()?;
-    let mut options = options.clone();
-    let seed = options.seed.unwrap_or_else(create::new_seed);
-    let steps = options.steps.unwrap_or(model.family.defaults.steps);
-    options.seed = Some(seed);
-    options.steps = Some(steps);
+    if let Some((model, _)) = &uniform {
+        options.seed.get_or_insert_with(create::new_seed);
+        options.steps.get_or_insert(model.family.defaults.steps);
+    }
+    let seed = options.seed.ok_or_else(|| failed("options.seed"))?;
+    let steps = options.steps.ok_or_else(|| failed("options.steps"))?;
     recipe["options"] = json!(options);
     recipe["negative"] = json!(options.negative);
     let cancel = CancelFlag::new();
@@ -971,22 +1133,30 @@ fn enlarge(deps: &Deps, source: Pixels, asked: &Enlargement, size: Size, tiled: 
     for (index, tile) in tiles.iter().enumerate() {
         check_cancel()?;
         let mut sink = TileProgress { progress, index, total: tiles.len() };
-        let pixels = image::RgbImage::from_fn(native_size.0, native_size.1, |x, y| {
-            let pixel = canvas.get_pixel(tile.x + x.min(tile.w - 1), tile.y + y.min(tile.h - 1));
-            image::Rgb([pixel[0], pixel[1], pixel[2]])
-        });
-        let image = Pixels { width: native_size.0, height: native_size.1, channels: 3, data: pixels.into_raw() };
-        let request = refine_request(deps, &model, &options, native_size, image, seed, steps)?;
+        let configured;
+        let (model, model_id, request) = match &uniform {
+            Some((model, native_size)) => {
+                let image = refine_source(&canvas, *tile, *native_size);
+                let request = refine_request(deps, model, &options, *native_size, image, seed, steps)?;
+                (model, &options.model, request)
+            }
+            None => {
+                configured = prepared.next().ok_or_else(|| failed("tile_recipe.tiles"))?;
+                (&configured.model, &configured.model_id, configured.request)
+            }
+        };
         sink.report("waiting_card", 0, 0, 0.0);
-        deps.engines.plan(&model.model, &request).map_err(CreateError::from)?;
+        if uniform.is_some() {
+            deps.engines.plan(&model.model, &request).map_err(CreateError::from)?;
+        }
         let (output, engine_version) = deps.engines.run_phased_with_build(&model.model, &request, &cancel, &mut sink, &|| {
             progress(json!({ "stage": "starting_engine", "tile": index + 1, "tiles": tiles.len() }));
         }).map_err(CreateError::from)?;
         check_cancel()?;
-        outputs.push((*tile, crop_output(&output.image, &canvas, *tile, native_size)?));
+        outputs.push((*tile, crop_output(&output.image, &canvas, *tile, (request.width, request.height))?));
         add_timings(&mut timings, output.timings);
         let pass = Origin {
-            engine: model.model.engine.clone(), engine_version, model: options.model.clone(), family: model.family.id.clone(),
+            engine: model.model.engine.clone(), engine_version, model: model_id.clone(), family: model.family.id.clone(),
             place: match model.place { Place::Local => "local", Place::Cloud => "cloud" }.into(),
             seed: output.seed, settings: output.settings,
         };

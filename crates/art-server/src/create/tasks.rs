@@ -613,7 +613,8 @@ async fn requeue(deps: &Deps, id: &str, from: &str, what: &'static str) -> Resul
     };
     let (library, engines, assets, prompts) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone());
     let prepared = tokio::task::spawn_blocking(move || {
-        let prepared = prepare(recipe, &library, &engines, &assets)?;
+        let mut prepared = prepare(recipe, &library, &engines, &assets)?;
+        super::prompting::omit_ignored_negative(&mut prepared);
         let written = super::prompting::texts(&prepared, &prompts, &super::seeds_of(&prepared.recipe))?;
         Ok::<_, CreateError>((prepared, written))
     })
@@ -771,33 +772,78 @@ pub(crate) async fn save_queue(deps: &Deps, path: &Path) -> Result<Value, TaskEr
     }
 }
 
+#[derive(Debug)]
+pub(crate) enum QueueTransferError {
+    Json(serde_json::Error),
+    FormatVersion,
+    Tasks,
+    Recipe(usize, serde_json::Error),
+    First(usize),
+}
+
+impl QueueTransferError {
+    fn load_detail(self) -> String {
+        match self {
+            Self::Json(error) => error.to_string(),
+            Self::FormatVersion => format!("format {QUEUE_FILE}, version 1"),
+            Self::Tasks => "tasks".into(),
+            Self::Recipe(position, error) => format!("tasks[{position}].recipe: {error}"),
+            Self::First(position) => format!("tasks[{position}].first"),
+        }
+    }
+}
+
+fn decode_queue_transfer(bytes: &[u8]) -> Result<Vec<(BatchRecipe, bool)>, QueueTransferError> {
+    let file: Value = serde_json::from_slice(bytes).map_err(QueueTransferError::Json)?;
+    if file["format"] != QUEUE_FILE || file["version"] != 1 {
+        return Err(QueueTransferError::FormatVersion);
+    }
+    let entries = file["tasks"].as_array().ok_or(QueueTransferError::Tasks)?;
+    let mut recipes = Vec::with_capacity(entries.len());
+    for (position, entry) in entries.iter().enumerate() {
+        let recipe = serde_json::from_value(entry["recipe"].clone())
+            .map_err(|error| QueueTransferError::Recipe(position, error))?;
+        let first = entry["first"].as_bool().ok_or(QueueTransferError::First(position))?;
+        recipes.push((recipe, first));
+    }
+    Ok(recipes)
+}
+
+pub(crate) fn preview_queue_transfer(bytes: &[u8]) -> Result<Value, QueueTransferError> {
+    let entries = decode_queue_transfer(bytes)?;
+    let tasks: Vec<Value> = entries.into_iter().map(|(recipe, first)| {
+        let operation = match recipe {
+            BatchRecipe::Image(recipe) => recipe.operation.name(),
+            BatchRecipe::Upscale(record) => match *record {
+                UpscaleRecord::ImageUpscale(_) => "upscale",
+                UpscaleRecord::ImageDetailZones(_) => "refine",
+            },
+        };
+        json!({ "operation": operation, "first": first })
+    }).collect();
+    Ok(json!({ "tasks": tasks }))
+}
+
 /// Queues the tasks of a file `save_queue` wrote, each as a new task with its saved recipe and seeds. A task the
 /// studio cannot make now is named in `refused` with its reason; the others are queued.
 pub(crate) async fn load_queue(deps: &Deps, path: &Path) -> Result<Value, TaskError> {
     let shown = path.display().to_string();
     let bytes = tokio::fs::read(path).await.map_err(|error| TaskError::File(t!("queue-file-read", path = shown.clone(), error = error.to_string())))?;
     let bad = |detail: String| TaskError::File(t!("queue-file-bad", path = shown.clone(), detail = detail));
-    let file: Value = serde_json::from_slice(&bytes).map_err(|error| bad(error.to_string()))?;
-    if file["format"] != QUEUE_FILE || file["version"] != 1 {
-        return Err(bad(format!("format {QUEUE_FILE}, version 1")));
-    }
-    let entries = file["tasks"].as_array().ok_or_else(|| bad("tasks".into()))?;
-    let mut recipes = Vec::with_capacity(entries.len());
-    for (position, entry) in entries.iter().enumerate() {
-        let recipe: BatchRecipe = serde_json::from_value(entry["recipe"].clone()).map_err(|error| bad(format!("tasks[{position}].recipe: {error}")))?;
-        let first = entry["first"].as_bool().ok_or_else(|| bad(format!("tasks[{position}].first")))?;
-        recipes.push((recipe, first));
-    }
+    let recipes = decode_queue_transfer(&bytes).map_err(|error| bad(error.load_detail()))?;
     let (mut queued, mut refused) = (Vec::new(), Vec::new());
     for (position, (recipe, first)) in recipes.into_iter().enumerate() {
         let submitted = match recipe {
-            BatchRecipe::Image(recipe) => super::submit_in(deps, *recipe, None, first).await.map_err(TaskError::from)
+            BatchRecipe::Image(recipe) => super::submit_with(deps, *recipe, None, first, None, None, true).await.map_err(TaskError::from)
                 .and_then(|task| serde_json::to_value(task).map_err(|error| bad(error.to_string()))),
             BatchRecipe::Upscale(record) => {
                 let id = uuid::Uuid::new_v4().simple().to_string();
                 match upscale::enqueue(deps.clone(), record.request(None), Some((id.clone(), first))).await {
                     Ok(_) => view_of(deps, &id).await,
-                    Err(error) => Err(CreateError::Queue(error.detail).into()),
+                    Err(error) => {
+                        refused.push(json!({ "index": position, "code": error.code, "detail": error.detail }));
+                        continue;
+                    }
                 }
             }
         };
@@ -812,7 +858,7 @@ pub(crate) async fn load_queue(deps: &Deps, path: &Path) -> Result<Value, TaskEr
 /// The same task again, seeds included: the recipe as it was kept.
 pub(crate) async fn repeat(deps: &Deps, id: &str) -> Result<super::Task, TaskError> {
     let batch = known(deps, id)?;
-    Ok(super::submit_in(deps, batch.recipe.image()?, batch.project, false).await?)
+    Ok(super::submit_with(deps, batch.recipe.image()?, batch.project, false, None, None, true).await?)
 }
 
 impl Deps {
@@ -1033,6 +1079,66 @@ pub(super) fn new_batch(id: &str, recipe: Recipe, project: Option<String>, ahead
 fn batch_of(id: &str, recipe: BatchRecipe, project: Option<String>, ahead: bool, first_seed: u64, count: u32) -> Batch {
     let units = (0..count).map(|index| UnitRec { index, seed: super::seed_of(first_seed, index), job_id: String::new(), state: "queued".into(), work: None, error: None }).collect();
     Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, project, purpose: None, grid: None, units, unreconciled: false }
+}
+
+#[cfg(test)]
+mod transfer_tests {
+    use super::*;
+
+    #[test]
+    fn preview_validates_queue_without_submitting() {
+        let mut file = json!({
+            "format": QUEUE_FILE,
+            "version": 1,
+            "tasks": [
+                { "first": false, "recipe": { "model": "mock", "seed": u64::MAX } },
+                { "first": true, "recipe": {
+                    "kind": "image_upscale",
+                    "request": {
+                        "source_work": "C:/private/source.png",
+                        "pid": "private-project",
+                        "mode": "fast",
+                        "scale": { "kind": "factor", "factor": 2.0 }
+                    }
+                } },
+                { "first": false, "recipe": {
+                    "model": "mock", "operation": "refine", "seed": u64::MAX - 1
+                } }
+            ]
+        });
+        let bytes = serde_json::to_vec(&file).unwrap();
+        let decoded = decode_queue_transfer(&bytes).unwrap();
+        let [(BatchRecipe::Image(initial), false), (BatchRecipe::Upscale(upscale), true), (BatchRecipe::Image(last), false)] = decoded.as_slice() else {
+            panic!("unexpected transfer entries: {decoded:?}");
+        };
+        assert!(matches!(upscale.as_ref(), UpscaleRecord::ImageUpscale(_)));
+        assert_eq!(initial.seed, Some(u64::MAX));
+        assert_eq!(last.seed, Some(u64::MAX - 1));
+        assert_eq!(preview_queue_transfer(&bytes).unwrap(), json!({ "tasks": [
+            { "operation": "create", "first": false },
+            { "operation": "upscale", "first": true },
+            { "operation": "refine", "first": false }
+        ] }));
+
+        assert!(matches!(preview_queue_transfer(&bytes[..bytes.len() - 1]),
+            Err(QueueTransferError::Json(error)) if error.is_eof()));
+        file["version"] = json!(2);
+        assert!(matches!(preview_queue_transfer(&serde_json::to_vec(&file).unwrap()),
+            Err(QueueTransferError::FormatVersion)));
+
+        file["version"] = json!(1);
+        file["tasks"][2]["first"] = json!("false");
+        assert!(matches!(preview_queue_transfer(&serde_json::to_vec(&file).unwrap()),
+            Err(QueueTransferError::First(2))));
+        file["tasks"][2]["first"] = json!(false);
+        file["tasks"][2]["recipe"]["seed"] = json!("invalid");
+        assert!(matches!(preview_queue_transfer(&serde_json::to_vec(&file).unwrap()),
+            Err(QueueTransferError::Recipe(2, _))));
+
+        file["tasks"] = json!([]);
+        assert_eq!(preview_queue_transfer(&serde_json::to_vec(&file).unwrap()).unwrap(),
+            json!({ "tasks": [] }));
+    }
 }
 
 #[cfg(test)]

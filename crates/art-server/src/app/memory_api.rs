@@ -207,16 +207,24 @@ mod tests {
         let problem = &planned["problems"][0];
         assert_eq!((problem["code"].as_str(), problem["blocks"].as_bool(), problem["memory"].as_str(), problem["when"].as_str()), (Some("model_larger_than_card"), Some(true), Some("card"), Some("loading")));
         assert!(problem["text"].as_str().is_some_and(|text| text.contains("6.0")), "{problem}");
+        assert_eq!(problem["exits"].as_array().map(Vec::len), Some(1), "{problem}");
         let exit = &problem["exits"][0];
         assert_eq!(exit["kind"], "weights_to_ram");
-        assert_eq!(problem["exits"][1]["kind"], "weights_from_disk", "the test engine has no smaller quantization: the third way out is tested on a family of the catalogue");
+        assert_eq!(exit["setting"], json!({ "key": "memory_mode", "value": "ram" }));
 
         // a launch past the button (an agent, the queue) is stopped the same way and carries the same exits
         let (status, task) = call(&app, "POST", "/tasks", Some(recipe.clone())).await;
         assert_eq!(status, 200, "{task}");
         let failed = ended(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
         assert_eq!((failed["status"].as_str(), failed["error_details"]["code"].as_str()), (Some("error"), Some("out_of_memory")), "{failed}");
-        assert_eq!(failed["error_details"]["problems"][0]["exits"][0]["kind"], "weights_to_ram");
+        let failed_exits = failed["error_details"]["problems"][0]["exits"].as_array().unwrap();
+        assert_eq!(failed_exits.len(), 1, "{failed}");
+        assert_eq!(failed_exits[0]["kind"], exit["kind"]);
+        assert_eq!(failed_exits[0]["setting"], exit["setting"]);
+        let (status, memory) = call(&app, "GET", "/memory", None).await;
+        assert_eq!(status, 200, "{memory}");
+        assert_eq!(memory["status"].get("loaded"), Some(&Value::Null), "{memory}");
+        assert_eq!(memory.get("last_run"), Some(&Value::Null), "{memory}");
 
         // the exit is a click on a setting
         let (status, _) = call(&app, "POST", "/engine/select", Some(json!({ "key": exit["setting"]["key"], "value": exit["setting"]["value"] }))).await;

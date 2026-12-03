@@ -304,7 +304,7 @@ impl Projects {
         library: &Library,
         name: String,
         source: &Project,
-        canvas_source: &Path,
+        canvas_source: Option<&Path>,
         carried: Vec<Carried>,
         picture: impl FnMut(usize) -> Result<Vec<u8>, ProjectError>,
     ) -> Result<Brought, ProjectError> {
@@ -312,6 +312,7 @@ impl Projects {
         let settled = self.create_locked(Some(&name), |dir, project| {
             let mut budget = CANVAS_BYTES_MAX;
             for (hash, dimensions) in canvas_assets(source)? {
+                let canvas_source = canvas_source.ok_or_else(|| ProjectError::ArchiveInvalid(canvas_entry(hash)))?;
                 let bytes = documents::read_media(canvas_source, hash).map_err(|_| ProjectError::ArchiveInvalid(canvas_entry(hash)))?;
                 check_canvas_asset(hash, &bytes, dimensions, &mut budget)?;
                 documents::store_media(dir, hash, &bytes).map_err(|_| ProjectError::Io(canvas_entry(hash)))?;
@@ -354,7 +355,7 @@ impl Projects {
         };
         let (carried, missing) = gather(library, pid, &source)?;
         let by_slot: Vec<PathBuf> = carried.iter().map(|item| library.image(&item.work.id).map_err(works)).collect::<Result<_, _>>()?;
-        let brought = self.settle(library, name, &source, &self.dir_of(pid)?, carried, |slot| std::fs::read(&by_slot[slot]).map_err(|error| io(&by_slot[slot], error)))?;
+        let brought = self.settle(library, name, &source, Some(&self.dir_of(pid)?), carried, |slot| std::fs::read(&by_slot[slot]).map_err(|error| io(&by_slot[slot], error)))?;
         Ok(Brought { missing, ..brought })
     }
 
@@ -417,15 +418,27 @@ impl Projects {
             }
             manifest.project.canvas = canvas.documents;
         }
-        let staged = tempfile::tempdir().map_err(|error| io(source, error))?;
+        let assets = canvas_assets(&manifest.project)?;
         let mut budget = CANVAS_BYTES_MAX;
         let mut sizes = BTreeMap::new();
-        for (hash, dimensions) in canvas_assets(&manifest.project)? {
-            let bytes = read_entry(&mut archive, &canvas_entry(hash), MAX_PNG_BYTES.min(budget))?;
-            check_canvas_asset(hash, &bytes, dimensions, &mut budget)?;
-            documents::store_media(staged.path(), hash, &bytes).map_err(|_| ProjectError::Io(canvas_entry(hash)))?;
-            sizes.insert(hash, bytes.len() as u64);
-        }
+        let staged = if assets.is_empty() {
+            None
+        } else {
+            let data = self.dir.parent().expect("projects are under the workspace data directory");
+            std::fs::create_dir_all(data).map_err(|error| io(data, error))?;
+            let staged = tempfile::Builder::new().prefix(".canvas-import-").tempdir_in(data).map_err(|error| io(data, error))?;
+            for (hash, dimensions) in assets {
+                let entry = canvas_entry(hash);
+                let bytes = read_entry(&mut archive, &entry, MAX_PNG_BYTES.min(budget))?;
+                if dimensions.is_some() {
+                    documents::check_merged_png_header(&bytes).map_err(|_| ProjectError::ArchiveInvalid(entry.clone()))?;
+                }
+                check_canvas_asset(hash, &bytes, dimensions, &mut budget)?;
+                documents::store_media(staged.path(), hash, &bytes).map_err(|_| ProjectError::Io(entry))?;
+                sizes.insert(hash, bytes.len() as u64);
+            }
+            Some(staged)
+        };
         for step in manifest.project.canvas.values().flat_map(CanvasHistory::retained) {
             step.document.check_media_budget(|hash| {
                 sizes.get(hash).copied().ok_or_else(|| documents::DocumentError::Missing(hash.into()))
@@ -454,7 +467,8 @@ impl Projects {
             .enumerate()
             .map(|(slot, packed)| Carried { slot, work: packed.work, favorite: packed.favorite, disliked: packed.disliked })
             .collect();
-        let brought = self.settle(library, name, &manifest.project, staged.path(), carried, |slot| read_entry(&mut archive, &entry_of(slot), PICTURE_MAX_BYTES))?;
+        let canvas_source = staged.as_ref().map(tempfile::TempDir::path);
+        let brought = self.settle(library, name, &manifest.project, canvas_source, carried, |slot| read_entry(&mut archive, &entry_of(slot), PICTURE_MAX_BYTES))?;
         Ok(Brought { missing, ..brought })
     }
 }

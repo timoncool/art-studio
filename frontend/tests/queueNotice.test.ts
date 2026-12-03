@@ -139,4 +139,66 @@ describe("the queue screen and the studio's queue notices", () => {
     }
   });
 
+  it("stops only the active batch from the queue panel over Settings", async () => {
+    const active: QueueTask = {
+      id: "active", status: "running", count: 2, recipe: { model: "mock", prompt: "active batch" },
+      units: [
+        { index: 0, seed: 1, job_id: "in-progress", status: "running", work: null, error: null },
+        { index: 1, seed: 2, job_id: "next-picture", status: "queued", position: 1, work: null, error: null },
+      ],
+    };
+    const waiting: QueueTask = {
+      id: "waiting", status: "queued", count: 1, recipe: { model: "mock", prompt: "waiting batch" },
+      units: [{ index: 0, seed: 3, job_id: "waiting-picture", status: "queued", position: 2, work: null, error: null }],
+    };
+    const after: QueueTask = { ...active, units: [active.units[0], { ...active.units[1], status: "cancelled", position: null }] };
+    const queue = { paused: false, running: "in-progress", cancelling: false, waiting: 2, removed: 0 };
+    const read = vi.spyOn(art, "queueTasks").mockResolvedValue({ tasks: [active, waiting], queue });
+    vi.spyOn(art, "works").mockResolvedValue({ works: [], next: null });
+    const stop = vi.spyOn(art, "taskStop").mockResolvedValueOnce(after).mockResolvedValueOnce(after);
+    const previousQueue = useQueue.getState();
+    const { overlay } = useStore.getState();
+    useStore.setState({ overlay: "settings" });
+    useQueue.setState({ tasks: [], asked: {}, problem: null, confirm: null, selected: null, panelOpen: true });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const button = (selector: string, label: string) => {
+      const control = Array.from(host.querySelectorAll<HTMLButtonElement>(selector)).find((one) => one.textContent === label);
+      if (!control) throw new Error(`Missing control: ${label}`);
+      return control;
+    };
+    const activeButtons = '[data-row="active"] button';
+    const waitingRow = () => host.querySelector('[data-row="waiting"]')?.textContent;
+    try {
+      await act(async () => root.render(createElement(QueueWatch)));
+      await vi.waitFor(() => expect(host.querySelector(`aside ${activeButtons}[aria-haspopup="menu"]`)).not.toBeNull());
+      const waitingBefore = waitingRow();
+      expect(waitingBefore).toContain("waiting batch");
+
+      await act(async () => button(activeButtons, "Stop").click());
+      await act(async () => button('[role="menuitem"]', "After this picture").click());
+      expect(stop).not.toHaveBeenCalled();
+      read.mockResolvedValue({ tasks: [after, waiting], queue: { ...queue, waiting: 1 } });
+      await act(async () => button('[role="alertdialog"] button', "Stop the task").click());
+      expect(stop.mock.calls).toEqual([["active", "after_current"]]);
+      expect(useQueue.getState().asked).toEqual({ active: "after_current" });
+      expect(useQueue.getState().tasks).toEqual([after, waiting]);
+      expect(waitingRow()).toBe(waitingBefore);
+
+      await act(async () => button(activeButtons, "Now").click());
+      expect(stop.mock.calls).toEqual([["active", "after_current"], ["active", "now"]]);
+      expect(useQueue.getState().asked).toEqual({ active: "now" });
+      expect(useQueue.getState().tasks).toEqual([after, waiting]);
+      expect(host.querySelector('[data-row="active"] .qu-line')?.textContent).toBe("Stopping…");
+      expect(waitingRow()).toBe(waitingBefore);
+      expect(useStore.getState().overlay).toBe("settings");
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      useQueue.setState(previousQueue);
+      useStore.setState({ overlay });
+      vi.restoreAllMocks();
+    }
+  });
 });

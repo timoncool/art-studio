@@ -3,8 +3,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useModelInstall, type ModelInstall } from "../src/components/create/useModelInstall";
 import DownloadsBar from "../src/components/models/DownloadsBar";
+import InstallSheet from "../src/components/models/InstallSheet";
 import { useAssets } from "../src/components/models/assetsStore";
 import type { DownloadJob } from "../src/lib/api";
+import type { Entry, FileRef, Version } from "../src/lib/catalog";
 
 vi.hoisted(() => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ active: null })));
@@ -45,6 +47,45 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it.each([
+  { bytes: 0, sha256: "a".repeat(64), missing: "size" },
+  { bytes: 10, sha256: null, missing: "SHA-256" },
+])("blocks a public catalog file when its $missing is unknown", ({ bytes, sha256 }) => {
+  const file: FileRef = {
+    name: "model.safetensors", bytes, sha256, format: "safetensors", quant: null,
+    primary: true, url: "https://example.invalid/model.safetensors", needs_key: false, installed: null,
+  };
+  const version: Version = {
+    id: "v1", name: "v1", base: null, family: null, published: null, access: { kind: "open" },
+    triggers: [], files: [file], examples: [], installed: null,
+  };
+  const entry: Entry = {
+    source: "hf", id: "owner/model", name: "Public model", author: null, kind: "checkpoint", sub_kind: null,
+    base: null, family: null, adult_level: 0, cover: null, downloads: null, likes: null, updated: null,
+    access: { kind: "open" }, url: "https://example.invalid/model", installed: null, description: null,
+    licence: { name: null, url: null, commercial: null, derivatives: null, credit_required: null },
+    versions: [version],
+  };
+  const enqueue = vi.fn();
+  const onClose = vi.fn();
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  useAssets.setState({ enqueue });
+  act(() => root.render(createElement(InstallSheet, { entry, version, file, free: 100, families: [], onClose })));
+
+  const dialog = host.querySelector('[role="dialog"]');
+  const startLabel = bytes > 0 ? "models.install.start" : "setup.downloadOne";
+  const start = Array.from(dialog!.querySelectorAll("button")).find((button) => button.textContent === startLabel);
+  expect(start?.disabled).toBe(true);
+  expect(dialog?.textContent).toContain("models.install.unverified");
+  expect(dialog?.textContent).not.toContain("models.needsKey");
+
+  act(() => start!.click());
+  expect(enqueue).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 describe("access failures in Models downloads", () => {

@@ -19,6 +19,7 @@ use serde_json::{json, Map, Value};
 use crate::catalog::{Installed, Kind, Licence};
 
 pub(crate) use previews::{Picture, Pictures};
+pub(crate) use safetensors::{check_export_header_for_known_home_roots, ExportHeaderError, ExportHomeRoot};
 pub(crate) use safetensors::{complete as header_complete, header_of as tensor_header, Facts, HeaderError, MOST_HEADER};
 pub(crate) use sidecar::Origin;
 
@@ -257,7 +258,9 @@ fn noted<T>(problems: &mut Vec<String>, read: Result<T, String>) -> Option<T> {
 
 fn describe(root: &Path, found: &scan::Found) -> Asset {
     let mut problems: Vec<String> = found.known.header_error.iter().cloned().collect();
-    let own = noted(&mut problems, sidecar::read(&found.path)).flatten();
+    let own = noted(&mut problems, sidecar::read(&found.path)).flatten().filter(|own| {
+        own.bytes == found.known.bytes && own.sha256.eq_ignore_ascii_case(&found.known.sha256)
+    });
     let foreign = if own.is_some() { None } else { noted(&mut problems, sidecar::foreign(&found.path)).flatten() };
     let id = layout::id_of(&found.known.sha256);
     let pictures = noted(&mut problems, previews::index(&layout::previews_dir(root, &id))).unwrap_or_default();
@@ -442,13 +445,27 @@ impl Assets {
     /// Moves an asset to the bin: its file, our sidecar and its pictures. Another manager's sidecar stays where
     /// it is: those files are only read.
     pub(crate) fn delete(&self, id: &str) -> Result<Deleted, AssetError> {
-        let asset = self.get(id)?;
+        // A rescan could promote a copy under the same id after the selected file disappears.
+        let cached = self.state().assets.iter().find(|asset| asset.id == id).cloned();
+        let asset = match cached {
+            Some(asset) => asset,
+            None => self.get(id)?,
+        };
         let file = self.root.join(&asset.file);
         let mut gone = vec![file.clone()];
         gone.extend([sidecar::path_of(&file)].into_iter().filter(|path| path.exists()));
         // the pictures are kept by content: a copy of the file under another name still shows them
         if asset.copies.is_empty() {
             gone.extend([layout::previews_dir(&self.root, &asset.id)].into_iter().filter(|path| path.exists()));
+        }
+        let digest = crate::setup::sha256_file(&file, &|| false)
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => AssetError::NotFound(id.to_string()),
+                _ => AssetError::Io(error.to_string()),
+            })?
+            .expect("a hash that nothing stops ends");
+        if !digest.eq_ignore_ascii_case(&asset.sha256) {
+            return Err(AssetError::NotFound(id.to_string()));
         }
         self.bin.discard(&gone).map_err(AssetError::Bin)?;
         self.sweep(&mut self.state())?;

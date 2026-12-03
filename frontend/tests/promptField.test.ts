@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import PromptField, { PromptBudget } from "../src/components/create/prompt/PromptField";
 import { art, type Composed, type ModelCard, type PromptAsk } from "../src/lib/art";
+import { useCreate } from "../src/components/create/createStore";
 import { useLora } from "../src/components/create/sections/lora/store";
 import { type Entry } from "../src/components/create/sections/lora/logic";
 import { useStyle } from "../src/components/create/sections/style/store";
@@ -128,10 +129,10 @@ describe("the effective prompt length", () => {
   const entry: Entry = { asset: "enabled", name: "Enabled", family: "mock", base: null, enabled: true, autoOff: false, weight: 0.75, triggers: ["iris"] };
   const draft = "kite 🧑‍🎨 # private note";
 
-  const render = (chosen = model) => act(() => {
+  const render = (chosen = model, value = draft) => act(() => {
     root.render(createElement(I18nextProvider, { i18n }, createElement(Fragment, null,
-      createElement(PromptField, { boxRef: box, value: draft, onChange: () => undefined, placeholder: "Prompt" }),
-      createElement(PromptBudget, { model: chosen, value: draft }),
+      createElement(PromptField, { boxRef: box, value, onChange: () => undefined, placeholder: "Prompt" }),
+      createElement(PromptBudget, { model: chosen, value }),
     )));
   });
   const waitForSample = () => act(async () => { await vi.advanceTimersByTimeAsync(350); });
@@ -208,5 +209,39 @@ describe("the effective prompt length", () => {
     await waitForSample();
     expect(status()).toContain("Prompt sample length unavailable");
     expect(status()).toContain("Encoder token budget unavailable");
+  });
+
+  it("keeps the current positive and negative draft when a previous model's compose rejects late", async () => {
+    vi.stubGlobal("fetch", async () => Response.json([]));
+    let rejectOldSample!: (error: Error) => void;
+    const compose = vi.spyOn(art, "compose")
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectOldSample = reject; }))
+      .mockResolvedValueOnce({ seed: 0, prompt: "new" });
+    const previousNegative = useCreate.getState().negative;
+    const first = { ...model, caps: { ...model.caps, negative_prompt: true } };
+    const currentPrompt = "a new kite";
+    const currentNegative = "heavy clouds";
+
+    try {
+      act(() => useCreate.setState({ negative: "fog" }));
+      render(first);
+      await waitForSample();
+      expect(compose).toHaveBeenCalledWith(expect.objectContaining({ model: first.id, negative: "fog" }), { automatic: true });
+
+      act(() => useCreate.setState({ negative: currentNegative }));
+      render({ ...first, id: "second" }, currentPrompt);
+      await waitForSample();
+      expect(compose).toHaveBeenLastCalledWith(expect.objectContaining({ model: "second", prompt: currentPrompt, negative: currentNegative }), { automatic: true });
+      expect(status()).toContain("3 characters");
+      const currentStatus = status();
+
+      await act(async () => { rejectOldSample(new Error("service unavailable")); });
+
+      expect(box.current!.value).toBe(currentPrompt);
+      expect(useCreate.getState().negative).toBe(currentNegative);
+      expect(status()).toBe(currentStatus);
+    } finally {
+      act(() => useCreate.setState({ negative: previousNegative }));
+    }
   });
 });

@@ -1,9 +1,15 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useCreate } from "../src/components/create/createStore";
+import { useAssets } from "../src/components/models/assetsStore";
 import { FiltersMenu, PresetsMenu } from "../src/components/models/FilterMenus";
 import { filterCount } from "../src/components/models/filterCount";
+import { filtersFor } from "../src/components/models/modelsLogic";
+import ModelsScreen from "../src/components/models/ModelsScreen";
 import { useModels } from "../src/components/models/modelsStore";
+import type { ModelCard } from "../src/lib/art";
+import type { SourceInfo } from "../src/lib/catalog";
 import i18n from "../src/lib/i18n";
 
 const off = { installed: false, early: false, paid: false, banned: false };
@@ -33,6 +39,8 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   useModels.setState(initial, true);
+  useCreate.setState(useCreate.getInitialState(), true);
+  useAssets.setState(useAssets.getInitialState(), true);
   localStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -90,4 +98,96 @@ it("announces a stale preset as status and applies warning tone only to its icon
   expect(status?.querySelector('svg.tone-warn[aria-hidden="true"]')).not.toBeNull();
   expect(status?.matches(".bad, .warn, .tone-warn")).toBe(false);
   expect(host.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("keeps primary controls outside the scrolling base chips", async () => {
+  const civitai: SourceInfo = {
+    id: "civitai", name: "Civitai", needs_key_for: [], key_set: false, key_source: null,
+    environment_variable: "CIVITAI_API_KEY", adult_toggle: true, many_families: true,
+    sorts: ["downloads", "newest"], periods: true,
+  };
+  const hub: SourceInfo = {
+    ...civitai, id: "huggingface", name: "Hugging Face", environment_variable: "HF_TOKEN",
+    adult_toggle: false, many_families: false, periods: false,
+  };
+  const model: ModelCard = {
+    id: "flux", name: "FLUX", family: "flux", engine: "sdcpp", engine_name: "stable-diffusion.cpp",
+    place: "local", unavailable: null, components: [], params: [],
+    caps: {
+      create: true, refine: false, mask: "none", edit_by_words: false, references: 0,
+      lora: true, negative_prompt: false, preview: false, cancel: false, upscale: false,
+    },
+    defaults: { width: 1024, height: 1024, steps: 20, guidance: null, sampler: null, scheduler: null },
+    size: { min_side: 64, max_side: 2048, multiple: 16, max_pixels: 4194304 },
+  };
+  const other = { ...model, id: "qwen", family: "qwen", name: "Qwen Image with a long family name" };
+  vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+    const path = new URL(input, location.href).pathname;
+    if (path === "/assets") return Response.json({ assets: [] });
+    if (path === "/setup/status") return Response.json({ active: null, freeBytes: null });
+    if (path === "/catalog/search") return Response.json({ items: [], next: null });
+    throw new Error(`Unexpected request: ${path}`);
+  }));
+  useCreate.setState({ models: [model, other], modelId: model.id, loaded: true });
+  useModels.setState({
+    sources: [civitai, hub], sourcesPhase: "ready", tab: civitai.id, hiddenBases: [], adult: false,
+    filters: { [civitai.id]: filtersFor(civitai, []), [hub.id]: filtersFor(hub, []) },
+  });
+  await act(async () => root.render(createElement(ModelsScreen)));
+
+  const row = host.querySelector(".md-filters")!;
+  const kind = row.querySelector(`[role="group"][aria-label="${i18n.t("models.kindFilter")}"]`)!;
+  const bases = row.querySelector(`[role="group"][aria-label="${i18n.t("models.base")}"]`)!;
+  const chips = bases.querySelector(".md-base-chips")!;
+  const manage = bases.querySelector("summary")!;
+  const sort = row.querySelector<HTMLSelectElement>(`select[aria-label="${i18n.t("models.sortLabel")}"]`)!;
+  const periodSelector = `select[aria-label="${i18n.t("models.periodLabel")}"]`;
+  const period = row.querySelector<HTMLSelectElement>(periodSelector)!;
+  const adult = row.querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${i18n.t("models.adultHint")}"]`)!;
+  const summaryLabels = [...row.querySelectorAll("summary")].map((summary) => summary.textContent);
+  expect(manage.textContent).toBe(i18n.t("models.bases.title"));
+  expect(summaryLabels).toEqual([
+    i18n.t("models.bases.title"), "Filters", i18n.t("models.presets.title"), i18n.t("models.authors.title", { count: 0 }),
+  ]);
+  for (const control of [kind, ...row.querySelectorAll("summary"), sort, period, adult]) {
+    expect(control).not.toBeNull();
+    expect(chips.contains(control)).toBe(false);
+  }
+
+  const familyChips = [...chips.querySelectorAll("button")];
+  expect(familyChips.map((chip) => chip.textContent)).toEqual([
+    i18n.t("models.forChosen", { name: model.name }), i18n.t("models.anyBase"), model.name, other.name,
+  ]);
+  await act(async () => familyChips[3].click());
+  expect(familyChips[3].getAttribute("aria-pressed")).toBe("true");
+  await act(async () => familyChips[1].click());
+  expect(familyChips[3].getAttribute("aria-pressed")).toBe("false");
+  const lora = [...kind.querySelectorAll("button")].find((button) => button.textContent === i18n.t("models.kinds.lora"))!;
+  await act(async () => lora.click());
+  expect(lora.getAttribute("aria-pressed")).toBe("true");
+  await act(async () => {
+    sort.value = "newest";
+    sort.dispatchEvent(new Event("change", { bubbles: true }));
+    period.value = "week";
+    period.dispatchEvent(new Event("change", { bubbles: true }));
+    adult.click();
+  });
+  expect(useModels.getState().filters[civitai.id]).toMatchObject({ sort: "newest", period: "week" });
+  expect(adult.getAttribute("aria-checked")).toBe("true");
+
+  const hubTab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) => tab.textContent === hub.name)!;
+  await act(async () => hubTab.click());
+  expect(hubTab.getAttribute("aria-selected")).toBe("true");
+  expect(row.querySelector(periodSelector)).toBeNull();
+  expect([...row.querySelectorAll("summary")].map((summary) => summary.textContent)).toEqual(summaryLabels);
+  await act(async () => familyChips[3].click());
+  expect(useModels.getState().filters[hub.id].families).toEqual([other.family]);
+  const management = manage.closest("details")!;
+  const offered = [...management.querySelectorAll("label")].find((label) => label.textContent === other.name)!;
+  await act(async () => {
+    management.open = true;
+    offered.querySelector("input")!.click();
+  });
+  expect(chips.contains(familyChips[3])).toBe(false);
+  expect(useModels.getState().hiddenBases).toContain(other.family);
 });

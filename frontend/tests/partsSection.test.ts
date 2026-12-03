@@ -474,6 +474,56 @@ describe("saved component choices", () => {
     });
   });
 
+  it.each([
+    { change: "published file", download: { ...action, only: ["published-encoder-b"] as [string] } },
+    { change: "byte count", download: { ...action, only: ["published-encoder-a"] as [string], bytes: 1024 } },
+  ])("same label cannot confirm a different verified component ($change)", async ({ download }) => {
+    const service = mockService();
+    const original = useCreate.getState();
+    const firstDownload = { ...action, only: ["published-encoder-a"] as [string] };
+    const part: MissingModelPart = {
+      ...missingWithAction, slot: "llm", label: "Text encoder", role: "text_encoder",
+      requirement: "required", download: firstDownload,
+    };
+    const first = { ...withAction, model_parts: { quant: action.quant, missing: [part] } };
+    const current = { ...first, model_parts: { quant: action.quant, missing: [{ ...part, download }] } };
+    useCreate.setState({ modelId: first.id, models: [first] });
+    try {
+      await mount(async (host, render) => {
+        await act(async () => { render(first); });
+        await act(async () => { offerButton(host)!.click(); });
+        const staleConfirm = confirmButton(host)!;
+        expect(staleConfirm.disabled).toBe(false);
+        expect(useFamilies.getState().asking).toMatchObject({ ask: { only: firstDownload.only }, bytes: firstDownload.bytes });
+
+        await act(async () => {
+          useCreate.setState({ models: [current] });
+          render(current);
+          staleConfirm.click();
+        });
+        expect(confirmButton(host)).toBeUndefined();
+        expect(service.installPosts).toEqual([]);
+        expect(useFamilies.getState()).toMatchObject({ asking: null, starting: false, last: null });
+
+        await act(async () => { offerButton(host)!.click(); });
+        const cancel = Array.from(host.querySelectorAll<HTMLButtonElement>("[role='alertdialog'] button"))
+          .find((button) => button.textContent === en.common.cancel);
+        await act(async () => { cancel!.click(); });
+        expect(confirmButton(host)).toBeUndefined();
+        expect(service.installPosts).toEqual([]);
+        expect(useFamilies.getState()).toMatchObject({ asking: null, starting: false, last: null });
+
+        await act(async () => { offerButton(host)!.click(); });
+        expect(useFamilies.getState().asking).toMatchObject({ bytes: download.bytes, exact: true, files: [part.label] });
+        expect(service.installPosts).toEqual([]);
+        await act(async () => { confirmButton(host)!.click(); });
+        expect(service.installPosts).toEqual([{ family: download.family, quant: download.quant, only: download.only }]);
+      });
+    } finally {
+      useCreate.setState(original);
+    }
+  });
+
   it("does not reopen a failed exact plan after a model switch, even if the original model is selected again", async () => {
     const service = mockService(false, undefined, { failFirst: true });
     const before = useCreate.getState();

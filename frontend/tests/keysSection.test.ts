@@ -8,19 +8,23 @@ import en from "../src/locales/en.json";
 vi.mock("../src/lib/api", () => ({ api: {} }));
 
 const { default: KeysSection } = await import("../src/components/settings/KeysSection");
+const { default: Hotkeys } = await import("../src/components/shell/Hotkeys");
 const { default: UndoHost } = await import("../src/components/shell/UndoHost");
+const { useEscapeLayer } = await import("../src/lib/escape");
 const { currentOverrides, keysOf, resetAllKeys, retryKeys, setKeys } = await import("../src/lib/keyStore");
+const { OPEN_HELP_EVENT } = await import("../src/lib/settingsNav");
 const { useUndo } = await import("../src/lib/undo");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
+let i18n: ReturnType<typeof createInstance>;
 
 beforeEach(async () => {
   localStorage.clear();
   resetAllKeys();
-  const i18n = createInstance();
+  i18n = createInstance();
   await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
   host = document.createElement("div");
   document.body.append(host);
@@ -64,6 +68,39 @@ describe("the key editor", () => {
     await record("p", "KeyP", { ctrlKey: true, shiftKey: true });
     expect(keysOf("palette")).toEqual(["Ctrl+K", "Ctrl+Shift+P"]);
     expect(localStorage.getItem("art-studio:keys")).toContain("Ctrl+Shift+P");
+  });
+
+  it("gives recording priority over hotkeys and cancels only recording on Escape", async () => {
+    const closeSettings = vi.fn();
+    const openHelp = vi.fn();
+    function SettingsLayer() {
+      useEscapeLayer(closeSettings);
+      return createElement(KeysSection);
+    }
+
+    await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(Hotkeys), createElement(SettingsLayer))));
+
+    window.addEventListener(OPEN_HELP_EVENT, openHelp);
+    try {
+      await click(addButton("palette"));
+      await record("F1", "F1");
+      expect(openHelp).not.toHaveBeenCalled();
+      expect(row("palette").querySelector('[role="alert"]')).not.toBeNull();
+      expect(row("palette").querySelector('[role="status"]')?.textContent).toBe(en.keys.press);
+
+      await record("Escape", "Escape");
+      expect(closeSettings).not.toHaveBeenCalled();
+      expect(addButton("palette")).not.toBeNull();
+      expect(keysOf("palette")).toEqual(["Ctrl+K"]);
+      expect(currentOverrides()).toEqual({});
+
+      await record("F1", "F1");
+      expect(openHelp).toHaveBeenCalledOnce();
+      await record("Escape", "Escape");
+      expect(closeSettings).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener(OPEN_HELP_EVENT, openHelp);
+    }
   });
 
   it("refuses a key that two actions would hear together, naming the other", async () => {

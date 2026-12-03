@@ -15,7 +15,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("retries a coded Diagnostics read failure from its alert", async () => {
+it("retries a coded Diagnostics read failure and copies only the safe report on click", async () => {
   const code = "diagnostics_unavailable";
   const detail = "The system report is temporarily unavailable.";
   const reportText = "System report ready";
@@ -30,7 +30,9 @@ it("retries a coded Diagnostics read failure from its alert", async () => {
     if (url === `${BASE}/diagnostics/crash`) return Promise.resolve(Response.json({ last: null, table: [] }));
     throw new Error(`Unexpected request: ${url}`);
   });
+  const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
   vi.stubGlobal("__APP_VERSION__", "0.0.0");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -57,4 +59,14 @@ it("retries a coded Diagnostics read failure from its alert", async () => {
   expect(host.querySelector('[role="alert"]')).toBeNull();
   expect(host.querySelector("pre")?.textContent).toBe(reportText);
   expect(copy?.disabled).toBe(false);
+  expect(writeText).not.toHaveBeenCalled();
+
+  await act(async () => copy?.click());
+
+  expect(writeText.mock.calls).toEqual([[reportText]]);
+  expect(fetchMock.mock.calls.map(([url]) => url).sort()).toEqual([
+    `${BASE}/diagnostics`,
+    `${BASE}/diagnostics`,
+    `${BASE}/diagnostics/crash`,
+  ]);
 });

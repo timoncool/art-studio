@@ -4,10 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsentDialog } from "../src/components/models/FamilyBits";
 import type { Consent } from "../src/components/models/familiesLogic";
 import { useFamilies } from "../src/components/models/familiesStore";
+import { familiesApi } from "../src/lib/families";
+import { fmtBytes } from "../src/lib/format";
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...await importOriginal<typeof import("react-i18next")>(),
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: { size?: string }) => options?.size ? `${key} ${options.size}` : key,
+  }),
 }));
 
 const licenceUrl = "https://example.test/model-license";
@@ -47,6 +51,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   useFamilies.setState(original, true);
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -65,6 +70,50 @@ function buttonIn(dialog: HTMLElement, label: string) {
 }
 
 describe("model download confirmation", () => {
+  it("keeps the exact minimum weight recoverable after cancellation or plan denial without starting a download", async () => {
+    const install = vi.spyOn(familiesApi, "install").mockRejectedValue(new Error("Unexpected download"));
+    const canConfirm = vi.fn(() => false);
+    const ask = { family: "first", quant: "Q8", only: ["first-weight-q8"] };
+    const minimum: Consent = {
+      ...mixed,
+      ask,
+      name: "First family",
+      bytes: 8_500_000_000,
+      free: 16_000_000_000,
+      files: [mixed.files[0]],
+      modelTerms: [mixed.modelTerms[0]],
+      canConfirm,
+    };
+    useFamilies.getState().chooseQuant("first", "Q8");
+
+    const dialog = show(minimum);
+    expect(dialog.querySelector("a")?.textContent?.trim()).toBe("Apache License 2.0");
+    expect(dialog.querySelector("a")?.getAttribute("href")).toBe(licenceUrl);
+    expect(dialog.textContent).toContain(`models.families.consentSize ${fmtBytes(8_500_000_000)}`);
+    expect(dialog.textContent).toContain("first.safetensors");
+    expect(dialog.textContent).not.toContain("second.safetensors");
+
+    act(() => buttonIn(dialog, "common.cancel").click());
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(useFamilies.getState().asking).toBeNull();
+    expect(useFamilies.getState().quants.first).toBe("Q8");
+    expect(canConfirm).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
+
+    const reopened = show(minimum);
+    await act(async () => buttonIn(reopened, "setup.downloadOne").click());
+    expect(canConfirm).toHaveBeenCalledExactlyOnceWith({ family: "first", quant: "Q8", only: ["first-weight-q8"] });
+    expect(install).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(useFamilies.getState()).toMatchObject({
+      asking: null, starting: false, failed: null, last: null, quants: { first: "Q8" },
+      installProblem: { text: expect.any(String) },
+    });
+
+    expect(show(minimum).textContent).toContain("first.safetensors");
+    expect(useFamilies.getState().asking?.ask).toEqual({ family: "first", quant: "Q8", only: ["first-weight-q8"] });
+  });
+
   it("shows each family's licence and file access, with original access only when it differs", () => {
     const dialog = show(mixed);
     expect(dialog.textContent).toContain("first.safetensors, second.safetensors");

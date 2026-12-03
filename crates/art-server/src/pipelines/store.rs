@@ -101,6 +101,25 @@ impl PipelineStore {
         write(&file, pipeline(id.to_string(), revision, definition))
     }
 
+    pub(crate) fn delete(&self, id: &str, expected: u64) -> Result<(), PipelineError> {
+        self.delete_with(id, expected, |file| trash::delete(file))
+    }
+
+    fn delete_with<E: std::fmt::Display>(
+        &self,
+        id: &str,
+        expected: u64,
+        discard: impl FnOnce(&Path) -> Result<(), E>,
+    ) -> Result<(), PipelineError> {
+        let file = self.path_for(id)?;
+        let _guard = lock()?;
+        let current = read(&file, id)?.revision;
+        if current != expected {
+            return Err(PipelineError::Conflict { current });
+        }
+        discard(&file).map_err(|error| storage(&file, error))
+    }
+
     fn path_for(&self, id: &str) -> Result<PathBuf, PipelineError> {
         if !canonical_id(id) {
             return Err(PipelineError::Invalid("id"));
@@ -174,4 +193,61 @@ fn write(path: &Path, pipeline: Pipeline) -> Result<Pipeline, PipelineError> {
     }
     write_atomic(path, &bytes).map_err(PipelineError::Storage)?;
     Ok(record.pipeline)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_checks_revision_and_preserves_run_files() {
+        let root = tempfile::tempdir().unwrap();
+        let store = PipelineStore::new(root.path().to_path_buf());
+        let definition = || Definition {
+            name: "Review".into(),
+            steps: Vec::new(),
+            pins: Vec::new(),
+        };
+        let id = store.create(definition()).unwrap().id;
+        let reviewed = store.update(&id, 1, definition()).unwrap();
+        let other = store.create(definition()).unwrap();
+        let run = root.path().join("data/pipelines/runs/run.json");
+        let work = root.path().join("data/works/work.png");
+        for (path, bytes) in [(&run, b"run"), (&work, b"png")] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        let discard = |file: &Path| fs::remove_file(file);
+
+        assert!(matches!(
+            store.delete_with(&id, 1, discard),
+            Err(PipelineError::Conflict { current: 2 })
+        ));
+        assert_eq!(store.get(&id).unwrap(), reviewed);
+        assert_eq!(fs::read(&run).unwrap(), b"run");
+
+        assert!(matches!(
+            store.delete_with("../runs/run", 2, discard),
+            Err(PipelineError::Invalid("id"))
+        ));
+        assert!(matches!(
+            store.delete_with(&id, 2, |_| Err("bin refused")),
+            Err(PipelineError::Storage(detail)) if detail.ends_with(": bin refused")
+        ));
+        assert_eq!(store.get(&id).unwrap(), reviewed);
+
+        store.delete_with(&id, 2, discard).unwrap();
+        assert!(matches!(store.get(&id), Err(PipelineError::Missing)));
+        assert_eq!(store.get(&other.id).unwrap(), other);
+        assert_eq!(fs::read(&run).unwrap(), b"run");
+        assert_eq!(fs::read(&work).unwrap(), b"png");
+
+        let file = store.path_for(&id).unwrap();
+        fs::write(&file, b"corrupt").unwrap();
+        assert!(matches!(
+            store.delete_with(&id, 2, discard),
+            Err(PipelineError::Storage(_))
+        ));
+        assert_eq!(fs::read(file).unwrap(), b"corrupt");
+    }
 }

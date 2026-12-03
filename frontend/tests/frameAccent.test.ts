@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_TOKEN, MIN_CONTRAST, SWATCHES, accentVars, applyAccent, contrast, parseHex, pickSwatch, readableOn, savedAccent, setAccent, textOn, toHex, tokenColour, type Rgb } from "../src/lib/accent";
+import { DEFAULT_TOKEN, MIN_CONTRAST, SWATCHES, accentVars, applyAccent, contrast, followTheme, parseHex, pickSwatch, readableOn, savedAccent, setAccent, textOn, toHex, tokenColour, type Rgb } from "../src/lib/accent";
+import { savedTheme, setTheme } from "../src/lib/theme";
 import { putSwatchTokens, token } from "./themeTokens";
 
 const rgb = (hex: string): Rgb => {
@@ -82,14 +83,51 @@ describe("the accent on the page", () => {
     expect(root.style.getPropertyValue("--color-on-accent")).toBe("");
   });
 
-  it("works the text accent out again for the other theme's ground", () => {
-    applyAccent("#7c3aed");
-    const onDark = root.style.getPropertyValue("--color-accent");
-    root.style.setProperty("--color-surface-2", "#edf0f4");
-    applyAccent("#7c3aed");
-    const onLight = root.style.getPropertyValue("--color-accent");
-    expect(onLight).not.toBe(onDark);
-    expect(contrast(rgb(onLight), LIGHT)).toBeGreaterThanOrEqual(MIN_CONTRAST);
+  it("keeps a custom accent across a theme change and restores the original appearance settings", () => {
+    const originalTheme = root.getAttribute("data-theme");
+    const surfaces = document.createElement("style");
+    surfaces.textContent = `
+      :root[data-theme="dark"] { --color-surface-2: ${toHex(DARK)}; }
+      :root[data-theme="light"] { --color-surface-2: ${toHex(LIGHT)}; }
+    `;
+    document.head.append(surfaces);
+    root.style.removeProperty("--color-surface-2");
+    setTheme("dark");
+    const initialSettings = { ...localStorage };
+    vi.stubGlobal("matchMedia", () => new EventTarget());
+    const stopFollowing = followTheme();
+    try {
+      setAccent("#7c3aed");
+      const onDark = root.style.getPropertyValue("--color-accent");
+      expect(savedAccent()).toBe("#7c3aed");
+
+      setTheme("light");
+      expect(root.dataset.theme).toBe("light");
+      expect(savedTheme()).toBe("light");
+      expect(savedAccent()).toBe("#7c3aed");
+      expect(root.style.getPropertyValue("--color-accent-fill")).toBe("#7c3aed");
+      const onLight = root.style.getPropertyValue("--color-accent");
+      expect(onLight).not.toBe(onDark);
+      expect(contrast(rgb(onLight), LIGHT)).toBeGreaterThanOrEqual(MIN_CONTRAST);
+
+      setTheme("dark");
+      expect(root.dataset.theme).toBe("dark");
+      expect(root.style.getPropertyValue("--color-accent")).toBe(onDark);
+      setAccent(null);
+      expect(savedAccent()).toBeNull();
+      expect(root.style.getPropertyValue("--color-accent")).toBe("");
+      expect(root.style.getPropertyValue("--color-accent-fill")).toBe("");
+      expect(root.style.getPropertyValue("--color-on-accent")).toBe("");
+      expect({ ...localStorage }).toEqual(initialSettings);
+    } finally {
+      stopFollowing();
+      vi.unstubAllGlobals();
+      surfaces.remove();
+      setAccent(null);
+      localStorage.clear();
+      if (originalTheme === null) root.removeAttribute("data-theme");
+      else root.setAttribute("data-theme", originalTheme);
+    }
   });
 
   it("keeps the choice, tells the window, and forgets it with the studio's own", () => {

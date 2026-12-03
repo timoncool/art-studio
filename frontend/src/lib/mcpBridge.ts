@@ -108,14 +108,21 @@ export function failed(command: string, problem: unknown): Error {
 export const AGENT_ACTION = "art:agent-action";
 
 const FLASH = "mcp-agent-target";
+const flashTimers = new WeakMap<Element, number>();
 
 /** Marks an element the agent acts on, for a moment, so the user sees where it acts. */
 export function flash(element: Element | null | undefined): void {
   if (!element) return;
+  const previousTimer = flashTimers.get(element);
+  if (previousTimer !== undefined) window.clearTimeout(previousTimer);
   element.classList.remove(FLASH);
   void (element as HTMLElement).offsetWidth;
   element.classList.add(FLASH);
-  window.setTimeout(() => element.classList.remove(FLASH), 1800);
+  const timer = window.setTimeout(() => {
+    element.classList.remove(FLASH);
+    flashTimers.delete(element);
+  }, 1800);
+  flashTimers.set(element, timer);
 }
 
 /** Brings the element matching `selector` into view and marks it, once the page has drawn it (within half a second). */

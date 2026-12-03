@@ -3,12 +3,16 @@
 
 mod exact_duplicate_fingerprint;
 mod exact_duplicates;
+#[cfg_attr(not(test), expect(dead_code, reason = "wired by art-r26-work-format-extensions"))]
+mod export_name;
 mod files;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by art-library-svc"))]
 mod foreign;
 mod index;
 mod inputs;
 mod legacy_fingerprints;
+#[cfg_attr(not(test), allow(dead_code, reason = "wired by art-library-svc"))]
+mod metadata_overlay;
 mod prompt_similarity;
 mod search_expression;
 mod thumb_cache;
@@ -23,17 +27,33 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 pub(crate) use exact_duplicates::{ExactDuplicateCursor, ExactDuplicateGroupsPage};
+#[cfg_attr(not(test), allow(unused_imports, reason = "wired by art-r26-work-format-extensions"))]
+pub(crate) use export_name::{render as render_export_name, ExportFormat, ExportNameError};
 pub(crate) use files::read_pixels;
 pub(crate) use index::{Facets, Query, RandomOrder, RandomPagingError};
 pub(crate) use inputs::Input;
 pub(crate) use legacy_fingerprints::{LegacyFingerprintPage, LegacyFingerprintReadiness};
+#[cfg_attr(not(test), allow(unused_imports, reason = "wired by art-library-svc"))]
+pub(crate) use metadata_overlay::{MetadataOverlay, MetadataOverlayError, PromptEdit};
 pub(crate) use prompt_similarity::MAX_PROMPT_SIMILARITY_SCORE;
 pub(crate) use search_expression::{SearchExpressionError, SearchExpressionErrorKind};
 pub(crate) use work::{LibraryError, NewWork, Origin, Parent, Summary, Work};
 
-/// A checked expression for a bound FTS5 MATCH parameter.
-#[derive(Clone, Debug)]
-pub(crate) struct WorksExpression(String);
+/// A checked expression over bound FTS5 membership predicates.
+#[derive(Clone)]
+pub(crate) struct WorksExpression(search_expression::CompiledExpression);
+
+impl std::fmt::Debug for WorksExpression {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Group cursors hash Query's debug representation.
+        let mut tuple = formatter.debug_tuple("WorksExpression");
+        match self.0.matches.as_slice() {
+            [matching] if self.0.predicate == search_expression::MATCH_MEMBERSHIP => tuple.field(matching),
+            _ => tuple.field(&self.0),
+        };
+        tuple.finish()
+    }
+}
 
 impl WorksExpression {
     pub(crate) fn parse(text: &str) -> Result<Option<Self>, SearchExpressionError> {
@@ -67,11 +87,25 @@ pub(crate) struct Page {
     pub(crate) works: Vec<Summary>,
     /// The cursor of the next page; absent on the last one.
     pub(crate) next: Option<i64>,
-    /// Omitted for numeric paging, null on the last random page.
+    /// Omitted for numeric paging, null on the last opaque-cursor page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next_cursor: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) facets: Option<Facets>,
+}
+
+#[derive(Debug)]
+#[allow(dead_code, reason = "the date paging error is internal until the route is wired")]
+pub(crate) enum DatePagingError {
+    InvalidCursor,
+    Mismatch,
+    Library(LibraryError),
+}
+
+impl From<LibraryError> for DatePagingError {
+    fn from(error: LibraryError) -> Self {
+        Self::Library(error)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -253,6 +287,15 @@ impl Library {
         Ok(Page { works, next: None, next_cursor: Some(next_cursor), facets: None })
     }
 
+    #[cfg_attr(not(test), expect(dead_code, reason = "internal date paging is not wired to a route"))]
+    pub(crate) fn list_date(&self, query: &Query, cursor: Option<&str>) -> Result<Page, DatePagingError> {
+        let guard = self.index()?;
+        let conn = guard.as_ref().expect("opened above");
+        let (works, next_cursor) = index::list_date(conn, query, cursor)?;
+        let facets = index::facets(conn, query)?;
+        Ok(Page { works, next: None, next_cursor: Some(next_cursor), facets: Some(facets) })
+    }
+
     pub(crate) fn prompt_groups(&self, query: &Query, after: Option<&PromptGroup>) -> Result<PromptGroupsPage, LibraryError> {
         let guard = self.index()?;
         index::prompt_groups(guard.as_ref().expect("opened above"), query, after)
@@ -355,6 +398,65 @@ pub(crate) mod tests {
             project: None,
             purpose: None,
         }
+    }
+
+    #[test]
+    fn metadata_overlay_persists_without_rewriting_the_work() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let library = Library::new(data.clone());
+        let work = library.add(new_work("A red kite", 7)).unwrap();
+        let image = library.image(&work.id).unwrap();
+        let sidecar = files::sidecar_of(&image);
+        let original_png = std::fs::read(&image).unwrap();
+        let original_sidecar = std::fs::read(&sidecar).unwrap();
+
+        let empty = MetadataOverlay::default();
+        assert_eq!(library.metadata_overlay(&work).unwrap(), empty);
+        assert_eq!(library.update_metadata_overlay(&work, 0, PromptEdit::Clear).unwrap(), empty);
+        let edited = MetadataOverlay { revision: 1, prompt_override: Some("A blue kite".into()) };
+        assert_eq!(
+            library.update_metadata_overlay(&work, 0, PromptEdit::Set("A blue kite")).unwrap(),
+            edited
+        );
+        drop(library);
+
+        let library = Library::new(data.clone());
+        assert_eq!(library.metadata_overlay(&work).unwrap(), edited);
+        for edit in [PromptEdit::Unchanged, PromptEdit::Set("A blue kite")] {
+            assert_eq!(library.update_metadata_overlay(&work, 1, edit).unwrap(), edited);
+        }
+        let cleared = MetadataOverlay { revision: 2, prompt_override: None };
+        assert_eq!(library.update_metadata_overlay(&work, 1, PromptEdit::Clear).unwrap(), cleared);
+        drop(library);
+
+        let library = Library::new(data);
+        assert!(matches!(
+            library.update_metadata_overlay(&work, 1, PromptEdit::Set("A green kite")),
+            Err(MetadataOverlayError::Conflict { current_revision: 2 })
+        ));
+        assert_eq!(library.metadata_overlay(&work).unwrap(), cleared);
+        assert_eq!(std::fs::read(&image).unwrap(), original_png);
+        assert_eq!(std::fs::read(&sidecar).unwrap(), original_sidecar);
+        assert_eq!(library.get(&work.id).unwrap().work, work);
+
+        {
+            let guard = library.index().unwrap();
+            index::remove(guard.as_ref().unwrap(), &work.id).unwrap();
+        }
+        assert!(matches!(
+            library.metadata_overlay(&work),
+            Err(LibraryError::NotFound(id)) if id == work.id
+        ));
+        assert!(matches!(
+            library.update_metadata_overlay(&work, 2, PromptEdit::Set("A green kite")),
+            Err(MetadataOverlayError::Library(LibraryError::NotFound(id))) if id == work.id
+        ));
+        {
+            let guard = library.index().unwrap();
+            index::upsert(guard.as_ref().unwrap(), &work, None).unwrap();
+        }
+        assert_eq!(library.metadata_overlay(&work).unwrap(), cleared);
     }
 
     #[test]
@@ -515,6 +617,44 @@ pub(crate) mod tests {
         let last = library.list(&Query { limit: 2, before: second.next, ..Default::default() }).unwrap();
         assert_eq!((last.works.len(), last.next), (1, None));
         assert!(library.list(&Query { limit: 9, task: Some("other".into()), ..Default::default() }).unwrap().works.is_empty());
+    }
+
+    #[test]
+    fn date_pages_seek_by_timestamp_and_row_number_in_the_filter_scope() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let add = |created_at: i64, project: &str, seed| {
+            let mut work = new_work("kite", seed);
+            work.project = Some(project.into());
+            let id = library.add(work).unwrap().id;
+            let guard = library.index().unwrap();
+            guard.as_ref().unwrap().execute(
+                "UPDATE works SET created_at = ? WHERE id = ?",
+                rusqlite::params![created_at, id],
+            ).unwrap();
+            id
+        };
+        let first_tie = add(20, "p1", 1);
+        let oldest = add(10, "p1", 2);
+        let last_tie = add(20, "p1", 3);
+        let excluded = add(30, "p2", 4);
+        let query = Query { limit: 1, project: Some("p1".into()), ..Default::default() };
+
+        assert_eq!(library.list(&Query { limit: 1, ..Default::default() }).unwrap().works[0].id, excluded);
+        let mut cursor = None;
+        for expected in [&last_tie, &first_tie, &oldest] {
+            let page = library.list_date(&query, cursor.as_deref()).unwrap();
+            assert_eq!(page.works.iter().map(|work| &work.id).collect::<Vec<_>>(), [expected]);
+            assert_eq!(page.facets.unwrap().total, 3);
+            assert_eq!(page.next, None);
+            cursor = page.next_cursor.unwrap();
+            assert_eq!(cursor.is_none(), expected == &oldest);
+            if let Some(token) = cursor.as_deref() {
+                let incompatible = Query { project: Some("p2".into()), ..query.clone() };
+                assert!(matches!(library.list_date(&incompatible, Some(token)), Err(DatePagingError::Mismatch)));
+            }
+        }
+        assert!(matches!(library.list_date(&query, Some("invalid")), Err(DatePagingError::InvalidCursor)));
     }
 
     #[test]
@@ -699,7 +839,7 @@ pub(crate) mod tests {
         let backup = Connection::open_with_flags(data.join(format!("{}.schema-3.bak", index::FILE)), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(backup.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 3);
         assert_eq!(backup.query_row("SELECT COUNT(*) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 2);
-        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 6);
+        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 7);
         let legacy_digests: i64 = old.query_row("SELECT COUNT(exact_pixel_digest) FROM works", [], |row| row.get(0)).unwrap();
         assert_eq!(legacy_digests, 0);
     }

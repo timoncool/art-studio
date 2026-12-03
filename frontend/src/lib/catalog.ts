@@ -56,6 +56,7 @@ export type Asset = {
   file: string;
   bytes: number; sha256: string; verified: boolean; origin: Origin | null; triggers: Trigger[]; licence: Licence | null;
   description: string | null;
+  header?: { tags: { word: string; count: number }[] } | null;
   /** Unix seconds. */
   installed_at: number | null;
   cover: boolean; examples: KeptExample[]; copies: string[]; problems: string[];

@@ -5,7 +5,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use ora::{OraError, MAX_ARCHIVE_BYTES, read, write};
+pub(crate) use ora::{check_merged_png_header, OraError, MAX_ARCHIVE_BYTES, read, write};
 #[cfg(test)]
 pub(crate) use ora::{CompositeOp, Ora, OraLayer, OraNode, OraStack, masked};
 pub(crate) use store::{

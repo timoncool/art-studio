@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelCard, Recipe } from "../src/lib/art";
+import type { ModelCard, Recipe, Work } from "../src/lib/art";
 import { MAX_COUNT, aspectFor, recalled } from "../src/components/create/createLogic";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import { fromTask } from "../src/components/create/taskViews";
 import { useSwitchNotice } from "../src/components/create/modelSwitch";
 import { useLora } from "../src/components/create/sections/lora/store";
 import { useReferences } from "../src/components/create/sections/references/store";
+import { repeatSettings } from "../src/components/viewer/repeat";
 
 const card = (id: string, multiple = 16): ModelCard => ({
   id, name: id, engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
@@ -15,6 +16,16 @@ const card = (id: string, multiple = 16): ModelCard => ({
 });
 const m1 = card("m1");
 const coarse = card("coarse", 64);
+const renamed = { ...m1, name: "Kite Model Q4.gguf" };
+const legacyWork: Work = {
+  id: "old", created_at: 1, file: "old.png", width: 1360, height: 768, prompt: "a kite", operation: "create",
+  recipe: { model: "old-id", prompt: "a kite", width: 1360, height: 768, steps: 26, seed: 7 },
+  origin: {
+    engine: "sdcpp", engine_version: "old", model: "old-id", family: "kite", place: "local", seed: 7,
+    settings: { resolved: { schema: "sdcpp.generation/v1", models: { diffusion: "  ＫＩＴＥ  MODEL\tQ4.gguf " } } },
+  },
+  timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 }, favorite: false, disliked: false,
+};
 
 const unit = (work: string | null, size = { width: 1024, height: 1024 }): UnitView => ({
   jobId: null, index: 0, seed: 7, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0, work, size, error: null, refusal: {},
@@ -133,6 +144,79 @@ describe("recall", () => {
     return { modelId, prompt, aspect, count, steps, seed };
   };
 
+  it.each(["all", "noSeed"] as const)("repeats %s for a unique legacy model name without rewriting the record", async (part) => {
+    useCreate.setState({
+      loaded: true, models: [
+        renamed, coarse,
+        { ...renamed, id: "cloud", place: "cloud" },
+        { ...renamed, id: "uninstalled", unavailable: { code: "not_installed", detail: "" } },
+      ],
+    });
+    const before = structuredClone(legacyWork);
+    expect(await repeatSettings(legacyWork, part)).toBeNull();
+    expect(form()).toEqual({ modelId: "m1", prompt: "a kite", aspect: "16:9", count: 1, steps: "26", seed: part === "all" ? "7" : "" });
+    expect(legacyWork).toEqual(before);
+  });
+
+  it("leaves the form unchanged when two installed models have the legacy name", async () => {
+    useCreate.setState({ loaded: true, models: [renamed, { ...coarse, name: " KITE MODEL Q4.gguf " }] });
+    const before = form();
+    expect(await repeatSettings(legacyWork, "all")).toBe("viewer.steps.modelAmbiguous");
+    expect(form()).toEqual(before);
+  });
+
+  it.each([
+    { model_hash: "stale-digest" },
+    { models: { model_hash: "" } },
+  ])("does not match a legacy name when an unresolved model ID has a saved hash (%j)", async (hashSettings) => {
+    useCreate.setState({ loaded: true, models: [renamed, coarse] });
+    const before = form();
+    const saved = { ...legacyWork, origin: { ...legacyWork.origin, settings: { ...legacyWork.origin.settings, ...hashSettings } } };
+    expect(await repeatSettings(saved, "all")).toBe("viewer.steps.modelIdentityUnverified");
+    expect(form()).toEqual(before);
+  });
+
+  it("requires a saved name and does not infer a match from a filename stem or ID", async () => {
+    useCreate.setState({ loaded: true, models: [{ ...m1, name: "Kite Model" }, { ...coarse, name: "old-id" }] });
+    const before = form();
+    expect(await repeatSettings(legacyWork, "all")).toBe("viewer.steps.modelMissing");
+    const unnamed = { ...legacyWork, origin: { ...legacyWork.origin, settings: {} } };
+    expect(await repeatSettings(unnamed, "noSeed")).toBe("viewer.steps.modelMissing");
+    expect(form()).toEqual(before);
+  });
+
+  it("reports a server model-list failure without changing the form", async () => {
+    const before = form();
+    const done = repeatSettings(legacyWork, "all");
+    expect(asked[0].url).toMatch(/\/models$/);
+    asked[0].answer({ error: "models_failed", detail: "models unavailable" }, 500);
+    asked[1].answer({ works: [], next: null });
+    expect(await done).toBe("viewer.steps.modelsFailed");
+    expect(useCreate.getState().loadError).toBe("models unavailable");
+    expect(form()).toEqual(before);
+  });
+
+  it("prefers an exact current ID even with a saved hash and another card matching the name", async () => {
+    useCreate.setState({ loaded: true, models: [m1, { ...coarse, name: renamed.name }] });
+    const current = {
+      ...legacyWork, recipe: { ...legacyWork.recipe, model: m1.id },
+      origin: { ...legacyWork.origin, model: m1.id, settings: { ...legacyWork.origin.settings, model_hash: "saved-digest" } },
+    };
+    expect(await repeatSettings(current, "all")).toBeNull();
+    expect(form()).toEqual({ modelId: "m1", prompt: "a kite", aspect: "16:9", count: 1, steps: "26", seed: "7" });
+  });
+
+  it.each([
+    ["prompt", { prompt: "a kite" }],
+    ["seed", { seed: "7" }],
+    ["size", { exactSize: { width: 1360, height: 768 } }],
+  ] as const)("repeats only the %s without loading or resolving the model", async (part, given) => {
+    const before = { ...form(), exactSize: null };
+    expect(await repeatSettings(legacyWork, part)).toBeNull();
+    expect({ ...form(), exactSize: useCreate.getState().exactSize }).toEqual({ ...before, ...given });
+    expect(asked).toHaveLength(0);
+  });
+
   it("applies what the list knows at once and the rest after the answer, the seed untouched", async () => {
     useCreate.getState().select("a");
     const done = useCreate.getState().recall("a");
@@ -154,6 +238,22 @@ describe("recall", () => {
     await useCreate.getState().recall("b");
     expect(asked).toHaveLength(1);
     expect(form()).toEqual({ modelId: "m1", prompt: "prompt of b", aspect: "1:1", count: 1, steps: "", seed: "1234" });
+  });
+
+  it("restores a legacy saved work without inventing token metadata", async () => {
+    const prompt = "A pier at dusk.\n  Keep the lanterns.";
+    const legacy: Recipe = { model: m1.id, prompt, width: 1024, height: 1024, steps: 20, seed: 7 };
+    useCreate.setState({ tasks: [task("b", { prompt, model: m1.id })] });
+    useCreate.getState().select("b");
+    const done = useCreate.getState().recall("b");
+    expect(asked).toHaveLength(1);
+    expect(asked[0].url).toMatch(/\/works\/w-b$/);
+    asked[0].answer(work(legacy));
+    await done;
+
+    expect(form()).toStrictEqual({ modelId: m1.id, prompt, aspect: "1:1", count: 1, steps: "", seed: "1234" });
+    expect(useCreate.getState().tasks[0].recipe).toStrictEqual(legacy);
+    expect(useCreate.getState().submitError).toBeNull();
   });
 
   it("does not apply the late answer of an earlier click, yet keeps its recipe", async () => {
@@ -217,6 +317,15 @@ describe("recall", () => {
     const before = form();
     expect(useCreate.getState().recallRecipe({ model: "m1", prompt: "x", operation: "fill" })).toEqual({ why: "operation", operation: "fill" });
     expect(form()).toEqual(before);
+  });
+
+  it("explicitly refuses to restore an extension on a model without mask support", () => {
+    const before = form();
+    expect(useCreate.getState().recallRecipe({
+      model: m1.id, prompt: "extend the pier", operation: "extend", source: { work: "w-b" },
+    })).toEqual({ why: "mode", model: m1.name });
+    expect(form()).toEqual(before);
+    expect(useCreate.getState().mode).toBeNull();
   });
 
   it("takes nothing from a recipe whose model is not in the list, and says which", () => {

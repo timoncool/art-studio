@@ -226,6 +226,38 @@ fn the_header_of_a_safetensors_file_is_read_without_its_weights() {
 }
 
 #[test]
+fn local_tensor_header_refuses_truncated_payload() {
+    let root = tempfile::tempdir().unwrap();
+    let bytes = tiny_safetensors(trained());
+    let prefix = &bytes[..bytes.len() - 4];
+    assert!(peek(prefix, &[]).is_ok());
+    let header = safetensors::header(prefix).unwrap();
+    let exact = put(root.path(), "exact.safetensors", &bytes);
+    assert_eq!(safetensors::header_of(&exact).unwrap(), header);
+    assert_eq!(peek(prefix, &[]).unwrap().metadata, trained().as_object().unwrap().clone());
+
+    let truncated = put(root.path(), "truncated.safetensors", &bytes[..bytes.len() - 1]);
+    assert!(matches!(safetensors::header_of(&truncated), Err(HeaderError::NotSafetensors(_))));
+
+    let with_empty_tensor = |end: u64| {
+        let mut header = header.clone();
+        header.insert("empty".into(), json!({ "dtype": "F32", "shape": [0], "data_offsets": [4, end] }));
+        let json = serde_json::to_vec(&header).unwrap();
+        let mut file = (json.len() as u64).to_le_bytes().to_vec();
+        file.extend_from_slice(&json);
+        file.extend_from_slice(&bytes[prefix.len()..]);
+        file
+    };
+    let empty_at_eof = put(root.path(), "empty-at-eof.safetensors", &with_empty_tensor(4));
+    assert!(safetensors::header_of(&empty_at_eof).is_ok());
+    let beyond_eof = put(root.path(), "beyond-eof.safetensors", &with_empty_tensor(u64::MAX));
+    assert!(matches!(safetensors::header_of(&beyond_eof), Err(HeaderError::NotSafetensors(_))));
+
+    let oversized = put(root.path(), "oversized.safetensors", &u64::MAX.to_le_bytes());
+    assert_eq!(safetensors::header_of(&oversized), Err(HeaderError::TooLarge { header_bytes: u64::MAX }));
+}
+
+#[test]
 fn trigger_words_come_from_the_site_the_sidecar_and_the_header_each_once() {
     let words = |list: &[&str]| list.iter().map(|word| word.to_string()).collect::<Vec<_>>();
     let merged = merge_triggers(&words(&["inkwash style", " Sumi-e "]), &words(&["sumi-E", "brush"]), &words(&["INKWASH STYLE", "mountain", ""]));
@@ -292,6 +324,49 @@ fn a_file_put_by_hand_is_an_asset_once_it_stopped_growing_and_is_hashed_once() {
 }
 
 #[test]
+fn profile_file_availability_requires_a_readable_header_for_the_approved_slot() {
+    use crate::families::{self, Folder, Presence};
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("studio");
+    let doc = families::doc();
+    let family = doc.family("flux3-klein").unwrap();
+    let slot = family.slots.iter().find(|slot| slot.slot == "llm").unwrap();
+    let encoder = || {
+        let disk = Folder::new(&root);
+        let pick = families::pick(doc, family, 0, &disk, None).unwrap();
+        families::files_of(doc, family, &pick.chosen, &disk)
+            .into_iter()
+            .find(|part| part.slot.as_deref() == Some(slot.slot.as_str()))
+            .unwrap()
+    };
+
+    assert!(!root.exists());
+    let missing = encoder();
+    assert_eq!(missing.presence, Presence::Missing);
+    assert!(slot.files.contains(&missing.id));
+
+    let header = json!({
+        "model.language_model.embed_tokens.weight": { "shape": [4, 2560] },
+        "model.language_model.layers.0.input_layernorm.weight": { "shape": [2560] },
+        "model.language_model.layers.0.self_attn.q_proj.weight": { "shape": [2560, 2560] },
+        "model.visual.patch_embed.proj.weight": { "shape": [16, 3, 2, 16, 16] },
+        "model.visual.deepstack_merger_list.0.linear_fc2.weight": { "shape": [2560, 16] }
+    }).to_string();
+    let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+    bytes.extend_from_slice(header.as_bytes());
+    let relative = "models/image/profile.safetensors";
+    let file = put(&root, relative, &bytes[..bytes.len() - 1]);
+    let partial = encoder();
+    assert_eq!((partial.id, partial.presence), (missing.id, Presence::Missing));
+
+    std::fs::write(file, &bytes).unwrap();
+    let available = encoder();
+    assert_eq!(available.id, format!("local:{relative}"));
+    assert_eq!(available.presence, Presence::Installed);
+}
+
+#[test]
 fn an_install_writes_the_sidecar_and_keeps_the_pictures_that_came() {
     let root = tempfile::tempdir().unwrap();
     let bytes = tiny_safetensors(trained());
@@ -330,6 +405,62 @@ fn an_install_writes_the_sidecar_and_keeps_the_pictures_that_came() {
 }
 
 #[test]
+fn a_same_size_replacement_does_not_inherit_verified_origin() {
+    let root = tempfile::tempdir().unwrap();
+    let original = tiny_safetensors(json!({}));
+    let file = put(root.path(), "models/lora/other/replaced.safetensors", &original);
+    let assets = Assets::new(root.path());
+    let mut record = install("Catalogue Name", Some("krea2-turbo"));
+    record.cover = None;
+    record.examples.clear();
+    let original_digest = sha_of(&original);
+    let asset = assets.finish_install(&record, &file, &original_digest, original.len() as u64, &FakePictures).unwrap();
+    assert!(asset.verified);
+    let original_index = assets.installed().unwrap();
+    assert_eq!(original_index.by_sha256(&original_digest), Some(asset.id.clone()));
+    assert_eq!(original_index.by_page(&record.origin.source, &record.origin.entry), Some(asset.id));
+    let sidecar_path = sidecar::path_of(&file);
+    let sidecar_bytes = std::fs::read(&sidecar_path).unwrap();
+
+    let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+    let mut replacement = original;
+    *replacement.last_mut().unwrap() ^= 1;
+    std::fs::write(&file, &replacement).unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap()
+        .set_modified(modified - std::time::Duration::from_secs(60)).unwrap();
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let locked = std::fs::File::options().read(true).share_mode(0).open(&file).unwrap();
+        let error = assets.list(&Filter::default()).unwrap_err();
+        assert!(matches!(error, AssetError::Io(detail) if detail.replace(char::from(92), "/").contains(&file.display().to_string().replace(char::from(92), "/"))));
+        drop(locked);
+    }
+
+    let replacement_digest = sha_of(&replacement);
+    let reopened = Assets::new(root.path());
+    for inventory in [&assets, &reopened] {
+        let listed = inventory.list(&Filter::default()).unwrap();
+        assert_eq!(listed.len(), 1);
+        let current = &listed[0];
+        assert_eq!(current.sha256, replacement_digest);
+        assert_eq!(current.id, replacement_digest[..32]);
+        assert!(!current.verified);
+        assert!(current.origin.is_none() && current.sidecar.is_none());
+        assert_eq!(current.name, "replaced");
+        assert!(current.description.is_none() && current.triggers.is_empty());
+
+        let installed = inventory.installed().unwrap();
+        assert_eq!(installed.by_sha256(&original_digest), None);
+        assert_eq!(installed.by_page(&record.origin.source, &record.origin.entry), None);
+        assert_eq!(installed.by_sha256(&replacement_digest), Some(current.id.clone()));
+    }
+    assert_eq!(std::fs::read(sidecar_path).unwrap(), sidecar_bytes);
+}
+
+#[test]
 fn a_deleted_asset_goes_to_the_bin_with_its_sidecar_and_pictures() {
     let root = tempfile::tempdir().unwrap();
     let bytes = tiny_safetensors(trained());
@@ -353,6 +484,83 @@ fn a_deleted_asset_goes_to_the_bin_with_its_sidecar_and_pictures() {
     assert!(assets.list(&Filter::default()).unwrap().is_empty());
 }
 
+
+#[test]
+fn deleting_a_stale_digest_never_moves_the_replacement() {
+    let root = tempfile::tempdir().unwrap();
+    let bytes = tiny_safetensors(trained());
+    let file = put(root.path(), "models/lora/krea2-turbo/ink_wash.safetensors", &bytes);
+    let bin = Arc::new(FakeBin { dir: root.path().join("bin"), refuses: false, took: Mutex::new(Vec::new()) });
+    let assets = Assets::with_bin(root.path(), bin.clone());
+    let asset = assets.finish_install(&install("Ink Wash", Some("krea2-turbo")), &file, &sha_of(&bytes), bytes.len() as u64, &FakePictures).unwrap();
+    let sidecar = sidecar::path_of(&file);
+    let preview_dir = layout::previews_dir(root.path(), &asset.id);
+    let cover = assets.cover(&asset.id, false).unwrap();
+    let sidecar_bytes = std::fs::read(&sidecar).unwrap();
+    let cover_bytes = std::fs::read(&cover).unwrap();
+    let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
+    let mut replacement = bytes.clone();
+    *replacement.last_mut().unwrap() ^= 1;
+    std::fs::write(&file, &replacement).unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(modified).unwrap();
+    assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), modified);
+
+    assert_eq!(assets.delete(&asset.id).unwrap_err(), AssetError::NotFound(asset.id.clone()));
+    assert!(bin.took.lock().unwrap().is_empty());
+    assert!(!bin.dir.exists());
+    assert_eq!(std::fs::read(&file).unwrap(), replacement);
+    assert_eq!(std::fs::read(&sidecar).unwrap(), sidecar_bytes);
+    assert_eq!(std::fs::read(&cover).unwrap(), cover_bytes);
+
+    std::fs::write(&file, &bytes).unwrap();
+    let deleted = assets.delete(&asset.id).unwrap();
+    assert_eq!(deleted.freed_bytes, bytes.len() as u64);
+    assert_eq!(deleted.files, [asset.file, layout::relative(root.path(), &sidecar), layout::relative(root.path(), &preview_dir)]);
+    assert_eq!(*bin.took.lock().unwrap(), [file, sidecar, preview_dir]);
+}
+
+#[test]
+fn deleting_a_missing_cached_path_never_moves_an_identical_copy() {
+    let root = tempfile::tempdir().unwrap();
+    let bytes = tiny_safetensors(trained());
+    let file = put(root.path(), "models/lora/krea2-turbo/ink_wash.safetensors", &bytes);
+    let bin = Arc::new(FakeBin { dir: root.path().join("bin"), refuses: false, took: Mutex::new(Vec::new()) });
+    let assets = Assets::with_bin(root.path(), bin.clone());
+    let asset = assets.finish_install(&install("Ink Wash", Some("krea2-turbo")), &file, &sha_of(&bytes), bytes.len() as u64, &FakePictures).unwrap();
+    let sidecar = sidecar::path_of(&file);
+    let cover = assets.cover(&asset.id, false).unwrap();
+    let sidecar_bytes = std::fs::read(&sidecar).unwrap();
+    let cover_bytes = std::fs::read(&cover).unwrap();
+
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(assets.delete(&asset.id).unwrap_err(), AssetError::NotFound(asset.id.clone()));
+    assert!(bin.took.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read(&sidecar).unwrap(), sidecar_bytes);
+    assert_eq!(std::fs::read(&cover).unwrap(), cover_bytes);
+
+    std::fs::write(&file, &bytes).unwrap();
+    let copy_path = "models/lora/krea2-turbo/ink_wash_copy.safetensors";
+    let copy = put(root.path(), copy_path, &bytes);
+    let indexed = settled(&assets);
+    assert_eq!(indexed.assets[0].file, asset.file);
+    assert_eq!(indexed.assets[0].copies, [copy_path.to_string()]);
+
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(assets.delete(&asset.id).unwrap_err(), AssetError::NotFound(asset.id.clone()));
+    assert!(bin.took.lock().unwrap().is_empty());
+    assert!(!bin.dir.exists());
+    assert_eq!(std::fs::read(&copy).unwrap(), bytes);
+    assert_eq!(std::fs::read(&sidecar).unwrap(), sidecar_bytes);
+    assert_eq!(std::fs::read(&cover).unwrap(), cover_bytes);
+
+    std::fs::write(&file, &bytes).unwrap();
+    let deleted = assets.delete(&asset.id).unwrap();
+    assert_eq!(deleted.freed_bytes, bytes.len() as u64);
+    assert_eq!(deleted.files, [asset.file, layout::relative(root.path(), &sidecar)]);
+    assert_eq!(*bin.took.lock().unwrap(), [file, sidecar]);
+    assert_eq!(std::fs::read(&copy).unwrap(), bytes);
+    assert_eq!(std::fs::read(&cover).unwrap(), cover_bytes);
+}
 
 /// A safetensors file of one tensor named `tensor`, with `metadata` as its `__metadata__`.
 fn named_tensor(tensor: &str, metadata: Value) -> Vec<u8> {

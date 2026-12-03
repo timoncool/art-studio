@@ -32,9 +32,35 @@ pub(crate) struct ListQuery {
 }
 
 /// One folder of the projects folder, read.
-pub(super) enum Entry {
-    Open(String, Project),
+pub(super) enum Entry<P = Project> {
+    Open(String, P),
     Broken(String, Broken),
+}
+
+pub(super) struct ScannedProject {
+    pub(super) name: String,
+    pub(super) opened_at: u64,
+    pub(super) revision: u64,
+    pub(super) author: String,
+    created_at: u64,
+    changed_at: u64,
+    pinned: bool,
+    boards: usize,
+}
+
+impl From<Project> for ScannedProject {
+    fn from(project: Project) -> Self {
+        Self {
+            name: project.name,
+            opened_at: project.opened_at,
+            revision: project.revision,
+            author: project.author,
+            created_at: project.created_at,
+            changed_at: project.changed_at,
+            pinned: project.pinned,
+            boards: project.boards.len(),
+        }
+    }
 }
 
 /// The first second of the local day, as Unix seconds.
@@ -61,14 +87,14 @@ pub(super) fn group_of(pinned: bool, opened_at: u64, today_start: u64) -> &'stat
 
 /// The list: filtered by the text over names, grouped (pinned, today, this week, earlier) and sorted inside a
 /// group. `running` counts the pictures being made, by project.
-pub(super) fn arrange(entries: Vec<Entry>, query: &ListQuery, today_start: u64, running: &HashMap<String, u32>) -> (Vec<Summary>, usize) {
+pub(super) fn arrange(entries: Vec<Entry<ScannedProject>>, query: &ListQuery, today_start: u64, running: &HashMap<String, u32>) -> (Vec<Summary>, usize) {
     let mut shown: Vec<Summary> = entries
         .into_iter()
         .map(|entry| match entry {
             Entry::Open(id, project) => Summary {
                 group: group_of(project.pinned, project.opened_at, today_start),
                 running: running.get(&id).copied().unwrap_or(0),
-                boards: project.boards.len(),
+                boards: project.boards,
                 id,
                 name: project.name,
                 created_at: project.created_at,
@@ -119,10 +145,10 @@ mod tests {
 
     const DAY: u64 = 86_400;
 
-    fn project(name: &str, opened: u64, pinned: bool) -> Project {
+    fn project(name: &str, opened: u64, pinned: bool) -> ScannedProject {
         let mut project = Project::fresh(name.to_string(), opened);
         project.pinned = pinned;
-        project
+        project.into()
     }
 
     fn ids(items: &[Summary]) -> Vec<&str> {
@@ -173,5 +199,88 @@ mod tests {
         let limited = ListQuery { limit: Some(1), sort: Sort::Created, ..Default::default() };
         let (first, total) = arrange(entries(), &limited, today, &HashMap::new());
         assert_eq!((first.len(), total), (1, 3));
+    }
+
+    #[test]
+    fn compact_scans_preserve_list_and_startup_data_without_retaining_canvas() {
+        use serde_json::json;
+
+        let root = tempfile::tempdir().unwrap();
+        let store = super::super::store::Projects::new(root.path());
+        let pinned = crate::platform::ids::new_id();
+        let recent = crate::platform::ids::new_id();
+        let taken_name = t!("project-default-name", n = "1".to_string());
+        let today = 100 * DAY;
+        let write = |pid: &str, project: serde_json::Value| {
+            let dir = store.dir.join(pid);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("project.json"), serde_json::to_vec(&project).unwrap()).unwrap();
+        };
+        let step = |id: &str, parent: Option<&str>| json!({
+            "id": id, "parent": parent, "reason": "edit", "at": 2, "preview": "a".repeat(64),
+            "document": { "width": 1, "height": 1, "merged": "a".repeat(64), "stack": [] }
+        });
+        let canvas = json!({ "canvasid": {
+            "source_work": null, "head": "current", "head_revision": 7,
+            "steps": [step("initial", None), step("current", Some("initial"))], "points": []
+        }});
+        for (pid, name, opened_at, pinned) in [
+            (&pinned, taken_name.as_str(), today - DAY, true),
+            (&recent, "Recent", today + 1, false),
+        ] {
+            write(pid, json!({
+                "version": 2, "name": name, "created_at": 1, "opened_at": opened_at, "changed_at": 2,
+                "pinned": pinned, "revision": 7, "author": "agent",
+                "boards": [{ "id": "board", "name": "Board", "works": ["work"] }],
+                "canvas": canvas,
+            }));
+        }
+        write("broken", json!({
+            "version": 2, "name": "Broken", "created_at": 1, "opened_at": today + 2, "changed_at": 2,
+            "canvas": "not a canvas map",
+        }));
+
+        let entries = store.scan_compact().unwrap();
+        assert_eq!(entries.len(), 3);
+        let mut broken_detail = None;
+        for entry in entries {
+            match entry {
+                Entry::Open(id, ScannedProject { name, opened_at, revision, author, created_at, changed_at, pinned: is_pinned, boards }) => {
+                    let expected = if id == pinned {
+                        (taken_name.as_str(), today - DAY, true)
+                    } else {
+                        assert_eq!(id, recent);
+                        ("Recent", today + 1, false)
+                    };
+                    assert_eq!((name.as_str(), opened_at, is_pinned), expected);
+                    assert_eq!((revision, author.as_str(), created_at, changed_at, boards), (7, "agent", 1, 2, 1));
+                }
+                Entry::Broken(id, why) => {
+                    assert_eq!(id, "broken");
+                    assert_eq!(why.code, "project_bad_json");
+                    assert!(why.path.ends_with("project.json"));
+                    assert!(!why.error.is_empty());
+                    broken_detail = Some(broken_words(&why));
+                }
+            }
+        }
+        let listing = store.list(&ListQuery::default(), today, &HashMap::from([(pinned.clone(), 3)])).unwrap();
+        assert_eq!(listing.total, 3);
+        assert_eq!(listing.resume.as_deref(), Some(recent.as_str()));
+        assert_eq!(ids(&listing.projects), [pinned.as_str(), recent.as_str(), "broken"]);
+        let pinned_summary = &listing.projects[0];
+        assert_eq!((pinned_summary.group, pinned_summary.running, pinned_summary.boards, pinned_summary.revision), ("pinned", 3, 1, 7));
+        assert_eq!(listing.projects[1].group, "today");
+        assert_eq!(listing.projects[2].broken, Some(BrokenShown { code: "project_bad_json", detail: broken_detail.unwrap() }));
+
+        assert_eq!(store.default_name().unwrap(), t!("project-default-name", n = "2".to_string()));
+        assert_eq!(store.open(), 1);
+        for pid in [pinned, recent] {
+            assert_eq!(crate::app::revision(&pid), 7);
+            assert_eq!(crate::app::last_author(&pid).as_deref(), Some("agent"));
+            let shown = store.get(&pid).unwrap();
+            let steps = shown.project.canvas["canvasid"].retained().map(|step| step.info.id.as_str()).collect::<Vec<_>>();
+            assert_eq!(steps, ["initial", "current"]);
+        }
     }
 }

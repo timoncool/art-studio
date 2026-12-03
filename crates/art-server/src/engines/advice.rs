@@ -43,8 +43,8 @@ pub(crate) struct Raw {
     pub(crate) value: Value,
 }
 
-/// One way out. `kind` says which field carries what the click does: `weights_to_ram` and `weights_from_disk`
-/// change a setting, `smaller_size` a size, `smaller_quant` a quantization, `tiled_decode` a raw setting.
+/// One way out. `kind` says which field carries what the click does: `weights_to_ram`
+/// changes a setting, `smaller_size` a size, `smaller_quant` a quantization, `tiled_decode` a raw setting.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct Exit {
     pub(crate) kind: &'static str,
@@ -67,12 +67,8 @@ impl Exit {
         Exit { kind, setting: None, size: None, quant: None, raw: None, seconds: None, text }
     }
 
-    pub(crate) fn mode(mode: Mode, seconds: Option<f32>) -> Self {
-        let (kind, text) = match mode {
-            Mode::Disk => ("weights_from_disk", t!("memory-exit-disk")),
-            _ => ("weights_to_ram", t!("memory-exit-ram")),
-        };
-        Exit { setting: Some(Setting { key: "memory_mode".into(), value: mode.name().into() }), seconds, ..Exit::new(kind, text) }
+    fn ram(seconds: Option<f32>) -> Self {
+        Exit { setting: Some(Setting { key: "memory_mode".into(), value: Mode::Ram.name().into() }), seconds, ..Exit::new("weights_to_ram", t!("memory-exit-ram")) }
     }
 
     pub(crate) fn size(width: u32, height: u32) -> Self {
@@ -156,7 +152,7 @@ pub(crate) struct Asked<'a> {
 fn allowed(fit: Fit, mode: Mode) -> bool {
     match fit {
         Fit::Fits => true,
-        Fit::WithOffload => mode >= Mode::Ram,
+        Fit::WithOffload => mode == Mode::Ram,
         Fit::DoesNotFit => false,
     }
 }
@@ -172,8 +168,7 @@ pub(crate) fn before_launch(plan: &Plan, asked: &Asked<'_>) -> Vec<Problem> {
     let fits_at = |width: u32, height: u32| planned(width, height, budget).is_some_and(|plan| allowed(plan.fit, rules.mode));
     let mut exits = Vec::new();
     let problem = if plan.fit == Fit::WithOffload {
-        exits.push(Exit::mode(Mode::Ram, *offload_seconds));
-        exits.push(Exit::mode(Mode::Disk, None));
+        exits.push(Exit::ram(*offload_seconds));
         exits.extend(smaller_size(family, request, &fits_at));
         Problem {
             code: "model_larger_than_card",
@@ -188,14 +183,11 @@ pub(crate) fn before_launch(plan: &Plan, asked: &Asked<'_>) -> Vec<Problem> {
     } else {
         // with no limit on the computer's memory the engine says whether the weights or the work are too large
         let roomy = MemoryBudget { vram_bytes: budget.vram_bytes, ram_bytes: u64::MAX };
-        let with_disk = planned(request.width, request.height, &roomy).map(|plan| plan.fit);
-        let weights_short = matches!(with_disk, Some(Fit::Fits | Fit::WithOffload));
+        let with_room = planned(request.width, request.height, &roomy).map(|plan| plan.fit);
+        let weights_short = matches!(with_room, Some(Fit::Fits | Fit::WithOffload));
         if weights_short {
-            if on_card && rules.mode < Mode::Ram && with_disk == Some(Fit::WithOffload) && plan.ram_bytes <= budget.ram_bytes {
-                exits.push(Exit::mode(Mode::Ram, *offload_seconds));
-            }
-            if rules.mode < Mode::Disk {
-                exits.push(Exit::mode(Mode::Disk, None));
+            if on_card && rules.mode < Mode::Ram && with_room == Some(Fit::WithOffload) && plan.ram_bytes <= budget.ram_bytes {
+                exits.push(Exit::ram(*offload_seconds));
             }
             exits.extend(smaller_size(family, request, &fits_at));
             Problem {
@@ -248,7 +240,7 @@ pub(crate) fn after_failure(stage: Option<Stage>, needed_bytes: u64, budget_byte
         exits.extend(tiles_exit(family, request));
     }
     if on_card && rules.mode < Mode::Ram && when != "decoding" {
-        exits.push(Exit::mode(Mode::Ram, *offload_seconds));
+        exits.push(Exit::ram(*offload_seconds));
     }
     // the plan called this size possible and the run proved it wrong: the next smaller one is offered untested
     exits.extend(smaller_size(family, request, &|_, _| true));
@@ -270,7 +262,7 @@ pub(crate) fn after_failure(stage: Option<Stage>, needed_bytes: u64, budget_byte
 /// A known symptom and what cures it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct Symptom {
-    /// `sysmem_fallback`, `page_file`, `decode_in_tiles` or `decode_too_large`.
+    /// `sysmem_fallback`, `sysmem_fallback_confirmed`, `page_file`, `decode_in_tiles` or `decode_too_large`.
     pub(crate) code: &'static str,
     pub(crate) text: String,
 }
@@ -278,6 +270,7 @@ pub(crate) struct Symptom {
 fn symptom(code: &'static str) -> Symptom {
     let text = match code {
         "sysmem_fallback" => t!("memory-symptom-sysmem"),
+        "sysmem_fallback_confirmed" => t!("engines-symptom-sysmem-confirmed"),
         "page_file" => t!("memory-symptom-pagefile"),
         "decode_in_tiles" => t!("memory-symptom-tiles"),
         _ => t!("memory-symptom-decode-smaller"),
@@ -301,8 +294,7 @@ pub(crate) fn symptoms_of_failure(code: &str, detail: &str, stage: Option<Stage>
     found
 }
 
-/// A run the watchdog stopped for saying nothing: on an NVIDIA card the driver's Sysmem Fallback is the
-/// known cause, a card that spilled into the computer's memory and crawls instead of refusing.
+/// A run the watchdog stopped for saying nothing: on an NVIDIA card the driver's Sysmem Fallback is possible.
 pub(crate) fn stall_symptoms(on_nvidia_card: bool) -> Vec<Symptom> {
     if on_nvidia_card {
         vec![symptom("sysmem_fallback")]
@@ -311,14 +303,24 @@ pub(crate) fn stall_symptoms(on_nvidia_card: bool) -> Vec<Symptom> {
     }
 }
 
-/// A run that was far slower than its measured time on an NVIDIA card whose own memory was full: the driver
-/// let the engine spill into the computer's memory instead of refusing.
-pub(crate) fn slow_run_symptom(planned_seconds: Option<f32>, measured_seconds: f32, card_free_at_peak: Option<u64>, nvidia: bool) -> Option<Symptom> {
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum SharedPressure {
+    #[default]
+    Unknown,
+    NoRise,
+    Rising,
+}
+
+/// Dedicated memory pressure suggests fallback, but only a rise in process shared bytes measures shared pressure.
+pub(crate) fn slow_run_symptom(planned_seconds: Option<f32>, measured_seconds: f32, card_free_at_peak: Option<u64>, nvidia: bool, shared: SharedPressure) -> Option<Symptom> {
     const SLOWER: f32 = 2.0;
     const FULL: u64 = 256 << 20;
     let slow = planned_seconds.is_some_and(|planned| planned > 0.0 && measured_seconds > planned * SLOWER);
     let full = card_free_at_peak.is_some_and(|free| free <= FULL);
-    (nvidia && slow && full).then(|| symptom("sysmem_fallback"))
+    (nvidia && slow && full).then(|| symptom(match shared {
+        SharedPressure::Rising => "sysmem_fallback_confirmed",
+        SharedPressure::Unknown | SharedPressure::NoRise => "sysmem_fallback",
+    }))
 }
 
 #[cfg(test)]
@@ -386,7 +388,7 @@ mod tests {
         let problem = &found[0];
         assert_eq!((problem.code, problem.memory, problem.when, problem.blocks), ("model_larger_than_card", "card", "loading", true));
         assert_eq!(problem.budget_bytes, 6 * GIB);
-        assert_eq!(kinds(problem), ["weights_to_ram", "weights_from_disk"], "no smaller size brings 12 GB of weights onto 6");
+        assert_eq!(kinds(problem), ["weights_to_ram"], "no smaller size brings 12 GB of weights onto 6");
         let exit = &problem.exits[0];
         assert_eq!(exit.setting, Some(Setting { key: "memory_mode".into(), value: "ram".into() }));
         assert_eq!(exit.seconds, Some(120.0));
@@ -396,18 +398,17 @@ mod tests {
     fn once_the_person_let_weights_into_the_memory_the_same_plan_runs() {
         let budget = MemoryBudget { vram_bytes: Some(6 * GIB), ram_bytes: 64 * GIB };
         assert!(problems(&request(1024), budget, Mode::Ram, false).is_empty());
-        assert!(problems(&request(1024), budget, Mode::Disk, false).is_empty());
     }
 
     #[test]
-    fn weights_the_memory_does_not_hold_offer_the_disk() {
+    fn weights_the_memory_does_not_hold_do_not_offer_disk() {
         let budget = MemoryBudget { vram_bytes: Some(6 * GIB), ram_bytes: 8 * GIB };
         let found = problems(&request(1024), budget, Mode::Ram, false);
         assert_eq!((found[0].code, found[0].memory), ("memory_short", "ram"));
-        assert_eq!(kinds(&found[0]), ["weights_from_disk"]);
-        assert_eq!(found[0].exits[0].setting.as_ref().unwrap().value, "disk");
+        assert!(found[0].exits.is_empty());
         let auto = problems(&request(1024), budget, Mode::Auto, false);
-        assert_eq!(kinds(&auto[0]), ["weights_from_disk"], "the memory alone would not hold them either");
+        assert_eq!((auto[0].code, auto[0].memory), ("memory_short", "ram"));
+        assert!(auto[0].exits.is_empty(), "the memory alone would not hold them either");
     }
 
     #[test]
@@ -437,7 +438,7 @@ mod tests {
         let budget = MemoryBudget { vram_bytes: None, ram_bytes: 8 * GIB };
         let found = problems(&request(1024), budget, Mode::Auto, false);
         assert_eq!((found[0].code, found[0].memory), ("memory_short", "ram"));
-        assert_eq!(kinds(&found[0]), ["weights_from_disk"]);
+        assert!(found[0].exits.is_empty());
     }
 
     #[test]
@@ -473,10 +474,11 @@ mod tests {
 
     #[test]
     fn a_slow_run_on_a_full_nvidia_card_points_at_the_driver_s_fallback() {
-        assert_eq!(slow_run_symptom(Some(10.0), 31.0, Some(100 << 20), true).map(|symptom| symptom.code), Some("sysmem_fallback"));
-        assert_eq!(slow_run_symptom(Some(10.0), 15.0, Some(100 << 20), true), None, "not slow enough");
-        assert_eq!(slow_run_symptom(Some(10.0), 31.0, Some(4 * GIB), true), None, "the card had room");
-        assert_eq!(slow_run_symptom(Some(10.0), 31.0, Some(0), false), None, "another vendor's driver has no such switch");
-        assert_eq!(slow_run_symptom(None, 31.0, Some(0), true), None, "nothing to compare with");
+        assert_eq!(slow_run_symptom(Some(10.0), 25.0, Some(128 << 20), true, SharedPressure::Unknown).map(|symptom| symptom.code), Some("sysmem_fallback"));
+        assert_eq!(slow_run_symptom(Some(10.0), 25.0, Some(128 << 20), true, SharedPressure::Rising).map(|symptom| symptom.code), Some("sysmem_fallback_confirmed"));
+        assert_eq!(slow_run_symptom(Some(10.0), 15.0, Some(100 << 20), true, SharedPressure::Rising), None, "not slow enough");
+        assert_eq!(slow_run_symptom(Some(10.0), 31.0, Some(4 * GIB), true, SharedPressure::Unknown), None, "the card had room");
+        assert_eq!(slow_run_symptom(Some(10.0), 31.0, Some(0), false, SharedPressure::Unknown), None, "another vendor's driver has no such switch");
+        assert_eq!(slow_run_symptom(None, 31.0, Some(0), true, SharedPressure::Rising), None, "nothing to compare with");
     }
 }

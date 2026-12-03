@@ -1,7 +1,9 @@
 //! HTTP adapters of the catalogue of families: what the catalogue offers and what of it is on this computer, an
 //! install of everything a model or a set is missing, and a refresh of the catalogue from the network.
 
+use std::borrow::Cow;
 use std::path::Path;
+use std::sync::Arc;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -14,7 +16,7 @@ use super::setup_api::install_error_response;
 use super::Downloads;
 use crate::engines::Engines;
 use crate::families::{self, Doc, Folder, PartFile, Refused, Runs};
-use crate::setup::DlError;
+use crate::setup::{self, DlError, Replacement};
 use crate::AppState;
 
 /// What the engines of this build run, read from their manifests.
@@ -163,9 +165,130 @@ fn engine_builds(doc: &Doc, target: Target<'_>, root: &Path) -> Vec<String> {
     ids
 }
 
-/// `discard` takes files to the recycle bin; `card` is the one the catalogue view picks on (`Engines::card_for_choice`).
+type AdmitPromotion = dyn Fn(&Doc, &families::Family, &Replacement, &mut dyn FnMut() -> Result<(), DlError>) -> Result<(), DlError> + Send + Sync;
+
+#[derive(Clone)]
+pub(super) struct ReplacementContext {
+    catalogue: Arc<dyn Fn() -> Cow<'static, Doc> + Send + Sync>,
+    admit: Arc<AdmitPromotion>,
+    discard: Arc<setup::DiscardPredecessor>,
+    #[cfg(test)]
+    after_stage: Arc<dyn Fn(&Path, &Replacement) + Send + Sync>,
+    #[cfg(test)]
+    before_record: Arc<dyn Fn() -> Result<(), DlError> + Send + Sync>,
+}
+
+fn references_pin(family: &families::Family, id: &str) -> bool {
+    family.variants.iter().flat_map(|variant| variant.files.values())
+        .chain(family.slots.iter().flat_map(|slot| &slot.files))
+        .chain(family.extras.iter().map(|extra| &extra.file))
+        .any(|file| file == id)
+}
+
+fn replacement_shared(replacement: &Replacement) -> DlError {
+    DlError::new("replacement_shared", t!("families-replacement-shared", file = replacement.dest.clone()))
+}
+
+fn replacement_family<'a>(doc: &'a Doc, replacement: &Replacement) -> Result<(&'a families::Family, &'a str), DlError> {
+    let file = doc.file(&replacement.id).filter(|file| {
+        file.dest == replacement.dest && file.sha256 == replacement.next && file.bytes == replacement.next_bytes
+            && file.replaces.iter().any(|old| old.bytes == replacement.old_bytes && old.sha256 == replacement.old_sha)
+    }).ok_or_else(|| replacement.changed())?;
+    let family = doc.family(&replacement.family).filter(|family| references_pin(family, &file.id)).ok_or_else(|| replacement.changed())?;
+    if doc.families.iter().any(|other| other.id != family.id && references_pin(other, &file.id)) {
+        return Err(replacement_shared(replacement));
+    }
+    Ok((family, &file.url))
+}
+
+impl ReplacementContext {
+    pub(super) fn replace(&self, root: &Path, replacement: &Replacement, stop: &dyn Fn() -> bool, progress: &setup::ProgressCb) -> Result<(), DlError> {
+        let doc = (self.catalogue)();
+        let (_, url) = replacement_family(&doc, replacement)?;
+        setup::stage_replacement(root, replacement, url, stop, progress)?;
+        #[cfg(test)]
+        (self.after_stage)(root, replacement);
+        setup::promote_replacement(root, replacement, url, stop, |publish| {
+            let current = (self.catalogue)();
+            let (family, _) = replacement_family(&current, replacement)?;
+            (self.admit)(&current, family, replacement, publish)
+        }, &*self.discard, #[cfg(test)] &*self.before_record)
+    }
+}
+
+fn replacement_in_use(replacement: &Replacement) -> DlError {
+    DlError::new("replacement_in_use", t!("families-replacement-in-use", file = replacement.dest.clone()))
+}
+
+fn selected_for_replacement(doc: &Doc, family: &families::Family, replacement: &Replacement, root: &Path, models_root: &Path) -> Result<bool, DlError> {
+    use crate::engines::selection;
+
+    let settings = match std::fs::read_to_string(models_root.join("active.json")) {
+        Ok(text) => serde_json::from_str::<Value>(&text).ok().filter(Value::is_object).ok_or_else(|| replacement.changed())?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(_) => return Err(replacement.changed()),
+    };
+    let disk = Folder::new(root).with_selection(&settings);
+    if doc.file(&replacement.id).is_some_and(|pin| pin.role == families::PartRole::TextEncoder) {
+        let referenced_locally = doc.families.iter().filter(|other| other.id != family.id).any(|other| {
+            let quant = crate::models::chosen_quant(&settings, &other.id);
+            families::in_use(doc, other, 0, &disk, quant.as_deref()).is_some_and(|picked| {
+                picked.chosen.parts.iter().any(|(_, file)| file.file == replacement.dest)
+            })
+        });
+        if referenced_locally {
+            return Err(replacement_shared(replacement));
+        }
+    }
+    let quant = crate::models::chosen_quant(&settings, &family.id);
+    let pinned_variant = family.variants.iter().any(|variant| {
+        Some(variant.quant.as_str()) == quant.as_deref() && variant.files.values().any(|id| id == &replacement.id)
+    });
+    Ok(pinned_variant || families::pick(doc, family, 0, &disk, quant.as_deref()).is_some_and(|picked| {
+        let explicitly_selected = picked.chosen.parts.iter().any(|(slot, file)| {
+            file.id == replacement.id && families::Disk::chosen_part(&disk, &family.id, &slot.slot).is_some()
+        });
+        explicitly_selected || (quant.is_some() && families::files_of(doc, family, &picked.chosen, &disk).iter().any(|file| file.id == replacement.id))
+    }))
+}
+
+pub(super) fn replacement_context(state: &AppState) -> ReplacementContext {
+    let engines = Arc::downgrade(&state.engines);
+    let jobs = state.jobs.clone();
+    let root = state.repo_root.clone();
+    let models_root = state.models_root.clone();
+    let runtime = tokio::runtime::Handle::current();
+    ReplacementContext {
+        catalogue: Arc::new(|| Cow::Borrowed(families::doc())),
+        admit: Arc::new(move |doc, family, replacement, publish| {
+            let engines = engines.upgrade().ok_or_else(|| replacement.changed())?;
+            // A weight promotion needs the run lock, not an unmapped engine library.
+            engines.while_library_free("", || {
+                let _selection = crate::engines::selection::selection_writes();
+                let active = runtime.block_on(jobs.list(None));
+                if engines.status().loaded.is_some_and(|loaded| loaded.family == family.id)
+                    || active.iter().any(|job| {
+                        matches!(job["status"].as_str(), Some("queued" | "running"))
+                            && job["info"]["model"].as_str().is_some_and(|model| model == family.id)
+                    })
+                    || selected_for_replacement(doc, family, replacement, &root, &models_root)?
+                {
+                    return Err(replacement_in_use(replacement));
+                }
+                publish()
+            }).map_err(|_| replacement_in_use(replacement))?
+        }),
+        discard: Arc::new(|paths| trash::delete_all(paths).map_err(|error| error.to_string())),
+        #[cfg(test)]
+        after_stage: Arc::new(|_, _| ()),
+        #[cfg(test)]
+        before_record: Arc::new(|| Ok(())),
+    }
+}
+
+/// `card` is the one the catalogue view picks on (`Engines::card_for_choice`).
 #[allow(clippy::too_many_arguments)]
-fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads, runs: &dyn Runs, card: u64, body: &Value, discard: &dyn Fn(&[std::path::PathBuf]) -> Result<(), String>) -> Result<Value, Failure> {
+fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads, runs: &dyn Runs, card: u64, body: &Value, context: ReplacementContext) -> Result<Value, Failure> {
     let text = |name: &str| body.get(name).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty());
     let wrong = |field: &str, detail: &str| refused(StatusCode::BAD_REQUEST, "bad_request", t!("engine-bad-request", field = field.to_string(), detail = detail.to_string()));
     if text("family").is_some() && text("set").is_some() {
@@ -199,9 +322,49 @@ fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads
         .filter(|(_, compat)| compat.state != families::State::Works)
         .map(|(family, compat)| json!({ "family": family.id, "state": compat.state, "reason": compat.reason, "text": compat.text }))
         .collect();
+    let mut replacements = Vec::new();
     if update {
-        // an update writes over the file at the place, so a file told by its length alone is read first
-        families::read_outdated(doc, &mut files, only.as_deref(), &Folder::reading(root));
+        let target_families = members(doc, target).expect("wanted_install_files checked the target");
+        for part in files.iter_mut().filter(|part| only.as_ref().is_none_or(|ids| ids.contains(&part.id))) {
+            let Some(file) = doc.file(&part.id) else { continue };
+            let possible_predecessor = part.presence == families::Presence::Outdated
+                || (part.presence == families::Presence::Installed && file.replaces.iter().any(|old| old.bytes == file.bytes));
+            if !possible_predecessor {
+                continue;
+            }
+            let Ok(path) = setup::replacement_file(root, &file.dest) else {
+                part.presence = families::Presence::Unrecognised;
+                continue;
+            };
+            let digest = setup::sha256_file(&path, &|| false).map_err(|error| Failure::Download(DlError::new("io", {
+                t!("common-read", path = path.display().to_string(), error = error.to_string())
+            })))?.expect("a hash that nothing stops ends");
+            let bytes = std::fs::metadata(&path).map_err(|error| Failure::Download(DlError::new("io", {
+                t!("common-read", path = path.display().to_string(), error = error.to_string())
+            })))?.len();
+            if bytes == file.bytes && digest == file.sha256 {
+                part.presence = families::Presence::Installed;
+                continue;
+            }
+            let Some(old) = file.replaces.iter().find(|old| old.bytes == bytes && old.sha256 == digest) else {
+                part.presence = families::Presence::Unrecognised;
+                continue;
+            };
+            let family = target_families.iter().find(|family| references_pin(family, &file.id))
+                .ok_or_else(|| Failure::Download(DlError::new("replacement_changed", t!("families-replacement-changed", file = file.dest.clone()))))?;
+            let replacement = Replacement {
+                id: file.id.clone(), family: family.id.clone(), dest: file.dest.clone(), old_bytes: bytes,
+                old_sha: old.sha256.clone(), next: file.sha256.clone(), next_bytes: file.bytes, token: *uuid::Uuid::new_v4().as_bytes(),
+            };
+            replacement_family(doc, &replacement).map_err(Failure::Download)?;
+            if !setup::owns_predecessor(root, &replacement) {
+                return Err(Failure::Download(replacement.changed()));
+            }
+            part.presence = families::Presence::Outdated;
+            if !replacements.iter().any(|planned: &Replacement| planned.id == replacement.id) {
+                replacements.push(replacement);
+            }
+        }
     }
     let plan = families::plan(&files, only.as_deref(), update);
     let unrecognised_text = (!plan.unrecognised.is_empty()).then(|| t!("families-unrecognised-file", files = plan.unrecognised.join(", ")));
@@ -216,13 +379,13 @@ fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads
         };
     }
     let unrecognised = json!({ "files": plan.unrecognised, "text": unrecognised_text });
-    // the earlier revision leaves through the recycle bin, and only once the download is sure to start
-    let replaced: Vec<std::path::PathBuf> = files.iter().filter(|file| file.presence == families::Presence::Outdated && plan.ids.contains(&file.id)).map(|file| root.join(&file.file)).collect();
-    let make_room = || match replaced.is_empty() {
-        true => Ok(()),
-        false => discard(&replaced).map_err(|error| DlError::new("bin_failed", t!("assets-bin-failed", detail = error))),
+    let job = if replacements.is_empty() {
+        downloads.start_after(ids.clone(), || Ok(()))
+    } else {
+        downloads.set_replacement_context(context);
+        downloads.start_replacements(ids.clone(), replacements)
     };
-    let job = downloads.start_after(ids.clone(), make_room).map_err(Failure::Download)?;
+    let job = job.map_err(Failure::Download)?;
     Ok(json!({ "download": job, "ids": ids, "bytes": plan.bytes + build_bytes, "free_bytes": crate::setup::free_bytes(models_root), "outdated": outdated, "unrecognised": unrecognised, "wont_run": wont_run }))
 }
 
@@ -241,11 +404,14 @@ pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Valu
 
 /// The install of `install`, for the routes that start one for the person (the first run's download).
 pub(super) async fn install_body(state: AppState, body: Value) -> Response {
-    let to_bin = |paths: &[std::path::PathBuf]| trash::delete_all(paths).map_err(|error| error.to_string());
-    let answer = tokio::task::spawn_blocking(move || install_now(families::doc(), &state.repo_root, &state.models_root, &state.downloads, &EngineRuns::of(&state.engines), state.engines.card_for_choice(), &body, &to_bin)).await;
+    let context = replacement_context(&state);
+    let answer = tokio::task::spawn_blocking(move || install_now(families::doc(), &state.repo_root, &state.models_root, &state.downloads, &EngineRuns::of(&state.engines), state.engines.card_for_choice(), &body, context)).await;
     match joined(answer) {
         Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err(Failure::Refused(status, code, detail))) => (status, Json(json!({ "error": code, "code": code, "detail": detail }))).into_response(),
+        Ok(Err(Failure::Download(error))) if matches!(error.code, "replacement_shared" | "replacement_in_use" | "replacement_changed") => {
+            (StatusCode::CONFLICT, Json(json!({ "error": error.code, "code": error.code, "detail": error.detail }))).into_response()
+        }
         Ok(Err(Failure::Download(error))) => install_error_response(error),
         Err(response) => response,
     }

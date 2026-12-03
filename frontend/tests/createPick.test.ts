@@ -65,6 +65,40 @@ afterEach(() => {
 });
 
 describe("the Create side speaks of the quantization the program runs", () => {
+  const staleReason = "Q8 needs more card memory.";
+  const pickedQ8 = { ...q8, picked: true };
+  const staleFamily: FamilyView = {
+    ...family,
+    variants: [{ ...q4, picked: false }, pickedQ8],
+    pick: { quant: q8.quant, reason: "memory", text: staleReason, fit: q8.fit, need, offload: null },
+  };
+  const resolved: ModelCard = { ...model, model_parts: { quant: q4.quant, missing: [] } };
+
+  it("uses the resolved card quant while the overview pick is stale", async () => {
+    useFamilies.setState({ overview: { ...overview, families: [staleFamily] } });
+    await act(async () => { root.render(createElement(Fragment, null, createElement(ModelFit, { model: resolved, install }), createElement(Body, { model: resolved }))); });
+
+    const summaries = [...host.querySelectorAll(".fm-fit-line .fm-status-line")].map((line) => line.textContent);
+    expect(summaries).toEqual([en.models.fitShort.fits, en.models.fitShort.fits]);
+    expect(host.textContent).not.toContain(staleReason);
+  });
+
+  it("omits fit for a missing resolved variant without hiding card or download reasons", async () => {
+    useFamilies.setState({ overview: { ...overview, families: [{ ...staleFamily, variants: [pickedQ8] }] } });
+    const unavailable: ModelCard = { ...resolved, unavailable: { code: "not_installed", detail: vae.file } };
+    const download = {
+      need: { ids: [vae.id], bytes: vae.bytes }, job: null, running: false, paused: true, failed: false, pct: 0,
+      line: "The download paused.", cause: "The connection was interrupted.",
+    };
+    const paused = { ...install, view: () => download };
+    await act(async () => { root.render(createElement(Fragment, null, createElement(ModelFit, { model: unavailable, install: paused }), createElement(Body, { model: unavailable }))); });
+
+    expect(host.querySelector(".fm-status-line")).toBeNull();
+    expect(host.textContent).not.toContain(staleReason);
+    expect(host.textContent).toContain(en.models.families.lacks.replace("{{names}}", vae.file));
+    expect(host.textContent).toContain(download.cause);
+  });
+
   it("ignores the quantization last clicked on the Models screen", async () => {
     await act(async () => { root.render(createElement(Fragment, null, createElement(Probe), createElement(ModelFit, { model, install }), createElement(Body, { model }))); });
 

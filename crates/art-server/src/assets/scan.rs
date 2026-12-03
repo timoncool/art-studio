@@ -20,8 +20,8 @@ const HEADER_FILES: [&str; 2] = ["safetensors", "sft"];
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Known {
     pub(crate) bytes: u64,
-    /// Unix seconds.
-    pub(crate) modified: u64,
+    /// Nanoseconds since the Unix epoch.
+    pub(crate) modified: u128,
     pub(crate) sha256: String,
     pub(crate) header: Option<Facts>,
     /// Why the header of a safetensors file could not be read.
@@ -37,6 +37,8 @@ pub(crate) struct Known {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Stored {
+    #[serde(default)]
+    checked_digests: bool,
     files: BTreeMap<String, Known>,
 }
 
@@ -75,10 +77,10 @@ fn walk(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
-fn stamp(path: &Path) -> Result<(u64, u64), String> {
+fn stamp(path: &Path) -> Result<(u64, u128), String> {
     let meta = std::fs::metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
     let modified = meta.modified().map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok((meta.len(), modified.duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())))
+    Ok((meta.len(), modified.duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_nanos())))
 }
 
 /// What the header of a safetensors file says: the trainer's facts, the family its tensors are named for, or
@@ -162,7 +164,12 @@ impl Index {
         match std::fs::read_to_string(&self.cache) {
             Ok(text) => {
                 let stored: Stored = serde_json::from_str(&text).map_err(|error| format!("{}: {error}", self.cache.display()))?;
-                self.known = stored.files;
+                if stored.checked_digests {
+                    self.known = stored.files;
+                } else {
+                    // Older caches could contain sidecar digests that were never checked against the file.
+                    self.seen = stored.files.into_iter().map(|(rel, known)| (rel, known.bytes)).collect();
+                }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(format!("{}: {error}", self.cache.display())),
@@ -172,7 +179,7 @@ impl Index {
     }
 
     fn save(&self) -> Result<(), String> {
-        let body = serde_json::to_vec(&Stored { files: self.known.clone() }).map_err(|error| error.to_string())?;
+        let body = serde_json::to_vec(&Stored { checked_digests: true, files: self.known.clone() }).map_err(|error| error.to_string())?;
         if let Some(parent) = self.cache.parent() {
             std::fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
         }
@@ -207,20 +214,20 @@ impl Index {
                     known
                 }
                 None => {
-                    // a file the studio installed is known from its sidecar; a hand-put one waits for a steady length
-                    let installed = sidecar::read(&path).ok().flatten().filter(|sidecar| sidecar.bytes == bytes).map(|sidecar| sidecar.sha256);
-                    let sha256 = match installed {
-                        Some(sha256) => sha256,
-                        None if self.seen.get(&rel) == Some(&bytes) => crate::setup::sha256_file(&path, &|| false)
-                            .map_err(|error| format!("{}: {error}", path.display()))?
-                            .expect("a hash that nothing stops ends"),
-                        None => {
-                            self.seen.insert(rel.clone(), bytes);
-                            pending.push(rel);
-                            continue;
-                        }
-                    };
+                    let record = sidecar::path_of(&path);
+                    let managed = record.try_exists().map_err(|error| format!("{}: {error}", record.display()))?;
+                    if !managed && self.seen.get(&rel) != Some(&bytes) {
+                        self.seen.insert(rel.clone(), bytes);
+                        pending.push(rel);
+                        continue;
+                    }
+                    let sha256 = crate::setup::sha256_file(&path, &|| false)
+                        .map_err(|error| format!("{}: {error}", path.display()))?
+                        .expect("a hash that nothing stops ends");
                     let (header, header_error, tensor_family) = header_of(&path);
+                    if stamp(&path)? != (bytes, modified) {
+                        return Err(format!("{}: file changed while scanning", path.display()));
+                    }
                     let known = Known { bytes, modified, sha256, header, header_error, tensor_family, markers_revision: revision };
                     self.known.insert(rel.clone(), known.clone());
                     changed = true;

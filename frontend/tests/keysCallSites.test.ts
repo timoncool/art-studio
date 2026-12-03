@@ -166,6 +166,63 @@ describe("the palette rows of the real commands", () => {
 });
 
 describe("the task list command", () => {
+  it("unbound panel commands do not borrow another area's binding", async () => {
+    const { default: Hotkeys } = await import("../src/components/shell/Hotkeys");
+    const { default: Lightbox } = await import("../src/components/viewer/Lightbox");
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    const draft = "An unfinished image prompt";
+    const before = useCreate.getState();
+    const image = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const items = [{ id: "a", prompt: "A lake", width: 64, height: 64, remote: { file: image, thumb: image } }];
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    const search = async (label: string) => {
+      const field = host.querySelector<HTMLInputElement>("[data-command-palette] input")!;
+      expect(document.activeElement).toBe(field);
+      await act(async () => {
+        setter.call(field, label);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const row = Array.from(host.querySelectorAll<HTMLElement>('[role="option"]'))
+        .find((option) => option.firstElementChild?.textContent === label);
+      expect(row).toBeDefined();
+      return row!;
+    };
+    const tasksLabel = i18n.t("keys.showPanel", { name: i18n.t("create.tasks") });
+    const detailsLabel = i18n.t("keys.showPanel", { name: i18n.t("viewer.parameters") });
+
+    try {
+      prompt.value = draft;
+      await act(async () => {
+        useCreate.setState({ tasksOpen: false, prompt: draft });
+        root!.render(createElement(I18nextProvider, { i18n },
+          createElement(Hotkeys),
+          createElement(FeedCommands, { tasks: [], unit: null }),
+          createElement(Lightbox, { items, currentId: "a", onChange: vi.fn(), onClose: vi.fn() })));
+      });
+      prompt.focus();
+      for (let round = 0; round < 2; round += 1) {
+        await act(async () => {
+          expect(key({ key: "k", code: "KeyK", ctrlKey: true }).defaultPrevented).toBe(true);
+        });
+        const details = await search(detailsLabel);
+        expect(details.querySelector("kbd")?.textContent).toBe(round === 0 ? "I" : "F4");
+        if (round === 0) {
+          await act(async () => setKeys("viewer-panel", ["F4"]));
+          expect(details.querySelector("kbd")?.textContent).toBe("F4");
+        }
+        const tasks = await search(tasksLabel);
+        expect(tasks.querySelector("kbd")).toBeNull();
+        await act(async () => tasks.click());
+        expect(host.querySelector("[data-command-palette]")).toBeNull();
+        expect(useCreate.getState()).toMatchObject({ tasksOpen: true, prompt: draft });
+        expect(prompt.value).toBe(draft);
+        expect(document.activeElement).toBe(prompt);
+      }
+    } finally {
+      await act(async () => useCreate.setState({ tasksOpen: before.tasksOpen, prompt: before.prompt }));
+    }
+  });
+
   it("lists every panel of Create under 'panel' and only shows the task list: run twice it stays open", async () => {
     const { default: CommandPalette } = await import("../src/components/shell/CommandPalette");
     const { default: Hotkeys } = await import("../src/components/shell/Hotkeys");

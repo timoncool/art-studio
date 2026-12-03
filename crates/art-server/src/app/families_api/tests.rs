@@ -1,10 +1,16 @@
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
+use crate::app::downloads::{DownloadJob, DownloadStatus};
 use crate::engines::selection::set_selection;
-use crate::setup::testserver;
+use crate::setup::{self, testserver, DlError};
 
 fn local(method: &str, uri: &str, body: Option<Value>) -> Request<Body> {
     let builder = Request::builder().method(method).uri(uri).header(header::HOST, "127.0.0.1:8798");
@@ -210,58 +216,188 @@ async fn a_download_by_ids_leaves_a_file_at_a_catalogue_place_as_it_is() {
 }
 
 
+const PIN: &str = "image-flux3-klein";
+const OLD_PIN: &[u8] = b"revision1";
+const NEW_PIN: &[u8] = b"verified revision2";
+
+fn sha(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+struct PinFixture {
+    root: tempfile::TempDir,
+    doc: crate::families::Doc,
+    downloads: crate::app::Downloads,
+    context: super::ReplacementContext,
+    place: PathBuf,
+    marker: PathBuf,
+    discarded: Arc<AtomicUsize>,
+}
+
+impl PinFixture {
+    fn new(served: &[u8]) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let mut doc = crate::families::doc().clone();
+        let pin = doc.files.iter_mut().find(|file| file.id == PIN).unwrap();
+        let source = testserver::serve(served.to_vec(), true);
+        pin.url = source.url;
+        pin.bytes = NEW_PIN.len() as u64;
+        pin.sha256 = sha(NEW_PIN);
+        pin.replaces = vec![crate::families::Earlier { bytes: OLD_PIN.len() as u64, sha256: sha(OLD_PIN) }];
+        let place = root.path().join(&pin.dest);
+        let marker = root.path().join(format!("{}.json", pin.dest));
+        std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+        std::fs::write(&place, OLD_PIN).unwrap();
+        setup::write_install_record(root.path(), &pin.dest, "fixture", &sha(OLD_PIN), std::slice::from_ref(&place), true).unwrap();
+        let current = doc.clone();
+        let discarded = Arc::new(AtomicUsize::new(0));
+        let count = discarded.clone();
+        let models_root = root.path().join("models");
+        let repo = root.path().to_path_buf();
+        let context = super::ReplacementContext {
+            catalogue: Arc::new(move || std::borrow::Cow::Owned(current.clone())),
+            admit: Arc::new(move |doc, family, replacement, publish| {
+                if super::selected_for_replacement(doc, family, replacement, &repo, &models_root)? {
+                    return Err(super::replacement_in_use(replacement));
+                }
+                publish()
+            }),
+            discard: Arc::new(move |paths| {
+                let [path] = paths else { panic!("one predecessor") };
+                assert_eq!(std::fs::read(path).unwrap(), OLD_PIN);
+                count.fetch_add(1, Ordering::SeqCst);
+                std::fs::remove_file(path).map_err(|error| error.to_string())
+            }),
+            after_stage: Arc::new(|_, _| ()),
+            before_record: Arc::new(|| Ok(())),
+        };
+        let downloads = crate::app::Downloads::open(root.path());
+        Self { root, doc, downloads, context, place, marker, discarded }
+    }
+
+    fn install(&self, update: bool) -> Result<Value, (&'static str, String)> {
+        let runs = super::EngineRuns { families: Vec::new() };
+        let body = json!({ "family": "flux3-klein", "quant": "Q4_K_M", "only": [PIN], "update": update });
+        super::install_now(&self.doc, self.root.path(), &self.root.path().join("models"), &self.downloads, &runs, 24 << 30, &body, self.context.clone())
+            .map_err(|failure| match failure {
+                super::Failure::Refused(_, code, detail) => (code, detail),
+                super::Failure::Download(error) => (error.code, error.detail),
+            })
+    }
+
+    fn unchanged(&self, marker: &[u8]) {
+        assert_eq!(setup::sha256_file(&self.place, &|| false).unwrap(), Some(sha(OLD_PIN)));
+        assert_eq!(std::fs::read(&self.marker).unwrap(), marker);
+        assert_eq!(self.discarded.load(Ordering::SeqCst), 0);
+    }
+}
+
+fn replacement_ended(downloads: &crate::app::Downloads) -> DownloadJob {
+    for _ in 0..500 {
+        let job = downloads.active().unwrap();
+        if job.status != DownloadStatus::Downloading && downloads.downloading_among(&[PIN]).is_none() {
+            return job;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("replacement did not finish: {:?}", downloads.active());
+}
+
 #[test]
-fn an_install_with_update_reads_a_file_before_it_replaces_it() {
-    use std::sync::Mutex;
-    let root = tempfile::tempdir().unwrap();
-    let models_root = root.path().join("models");
-    let downloads = crate::app::Downloads::open(root.path());
-    let mut doc = crate::families::doc().clone();
-    let tae = doc.files.iter_mut().find(|file| file.id == "image-tae-flux2").unwrap();
-    let (dest, place) = (tae.dest.clone(), root.path().join(&tae.dest));
-    std::fs::create_dir_all(place.parent().unwrap()).unwrap();
-    std::fs::write(&place, b"revision1").unwrap();
-    let earlier = crate::setup::sha256_file(&place, &|| false).unwrap().unwrap();
-    tae.replaces.push(crate::families::Earlier { bytes: 9, sha256: earlier });
-    let binned: Mutex<Vec<std::path::PathBuf>> = Mutex::default();
-    let full_bin = |paths: &[std::path::PathBuf]| {
-        binned.lock().unwrap().extend_from_slice(paths);
-        Err("the bin is full".to_string())
-    };
-    let runs = super::EngineRuns { families: Vec::new() };
-    let ask = |update: bool| {
-        let body = json!({ "family": "flux3-klein", "only": ["image-tae-flux2"], "update": update });
-        super::install_now(&doc, root.path(), &models_root, &downloads, &runs, 24 << 30, &body, &full_bin).map_err(|failure| match failure {
-            super::Failure::Refused(_, code, detail) => (code, detail, None),
-            super::Failure::Download(error) => (error.code, error.detail, error.details),
-        })
-    };
+fn official_pin_replacement_needs_consent_ownership_and_an_independent_pin() {
+    let mut fixture = PinFixture::new(NEW_PIN);
+    let dest = fixture.doc.file(PIN).unwrap().dest.clone();
+    let old_marker = std::fs::read(&fixture.marker).unwrap();
+    assert_eq!(fixture.install(false).unwrap()["outdated"]["files"], json!([dest]));
+    fixture.unchanged(&old_marker);
+    let independent = fixture.doc.clone();
+    let other = fixture.doc.families.iter_mut().find(|family| family.id == "flux3-klein-base").unwrap();
+    other.slots[0].files.push(PIN.to_string());
+    assert_eq!(fixture.install(true).unwrap_err().0, "replacement_shared");
+    fixture.doc = independent;
+    let root = fixture.root.path();
+    setup::read_and_keep_sha256(root, &dest, "observed, not installed").unwrap();
+    assert_eq!(fixture.install(true).unwrap_err().0, "replacement_changed");
+    std::fs::write(&fixture.place, b"my own 9!").unwrap();
+    assert_eq!(fixture.install(true).unwrap_err().0, "unrecognised_file");
+    assert_eq!(std::fs::read(&fixture.place).unwrap(), b"my own 9!");
+    assert!(fixture.downloads.active().is_none());
+    assert_eq!(fixture.discarded.load(Ordering::SeqCst), 0);
+}
 
-    // the person's own file of the earlier revision's length, never read: a look tells it by its length
-    std::fs::write(&place, b"my own 9!").unwrap();
-    let looked = ask(false).unwrap();
-    assert_eq!((looked["installed"].as_bool(), &looked["outdated"]["files"]), (Some(true), &json!([dest])), "{looked}");
-    assert!(!root.path().join(format!("{dest}.json")).exists(), "a look reads nothing");
-    // consent to an update is not consent to replace it: the file is read first and is not that revision
-    let (code, detail, details) = ask(true).unwrap_err();
-    assert_eq!(code, "unrecognised_file", "{detail}");
-    assert_eq!(details, Some(json!({ "outdated": [], "unrecognised": [dest] })));
-    assert!(detail.contains(&dest) && !detail.starts_with("families-"), "{detail}");
-    assert!(binned.lock().unwrap().is_empty(), "nothing went to the bin");
-    assert_eq!(std::fs::read(&place).unwrap(), b"my own 9!");
-    assert!(downloads.active().is_none(), "nothing started");
-    // once read it is not called an earlier revision by a look either
-    let (code, _, _) = ask(false).unwrap_err();
-    assert_eq!(code, "unrecognised_file");
+#[test]
+fn official_pin_replacement_rejects_invalid_digest_and_rolls_back_a_failed_publication() {
+    let corrupt = vec![b'x'; NEW_PIN.len()];
+    let mut rollback = PinFixture::new(NEW_PIN);
+    rollback.context.before_record = Arc::new(|| Err(DlError::new("io", "injected install record failure")));
+    for (fixture, expected) in [(PinFixture::new(&corrupt), "hash_mismatch"), (rollback, "io")] {
+        let marker = std::fs::read(&fixture.marker).unwrap();
+        fixture.install(true).unwrap();
+        let job = replacement_ended(&fixture.downloads);
+        assert_eq!((job.status, job.error_code.as_deref()), (DownloadStatus::Failed, Some(expected)), "{job:?}");
+        fixture.unchanged(&marker);
+    }
+}
 
-    // the earlier revision itself is replaced with consent, through the bin; a bin that refuses stops the download
-    std::fs::write(&place, b"revision1").unwrap();
-    std::fs::File::options().write(true).open(&place).unwrap().set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(90)).unwrap();
-    let (code, detail, _) = ask(true).unwrap_err();
-    assert_eq!(code, "bin_failed", "{detail}");
-    assert_eq!(*binned.lock().unwrap(), std::slice::from_ref(&place));
-    assert!(downloads.active().is_none(), "nothing started");
-    assert_eq!(std::fs::read(&place).unwrap(), b"revision1");
+#[test]
+fn official_pin_replacement_cancel_and_reopened_resume_check_live_selection() {
+    let mut fixture = PinFixture::new(NEW_PIN);
+    let marker = std::fs::read(&fixture.marker).unwrap();
+    let (staged, at_stage) = std::sync::mpsc::sync_channel(0);
+    let (release, released) = std::sync::mpsc::sync_channel(0);
+    let released = std::sync::Mutex::new(released);
+    fixture.context.after_stage = Arc::new(move |_, _| {
+        staged.send(()).unwrap();
+        released.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
+    });
+    fixture.install(true).unwrap();
+    at_stage.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(fixture.downloads.pause(None));
+    release.send(()).unwrap();
+    let paused = replacement_ended(&fixture.downloads);
+    assert_eq!(paused.status, DownloadStatus::Paused);
+    fixture.unchanged(&marker);
+
+    let reopened = crate::app::Downloads::open(fixture.root.path());
+    assert_eq!(reopened.start(paused.ids.clone()).unwrap_err().code, "replacement_changed");
+    fixture.context.after_stage = Arc::new(|root, _| {
+        set_selection(&root.join("models"), "quant.flux3-klein", "Q4_K_M").unwrap();
+    });
+    reopened.set_replacement_context(fixture.context.clone());
+    reopened.start(paused.ids).unwrap();
+    let refused = replacement_ended(&reopened);
+    assert_eq!((refused.status, refused.error_code.as_deref()), (DownloadStatus::Failed, Some("replacement_in_use")), "{refused:?}");
+    fixture.unchanged(&marker);
+}
+
+#[test]
+fn official_pin_replacement_promotes_and_discards_once_and_leaves_foreign_files_alone() {
+    let mut fixture = PinFixture::new(NEW_PIN);
+    let foreign = fixture.place.with_file_name("foreign.gguf");
+    std::fs::write(&foreign, b"foreign").unwrap();
+    let published = Arc::new(AtomicUsize::new(0));
+    let count = published.clone();
+    fixture.context.before_record = Arc::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    });
+    fixture.install(true).unwrap();
+    let job = replacement_ended(&fixture.downloads);
+    assert_eq!(job.status, DownloadStatus::Completed, "{job:?}");
+    let marker = std::fs::read(&fixture.marker).unwrap();
+    let record: Value = serde_json::from_slice(&marker).unwrap();
+    assert_eq!(record["sha256"], sha(NEW_PIN));
+    assert_eq!(record["owned"], true);
+    let pin = fixture.doc.file(PIN).unwrap();
+    assert_eq!(setup::kept_sha256(fixture.root.path(), &pin.dest), Some(sha(NEW_PIN)));
+    assert_eq!(fixture.install(true).unwrap()["installed"], true);
+    assert_eq!(fixture.downloads.active().unwrap().id, job.id);
+    assert_eq!(published.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.discarded.load(Ordering::SeqCst), 1);
+    assert_eq!(std::fs::read(&fixture.marker).unwrap(), marker);
+    assert_eq!(std::fs::read(&fixture.place).unwrap(), NEW_PIN);
+    assert_eq!(std::fs::read(&foreign).unwrap(), b"foreign");
 }
 
 

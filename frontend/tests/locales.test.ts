@@ -45,6 +45,21 @@ describe("locales", () => {
     const b = BUNDLES[lang];
 
     describe(lang, () => {
+      it("REG-14: uses the step interpolation in both frame labels", () => {
+        for (const key of ["viewer.compare.step", "viewer.compare.unavailableStep"]) {
+          const value = b[key];
+          expect(typeof value === "string" && placeholders(value).join() === "step", key).toBe(true);
+        }
+      });
+
+      it("REG-14: localizes live frame comparison controls", () => {
+        for (const key of ["viewer.compare.steps", "viewer.compare.firstStep", "viewer.compare.secondStep"]) {
+          expect(b[key], key).toMatch(/\S/);
+          expect(b[key].trim(), key).not.toBe(key);
+          if (lang !== "en") expect(b[key].trim(), key).not.toBe(en[key]?.trim());
+        }
+      });
+
       it("has exactly the keys of en, plural groups aside", () => {
         expect(plainKeys(b)).toEqual(plainKeys(en));
         expect(pluralBases(b)).toEqual(pluralBases(en));

@@ -31,9 +31,21 @@ describe("selection coverage", () => {
   });
 
   it("wraps the hue distance and excludes low-chroma pixels", () => {
+    const rgba = Uint8Array.of(
+      255, 0, 130, 255, 255, 0, 140, 137,
+      128, 128, 128, 255, 255, 0, 140, 0,
+    );
+    const options = { hue: 359.75, tolerance: 2.25, minChroma: 0.05 };
+    expect(hueCoverage(2, 2, rgba, options)).toEqual(Uint8Array.of(255, 137, 0, 0));
+    expect(hueCoverage(2, 2, rgba, { ...options, hue: -0.25, tolerance: 1.5 })).toEqual(Uint8Array.of(0, 137, 0, 0));
+    expect(hueCoverage(2, 2, rgba, { ...options, minChroma: 0.262 })).toEqual(Uint8Array.of(0, 137, 0, 0));
+  });
+
+  it("returns a canvas-sized empty mask when nothing matches and accepts a full circle", () => {
     const rgba = Uint8Array.of(255, 0, 0, 255, 128, 127, 127, 255);
-    expect(hueCoverage(2, 1, rgba, { hue: -10, tolerance: 40, minChroma: 0.05 })).toEqual(Uint8Array.of(255, 0));
-    expect(hueCoverage(2, 1, rgba, { hue: 350, tolerance: 38, minChroma: 0.05 })).toEqual(Uint8Array.of(0, 0));
+    const options = { hue: 0, tolerance: 0, minChroma: 0.05 };
+    expect(hueCoverage(2, 1, rgba, options)).toEqual(new Uint8Array(2));
+    expect(hueCoverage(2, 1, rgba, { ...options, tolerance: 180 })).toEqual(Uint8Array.of(255, 0));
   });
 
   it("copies coverage at radius zero and preserves a full mask at canvas edges", () => {
@@ -55,6 +67,8 @@ describe("selection coverage", () => {
     "rejects invalid dimensions %s by %s",
     (width, height) => {
       expect(() => invertCoverage(width, height, new Uint8Array(0))).toThrow(/dimensions/);
+      expect(() => hueCoverage(width, height, new Uint8Array(0), { hue: 0, tolerance: 0, minChroma: 0.05 }))
+        .toThrow(/dimensions/);
     },
   );
 
@@ -73,7 +87,10 @@ describe("selection coverage", () => {
     expect(() => featherCoverage(1, 1, Uint8Array.of(255), radius)).toThrow(RangeError);
   });
 
-  it.each([[NaN, 1, 0.05], [0, -1, 0.05], [0, 181, 0.05], [0, 1, 0], [0, 1, Infinity]])(
+  it.each([
+    [NaN, 1, 0.05], [Infinity, 1, 0.05], [0, NaN, 0.05], [0, Infinity, 0.05],
+    [0, -1, 0.05], [0, 181, 0.05], [0, 1, 0], [0, 1, NaN], [0, 1, Infinity],
+  ])(
     "rejects invalid hue options %s, %s, %s",
     (hue, tolerance, minChroma) => {
       expect(() => hueCoverage(1, 1, new Uint8Array(4), { hue, tolerance, minChroma })).toThrow(RangeError);

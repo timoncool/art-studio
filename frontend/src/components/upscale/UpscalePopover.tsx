@@ -55,6 +55,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const [height, setHeight] = useState(savedScale?.kind === "size" ? String(savedScale.height) : "");
   const [selectedModel, setSelectedModel] = useState(saved?.model ?? initialModel ?? "");
   const [strength, setStrength] = useState(saved?.strength ?? 0.35);
+  const [prompt, setPrompt] = useState("");
   const [tile, setTile] = useState(String(saved?.tile ?? 512));
   const [overlap, setOverlap] = useState(String(saved?.overlap ?? 64));
   const [ahead, setAhead] = useState(false);
@@ -129,7 +130,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   function keepFocus(event: KeyboardEvent<HTMLFormElement>) {
     if (event.key !== "Tab") return;
     const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-      "button:not(:disabled), input:not(:disabled), select:not(:disabled)",
+      "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)",
     ));
     const first = controls[0];
     const last = controls.at(-1);
@@ -152,9 +153,13 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
     ticket.current = sent;
     setSubmission({ id: workId, status: "submitting" });
     dialog.current?.focus();
+    const { request } = plan;
+    const options = request.mode === "detail" && request.options && prompt.trim()
+      ? { ...request.options, prompt }
+      : request.options;
     let accepted: boolean;
     try {
-      accepted = await onSubmit(plan.request, plan.size, ahead);
+      accepted = await onSubmit(options ? { ...request, options } : request, plan.size, ahead);
     } catch {
       accepted = false;
     }
@@ -233,6 +238,12 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
                     aria-label={t("upscale.strength")} onChange={(event) => setStrength(event.target.valueAsNumber)} />
                 </label>
               </div>
+            )}
+            {mode === "detail" && (
+              <label>
+                {t("create.prompt.group")}
+                <textarea className="cr-input" rows={2} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+              </label>
             )}
             {mode === "huge" && (
               <div className="upscale-pair">

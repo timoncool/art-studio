@@ -320,19 +320,20 @@ export default function ModelsScreen() {
               ))}
             </div>
             <div className="md-bases" role="group" aria-label={t("models.base")}>
-              {chosenFamily && chosenSet && (
-                <button type="button" className={`md-pick${onlyChosen ? " on" : ""}`} aria-pressed={onlyChosen} title={t("models.forChosenHint")} onClick={() => (onlyChosen ? act.anyBase() : act.onlyBase(chosenFamily))}>
-                  {t("models.forChosen", { name: chosenSet.name })}
-                </button>
-              )}
-              <button type="button" className={`md-pick${filters.families.length === 0 ? " on" : ""}`} aria-pressed={filters.families.length === 0} onClick={act.anyBase}>{t("models.anyBase")}</button>
-              {offered.map((family) => {
-                const on = filters.families.includes(family.id);
-                return <button key={family.id} type="button" className={`md-pick${on ? " on" : ""}`} aria-pressed={on} onClick={() => act.toggleFamily(family.id)}>{family.name}</button>;
-              })}
+              <div className="md-base-chips">
+                {chosenFamily && chosenSet && (
+                  <button type="button" className={`md-pick${onlyChosen ? " on" : ""}`} aria-pressed={onlyChosen} title={t("models.forChosenHint")} onClick={() => (onlyChosen ? act.anyBase() : act.onlyBase(chosenFamily))}>
+                    {t("models.forChosen", { name: chosenSet.name })}
+                  </button>
+                )}
+                <button type="button" className={`md-pick${filters.families.length === 0 ? " on" : ""}`} aria-pressed={filters.families.length === 0} onClick={act.anyBase}>{t("models.anyBase")}</button>
+                {offered.map((family) => {
+                  const on = filters.families.includes(family.id);
+                  return <button key={family.id} type="button" className={`md-pick${on ? " on" : ""}`} aria-pressed={on} onClick={() => act.toggleFamily(family.id)}>{family.name}</button>;
+                })}
+              </div>
               {families.length > 0 && <BasesMenu families={families} />}
             </div>
-            <span className="md-grow" />
             <FiltersMenu source={source.id} />
             <PresetsMenu source={source.id} />
             <AuthorsMenu source={source.id} />

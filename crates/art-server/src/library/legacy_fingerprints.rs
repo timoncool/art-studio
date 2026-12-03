@@ -3,7 +3,7 @@ use std::io::Write;
 use std::num::NonZeroU16;
 use std::path::{Component, Path, PathBuf};
 
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, TransactionBehavior, params, params_from_iter, types::Value as SqlValue};
 use serde_json::Value;
 
 use super::{
@@ -33,6 +33,37 @@ struct Candidate {
     height: u32,
 }
 
+const PENDING_ALL: &str = "works INDEXED BY works_pending_fingerprint_id
+    WHERE exact_pixel_digest IS NULL AND purpose IS NULL";
+const PENDING_PROJECT: &str = "works INDEXED BY works_pending_fingerprint_project_id
+    WHERE exact_pixel_digest IS NULL AND purpose IS NULL AND project = ?";
+
+fn readiness_query(project: Option<&str>, max: NonZeroU16) -> (String, Vec<SqlValue>) {
+    let (source, mut bindings) = pending_scope(project);
+    bindings.push((i64::from(max.get()) + 1).into());
+    (format!("SELECT COUNT(*) FROM (SELECT 1 FROM {source} LIMIT ?)"), bindings)
+}
+
+fn page_query(project: Option<&str>, max: NonZeroU16, after: Option<&str>) -> (String, Vec<SqlValue>) {
+    let (source, mut bindings) = pending_scope(project);
+    bindings.extend([
+        after.unwrap_or("").to_owned().into(),
+        (i64::from(max.get()) + 1).into(),
+    ]);
+    (
+        format!("SELECT n, id, file, created_at, width, height FROM {source}
+                 AND id COLLATE BINARY > ? ORDER BY id COLLATE BINARY LIMIT ?"),
+        bindings,
+    )
+}
+
+fn pending_scope(project: Option<&str>) -> (&'static str, Vec<SqlValue>) {
+    match project {
+        Some(project) => (PENDING_PROJECT, vec![project.to_owned().into()]),
+        None => (PENDING_ALL, Vec::new()),
+    }
+}
+
 impl Library {
     /// Counts up to the limit in the same project scope as exact duplicate groups.
     pub(crate) fn legacy_fingerprint_readiness(
@@ -41,17 +72,9 @@ impl Library {
         max: NonZeroU16,
     ) -> Result<LegacyFingerprintReadiness, LibraryError> {
         self.with_current_index(|conn| {
+            let (sql, bindings) = readiness_query(project, max);
             let count: u32 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM (
-                    SELECT 1 FROM works
-                    WHERE exact_pixel_digest IS NULL AND purpose IS NULL
-                      AND (?1 IS NULL OR project = ?1)
-                    LIMIT ?2
-                )",
-                    params![project, u32::from(max.get()) + 1],
-                    |row| row.get(0),
-                )
+                .query_row(&sql, params_from_iter(bindings), |row| row.get(0))
                 .map_err(index::failed)?;
             Ok(LegacyFingerprintReadiness {
                 remaining: count.min(u32::from(max.get())) as u16,
@@ -85,17 +108,11 @@ impl Library {
             next: None,
         };
         let mut candidates = {
-            let mut query = conn
-                .prepare(
-                    "SELECT n, id, file, created_at, width, height FROM works
-                 WHERE id COLLATE BINARY > ?1 AND exact_pixel_digest IS NULL AND purpose IS NULL
-                 AND (?2 IS NULL OR project = ?2)
-                 ORDER BY id COLLATE BINARY LIMIT ?3",
-                )
-                .map_err(index::failed)?;
+            let (sql, bindings) = page_query(project, max, after);
+            let mut query = conn.prepare(&sql).map_err(index::failed)?;
             let rows = query
                 .query_map(
-                    params![after.unwrap_or(""), project, i64::from(max.get()) + 1],
+                    params_from_iter(bindings),
                     |row| {
                         Ok(Candidate {
                             row: row.get(0)?,
@@ -524,6 +541,81 @@ mod tests {
                 has_more: false
             }
         );
+    }
+
+    #[test]
+    fn legacy_fingerprint_queries_seek_only_pending_ordinary_works() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path();
+        let works = data.join("works");
+        let conn = index::open(data, &works).unwrap();
+        conn.execute_batch(
+            "DROP INDEX works_pending_fingerprint_id;
+             DROP INDEX works_pending_fingerprint_project_id;
+             PRAGMA user_version = 6;
+             WITH RECURSIVE numbers(n) AS (
+                 VALUES (1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 3000
+             )
+             INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed,
+                                project, exact_pixel_digest)
+             SELECT printf('A%04d', n), 1, 'missing.png', 8, 8, '', 'create', 'mock', 1,
+                    CASE WHEN n % 2 = 0 THEN 'x' ELSE 'y' END, 'done'
+             FROM numbers;
+             INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed,
+                                project, purpose)
+             VALUES ('a', 1, 'missing.png', 8, 8, '', 'create', 'mock', 1, 'x', NULL),
+                    ('B', 1, 'missing.png', 8, 8, '', 'create', 'mock', 1, 'x', NULL),
+                    ('c', 1, 'missing.png', 8, 8, '', 'create', 'mock', 1, 'y', NULL),
+                    ('b', 1, 'missing.png', 8, 8, '', 'create', 'mock', 1, 'y', 'private');",
+        ).unwrap();
+        drop(conn);
+
+        let library = Library::new(data.to_path_buf());
+        let limit = NonZeroU16::MIN;
+        assert!(library.legacy_fingerprint_readiness(None, limit).is_err());
+        assert!(!data.join("library.db.schema-6.bak").exists());
+        let conn = index::open(data, &works).unwrap();
+        assert!(data.join("library.db.schema-6.bak").is_file());
+
+        for (project, ids) in [
+            (None, &["B", "a", "c"][..]),
+            (Some("x"), &["B", "a"][..]),
+            (Some("y"), &["c"][..]),
+            (Some("absent"), &[][..]),
+        ] {
+            let expected_index = if project.is_some() {
+                "works_pending_fingerprint_project_id"
+            } else {
+                "works_pending_fingerprint_id"
+            };
+            for (sql, bindings) in [readiness_query(project, limit), page_query(project, limit, Some("B"))] {
+                let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+                let plan = statement.query_map(params_from_iter(bindings), |row| row.get::<_, String>(3))
+                    .unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+                assert!(plan.iter().any(|step| step.contains(expected_index)), "{plan:?}");
+                assert!(!plan.iter().any(|step| step.contains("TEMP B-TREE")), "{plan:?}");
+                if sql.starts_with("SELECT n,") {
+                    assert!(plan.iter().any(|step| step.contains("id>?")), "{plan:?}");
+                }
+            }
+            assert_eq!(
+                library.legacy_fingerprint_readiness(project, limit).unwrap(),
+                LegacyFingerprintReadiness {
+                    remaining: u16::from(!ids.is_empty()),
+                    has_more: ids.len() > 1,
+                }
+            );
+            let mut after = None;
+            for (position, &id) in ids.iter().enumerate() {
+                let page = library.backfill_legacy_fingerprints(project, limit, after).unwrap();
+                assert_eq!((page.examined, page.updated, page.skipped), (1, 0, 1));
+                assert_eq!(page.next.as_deref(), (position + 1 < ids.len()).then_some(id));
+                after = Some(id);
+            }
+            let end = library.backfill_legacy_fingerprints(project, limit, after).unwrap();
+            assert_eq!((end.examined, end.next), (0, None));
+        }
+        assert!(!works.exists());
     }
 
     #[test]

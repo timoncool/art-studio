@@ -15,16 +15,38 @@ export type InstalledPlugin = {
   blocked: boolean;
 };
 
+const marketplacePlatforms = ["windows-x86_64", "linux-x86_64", "macos-aarch64"] as const;
+export type MarketplacePlatform = typeof marketplacePlatforms[number];
+
+export type MarketplaceEntry = {
+  manifest: InstalledPlugin["manifest"] & { author: string; platforms: MarketplacePlatform[] };
+  description: string;
+  stars: number;
+  updated_at: string;
+  tier: "community" | "verified";
+  releases: { platform: MarketplacePlatform; size: number; sha256: string; asset_id: string }[];
+};
+
+type MarketplaceIndex = { schema_version: 1; entries: MarketplaceEntry[]; blocked_ids: string[] };
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function isPluginId(id: unknown): id is string {
+  return typeof id === "string" && id.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id);
+}
+
+function isDigest(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 }
 
 function isPlugin(value: unknown): value is InstalledPlugin {
   if (!isRecord(value) || !isRecord(value.manifest)) return false;
   const { id, name, version, permissions } = value.manifest;
-  return typeof id === "string" && id.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)
+  return isPluginId(id)
     && typeof name === "string" && !!name.trim() && typeof version === "string" && !!version
-    && typeof value.sha256 === "string" && value.sha256.length === 64 && /^[a-f0-9]+$/.test(value.sha256)
+    && isDigest(value.sha256)
     && typeof value.enabled === "boolean" && typeof value.blocked === "boolean" && isPermissions(permissions);
 }
 
@@ -36,6 +58,46 @@ function isScopeList(value: unknown, allowed: readonly string[]): boolean {
 function isPermissions(value: unknown): value is PermissionScopes {
   return isRecord(value) && Object.keys(value).length === 3 && typeof value.processes === "boolean"
     && isScopeList(value.network, networkScopes) && isScopeList(value.folders, folderScopes);
+}
+
+function isMarketplaceRelease(value: unknown): value is MarketplaceEntry["releases"][number] {
+  return isRecord(value) && marketplacePlatforms.some((platform) => platform === value.platform)
+    && typeof value.size === "number" && Number.isInteger(value.size) && value.size > 0 && value.size <= 16 * 1024 * 1024
+    && isDigest(value.sha256) && typeof value.asset_id === "string" && /^[a-z0-9-]{1,64}$/.test(value.asset_id);
+}
+
+function isMarketplaceEntry(value: unknown): value is MarketplaceEntry {
+  if (!isRecord(value) || !isRecord(value.manifest)) return false;
+  const { id, name, author, version, permissions, platforms } = value.manifest;
+  const { releases } = value;
+  return isPluginId(id) && typeof name === "string" && !!name.trim() && typeof author === "string" && !!author.trim()
+    && typeof version === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)
+    && version.split(".").every((part) => Number(part) <= 0xffff_ffff)
+    && isPermissions(permissions) && Array.isArray(platforms) && platforms.length > 0
+    && isScopeList(platforms, marketplacePlatforms)
+    && typeof value.description === "string" && typeof value.updated_at === "string"
+    && typeof value.stars === "number" && Number.isSafeInteger(value.stars) && value.stars >= 0
+    && (value.tier === "community" || value.tier === "verified")
+    && Array.isArray(releases) && releases.length === platforms.length && releases.every(isMarketplaceRelease)
+    && releases.every(({ platform }) => platforms.includes(platform))
+    && new Set(releases.map(({ platform }) => platform)).size === releases.length
+    && new Set(releases.map(({ asset_id }) => asset_id)).size === releases.length;
+}
+
+export async function cachedMarketplace(signal: AbortSignal): Promise<MarketplaceIndex> {
+  const response = await fetch(`${BASE}/plugins/marketplace`, { method: "GET", signal });
+  const reply = await coded<unknown>(response).catch((error: unknown) => {
+    if (error instanceof SyntaxError) throw new ApiError("plugins_invalid_response", "");
+    throw error;
+  });
+  if (!isRecord(reply) || reply.schema_version !== 1
+    || !Array.isArray(reply.entries) || !reply.entries.every(isMarketplaceEntry)
+    || new Set(reply.entries.map(({ manifest }) => manifest.id)).size !== reply.entries.length
+    || !Array.isArray(reply.blocked_ids) || !reply.blocked_ids.every(isPluginId)
+    || new Set(reply.blocked_ids).size !== reply.blocked_ids.length) {
+    throw new ApiError("plugins_invalid_response", "");
+  }
+  return { schema_version: 1, entries: reply.entries, blocked_ids: reply.blocked_ids };
 }
 
 export async function installedPlugins(signal: AbortSignal): Promise<InstalledPlugin[]> {

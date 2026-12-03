@@ -9,16 +9,39 @@ export function repeatSavedUpscale(id: string, work: Work): Promise<boolean> {
   return repeatExactly(id, { upscale: work });
 }
 
+const record = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+
+const normalizeName = (name: string): string => name.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ");
+
 /** Puts the settings of a work, or one part of them, into the Create form; the key of the reason when it cannot. Reads the model list first when Create has not loaded it, because the model is part of the settings. */
 export async function repeatSettings(work: Work, part: RecallPart): Promise<ParseKeys | null> {
+  let recalled = work;
   if (part === "all" || part === "noSeed") {
     const form = useCreate.getState();
     if (!form.loaded || form.loadError !== null) await form.load();
     const now = useCreate.getState();
     if (now.loadError !== null) return "viewer.steps.modelsFailed";
-    if (!now.models.some((card) => card.id === work.recipe.model)) return "viewer.steps.modelMissing";
+    if (!now.models.some((card) => card.id === work.recipe.model)) {
+      const settings = record(work.origin.settings);
+      const savedModels = record(settings?.models);
+      if ((settings && Object.hasOwn(settings, "model_hash")) || (savedModels && Object.hasOwn(savedModels, "model_hash"))) {
+        return "viewer.steps.modelIdentityUnverified" as ParseKeys;
+      }
+
+      // The native writer stores the recipe ID in origin.model, not the display name.
+      const resolved = record(settings?.resolved);
+      const savedName = record(resolved?.models)?.diffusion;
+      const name = typeof savedName === "string" ? normalizeName(savedName) : "";
+      if (!name) return "viewer.steps.modelMissing";
+
+      const matches = now.models.filter((card) => card.place === "local" && !card.unavailable && normalizeName(card.name) === name);
+      if (matches.length === 0) return "viewer.steps.modelMissing";
+      if (matches.length > 1) return "viewer.steps.modelAmbiguous" as ParseKeys;
+      recalled = { ...work, recipe: { ...work.recipe, model: matches[0].id } };
+    }
   }
-  return useCreate.getState().recallWork(work, part) ? null : "viewer.steps.cannotRepeat";
+  return useCreate.getState().recallWork(recalled, part) ? null : "viewer.steps.cannotRepeat";
 }
 
 /** The next steps the Create screen offers in the viewer. */

@@ -6,10 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch } from "../src/components/library/librarySearch";
 import Details from "../src/components/viewer/Details";
-import type { LightboxProps } from "../src/components/viewer/Lightbox";
+import Lightbox, { type LightboxProps } from "../src/components/viewer/Lightbox";
 import { itemOfWork } from "../src/components/viewer/lightboxLogic";
 import { useWork } from "../src/components/viewer/useWork";
 import { art, type IndexedWork, type Work } from "../src/lib/art";
+import { catalog } from "../src/lib/catalogClient";
 import en from "../src/locales/en.json";
 
 vi.mock("../src/components/viewer/Lightbox", () => ({
@@ -79,6 +80,30 @@ afterEach(async () => {
   root = undefined;
   host?.remove();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it("uses the supplied remote file route without offering a download", async () => {
+  const { default: Lightbox } = await vi.importActual<typeof import("../src/components/viewer/Lightbox")>(
+    "../src/components/viewer/Lightbox",
+  );
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    disconnect() {}
+  });
+  const localFileUrl = vi.spyOn(art, "fileUrl");
+  const file = catalog.exampleUrl("asset", 1, true);
+  const item = {
+    ...itemOfWork(indexed(childId, 1)),
+    remote: { file, thumb: catalog.exampleUrl("asset", 1) },
+  };
+  const render = await mount();
+  await render(createElement(Lightbox, { items: [item], currentId: item.id, onChange: vi.fn(), onClose: vi.fn() }));
+
+  const viewer = document.querySelector('[role="dialog"].lx-overlay');
+  expect(viewer?.querySelector(".lx-area img")?.getAttribute("src")).toBe(file);
+  expect(viewer?.querySelector(`a[download], [aria-label="${en.viewer.download}"]`)).toBeNull();
+  expect(localFileUrl).not.toHaveBeenCalled();
 });
 
 describe("source work in the Details panel", () => {
@@ -132,5 +157,51 @@ describe("source work in the Details panel", () => {
     await click(button("Open source work"));
     expect(host.querySelector("[data-viewing] [role=alert]")?.textContent).toContain(en.library.readFailed);
     expect(host.querySelector("[data-viewing]")?.getAttribute("data-viewing")).toBe(childId);
+  });
+
+  it("discards a late parent detail response after switching to another completed work", async () => {
+    const nextId = "abcdef0123456789abcdef0123456789";
+    const oldPrompt = "Old work recipe prompt";
+    const parentPrompt = "Late parent recipe prompt";
+    const nextPrompt = "New work recipe prompt";
+    let resolveParent!: (work: Work) => void;
+    const parentResponse = new Promise<Work>((resolve) => { resolveParent = resolve; });
+    let resolveNext!: (work: Work) => void;
+    const nextResponse = new Promise<Work>((resolve) => { resolveNext = resolve; });
+    const read = vi.spyOn(art, "work")
+      .mockResolvedValueOnce({ ...whole(childId, parent), recipe: { model: "test", prompt: oldPrompt } })
+      .mockReturnValueOnce(parentResponse)
+      .mockReturnValueOnce(nextResponse);
+    const items = [indexed(childId, 1), indexed(sourceId, 2), indexed(nextId, 3)].map(itemOfWork);
+    const viewer = (currentId: string) =>
+      createElement(Lightbox, { currentId, items, onChange: vi.fn(), onClose: vi.fn() });
+    const render = await mount();
+    await render(viewer(childId));
+    expect(button("Open source work")).toBeTruthy();
+    expect(host.textContent).toContain(oldPrompt);
+
+    await render(viewer(sourceId));
+    expect(read).toHaveBeenLastCalledWith(sourceId);
+    await render(viewer(nextId));
+    expect(read.mock.calls).toEqual([[childId], [sourceId], [nextId]]);
+    expect(host.querySelector("[data-viewing]")?.getAttribute("data-viewing")).toBe(nextId);
+    expect(button("Open source work")).toBeUndefined();
+    expect(host.textContent).not.toContain(oldPrompt);
+
+    await act(async () => {
+      resolveParent({ ...whole(sourceId, { work: childId, relation: "refine" }), recipe: { model: "test", prompt: parentPrompt } });
+    });
+    expect(button("Open source work")).toBeUndefined();
+    expect(host.innerHTML).not.toContain(`/works/${sourceId}`);
+    expect(host.innerHTML).not.toContain(`/works/${childId}`);
+    expect(host.innerHTML).not.toContain("C:/private/source.png");
+    expect(host.textContent).not.toContain(parentPrompt);
+    expect(host.querySelector(".lx-prompt")?.textContent).toBe(nextId);
+
+    await act(async () => {
+      resolveNext({ ...whole(nextId), recipe: { model: "test", prompt: nextPrompt } });
+    });
+    expect(host.querySelector(".lx-prompt")?.textContent).toBe(nextPrompt);
+    expect(button("Open source work")).toBeUndefined();
   });
 });
