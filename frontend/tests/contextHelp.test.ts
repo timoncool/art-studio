@@ -11,7 +11,7 @@ const trigger = () => document.querySelector<HTMLElement>(`[role="button"][aria-
 const tooltip = () => document.querySelector<HTMLElement>('[role="tooltip"]');
 let root: Root | undefined;
 
-async function mount(content: ReactNode, host = document.body.appendChild(document.createElement("div"))) {
+async function mount(content: ReactNode, host: HTMLElement = document.body.appendChild(document.createElement("div"))) {
   root = createRoot(host);
   await act(async () => root!.render(content));
 }
