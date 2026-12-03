@@ -8,7 +8,7 @@ import { documentApi, documentTools, canvasError } from "../src/components/canva
 import {
   centeredView, coverageAlpha, coversBounds, deviceTransform, drawBrush, inBounds, renderDocument, toDocument, toViewport, zoomAt,
 } from "../src/components/canvas/canvasPixels";
-import { createCanvasStore, openProjectCanvas, useCanvas } from "../src/components/canvas/canvasStore";
+import { createCanvasStore, mergeCanvas, openProjectCanvas, useCanvas } from "../src/components/canvas/canvasStore";
 import type { CanvasNode, Descriptor, EditorMetadata, HashRef, MediaRef, StoredDocument } from "../src/components/canvas/canvasTypes";
 import { feedKey } from "../src/components/create/feedLogic";
 import { runMenuItem } from "../src/components/create/pictureActions";
@@ -82,7 +82,8 @@ function service(...ids: string[]) {
     upload: vi.fn(async () => ({ input_id: String(++uploaded) })),
     exportOra: vi.fn(async (_pid, _id, path) => ({ path })),
   };
-  return { port, store: createCanvasStore(port, vi.fn(async () => png())), saveProjectForm: () => ++revision };
+  const merge = vi.fn<typeof mergeCanvas>(async () => png());
+  return { port, merge, store: createCanvasStore(port, merge), saveProjectForm: () => ++revision };
 }
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -153,6 +154,36 @@ describe("canvas coordinates and pixels", () => {
 });
 
 describe("revisioned canvas documents", () => {
+  it("renders the live composite without saving or changing the active document", async () => {
+    const { port, merge, store } = service("one");
+    const state = store.getState();
+    await state.openProject("project", "one");
+    const key = store.getState().active!;
+    const layer = store.getState().tabs[key].layers.find((item) => item.node.kind === "layer")!;
+    const preview = png();
+    state.preview(key, layer.id, preview);
+    const start = store.getState().tabs[key];
+    const result = await state.compositePixels(key);
+    expect(result.type).toBe("image/png");
+    expect(merge).toHaveBeenCalledWith(start.descriptor, start.tags, expect.any(Function), new Map([[layer.id, preview]]));
+    expect(store.getState().tabs[key]).toBe(start);
+    expect(port.save).not.toHaveBeenCalled();
+  });
+
+  it("discards an encoded composite when the document preview changes while rendering", async () => {
+    const { merge, store } = service("one");
+    const state = store.getState();
+    await state.openProject("project", "one");
+    const key = store.getState().active!;
+    const layer = store.getState().tabs[key].layers.find((item) => item.node.kind === "layer")!;
+    const rendered = deferred<Blob>();
+    merge.mockImplementationOnce(() => rendered.promise);
+    const result = state.compositePixels(key);
+    state.preview(key, layer.id, png());
+    rendered.resolve(png());
+    await expect(result).rejects.toMatchObject({ code: "canvas_stale_action" });
+  });
+
   it("blocks export while the brush is still painting", async () => {
     const { port, store } = service("one");
     const state = store.getState();
