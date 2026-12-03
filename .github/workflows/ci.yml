@@ -20,6 +20,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test Windows portable ZIP structure
+        shell: powershell
+        run: ./scripts/windows-portable-zip.test.ps1
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: stable-x86_64-pc-windows-msvc
@@ -32,12 +35,13 @@ jobs:
       - name: Build workspace
         run: cargo build --workspace --locked
       - name: Test workspace
+        id: test-workspace
         shell: bash
         run: |
           set -o pipefail
           cargo test --workspace --locked --no-fail-fast 2>&1 | tee test.log
       - name: Failed tests
-        if: failure()
+        if: failure() && steps.test-workspace.outcome == 'failure'
         shell: bash
         run: |
           grep -E "^test .* FAILED$|^error(\[|:)" test.log | head -40 | sed 's/^/::error::/'
