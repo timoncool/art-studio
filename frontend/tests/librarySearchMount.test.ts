@@ -10,7 +10,7 @@ import { SAVED_VIEWS_KEY, saveLibraryView } from "../src/components/library/save
 import { createWorksSearch } from "../src/components/create/search/searchStore";
 import { useProjects } from "../src/components/projects/projectStore";
 import type { LightboxProps } from "../src/components/viewer/Lightbox";
-import { art, type IndexedWork, type WorksPage } from "../src/lib/art";
+import { art, ArtError, type IndexedWork, type WorksPage } from "../src/lib/art";
 import { WORKS_CHANGED } from "../src/lib/mcpBridge";
 import en from "../src/locales/en.json";
 
@@ -273,12 +273,100 @@ describe("work search mounted in Library", () => {
     expect(tiles().map((button) => button.dataset.workId)).toEqual(["after midnight"]);
   });
 
-  it("does not interpret dates with the default Create search builder", async () => {
+  it("uses the expression flag after removing dates and keeps ordinary text on the legacy path", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 6, 16, 12));
+    const read = vi.spyOn(art, "works").mockResolvedValue(page([]));
+    await mount();
+    await act(async () => useLibrarySearch.getState().setFilters({ when: "today" }));
+    typeWords("from:2026-07-10 alpha|(beta,gamma) to:2026-07-18");
+    await keys(input(), "Enter");
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read).toHaveBeenLastCalledWith({
+      q: "alpha|(beta,gamma)", syntax: "expression", since: midnight(16), until: midnight(19) - 1, facets: true, limit: 60,
+    }, false);
+
+    typeWords("an ordinary phrase");
+    await keys(input(), "Enter");
+    expect(read).toHaveBeenLastCalledWith({ q: "an ordinary phrase", since: midnight(16), facets: true, limit: 60 }, false);
+
+    for (const q of ['"an exact phrase"', "fox,dog", "fox|dog", "(fox)"]) {
+      typeWords(q);
+      await keys(input(), "Enter");
+      expect(read).toHaveBeenLastCalledWith({ q, syntax: "expression", since: midnight(16), facets: true, limit: 60 }, false);
+    }
+  });
+
+  it("projects an HTTP expression error onto the original words and keeps the previous work until correction", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 6, 16, 12));
+    const previous = work("previous results", 4);
+    const repaired = work("repaired results", 5);
+    const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    const fetchWorks = vi.fn<(path: string) => Promise<Response>>()
+      .mockResolvedValueOnce(response(page([previous], 4)))
+      .mockResolvedValueOnce(response({
+        error: "works_expression_invalid", reason: "expected_term", start_utf16: 6, end_utf16: 7, detail: "A server detail",
+      }, 400))
+      .mockResolvedValueOnce(response(page([repaired])))
+      .mockResolvedValueOnce(response({ error: "index_failed", detail: "Index unavailable" }, 500));
+    vi.stubGlobal("fetch", fetchWorks);
+
+    await mount();
+    const words = "  from:2026-07-10 🦊cat to:2026-07-18    |  ";
+    typeWords(words);
+    await keys(input(), "Enter");
+    const params = new URL(fetchWorks.mock.calls[1][0], "http://studio.test").searchParams;
+    expect(Object.fromEntries(params)).toEqual({
+      q: "🦊cat |", syntax: "expression", since: String(midnight(10)), until: String(midnight(19) - 1), facets: "1", limit: "60",
+    });
+    expect(tiles().map((button) => button.dataset.workId)).toEqual([previous.id]);
+    expect(action(en.create.search.showMore)).toBeUndefined();
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    const description = document.getElementById(input().getAttribute("aria-describedby")!)!;
+    expect(description.textContent).toContain(en.library.searchExpressionInvalid);
+    expect(description.querySelector("mark")?.textContent).toBe("|");
+    expect(useLibrarySearch.getState().queryIssue).toEqual({
+      reason: "expression", parserReason: "expected_term", span: { start: words.indexOf("|"), end: words.indexOf("|") + 1 },
+    });
+
+    typeWords("🦊cat | fox");
+    expect(input().hasAttribute("aria-invalid")).toBe(false);
+    await keys(input(), "Enter");
+    expect(tiles().map((button) => button.dataset.workId)).toEqual([repaired.id]);
+
+    typeWords("(fox)");
+    await keys(input(), "Enter");
+    expect(useLibrarySearch.getState()).toMatchObject({ error: { kind: "indexFailed", code: "index_failed" }, queryIssue: null });
+    expect(input().hasAttribute("aria-invalid")).toBe(false);
+  });
+
+  it("ignores an expression refusal returned after the search text has changed", async () => {
+    let rejectLate!: (error: ArtError) => void;
+    const late = new Promise<WorksPage>((_resolve, reject) => { rejectLate = reject; });
+    const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([]))
+      .mockReturnValueOnce(late)
+      .mockResolvedValueOnce(page([work("current query", 4)]));
+    await mount();
+    typeWords("first|");
+    await keys(input(), "Enter");
+    typeWords("second query");
+    await keys(input(), "Enter");
+    await act(async () => rejectLate(
+      new ArtError("works_expression_invalid", "", {}, { reason: "expected_term", start_utf16: 5, end_utf16: 6 }, 400),
+    ));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(input().hasAttribute("aria-invalid")).toBe(false);
+    expect(tiles().map((button) => button.dataset.workId)).toEqual(["current query"]);
+  });
+
+  it("does not interpret dates or expressions with the default Create search builder", async () => {
     const read = vi.spyOn(art, "works").mockResolvedValue(page([]));
     const createSearch = createWorksSearch({ alwaysOpen: false });
     createSearch.getState().openSearch();
-    createSearch.getState().setWords("fox from:2026-07-14");
+    createSearch.getState().setWords("fox|(cat,dog) from:2026-07-14");
     await createSearch.getState().search();
-    expect(read).toHaveBeenCalledExactlyOnceWith({ q: "fox from:2026-07-14", facets: true, limit: 60 }, false);
+    expect(read).toHaveBeenCalledExactlyOnceWith({ q: "fox|(cat,dog) from:2026-07-14", facets: true, limit: 60 }, false);
   });
 });

@@ -1,16 +1,17 @@
 import { createWorksSearch } from "../create/search/searchStore";
 import { worksQuery, type SearchState } from "../create/search/worksQuery";
 import { extensionOf } from "../create/feedLogic";
-import { art, ArtError } from "../../lib/art";
+import { art, ArtError, type WorksQuery } from "../../lib/art";
 import { createLibraryBatch } from "./libraryBatch";
 import { createLibraryTrash } from "./libraryTrash";
-import { parseLibraryDateQuery } from "./libraryDateQuery";
+import { originalSpan, parseLibraryDateQueryWithSourceMap } from "./libraryDateQuery";
 
 function libraryQuery(state: SearchState, projectId: string | null) {
   const now = new Date();
-  const parsed = parseLibraryDateQuery(state.words, now);
+  const parsed = parseLibraryDateQueryWithSourceMap(state.words, now);
   if ("error" in parsed) return { issue: { reason: parsed.error, span: { start: parsed.start, end: parsed.end } } };
   const query = worksQuery({ ...state, words: parsed.q }, projectId, { now });
+  if (/[,|()"]/u.test(parsed.q)) query.syntax = "expression";
   if (parsed.since !== undefined) query.since = Math.max(query.since ?? parsed.since, parsed.since);
   if (parsed.until !== undefined) query.until = parsed.until;
   if (query.since !== undefined && query.until !== undefined && query.since > query.until) {
@@ -19,7 +20,20 @@ function libraryQuery(state: SearchState, projectId: string | null) {
   return query;
 }
 
-export const useLibrarySearch = createWorksSearch({ alwaysOpen: true, buildQuery: libraryQuery });
+function explainLibraryQueryError(state: SearchState, query: WorksQuery) {
+  if (query.syntax !== "expression") return;
+  const parsed = parseLibraryDateQueryWithSourceMap(state.words, new Date());
+  return (problem: unknown) => {
+    if (!(problem instanceof ArtError) || problem.status !== 400 || problem.code !== "works_expression_invalid") return null;
+    const { reason, start_utf16, end_utf16 } = problem.details;
+    const span = "error" in parsed || parsed.q.trim() !== query.q
+      ? null
+      : originalSpan(parsed, { start: start_utf16, end: end_utf16 });
+    return { reason: "expression" as const, parserReason: reason ?? null, ...(span ? { span } : {}) };
+  };
+}
+
+export const useLibrarySearch = createWorksSearch({ alwaysOpen: true, buildQuery: libraryQuery, explainQueryError: explainLibraryQueryError });
 
 async function saveWork(id: string) {
   const response = await fetch(art.fileUrl(id));

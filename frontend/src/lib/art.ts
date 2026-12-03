@@ -121,6 +121,7 @@ export type WorkSummary = {
 export type WorksQuery = {
   limit?: number; before?: number; task?: string; project?: string; q?: string; model?: string[];
   operation?: string[]; favorite?: boolean; disliked?: boolean; since?: number; until?: number; facets?: true;
+  syntax?: "expression";
 };
 export type WorkFacet<T> = { value: T; count: number };
 export type WorksFacets = {
@@ -159,9 +160,9 @@ export class ArtError extends Error {
   code: string;
   refusal: Refusal;
   /** The rest of the refusal's body: where in the text it went wrong, the name that is missing. */
-  details: PromptFault;
+  details: ArtErrorDetails;
   status?: number;
-  constructor(code: string, detail: string, refusal: Refusal, details: PromptFault = {}, status?: number) {
+  constructor(code: string, detail: string, refusal: Refusal, details: ArtErrorDetails = {}, status?: number) {
     super(detail);
     this.name = "ArtError";
     this.code = code;
@@ -173,6 +174,7 @@ export class ArtError extends Error {
 
 /** Where a fault of a prompt is: characters counted from 0 for `position`, from 1 for `line` and `column`; a fault inside a wildcard or a style has none of its own and names it. */
 export type PromptFault = { position?: number; line?: number; column?: number; name?: string; inner?: PromptFault & { error?: string; code?: string } };
+type ArtErrorDetails = PromptFault & { reason?: string; start_utf16?: number; end_utf16?: number };
 /** What `/prompts/random` answers: ready prompts and prompts that show the syntax, in `language`. */
 export type PromptSamples = { language: string; prompts: string[]; syntax: string[] };
 
@@ -183,13 +185,18 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(BASE + path, { ...init, headers });
   const text = await response.text();
   if (!response.ok) {
-    let body: { error?: string; detail?: string } & Refusal & PromptFault = {};
+    let body: { error?: string; detail?: string } & Refusal & ArtErrorDetails = {};
     try { body = JSON.parse(text) as typeof body; } catch { body = { detail: text }; }
+    const expression = body.error === "works_expression_invalid" ? {
+      reason: typeof body.reason === "string" ? body.reason : undefined,
+      start_utf16: typeof body.start_utf16 === "number" ? body.start_utf16 : undefined,
+      end_utf16: typeof body.end_utf16 === "number" ? body.end_utf16 : undefined,
+    } : {};
     throw new ArtError(
       body.error ?? `http_${response.status}`,
       body.detail ?? text,
       { code: body.error, requested: body.requested, alternative: body.alternative, asset: body.asset, problems: body.problems, symptoms: body.symptoms, cell: body.cell },
-      { position: body.position, line: body.line, column: body.column, name: body.name, inner: body.inner },
+      { position: body.position, line: body.line, column: body.column, name: body.name, inner: body.inner, ...expression },
       response.status,
     );
   }
