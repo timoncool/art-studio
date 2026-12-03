@@ -443,13 +443,13 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let engines = deps.engines.clone();
     jobs::on_stall(move || engines.stall_symptoms().into_iter().map(|symptom| json!(symptom)).collect());
     progress(json!({ "stage": "preparing" }));
-    let request = recipe::request(prepared, &deps.library).map_err(failed)?;
+    let (request, extend_alpha) = recipe::request(prepared, &deps.library).map_err(failed)?;
     let saving = progress.clone();
     let starting = progress.clone();
     progress(json!({ "stage": "waiting_card" }));
     let mut sink = UnitSink { progress, slot, frame: 0, stage: None };
     let planned = deps.engines.plan(&prepared.model.model, &request).map_err(|error| failed(engine_error(prepared, error)))?.plan;
-    let (output, engine_version) = match deps.engines.run_phased_with_build(&prepared.model.model, &request, &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
+    let (mut output, engine_version) = match deps.engines.run_phased_with_build(&prepared.model.model, &request, &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
         Ok(output) => output,
         Err(EngineError::Cancelled) => return Err(jobs::CANCELLED.to_string()),
         Err(error) => {
@@ -463,6 +463,9 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             return Err(error.localize());
         }
     };
+    if let Some(alpha) = extend_alpha {
+        output.image = alpha.restore(output.image).map_err(failed)?;
+    }
     saving(json!({ "stage": "saving", "pct": 100, "preview": sink.frame }));
     crate::app::note_timing(json!({
         "kind": recipe.operation.name(),
@@ -785,6 +788,87 @@ mod tests {
         assert_eq!(refused(json!({ "model": "mock", "operation": "extend", "source": { "work": wider.clone() } })).await, "bad_request");
         assert_eq!(refused(json!({ "model": "mock", "prompt": "x", "extend": { "left": 8 } })).await, "bad_request");
         assert_eq!(refused(json!({ "model": "mock", "operation": "extend", "source": { "work": wider }, "extend": { "left": 3 } })).await, "geometry_refused");
+    }
+
+    #[tokio::test]
+    async fn canvas_extend_replays_the_uploaded_rgba_at_the_expanded_anchor() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let made = submit(&deps, recipe(json!({
+            "model": "mock", "prompt": "kite", "width": 96, "height": 64, "steps": 2,
+        }))).await.unwrap();
+        let parent = finished(&deps, &made).await[0]["result"]["work"].as_str().unwrap().to_owned();
+        let original = deps.library.image(&parent).unwrap();
+        let original_bytes = std::fs::read(&original).unwrap();
+        let canvas = image::RgbaImage::from_fn(96, 64, |x, y| {
+            image::Rgba([x as u8, y as u8, 190, [0, 85, 255][((x + y) % 3) as usize]])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::write_buffer_with_format(
+            &mut png, canvas.as_raw(), 96, 64, image::ColorType::Rgba8, image::ImageFormat::Png,
+        ).unwrap();
+        let upload = deps.library.add_input(png.get_ref()).unwrap();
+        let asked = json!({
+            "model": "mock", "prompt": "more sky", "operation": "extend", "steps": 2, "seed": 7,
+            "width": 128, "height": 80, "extend": { "left": 32, "top": 16 },
+            "source": { "input": upload.id, "of": parent, "preserve_alpha": true },
+        });
+        let mut legacy = asked.clone();
+        legacy["source"].as_object_mut().unwrap().remove("preserve_alpha");
+        legacy.as_object_mut().unwrap().remove("width");
+        legacy.as_object_mut().unwrap().remove("height");
+        let legacy = submit(&deps, recipe(legacy)).await.unwrap();
+        let baseline = finished(&deps, &legacy).await;
+        let baseline = baseline[0]["result"]["work"].as_str().unwrap();
+        let baseline = image::open(deps.library.image(baseline).unwrap()).unwrap();
+        assert_eq!(baseline.color(), image::ColorType::Rgb8);
+        let baseline = baseline.into_rgb8();
+
+        let first = submit(&deps, recipe(asked.clone())).await.unwrap();
+        let repeated = repeat_task(&deps, &first.id).await.unwrap();
+        for task in [&first, &repeated] {
+            let completion = finished(&deps, task).await;
+            let work = completion[0]["result"]["work"].as_str().expect("extend saved a work");
+            assert_ne!(work, parent);
+            let kept = deps.library.get(work).unwrap().work;
+            assert_eq!(kept.recipe["source"], asked["source"]);
+            assert_eq!(kept.parent, Some(Parent { work: parent.clone(), relation: "extend".into() }));
+            let rendered = image::open(deps.library.image(work).unwrap()).unwrap().into_rgba8();
+            assert_eq!(rendered.dimensions(), (128, 80));
+            for (x, y, pixel) in canvas.enumerate_pixels() {
+                assert_eq!(rendered.get_pixel(x + 32, y + 16), pixel, "source pixel at {x},{y}");
+            }
+            for (x, y, pixel) in rendered.enumerate_pixels() {
+                if x < 32 || y < 16 {
+                    assert_eq!(&pixel.0[..3], &baseline.get_pixel(x, y).0, "margin pixel at {x},{y}");
+                    assert_eq!(pixel[3], 255);
+                }
+            }
+        }
+        assert_eq!(std::fs::read(original).unwrap(), original_bytes);
+
+        let mut invalid = asked.clone();
+        invalid["source"]["input"] = json!("0".repeat(32));
+        assert_eq!(submit(&deps, recipe(invalid)).await.unwrap_err().code(), "work_not_found");
+        for (key, value) in [
+            ("width", json!(127)),
+            ("height", Value::Null),
+            ("extend", json!({ "left": u32::MAX })),
+            ("extend", json!({})),
+            ("source", json!({ "work": parent, "preserve_alpha": true })),
+            ("operation", json!("fill")),
+        ] {
+            let mut invalid = asked.clone();
+            invalid[key] = value;
+            assert_eq!(submit(&deps, recipe(invalid)).await.unwrap_err().code(), "bad_request", "{key}");
+        }
+        let mut crop = asked.clone();
+        crop["extend"]["left"] = json!(-1);
+        assert!(serde_json::from_value::<Recipe>(crop).is_err());
+        let input_path = deps.library.input(&upload.id).unwrap();
+        let bytes = png.into_inner();
+        std::fs::write(input_path, &bytes[..bytes.len() / 2]).unwrap();
+        assert!(submit(&deps, recipe(asked)).await.is_err());
     }
 
     #[tokio::test]
