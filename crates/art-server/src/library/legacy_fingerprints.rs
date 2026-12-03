@@ -1,0 +1,366 @@
+use std::fs::{self, File, FileTimes};
+use std::io::Write;
+use std::num::NonZeroU16;
+use std::path::{Component, Path, PathBuf};
+
+use rusqlite::{Connection, TransactionBehavior, params};
+use serde_json::Value;
+
+use super::{
+    Library, LibraryError, Work, exact_duplicate_fingerprint::fingerprint_samples, files, index, io,
+};
+
+#[derive(Debug)]
+pub(crate) struct LegacyFingerprintPage {
+    pub(crate) examined: usize,
+    pub(crate) updated: usize,
+    pub(crate) skipped: usize,
+    pub(crate) next: Option<String>,
+}
+
+struct Candidate {
+    row: i64,
+    id: String,
+    file: String,
+    created_at: i64,
+    width: u32,
+    height: u32,
+}
+
+impl Library {
+    /// Run one explicitly requested page against the current index and managed works.
+    /// Advance with the last examined ID, even when some rows could not be updated.
+    pub(crate) fn backfill_legacy_fingerprints(
+        &self,
+        max: NonZeroU16,
+        after: Option<&str>,
+    ) -> Result<LegacyFingerprintPage, LibraryError> {
+        let mut page = LegacyFingerprintPage {
+            examined: 0,
+            updated: 0,
+            skipped: 0,
+            next: None,
+        };
+        let guard = self
+            .index
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let reopened;
+        let conn = match guard.as_ref() {
+            Some(conn) => conn,
+            None => {
+                reopened = index::open_for_maintenance(&self.data)?;
+                &reopened
+            }
+        };
+        let mut candidates = {
+            let mut query = conn
+                .prepare(
+                    "SELECT n, id, file, created_at, width, height FROM works
+                 WHERE id COLLATE BINARY > ?1 AND exact_pixel_digest IS NULL
+                 ORDER BY id COLLATE BINARY LIMIT ?2",
+                )
+                .map_err(index::failed)?;
+            let rows = query
+                .query_map(
+                    params![after.unwrap_or(""), i64::from(max.get()) + 1],
+                    |row| {
+                        Ok(Candidate {
+                            row: row.get(0)?,
+                            id: row.get(1)?,
+                            file: row.get(2)?,
+                            created_at: row.get(3)?,
+                            width: row.get(4)?,
+                            height: row.get(5)?,
+                        })
+                    },
+                )
+                .map_err(index::failed)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(index::failed)?
+        };
+        let max = usize::from(max.get());
+        if candidates.len() > max {
+            candidates.truncate(max);
+            page.next = candidates.last().map(|work| work.id.clone());
+        }
+        for candidate in candidates {
+            page.examined += 1;
+            let updated = match self.backfill_candidate(conn, &candidate) {
+                Ok(updated) => updated,
+                Err(LibraryError::Index(error)) => return Err(LibraryError::Index(error)),
+                Err(error) => {
+                    tracing::warn!("legacy fingerprint skipped for {}: {error:?}", candidate.id);
+                    false
+                }
+            };
+            if updated {
+                page.updated += 1;
+            } else {
+                page.skipped += 1;
+            }
+        }
+        Ok(page)
+    }
+
+    fn backfill_candidate(
+        &self,
+        conn: &Connection,
+        candidate: &Candidate,
+    ) -> Result<bool, LibraryError> {
+        let Some(image) = managed_image(&self.data, &candidate.file) else {
+            return Ok(false);
+        };
+        let sidecar = files::sidecar_of(&image);
+        if !managed_file(&sidecar) {
+            return Ok(false);
+        }
+        let sidecar_times = fs::metadata(&sidecar).map_err(|error| io(&sidecar, error))?;
+        let bytes = fs::read(&sidecar).map_err(|error| io(&sidecar, error))?;
+        let mut document: Value =
+            serde_json::from_slice(&bytes).map_err(|error| io(&sidecar, error))?;
+        let work: Work =
+            serde_json::from_value(document.clone()).map_err(|error| io(&sidecar, error))?;
+        if work.id != candidate.id
+            || work.file != candidate.file
+            || work.created_at as i64 != candidate.created_at
+            || (work.width, work.height) != (candidate.width, candidate.height)
+        {
+            return Ok(false);
+        }
+
+        let file = File::open(&image).map_err(|error| io(&image, error))?;
+        let before = file.metadata().map_err(|error| io(&image, error))?;
+        let pixels = files::decode_managed_png(file, &candidate.id)?;
+        if (pixels.width, pixels.height) != (candidate.width, candidate.height) {
+            return Ok(false);
+        }
+        let Some(digest) =
+            fingerprint_samples(pixels.width, pixels.height, pixels.channels, &pixels.data)
+        else {
+            return Ok(false);
+        };
+
+        let transaction =
+            rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+                .map_err(index::failed)?;
+        let changed = transaction
+            .execute(
+                "UPDATE works SET exact_pixel_digest = ?1
+             WHERE n = ?2 AND id = ?3 AND file = ?4 AND created_at = ?5
+               AND width = ?6 AND height = ?7 AND exact_pixel_digest IS NULL",
+                params![
+                    digest,
+                    candidate.row,
+                    candidate.id,
+                    candidate.file,
+                    candidate.created_at,
+                    candidate.width,
+                    candidate.height
+                ],
+            )
+            .map_err(index::failed)?;
+        if changed == 0 || !managed_file(&image) || !managed_file(&sidecar) {
+            return Ok(false);
+        }
+        let current = fs::metadata(&image).map_err(|error| io(&image, error))?;
+        if current.len() != before.len() || current.modified().ok() != before.modified().ok() {
+            return Ok(false);
+        }
+
+        if fs::read(&sidecar).map_err(|error| io(&sidecar, error))? != bytes {
+            return Ok(false);
+        }
+
+        if document["exact_pixel_digest"].as_str() != Some(digest.as_str()) {
+            document["exact_pixel_digest"] = Value::String(digest);
+            let updated =
+                serde_json::to_vec_pretty(&document).map_err(|error| io(&sidecar, error))?;
+            let mut times = FileTimes::new();
+            if let Ok(modified) = sidecar_times.modified() {
+                times = times.set_modified(modified);
+            }
+            if let Ok(accessed) = sidecar_times.accessed() {
+                times = times.set_accessed(accessed);
+            }
+            crate::platform::fs::write_atomic_with(&sidecar, |file| {
+                file.write_all(&updated)?;
+                if let Err(error) = file.set_times(times) {
+                    tracing::warn!("could not preserve sidecar timestamps: {error}");
+                }
+                Ok(())
+            })
+            .map_err(LibraryError::Io)?;
+        }
+        // The sidecar is authoritative if SQLite cannot commit. A retry can index the same digest.
+        transaction.commit().map_err(index::failed)?;
+        Ok(true)
+    }
+}
+
+fn managed_image(data: &Path, relative: &str) -> Option<PathBuf> {
+    let relative = Path::new(relative);
+    let mut parts = relative.components();
+    let (Some(Component::Normal(day)), Some(Component::Normal(file)), None) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    chrono::NaiveDate::parse_from_str(day.to_str()?, "%Y-%m-%d").ok()?;
+    if Path::new(file).extension()? != "png" {
+        return None;
+    }
+    let image = data.canonicalize().ok()?.join("works").join(day).join(file);
+    managed_file(&image).then_some(image)
+}
+
+fn managed_file(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_file())
+        && path.canonicalize().is_ok_and(|resolved| resolved == path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::tests::new_work;
+
+    fn mark_legacy(library: &Library, work: &Work) -> (PathBuf, Vec<u8>, String) {
+        let image = library.image(&work.id).unwrap();
+        let sidecar = files::sidecar_of(&image);
+        let mut document: Value = serde_json::from_slice(&fs::read(&sidecar).unwrap()).unwrap();
+        let digest = document
+            .as_object_mut()
+            .unwrap()
+            .remove("exact_pixel_digest")
+            .unwrap();
+        document["future_metadata"] = serde_json::json!({"keep": true});
+        let old = serde_json::to_vec_pretty(&document).unwrap();
+        fs::write(&sidecar, &old).unwrap();
+        library
+            .index()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .execute(
+                "UPDATE works SET exact_pixel_digest = NULL WHERE id = ?1",
+                [&work.id],
+            )
+            .unwrap();
+        (image, old, digest.as_str().unwrap().to_owned())
+    }
+
+    fn digest(library: &Library, id: &str) -> Option<String> {
+        library
+            .index()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .query_row(
+                "SELECT exact_pixel_digest FROM works WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn fingerprints_only_requested_pages_and_preserves_work_files() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let library = Library::new(data.clone());
+        let mut works = [
+            library.add(new_work("first", 1)).unwrap(),
+            library.add(new_work("second", 2)).unwrap(),
+        ];
+        works.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        let (image, _, first_digest) = mark_legacy(&library, &works[0]);
+        let (_, _, second_digest) = mark_legacy(&library, &works[1]);
+        let image_bytes = fs::read(&image).unwrap();
+        let before = fs::metadata(&image).unwrap().modified().unwrap();
+        let sidecar = files::sidecar_of(&image);
+        let sidecar_modified = fs::metadata(&sidecar).unwrap().modified().unwrap();
+        library.mark(&works[0].id, Some(true), None).unwrap();
+        drop(library);
+
+        let library = Library::new(data);
+        let limit = NonZeroU16::MIN;
+        let first = library.backfill_legacy_fingerprints(limit, None).unwrap();
+        assert_eq!((first.examined, first.updated, first.skipped), (1, 1, 0));
+        assert_eq!(first.next.as_ref(), Some(&works[0].id));
+        assert_eq!(digest(&library, &works[0].id), Some(first_digest.clone()));
+        assert_eq!(digest(&library, &works[1].id), None);
+        let document: Value = serde_json::from_slice(&fs::read(&sidecar).unwrap()).unwrap();
+        assert_eq!(document["exact_pixel_digest"], first_digest);
+        assert_eq!(document["future_metadata"]["keep"], true);
+        let shown = library.get(&works[0].id).unwrap();
+        assert!(shown.favorite);
+        assert_eq!(shown.work.created_at, works[0].created_at);
+        assert_eq!(fs::read(&image).unwrap(), image_bytes);
+        assert_eq!(fs::metadata(&image).unwrap().modified().unwrap(), before);
+        assert_eq!(
+            fs::metadata(&sidecar).unwrap().modified().unwrap(),
+            sidecar_modified
+        );
+
+        let second = library
+            .backfill_legacy_fingerprints(limit, first.next.as_deref())
+            .unwrap();
+        assert_eq!(
+            (second.examined, second.updated, second.skipped, second.next),
+            (1, 1, 0, None)
+        );
+        assert_eq!(digest(&library, &works[1].id), Some(second_digest));
+        assert_eq!(
+            library
+                .backfill_legacy_fingerprints(limit, None)
+                .unwrap()
+                .examined,
+            0
+        );
+    }
+
+    #[test]
+    fn skips_missing_corrupt_and_replaced_images_without_rewriting_sidecars() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let missing = library.add(new_work("deleted image", 1)).unwrap();
+        let corrupt = library.add(new_work("corrupt image", 2)).unwrap();
+        let replaced = library.add(new_work("replaced image", 3)).unwrap();
+        let replacement = library.add(new_work("unrelated image", 4)).unwrap();
+        let (missing_image, missing_old, _) = mark_legacy(&library, &missing);
+        let (corrupt_image, corrupt_old, _) = mark_legacy(&library, &corrupt);
+        let (replaced_image, replaced_old, _) = mark_legacy(&library, &replaced);
+        fs::remove_file(&missing_image).unwrap();
+        fs::write(&corrupt_image, b"truncated png").unwrap();
+        fs::copy(library.image(&replacement.id).unwrap(), &replaced_image).unwrap();
+
+        let page = library
+            .backfill_legacy_fingerprints(NonZeroU16::new(4).unwrap(), None)
+            .unwrap();
+        assert_eq!(
+            (page.examined, page.updated, page.skipped, page.next),
+            (3, 0, 3, None)
+        );
+        for (work, image, sidecar) in [
+            (missing, missing_image, missing_old),
+            (corrupt, corrupt_image, corrupt_old),
+            (replaced, replaced_image, replaced_old),
+        ] {
+            assert_eq!(digest(&library, &work.id), None);
+            assert_eq!(fs::read(files::sidecar_of(&image)).unwrap(), sidecar);
+        }
+    }
+
+    #[test]
+    fn maintenance_requires_an_existing_index() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let library = Library::new(data.clone());
+        assert!(
+            library
+                .backfill_legacy_fingerprints(NonZeroU16::MIN, None)
+                .is_err()
+        );
+        assert!(!data.exists());
+    }
+}

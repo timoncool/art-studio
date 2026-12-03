@@ -171,8 +171,22 @@ const DECODED_MAX_BYTES: usize = 512 << 20;
 /// A PNG made by this program: its pixels and the settings text other programs read. A file of any other kind
 /// (not a PNG, 16 bits, a palette) is `NotPicture`.
 pub(super) fn decode_png(bytes: &[u8]) -> Result<(Pixels, String), LibraryError> {
+    decode_png_reader(std::io::Cursor::new(bytes), None)
+}
+
+pub(super) fn decode_managed_png(file: std::fs::File, id: &str) -> Result<Pixels, LibraryError> {
+    decode_png_reader(std::io::BufReader::new(file), Some(id)).map(|(pixels, _)| pixels)
+}
+
+fn decode_png_reader(
+    source: impl std::io::BufRead + std::io::Seek,
+    managed_id: Option<&str>,
+) -> Result<(Pixels, String), LibraryError> {
     let refused = |detail: String| LibraryError::NotPicture(detail);
-    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().map_err(|error| refused(error.to_string()))?;
+    let mut reader = png::Decoder::new(source).read_info().map_err(|error| refused(error.to_string()))?;
+    if managed_id.is_some() && (reader.info().animation_control.is_some() || reader.info().trns.is_some()) {
+        return Err(refused("not a single raster written by this program".into()));
+    }
     let (color, depth) = reader.output_color_type();
     let channels = match (color, depth) {
         (png::ColorType::Grayscale, png::BitDepth::Eight) => 1,
@@ -185,6 +199,16 @@ pub(super) fn decode_png(bytes: &[u8]) -> Result<(Pixels, String), LibraryError>
     let frame = reader.next_frame(&mut data).map_err(|error| refused(error.to_string()))?;
     data.truncate(frame.buffer_size());
     let text = reader.info().utf8_text.iter().find(|chunk| chunk.keyword == SHARED_KEYWORD).map(|chunk| chunk.get_text()).transpose().map_err(|error| refused(error.to_string()))?;
+    if let Some(id) = managed_id {
+        reader.finish().map_err(|error| refused(error.to_string()))?;
+        let embedded = reader.info().utf8_text.iter().find(|chunk| chunk.keyword == RECIPE_KEYWORD)
+            .ok_or_else(|| refused("missing embedded work identity".into()))?
+            .get_text().map_err(|error| refused(error.to_string()))?;
+        let embedded: Value = serde_json::from_str(&embedded).map_err(|error| refused(error.to_string()))?;
+        if embedded.get("id").and_then(Value::as_str) != Some(id) {
+            return Err(refused("embedded work identity does not match the index".into()));
+        }
+    }
     let pixels = Pixels::new(frame.width, frame.height, channels, data).ok_or_else(|| refused("an empty picture".into()))?;
     Ok((pixels, text.unwrap_or_default()))
 }

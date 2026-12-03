@@ -8,6 +8,8 @@ mod files;
 mod foreign;
 mod index;
 mod inputs;
+#[cfg_attr(not(test), expect(dead_code, reason = "explicit maintenance entry point"))]
+mod legacy_fingerprints;
 mod prompt_similarity;
 mod search_expression;
 mod work;

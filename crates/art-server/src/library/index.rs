@@ -36,7 +36,7 @@ impl PendingBackup {
     }
 }
 
-fn failed(error: rusqlite::Error) -> LibraryError {
+pub(super) fn failed(error: rusqlite::Error) -> LibraryError {
     LibraryError::Index(error.to_string())
 }
 
@@ -293,6 +293,17 @@ pub(super) fn open(data: &Path, works: &Path) -> Result<Connection, LibraryError
         if rebuilt > 0 {
             tracing::info!("the library index was rebuilt from {rebuilt} works on disk");
         }
+    }
+    Ok(conn)
+}
+
+/// Opens an existing current index without migrating, rebuilding or scanning sidecars.
+pub(super) fn open_for_maintenance(data: &Path) -> Result<Connection, LibraryError> {
+    let conn = Connection::open_with_flags(data.join(FILE), OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(failed)?;
+    conn.busy_timeout(Duration::from_secs(5)).map_err(failed)?;
+    if version(&conn)? != SCHEMA {
+        return Err(LibraryError::Index("maintenance requires a current library index".into()));
     }
     Ok(conn)
 }
