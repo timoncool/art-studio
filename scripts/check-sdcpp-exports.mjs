@@ -4,6 +4,11 @@ import { pathToFileURL } from 'node:url';
 import { conditional, requiredExportNames } from './check-sdcpp-abi-manifest.mjs';
 
 const usage = 'Usage: node scripts/check-sdcpp-exports.mjs <windows|linux|macos> <engine-report> [ggml-report]';
+const supportedPlatforms = new Set(['windows', 'linux', 'macos']);
+
+function checkPlatform(platform) {
+    if (!supportedPlatforms.has(platform)) throw new Error('Unsupported platform: ' + platform + '\n' + usage);
+}
 
 function readReport(path) {
     const bytes = readFileSync(path);
@@ -12,9 +17,6 @@ function readReport(path) {
 }
 
 function exportedNames(platform, report) {
-    if (platform !== 'windows' && platform !== 'linux' && platform !== 'macos') {
-        throw new Error('Unsupported platform: ' + platform);
-    }
     if (typeof report !== 'string' || report.includes('\0')) throw new Error('Expected a text export report');
     const lines = report.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/).map(line => line.trim()).filter(Boolean);
     if (platform === 'windows') {
@@ -68,6 +70,7 @@ function exportedNames(platform, report) {
 }
 
 export function checkSdcppExports(platform, engineReport, ggmlReport) {
+    checkPlatform(platform);
     const engine = exportedNames(platform, engineReport);
     const errors = requiredExportNames
         .filter(name => !engine.has(name))
@@ -82,6 +85,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
     try {
         const [platform, engine, ggml, ...extra] = process.argv.slice(2);
         if (!platform || !engine || extra.length) throw new Error(usage);
+        checkPlatform(platform);
         const errors = checkSdcppExports(platform, readReport(engine), ggml === undefined ? undefined : readReport(ggml));
         if (errors.length) {
             console.error(errors.join('\n'));

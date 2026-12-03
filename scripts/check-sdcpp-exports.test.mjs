@@ -35,9 +35,15 @@ test('accepts dumpbin line endings and ignores aliases to other spellings', () =
 test('checks Linux dynamic definitions and handles default ELF versions', () => {
     const omit = 'sd_version';
     const baseline = linux(requiredExportNames.filter(name => name !== omit));
-    assert.deepEqual(checkSdcppExports('linux', baseline + '\n' + linux([omit + '@@SDCPP_1'])), []);
-    assert.deepEqual(checkSdcppExports('linux', baseline + '\n' + linux([omit + '@SDCPP_1']) + '\n                 U ' + omit),
-        ['Missing engine export: ' + omit]);
+    // GNU nm -D rows with defined, non-default, and undefined ELF versions.
+    const importsAndNonDefault = `                 U sd_version@SDCPP_1.0
+0000000000041250 T sd_version@SDCPP_1.1
+                 w sd_version@SDCPP_1.2`;
+    const complete = `${baseline}
+${importsAndNonDefault}
+0000000000041280 T sd_version@@SDCPP_2.0`;
+    assert.deepEqual(checkSdcppExports('linux', complete), []);
+    assert.deepEqual(checkSdcppExports('linux', baseline + '\n' + importsAndNonDefault), ['Missing engine export: ' + omit]);
 });
 
 test('requires a defined text row for each symbol in a mixed nm report', () => {
@@ -61,7 +67,7 @@ test('checks Mach-O nm names with a leading underscore', () => {
 });
 
 test('rejects unsupported platforms and malformed input', () => {
-    assert.throws(() => checkSdcppExports('other', 'unrecognized'), /Unsupported platform/);
+    assert.throws(() => checkSdcppExports('other', 'unrecognized'), /Unsupported platform: other\nUsage: .*<windows\|linux\|macos>/);
     assert.throws(() => checkSdcppExports('windows', 'unrecognized'), /dumpbin/);
     assert.throws(() => checkSdcppExports('linux', 'unrecognized'), /nm -D/);
     assert.throws(() => checkSdcppExports('macos', linux(requiredExportNames)), /nm -gU/);
