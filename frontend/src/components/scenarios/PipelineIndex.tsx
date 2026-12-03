@@ -1,21 +1,38 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight } from "lucide-react";
-import { getPipeline, listPipelines, type Pipeline } from "./pipelineClient";
+import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
+import { ApiError } from "../../lib/api";
+import { createPipelineDraft, getPipeline, listPipelines, type Pipeline } from "./pipelineClient";
 
 type ReadResult<T> = { status: "loading" | "failed" } | { status: "ready"; value: T };
+type DraftPhase = "editing" | "saving" | "rejected" | "uncertain" | "refreshing" | "refreshFailed" | "review";
+type Draft = { name: string; phase: DraftPhase };
+const utf8 = new TextEncoder();
 
 export default function PipelineIndex() {
   const { t } = useTranslation();
   const [list, setList] = useState<ReadResult<Pipeline[]>>({ status: "loading" });
   const [listAttempt, setListAttempt] = useState(0);
-  const [selected, setSelected] = useState<Pipeline | null>(null);
+  const [selected, setSelected] = useState<{ pipeline: Pipeline; needsRead: boolean } | null>(null);
   const [detail, setDetail] = useState<ReadResult<Pipeline>>({ status: "loading" });
   const [detailAttempt, setDetailAttempt] = useState(0);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
+  const draftButton = useRef<HTMLButtonElement>(null);
+  const draftInput = useRef<HTMLInputElement>(null);
+  const restoreDraft = useRef(false);
+  const draftRequest = useRef<AbortController | null>(null);
   const rows = useRef(new Map<string, HTMLButtonElement>());
   const restore = useRef<string | null>(null);
+  const draftNameId = useId();
+  const draftIssueId = useId();
+  const draftOpen = draft !== null;
+  const waiting = draft?.phase === "saving" || draft?.phase === "refreshing";
+  const needsRefresh = draft?.phase === "uncertain" || draft?.phase === "refreshFailed";
+  const name = draft?.name.trim() ?? "";
+  const nameTooLong = utf8.encode(name).length > 200;
+  const canSave = name.length > 0 && !nameTooLong && !waiting && !needsRefresh;
 
   useEffect(() => {
     const request = new AbortController();
@@ -27,17 +44,20 @@ export default function PipelineIndex() {
     return () => request.abort();
   }, [listAttempt]);
 
-  const selectedId = selected?.id;
+  const selectedId = selected?.pipeline.id;
+  const detailReadId = selected?.needsRead ? selectedId : undefined;
   useEffect(() => {
-    if (selectedId === undefined) return;
+    if (detailReadId === undefined) return;
     const request = new AbortController();
-    void getPipeline(selectedId, request.signal).then((value) => {
+    void getPipeline(detailReadId, request.signal).then((value) => {
       if (!request.signal.aborted) setDetail({ status: "ready", value });
     }, () => {
       if (!request.signal.aborted) setDetail({ status: "failed" });
     });
     return () => request.abort();
-  }, [selectedId, detailAttempt]);
+  }, [detailReadId, detailAttempt]);
+
+  useEffect(() => () => draftRequest.current?.abort(), []);
 
   useLayoutEffect(() => {
     if (selectedId !== undefined) {
@@ -48,13 +68,72 @@ export default function PipelineIndex() {
     }
   }, [selectedId]);
 
-  function open(pipeline: Pipeline) {
+  useLayoutEffect(() => {
+    if (draftOpen) draftInput.current?.focus();
+    else if (restoreDraft.current) {
+      restoreDraft.current = false;
+      draftButton.current?.focus();
+    }
+  }, [draftOpen]);
+
+  function open(pipeline: Pipeline, known = false) {
     restore.current = pipeline.id;
-    setDetail({ status: "loading" });
-    setSelected(pipeline);
+    setDraft(null);
+    setDetail(known ? { status: "ready", value: pipeline } : { status: "loading" });
+    setSelected({ pipeline, needsRead: !known });
+  }
+
+  function cancelDraft() {
+    if (draftRequest.current) return;
+    restoreDraft.current = true;
+    setDraft(null);
+  }
+
+  async function saveDraft() {
+    if (!draft || !canSave || draftRequest.current) return;
+    const request = new AbortController();
+    draftRequest.current = request;
+    setDraft({ ...draft, phase: "saving" });
+    try {
+      const created = await createPipelineDraft(name, request.signal);
+      if (request.signal.aborted) return;
+      setList((current) => current.status === "ready"
+        ? { status: "ready", value: [created, ...current.value.filter(({ id }) => id !== created.id)] }
+        : { status: "ready", value: [created] });
+      open(created, true);
+    } catch (error) {
+      if (request.signal.aborted) return;
+      const rejected = error instanceof ApiError && error.code === "pipeline_invalid";
+      setDraft({ ...draft, phase: rejected ? "rejected" : "uncertain" });
+      draftInput.current?.focus();
+    } finally {
+      if (draftRequest.current === request) draftRequest.current = null;
+    }
+  }
+
+  async function refreshDraftList() {
+    if (!draft || !needsRefresh || draftRequest.current) return;
+    const request = new AbortController();
+    draftRequest.current = request;
+    setDraft({ ...draft, phase: "refreshing" });
+    try {
+      const value = await listPipelines(request.signal);
+      if (request.signal.aborted) return;
+      setList({ status: "ready", value });
+      setDraft({ ...draft, phase: "review" });
+      draftInput.current?.focus();
+    } catch {
+      if (!request.signal.aborted) setDraft({ ...draft, phase: "refreshFailed" });
+    } finally {
+      if (draftRequest.current === request) draftRequest.current = null;
+    }
   }
 
   const panel = "rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]";
+  const draftMessage = draft?.phase === "rejected" ? t("scenarios.draftRejected")
+    : draft?.phase === "uncertain" ? t("scenarios.draftUnconfirmed")
+    : draft?.phase === "refreshFailed" ? t("scenarios.draftRefreshFailed")
+    : null;
   return (
     <section className="min-h-0 flex-1 overflow-auto p-[clamp(12px,3vw,32px)]">
       <div className="mx-auto grid max-w-3xl gap-4">
@@ -63,9 +142,16 @@ export default function PipelineIndex() {
             <ArrowLeft size={16} className="rtl:rotate-180" aria-hidden="true" />{t("scenarios.back")}
           </button>
         )}
-        <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold wrap-anywhere">
-          {selected ? <bdi>{detail.status === "ready" ? detail.value.name : selected.name}</bdi> : t("rail.scenarios")}
-        </h1>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <h1 ref={heading} tabIndex={-1} className="min-w-0 text-xl font-semibold wrap-anywhere">
+            {selected ? <bdi>{detail.status === "ready" ? detail.value.name : selected.pipeline.name}</bdi> : t("rail.scenarios")}
+          </h1>
+          {!selected && list.status === "ready" && !draftOpen && (
+            <button ref={draftButton} type="button" className="cr-main min-h-11" onClick={() => setDraft({ name: "", phase: "editing" })}>
+              <Plus size={16} className="me-1.5" aria-hidden="true" />{t("scenarios.newDraft")}
+            </button>
+          )}
+        </div>
         {selected ? (
           <>
             {detail.status === "loading" && <p role="status" className="cr-note">{t("scenarios.detailLoading")}</p>}
@@ -92,6 +178,50 @@ export default function PipelineIndex() {
           </>
         ) : (
           <>
+            {draft && (
+              <form
+                className={`${panel} grid gap-3 p-4`}
+                aria-label={t("scenarios.newDraft")}
+                onSubmit={(event) => { event.preventDefault(); void saveDraft(); }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || waiting || event.defaultPrevented || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  cancelDraft();
+                }}
+              >
+                <label htmlFor={draftNameId} className="grid min-w-0 gap-1 text-sm font-semibold">
+                  {t("scenarios.draftName")}
+                  <input
+                    id={draftNameId} ref={draftInput} type="text" className="cr-input" value={draft.name} required readOnly={waiting}
+                    aria-invalid={nameTooLong || undefined} aria-describedby={nameTooLong ? draftIssueId : undefined}
+                    onChange={(event) => setDraft({
+                      name: event.currentTarget.value, phase: draft.phase === "rejected" ? "editing" : draft.phase,
+                    })}
+                  />
+                </label>
+                {nameTooLong && <p id={draftIssueId} className="cr-note warn">{t("scenarios.draftNameInvalid")}</p>}
+                {draftMessage && <p role="alert" className="cr-note warn">{draftMessage}</p>}
+                <div role="status" className={draft.phase === "review" ? "cr-note" : "sr-only"}>
+                  {draft.phase === "review" ? t("scenarios.draftReview")
+                    : draft.phase === "saving" ? t("scenarios.draftCreating")
+                    : draft.phase === "refreshing" ? t("scenarios.draftRefreshing") : null}
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button type="button" className="cr-chip min-h-11" disabled={waiting} onClick={cancelDraft}>{t("common.cancel")}</button>
+                  {needsRefresh || draft.phase === "refreshing" ? (
+                    <button
+                      type="button" className={`cr-main min-h-11${waiting ? " off" : ""}`} aria-disabled={waiting || undefined}
+                      onClick={() => { void refreshDraftList(); }}
+                    >{t(draft.phase === "refreshing" ? "scenarios.draftRefreshing" : "scenarios.draftRefresh")}</button>
+                  ) : (
+                    <button type="submit" className={`cr-main min-h-11${canSave ? "" : " off"}`} aria-disabled={!canSave}>
+                      {t(draft.phase === "saving" ? "scenarios.draftCreating" : "scenarios.draftCreate")}
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
             {list.status === "loading" && <p role="status" className="cr-note">{t("scenarios.listLoading")}</p>}
             {list.status === "failed" && (
               <div className={`${panel} grid justify-items-start gap-3 p-4`}>
@@ -113,7 +243,7 @@ export default function PipelineIndex() {
                         else rows.current.delete(pipeline.id);
                       }}
                       type="button" className="flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-start text-sm hover:bg-[var(--color-surface-2)]"
-                      onClick={() => open(pipeline)}
+                      disabled={waiting} onClick={() => { if (!draftRequest.current) open(pipeline); }}
                     >
                       <bdi className="min-w-0 wrap-anywhere">{pipeline.name}</bdi>
                       <ChevronRight size={16} className="shrink-0 text-[var(--color-muted)] rtl:rotate-180" aria-hidden="true" />

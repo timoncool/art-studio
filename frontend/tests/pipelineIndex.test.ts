@@ -152,3 +152,148 @@ describe("Scenarios index with the Pipeline HTTP client", () => {
     expect(signal.aborted).toBe(true);
   });
 });
+
+describe("creating a scenario draft", () => {
+  function form() {
+    return host.querySelector<HTMLFormElement>("form")!;
+  }
+
+  function nameField() {
+    return host.querySelector<HTMLInputElement>("form input")!;
+  }
+
+  function typeName(name: string) {
+    act(() => {
+      const input = nameField();
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      set.call(input, name);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  const submit = () => form().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+  it("validates trimmed UTF-8 names and returns focus when the form is cancelled by Escape", async () => {
+    request.mockResolvedValueOnce(answer({ pipelines: [first] }));
+    await mount();
+    await keyboardClick(button(text.newDraft));
+    expect(document.activeElement).toBe(nameField());
+    expect(nameField().labels?.[0].textContent).toBe(text.draftName);
+    expect(nameField().required).toBe(true);
+    act(() => form().requestSubmit());
+    typeName("   ");
+    act(() => form().requestSubmit());
+    expect(nameField().hasAttribute("aria-invalid")).toBe(false);
+    typeName("📷".repeat(51));
+    expect(nameField().getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(nameField().getAttribute("aria-describedby")!)?.textContent).toBe(text.draftNameInvalid);
+    act(() => form().requestSubmit());
+    expect(paths()).toEqual(["/pipelines"]);
+
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => nameField().dispatchEvent(escape));
+    expect(escape.defaultPrevented).toBe(true);
+    expect(form()).toBeNull();
+    expect(document.activeElement).toBe(button(text.newDraft));
+    expect(button(first.name)).toBeDefined();
+  });
+
+  it("posts the empty draft once and opens the returned revision without rereading it", async () => {
+    let finish!: (response: Response) => void;
+    const waiting = new Promise<Response>((resolve) => { finish = resolve; });
+    request.mockResolvedValueOnce(answer({ pipelines: [] })).mockReturnValueOnce(waiting);
+    await mount();
+    await keyboardClick(button(text.newDraft));
+    const name = "📷".repeat(50);
+    typeName(`  ${name}  `);
+    const create = button(text.draftCreate);
+    act(() => {
+      create.click();
+      submit();
+    });
+    expect(paths()).toEqual(["/pipelines", "/pipelines"]);
+    const [, init] = request.mock.calls[1];
+    expect(init.method).toBe("POST");
+    const headers = new Headers(init.headers);
+    expect(headers.get("x-art-window")).toBe(WINDOW_ID);
+    expect(headers.get("content-type")).toBe("application/json");
+    expect(JSON.parse(String(init.body))).toEqual({ name, steps: [], pins: [] });
+    expect(nameField().value).toBe(`  ${name}  `);
+    expect(nameField().readOnly).toBe(true);
+    expect(button(text.draftCreating).getAttribute("aria-disabled")).toBe("true");
+    expect(status()).toBe(text.draftCreating);
+
+    await act(async () => finish(answer(pipeline("new-draft", name), 201)));
+    expect(heading()).toBe(name);
+    expect(host.textContent).toContain(text.noSteps);
+    expect(document.activeElement).toBe(button(text.back));
+    await keyboardClick(button(text.back));
+    expect(document.activeElement).toBe(button(name));
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains the typed name and previous list when the server rejects the draft, then retries the same POST", async () => {
+    const name = "New draft";
+    request.mockResolvedValueOnce(answer({ pipelines: [first] }))
+      .mockResolvedValueOnce(answer({ error: "pipeline_invalid", detail: "Internal detail" }, 400))
+      .mockResolvedValueOnce(answer(pipeline("new-draft", name), 201));
+    await mount();
+    await keyboardClick(button(text.newDraft));
+    typeName(name);
+    await keyboardClick(button(text.draftCreate));
+    expect(alert()).toBe(text.draftRejected);
+    expect(nameField().value).toBe(name);
+    expect(document.activeElement).toBe(nameField());
+    expect(button(first.name)).toBeDefined();
+
+    await keyboardClick(button(text.draftCreate));
+    expect(request.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "POST", "POST"]);
+    expect(request.mock.calls[2][1].body).toBe(request.mock.calls[1][1].body);
+    expect(heading()).toBe(name);
+  });
+
+  it("refreshes after a lost POST response without sending an accidental second POST", async () => {
+    const recovered = pipeline("recovered", "Unconfirmed draft");
+    request.mockResolvedValueOnce(answer({ pipelines: [first] }))
+      .mockRejectedValueOnce(new TypeError("network disconnected"))
+      .mockResolvedValueOnce(answer({ error: "pipeline_failed" }, 500))
+      .mockResolvedValueOnce(answer({ pipelines: [first, recovered] }))
+      .mockResolvedValueOnce(answer(recovered));
+    await mount();
+    await keyboardClick(button(text.newDraft));
+    typeName(recovered.name);
+    await keyboardClick(button(text.draftCreate));
+    expect(alert()).toBe(text.draftUnconfirmed);
+    expect(nameField().value).toBe(recovered.name);
+    act(() => { submit(); });
+    expect(request).toHaveBeenCalledTimes(2);
+    await keyboardClick(button(text.draftRefresh));
+    expect(alert()).toBe(text.draftRefreshFailed);
+    expect(button(first.name)).toBeDefined();
+    await keyboardClick(button(text.draftRefresh));
+    expect(alert()).toBeUndefined();
+    expect(status()).toBe(text.draftReview);
+    expect(nameField().value).toBe(recovered.name);
+    await keyboardClick(button(recovered.name));
+    expect(request.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "POST", "GET", "GET", "GET"]);
+    expect(paths()[4]).toBe("/pipelines/recovered");
+    expect(heading()).toBe(recovered.name);
+  });
+
+  it("aborts a pending draft POST when leaving the screen", async () => {
+    let finish!: (response: Response) => void;
+    const waiting = new Promise<Response>((resolve) => { finish = resolve; });
+    request.mockResolvedValueOnce(answer({ pipelines: [] })).mockReturnValueOnce(waiting);
+    await mount();
+    await keyboardClick(button(text.newDraft));
+    typeName("Pending draft");
+    await keyboardClick(button(text.draftCreate));
+    const signal = request.mock.calls[1][1].signal!;
+    act(() => root?.unmount());
+    root = undefined;
+    expect(signal.aborted).toBe(true);
+    await act(async () => finish(answer(pipeline("late", "Pending draft"), 201)));
+    expect(host.textContent).toBe("");
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+});
