@@ -143,14 +143,70 @@ impl RequestKind {
         }
     }
 
-    pub(crate) async fn enqueue_duplicate(self, deps: Deps, task: String) -> Result<Value, Failure> {
+    pub(crate) async fn enqueue_duplicate(
+        self,
+        deps: Deps,
+        task: String,
+    ) -> Result<Value, Failure> {
+        self.enqueue_fresh_task(deps, task, false).await
+    }
+
+    pub(crate) async fn enqueue_fresh_task(
+        self,
+        deps: Deps,
+        task: String,
+        first: bool,
+    ) -> Result<Value, Failure> {
         let project = self.project().map(str::to_owned);
         let record = UpscaleRecord::new(self)?;
         let recipe = record.recipe();
         let seed = record.seed();
-        let unit = StoredUnit { task: task.clone(), first: false, record, fresh: true, validate_settings: true };
+        let unit = StoredUnit {
+            task: task.clone(),
+            first,
+            record,
+            fresh: true,
+            validate_settings: true,
+        };
         let job_id = enqueue_job(deps, unit.record.request(project), Some(unit)).await?;
-        Ok(json!({ "id": task, "recipe": recipe, "units": [{ "index": 0, "job_id": job_id, "seed": seed }] }))
+        Ok(
+            json!({ "id": task, "recipe": recipe, "units": [{ "index": 0, "job_id": job_id, "seed": seed }] }),
+        )
+    }
+
+    pub(crate) fn replay_saved(
+        work: &library::Work,
+        project: Option<String>,
+    ) -> Result<Self, UpscaleError> {
+        if work.operation != "upscale"
+            || work.recipe.get("kind").and_then(Value::as_str) != Some("image_upscale")
+        {
+            return Err(invalid("work_id: saved image_upscale result"));
+        }
+        let Self::Enlarge(asked) = replay(&work.recipe, project, None)? else {
+            return Err(invalid("work_id: saved image_upscale result"));
+        };
+        let matches_parent = work
+            .parent
+            .as_ref()
+            .is_some_and(|parent| parent.relation == "upscale" && parent.work == asked.source_work);
+        if !matches_parent || asked.source_work == work.id {
+            return Err(invalid("work_id: saved upscale source lineage"));
+        }
+        match (asked.mode, &asked.options) {
+            (Mode::Fast, None) => {}
+            (Mode::Detail | Mode::Huge, Some(options))
+                if options.seed.is_some() && options.steps.is_some_and(|steps| steps > 0) => {}
+            _ => {
+                return Err(invalid(
+                    "work_id: exact saved options.seed and options.steps",
+                ))
+            }
+        }
+        if matches!(asked.mode, Mode::Huge) && (asked.tile.is_none() || asked.overlap.is_none()) {
+            return Err(invalid("work_id: exact saved tile and overlap"));
+        }
+        Ok(Self::Enlarge(asked))
     }
 }
 

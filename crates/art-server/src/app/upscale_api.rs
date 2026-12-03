@@ -39,7 +39,21 @@ struct ReplayFields {
     seed: Option<u64>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedReplayFields {
+    #[serde(rename = "kind")]
+    _kind: String,
+    work_id: String,
+    project: Option<String>,
+    #[serde(default)]
+    first: bool,
+}
+
 pub(super) async fn task_create(State(state): State<AppState>, Json(mut recipe): Json<Value>) -> Response {
+    if recipe.get("kind").and_then(Value::as_str) == Some("image_upscale_replay") {
+        return task_replay_work(&state, recipe).await;
+    }
     if !matches!(recipe.get("kind").and_then(Value::as_str), Some("image_upscale" | "image_detail_zones")) {
         return create_api::task_create(State(state), Json(recipe)).await;
     }
@@ -70,6 +84,54 @@ pub(super) async fn task_create(State(state): State<AppState>, Json(mut recipe):
     recipe["operation"] = json!(operation);
     recipe["source"] = json!({ "work": recipe["source_work"] });
     Json(json!({ "id": task, "recipe": recipe, "units": [{ "index": 0, "job_id": job_id, "seed": seed.unwrap_or(0) }] })).into_response()
+}
+
+async fn task_replay_work(state: &AppState, body: Value) -> Response {
+    let Ok(SavedReplayFields {
+        work_id,
+        project,
+        first,
+        ..
+    }) = serde_json::from_value(body)
+    else {
+        return failed(
+            UpscaleError::new("upscale_request_invalid", "work_id, project, first").into(),
+        );
+    };
+    if work_id.trim().is_empty() || project.as_deref() == Some("") {
+        return failed(
+            UpscaleError::new("upscale_request_invalid", "work_id: id; project: id").into(),
+        );
+    }
+    if let Err(error) = check_project(state, project.as_deref()).await {
+        return error.into_response();
+    }
+    let library = state.library.clone();
+    let lookup = tokio::task::spawn_blocking(move || {
+        library.get(&work_id).map(|saved| (work_id, saved.work))
+    });
+    let saved = match lookup.await {
+        Ok(Ok((id, saved))) if saved.id == id => saved,
+        Ok(Ok(_)) => {
+            return failed(
+                UpscaleError::new("upscale_request_invalid", "work_id: saved result id").into(),
+            );
+        }
+        Ok(Err(error)) => return failed(error.into()),
+        Err(_) => return failed(UpscaleError::new("upscale_request_failed", "work_id").into()),
+    };
+    let asked = match RequestKind::replay_saved(&saved, project) {
+        Ok(asked) => asked,
+        Err(error) => return failed(error.into()),
+    };
+    let task = uuid::Uuid::new_v4().simple().to_string();
+    match asked
+        .enqueue_fresh_task(create_api::deps(state), task, first)
+        .await
+    {
+        Ok(task) => Json(task).into_response(),
+        Err(error) => failed(error),
+    }
 }
 
 pub(super) async fn catalogue(asked: Result<Query<CatalogueQuery>, QueryRejection>) -> Response {
