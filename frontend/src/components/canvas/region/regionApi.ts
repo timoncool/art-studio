@@ -1,6 +1,8 @@
 import { api, ApiError, BASE, coded, WINDOW_ID, type JobEvent } from "../../../lib/api";
 import { art, ArtError, type LoraRef, type Recipe, type Size, type Work, type WorkSummary } from "../../../lib/art";
 import i18n from "../../../lib/i18n";
+import type { CompositeCapture, CompositeSourceHead, CompositeStamp } from "../canvasTypes";
+import { pngSha256, type GeneratedMedia, type GeneratedSource } from "../generatedLayer";
 
 export type Point = { x: number; y: number };
 export type Bounds = Point & Size;
@@ -18,16 +20,17 @@ type LayerDraft = {
   name: string; kind: Exclude<Kind, "group">; png: Blob; x?: number; y?: number;
   opacity?: number; visible?: boolean; meta?: Record<string, unknown>; workId?: string; parentId?: string;
 };
-export type CompositeStamp = Readonly<Size & { incarnation: string; generation: number }>;
+export type { CompositeStamp } from "../canvasTypes";
 export type CompositeResultDraft = {
-  name: string; png: Blob; workId: string; visible: boolean; meta: Record<string, unknown>;
+  name: string; png: Blob; workId: string; visible: boolean;
+  meta: Record<string, unknown> & { generatedSource?: GeneratedSource };
 };
 export type Resize = Size & { offsetX: number; offsetY: number };
 export type Host = {
   doc: Document; viewport: HTMLElement; selection: Selection | null; tool: string;
   activeLayerId: string | null; temporaryPan: boolean;
   layerPixels(id: string): Promise<Blob>;
-  captureComposite?(): Promise<{ png: Blob; stamp: CompositeStamp }>;
+  captureComposite?(): Promise<Pick<CompositeCapture, "png" | "stamp"> & Partial<Pick<CompositeCapture, "sourceHead" | "checkCurrent">>>;
   acceptComposite?(stamp: CompositeStamp, draft: CompositeResultDraft, signal?: AbortSignal, options?: { resize?: Resize }): Promise<string>;
   setTool(id: string): void;
   setSelection(value: Selection | null): void;
@@ -67,12 +70,14 @@ type Edit = {
   source_work: string; source_input?: string; mask_input: string; pid: string; operation: Operation; options: RegionOptions;
   area: Area; point?: [number, number];
 };
-export type RegionRun = Omit<Edit, "mask_input" | "source_input"> & {
-  kind: "region"; mask: Blob; composite?: Blob; compositeStamp?: CompositeStamp; size: Size; bounds: Bounds;
+type CompositeRun = {
+  composite?: Blob; compositeStamp?: CompositeStamp; sourceHead?: CompositeSourceHead; checkComposite?: () => void;
 };
-export type ExtendRun = {
+export type RegionRun = Omit<Edit, "mask_input" | "source_input"> & CompositeRun & {
+  kind: "region"; mask: Blob; size: Size; bounds: Bounds;
+};
+export type ExtendRun = CompositeRun & {
   kind: "extend"; source_work: string; pid: string; recipe: Recipe; bounds: Bounds; size: Size; resize: Resize;
-  composite?: Blob; compositeStamp?: CompositeStamp;
 };
 export type Run = RegionRun | ExtendRun;
 export type Progress = JobEvent & { step?: number; steps?: number; eta_s?: number; region_step?: string; details?: { code?: string } };
@@ -84,7 +89,12 @@ export type ReviewWork = Work & {
     mask_input?: string; source_input?: string; point?: [number, number] };
 };
 export type Outcome = { work: string; status: "accepted" | "to_check"; attempts: Attempt[] };
-export type Ticket = { jobs: string[]; task: string | null };
+type ReceiptInput = Readonly<{ head: CompositeSourceHead; stamp: CompositeStamp; source: GeneratedMedia }>;
+export type LaunchReceipt = ReceiptInput & (
+  | Readonly<{ kind: "extend"; submitted: Recipe & { project: string }; task: string }>
+  | Readonly<{ kind: "region"; submitted: Edit; mask: GeneratedMedia }>
+);
+export type Ticket = { jobs: string[]; task: string | null; receipt?: LaunchReceipt };
 
 export function regionError(error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error);
@@ -140,34 +150,67 @@ export const regionApi = {
   },
   work: (id: string): Promise<ReviewWork> => art.work(id),
   async launch(run: Run, signal: AbortSignal): Promise<Ticket> {
-    signal.throwIfAborted();
+    const check = () => {
+      signal.throwIfAborted();
+      run.checkComposite?.();
+    };
+    check();
     if (run.compositeStamp && !run.composite) throw new ApiError("source_changed", "");
+    const { sourceHead, compositeStamp, composite } = run;
+    if (sourceHead && (!composite || !compositeStamp || sourceHead.pid !== run.pid ||
+      sourceHead.width !== run.size.width || sourceHead.height !== run.size.height)) throw new ApiError("source_changed", "");
     const upload = async (png: Blob): Promise<string> => {
-      signal.throwIfAborted();
+      check();
       const input = await art.addInput(png);
-      signal.throwIfAborted();
+      check();
       requireSize(input, run.size);
       if (typeof input.id !== "string" || !input.id.trim()) throw new ApiError("result_invalid", "");
       return input.id;
     };
+    const uploadComposite = async (png: Blob) => {
+      const sha256 = sourceHead ? await pngSha256(png) : undefined;
+      if (sourceHead && sha256 !== sourceHead.compositeSha256) throw new ApiError("source_changed", "");
+      return upload(png);
+    };
     if (run.kind === "extend") {
-      const { recipe, composite, compositeStamp, source_work, resize, pid } = run;
+      const { source_work, resize, pid } = run;
+      const recipe = structuredClone(run.recipe);
       if (composite && !compositeStamp) throw new ApiError("source_changed", "");
-      const source = composite
-        ? { input: await upload(composite), of: source_work, preserve_alpha: true }
-        : recipe.source;
+      const input = composite ? await uploadComposite(composite) : undefined;
+      const source = input === undefined ? recipe.source : { input, of: source_work, preserve_alpha: true };
       const request = composite ? { ...recipe, width: resize.width, height: resize.height, source } : recipe;
+      check();
       const task = await art.create(request, { project: pid });
       if (!task.units.length) throw new ApiError("result_invalid", "");
-      return { task: task.id, jobs: task.units.map((unit) => unit.job_id) };
+      const jobs = task.units.map((unit) => unit.job_id);
+      if (sourceHead && compositeStamp && input !== undefined) {
+        if (!task.id || jobs.some((job) => !job) || new Set(jobs).size !== jobs.length) throw new ApiError("result_invalid", "");
+        const receipt: LaunchReceipt = {
+          kind: "extend", head: sourceHead, stamp: compositeStamp, task: task.id,
+          submitted: { ...request, project: pid }, source: { id: input, sha256: sourceHead.compositeSha256 },
+        };
+        return { task: task.id, jobs, receipt };
+      }
+      return { task: task.id, jobs };
     }
-    const { source_work, composite, pid, operation, options, area, point } = run;
+    const { source_work, pid, operation, options, area, point } = structuredClone({
+      source_work: run.source_work, pid: run.pid, operation: run.operation, options: run.options, area: run.area, point: run.point,
+    });
+    const maskSha256 = sourceHead ? await pngSha256(run.mask) : undefined;
     const mask_input = await upload(run.mask);
     const edit: Edit = { source_work, mask_input, pid, operation, options, area, point };
-    if (composite !== undefined) edit.source_input = await upload(composite);
-    signal.throwIfAborted();
+    if (composite !== undefined) edit.source_input = await uploadComposite(composite);
+    check();
     // Once submitted, read the answer even if the watcher closes so the job id is not lost.
     const answer = await json<{ job_id: string }>("/region/edit", undefined, edit);
+    if (sourceHead && compositeStamp && edit.source_input !== undefined && maskSha256 !== undefined) {
+      if (!answer.job_id) throw new ApiError("result_invalid", "");
+      const receipt: LaunchReceipt = {
+        kind: "region", head: sourceHead, stamp: compositeStamp, submitted: edit,
+        source: { id: edit.source_input, sha256: sourceHead.compositeSha256 }, mask: { id: mask_input, sha256: maskSha256 },
+      };
+      return { task: null, jobs: [answer.job_id], receipt };
+    }
     return { task: null, jobs: [answer.job_id] };
   },
   watch: (job: string, update: (event: Progress) => void, signal: AbortSignal) => api.watchJob(job, update, signal),

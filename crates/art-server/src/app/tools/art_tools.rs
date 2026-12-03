@@ -239,10 +239,13 @@ pub(super) fn catalog_install_body(args: &Value) -> Result<Value, String> {
 pub(super) fn works_list_tool() -> Tool {
     Tool {
         name: "works_list",
-        description: "Search or filter library works, newest first. Pass next as before for another page. With facets, each value is counted without its own filter, and total keeps all filters. Counts ignore pagination.",
+        description: "Search or filter library works. Use before for newest-first pages or cursor for seeded-random pages. With facets, each value is counted without its own filter, and total keeps all filters. Counts ignore pagination.",
         schema: || object(json!({
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "page size, 60 by default" },
-            "before": { "type": "integer", "description": "next cursor from the previous page" },
+            "before": { "type": "integer", "description": "next value from the previous newest-first page" },
+            "sort": { "type": "string", "enum": ["random"], "description": "seeded random order; omit for newest first" },
+            "random_seed": { "type": "integer", "minimum": 0, "maximum": 4294967295u64, "description": "32-bit unsigned seed for sort=random; separate from the work's generation seed" },
+            "cursor": { "type": "string", "description": "next_cursor from the previous random page, used with the same seed and filters" },
             "task": { "type": "string", "description": "works of this task id" },
             "project": { "type": "string", "description": "works in this project id" },
             "purpose": { "type": "string", "enum": ["all"], "description": "also include pictures made for previews" },
@@ -265,7 +268,20 @@ pub(super) fn works_list_tool() -> Tool {
             "parent": { "type": "string", "description": "only direct children of this work id" },
             "facets": { "type": "boolean", "description": "include the total and counts by model, operation, project, favorite and disliked" },
         }), &[]),
-        call: |args| get(format!("/works{}", query(&works_list_query_pairs(args)?))),
+        call: |args| {
+            let mut pairs = works_list_query_pairs(args)?;
+            for name in ["sort", "cursor"] {
+                if args.get(name).is_some_and(|value| !value.is_string()) {
+                    return Err(format!("{name}: expected text"));
+                }
+                pairs.push((name, given(args, name)));
+            }
+            if args.get("random_seed").is_some_and(|value| value.as_u64().and_then(|seed| u32::try_from(seed).ok()).is_none()) {
+                return Err("random_seed: expected an unsigned 32-bit integer".into());
+            }
+            pairs.push(("random_seed", given(args, "random_seed")));
+            get(format!("/works{}", query(&pairs)))
+        },
     }
 }
 
@@ -870,5 +886,9 @@ mod tests {
         assert!((tool.call)(&json!({ "steps": 20 })).is_err());
         assert!((tool.call)(&json!({ "sampler": ["euler"] })).is_err());
         assert!((tool.call)(&json!({ "cfg": true })).is_err());
+        let random = (tool.call)(&json!({ "sort": "random", "random_seed": 4294967295u64, "cursor": "v1:last" })).unwrap();
+        assert_eq!(random.path, "/works?sort=random&cursor=v1%3Alast&random_seed=4294967295");
+        assert!((tool.call)(&json!({ "random_seed": 4294967296u64 })).is_err());
+        assert!((tool.call)(&json!({ "cursor": false })).is_err());
     }
 }

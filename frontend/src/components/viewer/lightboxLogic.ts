@@ -1,4 +1,4 @@
-import { art, type WorkSummary } from "../../lib/art";
+import { art, type PreviewFrame, type WorkSummary } from "../../lib/art";
 import { keysOf } from "../../lib/keyStore";
 import { comboOf, type KeyLike } from "../../lib/shortcuts";
 import type { TaskView, UnitView } from "../create/createStore";
@@ -68,6 +68,15 @@ export type FactRow = { key: FactKey; value: string };
 
 /** The address of the picture's file. */
 export const fileOf = (item: LightboxItem) => item.remote?.file ?? art.fileUrl(item.id);
+
+export type PreviewItem = PreviewFrame & { jobId: string; id: string };
+export type CompareItem = LightboxItem | PreviewItem;
+
+export function itemOfPreview(jobId: string, frame: PreviewFrame): PreviewItem {
+  return { ...frame, jobId, id: JSON.stringify([jobId, frame.frame, frame.width, frame.height]) };
+}
+
+export const compareFileOf = (item: CompareItem) => "jobId" in item ? art.previewUrl(item.jobId, item.frame) : fileOf(item);
 
 export function itemOfWork(work: WorkSummary): LightboxItem {
   return { id: work.id, prompt: work.prompt, model: work.model, width: work.width, height: work.height, seed: work.seed, created: work.created_at, group: work.task };

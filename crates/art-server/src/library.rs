@@ -24,7 +24,7 @@ use serde::Serialize;
 
 pub(crate) use exact_duplicates::{ExactDuplicateCursor, ExactDuplicateGroupsPage};
 pub(crate) use files::read_pixels;
-pub(crate) use index::{Facets, Query};
+pub(crate) use index::{Facets, Query, RandomOrder, RandomPagingError};
 pub(crate) use inputs::Input;
 pub(crate) use legacy_fingerprints::{LegacyFingerprintPage, LegacyFingerprintReadiness};
 pub(crate) use prompt_similarity::MAX_PROMPT_SIMILARITY_SCORE;
@@ -67,6 +67,9 @@ pub(crate) struct Page {
     pub(crate) works: Vec<Summary>,
     /// The cursor of the next page; absent on the last one.
     pub(crate) next: Option<i64>,
+    /// Omitted for numeric paging, null on the last random page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) next_cursor: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) facets: Option<Facets>,
 }
@@ -225,7 +228,13 @@ impl Library {
     pub(crate) fn list(&self, query: &Query) -> Result<Page, LibraryError> {
         let guard = self.index()?;
         let (works, next) = index::list(guard.as_ref().expect("opened above"), query)?;
-        Ok(Page { works, next, facets: None })
+        Ok(Page { works, next, next_cursor: None, facets: None })
+    }
+
+    pub(crate) fn list_random(&self, query: &Query, order: &RandomOrder) -> Result<Page, LibraryError> {
+        let guard = self.index()?;
+        let (works, next_cursor) = index::list_random(guard.as_ref().expect("opened above"), query, order)?;
+        Ok(Page { works, next: None, next_cursor: Some(next_cursor), facets: None })
     }
 
     pub(crate) fn prompt_groups(&self, query: &Query, after: Option<&PromptGroup>) -> Result<PromptGroupsPage, LibraryError> {

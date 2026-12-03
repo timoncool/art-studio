@@ -11,7 +11,8 @@ import { canvasError } from "./canvasApi";
 import { drawing, encodePng } from "./canvasPixels";
 import { isCanvasConflict, useCanvas, useCanvasAvailability, type CanvasTab } from "./canvasStore";
 import { checkoutHistory } from "./historyRows";
-import type { CanvasAddonProps, CanvasHost } from "./canvasTypes";
+import type { CanvasAddonProps, CanvasHost, CompositeSourceHead } from "./canvasTypes";
+import { pngSha256 } from "./generatedLayer";
 import "./canvas.css";
 
 const addons = Object.entries(import.meta.glob<ComponentType<CanvasAddonProps>>(
@@ -56,19 +57,50 @@ function Addon({ Component, base, slots, tab, setBusy }: {
       captureComposite: (async () => {
         const store = check();
         const start = store.tabs[key];
-        if (start.previews.size) throw canvasError("canvas_stale_action");
+        if (start.previews.size || start.transitioning || start.painting || start.pendingStroke) throw canvasError("canvas_stale_action");
         const { generation, doc: { width, height } } = start;
+        const checkCapture = () => {
+          const current = check().tabs[key];
+          if (current.generation !== generation || current.previews !== start.previews ||
+              current.transitioning || current.painting || current.pendingStroke) throw canvasError("canvas_stale_action");
+          return current;
+        };
+        if (!await store.flush(key)) throw canvasError("canvas_unsaved");
+        const saved = checkCapture();
+        const layers = Object.freeze(saved.layers.filter((layer) => layer.rendered).map((layer) => {
+          const { id, kind, depth, node, meta } = layer;
+          const { visible, opacity, op } = node;
+          const attachedTo = (kind === "mask" || kind === "filter") && typeof meta.parentId === "string" ? meta.parentId : undefined;
+          const state = { id, kind, depth, visible, opacity, op, ...(attachedTo === undefined ? {} : { attachedTo }) };
+          if (node.kind === "stack") return Object.freeze({ ...state, isolated: node.isolated });
+          if (node.png instanceof Blob) throw canvasError("canvas_unsaved");
+          return Object.freeze({ ...state, x: node.x, y: node.y, mediaSha256: node.png.hash });
+        }));
+        const checkCurrent = () => {
+          if (checkCapture().head !== saved.head) throw canvasError("canvas_stale_action");
+        };
         const png = await store.compositePixels(key);
-        if (check().tabs[key].generation !== generation) throw canvasError("canvas_stale_action");
-        return { png, stamp: { incarnation, generation, width, height } };
+        checkCurrent();
+        const compositeSha256 = await pngSha256(png);
+        checkCurrent();
+        const sourceHead: CompositeSourceHead = Object.freeze({
+          pid: saved.doc.pid, docId: saved.doc.id, head: saved.head, width, height,
+          layerIds: Object.freeze(layers.map(({ id }) => id)), layers, compositeSha256,
+        });
+        return { png, stamp: Object.freeze({ incarnation, generation, width, height }), sourceHead, checkCurrent };
       }) satisfies CanvasHost["captureComposite"],
       acceptComposite: (async (stamp, draft, signal, options) => {
         signal?.throwIfAborted();
         const checkStamp = () => {
           const store = check();
           const current = store.tabs[key];
+          const generated = draft.meta?.generatedSource;
+          const source = generated?.sourceHeads[0];
           if (stamp.incarnation !== incarnation || stamp.generation !== current.generation || current.previews.size ||
             stamp.width !== current.doc.width || stamp.height !== current.doc.height) throw canvasError("canvas_stale_action");
+          if (!generated || generated.workId !== draft.workId || !source || source.head !== current.head ||
+              source.docId !== current.doc.id || source.pid !== current.doc.pid) throw canvasError("canvas_stale_action");
+          if (current.doc.layers.some((layer) => layer.meta.regionWork === draft.workId)) throw canvasError("canvas_stale_action");
           return store;
         };
         const store = checkStamp();
@@ -114,6 +146,11 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
   const [slots, setSlots] = useState<Partial<Slots>>({});
   const [panel, setPanel] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [addonView, setAddonView] = useState({ generation: tab.generation, doc: tab.doc });
+  // Persistence swaps Blob refs for hashes without changing the document the addons act on.
+  if (addonView.generation !== tab.generation || addonView.doc.frame !== tab.doc.frame) {
+    setAddonView({ generation: tab.generation, doc: tab.doc });
+  }
   const busyAddons = useRef(new Set<string>());
   const { key, incarnation } = tab;
   const slotRef = useCallback((element: HTMLElement | null) => {
@@ -212,7 +249,7 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
       <CanvasLayers tab={tab} properties={slotRef} />
       {complete && addons.map(([path, Component]) => (
         <Addon key={path} Component={Component} tab={tab} slots={complete} setBusy={busy.get(path)!} base={{
-          ...methods, doc: tab.doc, viewport: complete.viewport, selection: tab.selection,
+          ...methods, doc: addonView.doc, viewport: complete.viewport, selection: tab.selection,
           tool: tab.tool, settings: tab.settings, activeLayerId: tab.activeLayerId, temporaryPan: tab.temporaryPan, tools,
         }} />
       ))}

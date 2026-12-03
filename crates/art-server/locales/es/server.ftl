@@ -233,6 +233,7 @@ library-work-file-missing = El archivo de la obra no está en el disco: { $file 
 library-failed = La biblioteca no pudo hacerlo: { $detail }
 library-not-picture = Esto no es una imagen que el estudio acepte. Acepta PNG, JPEG y WebP.
 works-expression-invalid = Revisa la expresión de búsqueda.
+works-cursor-mismatch = Esta página pertenece a otra búsqueda. Vuelve a la primera página.
 cloud-policy-invalid = La política no es válida. Elige un modo y una ruta para Crear, Editar y Ampliar.
 cloud-policy-storage = No se pudo leer ni guardar la política.
 pipeline-invalid = Revisa la definición del escenario ({ $detail }).

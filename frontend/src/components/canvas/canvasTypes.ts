@@ -1,3 +1,5 @@
+import type { GeneratedSource } from "./generatedLayer";
+
 export type Point = { x: number; y: number };
 export type CanvasBounds = Point & { width: number; height: number };
 export type CanvasSelection = { mask: Blob; bounds: CanvasBounds; areas: number };
@@ -19,13 +21,26 @@ export type LayerPlacement = { above?: string; hideOnAccept?: boolean; resize?: 
 export type LayerPatch = {
   name?: string; x?: number; y?: number; opacity?: number; visible?: boolean; meta?: Record<string, unknown>; png?: Blob;
 };
-type CompositeStamp = { incarnation: string; generation: number; width: number; height: number };
-type CompositeResult = { name: string; png: Blob; workId?: string; visible?: boolean; meta?: Record<string, unknown> };
+export type CompositeStamp = Readonly<{ incarnation: string; generation: number; width: number; height: number }>;
+type CompositeLayerInput = Readonly<{
+  id: string; kind: CanvasLayerKind; depth: number; visible: boolean; opacity: number; op: string; attachedTo?: string;
+} & ({ mediaSha256: string; x: number; y: number } | { isolated: boolean })>;
+export type CompositeSourceHead = Readonly<{
+  pid: string; docId: string; head: string; width: number; height: number;
+  layerIds: readonly string[]; layers: readonly CompositeLayerInput[]; compositeSha256: string;
+}>;
+export type CompositeCapture = {
+  png: Blob; stamp: CompositeStamp; sourceHead: CompositeSourceHead; checkCurrent(): void;
+};
+type CompositeResult = {
+  name: string; png: Blob; workId?: string; visible?: boolean;
+  meta?: Record<string, unknown> & { generatedSource?: GeneratedSource };
+};
 export type CanvasHost = {
   doc: CanvasDoc; viewport: HTMLElement; selection: CanvasSelection | null; tool: string; settings: BrushSettings;
   activeLayerId: string | null; temporaryPan: boolean; tools: ReadonlySet<string>;
   layerPixels(id: string): Promise<Blob>;
-  captureComposite(): Promise<{ png: Blob; stamp: CompositeStamp }>;
+  captureComposite(): Promise<CompositeCapture>;
   acceptComposite(stamp: CompositeStamp, draft: CompositeResult, signal?: AbortSignal, options?: Pick<LayerPlacement, "resize">): Promise<string>;
   setLayerPreview(id: string, png: Blob | null): void;
   setTool(id: string): void;

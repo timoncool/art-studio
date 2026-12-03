@@ -163,6 +163,8 @@ export type Work = {
   parent?: { work: string; relation: string }; task?: string; project?: string; favorite: boolean; disliked: boolean;
 };
 export type Size = { width: number; height: number };
+export type PreviewFrame = Size & { frame: number };
+export type PreviewFrames = { job_id: string; frames: PreviewFrame[] };
 /** What a refusal carries beside its words: the size a model would take instead, the LoRA (an installed asset's id) a refusal is about. */
 export type Refusal = { code?: string; requested?: Size; alternative?: Size; asset?: string; problems?: MemoryProblem[]; symptoms?: Symptom[]; cell?: number };
 export type ArtJobEvent =
@@ -342,6 +344,8 @@ export const art = {
   thumbUrl: (id: string, width: number) => `${BASE}/works/${encodeURIComponent(id)}/thumb?width=${width}`,
   /** The frame number keeps the address new, so the picture is read again when the frame changes. */
   previewUrl: (jobId: string, frame: number) => `${BASE}/jobs/${encodeURIComponent(jobId)}/preview?frame=${frame}`,
+  previewFrames: (jobId: string, signal: AbortSignal) =>
+    call<PreviewFrames>(`/jobs/${encodeURIComponent(jobId)}/preview?frames=true`, { ...POLLED, signal, cache: "no-store" }),
   wildcards: (query: { text?: string; limit?: number } = {}) => call<WildcardList>(`/prompts/wildcards${queryOf(query)}`),
   wildcard: (name: string) => call<WildcardFile>(`/prompts/wildcards/one${queryOf({ name })}`),
   putWildcard: (name: string, values: string[]) => call<WildcardSaved>("/prompts/wildcards/one", { method: "PUT", body: JSON.stringify({ name, values }) }),
