@@ -23,7 +23,6 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
   const work = unit?.status === "done" ? unit.work : null;
   const marks = useCreate((s) => (work ? s.marks[work] ?? NO_MARKS : NO_MARKS));
   const showResult = work !== null && !mode;
-  const canUpscale = modelCan(model, "upscale");
   const canExtend = modelCan(model, "extend");
   return (
     <div className="cr-under">
@@ -36,7 +35,7 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
           <button type="button" className={`cr-act cr-like${marks.favorite ? " on" : ""}`} disabled={!showResult} aria-pressed={marks.favorite} onClick={() => { if (work) void mark(work, "favorite"); }}><Heart size={16} />{t("create.like")}</button>
           <button type="button" className={`cr-icon cr-dislike${marks.disliked ? " on" : ""}`} disabled={!showResult} aria-pressed={marks.disliked} title={t("create.dislike")} aria-label={t("create.dislike")} onClick={() => { if (work) void mark(work, "disliked"); }}><ThumbsDown size={16} /></button>
           <span className="cr-sp" />
-          <button type="button" className="cr-act" disabled={!showResult || !canUpscale} title={canUpscale ? withKey(t("create.upscale"), "create-upscale") : t("create.modelCant")} aria-keyshortcuts={keyLabel("create-upscale")} onClick={() => setMode("upscale")}><Maximize2 size={16} />{t("create.upscale")}</button>
+          <button type="button" className="cr-act" disabled={!showResult} title={withKey(t("create.upscale"), "create-upscale")} aria-keyshortcuts={keyLabel("create-upscale")} onClick={() => setMode("upscale")}><Maximize2 size={16} />{t("create.upscale")}</button>
           <button type="button" className="cr-act" disabled={!showResult || !canExtend} title={canExtend ? undefined : t("create.modelCant")} onClick={() => setMode("extend")}><Expand size={16} />{t("create.extend")}</button>
           <button type="button" className="cr-act" disabled title={t("create.soon")}><Workflow size={16} />{t("create.scenario")}</button>
           <button type="button" className="cr-icon" disabled={!showResult} title={t("create.compare")} aria-label={t("create.compare")} onClick={() => set({ viewing: work, viewingCompare: true })}><Columns2 size={16} /></button>

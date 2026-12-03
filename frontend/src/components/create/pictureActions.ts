@@ -24,7 +24,7 @@ export function menuFacts(work: string) {
   const unit = task?.units.find((one) => one.work === work);
   const found = foundWork(work);
   return {
-    canUpscale: !!model?.caps.upscale, canExtend: !!model && model.caps.mask !== "none", referencesReady,
+    canUpscale: !!found || unit?.status === "done", canExtend: !!model && model.caps.mask !== "none", referencesReady,
     fromWords: (found?.operation ?? task?.operation) === "create",
     sizeKnown: found ? found.width > 0 && found.height > 0 : !!unit && unit.size.width > 0 && unit.size.height > 0,
     canEdit: !!work && canvasOpenAvailable(),
