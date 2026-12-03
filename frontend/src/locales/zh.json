@@ -1573,6 +1573,8 @@
     "previous": "上一张图片",
     "next": "下一张图片",
     "download": "下载图片",
+    "includeParameters": "包含生成参数",
+    "downloadPng": "下载 PNG",
     "zoomOut": "缩小",
     "zoomIn": "放大",
     "toggleZoom": "适应窗口或实际大小",
