@@ -1635,6 +1635,7 @@
       "modelsFailed": "La liste des modèles n'a pas pu être lue, donc les réglages de cette image ne peuvent pas être repris. Ouvrez Créer et réessayez.", "modelMissing": "Le modèle de cette image n'est pas installé. Installez-le ou reprenez seulement le texte, la graine ou la taille.", "modelCannotUpscale": "Le modèle choisi ne peut pas agrandir les images. Choisissez un autre modèle dans Créer.", "repeatFailed": "L'enregistrement de l'image n'a pas pu être lu, ses réglages ne peuvent donc pas être répétés. Rouvrez l'image."
     },
     "compare": {
+      "steps": "Comparer les aperçus", "step": "Image {{step}}", "firstStep": "Première image", "secondStep": "Deuxième image", "unavailableStep": "L’image {{step}} n’est plus disponible",
       "title": "Comparer", "toggle": "Comparer deux images", "mode": "Mode de comparaison", "curtain": "Rideau", "flicker": "Clignotement", "difference": "Différence",
       "with": "Avec", "choose": "Choisir une image", "parent": "L'original", "none": "Rien à comparer. Choisissez une autre image dans la bande ou ouvrez une image qui a un original.",
       "close": "Fermer la comparaison", "handle": "Séparateur entre les deux images", "working": "Calcul de la différence", "failed": "La différence n'a pas pu être calculée : {{reason}}",

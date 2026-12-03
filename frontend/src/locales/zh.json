@@ -1605,6 +1605,7 @@
       "modelsFailed": "无法读取模型列表，因此无法重复这张图片的设置。请打开创建页面后重试。", "modelMissing": "这张图片使用的模型未安装。请安装它，或只重复提示词、种子或尺寸。", "modelCannotUpscale": "所选模型无法放大图片。请在“创建”中换一个模型。", "repeatFailed": "无法读取这张图片的记录，因此不能重复它的设置。请重新打开图片。"
     },
     "compare": {
+      "steps": "对比预览帧", "step": "第 {{step}} 帧", "firstStep": "第一帧", "secondStep": "第二帧", "unavailableStep": "第 {{step}} 帧已不可用",
       "title": "对比", "toggle": "对比两张图片", "mode": "对比方式", "curtain": "拉帘", "flicker": "闪烁", "difference": "差异",
       "with": "对比对象", "choose": "选择图片", "parent": "原图", "none": "没有可对比的图片。请在胶片条中选择另一张，或打开带原图的图片。",
       "close": "关闭对比", "handle": "两张图片之间的分隔线", "working": "正在计算差异", "failed": "无法计算差异：{{reason}}",

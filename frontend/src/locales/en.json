@@ -1620,6 +1620,7 @@
       "modelsFailed": "The list of models could not be read, so the settings of this picture cannot be repeated. Open Create and try again.", "modelMissing": "The model of this picture is not installed. Install it or repeat only the prompt, the seed or the size.", "modelCannotUpscale": "The chosen model cannot enlarge pictures. Pick another model in Create.", "repeatFailed": "The record of the picture could not be read, so its settings cannot be repeated. Reopen the picture."
     },
     "compare": {
+      "steps": "Compare preview frames", "step": "Frame {{step}}", "firstStep": "First frame", "secondStep": "Second frame", "unavailableStep": "Frame {{step}} is unavailable",
       "title": "Compare", "toggle": "Compare two pictures", "mode": "How to compare", "curtain": "Curtain", "flicker": "Flicker", "difference": "Difference",
       "with": "With", "choose": "Choose a picture", "parent": "The original", "none": "Nothing to compare with. Pick another picture in the film strip or open a picture that has an original.",
       "close": "Close the comparison", "handle": "Divider between the two pictures", "working": "Computing the difference", "failed": "The difference could not be computed: {{reason}}",

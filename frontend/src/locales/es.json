@@ -1635,6 +1635,7 @@
       "modelsFailed": "No se pudo leer la lista de modelos, así que no se pueden repetir los ajustes de esta imagen. Abre Crear e inténtalo de nuevo.", "modelMissing": "El modelo de esta imagen no está instalado. Instálalo o repite solo el texto, la semilla o el tamaño.", "modelCannotUpscale": "El modelo elegido no puede ampliar imágenes. Elige otro modelo en Crear.", "repeatFailed": "No se pudo leer el registro de la imagen, así que no se pueden repetir sus ajustes. Vuelve a abrir la imagen."
     },
     "compare": {
+      "steps": "Comparar fotogramas", "step": "Fotograma {{step}}", "firstStep": "Primer fotograma", "secondStep": "Segundo fotograma", "unavailableStep": "El fotograma {{step}} ya no está disponible",
       "title": "Comparar", "toggle": "Comparar dos imágenes", "mode": "Modo de comparación", "curtain": "Cortina", "flicker": "Parpadeo", "difference": "Diferencia",
       "with": "Con", "choose": "Elige una imagen", "parent": "El original", "none": "No hay con qué comparar. Elige otra imagen en la tira o abre una imagen que tenga original.",
       "close": "Cerrar la comparación", "handle": "Divisor entre las dos imágenes", "working": "Calculando la diferencia", "failed": "No se pudo calcular la diferencia: {{reason}}",
