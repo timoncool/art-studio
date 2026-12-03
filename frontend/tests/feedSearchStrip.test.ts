@@ -1,9 +1,9 @@
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art, type WorkSummary } from "../src/lib/art";
+import { art, ArtError, type WorksPage, type WorkSummary } from "../src/lib/art";
 import { runHandler } from "../src/lib/keyStore";
 import { orderOf } from "../src/components/create/feedLogic";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
@@ -12,6 +12,7 @@ import { runKeyItem } from "../src/components/create/pictureActions";
 import { useFeedSearch } from "../src/components/create/search/feedSearch";
 import { isFiltered } from "../src/components/create/search/worksQuery";
 import Strip from "../src/components/create/Strip";
+import CommandPalette from "../src/components/shell/CommandPalette";
 import en from "../src/locales/en.json";
 
 vi.mock("../src/components/create/pictureActions", () => ({ runKeyItem: vi.fn() }));
@@ -69,6 +70,7 @@ async function mount(tasks: TaskView[], onOpenFound?: (id: string) => void, hidd
   const i18n = createInstance();
   await i18n.init({ lng: "en", resources: { en: { translation: en } } });
   function Screen() {
+    const [paletteOpen, setPaletteOpen] = useState(false);
     const searching = useFeedSearch(({ open, state }) => open && isFiltered(state));
     const found = useFeedSearch((state) => state.found);
     return createElement("div", { className: "cr-screen" },
@@ -77,6 +79,8 @@ async function mount(tasks: TaskView[], onOpenFound?: (id: string) => void, hidd
         order: orderOf(tasks, found, hidden, searching), found: found.filter((one) => !hidden.includes(one.id)),
       }),
       createElement("div", { className: "cr-composer" }, createElement("textarea")),
+      createElement("button", { type: "button", onClick: () => setPaletteOpen(true) }, en.palette.title),
+      paletteOpen && createElement(CommandPalette, { onClose: () => setPaletteOpen(false) }),
     );
   }
   await act(async () => { root.render(createElement(I18nextProvider, { i18n }, createElement(Screen))); });
@@ -88,6 +92,22 @@ const headerSearch = () => host.querySelector<HTMLButtonElement>(".cr-sh [aria-e
 const order = () => Array.from(host.querySelectorAll<HTMLElement>("[data-cell]"), (cell) => cell.dataset.cell);
 const press = (target: HTMLElement, key: string) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
 const nextPaint = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+const button = (label: string) => Array.from(host.querySelectorAll("button")).find((entry) => entry.textContent === label)!;
+const paletteOption = () => host.querySelector<HTMLElement>('[data-command-palette] [role="option"]');
+
+function typePaletteQuery(field: HTMLInputElement, label: string) {
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, label);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function openPalette(label: string) {
+  act(() => button(en.palette.title).click());
+  const field = host.querySelector<HTMLInputElement>("[data-command-palette] input")!;
+  typePaletteQuery(field, label);
+  return field;
+}
 
 describe("searching within the Create feed", () => {
   it("opens from the search button in an empty session and closes back to the prompt", async () => {
@@ -179,5 +199,52 @@ describe("searching within the Create feed", () => {
     await act(async () => { await nextPaint(); });
     expect(order()).toEqual(["live", "work:first", "work:older"]);
     expect(document.activeElement).toBe(row("work:older"));
+  });
+
+  it("loads and retries from the Create palette with the same cursor, then removes the command", async () => {
+    let finishPage!: (page: WorksPage) => void;
+    const pending = new Promise<WorksPage>((resolve) => { finishPage = resolve; });
+    const read = vi.mocked(art.works)
+      .mockResolvedValueOnce({ works: [work("first", 4)], next: 4, facets: { ...facets, total: 4 } })
+      .mockReturnValueOnce(pending)
+      .mockRejectedValueOnce(new ArtError("index_failed", "Index unavailable", {}, {}, 500))
+      .mockResolvedValueOnce({ works: [work("last", 1)], next: null });
+    const { showMore, loadingMore, retry, end } = en.create.search;
+    await mount([live]);
+    act(() => runHandler("feed-search"));
+    act(() => useFeedSearch.getState().setWords("match"));
+    await act(async () => { await useFeedSearch.getState().search(); });
+
+    const field = openPalette(showMore);
+    expect(paletteOption()?.firstElementChild?.textContent).toBe(showMore);
+    expect(paletteOption()?.lastElementChild?.textContent).toBe(en.palette.groups.create);
+    press(field, "Enter");
+    expect(button(loadingMore)?.getAttribute("aria-disabled")).toBe("true");
+    expect(order()).toEqual(["live", "work:first"]);
+    expect(read).toHaveBeenNthCalledWith(2, { q: "match", limit: 60, before: 4 }, false);
+    await act(async () => finishPage({ works: [work("older", 3), work("oldest", 2)], next: 2 }));
+    await act(async () => { await nextPaint(); });
+    expect(order()).toEqual(["live", "work:first", "work:older", "work:oldest"]);
+    expect(document.activeElement).toBe(row("work:older"));
+
+    const nextField = openPalette(showMore);
+    await act(async () => { press(nextField, "Enter"); });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("index_failed");
+    expect(document.activeElement).toBe(row("work:older"));
+
+    const retryField = openPalette(retry);
+    expect(paletteOption()?.firstElementChild?.textContent).toBe(retry);
+    await act(async () => { press(retryField, "Enter"); });
+    await act(async () => { await nextPaint(); });
+    const continuation = { q: "match", limit: 60, before: 2 };
+    expect(read.mock.calls.slice(2)).toEqual([[continuation, false], [continuation, false]]);
+    expect(order()).toEqual(["live", "work:first", "work:older", "work:oldest", "work:last"]);
+    expect(document.activeElement).toBe(row("work:last"));
+    expect(Array.from(host.querySelectorAll('[role="status"]'), (status) => status.textContent)).toContain(end);
+
+    const endField = openPalette(retry);
+    expect(paletteOption()).toBeNull();
+    typePaletteQuery(endField, showMore);
+    expect(paletteOption()).toBeNull();
   });
 });

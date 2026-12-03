@@ -147,8 +147,18 @@ describe("the area that has the focus", () => {
     expect(areaOf(root.querySelector("#a"), "create").element).toBe(root.querySelector("[data-key-area]"));
   });
 
+  it("marks the section's main only when it contains the focus", () => {
+    const root = make('<header><button></button></header><main data-section="models"><input><div class="md-grid"><button></button></div></main>');
+    const main = root.querySelector("main");
+    const filter = root.querySelector("input");
+    expect(areaOf(filter, "models")).toEqual({ area: "models", element: main });
+    expect(areaOf(root.querySelector(".md-grid button"), "models")).toEqual({ area: "models", element: root.querySelector(".md-grid") });
+    expect(areaOf(root.querySelector("header button"), "models")).toEqual({ area: "models", element: null });
+    expect(areaOf(filter, "queue")).toEqual({ area: "queue", element: null });
+  });
+
   it("is the viewer while it is open, whatever has the focus", () => {
-    const root = make('<div class="lx-overlay"></div><div class="cr-composer"><textarea id="b"></textarea></div>');
+    const root = make('<div class="lx-overlay"></div><div class="cr-composer" data-key-area="prompt"><textarea id="b"></textarea></div>');
     expect(areaOf(root.querySelector("#b"), "create")).toEqual({ area: "viewer", element: root.querySelector(".lx-overlay") });
   });
 

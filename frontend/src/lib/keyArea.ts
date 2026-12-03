@@ -15,7 +15,7 @@ const BY_SECTION: Partial<Record<Section, AreaId>> = {
 
 const isArea = (value: string | undefined): value is AreaId => AREAS.some((area) => area === value);
 
-/** The area that has the keys and the element it is drawn by (null when the keys act on the whole screen). The open viewer first, then the nearest marked area around the focus (`data-key-area`), then the known parts of the screens, then the screen itself. */
+/** The open viewer takes priority, then marked areas, known panels and the section's main around the focus. */
 export function areaOf(focus: Element | null, section: Section, root: ParentNode = document): { area: AreaId; element: Element | null } {
   const viewer = root.querySelector(".lx-overlay");
   if (viewer) return { area: "viewer", element: viewer };
@@ -25,7 +25,10 @@ export function areaOf(focus: Element | null, section: Section, root: ParentNode
     const element = focus?.closest(selector);
     if (element) return { area, element };
   }
-  return { area: BY_SECTION[section] ?? "everywhere", element: null };
+  const area = BY_SECTION[section];
+  if (!area) return { area: "everywhere", element: null };
+  const main = focus?.closest(`main[data-section="${section}"]`);
+  return { area, element: main ?? null };
 }
 
 export const areaAt = (focus: Element | null, section: Section): AreaId => areaOf(focus, section).area;
@@ -54,19 +57,27 @@ export function useFocusArea(): AreaId {
 export function useTrackFocusArea(): void {
   const section = useStore((s) => s.section);
   useEffect(() => {
-    const update = () => {
-      const found = areaOf(document.activeElement, section);
-      markActive(found.element);
+    const update = (focus: EventTarget | null) => {
+      const found = areaOf(focus instanceof Element ? focus : null, section);
+      markActive(document.hasFocus() ? found.element : null);
       setActiveArea(found.area);
     };
-    update();
-    document.addEventListener("focusin", update);
-    document.addEventListener("focusout", update);
-    document.addEventListener("click", update);
+    const onFocusIn = (event: FocusEvent) => update(event.target);
+    const onFocusOut = (event: FocusEvent) => update(event.relatedTarget);
+    const sync = () => update(document.activeElement);
+    const onWindowBlur = () => markActive(null);
+    sync();
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    document.addEventListener("click", sync);
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", sync);
     return () => {
-      document.removeEventListener("focusin", update);
-      document.removeEventListener("focusout", update);
-      document.removeEventListener("click", update);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("click", sync);
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", sync);
       markActive(null);
     };
   }, [section]);

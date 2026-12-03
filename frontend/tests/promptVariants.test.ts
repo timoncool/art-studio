@@ -32,11 +32,25 @@ describe("the list of variants beside a style with choices of its own", () => {
 });
 
 describe("the variants of the prompt", () => {
-  it("does not ask for a text with no syntax and no styles", async () => {
-    useVariants.getState().check({ prompt: "a red kite", styles: [] });
+  it("does not ask when the prompt and Avoid have no syntax and there are no styles", async () => {
+    useVariants.getState().check({ prompt: "a red kite", negative: "blur", styles: [] });
     await vi.advanceTimersByTimeAsync(1000);
     expect(art.variants).not.toHaveBeenCalled();
     expect(useVariants.getState()).toMatchObject({ phase: "idle", total: 1 });
+  });
+
+  it("counts choices only in Avoid and plans an all-combinations launch with the panel closed", async () => {
+    vi.mocked(art.variants).mockResolvedValue(answer(2));
+    useVariants.getState().setLaunch("all");
+    const ask = { prompt: "a red kite", negative: "{blur|noise}" };
+    useVariants.getState().check(ask);
+    expect(useVariants.getState()).toMatchObject({ open: false, phase: "loading" });
+    expect(launchPlanOf(useVariants.getState(), ask.prompt)).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(art.variants).toHaveBeenCalledExactlyOnceWith({ ...ask, mode: "all", first: 1 });
+    expect(useVariants.getState()).toMatchObject({ open: false, phase: "ready", total: 2, fault: null });
+    expect(launchPlanOf(useVariants.getState(), ask.prompt)).toEqual({ ways: "all", pictures: 2 });
   });
 
   it("counts after a pause in typing and asks once for a burst of changes", async () => {
@@ -103,16 +117,20 @@ describe("the variants of the prompt", () => {
     expect(problemsOf(undefined).some((one) => one.blocks && one.id.startsWith("prompt."))).toBe(false);
   });
 
-  it("puts a fault of the Avoid text in that field, with no place in the prompt", async () => {
+  it("blocks a syntax fault only in Avoid with the panel closed, with no place in the prompt", async () => {
     const unclosed = new ArtError("prompt_unclosed", "The brace is not closed", {}, { position: 8, line: 1, column: 9 });
     vi.mocked(art.variants).mockImplementation(async (ask) => {
       if (ask.negative) throw unclosed;
-      return answer(2);
+      return answer(1);
     });
-    useVariants.getState().check({ prompt: "a {red|blue} kite", negative: "blurry, {bad" });
+    useVariants.getState().check({ prompt: "a red kite", negative: "blurry, {bad" });
     await vi.advanceTimersByTimeAsync(1000);
+    expect(useVariants.getState()).toMatchObject({ open: false, phase: "error" });
     expect(useVariants.getState().fault).toMatchObject({ code: "prompt_unclosed", field: "negative", position: null, line: null });
-    expect(problemsOf(undefined).find((one) => one.id === "prompt.syntax")).toMatchObject({ blocks: true, words: { key: "prompts.problem.syntaxNegative" } });
+    expect(problemsOf(undefined).find((one) => one.id === "prompt.syntax")).toMatchObject({
+      blocks: true,
+      words: { key: "prompts.problem.syntaxNegative", values: { detail: unclosed.message } },
+    });
   });
 
   it("puts a fault of a style in the style, and keeps the place of a fault that is in the prompt itself", async () => {

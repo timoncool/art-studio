@@ -385,7 +385,8 @@ export default function Strip({
           );
         })}
       </ul>
-      {searchVisible && searching && <SearchMore store={useFeedSearch} onAdded={focusAdded} />}
+      {searchVisible && searching && <SearchMore store={useFeedSearch} onAdded={focusAdded}
+        command={{ id: "create-feed-search-more", group: t("palette.groups.create") }} />}
       {peek && <div className="cr-peek" style={{ top: peek.top, left: peek.left }} aria-hidden="true"><img src={art.thumbUrl(peek.work, 384)} alt="" /></div>}
     </aside>
   );

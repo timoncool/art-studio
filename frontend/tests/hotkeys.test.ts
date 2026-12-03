@@ -97,6 +97,65 @@ describe("the window's hotkeys", () => {
     await vi.waitFor(() => expect(document.querySelector("#hotkeys-title")).not.toBeNull());
   });
 
+  it("moves the outline between the grid, the section and the header as focus moves", async () => {
+    await act(async () => useStore.setState({ section: "models" }));
+    const screen = document.createElement("div");
+    screen.innerHTML = '<header><button></button></header><main data-section="models"><input><div class="md-grid"><button></button></div></main>';
+    document.body.append(screen);
+    const grid = screen.querySelector(".md-grid")!;
+    const card = grid.querySelector("button")!;
+    const filter = screen.querySelector("input")!;
+    const headerButton = screen.querySelector("header button");
+    if (!(headerButton instanceof HTMLButtonElement)) throw new Error("Expected a header button");
+    const main = screen.querySelector("main")!;
+
+    card.focus();
+    expect(document.activeElement).toBe(card);
+    expect([...document.querySelectorAll("[data-key-active]")]).toEqual([grid]);
+
+    card.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: filter }));
+    expect(document.activeElement).toBe(card);
+    expect([...document.querySelectorAll("[data-key-active]")]).toEqual([main]);
+
+    filter.focus();
+    expect(document.activeElement).toBe(filter);
+    expect([...document.querySelectorAll("[data-key-active]")]).toEqual([main]);
+
+    headerButton.focus();
+    expect(document.activeElement).toBe(headerButton);
+    expect(document.querySelector("[data-key-active]")).toBeNull();
+
+    filter.focus();
+    filter.blur();
+    expect(document.activeElement).toBe(document.body);
+    expect(document.querySelector("[data-key-active]")).toBeNull();
+  });
+
+  it("clears the outline on window blur and restores only the focused area on return", () => {
+    const panels = document.createElement("div");
+    panels.innerHTML = '<div data-key-area="canvas"><button></button></div><div data-key-area="pose"><button></button></div>';
+    document.body.append(panels);
+    const canvas = panels.querySelector('[data-key-area="canvas"]')!;
+    const pose = panels.querySelector('[data-key-area="pose"]')!;
+    const canvasButton = canvas.querySelector("button")!;
+    const poseButton = pose.querySelector("button")!;
+
+    canvasButton.focus();
+    expect(document.activeElement).toBe(canvasButton);
+    expect([...document.querySelectorAll("[data-key-active]")]).toEqual([canvas]);
+
+    poseButton.focus();
+    expect(document.activeElement).toBe(poseButton);
+    expect([...document.querySelectorAll("[data-key-active]")]).toEqual([pose]);
+
+    window.dispatchEvent(new FocusEvent("blur"));
+    expect(document.activeElement).toBe(poseButton);
+    expect(document.querySelector("[data-key-active]")).toBeNull();
+
+    window.dispatchEvent(new FocusEvent("focus"));
+    expect([...document.querySelectorAll("[data-key-active]")]).toEqual([pose]);
+  });
+
   it("follows a remapped key and drops the old one", async () => {
     setKeys("section-create", ["Ctrl+Shift+Y"]);
     await press("2", "Digit2", { ctrlKey: true });

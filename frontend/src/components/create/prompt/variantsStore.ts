@@ -45,6 +45,8 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let turn = 0;
 
 const same = (a: PromptAsk | null, b: PromptAsk | null) => JSON.stringify(a) === JSON.stringify(b);
+const hasSyntax = ({ prompt, negative = "", styles = [] }: PromptAsk): boolean =>
+  usesSyntax(prompt, styles) || usesSyntax(negative, []);
 const blank = { phase: "idle" as const, total: 1, capped: false, list: [], listTotal: 1, listCapped: false, fault: null, failure: null };
 
 const refusalOf = async (ask: PromptAsk): Promise<Fault | null> => {
@@ -120,7 +122,7 @@ export const useVariants = create<State>((set, get) => {
   const settle = (immediate: boolean) => {
     clearTimeout(timer);
     const { asked, open } = get();
-    if (!asked || (!open && !usesSyntax(asked.prompt, asked.styles ?? []))) {
+    if (!asked || (!open && !hasSyntax(asked))) {
       turn += 1;
       set(blank);
       touchSections();
@@ -135,7 +137,7 @@ export const useVariants = create<State>((set, get) => {
       if (same(get().asked, ask)) return;
       turn += 1;
       // the answer in hand belongs to the old text: until the new one is in, nothing may be counted from it
-      const waits = ask !== null && (get().open || usesSyntax(ask.prompt, ask.styles ?? []));
+      const waits = ask !== null && (get().open || hasSyntax(ask));
       set({ asked: ask, ...(waits ? { phase: "loading" as const, fault: null, failure: null } : {}) });
       settle(false);
       touchSections();
