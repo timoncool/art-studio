@@ -6,6 +6,8 @@ import { useStore } from "../store";
 export function useSetupStatus(onSettled?: (job: DownloadJob, status: SetupStatus) => void) {
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const requested = useRef(0);
+  const handled = useRef(0);
   const wasRunning = useRef(false);
   const settled = useRef(onSettled);
   useEffect(() => { settled.current = onSettled; }, [onSettled]);
@@ -27,10 +29,26 @@ export function useSetupStatus(onSettled?: (job: DownloadJob, status: SetupStatu
   }, []);
   const fail = useCallback((e: unknown) => { setError(e instanceof Error ? e.message : String(e)); }, []);
   // A request error is both shown (error) and handed to the caller.
-  const refresh = useCallback(() => api.setupStatus().then(apply, (e: unknown) => { fail(e); throw e; }), [apply, fail]);
+  const refresh = useCallback(async () => {
+    const request = ++requested.current;
+    try {
+      const next = await api.setupStatus();
+      if (request > handled.current) {
+        handled.current = request;
+        apply(next);
+      }
+      return next;
+    } catch (e) {
+      if (request > handled.current) {
+        handled.current = request;
+        fail(e);
+      }
+      throw e;
+    }
+  }, [apply, fail]);
 
   /** Reads the status again; a request error is shown (error), not thrown. */
-  const reload = useCallback(() => { api.setupStatus().then(apply, fail); }, [apply, fail]);
+  const reload = useCallback(() => { void refresh().catch(() => undefined); }, [refresh]);
 
   const downloading = status?.active?.status === "downloading";
   useEffect(() => {
@@ -42,6 +60,7 @@ export function useSetupStatus(onSettled?: (job: DownloadJob, status: SetupStatu
 
   // The status came from another route's answer (removal / import): accepted without a download transition.
   const adopt = useCallback((s: SetupStatus) => {
+    handled.current = ++requested.current;
     setStatus(s);
     wasRunning.current = s.active?.status === "downloading";
   }, []);

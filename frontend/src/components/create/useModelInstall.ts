@@ -28,7 +28,7 @@ export type ModelInstall = {
   reload: () => void;
   ask: (ids: string[] | null) => void;
   start: (ids: string[]) => Promise<void>;
-  pause: () => void;
+  pause: (jobId: string) => void;
   view: (card: Pick<ModelCard, "components">) => InstallView;
 };
 
@@ -43,9 +43,15 @@ export function useModelInstall(onSettled: () => void): ModelInstall {
   const start = async (ids: string[]) => {
     setAsking(null);
     setError(null);
-    try { await api.setupDownload(ids); await refresh(); } catch (e) { fail(e); }
+    try {
+      await api.setupDownload(ids);
+      await refresh();
+    } catch (e) {
+      fail(e);
+      if (e instanceof SetupError && e.code === "busy") reload();
+    }
   };
-  const pause = () => { api.setupCancel().then(() => refresh()).catch(fail); };
+  const pause = (jobId: string) => { api.setupCancel(jobId).then(() => refresh()).catch(fail); };
   const view = (card: Pick<ModelCard, "components">): InstallView => {
     const need = missingFor(card, status);
     const job = jobOf(card, status?.active);
