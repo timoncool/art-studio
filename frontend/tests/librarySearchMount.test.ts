@@ -107,6 +107,85 @@ describe("work search mounted in Library", () => {
     expect(document.activeElement).toBe(tile);
   });
 
+  it("shares the Library query with duplicate groups, restores the opened tile and aborts on return to Works", async () => {
+    useProjects.setState({ current: { id: "project-a", name: "Alpha", revision: 1, pinned: false, boards: [] } });
+    const gallery = work("gallery", 1);
+    const selected = "duplicate-13";
+    const ids = Array.from({ length: 13 }, (_, index) => `duplicate-${index + 1}`);
+    const group = { project: "project-a", digest: "duplicate", work_ids: ids };
+    const requests: { url: URL; signal?: AbortSignal | null }[] = [];
+    let resolveMore!: (response: Response) => void;
+    const more = new Promise<Response>((resolve) => { resolveMore = resolve; });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (request, init) => {
+      const url = new URL(String(request), "https://studio.test");
+      requests.push({ url, signal: init?.signal });
+      if (url.pathname === "/works") return Response.json(page([gallery]));
+      if (url.pathname === "/works/duplicates") {
+        if (url.searchParams.has("cursor")) return more;
+        return Response.json(url.searchParams.has("q")
+          ? { groups: [group], next_cursor: "opaque group cursor" }
+          : { groups: [], next_cursor: null });
+      }
+      if (url.pathname === `/works/${selected}`) {
+        return Response.json({
+          ...work(selected, 2),
+          project: "project-a",
+          recipe: { model: "test" },
+          origin: { engine: "test", engine_version: "1", model: "test", family: "test", place: "local", seed: 2, settings: {} },
+          timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 },
+          file: `${selected}.png`,
+        });
+      }
+      throw new Error(`Unexpected Library request to ${url.pathname}`);
+    });
+
+    await mount();
+    await click(action(en.library.duplicates.heading));
+    const duplicateReads = () => requests.filter(({ url }) => url.pathname === "/works/duplicates");
+    const workReads = () => requests.filter(({ url }) => url.pathname === "/works");
+    expect(duplicateReads()).toHaveLength(1);
+    expect(action(en.library.duplicates.heading)?.getAttribute("aria-pressed")).toBe("true");
+
+    await click(host.querySelector<HTMLInputElement>('input[type="checkbox"][value="test"]')!);
+    expect(duplicateReads()).toHaveLength(2);
+    expect(duplicateReads()[1].url.searchParams.get("model")).toBe("test");
+    typeWords('"blue fox"|dog');
+    await keys(input(), "Enter");
+    const filters = { q: '"blue fox"|dog', syntax: "expression", limit: "60", model: "test", project: "project-a" };
+    expect(duplicateReads()).toHaveLength(3);
+    expect(Object.fromEntries(duplicateReads()[2].url.searchParams)).toEqual(filters);
+
+    expect(tiles()).toHaveLength(12);
+    await click(host.querySelector<HTMLButtonElement>('button.lb-act[aria-controls]')!);
+    const tile = tiles().find((button) => button.dataset.workId === selected)!;
+    tile.focus();
+    const beforeViewer = requests.length;
+    await click(tile);
+    expect(requests.slice(beforeViewer).map(({ url }) => url.pathname)).toEqual([`/works/${selected}`]);
+    expect(viewer()?.dataset.viewing).toBe(selected);
+    expect(slides()).toEqual([selected]);
+    await click(action("Close viewer"));
+    expect(document.activeElement).toBe(tile);
+    expect(tiles().at(-1)).toBe(tile);
+    expect(requests).toHaveLength(beforeViewer + 1);
+
+    await click(action(en.library.duplicates.more));
+    const pending = duplicateReads().at(-1)!;
+    expect(Object.fromEntries(pending.url.searchParams)).toEqual({ ...filters, cursor: "opaque group cursor" });
+    expect(pending.signal?.aborted).toBe(false);
+    await click(action(en.library.promptGroups.works));
+    expect(pending.signal?.aborted).toBe(true);
+    expect(viewer()).toBeNull();
+    expect(action(en.library.promptGroups.works)?.getAttribute("aria-pressed")).toBe("true");
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([gallery.id]);
+    expect(Object.fromEntries(workReads().at(-1)!.url.searchParams)).toEqual({ ...filters, facets: "1" });
+
+    await act(async () => resolveMore(Response.json({
+      groups: [{ ...group, digest: "late", work_ids: ["late-one", "late-two"] }], next_cursor: null,
+    })));
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([gallery.id]);
+  });
+
   it("opens prompt groups from the current search and keeps exact text on work pages", async () => {
     useProjects.setState({ current: { id: "project-a", name: "Alpha", revision: 1, pinned: false, boards: [] } });
     const first = work("gallery", 7);
