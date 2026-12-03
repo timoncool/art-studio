@@ -13,6 +13,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+. (Join-Path $PSScriptRoot 'windows-portable-zip.ps1')
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $desktopRoot = Join-Path $repoRoot 'desktop'
 $tauriRoot = Join-Path $desktopRoot 'src-tauri'
@@ -269,6 +271,7 @@ try {
     finally {
         $zip.Dispose()
     }
+    Assert-WindowsPortableZip $portableZip
     Remove-Item -LiteralPath $portableRoot -Recurse -Force
 
     $latest = [ordered]@{
