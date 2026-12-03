@@ -1,11 +1,13 @@
 mod checkpoint;
 mod dataset;
 mod profile;
+mod run_inputs;
 mod run_plan;
 
 pub use checkpoint::{read_checkpoint_metadata, CheckpointMetadata};
 pub use dataset::{scan_dataset, validate_caption, write_caption, Dataset, Sample};
 pub use profile::{build_plan, Family, TrainingPlan, TrainingProfile};
+pub use run_inputs::{CaptionCandidate, RunInput, RunInputs, RunInputsError};
 pub use run_plan::{RunSchedule, RUN_SCHEDULE_VERSION};
 
 use std::io;
