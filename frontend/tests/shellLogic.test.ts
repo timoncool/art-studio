@@ -8,7 +8,9 @@ import { describe, expect, it, vi } from "vitest";
 import { lostAfter, MISSES_TO_LOSE } from "../src/lib/serviceWatch";
 import { OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS } from "../src/lib/settingsNav";
 import { dropUnsaved, hasUnsaved } from "../src/lib/unsaved";
-import { api, ApiError } from "../src/lib/api";
+import { api, ApiError, BASE, SetupError } from "../src/lib/api";
+import { ArtError } from "../src/lib/art";
+import DiagnosticsPanel from "../src/components/settings/DiagnosticsPanel";
 import PresetsSection from "../src/components/setup/PresetsSection";
 import { shown } from "../src/lib/errorText";
 import { checkOutcome, type UpdatesView } from "../src/lib/shell";
@@ -68,6 +70,11 @@ describe("an error as the window shows it", () => {
     for (const key of ["shell.problem.retry", "shell.problem.engines", "shell.problem.network", "shell.machine.cancelled", "shell.machine.failed", "shell.machine.again"]) expect(typeof text(key)).toBe("string");
   });
 
+  it("also preserves the words and stable codes of art and setup refusals", () => {
+    expect(shown(new ArtError("unsupported_size", "Choose a supported size.", {}))).toEqual({ text: "Choose a supported size.", code: "unsupported_size" });
+    expect(shown(new SetupError("missing_component", "Install the missing component."))).toEqual({ text: "Install the missing component.", code: "missing_component" });
+  });
+
   it("names the hardware preset field and routes its failed actions", async () => {
     const host = document.createElement("div");
     document.body.append(host);
@@ -113,6 +120,121 @@ describe("an error as the window shows it", () => {
       window.removeEventListener(OPEN_SETTINGS_EVENT, open);
       read.mockRestore();
       apply.mockRestore();
+      host.remove();
+    }
+  });
+});
+
+describe("diagnostic command retries", () => {
+  it("retries only the failed command and keeps the last successful report until replaced", async () => {
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const reactEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previousAct = reactEnvironment.IS_REACT_ACT_ENVIRONMENT;
+    reactEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+
+    const reportPath = `${BASE}/diagnostics/report`;
+    const revealPath = `${reportPath}/reveal`;
+    const logsPath = `${BASE}/diagnostics/logs/reveal`;
+    const reportA = "/reports/a.zip";
+    const reportB = "/reports/b.zip";
+    const report = vi.fn<() => Response>()
+      .mockReturnValueOnce(Response.json({ path: "/reports/previous.zip" }))
+      .mockReturnValueOnce(Response.json({ error: "report_failed", detail: "Could not write the report" }, { status: 500 }))
+      .mockReturnValueOnce(Response.json({ path: reportA }))
+      .mockReturnValueOnce(Response.json({ path: reportB }));
+    const reveal = vi.fn<() => Response>()
+      .mockReturnValueOnce(Response.json({ error: "no_report", detail: "Could not show the report" }, { status: 404 }))
+      .mockReturnValueOnce(Response.json({ ok: true }));
+    const revealLogs = vi.fn<() => Response>()
+      .mockReturnValueOnce(Response.json({ error: "io", detail: "Could not show the logs" }, { status: 500 }))
+      .mockReturnValueOnce(Response.json({ ok: true }));
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+      if (url === `${BASE}/diagnostics`) return Response.json({ text: "Diagnostic text", report: { gpu: { name: "Test GPU" } } });
+      if (url === `${BASE}/diagnostics/crash`) return Response.json({ last: null, table: [] });
+      if (url === reportPath && options?.method === "POST") return report();
+      if (url === revealPath && options?.method === "POST") return reveal();
+      if (url === logsPath && options?.method === "POST") return revealLogs();
+      throw new Error(`Unexpected diagnostics request: ${url}`);
+    });
+    const writeText = vi.fn<Clipboard["writeText"]>()
+      .mockRejectedValueOnce(new DOMException("Clipboard permission denied", "NotAllowedError"))
+      .mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { userAgent: navigator.userAgent, clipboard: { writeText } });
+    vi.stubGlobal("__APP_VERSION__", "0.0.0");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(DiagnosticsPanel))));
+      const problem = () => host.querySelector('[role="alert"]');
+      const button = (key: string) => [...host.querySelectorAll("button")].find((item) => item.textContent === text(key))!;
+      const posts = () => fetchMock.mock.calls.filter(([, options]) => options?.method === "POST").map(([url]) => url);
+
+      await act(async () => button("diag.pack").click());
+      await act(async () => button("diag.pack").click());
+      expect(posts()).toEqual([reportPath, reportPath]);
+      expect(problem()?.textContent).toContain("Could not write the report");
+      expect(problem()?.textContent).toContain("(report_failed)");
+      expect(host.textContent).toContain("/reports/previous.zip");
+      const retryPack = problem()?.querySelector("button");
+      expect(retryPack?.textContent).toBe(text("diag.pack"));
+      await act(async () => retryPack!.click());
+      expect(posts()).toEqual([reportPath, reportPath, reportPath]);
+      expect(writeText).not.toHaveBeenCalled();
+      expect(problem()).toBeNull();
+      expect(host.textContent).toContain(reportA);
+      expect(host.textContent).not.toContain("/reports/previous.zip");
+
+      await act(async () => button("diag.copy").click());
+      expect(writeText.mock.calls).toEqual([["Diagnostic text"]]);
+      expect(problem()?.textContent).toContain("Clipboard permission denied");
+      const retryCopy = problem()?.querySelector("button");
+      expect(retryCopy?.textContent).toBe(text("diag.copy"));
+      const requestsBeforeCopy = fetchMock.mock.calls.length;
+      await act(async () => retryCopy!.click());
+      expect(writeText.mock.calls).toEqual([["Diagnostic text"], ["Diagnostic text"]]);
+      expect(fetchMock).toHaveBeenCalledTimes(requestsBeforeCopy);
+      expect(problem()).toBeNull();
+      expect(button("prefs.copied")).toBeDefined();
+      expect(host.textContent).toContain(reportA);
+
+      await act(async () => button("diag.show").click());
+      const revealRequest = [revealPath, expect.objectContaining({ method: "POST", body: JSON.stringify({ path: reportA }) })];
+      expect(fetchMock.mock.lastCall).toEqual(revealRequest);
+      expect(problem()?.textContent).toContain("(no_report)");
+      await act(async () => button("diag.pack").click());
+      expect(host.textContent).toContain(reportB);
+      expect(problem()?.textContent).toContain("Could not show the report");
+      const retryReveal = problem()?.querySelector("button");
+      expect(retryReveal?.textContent).toBe(text("diag.show"));
+      const requestsBeforeReveal = fetchMock.mock.calls.length;
+      await act(async () => retryReveal!.click());
+      expect(fetchMock.mock.calls.slice(requestsBeforeReveal)).toEqual([revealRequest]);
+      expect(problem()).toBeNull();
+      expect(host.textContent).toContain(reportB);
+      expect(host.textContent).not.toContain(reportA);
+
+      await act(async () => button("diag.logs").click());
+      const logsRequest = [logsPath, expect.objectContaining({ method: "POST", body: "{}" })];
+      expect(fetchMock.mock.lastCall).toEqual(logsRequest);
+      expect(problem()?.textContent).toContain("Could not show the logs");
+      expect(problem()?.textContent).toContain("(io)");
+      const retryLogs = problem()?.querySelector("button");
+      expect(retryLogs?.textContent).toBe(text("diag.logs"));
+      const requestsBeforeLogs = fetchMock.mock.calls.length;
+      await act(async () => retryLogs!.click());
+      expect(fetchMock.mock.calls.slice(requestsBeforeLogs)).toEqual([logsRequest]);
+      expect(writeText).toHaveBeenCalledTimes(2);
+      expect(problem()).toBeNull();
+      expect(host.textContent).toContain(reportB);
+    } finally {
+      await act(async () => root.unmount());
+      reactEnvironment.IS_REACT_ACT_ENVIRONMENT = previousAct;
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      fetchMock.mockRestore();
       host.remove();
     }
   });

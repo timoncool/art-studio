@@ -13,4 +13,8 @@ export function codedText(problem: unknown): string {
 /** An error as the window shows it: the words of the service (what happened, what to do) and its stable code. */
 export type Shown = { text: string; code: string | null };
 
-export const shown = (e: unknown): Shown => (e instanceof ApiError ? { text: e.detail || e.code, code: e.code } : { text: errorText(e), code: null });
+export function shown(e: unknown): Shown {
+  if (e instanceof ApiError || e instanceof SetupError) return { text: e.detail || e.code, code: e.code };
+  if (e instanceof ArtError) return { text: e.message || e.code, code: e.code };
+  return { text: errorText(e), code: null };
+}

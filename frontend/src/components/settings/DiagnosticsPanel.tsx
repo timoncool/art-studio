@@ -3,11 +3,14 @@ import { useTranslation } from "react-i18next";
 import { Bug, Check, Copy, FolderOpen, Loader2, Package, RefreshCw } from "lucide-react";
 import { getCoded, postCoded, type GpuReport } from "../../lib/api";
 import { issueReportUrl } from "../../lib/links";
-import { errorText, shown, type Shown } from "../../lib/errorText";
+import { shown, type Shown } from "../../lib/errorText";
 import { crashAnswer, useShell } from "../../lib/shell";
 import { Problem } from "../shell/Problem";
 
 type Diagnostics = { text: string; report: { gpu: GpuReport } };
+type DiagnosticCommand =
+  | { kind: "copy" | "makePack" | "revealLogs" }
+  | { kind: "reveal"; path: string };
 
 /** How the run before this one ended: the crash in words with what to do, and the table of every code the studio
  * explains. */
@@ -50,11 +53,12 @@ export default function DiagnosticsPanel() {
   const { t } = useTranslation();
   const [diag, setDiag] = useState<Diagnostics | null>(null);
   const [readProblem, setReadProblem] = useState<Shown | null>(null);
-  const [actionProblem, setActionProblem] = useState<string | null>(null);
+  const [actionProblem, setActionProblem] = useState<{ command: DiagnosticCommand; problem: Shown } | null>(null);
   const [copied, setCopied] = useState(false);
   const [packing, setPacking] = useState(false);
   const [pack, setPack] = useState<string | null>(null);
   const latestRead = useRef(0);
+  const pendingCommands = useRef(new Set<DiagnosticCommand["kind"]>());
   const load = useCallback(() => {
     const read = ++latestRead.current;
     getCoded<Diagnostics>("/diagnostics").then(
@@ -69,36 +73,74 @@ export default function DiagnosticsPanel() {
     );
   }, []);
   useEffect(load, [load]);
-  const copy = () => {
-    if (!diag) return;
-    navigator.clipboard.writeText(diag.text).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1500); }, (e: unknown) => setActionProblem(errorText(e)));
+  const commandLabels = {
+    copy: t("diag.copy"),
+    makePack: t("diag.pack"),
+    reveal: t("diag.show"),
+    revealLogs: t("diag.logs"),
   };
-  const makePack = async () => {
-    setPacking(true);
-    try { setPack((await postCoded<{ path: string }>("/diagnostics/report", {})).path); setActionProblem(null); } catch (e) { setActionProblem(errorText(e)); } finally { setPacking(false); }
+  const runCommand = async (command: DiagnosticCommand) => {
+    const { kind } = command;
+    const pending = pendingCommands.current;
+    if (pending.has(kind)) return;
+    pending.add(kind);
+    try {
+      switch (kind) {
+        case "copy":
+          if (!diag) return;
+          await navigator.clipboard.writeText(diag.text);
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+          break;
+        case "makePack": {
+          setPacking(true);
+          const report = await postCoded<{ path: string }>("/diagnostics/report", {});
+          setPack(report.path);
+          break;
+        }
+        case "reveal":
+          await postCoded("/diagnostics/report/reveal", { path: command.path });
+          break;
+        case "revealLogs":
+          await postCoded("/diagnostics/logs/reveal", {});
+          break;
+      }
+      setActionProblem((current) => {
+        if (current?.command.kind !== kind) return current;
+        if (command.kind === "reveal" && current.command.kind === "reveal" && current.command.path !== command.path) return current;
+        return null;
+      });
+    } catch (error) {
+      setActionProblem({ command, problem: shown(error) });
+    } finally {
+      if (kind === "makePack") setPacking(false);
+      pending.delete(kind);
+    }
   };
-  const reveal = () => { if (pack) postCoded("/diagnostics/report/reveal", { path: pack }).catch((e: unknown) => setActionProblem(errorText(e))); };
   const btn = "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] text-[12px] hover:border-[var(--color-accent)] disabled:opacity-40";
   return (
     <section className="mb-5" data-settings-part="diagnostics">
       <h4 className="text-[11px] uppercase tracking-[0.14em] text-[var(--color-muted)] mb-2">{t("diag.title")}</h4>
       <p className="mb-2 text-[12px] text-[var(--color-muted)] leading-relaxed">{t("diag.hint")}</p>
       <div className="flex flex-wrap gap-2 mb-2">
-        <button onClick={copy} disabled={!diag} className={btn}>{copied ? <Check size={13} className="text-[var(--color-accent)]" /> : <Copy size={13} />}{copied ? t("prefs.copied") : t("diag.copy")}</button>
-        <button onClick={() => void makePack()} disabled={packing} className={btn}>{packing ? <Loader2 size={13} className="animate-spin" /> : <Package size={13} />}{t("diag.pack")}</button>
+        <button onClick={() => void runCommand({ kind: "copy" })} disabled={!diag} className={btn}>{copied ? <Check size={13} className="text-[var(--color-accent)]" /> : <Copy size={13} />}{copied ? t("prefs.copied") : commandLabels.copy}</button>
+        <button onClick={() => void runCommand({ kind: "makePack" })} disabled={packing} className={btn}>{packing ? <Loader2 size={13} className="animate-spin" /> : <Package size={13} />}{commandLabels.makePack}</button>
         <a href={issueReportUrl(__APP_VERSION__, diag?.report.gpu)} target="_blank" rel="noreferrer" className={btn}><Bug size={13} />{t("diag.report")}</a>
-        <button onClick={() => postCoded("/diagnostics/logs/reveal", {}).catch((e: unknown) => setActionProblem(errorText(e)))} className={btn}><FolderOpen size={13} />{t("diag.logs")}</button>
+        <button onClick={() => void runCommand({ kind: "revealLogs" })} className={btn}><FolderOpen size={13} />{commandLabels.revealLogs}</button>
         <button onClick={load} className={btn}><RefreshCw size={13} />{t("diag.refresh")}</button>
       </div>
       {pack && (
         <p className="mb-2 flex flex-wrap items-center gap-2 text-[11px]">
           <span className="text-[var(--color-muted)]">{t("diag.packed")}</span>
           <span className="mono break-all">{pack}</span>
-          <button onClick={reveal} className="inline-flex items-center gap-1 underline text-[var(--color-muted)] hover:text-[var(--color-text)]"><FolderOpen size={12} />{t("diag.show")}</button>
+          <button onClick={() => void runCommand({ kind: "reveal", path: pack })} className="inline-flex items-center gap-1 underline text-[var(--color-muted)] hover:text-[var(--color-text)]"><FolderOpen size={12} />{commandLabels.reveal}</button>
         </p>
       )}
       {readProblem && <Problem problem={readProblem} actions={[{ label: t("diag.refresh"), run: load }]} className="mb-2" />}
-      {actionProblem && <p role="alert" className="mb-2 mono text-[11px] text-[var(--color-warn)] break-words">{actionProblem}</p>}
+      {actionProblem && <Problem problem={actionProblem.problem} actions={[{
+        label: commandLabels[actionProblem.command.kind],
+        run: () => void runCommand(actionProblem.command),
+      }]} className="mb-2" />}
       <CrashBlock />
       {diag ? <pre className="max-h-72 overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-2 mono text-[11px] leading-snug whitespace-pre-wrap break-words">{diag.text}</pre>
         : !readProblem && <Loader2 size={14} className="animate-spin text-[var(--color-muted)]" />}
