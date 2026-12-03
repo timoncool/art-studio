@@ -2759,6 +2759,8 @@
       "looking": "Procurando no site…",
       "manual": "Veja a página dele antes de baixar",
       "absent": "O site não tem um LoRA com exatamente este nome",
+      "withInstalled": "Abrir com as LoRAs instaladas",
+      "downloadOnly": "Baixar {{count}} · {{size}}",
       "without": "Para o gerador sem eles",
       "install": "Baixar {{count}} · {{size}} e abrir"
     },

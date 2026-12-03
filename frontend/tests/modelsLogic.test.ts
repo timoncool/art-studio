@@ -1,7 +1,20 @@
-import { describe, expect, it } from "vitest";
-import type { ModelCard } from "../src/lib/art";
-import type { DownloadJob } from "../src/lib/api";
-import { CatalogFailure, type Asset, type Card, type Example, type FileRef, type Kind, type SourceInfo, type Version } from "../src/lib/catalog";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Asset as CreateAsset, ModelCard } from "../src/lib/art";
+import { api, type DownloadJob } from "../src/lib/api";
+import { CatalogFailure, type Asset, type Card, type Entry, type Example, type FileRef, type Kind, type SourceInfo, type Version } from "../src/lib/catalog";
+import { catalog } from "../src/lib/catalogClient";
+import { useStore } from "../src/store";
+import { formRecipe, useCreate } from "../src/components/create/createStore";
+import type { ModelInstall } from "../src/components/create/useModelInstall";
+import { useLora } from "../src/components/create/sections/lora/store";
+import { useAssets } from "../src/components/models/assetsStore";
+import ModelPage from "../src/components/models/ModelPage";
+import { useModels } from "../src/components/models/modelsStore";
+import { cancelExampleDownload } from "../src/components/models/toCreate";
+import en from "../src/locales/en.json";
+import "../src/lib/i18n";
 import {
   baseWord, blurRadius, clampTile, columnsFor, coverWork, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
   familiesFor, fileJobId, filtersFor, gridTakes, installCheck, isLink, keptFilters, linkArrived, loraCard, shownCards, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
@@ -16,6 +29,222 @@ const hf = { id: "hf", many_families: false, sorts: ["downloads", "newest"], per
 const rule = { min_side: 512, max_side: 2048, multiple: 16, max_pixels: 2048 * 1024 };
 const model = (patch: Partial<ModelCard> = {}) => ({ id: "krea", family: "krea2-turbo", unavailable: null, size: rule, caps: { negative_prompt: true }, ...patch }) as ModelCard;
 const example = (patch: Partial<Example>): Example => ({ media: { url: "u", width: 1, height: 1, kind: "image", preview_url: null, adult_level: 0 }, prompt: "a cat", negative: null, params: {}, ...patch });
+
+vi.mock("../src/components/create/sections/lora/watch", () => ({ start: vi.fn() }));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe("sending a catalogue example to Create", () => {
+  const profile = model({ name: "Krea", params: [], caps: { lora: true, negative_prompt: true } as ModelCard["caps"], defaults: { width: 1024, height: 1024, steps: 20, guidance: 1, sampler: "euler", scheduler: null } });
+  const other = { ...profile, id: "other", family: "other" };
+  const family = profile.family;
+  const source = "civitai";
+  const style: Asset = {
+    id: "style", name: "Style", kind: "lora", sub_kind: null, family, base: null, file: "models/lora/style.safetensors",
+    bytes: 50, sha256: "11", verified: true, origin: null, triggers: [], licence: null, description: null,
+    installed_at: null, cover: false, examples: [], copies: [], problems: [],
+  };
+  const file = {
+    name: "detail.safetensors", sha256: "22", bytes: 50, primary: true, installed: null,
+    format: "safetensors", quant: null, url: "https://example.test/download", needs_key: false,
+  } satisfies FileRef;
+  const detail: Asset = {
+    ...style, id: "detail", name: "Detail", file: "models/lora/detail.safetensors", sha256: file.sha256,
+    origin: { source, entry: "detail", version: "detail-v1", file: file.name, url: "https://civitai.com/models/2" },
+  };
+  const version: Version = { id: "v1", name: "V1", family, base: null, published: null, installed: null, access: { kind: "open" }, triggers: [], files: [], examples: [
+    example({ negative: "blurry", params: { size: "1024x1024", steps: 24, cfg: 3.25, sampler: "DPM++ 2M", seed: 31, loras: [{ name: "Style", weight: 0 }, { name: "Detail", weight: -0.375 }] } }),
+    example({ media: { ...example({}).media, url: "v" }, prompt: "Another example", params: { loras: [{ name: "Style", weight: 0.4 }] } }),
+  ] };
+  const card: Entry = {
+    source, id: "base", name: "Base", kind: "checkpoint", family, url: "https://civitai.com/models/1", versions: [version],
+    author: null, sub_kind: null, base: null, adult_level: 0, cover: null, downloads: null, likes: null, updated: null, access: null,
+    installed: null, description: null, licence: { name: null, url: null, commercial: null, derivatives: null, credit_required: null },
+  };
+  const detailPage: Entry = {
+    ...card, id: detail.id, kind: "lora", name: detail.name, url: detail.origin!.url,
+    versions: [{ ...version, id: detail.origin!.version, files: [file], examples: [] }],
+  };
+  const installAsk = { source, entry: detail.id, version: detail.origin!.version, file: file.name, adult: false, accept_unverified: false };
+  const install = { status: null, error: null } as ModelInstall;
+  let host: HTMLDivElement;
+  let root: Root;
+  let finishInstall: (() => void) | undefined;
+  function waitForInstall() {
+    let resolve!: (value: { installed: string }) => void;
+    let reject!: (problem: Error) => void;
+    const response = new Promise<{ installed: string }>((done, fail) => { resolve = done; reject = fail; });
+    vi.spyOn(catalog, "install").mockReturnValue(response);
+    finishInstall = () => reject(new CatalogFailure("cancelled", "Test ended before download completed.", { source }));
+    return { resolve, reject };
+  }
+
+  const click = async (selector: string, label: string) => {
+    const button = [...host.querySelectorAll<HTMLButtonElement>(selector)].find((one) => one.textContent?.includes(label));
+    expect(button?.disabled).toBe(false);
+    await act(async () => button!.click());
+  };
+
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    useStore.setState({ section: "models" });
+    useCreate.setState({ models: [profile, other], modelId: profile.id, prompt: "My draft", guidance: "5", sampler: "heun" });
+    useLora.setState({ entries: [], modelKey: null });
+    useAssets.setState({ assets: [style], phase: "ready", waiting: [], finished: [], flying: null, flyingJob: null, job: null, aside: null });
+    useModels.setState({ sources: [civitai], opened: { source, id: card.id }, entry: card, entryPhase: "ready", version: version.id });
+    vi.spyOn(api, "setupStatus").mockResolvedValue({ active: null } as Awaited<ReturnType<typeof api.setupStatus>>);
+    vi.spyOn(catalog, "search").mockResolvedValue({ items: [detailPage], next: null });
+    vi.spyOn(catalog, "entry").mockResolvedValue(detailPage);
+  });
+
+  afterEach(async () => {
+    cancelExampleDownload();
+    await act(async () => {
+      root.unmount();
+      finishInstall?.();
+      finishInstall = undefined;
+    });
+    host.remove();
+    vi.restoreAllMocks();
+  });
+
+  const request = async (downloadOnly = false) => {
+    await act(async () => root.render(createElement(ModelPage, { families: [], install })));
+    await click(".md-example:first-child button", en.models.toCreate);
+    const expectedSend = downloadOnly ? en.models.loras.without : en.models.loras.withInstalled;
+    expect([...host.querySelectorAll(".md-dialog button")].some((button) => button.textContent?.trim() === expectedSend)).toBe(true);
+    const downloadLabel = downloadOnly ? en.models.loras.downloadOnly : en.models.loras.install;
+    await click(".md-dialog button", downloadLabel.split("{{")[0].trim());
+    expect(catalog.install).toHaveBeenCalledWith(installAsk);
+    expect(useCreate.getState().prompt).toBe("My draft");
+  };
+
+  it.each(["unchanged", "changed profile", "changed example", "changed catalogue page", "edited draft", "edited stack"] as const)("applies a completed install only for the unchanged selection (%s)", async (selection) => {
+    const result = waitForInstall();
+    vi.spyOn(catalog, "assets").mockResolvedValue([style, detail]);
+    await request();
+    if (selection === "changed profile") {
+      useCreate.getState().set({ modelId: other.id });
+      useCreate.getState().set({ modelId: profile.id });
+    }
+    if (selection === "changed example") {
+      await act(async () => useModels.setState({ opened: { source, id: card.id }, entry: card, entryPhase: "ready", version: version.id }));
+      await click(".md-example:nth-child(2) button", en.models.toCreate);
+    }
+    if (selection === "changed catalogue page") {
+      await act(async () => useModels.setState({ opened: { source, id: detail.id }, entry: detailPage, entryPhase: "ready", version: detail.origin!.version }));
+    }
+    if (selection === "edited draft") useCreate.getState().set({ prompt: "My updated draft" });
+    if (selection === "edited stack") {
+      const installed: CreateAsset = { ...style, examples: [] };
+      useLora.getState().add(installed);
+    }
+    await act(async () => result.resolve({ installed: detail.id }));
+    expect(useAssets.getState().finished).toHaveLength(1);
+    if (selection !== "unchanged") {
+      expect(useCreate.getState().prompt).toBe(selection === "edited draft" ? "My updated draft" : "My draft");
+      expect(useLora.getState().entries.map((one) => one.asset)).toEqual(selection === "edited stack" ? [style.id] : []);
+      return;
+    }
+    expect(formRecipe(useCreate.getState(), profile)).toMatchObject({
+      model: profile.id, prompt: "a cat", negative: "blurry", width: 1024, height: 1024, steps: 24, guidance: 3.25, sampler: "dpm++2m", seed: 31,
+      loras: [{ asset: style.id, weight: 0 }, { asset: detail.id, weight: -0.375 }],
+    });
+    expect(useStore.getState().section).toBe("create");
+    useCreate.getState().set({ prompt: "My next draft" });
+    await act(async () => useAssets.getState().load());
+    expect(useCreate.getState().prompt).toBe("My next draft");
+    expect(useLora.getState().entries).toHaveLength(2);
+  });
+
+  it("offers download only when there is no usable model in the example's family", async () => {
+    const result = waitForInstall();
+    vi.spyOn(catalog, "assets").mockResolvedValue([style, detail]);
+    useCreate.setState({ models: [other], modelId: other.id });
+    await request(true);
+    await act(async () => result.resolve({ installed: detail.id }));
+    expect(useCreate.getState().prompt).toBe("My draft");
+    expect(useCreate.getState().modelId).toBe(other.id);
+    expect(useModels.getState().opened?.id).toBe(card.id);
+  });
+
+  it("waits for completion of the selected file even if it is listed early", async () => {
+    const result = waitForInstall();
+    vi.spyOn(catalog, "assets").mockResolvedValue([style, detail]);
+    await request();
+
+    await act(async () => useAssets.getState().load());
+    expect(useCreate.getState().prompt).toBe("My draft");
+    await act(async () => result.resolve({ installed: detail.id }));
+    expect(useCreate.getState().prompt).toBe("a cat");
+  });
+
+  it("leaves the draft alone when catalogue identity matches but the installed checksum differs", async () => {
+    const result = waitForInstall();
+    vi.spyOn(catalog, "assets").mockResolvedValue([style, { ...detail, sha256: "different" }]);
+    await request();
+    await act(async () => result.resolve({ installed: detail.id }));
+    expect(useCreate.getState().prompt).toBe("My draft");
+    expect(useLora.getState().entries).toEqual([]);
+  });
+
+  it("does not apply the example after a queued file was cancelled, even when its earlier response finishes", async () => {
+    const result = waitForInstall();
+    vi.spyOn(catalog, "assets").mockResolvedValue([style, detail]);
+    await request();
+    const queued = useAssets.getState().waiting[0];
+    expect(queued).toBeTruthy();
+    await act(async () => useAssets.getState().drop(queued.ask));
+    await act(async () => result.resolve({ installed: detail.id }));
+    expect(useCreate.getState().prompt).toBe("My draft");
+    expect(useLora.getState().entries).toEqual([]);
+  });
+
+  it("keeps the draft when a running download is cancelled and a later job installs the same file", async () => {
+    const job: DownloadJob = {
+      id: "example-download", ids: [fileJobId(installAsk)], status: "downloading", phase: "download",
+      downloaded: 1, total: 50, speedBps: 20, waitingS: 0, parts: [], startedAt: 1, updatedAt: 1,
+    };
+    let active: DownloadJob | null = null;
+    vi.mocked(api.setupStatus).mockImplementation(async () => ({ active }) as Awaited<ReturnType<typeof api.setupStatus>>);
+    vi.spyOn(catalog, "install").mockImplementation(async () => {
+      active = job;
+      return { download: job, file: detail.file };
+    });
+    const cancel = vi.spyOn(api, "setupCancel").mockImplementation(async () => {
+      active = { ...job, status: "paused" };
+      return { paused: true };
+    });
+    vi.spyOn(catalog, "assets").mockResolvedValue([style, detail]);
+    await request();
+    await act(async () => useAssets.getState().cancelDownloads(job, false));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledWith(job.id);
+
+    await act(async () => {
+      active = { ...job, id: "later-download", status: "completed" };
+      useAssets.getState().seen(active);
+    });
+    expect(useAssets.getState().finished).toHaveLength(1);
+    expect(useCreate.getState().prompt).toBe("My draft");
+    expect(useLora.getState().entries).toEqual([]);
+  });
+
+  it("leaves the draft and the selected stack alone when the install is refused", async () => {
+    const result = waitForInstall();
+    useLora.getState().recall({ model: profile.id, loras: [{ asset: "draft-lora", weight: 0.43 }] });
+    const draft = useCreate.getState();
+    const stack = useLora.getState().entries;
+    await request();
+    await act(async () => result.reject(new CatalogFailure("key_required", "Add a key.", { source })));
+    expect(useAssets.getState().waiting[0]?.problem?.code).toBe("key_required");
+    expect(useCreate.getState()).toBe(draft);
+    expect(useLora.getState().entries).toBe(stack);
+    expect(useStore.getState().section).toBe("models");
+  });
+});
 
 describe("the find-or-add field", () => {
   it("reads a link to a Civitai model page as that model", () => {

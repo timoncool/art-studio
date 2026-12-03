@@ -2711,6 +2711,8 @@
       "looking": "正在站点上查找…",
       "manual": "下载前请先看它的页面",
       "absent": "站点上没有名称完全相同的 LoRA",
+      "withInstalled": "使用已安装的 LoRA 打开",
+      "downloadOnly": "下载 {{count}} 个 · {{size}}",
       "without": "不带它们送到生成器",
       "install": "下载 {{count}} 个 · {{size}} 并打开"
     },

@@ -22,7 +22,7 @@ import { AccessMark } from "./ModelTile";
 import { authorKey, baseWord, blurRadius, dateWord, earlierOf, exampleLoras, exampleRecipe, fileJobId, fileVerdict, ignoredModel, ignoredOf, ignoredVersion, picksSum, plainText, shownJob, versionMarks, type Family } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
 import { fileKey, ofPage, usePicks } from "./picksStore";
-import { addToPrompt, sendToCreate } from "./toCreate";
+import { addToPrompt, cancelExampleDownload, sendToCreate } from "./toCreate";
 
 const EXAMPLE_TILE = 220;
 const LONG_LINES = 8;
@@ -103,6 +103,7 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
   const batch = picksSum(picks.filter(ofPage(entry)), free);
 
   const toCreate = (example: Example) => {
+    cancelExampleDownload();
     if (exampleLoras(example).length > 0) return setLorasOf(example);
     if (sendToCreate(example, version.family)) useModels.getState().close();
   };
@@ -283,7 +284,7 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
 
       {viewing !== null && <Lightbox items={shown} currentId={viewing} onChange={setViewing} onClose={() => setViewing(null)} />}
       {installing && <InstallSheet entry={entry} version={version} file={installing} free={free} families={families} onClose={() => setInstalling(null)} />}
-      {lorasOf && <LoraSheet source={entry.source} version={version} example={lorasOf} free={free} onClose={() => setLorasOf(null)} />}
+      {lorasOf && <LoraSheet key={lorasOf.media.url} source={entry.source} version={version} example={lorasOf} free={free} onClose={() => setLorasOf(null)} />}
     </div>
   );
 }
