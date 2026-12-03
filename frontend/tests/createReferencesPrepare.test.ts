@@ -4,12 +4,12 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { art, type ModelCard, type Planned, type Recipe } from "../src/lib/art";
-import { useCreate } from "../src/components/create/createStore";
+import { formRecipe, useCreate } from "../src/components/create/createStore";
 import { usePlanAsk } from "../src/components/create/usePlanAsk";
-import { addReference } from "../src/components/create/sections/references/actions";
+import { addReference, takeSizeFrom } from "../src/components/create/sections/references/actions";
 import Body from "../src/components/create/sections/references/Body";
 import Host from "../src/components/create/sections/references/Host";
-import { sizeNow } from "../src/components/create/form/size";
+import { accepts, sizeNow } from "../src/components/create/form/size";
 import { SECTIONS } from "../src/components/create/sections";
 import en from "../src/locales/en.json";
 import { clear, recallRefs, prepare, followModel, move, setCrop, toggle, useReferences } from "../src/components/create/sections/references/store";
@@ -160,6 +160,53 @@ describe("planning with references", () => {
       }
     },
   );
+});
+
+describe("taking the size of a reference", () => {
+  beforeEach(() => {
+    useCreate.setState({ models: [model], modelId: model.id, exactSize: { width: 600, height: 1000 }, budget: null, aspect: "3:5", prompt: "a landscape" });
+  });
+
+  it("uses the exact cropped dimensions in the form and its next recipe", () => {
+    const reference = slot({ width: 1600, height: 1200, crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.4 } });
+    takeSizeFrom(reference);
+
+    const form = useCreate.getState();
+    expect(form.exactSize).toEqual({ width: 800, height: 480 });
+    expect(sizeNow(model, form)).toEqual({ width: 800, height: 480 });
+    expect(formRecipe(form, model)).toMatchObject({ width: 800, height: 480 });
+  });
+
+  it("uses the original dimensions when the reference is sent as is", () => {
+    takeSizeFrom(slot({ width: 960, height: 512 }));
+
+    expect(useCreate.getState().exactSize).toEqual({ width: 960, height: 512 });
+  });
+
+  it.each([
+    { detail: "normal", side: 1024 },
+    { detail: "full", side: 1280 },
+  ] as const)("uses the dimensions of the extended canvas at $detail detail", ({ detail, side }) => {
+    useReferences.setState({ detail });
+    takeSizeFrom(slot({ width: 1280, height: 960, layout: { kind: "extend", target: { width: 600, height: 600 } } }));
+
+    expect(useCreate.getState().exactSize).toEqual({ width: side, height: side });
+  });
+
+  it("uses the nearest aspect within the model rule when the cropped size is not allowed", () => {
+    takeSizeFrom(slot({ width: 1600, height: 1200, crop: { x: 0, y: 0, w: 0.401, h: 1 } }));
+
+    const form = useCreate.getState();
+    expect(form).toMatchObject({ aspect: "9:16", exactSize: null });
+    expect(accepts(model.size, sizeNow(model, form))).toBe(true);
+  });
+
+  it("leaves the form untouched before the reference dimensions are read", () => {
+    const before = useCreate.getState();
+    takeSizeFrom(slot({ width: 0, height: 0, layout: { kind: "fit", target: { width: 800, height: 480 } } }));
+
+    expect(useCreate.getState()).toBe(before);
+  });
 });
 
 describe("sending a work to the references", () => {

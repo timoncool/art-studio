@@ -4,10 +4,10 @@ import { MAX_COUNT, recalled } from "../../createLogic";
 import { useCreate } from "../../createStore";
 import { useKept } from "../../form/kept";
 import { fieldsOf } from "../../form/settings";
-import { accepts, canonicalSizes, choiceOf, sizeNow } from "../../form/size";
+import { accepts, canonicalSizes, choiceOf, reduced, sizeNow } from "../../form/size";
 import { recallSections, useSections } from "../../sections";
 import { fromWorks } from "../../taskViews";
-import { addVerdict, codeOf, cropToShape, nearestAspect, shapeOf, type Layout, type Slot } from "./logic";
+import { addVerdict, codeOf, cropToShape, nearestAspect, renderPlan, type Layout, type Slot } from "./logic";
 import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setLayout, setNotice, useReferences } from "./store";
 import { readPngRecipe } from "./recipeDrop";
 
@@ -199,9 +199,17 @@ export async function addFiles(files: Iterable<Blob>): Promise<void> {
   }
 }
 
-/** Sets the form to the aspect nearest to the shape of the reference as it will be sent. */
 export function takeSizeFrom(slot: Slot): void {
-  useCreate.getState().set({ aspect: nearestAspect(shapeOf(slot)) });
+  const { form, model } = formModel();
+  if (!model || slot.width <= 0 || slot.height <= 0) return;
+
+  const plan = renderPlan(slot, useReferences.getState().detail);
+  const size = plan.kind === "asis" ? { width: slot.width, height: slot.height } : plan.out;
+  if (accepts(model.size, size)) {
+    form.setForm({ aspect: reduced(size), exactSize: size });
+  } else {
+    form.setForm({ aspect: nearestAspect(size.width / size.height), exactSize: null });
+  }
 }
 
 function formShape(): number | null {
