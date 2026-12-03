@@ -111,6 +111,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
                 {place && <span className="mono" title={place}>{t("models.bar.to", { path: place })}</span>}
               </small>
               {job.status === "failed" && job.error && <small className="md-bar-cause">{job.error}</small>}
+              {job.status === "failed" && job.errorCode === "http_status" && <small>{t("models.alert.terms")}</small>}
               {job.total > 0 && <span className="cr-dl-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><i style={{ width: `${pct}%` }} /></span>}
             </span>
             {running
