@@ -88,6 +88,7 @@ export type Ticket = { jobs: string[]; task: string | null };
 export function regionError(error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error);
   const code = error instanceof ApiError || error instanceof ArtError ? error.code : "unknown";
+  if (code === "canvas_stale_action") return i18n.t("canvas.stale");
   const translateCode = i18n.t as unknown as (key: string, options: { defaultValue: string }) => string;
   const specific = code === "other" ? "" : translateCode(`canvasRegion.error.${code}`, { defaultValue: "" });
   if (specific) return specific;
