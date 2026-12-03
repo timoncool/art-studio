@@ -519,6 +519,18 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         });
     }
     let applied = output.settings.clone();
+    if prepared.model.place == Place::Local {
+        match (output.peak_vram_bytes, output.peak_source) {
+            (Some(bytes), Some(source @ ("engine" | "process" | "card"))) if bytes > 0 => {
+                output.settings.insert("peak_vram_bytes".into(), json!(bytes));
+                output.settings.insert("peak_source".into(), json!(source));
+            }
+            _ => {
+                output.settings.remove("peak_vram_bytes");
+                output.settings.remove("peak_source");
+            }
+        }
+    }
     let mut kept = recipe.clone();
     kept.seed = Some(output.seed);
     if loopback && cancel.abandoned() {
@@ -750,6 +762,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn local_work_keeps_its_measured_peak_after_reopening_the_library() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let task = submit(&deps, recipe(json!({
+            "model": "mock", "prompt": "a red kite", "width": 64, "height": 64, "steps": 2, "seed": 41,
+        }))).await.unwrap();
+        let works = made_works(&deps, &task).await;
+        let work = &works[0];
+        let journal = deps.engines.runs().read(Some("mock"), 1);
+        let run = &journal["runs"][0];
+        assert_eq!(run["work"], work.id);
+        assert!(run["peak_vram_bytes"].as_u64().is_some_and(|bytes| bytes > 0));
+        assert_eq!(run["peak_source"], "engine");
+
+        let library = Library::new(root.path().join("data"));
+        let reopened = library.get(&work.id).unwrap().work;
+        assert_eq!(reopened.origin.settings["peak_vram_bytes"], run["peak_vram_bytes"]);
+        assert_eq!(reopened.origin.settings["peak_source"], run["peak_source"]);
+        assert_eq!(reopened.created_at, work.created_at);
+        assert_eq!(reopened.timings, work.timings);
+        assert_eq!(reopened.recipe, work.recipe);
+        assert_eq!(reopened.origin.seed, 41);
+        assert!(reopened.recipe.get("peak_vram_bytes").is_none());
+        assert!(reopened.recipe.get("peak_source").is_none());
+    }
+
+    #[tokio::test]
     async fn a_task_makes_a_work_per_picture_with_following_seeds_and_a_recipe_that_repeats_it() {
         let root = tempfile::tempdir().unwrap();
         let deps = deps(root.path());
@@ -825,7 +864,10 @@ mod tests {
                 stage: None,
             };
             let output = deps.engines.run(&prepared.model.model, &request, &CancelFlag::new(), &mut sink).unwrap();
-            assert_eq!(work.origin.settings, output.settings);
+            let mut expected_settings = output.settings;
+            expected_settings.insert("peak_vram_bytes".into(), json!(output.peak_vram_bytes.unwrap()));
+            expected_settings.insert("peak_source".into(), json!(output.peak_source.unwrap()));
+            assert_eq!(work.origin.settings, expected_settings);
             assert_eq!((frame.width, frame.height), (output.image.width, output.image.height));
             assert_eq!((frame.color_type, frame.bit_depth), (png::ColorType::Rgb, png::BitDepth::Eight));
             assert_eq!(&pixels[..frame.buffer_size()], output.image.data.as_slice());

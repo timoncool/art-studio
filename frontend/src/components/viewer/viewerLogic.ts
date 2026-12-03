@@ -112,8 +112,10 @@ export function pngText(bytes: Uint8Array): PngTexts {
   return { text: found, compressed };
 }
 
-export type AppliedKey = "model" | "family" | "engine" | "place" | "hash" | "size" | "seed" | "steps" | "guidance" | "sampler" | "scheduler" | "loras" | "time";
-export type AppliedRow = { key: AppliedKey; value: string };
+export type AppliedRow =
+  | { key: "model" | "family" | "engine" | "place" | "hash" | "size" | "seed" | "steps" | "guidance" | "sampler" | "scheduler" | "loras" | "time"; value: string }
+  | { key: "peak"; value: number; source: "engine" | "process" | "card" };
+export type AppliedKey = AppliedRow["key"];
 
 const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 const finite = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : null);
@@ -122,7 +124,7 @@ const word = (value: unknown): string | null => (typeof value === "string" && va
 /** The values the engine says it really worked with, from the work's record; a value it did not report has no row. */
 export function appliedRows(work: Work): AppliedRow[] {
   const rows: AppliedRow[] = [];
-  const add = (key: AppliedKey, value: string | null) => { if (value !== null) rows.push({ key, value }); };
+  const add = (key: Exclude<AppliedKey, "peak">, value: string | null) => { if (value !== null) rows.push({ key, value }); };
   const settings = record(work.origin.settings) ?? {};
   const resolved = record(settings.resolved) ?? {};
   const sample = record(resolved.sample_params) ?? {};
@@ -158,5 +160,10 @@ export function appliedRows(work: Work): AppliedRow[] {
   add("loras", loras.length ? loras.join(", ") : null);
   const total = work.timings.load_ms + work.timings.steps_ms + work.timings.decode_ms;
   add("time", total > 0 ? `${(total / 1000).toFixed(1)} s` : null);
+  const { peak_vram_bytes: bytes, peak_source: source } = settings;
+  if (work.origin.place === "local" && typeof bytes === "number" && Number.isSafeInteger(bytes) && bytes > 0
+    && (source === "engine" || source === "process" || source === "card")) {
+    rows.push({ key: "peak", value: bytes, source });
+  }
   return rows;
 }

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
+import Details from "../src/components/viewer/Details";
 import Lightbox from "../src/components/viewer/Lightbox";
 import en from "../src/locales/en.json";
 import { appliedRows, differenceOf, dividerAt, moveDivider, pngText, sameShape, ViewerError } from "../src/components/viewer/viewerLogic";
@@ -122,6 +123,59 @@ describe("appliedRows", () => {
   });
   it("carries the model hash when the record has one", () => {
     expect(appliedRows(work({}, { model_hash: "abc123" })).find((row) => row.key === "hash")?.value).toBe("abc123");
+  });
+  it.each(["engine", "process", "card"])("keeps the measured bytes and the %s source together", (source) => {
+    const rows = appliedRows(work({}, { peak_vram_bytes: 4_123_456_789, peak_source: source }));
+    expect(rows.find((row) => row.key === "peak")).toEqual({ key: "peak", value: 4_123_456_789, source });
+    expect(rows.find((row) => row.key === "time")?.value).toBe("3.5 s");
+  });
+  it.each([
+    {},
+    { plan_vram_bytes: 4_000_000_000 },
+    { peak_vram_bytes: 4_000_000_000 },
+    { peak_source: "process" },
+    { peak_vram_bytes: null, peak_source: null },
+    { peak_vram_bytes: 0, peak_source: "engine" },
+    { peak_vram_bytes: -1, peak_source: "engine" },
+    { peak_vram_bytes: 1.5, peak_source: "engine" },
+    { peak_vram_bytes: Infinity, peak_source: "engine" },
+    { peak_vram_bytes: Number.MAX_SAFE_INTEGER + 1, peak_source: "engine" },
+    { peak_vram_bytes: "4000000000", peak_source: "engine" },
+    { peak_vram_bytes: 4_000_000_000, peak_source: "estimated" },
+  ])("omits the peak for legacy, incomplete or invalid settings %j", (settings) => {
+    expect(appliedRows(work({}, settings)).some((row) => row.key === "peak")).toBe(false);
+  });
+});
+
+describe("Details memory peak", () => {
+  it("shows the selected work's measurement and removes it for an old or incomplete work", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      const i18n = createInstance();
+      await i18n.init({ resources: { en: { translation: en } }, lng: "en" });
+      const measured = work({}, { peak_vram_bytes: 4_123_456_789, peak_source: "process" });
+      const old = work({ id: "w2" }, { plan_vram_bytes: 4_000_000_000 });
+      const incomplete = work({ id: "w3" }, { peak_vram_bytes: 4_000_000_000 });
+      const render = (item: Work, loaded: Work) => act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(Details, {
+        item, info: { work: loaded, error: null, reload: () => {} }, variant: null,
+      }))));
+      const fact = (label: string) => [...host.querySelectorAll("dt")].find((term) => term.textContent === label)?.nextElementSibling?.textContent;
+      await render(measured, measured);
+      expect(fact(en.runs.col.peak)).toBe("4,123,456,789 B (by the engine's process)");
+      expect(fact(en.viewer.applied.time)).toBe("3.5 s");
+      await render(old, measured);
+      expect(fact(en.runs.col.peak)).toBeUndefined();
+      await render(old, old);
+      expect(fact(en.runs.col.peak)).toBeUndefined();
+      await render(incomplete, incomplete);
+      expect(fact(en.runs.col.peak)).toBeUndefined();
+      expect(fact(en.viewer.applied.time)).toBe("3.5 s");
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
   });
 });
 

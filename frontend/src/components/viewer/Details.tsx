@@ -6,7 +6,7 @@ import { art } from "../../lib/art";
 import { factRows, type FactKey, type FactRow, type LightboxItem } from "./lightboxLogic";
 import type { WorkState } from "./useWork";
 import WorkParent from "./WorkParent";
-import { appliedRows, pngText, reasonOf, ViewerError, type AppliedKey } from "./viewerLogic";
+import { appliedRows, pngText, reasonOf, ViewerError, type AppliedKey, type AppliedRow } from "./viewerLogic";
 
 const FACT_LABELS = {
   model: "library.model", size: "library.size", steps: "create.steps", seed: "library.seed",
@@ -16,11 +16,11 @@ const FACT_LABELS = {
 const APPLIED_LABELS = {
   model: "library.model", family: "viewer.applied.family", engine: "viewer.applied.engine", place: "viewer.applied.place", hash: "viewer.applied.hash",
   size: "library.size", seed: "library.seed", steps: "create.steps", guidance: "viewer.guidance", sampler: "viewer.sampler",
-  scheduler: "viewer.scheduler", loras: "viewer.applied.loras", time: "viewer.applied.time",
+  scheduler: "viewer.scheduler", loras: "viewer.applied.loras", time: "viewer.applied.time", peak: "runs.col.peak",
 } as const satisfies Record<AppliedKey, string>;
 
 const IDENTITY: AppliedKey[] = ["model", "family", "engine", "place", "hash"];
-const MONO: AppliedKey[] = ["size", "seed", "steps", "guidance", "hash", "time"];
+const MONO: AppliedKey[] = ["size", "seed", "steps", "guidance", "hash", "time", "peak"];
 const A1111 = "parameters";
 const OWN = "art-studio";
 
@@ -149,9 +149,14 @@ export default function Details({ item, compared, info, variant, actions, dockHa
   const comparisonRows = (work: LightboxItem) => factRows(work, formatDate)
     .filter(({ key }) => key === "model" || key === "size" || key === "made")
     .map((row) => nameFact(row.key === "size" ? { ...row, value: `${number.format(work.width)} × ${number.format(work.height)}` } : row));
-  const applied = info.work ? appliedRows(info.work) : [];
+  const applied = !item.remote && info.work?.id === item.id ? appliedRows(info.work) : [];
   const prompt = info.work?.recipe.prompt ?? item.prompt;
-  const named = (row: { key: AppliedKey; value: string }) => ({ key: row.key, value: row.value, mono: MONO.includes(row.key), name: t(APPLIED_LABELS[row.key]) });
+  const named = (row: AppliedRow) => ({
+    key: row.key,
+    value: row.key === "peak" ? `${number.format(row.value)} ${t("units.b")} (${t(`runs.source.${row.source}`)})` : row.value,
+    mono: MONO.includes(row.key),
+    name: t(APPLIED_LABELS[row.key]),
+  });
   const extra = actions?.(item);
   const parent = !item.remote && info.work?.id === item.id ? info.work.parent : undefined;
   return (
