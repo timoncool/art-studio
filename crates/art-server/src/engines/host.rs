@@ -676,7 +676,7 @@ impl Engines {
             }
         }
         if plan.seconds.is_none() {
-            if let Some(seconds) = self.journal_seconds(checked.entry, request) {
+            if let Some(seconds) = self.journal_seconds(checked.entry, &checked.manifest, request) {
                 plan.seconds = Some(seconds);
                 time_source = "journal";
             }
@@ -753,12 +753,21 @@ impl Engines {
 
     /// The seconds the request should take from what earlier pictures took here (the journal of runs); `None`
     /// before any was made.
-    fn journal_seconds(&self, entry: &Entry, request: &Request) -> Option<f32> {
+    fn journal_seconds(&self, entry: &Entry, manifest: &EngineManifest, request: &Request) -> Option<f32> {
         if Self::tuned(entry, request) {
             return None;
         }
-        let backend = Self::backend_of(entry)?;
-        self.runs.seconds(&request.family, &backend, request.width, request.height, crate::runs::reference_count(request), request.steps)
+        let backend = backend_of(manifest);
+        if backend.is_empty() || manifest.id.is_empty() || manifest.version.is_empty() {
+            return None;
+        }
+        self.runs.seconds(
+            crate::runs::TimingBuild { engine: &manifest.id, id: &manifest.version, backend: &backend },
+            &request.family,
+            (request.width, request.height),
+            crate::runs::reference_count(request),
+            request.steps,
+        )
     }
 
     /// Whether the request carries LoRAs or settings of the model's own that differ from their defaults (a second
@@ -1956,10 +1965,16 @@ pub(crate) mod tests {
         let mut with_lora = plain.clone();
         with_lora.loras.push(art_engine_api::Lora { path: "style.safetensors".into(), weight: 1.0 });
         assert!(Engines::tuned(entry, &with_lora), "a LoRA slows every step");
-        let timed = crate::runs::Run { family: plain.family.clone(), backend: engines.backend_named(&model.engine), width: 64, height: 64, steps_ms: Some(400), decode_ms: Some(100), steps: 2, ..Default::default() };
+        let manifest = entry.engine.describe();
+        let timed = crate::runs::Run {
+            engine: manifest.id.clone(), build_id: Some(manifest.version.clone()), family: plain.family.clone(),
+            backend: engines.backend_named(&model.engine), width: 64, height: 64, steps_ms: Some(400),
+            decode_ms: Some(100), steps: 2, ..Default::default()
+        };
         engines.runs().record(timed).unwrap();
-        assert!(engines.journal_seconds(entry, &plain).is_some(), "a plain request is timed from the runs");
-        assert_eq!(engines.journal_seconds(entry, &odd), None, "a tuned one is not");
+        assert!(engines.journal_seconds(entry, &manifest, &plain).is_some(), "a plain request is timed from the runs");
+        assert_eq!(engines.journal_seconds(entry, &manifest, &odd), None, "a tuned one is not");
+        assert_eq!(engines.journal_seconds(entry, &manifest, &with_lora), None, "a LoRA request is not");
     }
 
     #[test]
@@ -1968,7 +1983,12 @@ pub(crate) mod tests {
         let request = megapixel(&bench.model);
         assert_eq!(bench.engines.plan(&bench.model, &request).unwrap().time_source, "unknown");
         let backend = bench.engines.backend_named(HEAVY);
-        let made = crate::runs::Run { family: request.family.clone(), backend, width: 1024, height: 1024, steps: 4, steps_ms: Some(4000), decode_ms: Some(500), ..Default::default() };
+        let manifest = bench.engines.entry(HEAVY).unwrap().engine.describe();
+        let made = crate::runs::Run {
+            engine: manifest.id, build_id: Some(manifest.version), family: request.family.clone(),
+            backend, width: 1024, height: 1024, steps: 4, steps_ms: Some(4000), decode_ms: Some(500),
+            ..Default::default()
+        };
         bench.engines.runs().record(made).unwrap();
         let advised = bench.engines.plan(&bench.model, &request).unwrap();
         assert_eq!(advised.time_source, "journal");
