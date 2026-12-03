@@ -15,15 +15,21 @@ function problems(model: ModelCard | undefined): Problem[] {
   const { overview, cards, components } = useFamilies.getState();
   const family = model && model.place === "local" && isNotInstalled(model) ? familyOf(overview, model.family) : null;
   if (!overview || !family) return [];
-  return stopsOf(family).map((stop) => ({
-    id: `parts.${stop.slot}`,
-    blocks: true,
-    words: { key: "create.parts.problem", values: { text: stop.text } },
-    fix: {
-      words: { key: "create.parts.fix", values: { size: fmtBytes(stop.ids.length === 0 ? family.missing_bytes + engineBytes(engineNeed(family, cards, components)) : family.missing.filter((file) => stop.ids.includes(file.id)).reduce((n, file) => n + file.bytes, 0)) } },
-      run: () => useFamilies.getState().askFamily(family.id, stop.ids.length === 0 ? undefined : stop.ids, true),
-    },
-  }));
+  return stopsOf(family).map((stop) => {
+    const problem: Problem = { id: "parts." + stop.slot, blocks: true, words: { key: "create.parts.problem", values: { text: stop.text } } };
+    const occupied = family.files.some((file) => file.slot === stop.slot && file.presence === "unrecognised");
+    if (occupied && stop.ids.length === 0) return problem;
+    const bytes = stop.ids.length === 0
+      ? family.missing_bytes + engineBytes(engineNeed(family, cards, components))
+      : family.missing.filter((file) => stop.ids.includes(file.id)).reduce((n, file) => n + file.bytes, 0);
+    return {
+      ...problem,
+      fix: {
+        words: { key: "create.parts.fix", values: { size: fmtBytes(bytes) } },
+        run: () => useFamilies.getState().askFamily(family.id, stop.ids.length === 0 ? undefined : stop.ids, true),
+      },
+    };
+  });
 }
 
 export const section: Section = {
@@ -34,8 +40,10 @@ export const section: Section = {
     const family = familyOf(useFamilies.getState().overview, model?.family);
     if (!family || family.files_total === 0) return null;
     const wanted = wantedOf(family, null);
-    if (wanted.complete) return { key: "create.parts.summaryDone", values: { count: wanted.total } };
-    return { key: "create.parts.summaryMissing", values: { done: wanted.done, count: wanted.total } };
+    if (wanted.complete && family.blocking.length === 0) return { key: "create.parts.summaryDone", values: { count: wanted.total } };
+    const blocked = new Set(family.blocking.map((part) => part.slot));
+    const unusable = wanted.files.filter((file) => file.presence === "unrecognised" && file.slot && blocked.has(file.slot)).length;
+    return { key: "create.parts.summaryMissing", values: { done: wanted.done - unusable, count: wanted.total } };
   },
   changed: () => false,
   problems,

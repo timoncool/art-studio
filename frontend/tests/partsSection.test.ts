@@ -1,9 +1,15 @@
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ModelCard } from "../src/lib/art";
 import type { FamilyView, Overview, PartFile } from "../src/lib/families";
 import { launchProblems, type Fixes, type LaunchState } from "../src/components/create/launch";
 import { problemsOf } from "../src/components/create/sections";
 import { section } from "../src/components/create/sections/parts";
+import Body from "../src/components/create/sections/parts/Body";
+import en from "../src/locales/en.json";
 import { useFamilies } from "../src/components/models/familiesStore";
 
 const GIB = 1024 ** 3;
@@ -60,5 +66,49 @@ describe("a model that is not installed because a required part is missing", () 
     useFamilies.setState({ quants: { fam: "Q8" } });
     problemsOf(notInstalled, [section])[0].fix?.run();
     expect(useFamilies.getState().asking?.ask).toEqual({ family: "fam", only: ["vae"] });
+  });
+});
+
+describe("content-checked component candidates", () => {
+  const encoder = { ...vae, id: "llm", role: "text_encoder", slot: "llm", name: "Pinned encoder" } as const;
+  const local = { ...encoder, id: "local:models/image/match.safetensors", name: "match.safetensors", presence: "installed" } as const;
+  const occupied = { ...encoder, presence: "unrecognised" } as const;
+  const encoderFamily: FamilyView = {
+    ...family,
+    files: [main, local],
+    slots: [{ slot: "llm", label: "Text encoder", role: "text_encoder", required: true, one_of: null, default: true, encoder: { kind: "qwen3vl", width: 2560 }, choices: [local, occupied, encoder] }],
+    missing: [],
+    missing_bytes: 0,
+    blocking: [],
+  };
+
+  it("names the verified file and the known downloadable choice and omits the incompatible occupant", async () => {
+    const slot = { ...encoderFamily.slots[0], choices: [local, { ...occupied, id: "bad", name: "wrong.safetensors" }, encoder] };
+    useFamilies.setState({ overview: { ...overview, families: [{ ...encoderFamily, slots: [slot] }] } });
+    const i18n = createInstance();
+    await i18n.init({ resources: { en: { translation: en } }, lng: "en", fallbackLng: false });
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const env = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const prior = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = true;
+    try {
+      act(() => root.render(createElement(I18nextProvider, { i18n }, createElement(Body, { model: card(null) }))));
+      expect(host.textContent).toContain(local.name);
+      expect(host.textContent).toContain(encoder.name);
+      expect(host.textContent).not.toContain("wrong.safetensors");
+    } finally {
+      act(() => root.unmount());
+      env.IS_REACT_ACT_ENVIRONMENT = prior;
+    }
+  });
+
+  it("names an occupied incompatible slot, blocks Create and offers no write over the file", () => {
+    const needs = "Fam needs a file: Text encoder.";
+    const blocked = { ...encoderFamily, files: [main, occupied], blocking: [{ slot: "llm", text: needs }] };
+    useFamilies.setState({ overview: { ...overview, families: [blocked] } });
+    expect(launchProblems(state(notInstalled), fixes)).toEqual([expect.objectContaining({ id: "parts.llm", words: { key: "create.parts.problem", values: { text: needs } } })]);
+    expect(problemsOf(notInstalled, [section])[0].fix).toBeUndefined();
+    expect(section.summary?.(notInstalled)).toEqual({ key: "create.parts.summaryMissing", values: { done: 1, count: 2 } });
   });
 });
