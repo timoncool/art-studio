@@ -52,6 +52,10 @@ fn neutral_and_zero_lut_are_byte_exact() {
     let source = varied();
     assert!(Sliders::default().is_neutral());
     assert_eq!(apply(&source, &Look::default(), None).unwrap(), source);
+    let old_sliders = serde_json::from_str(
+        r#"{"lightness":0,"contrast":0,"highlights":0,"shadows":0,"saturation":0,"vibrance":0,"hue":0,"temperature":0,"tint":0,"clarity":0,"sharpness":0}"#,
+    ).unwrap();
+    assert_eq!(adjust(&source, old_sliders), source);
     let lut = parse_cube(&cube(2, "", |_| [1.0, 0.0, 0.0])).unwrap();
     assert_eq!(apply(&source, &Look { lut: Some((lut, 0.0)), ..Look::default() }, None).unwrap(), source);
 }
@@ -72,6 +76,8 @@ fn sliders_change_the_picture_independently() {
             ("temperature", Sliders { temperature: amount, ..Sliders::default() }),
             ("tint", Sliders { tint: amount, ..Sliders::default() }),
             ("clarity", Sliders { clarity: amount, ..Sliders::default() }),
+            ("texture", Sliders { texture: amount, ..Sliders::default() }),
+            ("dehaze", Sliders { dehaze: amount, ..Sliders::default() }),
         ];
         for (name, sliders) in signed {
             let output = adjust(&source, sliders);
@@ -140,6 +146,65 @@ fn clarity_scales_its_band_and_can_soften_it() {
 }
 
 #[test]
+fn guided_bands_leave_flat_colours_and_preserve_edge_polarity() {
+    let flat = picture(8, 8, |x, y| [64, 128, 192, (x + 8 * y) as u8]);
+    let checker = picture(8, 8, |x, y| {
+        let level = if (x + y) % 2 == 0 { 96 } else { 160 };
+        [level, level, level, (x + 8 * y) as u8]
+    });
+    let step = edge();
+    for amount in [-1.0, 1.0] {
+        for sliders in [
+            Sliders { clarity: amount, ..Sliders::default() },
+            Sliders { texture: amount, ..Sliders::default() },
+            Sliders { dehaze: amount, ..Sliders::default() },
+        ] {
+            assert_eq!(adjust(&flat, sliders), flat);
+            let filtered_checker = adjust(&checker, sliders);
+            assert_ne!(filtered_checker, checker);
+            for y in 0..checker.height {
+                for x in (0..checker.width).step_by(2) {
+                    let left = filtered_checker.pixel(x, y)[0];
+                    let right = filtered_checker.pixel(x + 1, y)[0];
+                    assert_eq!(left < right, y % 2 == 0);
+                    assert_ne!(left, right);
+                }
+            }
+            let filtered_step = adjust(&step, sliders);
+            assert_ne!(filtered_step, step);
+            for x in 1..step.width {
+                if step.pixel(x - 1, 1)[0] < step.pixel(x, 1)[0] {
+                    assert!(filtered_step.pixel(x - 1, 1)[0] <= filtered_step.pixel(x, 1)[0]);
+                }
+            }
+            for (source, filtered) in [(&checker, filtered_checker), (&step, filtered_step)] {
+                let (input, _) = source.data.as_chunks::<4>();
+                let (output, _) = filtered.data.as_chunks::<4>();
+                for (original, actual) in input.iter().zip(output) {
+                    assert_eq!(original[3], actual[3]);
+                    assert!(original[0].abs_diff(actual[0]) <= 40);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn invalid_guided_amounts_are_refused() {
+    let source = edge();
+    for amount in [f32::NAN, f32::INFINITY, -1.01, 1.01] {
+        for sliders in [
+            Sliders { clarity: amount, ..Sliders::default() },
+            Sliders { texture: amount, ..Sliders::default() },
+            Sliders { dehaze: amount, ..Sliders::default() },
+        ] {
+            let look = Look { sliders, lut: None };
+            assert_eq!(apply(&source, &look, None).unwrap_err().code, "colour_bad_slider");
+        }
+    }
+}
+
+#[test]
 fn full_sharpness_does_not_invert_the_edge() {
     let source = edge();
     assert_eq!(adjust(&source, Sliders { sharpness: 0.0, ..Sliders::default() }), source);
@@ -171,8 +236,13 @@ fn applies_stages_in_order() {
     let graded = adjust(&source, grade);
     let mapped = apply(&graded, &lut_only, None).unwrap();
     let clarified = adjust(&mapped, Sliders { clarity: 0.5, ..Sliders::default() });
-    let expected = adjust(&clarified, sharpen);
-    let look = Look { sliders: Sliders { clarity: 0.5, sharpness: 1.0, ..grade }, ..lut_only };
+    let texture = Sliders { texture: -0.6, ..Sliders::default() };
+    let dehaze = Sliders { dehaze: 0.7, ..Sliders::default() };
+    let textured = adjust(&clarified, texture);
+    let dehazed = adjust(&textured, dehaze);
+    assert_ne!(dehazed, adjust(&adjust(&clarified, dehaze), texture));
+    let expected = adjust(&dehazed, sharpen);
+    let look = Look { sliders: Sliders { clarity: 0.5, texture: -0.6, dehaze: 0.7, sharpness: 1.0, ..grade }, ..lut_only };
     assert_eq!(apply(&source, &look, None).unwrap(), expected);
 }
 
@@ -216,7 +286,10 @@ fn cube_errors_name_the_line() {
 #[test]
 fn mask_blends_the_final_effect_without_touching_alpha() {
     let source = varied();
-    let look = Look { sliders: Sliders { hue: 0.5, clarity: 0.5, sharpness: 0.5, ..Sliders::default() }, lut: None };
+    let look = Look {
+        sliders: Sliders { hue: 0.5, clarity: 0.5, texture: -0.5, dehaze: 0.5, sharpness: 0.5, ..Sliders::default() },
+        lut: None,
+    };
     let full = apply(&source, &look, None).unwrap();
     let mask: Vec<_> = [0, 128, 255].into_iter().cycle().take(source.data.len() / 4).collect();
     let masked = apply(&source, &look, Some(&mask)).unwrap();

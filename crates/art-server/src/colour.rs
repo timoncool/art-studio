@@ -1,10 +1,20 @@
-//! Colour and detail of a picture: the grade in OKLab, clarity, sharpness and LUTs, in the order the spec fixes.
+//! Colour pipeline: OKLab grade, LUT, guided clarity, texture, dehaze, sharpness, then coverage.
 
 use art_engine_api::Pixels;
 use serde::{Deserialize, Serialize};
 
 mod clarity;
-mod grade;
+mod grade {
+    include!("colour/grade.rs");
+
+    pub(super) fn read_oklab(pixel: &[u8]) -> [f32; 3] {
+        linear_to_oklab(rgb(pixel).map(srgb_to_linear))
+    }
+
+    pub(super) fn write_oklab(pixel: &mut [u8], lab: [f32; 3]) {
+        pixel[..3].copy_from_slice(&oklab_to_linear(lab).map(|value| unit_byte(linear_to_srgb(value))));
+    }
+}
 mod lut;
 mod sharpen;
 #[cfg(test)]
@@ -27,6 +37,8 @@ pub(crate) struct Sliders {
     pub(crate) temperature: f32,
     pub(crate) tint: f32,
     pub(crate) clarity: f32,
+    pub(crate) texture: f32,
+    pub(crate) dehaze: f32,
     pub(crate) sharpness: f32,
 }
 
@@ -36,7 +48,7 @@ impl Sliders {
     }
 
     fn has_grade(&self) -> bool {
-        !Self { clarity: 0.0, sharpness: 0.0, ..*self }.is_neutral()
+        !Self { clarity: 0.0, texture: 0.0, dehaze: 0.0, sharpness: 0.0, ..*self }.is_neutral()
     }
 
     fn validate(&self) -> Result<(), ColourError> {
@@ -51,6 +63,8 @@ impl Sliders {
             ("temperature", self.temperature),
             ("tint", self.tint),
             ("clarity", self.clarity),
+            ("texture", self.texture),
+            ("dehaze", self.dehaze),
         ] {
             if !(-1.0..=1.0).contains(&value) {
                 return Err(ColourError::new("colour_bad_slider", format!("{name} must be in -1..=1, got {value}")));
@@ -127,9 +141,7 @@ pub(crate) fn apply(picture: &Pixels, look: &Look, mask: Option<&[u8]>) -> Resul
     if let Some((lut, intensity)) = lut {
         lut.apply(&mut output, *intensity);
     }
-    if sliders.clarity != 0.0 {
-        clarity::apply(&mut output, sliders.clarity);
-    }
+    clarity::apply(&mut output, sliders);
     if sliders.sharpness != 0.0 {
         sharpen::apply(&mut output, sliders.sharpness);
     }
