@@ -137,9 +137,10 @@ describe("library grid", () => {
     await click(buttons[3]);
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("d", buttons[3]);
     await render(works.filter(({ id }) => id !== "d"));
-    expect(tiles().map(({ tabIndex }) => tabIndex)).toEqual([0, -1, -1, -1]);
-    await key(tiles()[0], "ArrowRight");
-    expect(document.activeElement).toBe(tiles()[1]);
+    expect(tiles().map(({ tabIndex }) => tabIndex)).toEqual([-1, -1, -1, 0]);
+    expect(document.activeElement).toBe(tiles()[3]);
+    await key(tiles()[3], "ArrowLeft");
+    expect(document.activeElement).toBe(tiles()[2]);
   });
 
   it("selects only visible works with either command modifier", async () => {

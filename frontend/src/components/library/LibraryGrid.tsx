@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { art, type WorkSummary } from "../../lib/art";
 import { extendTo, NO_SELECTION, pick, selectAll, toggle, type Selection } from "../create/feedLogic";
 
@@ -33,6 +33,8 @@ export default function LibraryGrid({
   const selected = new Set(selection.cells);
   const hasSelection = order.some((id) => selected.has(id));
   const [focused, setFocused] = useState<string | null>(null);
+  const focusedControl = useRef<{ id: string; element: Element } | null>(null);
+  const previousOrder = useRef(order);
   const pointerStart = useRef<{ from: string | null; ctrl: boolean } | null>(null);
   const active = focused !== null && order.includes(focused) ? focused : order[0] ?? null;
   const number = new Intl.NumberFormat(locale);
@@ -42,6 +44,30 @@ export default function LibraryGrid({
       .find((button) => button.dataset.workId === id);
     tile?.focus();
   }
+
+  useLayoutEffect(() => {
+    const before = previousOrder.current;
+    previousOrder.current = order;
+    const control = focusedControl.current;
+    if (control === null || control.element.isConnected) return;
+    focusedControl.current = null;
+
+    const grid = gridRef.current;
+    if (!grid || order.length === 0 || order.includes(control.id)) return;
+    if (grid.ownerDocument.activeElement !== grid.ownerDocument.body) return;
+
+    const index = before.indexOf(control.id);
+    const visible = new Set(order);
+    for (let distance = 1; distance < before.length; distance += 1) {
+      const next = before[index + distance];
+      const previous = before[index - distance];
+      const sibling = visible.has(next) ? next : previous;
+      if (!visible.has(sibling)) continue;
+      focusTile(grid, sibling);
+      return;
+    }
+    focusTile(grid, order[Math.max(0, Math.min(index, order.length - 1))]);
+  });
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey) return;
@@ -88,7 +114,8 @@ export default function LibraryGrid({
 
   return (
     <div className="lb-grid" role="list" ref={gridRef} data-aspect={aspect} data-has-selection={hasSelection}
-      style={{ "--lb-tile-size": `${size}px` } as CSSProperties} onKeyDown={onKeyDown}>
+      style={{ "--lb-tile-size": `${size}px` } as CSSProperties} onKeyDown={onKeyDown}
+      onBlur={() => { focusedControl.current = null; }}>
       {works.map((work) => {
         const { id } = work;
         const title = titleOf(work);
@@ -97,12 +124,16 @@ export default function LibraryGrid({
         const tabIndex = active === id ? 0 : -1;
         return (
           <div key={id} className="lb-cell" role="listitem" data-selected={checked}
+            onFocus={(event) => {
+              focusedControl.current = { id, element: event.target };
+              setFocused(id);
+            }}
             onPointerDown={(event) => {
               pointerStart.current = event.shiftKey ? { from: active, ctrl: event.ctrlKey || event.metaKey } : null;
             }}
             onPointerCancel={() => { pointerStart.current = null; }}>
             <button type="button" className="lb-tile" data-work-id={id} title={title} tabIndex={tabIndex}
-              aria-label={title} aria-describedby={dimensionId} onFocus={() => setFocused(id)}
+              aria-label={title} aria-describedby={dimensionId}
               onClick={(event) => {
                 const from = pointerStart.current?.from ?? active;
                 pointerStart.current = null;
@@ -115,7 +146,6 @@ export default function LibraryGrid({
             </button>
             <label className="lb-pick">
               <input type="checkbox" aria-label={pickLabel(title)} checked={checked} tabIndex={tabIndex}
-                onFocus={() => setFocused(id)}
                 onChange={(event) => {
                   const start = pointerStart.current;
                   pointerStart.current = null;
