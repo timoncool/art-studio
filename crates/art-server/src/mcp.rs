@@ -136,6 +136,31 @@ fn tool_json(id: Value, value: Value) -> Response {
     }
 }
 
+const MAX_PIPELINE_STRUCTURED_BYTES: usize = 3 * 1024 * 1024;
+
+fn tool_json_for(name: &str, id: Value, value: Value) -> Response {
+    if !matches!(name, "pipeline_create" | "pipeline_get" | "pipeline_update") {
+        return tool_json(id, value);
+    }
+    let compact = match serde_json::to_string(&value) {
+        Ok(text) => text,
+        Err(error) => return tool_result(id, format!("Could not encode pipeline definition: {error}"), None, true),
+    };
+    if compact.len() > MAX_PIPELINE_STRUCTURED_BYTES {
+        return tool_result(
+            id,
+            format!("Pipeline definition exceeds the structured result limit of {MAX_PIPELINE_STRUCTURED_BYTES} bytes."),
+            None,
+            true,
+        );
+    }
+    let text = match serde_json::to_string_pretty(&value) {
+        Ok(text) => text,
+        Err(error) => return tool_result(id, format!("Could not encode pipeline definition: {error}"), None, true),
+    };
+    tool_result(id, cut(text), Some(value), false)
+}
+
 /// The window's answer as a tool's: a picture it took as an image the agent sees, text as text,
 /// and anything else as structured content.
 fn window_reply(id: Value, result: Value) -> Response {
@@ -335,7 +360,7 @@ async fn handle_message(headers: HeaderMap, body: axum::body::Bytes) -> Response
             };
             let answer = run_for_agent(tool, &args, &pose_validation).await;
             match answer {
-                Ok(Answer::Json(value)) => tool_json(id, value),
+                Ok(Answer::Json(value)) => tool_json_for(name, id, value),
                 Ok(Answer::Text(text)) => tool_result(id, text, None, false),
                 Ok(Answer::Image { data, mime, text }) => rpc(
                     id,
@@ -361,6 +386,61 @@ mod tests {
         let response = handle_message(HeaderMap::new(), body.to_string().into()).await;
         assert_eq!(response.status(), StatusCode::OK);
         serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1 << 22).await.unwrap()).unwrap()
+    }
+
+    async fn decoded_response(response: Response) -> Value {
+        serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 8 << 20).await.unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn pipeline_json_keeps_complete_structure_when_only_readable_text_is_cut() {
+        let value = json!({
+            "id": "pipeline-a",
+            "revision": 7,
+            "steps": [{"id": "a", "recipe": {"prompt": "雪".repeat(LIMIT)}}],
+            "pins": [],
+            "edges": [{"from": {"step": "a", "port": "image"}, "to": {"step": "b", "port": "source"}}]
+        });
+        for name in ["pipeline_create", "pipeline_get", "pipeline_update"] {
+            let response = decoded_response(tool_json_for(name, json!(17), value.clone())).await;
+            assert_eq!(response["id"], 17);
+            assert_eq!(response["result"]["isError"], false);
+            assert_eq!(response["result"]["structuredContent"], value);
+            let text = response["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains("(cut:"));
+            assert!(text.len() <= LIMIT + 40);
+            assert!(text.is_char_boundary(text.len()));
+            assert_eq!(response["result"]["resultType"], "complete");
+        }
+    }
+
+    #[tokio::test]
+    async fn pipeline_json_has_an_inclusive_compact_byte_limit() {
+        let empty = json!({"payload": ""});
+        let overhead = serde_json::to_string(&empty).unwrap().len();
+        let value = json!({"payload": "x".repeat(MAX_PIPELINE_STRUCTURED_BYTES - overhead)});
+        assert_eq!(serde_json::to_string(&value).unwrap().len(), MAX_PIPELINE_STRUCTURED_BYTES);
+        let response = decoded_response(tool_json_for("pipeline_get", json!(18), value.clone())).await;
+        assert_eq!(response["result"]["isError"], false);
+        assert_eq!(response["result"]["structuredContent"], value);
+        let too_large = json!({"payload": "x".repeat(MAX_PIPELINE_STRUCTURED_BYTES - overhead + 1)});
+        let refused = decoded_response(tool_json_for("pipeline_get", json!(19), too_large)).await;
+        assert_eq!(refused["id"], 19);
+        assert_eq!(refused["result"]["isError"], true);
+        assert!(refused["result"].get("structuredContent").is_none());
+        assert!(refused["result"]["content"][0]["text"].as_str().unwrap().contains("structured result limit"));
+    }
+
+    #[tokio::test]
+    async fn bounded_pipeline_structure_does_not_expand_other_tools() {
+        let value = json!({"payload": "x".repeat(LIMIT + 100)});
+        let old = decoded_response(tool_json_for("pipelines_list", json!(20), value)).await;
+        assert_eq!(old["result"]["isError"], false);
+        assert!(old["result"].get("structuredContent").is_none());
+        let small = json!({"id": "small", "revision": 1, "steps": [], "pins": []});
+        let response = decoded_response(tool_json_for("pipeline_get", json!(21), small.clone())).await;
+        assert_eq!(response["result"]["structuredContent"], small);
+        assert_eq!(response["result"]["content"][0]["text"], serde_json::to_string_pretty(&small).unwrap());
     }
 
     #[tokio::test]

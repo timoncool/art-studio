@@ -38,6 +38,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Complete scenario data for agents:** MCP keeps the full bounded definition of a saved scenario when its readable response is shortened.
 - **Canvas result origin:** Reopening a saved Canvas preserves the source and region of an accepted generated layer.
 - **Upscale recovery:** A saved setup can be edited before retrying, and settings for a different source are refused.
 - **Create plan:** The displayed Grid plan refreshes when the Avoid prompt changes.
