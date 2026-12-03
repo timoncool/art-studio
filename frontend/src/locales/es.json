@@ -1450,6 +1450,20 @@
     "retry": "Reintentar"
   },
   "library": {
+    "promptGroups": {
+      "viewLabel": "Vista de la biblioteca",
+      "works": "Obras",
+      "prompts": "Peticiones",
+      "exact": "Petición exacta",
+      "clearExact": "Quitar la petición exacta",
+      "loading": "Cargando peticiones…",
+      "empty": "No hay peticiones que coincidan con los filtros.",
+      "failed": "No se pudieron cargar las peticiones.",
+      "moreFailed": "No se pudieron cargar más peticiones.",
+      "uses_one": "{{formatted}} obra",
+      "uses_many": "{{formatted}} obras",
+      "uses_other": "{{formatted}} obras"
+    },
     "savedViews": {
       "label": "Búsquedas guardadas",
       "name": "Nombre de la búsqueda",

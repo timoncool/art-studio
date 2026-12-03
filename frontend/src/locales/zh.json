@@ -1422,6 +1422,18 @@
     "retry": "重试"
   },
   "library": {
+    "promptGroups": {
+      "viewLabel": "作品库视图",
+      "works": "作品",
+      "prompts": "提示词",
+      "exact": "精确提示词",
+      "clearExact": "清除精确提示词",
+      "loading": "正在加载提示词…",
+      "empty": "没有符合当前筛选条件的提示词。",
+      "failed": "无法加载提示词。",
+      "moreFailed": "无法加载更多提示词。",
+      "uses_other": "{{formatted}} 个作品"
+    },
     "savedViews": {
       "label": "已保存的搜索",
       "name": "搜索名称",

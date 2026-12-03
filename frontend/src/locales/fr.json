@@ -1450,6 +1450,20 @@
     "retry": "Réessayer"
   },
   "library": {
+    "promptGroups": {
+      "viewLabel": "Affichage de la bibliothèque",
+      "works": "Œuvres",
+      "prompts": "Prompts utilisés",
+      "exact": "Prompt exact",
+      "clearExact": "Retirer le prompt exact",
+      "loading": "Chargement des prompts…",
+      "empty": "Aucun prompt ne correspond aux filtres actuels.",
+      "failed": "Impossible de charger les prompts.",
+      "moreFailed": "Impossible de charger d’autres prompts.",
+      "uses_one": "{{formatted}} œuvre",
+      "uses_many": "{{formatted}} œuvres",
+      "uses_other": "{{formatted}} œuvres"
+    },
     "savedViews": {
       "label": "Recherches enregistrées",
       "name": "Nom de la recherche",

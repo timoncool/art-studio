@@ -1436,6 +1436,19 @@
     "retry": "Try again"
   },
   "library": {
+    "promptGroups": {
+      "viewLabel": "Library view",
+      "works": "Works",
+      "prompts": "Prompts",
+      "exact": "Exact prompt",
+      "clearExact": "Clear exact prompt",
+      "loading": "Loading prompts…",
+      "empty": "No prompts match the current filters.",
+      "failed": "Couldn’t load prompts.",
+      "moreFailed": "Couldn’t load more prompts.",
+      "uses_one": "{{formatted}} work",
+      "uses_other": "{{formatted}} works"
+    },
     "savedViews": {
       "label": "Saved searches",
       "name": "Search name",
