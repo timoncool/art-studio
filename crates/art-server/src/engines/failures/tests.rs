@@ -96,6 +96,34 @@ fn linux_commands_are_for_the_family_of_the_system() {
 }
 
 #[test]
+fn a_glibc_version_error_offers_only_a_supported_system_package_update() {
+    let _language = crate::i18n::test_language("en");
+    let say = |os_release, detail| explain_engine("engine_library_failed", detail, Distro::of(os_release)).unwrap();
+    let glibc = "/lib/libc.so.6: version 'GLIBC_2.38' not found (required by /a/libvulkan.so.1)";
+    for (os_release, expected) in [
+        ("ID='ubuntu'\nID_LIKE=debian\n", "sudo apt install --only-upgrade libc6"),
+        ("ID=\"fedora\"\n", "sudo dnf upgrade glibc"),
+    ] {
+        let help = say(os_release, glibc);
+        assert_eq!(help.cause, "glibc");
+        assert_eq!(help.command.as_deref(), Some(expected));
+        assert!(help.text.contains("build of the engine made for older systems"));
+        assert_eq!(help.text.lines().last(), Some(expected));
+    }
+
+    for os_release in ["ID=custom\n", "ID=arch\n", "ID=opensuse-tumbleweed\n"] {
+        let help = say(os_release, glibc);
+        assert_eq!(help.command, None);
+        assert!(help.text.contains("build of the engine made for older systems"));
+    }
+    let cxx = say("ID=ubuntu\n", "/lib/libstdc++.so.6: version 'GLIBCXX_3.4.30' not found");
+    assert_eq!(cxx.command, None);
+    let windows = say("ID=ubuntu\n", r"C:\a\stable-diffusion.dll: The specified module could not be found. (os error 126)");
+    assert_eq!(windows.cause, "dll_not_found");
+    assert_eq!(windows.command, None);
+}
+
+#[test]
 fn the_start_failures_of_the_engine_are_told_with_their_details() {
     let _language = crate::i18n::test_language("en");
     let missing = explain_engine("engine_library_missing", r"D:\models\engine\sd-vulkan\stable-diffusion.dll", Distro::Other).unwrap();

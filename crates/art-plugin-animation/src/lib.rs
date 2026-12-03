@@ -10,6 +10,8 @@ mod schedule;
 pub use deforum::parse_deforum;
 pub use mcp::serve;
 pub use parseq::parse_parseq;
+pub use preview_sequence::{PreviewFrame, PreviewSequence, PreviewSequenceError};
+pub use render_plan::{FrameRate, RenderPlan, RenderPlanError};
 
 pub use schedule::{
     sample, Channel, FrameSample, Interpolation, Keyframe, PromptKeyframe, Schedule, ScheduleError,

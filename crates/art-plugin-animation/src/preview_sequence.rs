@@ -60,7 +60,7 @@ impl<'a> PreviewSequence<'a> {
         })
     }
 
-    #[cfg(test)]
+    /// Sample each frame on demand in playback order without allocating frame images.
     pub fn frames(
         &self,
     ) -> impl ExactSizeIterator<Item = Result<PreviewFrame, ScheduleError>> + '_ {

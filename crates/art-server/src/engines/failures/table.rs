@@ -23,7 +23,12 @@ pub(crate) enum Distro {
 impl Distro {
     /// From the text of `/etc/os-release`: `ID` and `ID_LIKE` name the family.
     pub(crate) fn of(os_release: &str) -> Distro {
-        let value = |key: &str| os_release.lines().find_map(|line| line.strip_prefix(key)).map(|v| v.trim().trim_matches('"').to_ascii_lowercase()).unwrap_or_default();
+        let value = |key: &str| {
+            let raw = os_release.lines().find_map(|line| line.strip_prefix(key)).unwrap_or("").trim();
+            let unquoted = raw.strip_prefix('"').and_then(|value| value.strip_suffix('"'))
+                .or_else(|| raw.strip_prefix('\'').and_then(|value| value.strip_suffix('\'')));
+            unquoted.unwrap_or(raw).to_ascii_lowercase()
+        };
         let words = format!("{} {}", value("ID="), value("ID_LIKE="));
         let has = |names: &[&str]| words.split_whitespace().any(|word| names.contains(&word));
         if has(&["debian", "ubuntu", "linuxmint", "pop"]) {
@@ -40,11 +45,14 @@ impl Distro {
     }
 
     pub(crate) fn this_system() -> Distro {
+        if !cfg!(target_os = "linux") {
+            return Distro::Other;
+        }
         std::fs::read_to_string("/etc/os-release").map(|text| Distro::of(&text)).unwrap_or(Distro::Other)
     }
 }
 
-/// The command that installs `library` (`libgomp` or `libvulkan`) on `distro`; none for a family not known.
+/// A package command for the distro's own repositories.
 pub(crate) fn linux_command(library: &str, distro: Distro) -> Option<String> {
     let package = match (library, distro) {
         ("libgomp", Distro::Debian) => "sudo apt install libgomp1",
@@ -55,6 +63,8 @@ pub(crate) fn linux_command(library: &str, distro: Distro) -> Option<String> {
         ("libvulkan", Distro::Fedora) => "sudo dnf install vulkan-loader",
         ("libvulkan", Distro::Arch) => "sudo pacman -S vulkan-icd-loader",
         ("libvulkan", Distro::Suse) => "sudo zypper install libvulkan1",
+        ("glibc", Distro::Debian) => "sudo apt install --only-upgrade libc6",
+        ("glibc", Distro::Fedora) => "sudo dnf upgrade glibc",
         _ => return None,
     };
     Some(package.to_string())
@@ -118,8 +128,16 @@ fn in_brackets(names: &[String]) -> String {
     }
 }
 
+fn missing_glibc_version(detail: &str) -> bool {
+    static VERSION: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    VERSION.get_or_init(|| {
+        regex::Regex::new(r#"version [\x60'"]?glibc_[0-9]+(?:\.[0-9]+)+['"]? not found"#)
+            .expect("glibc version pattern")
+    }).is_match(detail)
+}
+
 /// What an error of the engine means, told with an action; none when the error has no cause here that the person
-/// can act on, so the engine's own words stay. `os_release` is the text of `/etc/os-release` on Linux.
+/// can act on, so the engine's own words stay.
 pub(crate) fn explain_engine(code: &str, detail: &str, distro: Distro) -> Option<Explained> {
     let lower = detail.to_ascii_lowercase();
     match code {
@@ -128,6 +146,16 @@ pub(crate) fn explain_engine(code: &str, detail: &str, distro: Distro) -> Option
         "engine_library_missing" => Some(Explained { cause: "engine_missing", text: t!("failure-engine-missing", path = detail.to_string()), command: None }),
         "engine_version_unknown" => Some(Explained { cause: "wrong_build", text: t!("failure-wrong-build", commit = detail.to_string()), command: None }),
         "engine_library_failed" => {
+            let needs_glibc = missing_glibc_version(&lower);
+            if needs_glibc || lower.contains("glibcxx_") || lower.contains("cxxabi_") {
+                let mut text = t!("failure-glibc");
+                let command = needs_glibc.then(|| linux_command("glibc", distro)).flatten();
+                if let Some(command) = &command {
+                    text.push_str("\n\n");
+                    text.push_str(command);
+                }
+                return Some(Explained { cause: "glibc", text, command });
+            }
             if lower.contains("libgomp") {
                 let command = linux_command("libgomp", distro);
                 let text = match &command {
@@ -143,9 +171,6 @@ pub(crate) fn explain_engine(code: &str, detail: &str, distro: Distro) -> Option
                     None => t!("failure-libvulkan-generic"),
                 };
                 return Some(Explained { cause: "libvulkan", text, command });
-            }
-            if lower.contains("glibc_") || lower.contains("glibcxx_") || lower.contains("cxxabi_") {
-                return Some(Explained { cause: "glibc", text: t!("failure-glibc"), command: None });
             }
             if lower.contains("os error 193") || lower.contains("not a valid win32") || lower.contains("wrong elf class") || lower.contains("invalid elf header") || lower.contains("exec format") {
                 return Some(Explained { cause: "bad_image", text: t!("failure-bad-image"), command: None });
