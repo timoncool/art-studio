@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BUILT_IN_ID, BUILT_IN_PANELS, cleanName, differs, nameProblem, panelsOf, parseKept, registerPanel, slotId, useLayouts, without, withAdded, withPanels, type Kept } from "../src/lib/layouts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BUILT_IN_ID, BUILT_IN_PANELS, cleanName, differs, nameProblem, panelsOf, parseKept, registerPanel, slotId, snapshotOf, useLayouts, without, withAdded, withPanels, type Kept, type PanelGeometry } from "../src/lib/layouts";
 import { useUndo } from "../src/lib/undo";
 
 const wide = { id: "a", name: "Wide", panels: { "create.tasks": true, "create.settings": false, help: false } };
 const kept: Kept = { custom: [wide], active: "a" };
+const settingsGeometry = { placement: "dock", dockWidth: 360, x: 22, y: 40 } satisfies PanelGeometry;
+const tasksGeometry = { placement: "floating", dockWidth: 480, x: -31, y: 130 } satisfies PanelGeometry;
 
 describe("layouts as data", () => {
   it("tells panels that differ from the saved ones, leaving out a panel the layout does not name", () => {
@@ -44,6 +46,15 @@ describe("layouts as data", () => {
     expect(() => parseKept(JSON.stringify({ custom: [{ id: "a", name: "x", panels: { help: "yes" } }], active: "a" }))).toThrow();
     expect(() => parseKept("not json")).toThrow();
   });
+
+  it.each([
+    "null", "[]", '{"help":[]}', '{"help":null}', '{"help":{"placement":"overlay"}}',
+    '{"help":{"dockWidth":"320"}}', '{"help":{"x":1e400}}', '{"help":{"y":null}}',
+  ])("refuses invalid layout geometry: %s", (geometry) => {
+    const layout = JSON.stringify(wide).slice(0, -1);
+    expect(() => parseKept(`{"custom":[${layout},"geometry":${geometry}}],"active":"a"}`))
+      .toThrow("a layout with invalid panel geometry");
+  });
 });
 
 describe("layouts in the window", () => {
@@ -55,6 +66,18 @@ describe("layouts in the window", () => {
     write: (value: boolean) => { open[id] = value; listeners.forEach((tell) => tell()); },
     subscribe: (changed: () => void) => { listeners.add(changed); return () => { listeners.delete(changed); }; },
   });
+  const geometryPort = (id: string, initial: PanelGeometry) => {
+    let raw = initial;
+    return {
+      ...port(id),
+      readGeometry: () => raw,
+      writeGeometry: (value: PanelGeometry) => {
+        raw = value;
+        listeners.forEach((tell) => tell());
+      },
+      displayedWidth: (limit: number) => Math.min(raw.dockWidth!, limit),
+    };
+  };
   let stops: (() => void)[] = [];
   const undoLast = () => useUndo.getState().takeBackLast();
 
@@ -118,6 +141,81 @@ describe("layouts in the window", () => {
     expect(open["create.settings"]).toBe(true);
   });
 
+  it("applies and undoes independent geometry, visibility and the active tab together", () => {
+    const settings = geometryPort("create.settings", settingsGeometry);
+    const tasks = geometryPort("create.tasks", tasksGeometry);
+    stops.push(registerPanel(settings), registerPanel(tasks));
+    settings.write(true);
+    useLayouts.getState().saveAs("Wide");
+    const saved = useLayouts.getState().kept.custom[0];
+    expect(saved.geometry).toEqual({ [settings.id]: settingsGeometry, [tasks.id]: tasksGeometry });
+
+    useLayouts.getState().apply(BUILT_IN_ID);
+    expect(settings.readGeometry()).toEqual(settingsGeometry);
+    expect(tasks.readGeometry()).toEqual(tasksGeometry);
+    const beforeSettings = { placement: "floating", dockWidth: 395 } satisfies PanelGeometry;
+    const beforeTasks = { placement: "dock", dockWidth: 520, x: 140, y: 180 } satisfies PanelGeometry;
+    settings.writeGeometry(beforeSettings);
+    tasks.writeGeometry(beforeTasks);
+
+    const observed: unknown[] = [];
+    stops.push(useLayouts.subscribe((state, previous) => {
+      if (state.now !== previous.now) observed.push({
+        active: state.kept.active, settingsOpen: state.now[settings.id], geometry: state.nowGeometry,
+      });
+    }));
+    useLayouts.getState().apply(saved.id);
+    expect(undoLast()).toBe(true);
+    expect(observed).toEqual([
+      { active: saved.id, settingsOpen: true, geometry: saved.geometry },
+      { active: BUILT_IN_ID, settingsOpen: false, geometry: { [settings.id]: beforeSettings, [tasks.id]: beforeTasks } },
+    ]);
+  });
+
+  it("reverts only saved and supported fields and detects geometry-only changes", () => {
+    const settings = geometryPort("create.settings", settingsGeometry);
+    const tasks = geometryPort("create.tasks", tasksGeometry);
+    stops.push(registerPanel(settings), registerPanel(tasks));
+    const geometry = { [settings.id]: { dockWidth: 300 }, help: { placement: "floating" } };
+    const partial = parseKept(JSON.stringify({ ...kept, custom: [{ ...wide, panels: {}, geometry }] }));
+    useLayouts.setState({ kept: partial });
+    const saved = partial.custom[0];
+
+    expect(differs(saved.panels, useLayouts.getState().now, saved.geometry, useLayouts.getState().nowGeometry)).toBe(true);
+    useLayouts.getState().revert();
+    expect(settings.readGeometry()).toEqual({ ...settingsGeometry, dockWidth: 300 });
+    expect(tasks.readGeometry()).toBe(tasksGeometry);
+    expect(open.help).toBe(false);
+
+    settings.writeGeometry({ ...settings.readGeometry(), x: 456 });
+    expect(settings.displayedWidth(200)).toBe(200);
+    expect(differs(saved.panels, useLayouts.getState().now, saved.geometry, useLayouts.getState().nowGeometry)).toBe(false);
+    expect(undoLast()).toBe(true);
+    expect(settings.readGeometry()).toEqual(settingsGeometry);
+  });
+
+  it("restores only visibility from a legacy layout", () => {
+    const tasks = geometryPort("create.tasks", tasksGeometry);
+    stops.push(registerPanel(tasks));
+    useLayouts.setState({ kept: parseKept(JSON.stringify(kept)) });
+    useLayouts.getState().restore();
+    expect(tasks.read()).toBe(true);
+    expect(tasks.readGeometry()).toBe(tasksGeometry);
+  });
+
+  it("saves geometry changes and undoes the saved snapshot edit", () => {
+    const settings = geometryPort("create.settings", settingsGeometry);
+    stops.push(registerPanel(settings));
+    useLayouts.getState().saveAs("Mine");
+    const { active } = useLayouts.getState().kept;
+    settings.writeGeometry({ ...settingsGeometry, dockWidth: 410 });
+    useLayouts.getState().save();
+    expect(snapshotOf(useLayouts.getState().kept, active)?.geometry?.[settings.id].dockWidth).toBe(410);
+    expect(undoLast()).toBe(true);
+    expect(snapshotOf(useLayouts.getState().kept, active)?.geometry?.[settings.id]).toEqual(settingsGeometry);
+    expect(settings.readGeometry().dockWidth).toBe(410);
+  });
+
   it("saves over the person's layout and takes that back", () => {
     useLayouts.getState().saveAs("Mine");
     const id = useLayouts.getState().kept.custom[0].id;
@@ -143,5 +241,27 @@ describe("layouts in the window", () => {
     useLayouts.getState().saveAs("One");
     useLayouts.getState().saveAs("one");
     expect(useLayouts.getState().kept.custom).toHaveLength(1);
+  });
+
+  it("loads and restores raw geometry and visibility after a restart", async () => {
+    const settings = geometryPort("create.settings", settingsGeometry);
+    const tasks = geometryPort("create.tasks", tasksGeometry);
+    stops.push(registerPanel(settings), registerPanel(tasks));
+    tasks.write(true);
+    expect(settings.displayedWidth(240)).toBe(240);
+    useLayouts.getState().saveAs("Wide");
+    const saved = useLayouts.getState().kept;
+
+    vi.resetModules();
+    const fresh = await import("../src/lib/layouts");
+    const freshSettings = geometryPort(settings.id, { dockWidth: 200 });
+    const freshTasks = geometryPort(tasks.id, { dockWidth: 230 });
+    tasks.write(false);
+    stops.push(fresh.registerPanel(freshSettings), fresh.registerPanel(freshTasks));
+    expect(fresh.useLayouts.getState().kept).toEqual(saved);
+    fresh.useLayouts.getState().restore();
+    expect(freshSettings.readGeometry()).toEqual(settingsGeometry);
+    expect(freshTasks.readGeometry()).toEqual(tasksGeometry);
+    expect(freshTasks.read()).toBe(true);
   });
 });
