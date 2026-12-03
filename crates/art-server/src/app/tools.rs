@@ -20,6 +20,7 @@ mod control_tools;
 mod first_run_tools;
 pub(crate) mod guides;
 mod project_tools;
+mod library_duplicates_tools;
 mod prompt_groups_tools;
 mod prompt_tools;
 mod queue_tools;

@@ -211,6 +211,7 @@ pub(super) fn tools() -> &'static [Tool] {
         all.extend(window::tools());
         all.extend(art_tools::tools());
         all.extend(prompt_groups_tools::tools());
+        all.extend(library_duplicates_tools::tools());
         all.extend(control_tools::tools());
         all.extend(cloud_policy_tools::tools());
         all.extend(first_run_tools::tools());
@@ -298,6 +299,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "document_media",
         "work_image",
         "work_prompt_groups_similar",
+        "works_duplicates_list",
         "job_preview",
         "studio_wait",
         "proxy_test",

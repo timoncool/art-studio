@@ -138,6 +138,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/projects/{pid}/boards/{bid}", axum::routing::patch(projects_api::board_update).delete(projects_api::board_delete))
         .route("/prompts/history", get(projects_api::prompt_history))
         .route("/works", get(create_api::works_list))
+        .route("/works/duplicates", get(super::library_duplicates_api::list))
         .route("/works/prompts", get(super::prompt_groups_api::works_prompts_list))
         .route("/works/prompts/similar", get(super::prompt_groups_api::similar))
         .route("/works/{id}", get(create_api::work_get).patch(create_api::work_mark).delete(create_api::work_delete))
