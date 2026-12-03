@@ -32,7 +32,8 @@ function savedQueue(): Kept {
     if (text === null) return none;
     const kept = JSON.parse(text) as { waiting?: unknown; cancelled?: unknown; moved?: unknown; flying?: unknown; finished?: unknown; flyingJob?: unknown; metadataRetries?: unknown; aside?: unknown } | null;
     const [flying] = keptQueue([kept?.flying]);
-    return { waiting: keptQueue(kept?.waiting), cancelled: keptQueue(kept?.cancelled), moved: typeof kept?.moved === "string" ? kept.moved : null, flying: flying ?? null, finished: keptFinished(kept?.finished),
+    return { waiting: keptQueue(kept?.waiting), cancelled: keptQueue(kept?.cancelled), moved: typeof kept?.moved === "string" ? kept.moved : null, flying: flying ?? null,
+      finished: keptFinished(kept?.finished).map((row) => row.then === "ask" ? row : { ...row, old: [] }),
       flyingJob: flying && typeof kept?.flyingJob === "string" ? kept.flyingJob : null, metadataRetries: keptWords(kept?.metadataRetries),
       aside: typeof kept?.aside === "string" ? kept.aside : null };
   } catch (problem) {
@@ -166,23 +167,19 @@ export const useAssets = create<State>((set, get) => {
   };
   const patchFinished = (ask: Finished["ask"], patch: Partial<Finished>) =>
     set((state) => ({ finished: state.finished.map((one) => (fileJobId(one.ask) === fileJobId(ask) ? { ...one, ...patch } : one)) }));
-  /**
-   * A file is downloaded: its row, its version among the ones downloaded before, the library read again. The installed files it replaces
-   * go to the bin only when a person chose so and the new file is in the library; when they are to stay, nothing is asked.
-   */
-  const done = async (row: Finished, installedId?: string) => {
+  const done = async (row: Finished, acceptUnverified: boolean, installedId?: string) => {
     const version = earlierKey(row.ask);
-    set((state) => ({ finished: withFinished(state.finished, row.then === "keep" ? { ...row, old: [] } : row), earlier: state.earlier.includes(version) ? state.earlier : [...state.earlier, version] }));
+    set((state) => ({ finished: withFinished(state.finished, { ...row, old: [] }), earlier: state.earlier.includes(version) ? state.earlier : [...state.earlier, version] }));
     await get().load();
     const { assets, phase } = get();
     if (phase !== "ready") return;
     const made = installedId === undefined ? assetOf(row.ask, assets) : assets.find((asset) => asset.id === installedId);
-    const old = oldFiles(row, assets).filter((asset) => asset.id !== made?.id);
     if (made && row.path === null) patchFinished(row.ask, { path: made.file });
-    if (row.then === "bin" && old.length > 0 && made) {
-      get().stage(old);
-      patchFinished(row.ask, { old: [] });
-    } else if (old.length !== row.old.length && row.then !== "keep") {
+    if (row.then === "keep" || acceptUnverified || made?.verified !== true || !assetOf(row.ask, [made])) return;
+    const old = oldFiles(row, assets).filter((asset) => asset.id !== made.id);
+    if (row.then === "bin") {
+      if (old.length > 0) get().stage(old);
+    } else if (old.length > 0) {
       patchFinished(row.ask, { old: old.map((asset) => asset.id) });
     }
   };
@@ -191,7 +188,7 @@ export const useAssets = create<State>((set, get) => {
     await get().load();
     const { assets, phase } = get();
     const made = phase === "ready" ? assetOf(row.ask, assets) : null;
-    if (made) return done({ ask: row.ask, name: row.name, bytes: row.bytes, path: made.file, old: row.old, then: row.then });
+    if (made) return done({ ask: row.ask, name: row.name, bytes: row.bytes, path: made.file, old: row.old, then: row.then }, row.ask.accept_unverified);
     set((state) => ({ waiting: withRow(state.waiting, { ...row, ran: true, problem: { code: LOST, text: null, seconds: null, keyOf: null, url: row.url } }) }));
   };
   return {
@@ -211,8 +208,11 @@ export const useAssets = create<State>((set, get) => {
       const state = get();
       const row = state.finished.find((one) => fileJobId(one.ask) === fileJobId(ask));
       if (!row) return;
-      const old = oldFiles(row, state.assets);
-      if (bin && old.length > 0) get().stage(old);
+      const made = state.phase === "ready" ? assetOf(row.ask, state.assets) : null;
+      if (bin && row.then === "ask" && made?.verified === true) {
+        const old = oldFiles(row, state.assets).filter((asset) => asset.id !== made.id);
+        if (old.length > 0) get().stage(old);
+      }
       patchFinished(ask, { old: [] });
     },
     setAside: (aside) => {
@@ -323,7 +323,7 @@ export const useAssets = create<State>((set, get) => {
         if (row) {
           moved.add(job.id);
           landed({ metadataRetries: get().metadataRetries.filter((file) => file !== id) });
-          void done(row);
+          void done(row, mine?.ask.accept_unverified === true);
         }
       } else if (own && flying && !mine && !get().cancelling) {
         set({ flying: null, flyingJob: null });
@@ -439,7 +439,7 @@ export const useAssets = create<State>((set, get) => {
           if (get().waiting.includes(next)) get().drop(next.ask);
           if ("installed" in answer) {
             const old = next.old.filter((id) => id !== answer.installed);
-            await done({ ask: next.ask, name: next.name, bytes: next.bytes, path: null, old, then: next.then }, answer.installed);
+            await done({ ask: next.ask, name: next.name, bytes: next.bytes, path: null, old, then: next.then }, next.ask.accept_unverified, answer.installed);
             return false;
           }
           if (moved.has(answer.download.id)) return false;
