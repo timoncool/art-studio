@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -454,6 +455,19 @@ impl CloudCatalog {
                         kind: FieldKind::Text { max_length: None }, default: None,
                         required: false, advanced: false, role: Some(Role::Size),
                     });
+                }
+                if let Some(field) = form.fields.iter_mut().find(|field| field.key == "input_references") {
+                    if let FieldKind::Media { min, max, .. } = &mut field.kind {
+                        let declared = &entry.source["parameters"]["input_references"];
+                        let limit = |key| declared.get(key).map(|value| {
+                            value.as_u64().and_then(|value| u32::try_from(value).ok()).ok_or(CloudError::Invalid)
+                        }).transpose();
+                        *min = limit("min")?.unwrap_or(0);
+                        *max = limit("max")?.ok_or(CloudError::Invalid)?;
+                        if *min > *max {
+                            return Err(CloudError::Invalid);
+                        }
+                    }
                 }
                 (form.price, openrouter_uniform_price, exact_tariff) = openrouter_prices(http, &entry.id).await?;
                 form
@@ -1433,10 +1447,7 @@ fn runware_size_constraints(task: &Value) -> Result<Vec<SizeConstraint>, CloudEr
         };
         let minimum = bound("minimum")?;
         let maximum = bound("maximum")?;
-        if (matches!(operation, SizeOperation::Area)
-            && (minimum.is_some_and(|min| min > f64::from(MAX_SIDE).powi(2)) || maximum.is_some_and(|max| max < 1.0)))
-            || minimum.zip(maximum).is_some_and(|(min, max)| min > max)
-        {
+        if minimum.zip(maximum).is_some_and(|(min, max)| min > max) {
             return Err(CloudError::Invalid);
         }
         result.push(SizeConstraint { operation, minimum, maximum });
@@ -1464,7 +1475,14 @@ fn fal_size_object<'a>(document: &'a Value, size: &'a Value) -> Option<&'a Value
 fn add_fal_size(document: &Value, input: &Value, form: &mut ModelForm) {
     if let Some(object) = input.pointer("/properties/image_size").and_then(|size| fal_size_object(document, size)) {
         let fields = fields_of_object(document, object, "image_size", &Skip { keys: &[] }, false, None);
-        form.fields.extend(fields.into_iter().filter(|field| matches!(field.key.as_str(), "image_size.width" | "image_size.height")));
+        form.fields.extend(fields.into_iter().filter_map(|mut field| {
+            if !matches!(field.key.as_str(), "image_size.width" | "image_size.height") {
+                return None;
+            }
+            // The whole image_size schema validates pairs across all branches.
+            field.kind = FieldKind::Integer { min: None, max: None };
+            Some(field)
+        }));
     }
 }
 
@@ -1490,6 +1508,9 @@ fn output_count_key(key: &str) -> bool {
 fn single_output_counts(
     root: &Value, task: &Value, budget: &mut ProjectionBudget,
 ) -> Result<Option<Map<String, Value>>, CloudError> {
+    if nested_output_count(root, task, budget)? {
+        return Ok(None);
+    }
     let mut projection = TaskProjection::new(root, output_count_key, budget);
     let values: Map<_, _> = projection.property_names(task)?.into_iter()
         .map(|key| (key.to_owned(), json!(1))).collect();
@@ -1506,6 +1527,41 @@ fn single_output_counts(
         Value::Object(values) if valid => Some(values),
         _ => None,
     })
+}
+
+fn nested_output_count(root: &Value, task: &Value, budget: &mut ProjectionBudget) -> Result<bool, CloudError> {
+    let mut pending = vec![(task, false)];
+    let mut visited = HashSet::new();
+    while let Some((node, nested)) = pending.pop() {
+        budget.charge(1)?;
+        if !visited.insert((std::ptr::from_ref(node), nested)) {
+            continue;
+        }
+        if let Some(reference) = node.get("$ref") {
+            budget.charge(value_weight(reference))?;
+            pending.push((local_schema_ref(root, reference).ok_or(CloudError::Invalid)?, nested));
+        }
+        for key in ["properties", "patternProperties"] {
+            if let Some(properties) = node.get(key).and_then(Value::as_object) {
+                budget.charge(properties.len())?;
+                if key == "properties" && nested && properties.keys().any(|key| output_count_key(key)) {
+                    return Ok(true);
+                }
+                pending.extend(properties.values().map(|child| (child, true)));
+            }
+        }
+        for key in ["allOf", "anyOf", "oneOf", "prefixItems"] {
+            if let Some(children) = node.get(key).and_then(Value::as_array) {
+                budget.charge(children.len())?;
+                pending.extend(children.iter().map(|child| (child, nested || key == "prefixItems")));
+            }
+        }
+        for key in ["if", "then", "else", "not", "items", "contains", "additionalProperties", "unevaluatedProperties"] {
+            let child_is_nested = nested || !matches!(key, "if" | "then" | "else" | "not");
+            pending.extend(node.get(key).map(|child| (child, child_is_nested)));
+        }
+    }
+    Ok(false)
 }
 
 fn restricted_to_size_pairs(node: &Value) -> bool {
@@ -1858,18 +1914,19 @@ impl Model {
         self.size_validator.as_ref().is_none_or(|validator| validator.is_valid(&value))
     }
 
-    fn default_size(&self, geometry: &SizeMapping) -> Option<[u32; 2]> {
+    fn default_size(&self, geometry: &SizeMapping, defaults_match: impl Fn([u32; 2]) -> bool) -> Option<[u32; 2]> {
+        let allowed = |size| self.size_allowed(size) && defaults_match(size);
         match geometry {
-            SizeMapping::Fixed(size) => self.size_allowed(*size).then_some(*size),
+            SizeMapping::Fixed(size) => allowed(*size).then_some(*size),
             SizeMapping::OpenrouterDimensions => Some([1024, 1024]),
             SizeMapping::Choices { dimensions, default, .. } => std::iter::once(*default)
-                .chain(dimensions.iter().map(|(size, _)| *size)).find(|size| self.size_allowed(*size)),
+                .chain(dimensions.iter().map(|(size, _)| *size)).find(|size| allowed(*size)),
             SizeMapping::Fields => {
                 let preferred = |key: &str| self.form().fields.iter().find(|field| field.key == key).and_then(|field| {
                     u32::try_from(field.default.as_ref()?.as_u64()?).ok()
                 }).unwrap_or(1024);
                 let [width, height] = self.size_fields(geometry).map(preferred);
-                if self.size_allowed([width, height]) {
+                if allowed([width, height]) {
                     return Some([width, height]);
                 }
                 let root = self.schema()?;
@@ -1888,7 +1945,7 @@ impl Model {
                 let widths = allowed_sides("width")?;
                 let heights = allowed_sides("height")?;
                 if self.provider() == Provider::Runware {
-                    return self.runware_default_size(widths, &heights, [width, height]);
+                    return self.runware_default_size(widths, &heights, [width, height], allowed);
                 }
                 let candidates = |mut sides: Vec<u32>, target: u32| {
                     let extremes = [*sides.first()?, *sides.last()?];
@@ -1900,20 +1957,20 @@ impl Model {
                 let widths = candidates(widths, width)?;
                 let heights = candidates(heights, height)?;
                 widths.iter().flat_map(|w| heights.iter().map(move |h| [*w, *h]))
-                    .filter(|size| self.size_allowed(*size))
+                    .filter(|size| allowed(*size))
                     .min_by_key(|[w, h]| size_distance([*w, *h], [width, height]))
             }
         }
     }
 
-    fn runware_default_size(&self, mut widths: Vec<u32>, heights: &[u32], preferred: [u32; 2]) -> Option<[u32; 2]> {
-        widths.sort_unstable_by_key(|&width| (width.abs_diff(preferred[0]), width));
-        let mut best: Option<[u32; 2]> = None;
+    fn runware_default_size(
+        &self, widths: Vec<u32>, heights: &[u32], preferred: [u32; 2],
+        allowed: impl Fn([u32; 2]) -> bool,
+    ) -> Option<[u32; 2]> {
+        const MAX_CANDIDATES: usize = 16_384;
+        let mut rows = Vec::new();
+        let mut candidates = BinaryHeap::new();
         for width in widths {
-            let best_distance = best.map_or(u64::MAX, |size| size_distance(size, preferred));
-            if u64::from(width.abs_diff(preferred[0])) > best_distance {
-                break;
-            }
             let mut heights = heights;
             // At a fixed width, each constraint cuts a prefix or suffix of the sorted heights.
             for limit in &self.runware_limits {
@@ -1936,23 +1993,25 @@ impl Model {
                 });
                 heights = &heights[..end];
             }
-            let nearest = heights.partition_point(|&height| height < preferred[1]);
-            let mut lower = heights[..nearest].iter().rev().peekable();
-            let mut upper = heights[nearest..].iter().peekable();
-            let candidates = std::iter::from_fn(|| match (lower.peek(), upper.peek()) {
-                (Some(&&lo), Some(&&hi)) if lo.abs_diff(preferred[1]) <= hi.abs_diff(preferred[1]) => lower.next(),
-                (_, Some(_)) => upper.next(),
-                _ => lower.next(),
-            }).map(|&height| [width, height]);
-            if let Some(size) = candidates.take_while(|&size| size_distance(size, preferred) <= best_distance)
-                .find(|&size| self.size_allowed(size))
-            {
-                if best.is_none_or(|previous| (size_distance(size, preferred), size) < (best_distance, previous)) {
-                    best = Some(size);
-                }
+            let mut row = nearest_heights(heights, preferred[1]);
+            if let Some(height) = row.next() {
+                let size = [width, height];
+                candidates.push(Reverse((size_distance(size, preferred), size, rows.len())));
+                rows.push(row);
             }
         }
-        best
+        // Merge the nearest candidates from each row so one width cannot exhaust the search.
+        for _ in 0..MAX_CANDIDATES {
+            let Reverse((_, size, row)) = candidates.pop()?;
+            if allowed(size) {
+                return Some(size);
+            }
+            if let Some(height) = rows[row].next() {
+                let size = [size[0], height];
+                candidates.push(Reverse((size_distance(size, preferred), size, row)));
+            }
+        }
+        None
     }
 
     fn make_family(&self, id: String) -> Option<Family> {
@@ -1975,7 +2034,6 @@ impl Model {
         if !(create || edit || upscale) {
             return None;
         }
-        let [width, height] = self.default_size(geometry)?;
         let references = reference.and_then(|field| match field.kind {
             FieldKind::Media { max, .. } => Some(max.min(4).saturating_sub(u32::from(edit && openrouter_source)) as u8),
             _ => None,
@@ -1989,6 +2047,24 @@ impl Model {
             })
         }).unwrap_or(1);
         let guidance = self.field(Binding::Guidance).and_then(|field| field.default.as_ref()?.as_f64()).map(|value| value as f32);
+        let runware_validator = if self.provider() == Provider::Runware {
+            let schema = self.schema()?;
+            let task = schema.pointer("/components/schemas/RequestBody/items")?;
+            Some(size_validator(schema, task.clone()).ok()?)
+        } else {
+            None
+        };
+        let matches_defaults = |operation, size| runware_validator.as_ref().is_none_or(|validator| {
+            self.runware_defaults_match(&id, operation, size, steps, guidance, validator)
+        });
+        let [width, height] = self.default_size(geometry, |size| {
+            (create && matches_defaults(Operation::Create, size))
+                || (edit && matches_defaults(Operation::Edit, size))
+                || (upscale && matches_defaults(Operation::Upscale, size))
+        })?;
+        let create = create && matches_defaults(Operation::Create, [width, height]);
+        let edit = edit && matches_defaults(Operation::Edit, [width, height]);
+        let upscale = upscale && matches_defaults(Operation::Upscale, [width, height]);
         let area_limit = self.runware_limits.iter().filter_map(|limit| match limit.operation {
             SizeOperation::Area => limit.maximum.map(|maximum| maximum.floor() as u64),
             SizeOperation::Ratio { .. } => None,
@@ -2016,6 +2092,40 @@ impl Model {
         })
     }
 
+    fn runware_defaults_match(
+        &self, family: &str, operation: Operation, [width, height]: [u32; 2], steps: u32,
+        guidance: Option<f32>, validator: &jsonschema::Validator,
+    ) -> bool {
+        let numeric_default = |binding, fallback| {
+            self.field(binding).and_then(|field| {
+                field.default.as_ref().and_then(Value::as_u64).or(match field.kind {
+                    FieldKind::Integer { min, .. } | FieldKind::Number { min, .. } => min.map(|min| min.ceil() as u64),
+                    _ => None,
+                })
+            }).unwrap_or(fallback)
+        };
+        let seed = numeric_default(Binding::Seed, 0);
+        let prompt = if operation == Operation::Upscale { "" } else { "An image" };
+        let mut request = Request::new(family, operation, prompt, width, height, steps, seed);
+        request.guidance = guidance;
+        if operation != Operation::Create {
+            request.source = Some(art_engine_api::Source { image: art_engine_api::Pixels::filled(1, 1, 3, 0), strength: 1.0 });
+        }
+        if operation == Operation::Upscale {
+            let Ok(factor) = u32::try_from(numeric_default(Binding::Factor, 2)) else { return false };
+            request.upscale = Some(art_engine_api::Upscale { factor, model: None });
+        } else if let Some(field) = self.field(Binding::Reference) {
+            for _ in 0..media_min(field) {
+                request.references.push(art_engine_api::Reference {
+                    image: art_engine_api::Pixels::filled(1, 1, 3, 0), weight: 1.0,
+                });
+            }
+        }
+        let Ok(values) = self.mapped_values(&request, [width, height]) else { return false };
+        let task = runware::build_task(self.id(), self.form(), &values, &VALIDATION_TASK_ID.to_string());
+        validator.is_valid(&Value::Object(task))
+    }
+
     fn required_supported(&self, op: Operation, geometry: &SizeMapping) -> bool {
         let allowed = |field: &Field| {
             if self.size_satisfies(geometry, &field.key) {
@@ -2025,7 +2135,9 @@ impl Model {
                 Some(Binding::Source) => op != Operation::Create && media_min(field) <= 1,
                 Some(Binding::Factor) => op == Operation::Upscale,
                 Some(Binding::Count) => field_accepts(field, &json!(1)),
-                Some(Binding::Reference) => media_min(field) <= 4 && op != Operation::Upscale,
+                Some(Binding::Reference) => media_min(field) <= 4 + u32::from(
+                    self.provider() == Provider::Openrouter && op == Operation::Edit
+                ) && op != Operation::Upscale,
                 Some(_) => true,
                 None => false,
             }
@@ -2106,6 +2218,10 @@ impl Model {
                 return Err(CloudError::Invalid);
             }
         }
+        self.mapped_values(request, requested)
+    }
+
+    fn mapped_values(&self, request: &Request, requested: [u32; 2]) -> Result<Map<String, Value>, CloudError> {
         let geometry = self.geometry.as_ref().ok_or(CloudError::Invalid)?;
         let [w, h] = self.size_fields(geometry);
         let mut values = self.output_counts.clone().ok_or(CloudError::Invalid)?;
@@ -2156,7 +2272,11 @@ impl Model {
                 Some(Binding::Source) => media_value(field, request.source.iter().map(|source| &source.image))?,
                 Some(Binding::Reference) => {
                     let source = request.source.iter().filter(|_| self.provider() == Provider::Openrouter);
-                    media_value(field, source.map(|source| &source.image).chain(request.references.iter().map(|reference| &reference.image)))?
+                    let images = source.map(|source| &source.image).chain(request.references.iter().map(|reference| &reference.image));
+                    if self.provider() == Provider::Openrouter && images.clone().count() < media_min(field) as usize {
+                        return Err(CloudError::Invalid);
+                    }
+                    media_value(field, images)?
                 }
                 None => None,
             };
@@ -2319,6 +2439,17 @@ enum Binding { Prompt, Negative, Seed, Count, Source, Reference, Steps, Guidance
 
 fn size_distance([width, height]: [u32; 2], [target_width, target_height]: [u32; 2]) -> u64 {
     u64::from(width.abs_diff(target_width)) + u64::from(height.abs_diff(target_height))
+}
+
+fn nearest_heights(heights: &[u32], target: u32) -> impl Iterator<Item = u32> + '_ {
+    let nearest = heights.partition_point(|&height| height < target);
+    let mut lower = heights[..nearest].iter().rev().peekable();
+    let mut upper = heights[nearest..].iter().peekable();
+    std::iter::from_fn(move || match (lower.peek(), upper.peek()) {
+        (Some(&&lo), Some(&&hi)) if lo.abs_diff(target) <= hi.abs_diff(target) => lower.next(),
+        (_, Some(_)) => upper.next(),
+        _ => lower.next(),
+    }).copied()
 }
 
 fn valid_dimensions([width, height]: [u32; 2]) -> bool {

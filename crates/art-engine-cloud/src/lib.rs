@@ -599,6 +599,7 @@ fn status_of(provider: Provider, error: &ProviderError) -> Option<u16> {
     text.split_once(' ')?.0.parse().ok()
 }
 
+#[derive(Debug)]
 enum SubmitError {
     Http(StatusCode, Option<Duration>),
     Busy,
@@ -695,12 +696,15 @@ fn parse_provider_response(bytes: &[u8], provider: Provider) -> Result<Value, Su
     let mut answer: Value = serde_json::from_slice(bytes).map_err(|_| SubmitError::Malformed)?;
     type RawObject<'a> = HashMap<String, &'a RawValue>;
     let preserve = |object: &mut Value, raw: RawObject<'_>| {
-        if let Some(cost) = raw.get("cost").filter(|_| object["cost"].is_number()) {
-            object["cost"] = Value::String(cost.get().to_owned());
+        if let Some(cost) = object.get_mut("cost") {
+            *cost = match raw.get("cost").filter(|_| cost.is_number()) {
+                Some(raw) => Value::String(raw.get().to_owned()),
+                None => Value::Null,
+            };
         }
     };
     match provider {
-        Provider::Openrouter if answer["usage"]["cost"].is_number() => {
+        Provider::Openrouter if answer["usage"].get("cost").is_some() => {
             let root: RawObject<'_> = serde_json::from_slice(bytes).map_err(|_| SubmitError::Malformed)?;
             let usage = serde_json::from_str(root.get("usage").ok_or(SubmitError::Malformed)?.get()).map_err(|_| SubmitError::Malformed)?;
             preserve(&mut answer["usage"], usage);
@@ -709,7 +713,7 @@ fn parse_provider_response(bytes: &[u8], provider: Provider) -> Result<Value, Su
             let root: RawObject<'_> = serde_json::from_slice(bytes).map_err(|_| SubmitError::Malformed)?;
             let raw_rows: Vec<&RawValue> = serde_json::from_str(root.get("data").ok_or(SubmitError::Malformed)?.get()).map_err(|_| SubmitError::Malformed)?;
             for (row, raw_row) in answer["data"].as_array_mut().into_iter().flatten().zip(raw_rows) {
-                if row["cost"].is_number() {
+                if row.get("cost").is_some() {
                     let raw = serde_json::from_str(raw_row.get()).map_err(|_| SubmitError::Malformed)?;
                     preserve(row, raw);
                 }

@@ -1410,6 +1410,29 @@ fn a_fractional_charge_consumes_a_microdollar_of_the_cap() {
     assert_eq!(engine.spend_log(fixture_time().date_naive()).unwrap()[0].actual_microusd, Some(1));
 }
 
+#[test]
+fn two_matching_decimal_quotes_and_charges_fit_the_exact_cap() {
+    let fixture = Fixture::new(|request| {
+        assert!(request.paid());
+        let encoded = base64::engine::general_purpose::STANDARD.encode(png(64, 64));
+        Reply::json("200 OK", json!({"data":[{"b64_json":encoded}],"usage":{"cost":0.000123}}))
+    });
+    let catalog = openrouter_snapshot(json!([{"unit":"output","amount":0.000123}]));
+    let dir = tempfile::tempdir().unwrap();
+    let engine = authorized(catalog, &fixture, fixture_ledger(dir.path(), 246));
+    engine.load(&set(OPENROUTER), &BUDGET).unwrap();
+    let request = request(OPENROUTER);
+    assert_eq!(engine.estimate(&request).unwrap().estimated_microusd, Some(123));
+    for _ in 0..2 {
+        engine.run(&request, &CancelFlag::new(), &mut Record::default()).unwrap();
+    }
+    check_code(engine.run(&request, &CancelFlag::new(), &mut Record::default()).unwrap_err(), "cloud_daily_cap");
+    assert_eq!(fixture.paid(), 2);
+    for row in engine.spend_log(fixture_time().date_naive()).unwrap() {
+        assert_eq!((row.estimated_microusd, row.actual_microusd), (Some(123), Some(123)));
+    }
+}
+
 #[tokio::test]
 async fn fal_refresh_reads_the_final_cursor_and_refuses_a_broken_chain() {
     let broken = Arc::new(AtomicUsize::new(0));
@@ -1596,6 +1619,138 @@ async fn runware_defaults_and_alternatives_honor_task_composition() {
         check_code(engine.plan(&model_set, &request, &BUDGET).unwrap_err(), "cloud_invalid");
         assert_eq!(fixture.paid(), 0);
     }
+}
+
+#[tokio::test]
+async fn runware_refresh_keeps_incompatible_models_display_only() {
+    let fixture = Fixture::new(|seen| match seen.path.as_str() {
+        "/docs/models/index.json" => Reply::json("200 OK", json!([
+            {"air":"fixture:1@1","name":"Usable","capabilities":["text-to-image"],
+                "schema":"https://runware.ai/docs/models/fixture/schema.json"},
+            {"air":"fixture:1@2","name":"Oversized","capabilities":["text-to-image"],
+                "schema":"https://runware.ai/docs/models/oversized/schema.json"},
+            {"air":"fixture:1@3","name":"Incompatible","capabilities":["text-to-image"],
+                "schema":"https://runware.ai/docs/models/incompatible/schema.json"},
+            {"air":"fixture:1@4","name":"Nested count","capabilities":["text-to-image"],
+                "schema":"https://runware.ai/docs/models/nested/schema.json"}
+        ])),
+        "/docs/models/oversized/schema.json" | "/docs/models/incompatible/schema.json"
+        | "/docs/models/nested/schema.json" => {
+            let mut schema = runware_schema();
+            let task = &mut schema["components"]["schemas"]["RequestBody"]["items"];
+            match seen.path.as_str() {
+                "/docs/models/oversized/schema.json" => {
+                    task["properties"]["model"]["const"] = json!("fixture:1@2");
+                    task["x-constraints"] = json!([
+                        {"operation":"area","parameters":["width","height"],"minimum":25_000_000}
+                    ]);
+                }
+                "/docs/models/incompatible/schema.json" => {
+                    task["properties"]["model"]["const"] = json!("fixture:1@3");
+                    for axis in ["width", "height"] {
+                        task["properties"][axis] = json!({"type":"integer","minimum":1,"maximum":4096});
+                    }
+                    task["not"] = json!({"properties":{"width":{"type":"integer"},"height":{"type":"integer"}}});
+                }
+                _ => {
+                    task["properties"]["model"]["const"] = json!("fixture:1@4");
+                    task["properties"]["settings"] = json!({"$ref":"#/components/schemas/Settings"});
+                    schema["components"]["schemas"]["Settings"] = json!({
+                        "type":"object","properties":{"num_images":{"type":"integer","default":2}}
+                    });
+                }
+            }
+            Reply::json("200 OK", schema)
+        }
+        _ => usual(seen),
+    });
+    let catalog = fixture.refresh(&CloudCatalog::default(), Provider::Runware, None).await.unwrap();
+    assert_eq!(catalog.form(RUNWARE).unwrap().operations, [Operation::Create]);
+    for model in ["cloud:runware:fixture:1@2", "cloud:runware:fixture:1@3", "cloud:runware:fixture:1@4"] {
+        let form = catalog.form(model).unwrap();
+        assert!(form.operations.is_empty());
+        assert!(form.display_only_reason.is_some());
+    }
+    assert_eq!(fixture.paid(), 0);
+}
+
+#[tokio::test]
+async fn runware_chooses_dimensions_using_published_steps_and_guidance() {
+    let fixture = Fixture::new(|seen| {
+        if seen.path != "/docs/models/fixture/schema.json" { return usual(seen); }
+        let mut schema = runware_schema();
+        let task = &mut schema["components"]["schemas"]["RequestBody"]["items"];
+        task["properties"]["steps"] = json!({"type":"integer","minimum":1,"maximum":10,"default":4});
+        task["properties"]["CFGScale"] = json!({"type":"number","minimum":1,"maximum":10,"default":3.5});
+        task["allOf"] = json!([
+            {"if":{"properties":{"steps":{"const":4}}},"then":{"properties":{"width":{"const":128}}}},
+            {"if":{"properties":{"CFGScale":{"const":3.5}}},"then":{"properties":{"height":{"const":128}}}}
+        ]);
+        Reply::json("200 OK", schema)
+    });
+    let catalog = fixture.refresh(&CloudCatalog::default(), Provider::Runware, None).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = authorized(catalog, &fixture, fixture_ledger(dir.path(), 0));
+    let manifest = engine.describe();
+    let defaults = &manifest.family(RUNWARE).unwrap().defaults;
+    assert_eq!((defaults.width, defaults.height, defaults.steps, defaults.guidance), (128, 128, 4, Some(3.5)));
+    let mut request = Request::new(RUNWARE, Operation::Create, PROMPT, defaults.width, defaults.height, defaults.steps, 17);
+    request.guidance = defaults.guidance;
+    engine.plan(&set(RUNWARE), &request, &BUDGET).unwrap();
+    assert_eq!(fixture.paid(), 0);
+}
+
+#[tokio::test]
+async fn fal_validates_custom_dimensions_against_all_size_branches() {
+    let fixture = Fixture::new(|seen| {
+        if !seen.path.contains("expand=openapi-3.0") { return usual(seen); }
+        let mut schema = fal_schema();
+        let size = schema.pointer_mut("/models/0/openapi/paths/~1test/post/requestBody/content/application~1json/schema/properties/image_size/anyOf")
+            .unwrap().as_array_mut().unwrap();
+        size.push(json!({"type":"object","required":["width","height"],"properties":{
+            "width":{"type":"integer","minimum":256,"maximum":512,"multipleOf":64},
+            "height":{"type":"integer","minimum":256,"maximum":512,"multipleOf":64}
+        }}));
+        Reply::json("200 OK", schema)
+    });
+    let catalog = fixture.refresh(&CloudCatalog::default(), Provider::Fal, None).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = authorized(catalog, &fixture, fixture_ledger(dir.path(), 0));
+    let model = set(FAL);
+    let mut request = request(FAL);
+    engine.plan(&model, &request, &BUDGET).unwrap();
+    request.width = 256;
+    request.height = 320;
+    engine.plan(&model, &request, &BUDGET).unwrap();
+    request.height = 128;
+    assert!(matches!(engine.plan(&model, &request, &BUDGET), Err(EngineError::GeometryRefused { .. })));
+    assert_eq!(fixture.paid(), 0);
+}
+
+#[tokio::test]
+async fn openrouter_requires_the_combined_source_and_reference_minimum() {
+    let fixture = Fixture::new(|seen| {
+        if seen.path != "/api/v1/images/models" { return usual(seen); }
+        Reply::json("200 OK", json!({"data":[{
+            "id":"fixture/paint","supported_parameters":{
+                "seed":true,"size":{"values":["64x64"]},
+                "input_references":{"type":"range","min":2,"max":3}
+            }
+        }]}))
+    });
+    let catalog = fixture.refresh(&CloudCatalog::default(), Provider::Openrouter, None).await.unwrap();
+    let catalog = CloudCatalog::from_snapshot(&catalog.to_snapshot().unwrap()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let engine = authorized(catalog, &fixture, fixture_ledger(dir.path(), 0));
+    let model = set(OPENROUTER);
+    let mut request = request(OPENROUTER);
+    check_code(engine.plan(&model, &request, &BUDGET).unwrap_err(), "cloud_invalid");
+    request.operation = Operation::Edit;
+    request.source = Some(art_engine_api::Source { image: Pixels::filled(8, 8, 3, 0), strength: 1.0 });
+    check_code(engine.plan(&model, &request, &BUDGET).unwrap_err(), "cloud_invalid");
+    request.references.push(art_engine_api::Reference { image: Pixels::filled(8, 8, 3, 0), weight: 1.0 });
+    engine.plan(&model, &request, &BUDGET).unwrap();
+    assert_eq!(fixture.paid(), 0);
 }
 
 #[tokio::test]
@@ -1799,14 +1954,14 @@ fn provider_response_keeps_wire_cost_and_sums_only_matching_rows() {
     assert_eq!(cost.and_then(spend::Decimal::parse).and_then(spend::Decimal::microusd), Some(123));
 
     let runware = parse_provider_response(
-        br#"{"data":[{"taskUUID":"fixture","cost":5e-7},{"taskUUID":"fixture","cost":"0.0000005"},{"taskUUID":"other","cost":30}]}"#,
+        br#"{"data":[{"taskUUID":"fixture","cost":5e-7},{"taskUUID":"fixture","cost":0.0000005},{"taskUUID":"other","cost":30}]}"#,
         Provider::Runware,
     ).unwrap();
     assert_eq!(runware["data"][0]["cost"], "5e-7");
     let (_, amount) = runware_result(runware_items(&runware, &json!("fixture")));
     assert_eq!(amount.and_then(spend::Decimal::microusd), Some(1));
 
-    for cost in ["null", "-0.01", "\"unknown\"", "1e-99", "18446744073709.5516151"] {
+    for cost in ["null", "-0.01", "\"0.000123\"", "\"unknown\"", "1e-99", "18446744073709.5516151"] {
         let wire = format!(r#"{{"data":[{{"taskUUID":"fixture","cost":{cost}}}]}}"#);
         let runware = parse_provider_response(wire.as_bytes(), Provider::Runware).unwrap();
         let (_, amount) = runware_result(runware_items(&runware, &json!("fixture")));
