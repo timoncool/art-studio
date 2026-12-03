@@ -17,8 +17,11 @@ type PendingHistory = { head: string; descriptor: EditorDescriptor };
 type ReleasedStroke = {
   id: string | null; above?: string; x: number; y: number; raster: HTMLCanvasElement; generation: number; name: string;
 };
+// The result and its backdrop-clearing mask share order and visibility.
+type CanvasTabLayer = CanvasLayer & { compositeChild?: boolean };
+
 export type CanvasTab = {
-  key: string; incarnation: string; doc: CanvasDoc; descriptor: EditorDescriptor; tags: EditorMetadata; layers: CanvasLayer[];
+  key: string; incarnation: string; doc: CanvasDoc; descriptor: EditorDescriptor; tags: EditorMetadata; layers: CanvasTabLayer[];
   activeLayerId: string | null; selection: CanvasSelection | null; tool: string; settings: BrushSettings; temporaryPan: boolean;
   head: string; revision: number; history: Pick<StoredDocument, "steps" | "points">; pendingHistory: PendingHistory | null;
   generation: number; saved: number; pixelGeneration: number; lastEdit: { generation: number; parent: string } | null;
@@ -98,23 +101,25 @@ function tagsOf(descriptor: EditorDescriptor, source?: string): EditorMetadata {
   return { ...kept, version: 1, source_work: kept?.source_work ?? source ?? descriptor.work_ids[0], layers: visit(descriptor.stack, "layer", kept?.layers) };
 }
 
-function layersOf(descriptor: EditorDescriptor, tags: EditorMetadata): CanvasLayer[] {
-  const visit = (nodes: EditorDescriptor["stack"], entries: LayerTag[], depth: number, locked: boolean, visible: boolean): CanvasLayer[] => {
+function layersOf(descriptor: EditorDescriptor, tags: EditorMetadata): CanvasTabLayer[] {
+  const visit = (
+    nodes: EditorDescriptor["stack"], entries: LayerTag[], depth: number, locked: boolean, visible: boolean, compositeChild: boolean,
+  ): CanvasTabLayer[] => {
     const siblings = entries.map((entry) => entry.id);
     return nodes.flatMap((node, i) => {
       const { id, kind, meta } = entries[i];
       const localLock = entries[i].locked;
-      const layer: CanvasLayer = {
+      const layer: CanvasTabLayer = {
         id, kind, meta: meta ?? {}, name: node.name, opacity: node.opacity, visible: node.visible, locked: localLock,
-        x: node.kind === "layer" ? node.x : 0, y: node.kind === "layer" ? node.y : 0, node, depth, siblings,
+        x: node.kind === "layer" ? node.x : 0, y: node.kind === "layer" ? node.y : 0, node, depth, siblings, compositeChild,
         editable: !locked && !localLock && visible && node.visible, inheritedLock: locked, rendered: visible && node.visible,
       };
       return node.kind === "stack"
-        ? [layer, ...visit(node.children, entries[i].children!, depth + 1, locked || localLock, visible && node.visible)]
+        ? [layer, ...visit(node.children, entries[i].children!, depth + 1, locked || localLock, visible && node.visible, meta?.compositeResult === true)]
         : [layer];
     });
   };
-  return visit(descriptor.stack, tags.layers, 0, false, true);
+  return visit(descriptor.stack, tags.layers, 0, false, true, false);
 }
 
 function readTab(stored: StoredDocument, existing?: CanvasTab, source?: string, name?: string): CanvasTab {
@@ -135,7 +140,7 @@ function readTab(stored: StoredDocument, existing?: CanvasTab, source?: string, 
   };
 }
 
-function locate(tab: CanvasTab, id: string): CanvasLayer {
+function locate(tab: CanvasTab, id: string): CanvasTabLayer {
   const layer = tab.layers.find((one) => one.id === id);
   if (!layer) throw canvasError("canvas_invalid_layer", id);
   return layer;
@@ -152,7 +157,7 @@ export function canMoveLayer(tab: CanvasTab, id: string, targetId: string, inser
   if (id === targetId || tab.transitioning || tab.pendingStroke) return false;
   const layer = tab.layers.find((one) => one.id === id);
   const target = tab.layers.find((one) => one.id === targetId);
-  return !!layer && !!target && !layer.locked && !layer.inheritedLock && layer.siblings === target.siblings
+  return !!layer && !!target && !layer.locked && !layer.inheritedLock && !layer.compositeChild && layer.siblings === target.siblings
     && layerInsertionIndex(layer, target, insertion) !== layer.siblings.indexOf(id);
 }
 
@@ -594,7 +599,7 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         if (parentId !== undefined && typeof parentId !== "string") throw canvasError("canvas_invalid_layer");
         const parent = parentId === undefined ? undefined : locate(tab, parentId);
         const above = placement.above === undefined ? parent : locate(tab, placement.above);
-        if ((parent && above?.siblings !== parent.siblings) || above?.inheritedLock || (hideOnAccept && !above)
+        if ((parent && above?.siblings !== parent.siblings) || above?.inheritedLock || (hideOnAccept && (!above || above.compositeChild))
           || ((draft.kind === "filter" || draft.kind === "mask") && parent?.node.kind === "stack")
           || (draft.kind === "filter" && !parent)) throw canvasError("canvas_invalid_layer");
         validatePng(draft.png);
@@ -668,6 +673,7 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         if (((layer.locked || layer.inheritedLock) && (meta !== undefined || style.name !== undefined || style.opacity !== undefined || style.op !== undefined))
           || (isAttachedFilter({ kind: layer.kind, meta: nextMeta ?? layer.meta }) && (style.opacity !== undefined || style.op !== undefined))
           || (layer.inheritedLock && (locked !== undefined || style.visible !== undefined))
+          || (layer.compositeChild && style.visible !== undefined)
           || (layer.node.kind === "stack" && replacesRaster)
           || (replacesRaster && !layer.editable && !adjustsHiddenFilter)) throw canvasError("canvas_invalid_layer", id);
         if (meta?.parentId !== undefined) {
@@ -688,7 +694,9 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         const tab = writable(key);
         const layer = locate(tab, id);
         const target = locate(tab, targetId);
-        if (layer.siblings !== target.siblings || layer.locked || layer.inheritedLock) throw canvasError("canvas_invalid_layer", id);
+        if (layer.siblings !== target.siblings || layer.locked || layer.inheritedLock || layer.compositeChild) {
+          throw canvasError("canvas_invalid_layer", id);
+        }
         if (id === targetId) return;
         const to = layerInsertionIndex(layer, target, insertion);
         if (to === layer.siblings.indexOf(id)) return;
