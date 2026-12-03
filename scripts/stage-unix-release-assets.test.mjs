@@ -246,3 +246,25 @@ test('an existing DMG is preserved and an unsafe version is rejected', async (t)
   assert.deepEqual(await readdir(staging), [dmgName]);
   assert.equal(await readFile(previous, 'utf8'), 'Previous disk image');
 });
+
+test('preserves both existing Linux assets and can stage the same inputs in a fresh directory', async (t) => {
+  const { root, staging, deb, appimage, run } = await fixture(t);
+  const existing = [[debName, 'Previous Debian package'], [appimageName, 'Previous AppImage']];
+  for (const [name, contents] of existing) await writeFile(join(staging, name), contents);
+  const nextStaging = join(root, 'next release');
+  await mkdir(nextStaging);
+  const args = ['--deb', deb, '--appimage', appimage];
+
+  const failed = run(...args);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /already exists/);
+  assert.deepEqual((await readdir(staging)).sort(), [debName, appimageName].sort());
+  for (const [name, contents] of existing) assert.equal(await readFile(join(staging, name), 'utf8'), contents);
+
+  const retried = spawnSync(process.execPath, [script, '--staging', nextStaging, '--version', version, ...args],
+    { encoding: 'utf8' });
+  assert.equal(retried.status, 0, retried.stderr);
+  assert.deepEqual((await readdir(nextStaging)).sort(), [debName, appimageName].sort());
+  assert.deepEqual(await readFile(join(nextStaging, debName)), await readFile(deb));
+  assert.deepEqual(await readFile(join(nextStaging, appimageName)), await readFile(appimage));
+});
