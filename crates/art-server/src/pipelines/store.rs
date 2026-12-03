@@ -1,0 +1,177 @@
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::{validate_definition, Definition, Pipeline, PipelineError, BODY_LIMIT};
+use crate::platform::fs::write_atomic;
+
+const VERSION: u32 = 1;
+const RECORD_LIMIT: usize = BODY_LIMIT + 1024;
+// AppState may be reopened on the same root while another handle still exists.
+static DEFINITIONS: Mutex<()> = Mutex::new(());
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    version: u32,
+    pipeline: Pipeline,
+}
+
+pub(crate) struct PipelineStore {
+    definitions: PathBuf,
+}
+
+impl PipelineStore {
+    pub(crate) fn new(root: PathBuf) -> Self {
+        Self {
+            definitions: root.join("data").join("pipelines").join("definitions"),
+        }
+    }
+
+    pub(crate) fn list(&self) -> Result<Vec<Pipeline>, PipelineError> {
+        let _guard = lock()?;
+        let entries = match fs::read_dir(&self.definitions) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(storage(&self.definitions, error)),
+        };
+        let mut pipelines = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| storage(&self.definitions, error))?;
+            let path = entry.path();
+            if path.extension().and_then(|extension| extension.to_str()) != Some("json") {
+                continue;
+            }
+            let id = path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .filter(|id| canonical_id(id))
+                .ok_or_else(|| storage(&path, "invalid definition filename"))?;
+            pipelines.push(read(&path, id).map_err(|error| match error {
+                PipelineError::Missing => storage(&path, "definition disappeared while listing"),
+                error => error,
+            })?);
+        }
+        pipelines.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        Ok(pipelines)
+    }
+
+    pub(crate) fn get(&self, id: &str) -> Result<Pipeline, PipelineError> {
+        let file = self.path_for(id)?;
+        let _guard = lock()?;
+        read(&file, id)
+    }
+
+    pub(crate) fn create(&self, definition: Definition) -> Result<Pipeline, PipelineError> {
+        validate_definition(&definition.name, &definition.steps, &definition.pins)?;
+        let _guard = lock()?;
+        fs::create_dir_all(&self.definitions).map_err(|error| storage(&self.definitions, error))?;
+        let (id, file) = loop {
+            let id = Uuid::new_v4().to_string();
+            let file = self.path_for(&id)?;
+            match fs::symlink_metadata(&file) {
+                Ok(_) => continue,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => break (id, file),
+                Err(error) => return Err(storage(&file, error)),
+            }
+        };
+        write(&file, pipeline(id, 1, definition))
+    }
+
+    pub(crate) fn update(
+        &self,
+        id: &str,
+        expected: u64,
+        definition: Definition,
+    ) -> Result<Pipeline, PipelineError> {
+        let file = self.path_for(id)?;
+        validate_definition(&definition.name, &definition.steps, &definition.pins)?;
+        let _guard = lock()?;
+        let current = read(&file, id)?.revision;
+        if current != expected {
+            return Err(PipelineError::Conflict { current });
+        }
+        let revision = current
+            .checked_add(1)
+            .ok_or_else(|| storage(&file, "revision exhausted"))?;
+        write(&file, pipeline(id.to_string(), revision, definition))
+    }
+
+    fn path_for(&self, id: &str) -> Result<PathBuf, PipelineError> {
+        if !canonical_id(id) {
+            return Err(PipelineError::Invalid("id"));
+        }
+        Ok(self.definitions.join(format!("{id}.json")))
+    }
+}
+
+fn canonical_id(id: &str) -> bool {
+    Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == id)
+}
+
+fn lock() -> Result<MutexGuard<'static, ()>, PipelineError> {
+    DEFINITIONS
+        .lock()
+        .map_err(|_| PipelineError::Storage("definitions lock is poisoned".into()))
+}
+
+fn storage(path: &Path, error: impl std::fmt::Display) -> PipelineError {
+    PipelineError::Storage(format!("{}: {error}", path.display()))
+}
+
+fn read(path: &Path, id: &str) -> Result<Pipeline, PipelineError> {
+    let metadata = fs::symlink_metadata(path).map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            PipelineError::Missing
+        } else {
+            storage(path, error)
+        }
+    })?;
+    if !metadata.is_file() {
+        return Err(storage(path, "definition is not a regular file"));
+    }
+    let file = File::open(path).map_err(|error| storage(path, error))?;
+    let mut bytes = Vec::new();
+    file.take(RECORD_LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| storage(path, error))?;
+    if bytes.len() > RECORD_LIMIT {
+        return Err(storage(path, "definition exceeds the size limit"));
+    }
+    let Record { version, pipeline } =
+        serde_json::from_slice(&bytes).map_err(|error| storage(path, error))?;
+    if version != VERSION || pipeline.revision == 0 || pipeline.id != id {
+        return Err(storage(path, "invalid definition envelope"));
+    }
+    validate_definition(&pipeline.name, &pipeline.steps, &pipeline.pins)
+        .map_err(|_| storage(path, "invalid stored definition"))?;
+    Ok(pipeline)
+}
+
+fn pipeline(id: String, revision: u64, definition: Definition) -> Pipeline {
+    let Definition { name, steps, pins } = definition;
+    Pipeline {
+        id,
+        revision,
+        name,
+        steps,
+        pins,
+    }
+}
+
+fn write(path: &Path, pipeline: Pipeline) -> Result<Pipeline, PipelineError> {
+    let record = Record {
+        version: VERSION,
+        pipeline,
+    };
+    let bytes = serde_json::to_vec(&record).map_err(|error| storage(path, error))?;
+    if bytes.len() > RECORD_LIMIT {
+        return Err(PipelineError::Invalid("body"));
+    }
+    write_atomic(path, &bytes).map_err(PipelineError::Storage)?;
+    Ok(record.pipeline)
+}
