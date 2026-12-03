@@ -12,6 +12,7 @@ import { fmtBytes } from "../../lib/format";
 import { engineStep, fmtEngineBytes, hasResumableCatalogueDownload, stripText } from "../../lib/engineOffers";
 import { LINKS } from "../../lib/links";
 import { useStore } from "../../store";
+import { useAssets } from "../models/assetsStore";
 
 const CRASH_SEEN = "art-crash-seen";
 
@@ -51,6 +52,7 @@ export default function ShellNotices() {
   const tell = useStore((s) => s.pushActivity);
 
   const engineQueue = useEngineOffers();
+  const aside = useAssets((s) => s.aside);
   const engines = view ? view.engines.filter((offer) => !offer.postponed) : [];
   const engineLine = stripText(engines);
   const enginePending = engineQueue.current !== null || engineQueue.queue.length > 0;
@@ -83,7 +85,7 @@ export default function ShellNotices() {
     const downloadId = before.current?.downloadId;
     if (fresh && setupRevision !== null) {
       const settling = downloadId && (active?.id !== downloadId || active.status !== "downloading") ? downloadId : null;
-      const idle = active?.status !== "downloading" && !hasResumableCatalogueDownload(active);
+      const idle = active?.status !== "downloading" && !hasResumableCatalogueDownload(active, aside);
       if (settling || (idle && !before.current && before.queue.length > 0)) {
         let validation = revalidation.current;
         // A read started before the download stopped cannot confirm installation or an external deferral.
@@ -103,7 +105,7 @@ export default function ShellNotices() {
       }
     }
 
-    const { start, state } = engineStep(before, { offers, status, fresh });
+    const { start, state } = engineStep(before, { offers, status, fresh, aside });
     if (state.refused !== before.refused && before.current) {
       const { id, name } = before.current;
       state.refused[id] = { ...state.refused[id], name };
@@ -134,7 +136,7 @@ export default function ShellNotices() {
         before.refuse(start, { ...problem, name });
       }
     });
-  }, [engineQueue, view, revision, updatesError, status, setupRevision, setupError, waitingForLater, reload, reloadSetup]);
+  }, [engineQueue, aside, view, revision, updatesError, status, setupRevision, setupError, waitingForLater, reload, reloadSetup]);
 
   useEffect(() => {
     const origin = focusAfterLater.current;
@@ -172,7 +174,7 @@ export default function ShellNotices() {
   const activeOffer = active && engines.find((offer) => active.ids.includes(offer.id));
   const workingOffer = activeOffer || engines.find((offer) => offer.id === engineQueue.current?.id);
   const part = activeOffer && active?.parts.find((item) => item.id === activeOffer.id);
-  const catalogueWaiting = hasResumableCatalogueDownload(status?.active);
+  const catalogueWaiting = hasResumableCatalogueDownload(status?.active, aside);
   const otherDownload = catalogueWaiting || engineQueue.waiting !== null || (active !== null && !activeOffer);
   const queuedNames = engineQueue.queue.filter((id) => id !== workingOffer?.id)
     .map((id) => engines.find((offer) => offer.id === id)?.name).filter((name) => name !== undefined).join(", ");

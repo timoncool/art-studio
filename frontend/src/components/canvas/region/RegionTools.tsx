@@ -18,11 +18,12 @@ import {
   type AddonProps, type Bounds, type Point, type Run, type Selection, type VisionAsk, type VisionPort, type VisionStatus,
 } from "./regionApi";
 import {
-  activeLayerMaskSource, band, boxBetween, captureRegionSource, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameSides, fullBounds,
+  activeLayerMaskSource, band, boxBetween, captureRegionSource, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameFits, frameSides, fullBounds,
   initialState, insertResult, MAX_BAND, MAX_FRAME_SIDE, moveFrameEdge, operationReason, outline, prepareRun, registeredMask,
   layerMaskName, rememberRun, requireSourceStamp, sides, smartPrompt, stageJob, summarizeMask, useRegion, verifySource, visionMask, visionRequests, watchLayerMask,
   type Draft, type LayerMaskSource, type RegionHost as Host, type RepeatableRun, type Staged,
 } from "./regionState";
+import { aspectInsets, percentInsets } from "./reframe";
 import "./region.css";
 
 function Projected({ host, bounds, children, className, label }: {
@@ -293,12 +294,33 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
   </>;
 }
 
+const emptyPercent = { left: "0", right: "0", top: "0", bottom: "0" };
+type FrameMode = "pixels" | "percent" | "aspect";
+
 function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["slots"]; model: ModelCard | undefined }) {
   const { t, i18n } = useTranslation();
+  const formatText = t as unknown as (key: `canvasRegion.format.${FrameMode | "mode" | "invalid"}`) => string;
   const { doc } = host;
   const frame = doc.frame ?? fullBounds(doc);
   const extend = frameSides(doc, frame);
   const drag = useRef<{ id: number; start: Point; margins: typeof extend } | null>(null);
+  const [mode, setMode] = useState<FrameMode>("pixels");
+  const [percent, setPercent] = useState(emptyPercent);
+  const [aspect, setAspect] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const applyFormat = () => {
+    const insets = mode === "aspect" ? aspectInsets(doc, aspect) : percentInsets(doc, {
+      left: parseFloat(percent.left), right: parseFloat(percent.right),
+      top: parseFloat(percent.top), bottom: parseFloat(percent.bottom),
+    });
+    const next = insets && Object.values(insets).some((value) => value > 0) ? frameBounds(doc, insets) : null;
+    if (!next || !model || !frameFits(next, model)) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    host.setFrame(next);
+  };
   const setSide = (side: (typeof sides)[number], raw: number) => {
     const max = Math.min(model?.size.max_side ?? MAX_FRAME_SIDE, MAX_FRAME_SIDE);
     const total = side === "left" || side === "right" ? frame.width : frame.height;
@@ -308,13 +330,52 @@ function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["
   };
   return <>
     {createPortal(<div className="region-options" data-key-area="canvas" data-region-ui>
-      {sides.map((side) => <label key={side}>
-        {t(`create.side.${side}`)}
-        <input type="number" min={0} max={MAX_FRAME_SIDE} value={extend[side] || 0}
-          onChange={(event) => setSide(side, event.currentTarget.valueAsNumber)} />
-      </label>)}
+      {host.captureComposite && <label>
+        {formatText("canvasRegion.format.mode")}
+        <select value={mode} onChange={(event) => {
+          setMode(event.currentTarget.value as FrameMode);
+          setInvalid(false);
+        }}>
+          <option value="pixels">{formatText("canvasRegion.format.pixels")}</option>
+          <option value="percent">{formatText("canvasRegion.format.percent")}</option>
+          <option value="aspect">{formatText("canvasRegion.format.aspect")}</option>
+        </select>
+      </label>}
+      {host.captureComposite && mode !== "pixels" && <form noValidate onSubmit={(event) => {
+        event.preventDefault();
+        applyFormat();
+      }}>
+        {mode === "percent" ? sides.map((side) => <label key={side}>
+          {t(`create.side.${side}`)}
+          <input type="number" min={0} step="any" value={percent[side]} onChange={(event) => {
+            setPercent({ ...percent, [side]: event.currentTarget.value });
+            setInvalid(false);
+          }} />
+        </label>) : <label>
+          {formatText("canvasRegion.format.aspect")}
+          <input value={aspect} placeholder="1:1" onChange={(event) => {
+            setAspect(event.currentTarget.value);
+            setInvalid(false);
+          }} />
+        </label>}
+        <button type="submit" disabled={!model}>{t("canvas.adjustment.apply")}</button>
+        {invalid && <span role="alert">{formatText("canvasRegion.format.invalid")}</span>}
+      </form>}
+      <div role="group" aria-label={host.captureComposite ? formatText("canvasRegion.format.pixels") : t("canvasRegion.frame")}
+        className="region-options">
+        {sides.map((side) => <label key={side}>
+          {t(`create.side.${side}`)}
+          <input type="number" min={0} max={MAX_FRAME_SIDE} value={extend[side] || 0}
+            onChange={(event) => setSide(side, event.currentTarget.valueAsNumber)} />
+        </label>)}
+      </div>
       <span>{new Intl.NumberFormat(i18n.resolvedLanguage).format(frame.width)} × {new Intl.NumberFormat(i18n.resolvedLanguage).format(frame.height)}</span>
-      <button type="button" onClick={() => host.setFrame(null)}>{t("canvasRegion.reset")}</button>
+      <button type="button" onClick={() => {
+        setPercent(emptyPercent);
+        setAspect("");
+        setInvalid(false);
+        host.setFrame(null);
+      }}>{t("canvasRegion.reset")}</button>
     </div>, slots.options)}
     {createPortal(<Projected host={host} bounds={frame} className="region-frame" label={t("canvasRegion.frame")}>
       {sides.map((side) => <button key={side} type="button" data-region-ui data-key-area="canvas"
@@ -396,14 +457,16 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   const maskSourceName = layerMask ? layerMaskName(host, layerMask) : undefined;
   const model = models.find((card) => card.id === (draft.model || createModel));
   const source = doc.sourceWork;
+  const framingComposite = host.tool === "frame" && Boolean(host.captureComposite);
   const frame = host.tool === "frame" ? doc.frame : null;
   const outside = frame !== null && Object.values(frameSides(doc, frame)).some((side) => side !== 0);
   const blank = doc.layers.every((layer) => !layer.visible || layer.opacity === 0);
   const kind = blank || (selection && emptyMask === selection.mask) ? "empty" :
     layerMask ? "area" : !selection ? "whole" : selection.mask === objectMask ? "object" : "area";
-  const operation = outside ? "extend" : draft.operation ?? defaultOperation(kind, draft.words, false);
-  const needsSelection = !outside && !selection && !layerMask && state.requireSelection;
+  const operation = outside || framingComposite ? "extend" : draft.operation ?? defaultOperation(kind, draft.words, false);
+  const needsSelection = !outside && !framingComposite && !selection && !layerMask && state.requireSelection;
   const reason = !source ? "sourceMissing" : needsSelection ? "needSelection" :
+    framingComposite && !outside ? "frameInvalid" :
     !outside && band(draft.area) > MAX_BAND ? "areaLimit" : operationReason(operation, model, draft.words, outside, frame);
   const busy = state.preparing || state.waiting !== null || acting;
   const smart = source && visionStatus && (visionStatus.points || visionStatus.text || visionStatus.depth) ? visionStatus : null;

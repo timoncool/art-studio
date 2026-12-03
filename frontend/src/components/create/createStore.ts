@@ -3,7 +3,7 @@ import { art, ArtError, followJob, nextWorkMarkGeneration, type MemoryProblem, t
 import i18n from "../../lib/i18n";
 import { useStore } from "../../store";
 import { sizeAccepted } from "../models/modelsLogic";
-import { contributed, recallSections, switchSections, touchSections, type Words } from "./sections";
+import { contributed, recallSections, switchSections, touchSections, useSections, type Words } from "./sections";
 import { budgetFor, settingsLines, settingsOf, useSwitchNotice } from "./modelSwitch";
 import { heldStrength, ownsRecipe, REFINE, refineMax, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
 import { formFrom, useKept } from "./form/kept";
@@ -464,8 +464,10 @@ export const useCreate = create<State>((set, get) => {
       });
     },
     askPlan: async (options = {}) => {
+      const revision = useSections.getState().revision;
       const recipe = recipeOf(get());
       const mine = ++planAsk;
+      const isCurrent = () => mine === planAsk && revision === useSections.getState().revision;
       if (!recipe) return set({ plan: { state: "idle" } });
       const grid = useGrid.getState();
       if (grid.on) {
@@ -475,11 +477,11 @@ export const useCreate = create<State>((set, get) => {
       if (!options.keepRefusal || get().plan.state !== "refused") set({ plan: { state: "asking" } });
       try {
         const { plan, recipe: filled, problems, time_source: source } = await art.plan(recipe);
-        if (mine !== planAsk) return;
+        if (!isCurrent()) return;
         const seconds = plan.seconds == null ? null : plan.seconds * (recipe.count ?? 1);
         set({ plan: { state: "ok", fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems } });
       } catch (problem) {
-        if (mine !== planAsk) return;
+        if (!isCurrent()) return;
         const refusal = problem instanceof ArtError ? { code: problem.code, ...problem.refusal } : {};
         set({ plan: { state: "refused", text: message(problem), refusal } });
       }

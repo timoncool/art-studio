@@ -2093,7 +2093,7 @@
     "branches": "Ramificações",
     "recovery": "Pontos de recuperação",
     "historyState": {"ancestor": "Etapa anterior", "undone": "Etapa desfeita"},
-    "drop": {"mask": "Solte para adicionar uma máscara", "layer": "Solte para adicionar uma camada de imagem", "invalidImage": "Não foi possível abrir este arquivo como imagem."},
+    "drop": {"altKey": "Segure Alt", "mask": "Solte para adicionar uma máscara", "layer": "Solte para adicionar uma camada de imagem", "invalidImage": "Não foi possível abrir este arquivo como imagem."},
     "historyStep": "{{reason}} em {{date}}",
     "thumbnailFailed": "Não foi possível carregar a miniatura do histórico.",
     "projectDocuments": "Documentos da tela",

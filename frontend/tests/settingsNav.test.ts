@@ -14,4 +14,19 @@ describe("opening the settings at a section", () => {
     expect(parseSettingsTarget("agent", all.filter((s) => s !== "agent"))).toBeNull();
     expect(parseSettingsTarget("", all)).toBeNull();
   });
+
+  it("keeps the section but drops a missing or malformed part", () => {
+    expect(parseSettingsTarget("cloud", all)).toEqual({ section: "cloud", part: null });
+    expect(parseSettingsTarget("cloud:", all)).toEqual({ section: "cloud", part: null });
+    expect(parseSettingsTarget("cloud::key", all)).toEqual({ section: "cloud", part: null });
+  });
+
+  it("resolves the same control target again after a section-only request", () => {
+    const target = "cloud:key";
+    const expected = { section: "cloud", part: "key" };
+
+    expect(parseSettingsTarget(target, all)).toEqual(expected);
+    expect(parseSettingsTarget("cloud", all)).toEqual({ section: "cloud", part: null });
+    expect(parseSettingsTarget(target, all)).toEqual(expected);
+  });
 });

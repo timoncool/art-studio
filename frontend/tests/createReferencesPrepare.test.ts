@@ -3,15 +3,16 @@ import { act, createElement, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { art, type ModelCard } from "../src/lib/art";
+import { art, type ModelCard, type Planned, type Recipe } from "../src/lib/art";
 import { useCreate } from "../src/components/create/createStore";
+import { usePlanAsk } from "../src/components/create/usePlanAsk";
 import { addReference } from "../src/components/create/sections/references/actions";
 import Body from "../src/components/create/sections/references/Body";
 import Host from "../src/components/create/sections/references/Host";
 import { sizeNow } from "../src/components/create/form/size";
 import { SECTIONS } from "../src/components/create/sections";
 import en from "../src/locales/en.json";
-import { recallRefs, prepare, followModel, move, setCrop, useReferences } from "../src/components/create/sections/references/store";
+import { clear, recallRefs, prepare, followModel, move, setCrop, toggle, useReferences } from "../src/components/create/sections/references/store";
 import { bitmapOf, rendered } from "../src/components/create/sections/references/image";
 import { PictureError, type Slot } from "../src/components/create/sections/references/logic";
 
@@ -88,6 +89,78 @@ const model: ModelCard = {
   size: { min_side: 64, max_side: 2048, multiple: 8, max_pixels: 4 * 1024 * 1024 },
   params: [],
 };
+
+describe("planning with references", () => {
+  it.each(["approve before B", "refuse before B", "refuse after B"] as const)(
+    "ignores a plan resolved during the reference debounce (%s)",
+    async (outcome) => {
+      const before = useCreate.getState();
+      const actEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      const prior = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+      vi.useFakeTimers();
+      const root = createRoot(document.createElement("div"));
+      const answer = (recipe: Recipe, seconds: number): Planned => ({
+        recipe, plan: { fit: "fits", vram_bytes: 0, ram_bytes: 0, seconds, strategy: "" },
+        problems: [], time_source: "engine", time_stale: false,
+      });
+      let approve!: () => void;
+      let refuse!: () => void;
+      const request = vi.spyOn(art, "plan")
+        .mockImplementationOnce((recipe) => new Promise((resolve, reject) => {
+          approve = () => resolve(answer(recipe, 99));
+          refuse = () => reject(new Error("obsolete plan"));
+        }))
+        .mockImplementation(async (recipe) => answer(recipe, 5));
+      const published = vi.fn();
+      const unsubscribe = useCreate.subscribe((state, previous) => {
+        if (state.plan !== previous.plan && (state.plan.state === "ok" || state.plan.state === "refused")) published(state.plan);
+      });
+      function PlanProbe() {
+        usePlanAsk();
+        return null;
+      }
+      try {
+        useCreate.setState({ loaded: true, models: [model], modelId: model.id, prompt: "a landscape", count: 1, plan: { state: "idle" } });
+        useReferences.setState({ slots: [
+          slot({ id: "a", sent: { state: "ready", ref: { work: "a" } } }),
+          slot({ id: "b", sent: { state: "ready", ref: { work: "b" } } }),
+          slot({ id: "pending" }),
+        ] });
+        await act(async () => root.render(createElement(PlanProbe)));
+        await act(async () => { await vi.advanceTimersToNextTimerAsync(); });
+        expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ references: [{ work: "a" }, { work: "b" }] }));
+
+        act(() => toggle("a"));
+        expect(useCreate.getState().plan).toEqual({ state: "idle" });
+        if (outcome !== "refuse after B") await act(async () => { (outcome === "approve before B" ? approve : refuse)(); });
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(published).not.toHaveBeenCalled();
+        expect(useCreate.getState().plan).toEqual({ state: "idle" });
+
+        await act(async () => { await vi.advanceTimersToNextTimerAsync(); });
+        if (outcome === "refuse after B") await act(async () => refuse());
+        expect(request).toHaveBeenCalledTimes(2);
+        expect(request).toHaveBeenNthCalledWith(2, expect.objectContaining({ references: [{ work: "b" }] }));
+        expect(published).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ state: "ok", seconds: 5 }));
+        expect(useCreate.getState().plan).toMatchObject({ state: "ok", seconds: 5 });
+
+        act(() => clear());
+        expect(useReferences.getState().slots).toHaveLength(0);
+        expect(useCreate.getState().plan).toEqual({ state: "idle" });
+        await act(async () => { await vi.advanceTimersToNextTimerAsync(); });
+        expect(request).toHaveBeenCalledTimes(3);
+        expect(request.mock.calls[2][0]).not.toHaveProperty("references");
+      } finally {
+        act(() => root.unmount());
+        unsubscribe();
+        vi.useRealTimers();
+        useCreate.setState(before);
+        actEnvironment.IS_REACT_ACT_ENVIRONMENT = prior;
+      }
+    },
+  );
+});
 
 describe("sending a work to the references", () => {
   beforeEach(() => {

@@ -161,16 +161,17 @@ describe("comparing intermediate frames on Stage", () => {
   let root: Root;
   let list: PreviewFrames;
   let job: string;
+  let size: { width: number; height: number };
   let readList: () => Response | Promise<Response>;
   let failedFrame: number | null;
   const sources = new Map<string, (event: ArtJobEvent) => void>();
   const present = (...frames: number[]): PreviewFrames => ({
-    frames: frames.map((number) => ({ number, width: 2, height: 1 })),
+    frames: frames.map((number) => ({ number, ...size })),
   });
-  const identity = (frame: number) => JSON.stringify([job, frame, 2, 1]);
+  const identity = (frame: number) => JSON.stringify([job, frame, size.width, size.height]);
   const fetchFixture = vi.fn(async (url: string) => {
     if (url.endsWith("/tasks")) {
-      return Response.json({ id: job, recipe: { model: plain.id, width: 2, height: 1 }, units: [{ index: 0, job_id: job, seed: 7 }] });
+      return Response.json({ id: job, recipe: { model: plain.id, ...size }, units: [{ index: 0, job_id: job, seed: 7 }] });
     }
     if (url.endsWith("/preview?frames=true")) return readList();
     if (url.endsWith("/works/final")) return Response.json(work({ id: "final", width: 2, height: 1 }));
@@ -181,13 +182,16 @@ describe("comparing intermediate frames on Stage", () => {
       : new Response(frame, { headers: { "Content-Type": "image/jpeg" } });
     throw new Error(`Unexpected request: ${url}`);
   });
-  const render = () => root.render(createElement(I18nextProvider, { i18n },
-    createElement(Stage, shownOf(useCreate.getState()))));
+  function ActiveStage() {
+    const tasks = useCreate((state) => state.tasks);
+    const activeTask = useCreate((state) => state.activeTask);
+    const activeUnit = useCreate((state) => state.activeUnit);
+    return createElement(Stage, shownOf({ tasks, activeTask, activeUnit }));
+  }
   const emit = (event: ArtJobEvent, jobId = job) => {
     const source = sources.get(jobId);
     if (!source) throw new Error(`No mock job events for ${jobId}`);
     source(event);
-    render();
   };
   const progress = (frame: number, frames: number[]) => act(async () => {
     list = present(...frames);
@@ -211,6 +215,7 @@ describe("comparing intermediate frames on Stage", () => {
     document.body.append(host);
     root = createRoot(host);
     job = "live-job";
+    size = { width: 2, height: 1 };
     failedFrame = null;
     list = present();
     sources.clear();
@@ -229,6 +234,7 @@ describe("comparing intermediate frames on Stage", () => {
     useCreate.setState(useCreate.getInitialState(), true);
     useCreate.setState({ models: [{ ...plain, caps: { ...plain.caps, preview: true } }], modelId: plain.id });
     await act(async () => {
+      root.render(createElement(I18nextProvider, { i18n }, createElement(ActiveStage)));
       await useCreate.getState().enqueue({ model: plain.id });
       emit({ type: "running" });
     });
@@ -241,25 +247,32 @@ describe("comparing intermediate frames on Stage", () => {
     vi.unstubAllGlobals();
   });
 
-  it("shows live frame comparison after the user selects the running job in the feed", async () => {
+  it("REG-26: shows live comparison of exact frames after the user selects the 50-step run in the feed", async () => {
     act(() => emit({ type: "done", result: { work: "final", seed: 7, width: 2, height: 1 } }));
-    job = "next-run";
+    job = "release-1024";
+    size = { width: 1024, height: 1024 };
     await act(async () => {
-      expect(await useCreate.getState().enqueue({ model: plain.id, steps: 50 })).toBe(true);
-      list = present(1, 2);
-      emit({ type: "progress", stage: "sampling", step: 3, steps: 50, preview: 2 });
+      expect(await useCreate.getState().enqueue({ model: plain.id, steps: 50, ...size })).toBe(true);
+      emit({ type: "running" });
+      emit({ type: "progress", stage: "sampling", step: 2, steps: 50, pct: 4, preview: 1, eta_s: 9 });
+      emit({ type: "progress", stage: "sampling", step: 3, steps: 50, pct: 6, preview: 2, eta_s: 9 });
+      list = present(...Array.from({ length: 14 }, (_, index) => index + 1));
     });
+    expect(useCreate.getState().held).toMatchObject({ task: job, work: "final" });
     expect(host.querySelector(".cr-picture-open img")?.getAttribute("src")).toBe(art.fileUrl("final"));
     expect(trigger()).toBeNull();
 
-    act(() => {
-      useCreate.getState().select(job);
-      render();
-    });
+    act(() => useCreate.getState().select(job));
+    expect(host.querySelector(".cr-frame")?.getAttribute("src")).toBe(art.previewUrl(job, 2));
     expect(trigger()?.textContent).toBe("Compare preview frames");
     await act(async () => trigger().click());
-    choose(picks()[0], 1);
-    choose(picks()[1], 2);
+    const selectors = picks();
+    expect(selectors).toHaveLength(2);
+    for (const [index, select] of selectors.entries()) {
+      const number = index + 1;
+      expect([...select.options].find((option) => option.value === identity(number))?.textContent).toBe(`Frame ${number}`);
+      choose(select, number);
+    }
     expect(images()).toEqual([art.previewUrl(job, 1), art.previewUrl(job, 2)]);
   });
 

@@ -72,10 +72,18 @@ describe("local plugin registry", () => {
     await mount();
     expect(host.querySelector('[data-screen="plugins"] h1')?.textContent).toBe(en.pluginRegistry.title);
     expect(api).toHaveBeenCalledExactlyOnceWith(`${BASE}/plugins`, { method: "GET", signal: expect.any(AbortSignal) });
-    expect(Array.from(host.querySelectorAll("li"), (row) => row.textContent)).toEqual([
-      "Animation0.1.0EnabledDisable", "Panels0.1.0DisabledEnable", "Legacy0.1.0Blocked",
+    const rows = [...host.querySelectorAll("li")];
+    expect(rows.map((row) => [...row.querySelectorAll("p, span")].slice(0, 3).map((field) => field.textContent))).toEqual([
+      ["Animation", "0.1.0", en.pluginRegistry.enabled],
+      ["Panels", "0.1.0", en.pluginRegistry.disabled],
+      ["Legacy", "0.1.0", en.pluginRegistry.blocked],
     ]);
-    expect(host.querySelectorAll("li")[2].querySelector("button")).toBeNull();
+    expect(button(rows[0], en.pluginRegistry.disableAction)).toBeDefined();
+    expect(button(rows[1], en.pluginRegistry.enableAction)).toBeDefined();
+    expect(Array.from(rows[2].querySelectorAll("button"), (action) => action.textContent))
+      .not.toContain(en.pluginRegistry.enableAction);
+    expect(Array.from(rows[2].querySelectorAll("button"), (action) => action.textContent))
+      .not.toContain(en.pluginRegistry.disableAction);
   });
 
   it("shows a read error and retries into the empty state", async () => {
@@ -199,7 +207,13 @@ describe("local plugin registry", () => {
     await act(async () => button(host.querySelector("dialog")!, en.pluginRegistry.approveAction).click());
     expect(api.mock.calls[2]).toEqual([`${BASE}/plugins`, { method: "GET", signal: expect.any(AbortSignal) }]);
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(en.pluginRegistry[label]);
-    if (code === "plugins_blocked") expect(host.querySelector("li button")).toBeNull();
+    if (code === "plugins_blocked") {
+      const row = host.querySelector("li")!;
+      expect(row.querySelector("span")?.textContent).toBe(en.pluginRegistry.blocked);
+      const actions = Array.from(row.querySelectorAll("button"), (action) => action.textContent);
+      expect(actions).not.toContain(en.pluginRegistry.enableAction);
+      expect(actions).not.toContain(en.pluginRegistry.disableAction);
+    }
     if (code === "plugins_not_found") expect(host.querySelector("li")).toBeNull();
     expect(host.querySelector("dialog")).toBeNull();
   });
@@ -214,6 +228,44 @@ describe("local plugin registry", () => {
     expect(api).toHaveBeenCalledTimes(3);
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(en.pluginRegistry.unconfirmed);
     expect(host.querySelector("li")?.textContent).toBe("Animation0.1.0EnabledDisable");
+  });
+
+  it("refuses an invalid replacement and can approve the prior row after a local refresh", async () => {
+    const prior = plugin("Animation", false);
+    const enabled = { ...prior, enabled: true };
+    const refresh = deferredResponse();
+    api.mockResolvedValueOnce(response([prior]))
+      .mockResolvedValueOnce(response({ ...enabled, blocked: true }))
+      .mockReturnValueOnce(refresh.promise)
+      .mockResolvedValueOnce(response(enabled));
+    await mount();
+    await act(async () => button(host, en.pluginRegistry.enableAction).click());
+    await act(async () => button(host.querySelector("dialog")!, en.pluginRegistry.approveAction).click());
+
+    expect(api).toHaveBeenCalledTimes(3);
+    expect(api).toHaveBeenNthCalledWith(3, `${BASE}/plugins`, { method: "GET", signal: expect.any(AbortSignal) });
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(en.pluginRegistry.unconfirmed);
+    expect(host.querySelector("li")).toBeNull();
+    expect(host.querySelector("dialog")).toBeNull();
+
+    await act(async () => refresh.resolve(response([prior])));
+    const row = host.querySelector("li")!;
+    expect(Array.from(row.querySelectorAll("p, span"), (field) => field.textContent).slice(0, 3))
+      .toEqual([prior.manifest.name, prior.manifest.version, en.pluginRegistry.disabled]);
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(en.pluginRegistry.unconfirmed);
+    await act(async () => button(row, en.pluginRegistry.enableAction).click());
+    await act(async () => button(host.querySelector("dialog")!, en.pluginRegistry.approveAction).click());
+
+    expect(api).toHaveBeenCalledTimes(4);
+    expect(api).toHaveBeenNthCalledWith(4, `${BASE}/plugins/animation/enable`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: expect.any(AbortSignal),
+      body: JSON.stringify({ approved_permissions: permissions, expected_sha256: sha256 }),
+    });
+    const approvedRow = host.querySelector("li")!;
+    expect(Array.from(approvedRow.querySelectorAll("p, span"), (field) => field.textContent).slice(0, 3))
+      .toEqual([prior.manifest.name, prior.manifest.version, en.pluginRegistry.enabled]);
+    expect(button(approvedRow, en.pluginRegistry.disableAction)).toBeDefined();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("ignores a late mutation after the screen is replaced", async () => {

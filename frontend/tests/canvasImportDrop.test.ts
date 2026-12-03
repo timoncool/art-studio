@@ -89,6 +89,54 @@ afterEach(() => {
 });
 
 describe("active Canvas image transfers", () => {
+  it("shows eligible targets before the canvas is hovered", async () => {
+    const { action, addLayer, decode, fetch, tab, target } = await setup();
+    const work = transfer([], { [WORK_DRAG]: "work-1" });
+    action.dragstart(drag(work, {}, "dragstart"));
+    action.dragenter(drag(work, {}, "dragenter"));
+    expect(target).not.toHaveBeenCalled();
+    action.dragstart({ isTrusted: true, dataTransfer: work } as DragEvent);
+    expect(target).toHaveBeenLastCalledWith({ layer: true, mask: true, active: null });
+    expect(work.getData).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    action.clear();
+    expect(target).toHaveBeenLastCalledWith(null);
+    target.mockClear();
+
+    const foreign = transfer([new File(["jpeg"], "example.jpg", { type: "image/jpeg" })]);
+    action.dragenter(drag(foreign, {}, "dragenter"));
+    expect(target).not.toHaveBeenCalled();
+    const data = transfer([png()]);
+    const readFiles = vi.fn(() => { throw new Error("Files are protected until drop"); });
+    Object.defineProperty(data, "files", { get: readFiles });
+    action.dragenter(drag(data, {}, "dragenter"));
+    expect(target).toHaveBeenLastCalledWith({ layer: true, mask: true, active: null });
+    action.dragover(drag(data, { altKey: true }, "dragover"));
+    expect(target).toHaveBeenLastCalledWith({ layer: true, mask: true, active: "mask" });
+    action.leave();
+    expect(target).toHaveBeenLastCalledWith({ layer: true, mask: true, active: null });
+    tab.layers[0].inheritedLock = true;
+    action.refresh();
+    expect(target).toHaveBeenLastCalledWith({ layer: true, mask: false, active: null });
+    tab.activeLayerId = null;
+    action.refresh();
+    expect(target).toHaveBeenLastCalledWith({ layer: true, mask: false, active: null });
+    tab.busy = true;
+    action.refresh();
+    expect(target).toHaveBeenLastCalledWith(null);
+    action.clear();
+    action.dragenter(drag(data, {}, "dragenter"));
+    expect(target).toHaveBeenLastCalledWith(null);
+    expect(readFiles).not.toHaveBeenCalled();
+    expect(decode).not.toHaveBeenCalled();
+    expect(addLayer).not.toHaveBeenCalled();
+    tab.busy = false;
+    action.refresh();
+    expect(target).toHaveBeenLastCalledWith({ layer: true, mask: false, active: null });
+    action.abort();
+    expect(target).toHaveBeenLastCalledWith(null);
+  });
+
   it.each(["drop", "paste", "work"] as const)("claims one raster insertion from %s", async (source) => {
     const { action, addLayer, decode, fetch, target } = await setup();
     const file = png();
@@ -105,8 +153,9 @@ describe("active Canvas image transfers", () => {
       action.dragover(hover);
       expect(hover.defaultPrevented).toBe(true);
       expect(data.dropEffect).toBe("copy");
-      expect(target).toHaveBeenLastCalledWith("raster");
+      expect(target).toHaveBeenLastCalledWith({ layer: true, mask: false, active: "raster" });
       const pending = action.drop(drop);
+      expect(target).toHaveBeenLastCalledWith(null);
       action.clear();
       await pending;
       expect(target).toHaveBeenLastCalledWith(null);
@@ -147,14 +196,18 @@ describe("active Canvas image transfers", () => {
     const { action, addLayer, decode, tab, target } = await setup();
     const data = transfer([png()]);
     tab.doc.frame = { x: 1, y: 0, width: 1, height: 1 };
-    const outside = drag(data);
-    const inside = drag(data, { altKey: true, clientX: 13 });
+    const outside = drag(data, {}, "dragover");
+    const inside = drag(data, { altKey: true, clientX: 13 }, "dragover");
     action.dragover(inside);
-    expect(target).toHaveBeenLastCalledWith("mask");
+    expect(target).toHaveBeenLastCalledWith({ layer: false, mask: true, active: "mask" });
     action.dragover(outside);
     expect(target).toHaveBeenLastCalledWith(null);
     expect(outside.defaultPrevented).toBe(false);
-    expect(action.drop(outside)).toBeUndefined();
+    action.dragenter(drag(data, {}, "dragenter"));
+    action.dragover(outside);
+    expect(target).toHaveBeenLastCalledWith({ layer: true, mask: true, active: null });
+    expect(action.drop(drag(data))).toBeUndefined();
+    expect(target).toHaveBeenLastCalledWith(null);
     tab.layers[0].editable = false;
     const locked = drag(data, { altKey: true, clientX: 13 });
     expect(action.drop(locked)).toBeUndefined();
@@ -187,11 +240,15 @@ describe("active Canvas image transfers", () => {
   });
 
   it.each(["abort", "project", "incarnation", "parent"] as const)("does not write when %s changes during decode", async (change) => {
-    const { action, addLayer, decode, state, tab } = await setup();
+    const { action, addLayer, decode, state, tab, target } = await setup();
     let finish!: (value: Awaited<ReturnType<typeof decodeFixture>>) => void;
     decode.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     const file = png();
-    const pending = action.drop(drag(transfer([file]), { altKey: change === "parent" }));
+    const data = transfer([file]);
+    action.dragenter(drag(data, {}, "dragenter"));
+    expect(target).toHaveBeenLastCalledWith({ layer: true, mask: true, active: null });
+    const pending = action.drop(drag(data, { altKey: change === "parent" }));
+    expect(target).toHaveBeenLastCalledWith(null);
     await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
     if (change === "abort") action.abort();
     if (change === "project") setCurrentProjectId("other");
@@ -203,5 +260,6 @@ describe("active Canvas image transfers", () => {
     expect(image.close).toHaveBeenCalledOnce();
     expect(addLayer).not.toHaveBeenCalled();
     expect(state.report).not.toHaveBeenCalled();
+    expect(target).toHaveBeenLastCalledWith(null);
   });
 });

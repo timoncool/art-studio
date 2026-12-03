@@ -230,6 +230,8 @@ describe("references and a model that takes none", () => {
 });
 
 describe("callers that bring their own settings", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it("an example from the Models screen is a loud switch: its own steps are not told as changed, and Undo gives back the words too", () => {
     useCreate.setState({ prompt: "typed", negative: "typed negative", seed: "5", guidance: "9" });
     useCreate.getState().fill({ modelId: "turbo", prompt: "an owl", negative: "", size: null, steps: 12, seed: 99 });
@@ -270,11 +272,42 @@ describe("callers that bring their own settings", () => {
     expect(useCreate.getState().modelId).toBe("turbo");
     expect(useSwitchNotice.getState().notice).not.toBeNull();
     useSwitchNotice.getState().undo();
+    expect(useCreate.getState()).toMatchObject({
+      modelId: "fine", prompt: "a cat", negative: "blurry", seed: "7", count: 3,
+      aspect: "16:9", exactSize: { width: 640, height: 480 }, steps: "30",
+    });
     arrive({ recipe: { model: "turbo", prompt: "an owl", steps: 8, guidance: 1 } });
     await pending;
     expect(useCreate.getState()).toMatchObject({ modelId: "fine", steps: "30", prompt: "a cat" });
     expect(useSwitchNotice.getState().notice).toBeNull();
-    vi.restoreAllMocks();
+  });
+
+  it("keeps supported inputs and drops the incompatible size while a recipe is pending, then respects a later model choice", async () => {
+    const recipe: Recipe = { model: "coarse", negative: "fog", count: 1, steps: 24, width: 1024, height: 1024 };
+    let resolveWork!: (work: Awaited<ReturnType<typeof art.work>>) => void;
+    const work = new Promise<Awaited<ReturnType<typeof art.work>>>((resolve) => {
+      resolveWork = resolve;
+    });
+    vi.spyOn(art, "work").mockReturnValue(work);
+    const unit = { index: 0, work: "w-1", status: "done", size: { width: 640, height: 512 } };
+    useCreate.setState({ activeTask: "t1", tasks: [{ id: "t1", prompt: "an owl", model: "coarse", operation: "create", units: [unit] }] as never });
+
+    const pending = useCreate.getState().recall("t1");
+    expect(art.work).toHaveBeenCalledWith("w-1");
+    expect(useCreate.getState()).toMatchObject({
+      modelId: "coarse", prompt: "an owl", negative: "blurry", seed: "7", count: 3, aspect: "16:9", exactSize: null,
+    });
+    expect(useSwitchNotice.getState().notice?.lines).toEqual([
+      { key: "create.switch.exactSize", values: { model: "COARSE", width: 640, height: 480 } },
+    ]);
+
+    useCreate.getState().set({ modelId: "roomy", prompt: "a lake", steps: "32" });
+    resolveWork({ recipe } as Awaited<ReturnType<typeof art.work>>);
+    await pending;
+    expect(useCreate.getState().tasks[0].recipe).toEqual(recipe);
+    expect(useCreate.getState()).toMatchObject({
+      modelId: "roomy", prompt: "a lake", negative: "blurry", seed: "7", count: 3, aspect: "16:9", exactSize: null, steps: "32",
+    });
   });
 
   it("a recall that is not followed by a recipe tells what it changed", () => {

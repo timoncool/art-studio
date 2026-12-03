@@ -1,4 +1,4 @@
-import { act, createElement, useRef, useState } from "react";
+import { act, createElement, useLayoutEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NO_SELECTION, type Selection } from "../src/components/create/feedLogic";
@@ -27,12 +27,19 @@ async function mount(initial: Selection = NO_SELECTION) {
   const onFirstUp = vi.fn();
   function Fixture({ items }: { items: WorkSummary[] }) {
     const gridRef = useRef<HTMLDivElement>(null);
+    const searchRef = useRef<HTMLButtonElement>(null);
     const [selection, setSelection] = useState(initial);
-    return createElement(LibraryGrid, {
-      works: items, gridRef, size: 192, aspect: "square", thumbWidth: 384, selection, locale: "en",
-      titleOf: ({ prompt }) => prompt, pickLabel: (title) => `Select ${title}`, onOpen, onFirstUp,
-      onSelection: (next) => { onSelection(next); setSelection(next); },
-    });
+    useLayoutEffect(() => {
+      if (items.length === 0) searchRef.current?.focus();
+    }, [items.length]);
+    return createElement("div", null,
+      createElement("button", { ref: searchRef, type: "button" }, "Search"),
+      items.length > 0 && createElement(LibraryGrid, {
+        works: items, gridRef, size: 192, aspect: "square", thumbWidth: 384, selection, locale: "en",
+        titleOf: ({ prompt }) => prompt, pickLabel: (title) => `Select ${title}`, onOpen, onFirstUp,
+        onSelection: (next) => { onSelection(next); setSelection(next); },
+      }),
+    );
   }
   host = document.createElement("div");
   document.body.append(host);
@@ -118,8 +125,8 @@ describe("library grid", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("uses the actual row width for arrows and restores a tab stop when the active tile disappears", async () => {
-    const { onFirstUp, onOpen, render } = await mount();
+  it("uses the actual row width for arrows and follows the nearest surviving work across consecutive refreshes", async () => {
+    const { onFirstUp, onOpen, onSelection, render } = await mount({ cells: ["a"], anchor: "a" });
     const buttons = tiles();
     const cells = [...host.querySelectorAll('[role="listitem"]')];
     cells.forEach((cell, index) => {
@@ -136,12 +143,43 @@ describe("library grid", () => {
     expect(await key(buttons[3], "Enter")).toBe(false);
     await click(buttons[3]);
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("d", buttons[3]);
-    await render(works.filter(({ id }) => id !== "d"));
-    expect(tiles().map(({ tabIndex }) => tabIndex)).toEqual([-1, -1, -1, 0]);
-    expect(document.activeElement).toBe(tiles()[3]);
-    await key(tiles()[3], "ArrowLeft");
-    expect(document.activeElement).toBe(tiles()[2]);
+    await render([works[0], works[4], works[1], works[2]]);
+    expect(document.activeElement).toBe(buttons[4]);
+    expect(tiles().map(({ tabIndex }) => tabIndex)).toEqual([-1, 0, -1, -1]);
+    await render([works[0], works[1], works[2]]);
+    expect(document.activeElement).toBe(buttons[1]);
+    expect((document.activeElement as HTMLButtonElement).dataset.workId).toBe('b["work"]');
+    expect(tiles().map(({ tabIndex }) => tabIndex)).toEqual([-1, 0, -1]);
+    await key(buttons[1], "ArrowLeft");
+    expect(document.activeElement).toBe(buttons[0]);
+    expect(chosen()).toEqual([true, false, false]);
+    expect(onSelection).not.toHaveBeenCalled();
+    await render([]);
+    expect(tiles()).toHaveLength(0);
+    expect(document.activeElement).toBe(host.querySelector("button"));
+    expect(onFirstUp).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { destination: "an outside control", blurOutside: false },
+    { destination: "the document body", blurOutside: true },
+  ])("preserves a focused work on reorder and does not restore after focus moves to $destination",
+    async ({ blurOutside }) => {
+      const { render } = await mount();
+      const focused = checks()[2];
+      const outside = host.querySelector("button")!;
+      await act(async () => focused.focus());
+      await render([works[1], works[2], works[0], works[3], works[4]]);
+      expect(document.activeElement).toBe(focused);
+      await act(async () => {
+        outside.focus();
+        if (blurOutside) outside.blur();
+      });
+      await render([works[1], works[3], works[4]]);
+      expect(document.activeElement).toBe(blurOutside ? document.body : outside);
+      expect(tiles().map(({ tabIndex }) => tabIndex)).toEqual([0, -1, -1]);
+    },
+  );
 
   it("selects only visible works with either command modifier", async () => {
     const { onSelection, render } = await mount({ cells: ["missing"], anchor: "missing" });

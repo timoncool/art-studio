@@ -937,6 +937,74 @@ describe("revisioned canvas documents", () => {
     await state.flush(key);
     expect(store.getState().tabs[key].layers.map((layer) => layer.id)).toEqual([parent.id, bottom.id, top.id, outside.id]);
   });
+
+  it("saves and undoes ungrouping a neutral nested group at its sibling position", async () => {
+    const { port, store, merge } = service("one");
+    const { document } = await port.get("project", "one");
+    const first = { ...raster("first"), x: 7, y: -5 };
+    const second = raster("second");
+    const before = raster("before");
+    const after = raster("after");
+    const siblings = [before, first, second, after];
+    const nested = { ...group, children: [first, second] };
+    document.stack = [{ ...group, children: [before, nested, after] }];
+    const rasterTag = (id: string) => ({ id, kind: "raster", locked: false } as const);
+    const children = [{ ...rasterTag("first-id"), meta: { label: "kept" } }, rasterTag("second-id")];
+    const parentTag = { id: "outer", kind: "group", locked: false } as const;
+    const beforeTag = rasterTag("before-id");
+    const afterTag = rasterTag("after-id");
+    const tags: EditorMetadata = { version: 1, source_work: "one", layers: [{ ...parentTag, children: [beforeTag,
+      { ...parentTag, id: "inner", children }, afterTag,
+    ] }] };
+    document.edit_metadata = { ...document.edit_metadata, art_studio_canvas: tags };
+    const state = store.getState();
+    await state.openProject("project", "one");
+    const key = store.getState().active!;
+    state.changeView(key, { activeLayerId: "inner" });
+    state.ungroupLayer(key, "inner");
+    expect(store.getState().tabs[key].activeLayerId).toBe("first-id");
+    expect(await state.flush(key)).toBe(true);
+    expect(port.save).toHaveBeenCalledTimes(1);
+    expect(merge).not.toHaveBeenCalled();
+    const saved = await port.get("project", "one");
+    expect(saved.document.stack).toEqual([{ ...group, children: siblings }]);
+    expect(saved.document.edit_metadata).toEqual({ ...document.edit_metadata, art_studio_canvas: {
+      ...tags, layers: [{ ...parentTag, children: [beforeTag, ...children, afterTag] }],
+    } });
+    await state.undoEdit(key, 1);
+    const restored = store.getState().tabs[key];
+    expect(restored.head).toBe("root");
+    expect(restored.descriptor.stack).toEqual(document.stack);
+    expect(restored.tags.layers).toEqual(tags.layers);
+  });
+
+  it.each(["locked ancestor", "isolated group", "composite result", "locked child", "external reference"])(
+    "rejects ungrouping with a %s without editing history", async (reason) => {
+      const { port, store } = service("one");
+      const doc = initial("one");
+      doc.document.stack = [{ ...group, children: [
+        { ...group, isolated: reason === "isolated group", children: [raster("child")] }, raster("sibling"),
+      ] }];
+      const tags: EditorMetadata = { version: 1, layers: [{
+        id: "outer", kind: "group", locked: reason === "locked ancestor", children: [{
+          id: "inner", kind: "group", locked: false, meta: reason === "composite result" ? { compositeResult: true } : {},
+          children: [{ id: "child", kind: "raster", locked: reason === "locked child" }],
+        }, {
+          id: "sibling", kind: "mask", locked: false, meta: reason === "external reference" ? { parentId: "inner" } : {},
+        }],
+      }] };
+      doc.document.edit_metadata = { art_studio_canvas: tags };
+      vi.mocked(port.get).mockResolvedValueOnce(doc);
+      const state = store.getState();
+      await state.openProject("project", "one");
+      const key = store.getState().active!;
+      const original = store.getState().tabs[key];
+      expect(() => state.ungroupLayer(key, "inner")).toThrow(expect.objectContaining({ code: "canvas_invalid_layer" }));
+      expect(store.getState().tabs[key]).toBe(original);
+      expect(await state.flush(key)).toBe(true);
+      expect(port.save).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("canvas entrypoints and feature discovery", () => {

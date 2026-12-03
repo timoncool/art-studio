@@ -2093,7 +2093,7 @@
     "branches": "Branches",
     "recovery": "Points de récupération",
     "historyState": {"ancestor": "Étape précédente", "undone": "Étape annulée"},
-    "drop": {"mask": "Déposez pour ajouter un masque", "layer": "Déposez pour ajouter un calque d’image", "invalidImage": "Impossible d’ouvrir ce fichier en tant qu’image."},
+    "drop": {"altKey": "Maintenez Alt", "mask": "Déposez pour ajouter un masque", "layer": "Déposez pour ajouter un calque d’image", "invalidImage": "Impossible d’ouvrir ce fichier en tant qu’image."},
     "historyStep": "{{reason}} le {{date}}",
     "thumbnailFailed": "Impossible de charger la miniature de l’historique.",
     "projectDocuments": "Documents du canevas",

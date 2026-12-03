@@ -8,6 +8,7 @@ import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch } from "../src/components/library/librarySearch";
 import { SAVED_VIEWS_KEY, saveLibraryView } from "../src/components/library/savedViewsStorage";
 import { createWorksSearch } from "../src/components/create/search/searchStore";
+import { UNDO_MS } from "../src/components/create/feedLogic";
 import { SearchMore } from "../src/components/create/search/SearchResults";
 import { DEFAULTS } from "../src/components/create/search/worksQuery";
 import { useProjects } from "../src/components/projects/projectStore";
@@ -104,6 +105,85 @@ function typeWords(words: string) {
 const midnight = (day: number) => new Date(2026, 6, day).getTime() / 1000;
 
 describe("work search mounted in Library", () => {
+  it.each(["unchanged", "cleared", "new selection", "new query", "new project", "no longer visible"])(
+    "restores selection only for refused Library deletes (%s)", async (change) => {
+      vi.useFakeTimers();
+      const refused = work("refused", 3);
+      const confirmed = work("confirmed", 2);
+      const other = work("other", 1);
+      let available = [refused, confirmed, other];
+      const read = vi.spyOn(art, "works").mockImplementation(async () => page(available));
+      const requests: string[] = [];
+      let refuse!: (response: Response) => void;
+      const refusal = new Promise<Response>((resolve) => { refuse = resolve; });
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (request, init) => {
+        const { pathname } = new URL(String(request), "https://studio.test");
+        if (init?.method !== "DELETE") throw new Error(`Unexpected request to ${pathname}`);
+        requests.push(pathname);
+        if (pathname === "/works/refused" && requests.length === 1) return refusal;
+        const deleted = pathname.slice("/works/".length);
+        available = available.filter(({ id }) => id !== deleted);
+        return Response.json({ deleted });
+      });
+      await mount();
+      const pick = (id: string) => tiles().find((tile) => tile.dataset.workId === id)!
+        .closest(".lb-cell")!.querySelector<HTMLInputElement>("input")!;
+      const checked = () => tiles().map(({ dataset }) => dataset.workId!).filter((id) => pick(id).checked);
+      const remove = async () => {
+        await click(pick(refused.id));
+        await click(pick(confirmed.id));
+        expect(checked()).toEqual([refused.id, confirmed.id]);
+        await click(action(en.library.delete));
+        expect(document.activeElement).toBe(input());
+      };
+      const advance = () => act(async () => vi.advanceTimersByTimeAsync(UNDO_MS));
+
+      await remove();
+      await click(action(en.create.feed.undo));
+      await advance();
+      expect(requests).toEqual([]);
+      expect(checked()).toEqual([]);
+
+      await remove();
+      expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([other.id]);
+      await advance();
+      expect(requests).toEqual(["/works/refused", "/works/confirmed"]);
+      if (change === "cleared") await keys(input(), "Escape");
+      if (change === "new selection") await click(pick(other.id));
+      if (change === "new query") {
+        typeWords("another query");
+        await keys(input(), "Enter");
+      }
+      if (change === "new project") {
+        await act(async () => useProjects.setState({
+          current: { id: "another", name: "Another", revision: 1, pinned: false, boards: [] },
+        }));
+      }
+      if (change === "no longer visible") {
+        await act(async () => useLibrarySearch.getState().forget([refused.id]));
+      }
+
+      const readsBeforeRefusal = read.mock.calls.length;
+      await act(async () => refuse(Response.json({ error: "conflict", detail: "Work is busy" }, { status: 409 })));
+      expect(read).toHaveBeenCalledTimes(readsBeforeRefusal);
+      expect(tiles().some(({ dataset }) => dataset.workId === confirmed.id)).toBe(false);
+      expect(checked()).toEqual(change === "unchanged" ? [refused.id] : change === "new selection" ? [other.id] : []);
+      expect(host.querySelector('[role="alert"]')).not.toBeNull();
+      expect(document.activeElement).toBe(input());
+      await keys(input(), "ArrowDown");
+      expect(document.activeElement).toBe(tiles()[0]);
+
+      await click(action(en.create.search.retry));
+      expect(requests).toEqual(["/works/refused", "/works/confirmed", "/works/refused"]);
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      expect(document.activeElement).toBe(input());
+      expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([other.id]);
+      await act(async () => vi.advanceTimersByTimeAsync(500));
+      expect(read).toHaveBeenCalledTimes(readsBeforeRefusal + 1);
+      expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([other.id]);
+    },
+  );
+
   it("loads once under StrictMode, searches immediately with the same filters and restores viewer focus", async () => {
     useProjects.setState({ current: { id: "project-a", name: "Alpha", revision: 1, pinned: false, boards: [] } });
     const first = work("old landscape", 2);

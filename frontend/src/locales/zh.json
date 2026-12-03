@@ -2057,7 +2057,7 @@
     "branches": "分支",
     "recovery": "恢复点",
     "historyState": {"ancestor": "较早的步骤", "undone": "已撤销的步骤"},
-    "drop": {"mask": "松开以添加蒙版", "layer": "松开以添加图像图层", "invalidImage": "无法将此文件作为图像打开。"},
+    "drop": {"altKey": "按住 Alt", "mask": "松开以添加蒙版", "layer": "松开以添加图像图层", "invalidImage": "无法将此文件作为图像打开。"},
     "historyStep": "{{date}}：{{reason}}",
     "thumbnailFailed": "无法加载历史记录的缩略图。",
     "projectDocuments": "画布文档",

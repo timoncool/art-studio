@@ -1,7 +1,9 @@
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
+import { currentProjectVersion } from "../projects/current";
+import { useProjects } from "../projects/projectStore";
 import { canvasError, documentApi } from "./canvasApi";
-import { canvasDrop, type CanvasDropTextKey } from "./canvasDrop";
+import { canvasDrop, type CanvasDropPreview, type CanvasDropTextKey } from "./canvasDrop";
 import {
   brushPressure, centeredView, compositeOps, coversBounds, drawBrush, drawing, inBounds, isAttachedFilter, maskCoverage, renderDocument, toDocument,
   toViewport, visibleStageWidth, zoomAt, type CanvasView,
@@ -31,7 +33,8 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
   tab: CanvasTab; viewport: HTMLElement; inspector?: Element | null; onZoom?: (scale: number) => void; ref: Ref<SurfaceApi>;
 }) {
   const { t } = useTranslation();
-  const [dropTarget, setDropTarget] = useState<"raster" | "mask" | null>(null);
+  const [dropPreview, setDropPreview] = useState<CanvasDropPreview | null>(null);
+  const dropFrame = useRef<HTMLDivElement>(null);
   const pixels = useRef<HTMLCanvasElement>(null);
   const outline = useRef<HTMLCanvasElement>(null);
   const latest = useRef(tab);
@@ -87,6 +90,15 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
     guides.setLineDash([5, 4]);
     guides.strokeStyle = style.getPropertyValue("--color-accent");
     if (current.doc.frame) mark(current.doc.frame);
+    const frame = current.doc.frame ?? { x: 0, y: 0, width: current.doc.width, height: current.doc.height };
+    const dropStyle = dropFrame.current?.style;
+    if (dropStyle) {
+      const position = toViewport(transform, frame);
+      dropStyle.left = `${position.x}px`;
+      dropStyle.top = `${position.y}px`;
+      dropStyle.width = `${frame.width * transform.scale}px`;
+      dropStyle.height = `${frame.height * transform.scale}px`;
+    }
   }
 
   function schedule() {
@@ -152,21 +164,39 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
     const element = pixels.current;
     if (!element) return;
     const drop = canvasDrop({ key, pid, incarnation: tab.incarnation }, useCanvas.getState, (message) => dropText(message),
-      setDropTarget, (x, y) => toDocument(view.current, cssPoint(viewport, x, y), { left: 0, top: 0 }));
+      setDropPreview, (x, y) => toDocument(view.current, cssPoint(viewport, x, y), { left: 0, top: 0 }));
     const unsubscribe = useCanvas.subscribe((next, previous) => {
       if (next.active !== previous.active || next.tabs[key]?.incarnation !== previous.tabs[key]?.incarnation
         || next.tabs[key]?.doc.pid !== previous.tabs[key]?.doc.pid) drop.abort();
+      else if (next.tabs[key] !== previous.tabs[key]) drop.refresh();
     });
+    let projectVersion = currentProjectVersion();
+    const unsubscribeProject = useProjects.subscribe(() => {
+      const version = currentProjectVersion();
+      if (version === projectVersion) return;
+      projectVersion = version;
+      drop.abort();
+    });
+    const leaveWindow = (event: DragEvent) => { if (!event.relatedTarget) drop.clear(); };
+    window.addEventListener("dragstart", drop.dragstart);
+    window.addEventListener("dragenter", drop.dragenter, true);
+    window.addEventListener("dragleave", leaveWindow, true);
+    window.addEventListener("drop", drop.clear, true);
     element.addEventListener("dragover", drop.dragover);
-    element.addEventListener("dragleave", drop.clear);
+    element.addEventListener("dragleave", drop.leave);
     element.addEventListener("drop", drop.drop);
     window.addEventListener("dragend", drop.clear, true);
     viewport.addEventListener("paste", drop.paste);
     return () => {
       unsubscribe();
+      unsubscribeProject();
       drop.abort();
+      window.removeEventListener("dragstart", drop.dragstart);
+      window.removeEventListener("dragenter", drop.dragenter, true);
+      window.removeEventListener("dragleave", leaveWindow, true);
+      window.removeEventListener("drop", drop.clear, true);
       element.removeEventListener("dragover", drop.dragover);
-      element.removeEventListener("dragleave", drop.clear);
+      element.removeEventListener("dragleave", drop.leave);
       element.removeEventListener("drop", drop.drop);
       window.removeEventListener("dragend", drop.clear, true);
       viewport.removeEventListener("paste", drop.paste);
@@ -359,8 +389,14 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
         onPointerDown={start} onPointerMove={move} onPointerUp={(event) => finish(event, true)}
         onPointerCancel={(event) => finish(event, false)} onLostPointerCapture={(event) => finish(event, false)} />
       <canvas ref={outline} className="cv-guides" aria-hidden="true" />
-      {dropTarget && <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-md bg-surface px-3 py-1 text-accent"
-        role="status">{t(dropTarget === "mask" ? "canvas.drop.mask" : "canvas.drop.layer")}</div>}
+      <div ref={dropFrame} className="cv-drop-frame" hidden={!dropPreview} data-active={dropPreview?.active ?? undefined}>
+        {dropPreview && <div className="cv-drop-choices" role="status">
+          {dropPreview.layer && <span data-selected={dropPreview.active === "raster"}>{t("canvas.drop.layer")}</span>}
+          {dropPreview.mask && <span data-selected={dropPreview.active === "mask"}>
+            <kbd>{t("canvas.drop.altKey")}</kbd> {t("canvas.drop.mask")}
+          </span>}
+        </div>}
+      </div>
     </>
   );
 }

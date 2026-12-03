@@ -1,6 +1,6 @@
 import { ApiError, BASE, WINDOW_ID, coded } from "../../lib/api";
 
-type Step = { id: string; label: string; kind: "recipe"; recipe: unknown };
+export type Step = { id: string; label: string; kind: "recipe"; recipe: unknown };
 type Pin = { id: string; label: string; step: string; field: string };
 
 export type Pipeline = {
@@ -13,9 +13,34 @@ export type Pipeline = {
 
 type DefinitionArrays = { steps: string; pins: string };
 const definitionArrays = new WeakMap<Pipeline, DefinitionArrays>();
+const utf8 = new TextEncoder();
+const itemId = /^[A-Za-z0-9_-]{1,64}$/u;
+const pinFields = new Set(["prompt", "negative", "seed", "steps", "guidance", "width", "height"]);
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function validStepLabel(label: string): boolean {
+  return /[^\p{White_Space}]/u.test(label) && utf8.encode(label).length <= 200;
+}
+
+export function canLeadPipeline(step: Step): boolean {
+  const recipe = step.recipe;
+  return !(record(recipe) && record(recipe.source) && recipe.source.previous === true);
+}
+
+export function validStepEdits(current: Pipeline, steps: readonly Step[]): boolean {
+  const ids = new Set(steps.map(({ id }) => id));
+  const pinIds = new Set(current.pins.map(({ id }) => id));
+  const targets = new Set(current.pins.map(({ step, field }) => JSON.stringify([step, field])));
+  return ids.size === steps.length && ids.size === current.steps.length
+    && new Set(current.steps.map(({ id }) => id)).size === ids.size
+    && current.steps.every(({ id }) => ids.has(id) && itemId.test(id))
+    && steps.every(({ label }) => validStepLabel(label))
+    && (!steps.length || canLeadPipeline(steps[0]))
+    && pinIds.size === current.pins.length && targets.size === current.pins.length
+    && current.pins.every(({ id, step, field }) => itemId.test(id) && ids.has(step) && pinFields.has(field));
 }
 
 function pipeline(value: unknown): value is Pipeline {
@@ -104,6 +129,60 @@ export async function createPipelineDraft(name: string, signal?: AbortSignal): P
 export async function renamePipeline(current: Pipeline, name: string, signal?: AbortSignal): Promise<Pipeline> {
   const arrays = definitionArrays.get(current);
   if (!arrays) throw new ApiError("pipelines_invalid_response", "");
+  return replacePipeline(current, name, arrays, signal);
+}
+
+export async function savePipelineSteps(current: Pipeline, steps: readonly Step[], signal?: AbortSignal): Promise<Pipeline> {
+  if (!validStepEdits(current, steps)) throw new ApiError("pipeline_invalid", "steps");
+  const arrays = definitionArrays.get(current);
+  if (!arrays) throw new ApiError("pipelines_invalid_response", "");
+
+  // Only splice the top-level label token; the rest of each step stays byte-for-byte intact.
+  const rawSteps = new Map<string, { source: string; label: string; labelStart: number; labelEnd: number }>();
+  let depth = 0;
+  let stepStart = 0;
+  let labelStart = 0;
+  let labelEnd = 0;
+  let readingLabel = false;
+  let stepIndex = 0;
+  for (const { 0: token, 1: stringToken, 2: colon, index } of arrays.steps.matchAll(/("(?:[^"\\]|\\[\s\S])*")(\s*:)?|[{}]|\[|\]/gu)) {
+    if (stringToken !== undefined) {
+      if (readingLabel) {
+        labelStart = index;
+        labelEnd = index + stringToken.length;
+      }
+      readingLabel = depth === 2 && colon !== undefined && JSON.parse(stringToken) === "label";
+    } else if (token === "{" || token === "[") {
+      if (depth === 1) {
+        stepStart = index;
+        labelEnd = 0;
+      }
+      depth += 1;
+    } else {
+      depth -= 1;
+      if (depth === 1) {
+        const step = current.steps[stepIndex++];
+        if (!step || labelEnd === 0) throw new ApiError("pipelines_invalid_response", "");
+        rawSteps.set(step.id, {
+          source: arrays.steps.slice(stepStart, index + 1),
+          label: step.label,
+          labelStart: labelStart - stepStart,
+          labelEnd: labelEnd - stepStart,
+        });
+      }
+    }
+  }
+
+  const reordered = steps.map(({ id, label }) => {
+    const raw = rawSteps.get(id);
+    if (!raw) throw new ApiError("pipelines_invalid_response", "");
+    if (label === raw.label) return raw.source;
+    return raw.source.slice(0, raw.labelStart) + JSON.stringify(label) + raw.source.slice(raw.labelEnd);
+  });
+  return replacePipeline(current, current.name, { steps: `[${reordered.join(",")}]`, pins: arrays.pins }, signal);
+}
+
+async function replacePipeline(current: Pipeline, name: string, arrays: DefinitionArrays, signal?: AbortSignal): Promise<Pipeline> {
   const headers = { "Content-Type": "application/json" };
   const body = `{"revision":${current.revision},"name":${JSON.stringify(name)},"steps":${arrays.steps},"pins":${arrays.pins}}`;
   const response = await request(`/pipelines/${encodeURIComponent(current.id)}`, { method: "PUT", signal, headers, body });
