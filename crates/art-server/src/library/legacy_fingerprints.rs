@@ -64,15 +64,17 @@ impl Library {
     /// Advance with the last examined ID, even when some rows could not be updated.
     pub(crate) fn backfill_legacy_fingerprints(
         &self,
+        project: Option<&str>,
         max: NonZeroU16,
         after: Option<&str>,
     ) -> Result<LegacyFingerprintPage, LibraryError> {
-        self.with_current_index(|conn| self.backfill_page(conn, max, after))
+        self.with_current_index(|conn| self.backfill_page(conn, project, max, after))
     }
 
     fn backfill_page(
         &self,
         conn: &Connection,
+        project: Option<&str>,
         max: NonZeroU16,
         after: Option<&str>,
     ) -> Result<LegacyFingerprintPage, LibraryError> {
@@ -86,13 +88,14 @@ impl Library {
             let mut query = conn
                 .prepare(
                     "SELECT n, id, file, created_at, width, height FROM works
-                 WHERE id COLLATE BINARY > ?1 AND exact_pixel_digest IS NULL
-                 ORDER BY id COLLATE BINARY LIMIT ?2",
+                 WHERE id COLLATE BINARY > ?1 AND exact_pixel_digest IS NULL AND purpose IS NULL
+                 AND (?2 IS NULL OR project = ?2)
+                 ORDER BY id COLLATE BINARY LIMIT ?3",
                 )
                 .map_err(index::failed)?;
             let rows = query
                 .query_map(
-                    params![after.unwrap_or(""), i64::from(max.get()) + 1],
+                    params![after.unwrap_or(""), project, i64::from(max.get()) + 1],
                     |row| {
                         Ok(Candidate {
                             row: row.get(0)?,
@@ -114,7 +117,7 @@ impl Library {
         }
         for candidate in candidates {
             page.examined += 1;
-            let updated = match self.backfill_candidate(conn, &candidate) {
+            let updated = match self.backfill_candidate(conn, project, &candidate) {
                 Ok(updated) => updated,
                 Err(LibraryError::Index(error)) => return Err(LibraryError::Index(error)),
                 Err(error) => {
@@ -153,6 +156,7 @@ impl Library {
     fn backfill_candidate(
         &self,
         conn: &Connection,
+        project: Option<&str>,
         candidate: &Candidate,
     ) -> Result<bool, LibraryError> {
         let Some(image) = managed_image(&self.data, &candidate.file) else {
@@ -195,7 +199,8 @@ impl Library {
             .execute(
                 "UPDATE works SET exact_pixel_digest = ?1
              WHERE n = ?2 AND id = ?3 AND file = ?4 AND created_at = ?5
-               AND width = ?6 AND height = ?7 AND exact_pixel_digest IS NULL",
+               AND width = ?6 AND height = ?7 AND exact_pixel_digest IS NULL AND purpose IS NULL
+               AND (?8 IS NULL OR project = ?8)",
                 params![
                     digest,
                     candidate.row,
@@ -203,7 +208,8 @@ impl Library {
                     candidate.file,
                     candidate.created_at,
                     candidate.width,
-                    candidate.height
+                    candidate.height,
+                    project
                 ],
             )
             .map_err(index::failed)?;
@@ -332,7 +338,9 @@ mod tests {
 
         let library = Library::new(data);
         let limit = NonZeroU16::MIN;
-        let first = library.backfill_legacy_fingerprints(limit, None).unwrap();
+        let first = library
+            .backfill_legacy_fingerprints(None, limit, None)
+            .unwrap();
         assert_eq!((first.examined, first.updated, first.skipped), (1, 1, 0));
         assert_eq!(first.next.as_ref(), Some(&works[0].id));
         assert_eq!(digest(&library, &works[0].id), Some(first_digest.clone()));
@@ -351,7 +359,7 @@ mod tests {
         );
 
         let second = library
-            .backfill_legacy_fingerprints(limit, first.next.as_deref())
+            .backfill_legacy_fingerprints(None, limit, first.next.as_deref())
             .unwrap();
         assert_eq!(
             (second.examined, second.updated, second.skipped, second.next),
@@ -360,7 +368,7 @@ mod tests {
         assert_eq!(digest(&library, &works[1].id), Some(second_digest));
         assert_eq!(
             library
-                .backfill_legacy_fingerprints(limit, None)
+                .backfill_legacy_fingerprints(None, limit, None)
                 .unwrap()
                 .examined,
             0
@@ -383,7 +391,7 @@ mod tests {
         fs::copy(library.image(&replacement.id).unwrap(), &replaced_image).unwrap();
 
         let page = library
-            .backfill_legacy_fingerprints(NonZeroU16::new(4).unwrap(), None)
+            .backfill_legacy_fingerprints(None, NonZeroU16::new(4).unwrap(), None)
             .unwrap();
         assert_eq!(
             (page.examined, page.updated, page.skipped, page.next),
@@ -413,7 +421,9 @@ mod tests {
         let (_, _, second_digest) = mark_legacy(&library, &works[1]);
 
         let limit = NonZeroU16::MIN;
-        let first_page = library.backfill_legacy_fingerprints(limit, None).unwrap();
+        let first_page = library
+            .backfill_legacy_fingerprints(None, limit, None)
+            .unwrap();
         assert_eq!(first_page.updated, 1);
         assert_eq!(first_page.next.as_ref(), Some(&works[0].id));
         let updated_sidecar = fs::read(files::sidecar_of(&applied)).unwrap();
@@ -425,7 +435,9 @@ mod tests {
         // Normal index recovery reconstructs the digest from the sidecar alone.
         assert_eq!(digest(&restarted, &works[0].id), Some(first_digest));
         assert_eq!(digest(&restarted, &works[1].id), None);
-        let remaining = restarted.backfill_legacy_fingerprints(limit, None).unwrap();
+        let remaining = restarted
+            .backfill_legacy_fingerprints(None, limit, None)
+            .unwrap();
         assert_eq!(
             (
                 remaining.examined,
@@ -521,7 +533,7 @@ mod tests {
         let library = Library::new(data.clone());
         assert!(
             library
-                .backfill_legacy_fingerprints(NonZeroU16::MIN, None)
+                .backfill_legacy_fingerprints(None, NonZeroU16::MIN, None)
                 .is_err()
         );
         assert!(!data.exists());
