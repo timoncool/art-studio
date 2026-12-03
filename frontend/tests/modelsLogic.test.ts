@@ -18,7 +18,7 @@ import "../src/lib/i18n";
 import {
   baseWord, blurRadius, clampTile, columnsFor, coverWork, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
   familiesFor, fileJobId, filtersFor, gridTakes, installCheck, isLink, keptFilters, linkArrived, loraCard, shownCards, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
-  shownAssets, siteFamilies, sizeAccepted, stepIndex, TILE_DEFAULT, TILE_MAX, TILE_MIN, tileMark, toggleFamily, UNDO_MS, versionMarks, wantsKey, withTriggers,
+  duplicateCopyCounts, shownAssets, siteFamilies, sizeAccepted, stepIndex, TILE_DEFAULT, TILE_MAX, TILE_MIN, tileMark, toggleFamily, UNDO_MS, versionMarks, wantsKey, withTriggers,
   assetOf, authorKey, downloadsMark, earlierKey, failedDownloads, earlierOf, favouriteCards, favouriteOf, finishedRow, ignoredModel, ignoredOf, ignoredVersion, keptFavourites, keptFinished, keptHide, keptWords, NOT_IGNORED, oldFiles, replacedBy, withFinished,
   cardAsset, fileVerdict, hoverPictures, HOVER_PICTURES, keptPresets, loraSyntax, lineageOf, tileQuants, askOfJob, failedRow, keptQueue, withRow, failedFile, offeredFamilies, pickOf, picksSum, presetOf, readLinks, shownJob, tilesInFrame, toggled, withPreset,
   type Owned, type Picked,
@@ -512,6 +512,22 @@ describe("what is installed", () => {
     expect(ids(shownAssets([...all], "lora", "", "size", new Set()))).toEqual(["b", "a"]);
     expect(ids(shownAssets([...all], null, " ALP ", "date", new Set()))).toEqual(["b"]);
     expect(ids(shownAssets([...all], null, "", "date", new Set(["b"])))).toEqual(["a", "c"]);
+  });
+});
+
+describe("installed duplicate counts", () => {
+  it("counts distinct indexed paths for each nonempty digest, excluding staged rows", () => {
+    const digest = "a".repeat(64);
+    const singleton = "b".repeat(64);
+    const assets = [
+      { id: "first", sha256: digest, file: "models/a", copies: ["models/b", "models/b", "models/a", ""] },
+      { id: "second", sha256: digest, file: "models/b", copies: ["models/c"] },
+      { id: "staged", sha256: digest, file: "models/d", copies: ["models/e"] },
+      { id: "single", sha256: singleton, file: "models/f", copies: ["models/f"] },
+      { id: "missing", sha256: "", file: "models/g", copies: ["models/h"] },
+    ];
+    expect(duplicateCopyCounts(assets, new Set(["staged"]))).toEqual(new Map([[digest, 3]]));
+    expect(duplicateCopyCounts(assets.slice(0, 1), new Set())).toEqual(new Map([[digest, 2]]));
   });
 });
 

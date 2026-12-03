@@ -562,6 +562,8 @@
     }
   },
   "upscale": {
+    "megapixels": "{{value}} Mpx",
+    "largeOutput": "50 Mpx ou plus",
     "title": "Agrandir l’image",
     "method": "Méthode",
     "mode": {
@@ -600,6 +602,12 @@
     "refused": "Impossible de mettre l’agrandissement en file."
   },
   "create": {
+    "install": {
+      "expectedBytes": "Total {{total}}. Téléchargement {{download}}. Espace disque requis {{disk}}.",
+      "unknownPart": "Le fichier requis {{id}} manque dans la liste des composants.",
+      "unknownSize": "La taille du téléchargement de {{id}} est inconnue.",
+      "unknownParts": "Les fichiers requis par le modèle sont inconnus."
+    },
     "prompt": {
       "group": "Prompt",
       "view": "Vue du prompt",
@@ -2728,6 +2736,8 @@
     }
   },
   "models": {
+    "duplicates": "Doublons",
+    "duplicateCopies": "Fichiers identiques ({{count}})",
     "filters": {
       "more": "Filtres",
       "moreCount": "Filtres ({{count}})"
@@ -2966,6 +2976,7 @@
       "failed": "Le fichier n'a pas été supprimé : {{why}}"
     },
     "bar": {
+      "cancelledMember": "Annulé",
       "cancelQueue": "Annuler les téléchargements ({{count}})",
       "cancelQueueConfirm": "Le téléchargement en cours s’arrêtera. Les téléchargements terminés resteront dans la liste.",
       "title": "Téléchargements",

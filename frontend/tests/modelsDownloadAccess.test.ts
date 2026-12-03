@@ -124,12 +124,12 @@ it.each(["Cancel", "Confirm"])("focuses Downloads after %s when the only job fin
 
 it.each([["row", 200], ["queue", 200], ["queue", 409]] as const)("keeps the successor active after a stale %s confirmation and checks a fresh stop with HTTP %i", async (scope, status) => {
   const target: DownloadJob = {
-    id: "target-download", ids: ["target-weights"], label: "Target weights",
+    id: "target-download", ids: ["catalog:hf:owner/target:v1:target.gguf"], label: "Target weights",
     status: "downloading", phase: "download", downloaded: 4, total: 10,
     speedBps: 0, waitingS: 0, parts: [], startedAt: 0, updatedAt: 0,
   };
   const next: DownloadJob = {
-    ...target, id: "next-download", ids: ["next-weights"], label: "Next weights", downloaded: 2,
+    ...target, id: "next-download", ids: ["catalog:hf:owner/next:v1:next.gguf"], label: "Next weights", downloaded: 2,
   };
   const waiting = [{
     ask: { source: "hf", entry: "owner/model", version: "v1", file: "later.gguf", adult: false, accept_unverified: false },

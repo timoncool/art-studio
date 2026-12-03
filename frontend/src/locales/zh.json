@@ -558,6 +558,8 @@
     }
   },
   "upscale": {
+    "megapixels": "{{value}} 百万像素",
+    "largeOutput": "至少 5000 万像素",
     "title": "放大图像",
     "method": "模式",
     "mode": {
@@ -596,6 +598,12 @@
     "refused": "无法将放大任务加入队列。"
   },
   "create": {
+    "install": {
+      "expectedBytes": "总计 {{total}}，需下载 {{download}}，需要 {{disk}} 磁盘空间。",
+      "unknownPart": "组件列表中没有必需文件 {{id}}。",
+      "unknownSize": "文件 {{id}} 的下载大小未知。",
+      "unknownParts": "此模型所需的文件列表未知。"
+    },
     "prompt": {
       "group": "提示词",
       "view": "提示词视图",
@@ -2688,6 +2696,8 @@
     }
   },
   "models": {
+    "duplicates": "重复项",
+    "duplicateCopies": "相同文件（{{count}}）",
     "filters": {
       "more": "筛选",
       "moreCount": "筛选（{{count}}）"
@@ -2916,6 +2926,7 @@
       "failed": "文件未删除：{{why}}"
     },
     "bar": {
+      "cancelledMember": "已取消",
       "cancelQueue": "取消下载（{{count}}）",
       "cancelQueueConfirm": "正在进行的下载将停止。已完成的下载将保留在列表中。",
       "title": "下载",

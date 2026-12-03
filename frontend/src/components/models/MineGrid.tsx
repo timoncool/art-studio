@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Copy, CopyCheck, FileSearch, FolderOpen, Loader2, Maximize2, RefreshCw, ShieldAlert, Sparkles, Square, SquareCheck, TextCursorInput, Trash2, TriangleAlert } from "lucide-react";
 import { named } from "../../lib/a11y";
@@ -11,7 +11,7 @@ import { fmtBytes } from "../../lib/format";
 import { useAssets } from "./assetsStore";
 import Cover from "./Cover";
 import Failure from "./Failure";
-import { ASSET_SORTS, baseWord, MINE_KEYS, MINE_LOOSE, blurRadius, columnsFor, exampleRecipe, KINDS, loraSyntax, menuAt, rowsShown, shownAssets, stepIndex, tilesInFrame, toggled, type Family, type Frame, type MenuAt } from "./modelsLogic";
+import { ASSET_SORTS, baseWord, MINE_KEYS, MINE_LOOSE, blurRadius, columnsFor, duplicateCopyCounts, exampleRecipe, KINDS, loraSyntax, menuAt, rowsShown, shownAssets, stepIndex, tilesInFrame, toggled, type Family, type Frame, type MenuAt } from "./modelsLogic";
 import { useModels } from "./modelsStore";
 import TileMenu, { type MenuItem } from "./TileMenu";
 import { addToPrompt, sendToCreate } from "./toCreate";
@@ -35,16 +35,18 @@ function coverOf(asset: Asset): Media | null {
   return { url: catalog.coverUrl(asset.id, true), preview_url: catalog.coverUrl(asset.id), width: null, height: null, kind: "image", adult_level };
 }
 
-function AssetTile({ asset, index, families, tile, adult, ticked, onPress, onTick, onMenu }: {
-  asset: Asset; index: number; families: Family[]; tile: number; adult: boolean; ticked: boolean;
+function AssetTile({ asset, index, families, tile, adult, ticked, copyLabel, onPress, onTick, onMenu }: {
+  asset: Asset; index: number; families: Family[]; tile: number; adult: boolean; ticked: boolean; copyLabel: string | undefined;
   onPress: (event: ReactMouseEvent) => void; onTick: (range: boolean) => void; onMenu: (at: MenuAt) => void;
 }) {
   const { t } = useTranslation();
+  const copyCountId = useId();
   const cover = coverOf(asset);
   const base = baseWord(asset, families);
   return (
     <div className="md-tilebox">
       <button type="button" className={`md-tile installed${ticked ? " picked" : ""}`} data-tile={`asset:${asset.id}`} data-index={index} aria-label={asset.name}
+        aria-describedby={copyLabel === undefined ? undefined : copyCountId}
         onClick={onPress} onContextMenu={(event) => { event.preventDefault(); onMenu(menuAt(event)); }}>
         <Cover media={cover} blur={cover ? blurRadius(cover.adult_level, tile, adult) : 0} label={asset.name} />
         <span className="md-marks">
@@ -55,6 +57,7 @@ function AssetTile({ asset, index, families, tile, adult, ticked, onPress, onTic
           <span className="md-chips">
             <span className="md-chip" title={asset.sub_kind ?? undefined}>{t(`models.kind.${asset.kind}`)}</span>
             {base && <span className="md-chip">{base}</span>}
+            {copyLabel !== undefined && <span id={copyCountId} className="md-chip">{copyLabel}</span>}
           </span>
           <b>{asset.name}</b>
           <small className="mono">{fmtBytes(asset.bytes)}</small>
@@ -80,7 +83,11 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
   say: (words: string) => void;
   copy: (text: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t: translate } = useTranslation();
+  const t = translate as typeof translate & {
+    (key: "models.duplicates"): string;
+    (key: "models.duplicateCopies", options: { count: number }): string;
+  };
   const assets = useAssets((s) => s.assets);
   const phase = useAssets((s) => s.phase);
   const problem = useAssets((s) => s.problem);
@@ -103,12 +110,17 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
   const [view, setView] = useState({ width: 0, top: 0, height: 0 });
   const [frame, setFrame] = useState<Frame | null>(null);
   const [menu, setMenu] = useState<{ asset: Asset; at: MenuAt } | null>(null);
+  const [duplicates, setDuplicates] = useState(false);
   useEscapeLayer(() => act.setSeveral(false), several || ticked.length > 0, false);
 
   const hidden = useMemo(() => new Set(staged.map((one) => one.asset.id)), [staged]);
   const fits = useAssets((s) => s.fits);
   const family = fits && chosenSet ? chosenSet.family : null;
-  const shown = useMemo(() => shownAssets(assets, kind, word, sort, hidden, family), [assets, kind, word, sort, hidden, family]);
+  const copyCounts = useMemo(() => duplicates ? duplicateCopyCounts(assets, hidden) : null, [assets, hidden, duplicates]);
+  const shown = useMemo(() => {
+    const filtered = shownAssets(assets, kind, word, sort, hidden, family);
+    return copyCounts ? filtered.filter((asset) => copyCounts.has(asset.sha256)) : filtered;
+  }, [assets, kind, word, sort, hidden, family, copyCounts]);
   const bytes = shown.reduce((sum, asset) => sum + asset.bytes, 0);
   const drawn = shown.length > 0;
 
@@ -252,6 +264,7 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
         {chosenSet && (
           <button type="button" className={`md-pick${fits ? " on" : ""}`} aria-pressed={fits} title={t("models.forChosenHint")} onClick={() => act.setFits(!fits)}>{t("models.forChosen", { name: chosenSet.name })}</button>
         )}
+        <button type="button" className={`md-pick${duplicates ? " on" : ""}`} aria-pressed={duplicates} onClick={() => setDuplicates(!duplicates)}>{t("models.duplicates")}</button>
         <button type="button" className={`md-pick${several ? " on" : ""}`} aria-pressed={several} title={t("models.several.severalHint")} onClick={() => act.setSeveral(!several)}><CopyCheck size={14} />{t("models.several.several")}</button>
         <select className="md-select" value={sort} aria-label={t("models.sortLabel")} onChange={(event) => { const next = ASSET_SORTS.find((one) => one === event.target.value); if (next) act.setSort(next); }}>
           {ASSET_SORTS.map((one) => <option key={one} value={one}>{t(`models.own.sort.${one}`)}</option>)}
@@ -281,17 +294,19 @@ export default function MineGrid({ families, word, scroller, chosen: chosenSet, 
       {assets.length > 0 && shown.length === 0 && (
         <div className="md-empty">
           <div className="md-empty-title">{word.trim() ? t("models.nothingFor", { word: word.trim() }) : t("models.empty.title")}</div>
-          <button type="button" className="md-btn" onClick={() => { act.setKind(null); act.setFits(false); onReset(); }}>{t("models.resetFilters")}</button>
+          <button type="button" className="md-btn" onClick={() => { act.setKind(null); act.setFits(false); setDuplicates(false); onReset(); }}>{t("models.resetFilters")}</button>
         </div>
       )}
       {shown.length > 0 && (
         <div ref={grid} className={`md-vgrid${several ? " several" : ""}`} onKeyDown={onKey} onKeyUp={(event) => { if (event.key === " ") event.preventDefault(); }} onMouseDown={onDown}>
           <div style={{ height: rows.before }} />
           <div className="md-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-            {shown.slice(from, (rows.last + 1) * columns).map((asset, at) => (
-              <AssetTile key={asset.id} asset={asset} index={from + at} families={families} tile={tile} adult={adult} ticked={ticked.includes(asset.id)}
-                onPress={(event) => press(asset, event)} onTick={(range) => tick(asset.id, range)} onMenu={(place) => setMenu({ asset, at: place })} />
-            ))}
+            {shown.slice(from, (rows.last + 1) * columns).map((asset, at) => {
+              const count = copyCounts?.get(asset.sha256);
+              return <AssetTile key={asset.id} asset={asset} index={from + at} families={families} tile={tile} adult={adult} ticked={ticked.includes(asset.id)}
+                copyLabel={count === undefined ? undefined : t("models.duplicateCopies", { count })}
+                onPress={(event) => press(asset, event)} onTick={(range) => tick(asset.id, range)} onMenu={(place) => setMenu({ asset, at: place })} />;
+            })}
           </div>
           <div style={{ height: rows.after }} />
           {frame && <div className="md-frame" style={{ left: Math.min(frame.left, frame.right), top: Math.min(frame.top, frame.bottom), width: Math.abs(frame.right - frame.left), height: Math.abs(frame.bottom - frame.top) }} />}

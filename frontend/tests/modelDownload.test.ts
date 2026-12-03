@@ -3,25 +3,32 @@ import type { DownloadJob, SetupComponent } from "../src/lib/api";
 import { componentsOf, isNotInstalled, jobOf, missingFor, percentOf, unavailableKey } from "../src/components/create/modelDownload";
 import en from "../src/locales/en.json";
 
-const part = (id: string, size: number, installed: boolean, bytesOnDisk = 0) => ({ id, size, installed, bytesOnDisk }) as SetupComponent;
+const part = (id: string, size: number, installed: boolean, bytesOnDisk = 0): SetupComponent => ({
+  id, name: id, purpose: "", requirement: "optional", delivery: "download",
+  installed, size, bytesOnDisk, spaceNeeded: size - bytesOnDisk, missing: [],
+});
 const status = { components: [part("a", 100, true, 100), part("b", 300, false), part("c", 50, false, 20)] };
 const job = (patch: Partial<DownloadJob>) => ({ id: "j", ids: ["b"], status: "downloading", phase: "download", downloaded: 0, total: 0, speedBps: 0, waitingS: 0, parts: [], startedAt: 0, updatedAt: 0, ...patch }) as DownloadJob;
 
 describe("model download", () => {
   it("lists the missing components and the size still to download", () => {
-    expect(missingFor({ components: ["a", "b", "c"] }, status)).toEqual({ ids: ["b", "c"], bytes: 330 });
+    expect(missingFor({ components: ["a", "b", "c"] }, status)).toEqual({
+      kind: "missing", ids: ["b", "c"], requiredIds: ["a", "b", "c"], total: 350, bytes: 330, space: 330, vram: 0,
+    });
   });
 
-  it("is empty without a status, without components, and for ids the status does not know", () => {
-    expect(missingFor({ components: ["b"] }, null)).toEqual({ ids: [], bytes: 0 });
-    expect(missingFor({ components: [] }, status)).toEqual({ ids: [], bytes: 0 });
-    expect(missingFor({ components: ["zzz"] }, status)).toEqual({ ids: [], bytes: 0 });
+  it("distinguishes a ready card from missing status and unknown components", () => {
+    expect(missingFor({ components: ["b"] }, null)).toEqual({ kind: "unresolved", ids: [], issues: [{ reason: "status" }] });
+    expect(missingFor({ components: [] }, status)).toEqual({ kind: "ready", ids: [], bytes: 0 });
+    expect(missingFor({ components: ["zzz"] }, status)).toEqual({
+      kind: "unresolved", ids: [], issues: [{ reason: "unknownPart", id: "zzz" }],
+    });
   });
 
   it("reads a card without the components field as an empty list", () => {
     const old = {} as { components: string[] };
     expect(componentsOf(old)).toEqual([]);
-    expect(missingFor(old, status)).toEqual({ ids: [], bytes: 0 });
+    expect(missingFor(old, status)).toEqual({ kind: "unresolved", ids: [], issues: [{ reason: "components" }] });
     expect(jobOf(old, job({}))).toBeNull();
   });
 

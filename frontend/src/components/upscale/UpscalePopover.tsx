@@ -21,6 +21,8 @@ type SourceRead = { id: string; attempt: number; source: Source | null };
 type Submission = { id: string; status: "submitting" | "refused" };
 const MODES = ["fast", "detail", "huge"] as const;
 const FACTORS = { "1.5": 1.5, "2": 2, "4": 4 } as const;
+const PIXELS_PER_MEGAPIXEL = 1_000_000;
+const LARGE_OUTPUT_PIXELS = 50_000_000;
 type Scale = keyof typeof FACTORS | "width" | "size";
 const numberOf = (words: string) => words.trim() ? Number(words) : NaN;
 
@@ -85,7 +87,10 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
     ? planUpscale(source, { ...draft, mode: "fast" })
     : plan;
   const target = geometry && "size" in geometry ? geometry.size : null;
-  const format = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language);
+  const outputPixels = target ? target.width * target.height : null;
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const format = new Intl.NumberFormat(locale);
+  const formatMegapixels = new Intl.NumberFormat(locale, { maximumFractionDigits: 6 });
   const close = () => { if (!ticket.current) onClose(); };
   useEscapeLayer(close);
 
@@ -200,12 +205,24 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
           </fieldset>
         )}
         {source && target && (
-          <p role="status" className="upscale-note">
-            {t("upscale.dimensions", {
-              width: format.format(source.width), height: format.format(source.height),
-              targetWidth: format.format(target.width), targetHeight: format.format(target.height),
-            })}
-          </p>
+          <div>
+            <p role="status" className="upscale-note">
+              {t("upscale.dimensions", {
+                width: format.format(source.width), height: format.format(source.height),
+                targetWidth: format.format(target.width), targetHeight: format.format(target.height),
+              })}
+            </p>
+            {outputPixels !== null && (
+              <p role="status" className="upscale-note flex flex-wrap items-center gap-2">
+                {t("upscale.megapixels", { value: formatMegapixels.format(outputPixels / PIXELS_PER_MEGAPIXEL) })}
+                {outputPixels >= LARGE_OUTPUT_PIXELS && (
+                  <span className="rounded-full border border-current px-2 font-medium text-[var(--color-warn)]">
+                    {t("upscale.largeOutput")}
+                  </span>
+                )}
+              </p>
+            )}
+          </div>
         )}
         {plan && "error" in plan && <p role="status" className="upscale-feedback">{t(`upscale.error.${plan.error}`)}</p>}
         {exceedsCurrentStrength && <p role="status" className="upscale-feedback">

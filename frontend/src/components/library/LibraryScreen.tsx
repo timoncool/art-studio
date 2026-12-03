@@ -473,7 +473,8 @@ export default function LibraryScreen() {
                   <p>{t("library.empty.hint")}</p>
                 </div>
               )}
-              {!queryIssue && <SearchMore store={useLibrarySearch} onAdded={(id) => setAdded({ id })} />}
+              {!queryIssue && <SearchMore store={useLibrarySearch} onAdded={(id) => setAdded({ id })}
+                command={{ id: "library.search.more", group: t("rail.library") }} />}
               {visibleSelection.cells.length > 0 && <div className="cr-batch lb-batch">
                 <b role="status">{t("create.feed.selected", { count: visibleSelection.cells.length })}</b>
                 <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null} aria-pressed={markPressed("favorite")}

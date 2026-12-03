@@ -22,17 +22,17 @@ function savedSort(): AssetSort {
   return ASSET_SORTS.find((sort) => sort === kept) ?? ASSET_SORTS[0];
 }
 
-type Kept = { waiting: Waiting[]; moved: string | null; flying: Waiting | null; finished: Finished[]; flyingJob: string | null; metadataRetries: string[]; aside: string | null };
+type Kept = { waiting: Waiting[]; cancelled: Waiting[]; moved: string | null; flying: Waiting | null; finished: Finished[]; flyingJob: string | null; metadataRetries: string[]; aside: string | null };
 
-/** The queue as the window kept it before it was closed or reloaded: the files that wait, the one being downloaded, the finished ones, and the id of the download last made a row. */
+/** The queue as the window kept it before it was closed or reloaded. */
 function savedQueue(): Kept {
-  const none: Kept = { waiting: [], moved: null, flying: null, finished: [], flyingJob: null, metadataRetries: [], aside: null };
+  const none: Kept = { waiting: [], cancelled: [], moved: null, flying: null, finished: [], flyingJob: null, metadataRetries: [], aside: null };
   try {
     const text = localStorage.getItem(QUEUE_KEY);
     if (text === null) return none;
-    const kept = JSON.parse(text) as { waiting?: unknown; moved?: unknown; flying?: unknown; finished?: unknown; flyingJob?: unknown; metadataRetries?: unknown; aside?: unknown } | null;
+    const kept = JSON.parse(text) as { waiting?: unknown; cancelled?: unknown; moved?: unknown; flying?: unknown; finished?: unknown; flyingJob?: unknown; metadataRetries?: unknown; aside?: unknown } | null;
     const [flying] = keptQueue([kept?.flying]);
-    return { waiting: keptQueue(kept?.waiting), moved: typeof kept?.moved === "string" ? kept.moved : null, flying: flying ?? null, finished: keptFinished(kept?.finished),
+    return { waiting: keptQueue(kept?.waiting), cancelled: keptQueue(kept?.cancelled), moved: typeof kept?.moved === "string" ? kept.moved : null, flying: flying ?? null, finished: keptFinished(kept?.finished),
       flyingJob: flying && typeof kept?.flyingJob === "string" ? kept.flyingJob : null, metadataRetries: keptWords(kept?.metadataRetries),
       aside: typeof kept?.aside === "string" ? kept.aside : null };
   } catch (problem) {
@@ -94,6 +94,8 @@ type State = {
   metadataRetries: string[];
   cancelling: boolean;
   cancelProblem: string | null;
+  cancelled: Waiting[];
+  dropCancelled: (ask: FileAsk) => void;
   cancelDownloads: (job: DownloadJob | null, batch: boolean) => Promise<void>;
   /** The files that were downloaded, oldest first, until a person clears them. */
   finished: Finished[];
@@ -150,7 +152,7 @@ export const useAssets = create<State>((set, get) => {
   /** The ids of the downloads that were made rows: a download becomes a row once, whatever a person does with the row after. */
   const moved = new Set<string>(kept.moved === null ? [] : [kept.moved]);
   let loadAsk = 0;
-  let starting: Promise<unknown> | null = null;
+  let starting: { row: Waiting; settled: Promise<boolean> } | null = null;
   const retired = new Set<string>(kept.aside === null ? [] : [kept.aside]);
   let driving = false;
   let first = true;
@@ -195,7 +197,7 @@ export const useAssets = create<State>((set, get) => {
   return {
     assets: [], phase: "idle", problem: null, scanning: false, pending: [], kind: null, sort: savedSort(), opened: null, asking: null,
     staged: [], deleteProblem: null, waiting: kept.waiting, movedJob: kept.moved, flying: kept.flying, finished: kept.finished, earlier: savedEarlier(), job: null,
-    flyingJob: kept.flyingJob, metadataRetries: kept.metadataRetries, cancelling: false, cancelProblem: null,
+    flyingJob: kept.flyingJob, metadataRetries: kept.metadataRetries, cancelling: false, cancelProblem: null, cancelled: kept.cancelled,
     placed: {}, aside: kept.aside, fits: false, starts: 0, chosen: [], anchor: null, several: false, driveProblem: null,
     setSeveral: (several) => set(several ? { several } : { several, chosen: [], anchor: null }),
     choose: (chosen, anchor) => set((state) => ({ chosen, anchor: anchor === undefined ? state.anchor : anchor })),
@@ -218,34 +220,70 @@ export const useAssets = create<State>((set, get) => {
       set({ aside });
       void get().drive();
     },
+    dropCancelled: (ask) => set((state) => ({ cancelled: state.cancelled.filter((one) => !same(one.ask, ask)) })),
     cancelDownloads: async (selected, batch) => {
-      if (get().cancelling) return;
-      const waiting = new Set(batch ? get().waiting.filter((one) => !one.problem) : []);
+      const snapshot = get();
+      if (snapshot.cancelling) return;
       const start = batch ? starting : null;
-      set({ cancelling: true, cancelProblem: null });
+      const startId = start ? fileJobId(start.row.ask) : null;
+      let target = batch ? shownJob(snapshot.job, snapshot.aside) : selected;
+      const targetFile = target?.ids[0];
+      const activeWaiting = batch ? snapshot.waiting.find((one) => !one.problem && fileJobId(one.ask) === targetFile) : undefined;
+      const flying = snapshot.flying;
+      const activeRow = flying && fileJobId(flying.ask) === targetFile ? flying : activeWaiting;
+      let owned = batch && target ? failedRow(target, activeRow) : null;
+      if (batch && !owned) target = null;
+      const activeId = target?.ids[0];
+      const unsent = batch ? snapshot.waiting.filter((one) => {
+        const id = fileJobId(one.ask);
+        return !one.problem && id !== startId && id !== activeId;
+      }) : [];
+      const unsentIds = new Set(unsent.map((one) => fileJobId(one.ask)));
+      set({ cancelling: true, cancelProblem: null, ...(unsent.length > 0 ? {
+        waiting: snapshot.waiting.filter((one) => !unsentIds.has(fileJobId(one.ask))),
+        cancelled: unsent.reduce(withRow, snapshot.cancelled),
+      } : {}) });
       try {
-        if (start) await start.then(() => undefined, () => undefined);
-        const target = batch ? get().job ?? selected : selected;
-        if (target && target.status !== "completed" && target.status !== "failed") {
-          let stopped = target.status !== "downloading";
+        if (start) {
+          await start.settled;
+          const { job, flying, flyingJob, waiting } = get();
+          if (flying === start.row) {
+            if (!job || job.id !== flyingJob || job.ids[0] !== startId) {
+              throw new Error(`setup/cancel: no matching job for ${startId}`);
+            }
+            target = job;
+            owned = failedRow(job, flying);
+          } else if (waiting.includes(start.row)) {
+            set((state) => ({ waiting: state.waiting.filter((one) => one !== start.row), cancelled: withRow(state.cancelled, start.row) }));
+          }
+        }
+        if (target && target.status !== "completed" && target.status !== "failed" && !moved.has(target.id)) {
+          let stopped = !batch && target.status !== "downloading";
           if (!stopped) {
             stopped = (await api.setupCancel(target.id)).paused;
             if (!stopped) {
               const { active } = await api.setupStatus();
               get().seen(active);
               stopped = active?.id === target.id && (active.status === "paused" || active.status === "interrupted");
+              if (!stopped && !moved.has(target.id)) throw new Error(`setup/cancel: paused=false (${target.id})`);
             }
           }
-          if (stopped) {
+          if (stopped && !moved.has(target.id)) {
             retired.add(target.id);
-            const { job, flyingJob } = get();
-            if (job?.id === target.id || job === null) {
-              set({ job: { ...target, status: "paused" }, aside: target.id });
-            }
-            if (flyingJob === target.id) set({ flying: null, flyingJob: null });
+            const { job, flying: currentFlight, flyingJob, metadataRetries, cancelled } = get();
+            const latest = job?.id === target.id ? job : target;
+            const id = latest.ids[0];
+            const clearFlight = flyingJob === latest.id || (flyingJob === null && owned && currentFlight && same(currentFlight.ask, owned.ask));
+            set((state) => ({
+              cancelled: owned ? withRow(cancelled, { ...owned, problem: null, part: latest.downloaded }) : cancelled,
+              waiting: activeWaiting ? state.waiting.filter((one) => one !== activeWaiting) : state.waiting,
+              metadataRetries: owned && latest.phase === "metadata" && !metadataRetries.includes(id) ? [...metadataRetries, id] : metadataRetries,
+              ...(job?.id === latest.id || job === null ? { job: { ...latest, status: "paused" }, aside: latest.id } : {}),
+              ...(clearFlight ? { flying: null, flyingJob: null } : {}),
+            }));
           }
         }
-        set((state) => ({ waiting: state.waiting.filter((one) => !waiting.has(one)), driveProblem: null }));
+        set({ driveProblem: null });
       } catch (problem) {
         set({ cancelProblem: problem instanceof Error ? problem.message : String(problem) });
       } finally {
@@ -392,31 +430,37 @@ export const useAssets = create<State>((set, get) => {
       const next = get().waiting.find((one) => !one.problem);
       if (!next) return false;
       const id = fileJobId(next.ask);
-      try {
-        const request = get().metadataRetries.includes(id) ? api.setupDownload([id]) : catalog.install(next.ask);
-        starting = request;
-        const answer = await request;
-        get().drop(next.ask);
-        if ("installed" in answer) {
-          await done({ ask: next.ask, name: next.name, bytes: next.bytes, path: null, old: next.old, then: next.then });
-          const made = get().assets.find((asset) => asset.id === answer.installed);
-          if (made) patchFinished(next.ask, { path: made.file });
+      const settled = (async () => {
+        try {
+          const request = get().metadataRetries.includes(id) ? api.setupDownload([id]) : catalog.install(next.ask);
+          const answer = await request;
+          if (get().waiting.includes(next)) get().drop(next.ask);
+          if ("installed" in answer) {
+            await done({ ask: next.ask, name: next.name, bytes: next.bytes, path: null, old: next.old, then: next.then });
+            const made = get().assets.find((asset) => asset.id === answer.installed);
+            if (made) patchFinished(next.ask, { path: made.file });
+            return false;
+          }
+          if (moved.has(answer.download.id)) return false;
+          if (answer.download.ids.includes(id)) {
+            const prior = get().job;
+            if (prior && prior.id !== answer.download.id) retired.add(prior.id);
+            set({ flying: next, flyingJob: answer.download.id, job: answer.download, aside: null });
+          } else {
+            set({ flying: next, flyingJob: null });
+          }
+          if ("file" in answer) set((state) => ({ placed: { ...state.placed, [id]: answer.file } }));
+          return true;
+        } catch (problem) {
+          const view = problem instanceof SetupError ? { code: problem.code, text: problem.detail, seconds: null, keyOf: null, url: next.url } : failureView(problem);
+          // Another download took the downloader between the check and the start: the file keeps waiting.
+          if (view.code !== "busy") set((state) => ({ waiting: state.waiting.map((one) => (one === next ? { ...one, problem: view } : one)) }));
           return false;
         }
-        if (answer.download.ids.includes(id)) {
-          const prior = get().job;
-          if (prior && prior.id !== answer.download.id) retired.add(prior.id);
-          set({ flying: next, flyingJob: answer.download.id, job: answer.download, aside: null });
-        } else {
-          set({ flying: next, flyingJob: null });
-        }
-        if ("file" in answer) set((state) => ({ placed: { ...state.placed, [id]: answer.file } }));
-        return true;
-      } catch (problem) {
-        const view = problem instanceof SetupError ? { code: problem.code, text: problem.detail, seconds: null, keyOf: null, url: next.url } : failureView(problem);
-        // Another download took the downloader between the check and the start: the file keeps waiting.
-        if (view.code !== "busy") set((state) => ({ waiting: state.waiting.map((one) => (same(one.ask, next.ask) ? { ...one, problem: view } : one)) }));
-        return false;
+      })();
+      starting = { row: next, settled };
+      try {
+        return await settled;
       } finally {
         starting = null;
       }
@@ -425,8 +469,8 @@ export const useAssets = create<State>((set, get) => {
 });
 
 useAssets.subscribe((state, before) => {
-  if (state.waiting !== before.waiting || state.movedJob !== before.movedJob || state.flying !== before.flying || state.finished !== before.finished || state.flyingJob !== before.flyingJob || state.metadataRetries !== before.metadataRetries || state.aside !== before.aside) {
-    keepQueue({ waiting: state.waiting, moved: state.movedJob, flying: state.flying, finished: state.finished, flyingJob: state.flyingJob, metadataRetries: state.metadataRetries, aside: state.aside });
+  if (state.waiting !== before.waiting || state.cancelled !== before.cancelled || state.movedJob !== before.movedJob || state.flying !== before.flying || state.finished !== before.finished || state.flyingJob !== before.flyingJob || state.metadataRetries !== before.metadataRetries || state.aside !== before.aside) {
+    keepQueue({ waiting: state.waiting, cancelled: state.cancelled, moved: state.movedJob, flying: state.flying, finished: state.finished, flyingJob: state.flyingJob, metadataRetries: state.metadataRetries, aside: state.aside });
   }
   if (state.earlier !== before.earlier) keepEarlier(state.earlier);
 });

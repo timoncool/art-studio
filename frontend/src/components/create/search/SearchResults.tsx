@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useCommands } from "../../../lib/commands";
 import { searchChipLabel } from "./searchLabels";
 import type { WorksSearch } from "./searchStore";
 import { chipsOf, isFiltered } from "./worksQuery";
@@ -64,30 +65,43 @@ export function SearchFeedback({ store, projectName, modelName, hiddenCount = 0 
   </div>;
 }
 
-export function SearchMore({ store, onAdded }: { store: WorksSearch; onAdded?: (firstId: string) => void }) {
+export function SearchMore({ store, onAdded, command }: {
+  store: WorksSearch; onAdded?: (firstId: string) => void; command?: { id: string; group: string };
+}) {
   const { t } = useTranslation();
   const phase = store((current) => current.phase);
   const next = store((current) => current.next);
   const failed = store((current) => current.error?.kind === "moreFailed" ? current.error : null);
   const hasResults = store((current) => current.found.length > 0);
   const pending = useRef(false);
+  const mounted = useRef(false);
   const loading = phase === "more";
+  const label = t(failed ? "create.search.retry" : "create.search.showMore");
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const loadMore = async () => {
-    if (pending.current || loading) return;
-    const { found, state, projectId, more } = store.getState();
+    const { found, state, projectId, more, next, phase, error } = store.getState();
+    if (!mounted.current || pending.current || next === null || (phase !== "ready" && error?.kind !== "moreFailed")) return;
     const existing = new Set(found.map(({ id }) => id));
     pending.current = true;
     try {
       await more();
       const after = store.getState();
-      if (after.phase !== "ready" || after.state !== state || after.projectId !== projectId) return;
+      if (!mounted.current || after.phase !== "ready" || after.state !== state || after.projectId !== projectId) return;
       const first = after.found.find(({ id }) => !existing.has(id));
       if (first) onAdded?.(first.id);
     } finally {
       pending.current = false;
     }
   };
+
+  useCommands(command?.id ?? "search-more", command && next !== null && (phase === "ready" || failed)
+    ? [{ ...command, label, run: () => void loadMore() }]
+    : []);
 
   if (phase === "loading" || phase === "failed" && !failed) return null;
   if (next === null && !failed && !loading) {
@@ -100,7 +114,7 @@ export function SearchMore({ store, onAdded }: { store: WorksSearch; onAdded?: (
     <button type="button" className="cr-chip cr-small" aria-disabled={loading} onClick={() => void loadMore()}>
       {loading ? <span role="status" className="inline-flex items-center gap-2">
         <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" />{t("create.search.loadingMore")}
-      </span> : t(failed ? "create.search.retry" : "create.search.showMore")}
+      </span> : label}
     </button>
   </div>;
 }
