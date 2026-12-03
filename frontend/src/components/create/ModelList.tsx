@@ -14,14 +14,20 @@ export default function ModelList({ models, current, onPick }: { models: ModelCa
 
   const installable = (card: ModelCard) => {
     const view = install.view(card);
+    const on = card.id === current;
     const names = !view.running && !view.paused && !view.failed ? cardLacks(card) : null;
     const lacks = names !== null ? t("models.families.lacks", { names }) : null;
     return (
-      <div key={card.id} className="cr-model dl">
-        <span className="cr-model-mark" />
+      <div key={card.id} className={`cr-model dl${on ? " on" : ""}`}>
         <span className="cr-model-text">
-          <b>{card.name}</b>
-          <small className={lacks || view.failed ? "bad" : ""} title={view.cause}>{lacks ?? view.line}</small>
+          <button type="button" className="cr-model-who text-left" disabled={view.resolution?.kind !== "missing"}
+            aria-pressed={on} aria-label={t("create.pick.choose", { name: card.name })} onClick={() => onPick(card.id)}>
+            <span className="cr-model-mark" />
+            <span className="cr-model-text">
+              <b>{card.name}</b>
+              <small className={lacks || view.failed ? "bad" : ""} title={view.cause}>{lacks ?? view.line}</small>
+            </span>
+          </button>
           {view.running && <InstallBar pct={view.pct} />}
         </span>
         <InstallButton install={install} view={view} />

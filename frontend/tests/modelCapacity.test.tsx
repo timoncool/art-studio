@@ -3,8 +3,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import ModelList from "../src/components/create/ModelList";
+import ModelPicker from "../src/components/create/ModelPicker";
 import { missingFor } from "../src/components/create/modelDownload";
+import { useModelPick, type ModelView } from "../src/components/create/modelPick";
 import { api, type SetupComponent, type SetupStatus } from "../src/lib/api";
 import { art, type ModelCard } from "../src/lib/art";
 import { fmtBytes } from "../src/lib/format";
@@ -60,10 +61,20 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render(model = card) {
+async function render(model = card, view: ModelView = "list") {
   const i18n = createInstance();
   await i18n.init({ lng: "en", resources: { en: { translation: en } } });
-  await act(async () => root.render(<I18nextProvider i18n={i18n}><ModelList models={[model]} current={undefined} onPick={pick} /></I18nextProvider>));
+  await act(async () => {
+    useModelPick.setState({ view });
+    root.render(<I18nextProvider i18n={i18n}><ModelPicker models={[model]} current={undefined} onPick={pick} /></I18nextProvider>);
+  });
+}
+
+function chooseButton() {
+  const label = en.create.pick.choose.replace("{{name}}", card.name);
+  const button = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!button) throw new Error("Model choice button not found");
+  return button;
 }
 
 function downloadButton(container: ParentNode = host) {
@@ -77,6 +88,41 @@ function expectNoLaunch() {
   expect(art.create).not.toHaveBeenCalled();
   expect(art.installQuant).not.toHaveBeenCalled();
 }
+
+it.each(["list", "grid"] as const)("views and picks a downloadable model in the %s without starting setup", async (view) => {
+  vi.spyOn(api, "setupStatus").mockResolvedValue(status([installed, component(encoder)]));
+  await render(card, view);
+  expectNoLaunch();
+  expect(api.setupDownload).not.toHaveBeenCalled();
+  expect(chooseButton().disabled).toBe(false);
+
+  if (view === "grid") {
+    await act(async () => chooseButton().dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    expect(host.textContent).toContain(en.create.pick.noExamples);
+    expectNoLaunch();
+    expect(api.setupDownload).not.toHaveBeenCalled();
+  }
+
+  await act(async () => chooseButton().click());
+  expect(pick).toHaveBeenCalledExactlyOnceWith(card.id);
+  expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(api.setupDownload).not.toHaveBeenCalled();
+  expect(art.create).not.toHaveBeenCalled();
+  expect(art.installQuant).not.toHaveBeenCalled();
+});
+
+it.each(["list", "grid"] as const)("shows the reason and blocks an unsupported backend in the %s", async (view) => {
+  vi.spyOn(api, "setupStatus").mockResolvedValue(status([installed, component(encoder)]));
+  const detail = "The backend cannot load on this device";
+  await render({ ...card, unavailable: { code: "engine_library_failed", detail } }, view);
+  expect(host.textContent).toContain(en.create.unavailable.engine_library_failed);
+  const button = host.querySelector<HTMLButtonElement>(`button[title="${detail}"]`);
+  if (!button) throw new Error("Unavailable model choice button not found");
+  expect(button.disabled).toBe(true);
+  await act(async () => button.click());
+  expectNoLaunch();
+  expect(api.setupDownload).not.toHaveBeenCalled();
+});
 
 it("offers the exact missing component, and only confirmation starts the download", async () => {
   const setupStatus = vi.spyOn(api, "setupStatus").mockResolvedValue(status([
@@ -110,6 +156,8 @@ it.each([
   await render();
   expect(host.querySelector('[role="status"]')?.textContent).toBe(message);
   expect(host.textContent).not.toContain(fmtBytes(0));
+  expect(chooseButton().disabled).toBe(true);
+  await act(async () => chooseButton().click());
   expect(downloadButton().disabled).toBe(true);
   await act(async () => downloadButton().click());
   expect(host.querySelector('[role="alertdialog"]')).toBeNull();

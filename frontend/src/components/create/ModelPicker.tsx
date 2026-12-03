@@ -62,6 +62,7 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
       <div className="cr-pick-grid" style={TILE}>
         {models.map((card) => {
           const view = isNotInstalled(card) ? install.view(card) : null;
+          const blocked = !!card.unavailable && view?.resolution?.kind !== "missing";
           const examples = examplesOf(card.id, tasks);
           const cover = examples[0]?.work;
           const on = card.id === current;
@@ -69,10 +70,10 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
           const lacks = names !== null ? t("models.families.lacks", { names }) : null;
           const why = lacks ?? (view ? view.line : card.unavailable ? t(unavailableKey(card.unavailable.code)) : null);
           return (
-            <div key={card.id} role="group" aria-label={card.name} className={`md-tile cr-pick-tile${on ? " on" : ""}${card.unavailable ? " off" : ""}`}
+            <div key={card.id} role="group" aria-label={card.name} className={`md-tile cr-pick-tile${on ? " on" : ""}${blocked ? " off" : ""}`}
               onMouseEnter={() => onOver(card.id)} onFocus={() => onOver(card.id)}>
-              <button type="button" className="cr-pick-main" disabled={!!card.unavailable} aria-pressed={on} aria-label={t("create.pick.choose", { name: card.name })}
-                title={card.unavailable ? card.unavailable.detail : t("create.pick.choose", { name: card.name })} onClick={() => onPick(card.id)}>
+              <button type="button" className="cr-pick-main" disabled={blocked} aria-pressed={on} aria-label={t("create.pick.choose", { name: card.name })}
+                title={blocked ? card.unavailable?.detail : t("create.pick.choose", { name: card.name })} onClick={() => onPick(card.id)}>
                 <Cover key={cover} media={cover ? workCover(cover) : null} blur={0} label={card.engine_name} />
               </button>
               <span className="md-marks">
