@@ -321,9 +321,10 @@ fn test_components() -> Vec<Component> {
     ]
 }
 
-/// A component as the README tables name it: its id, how much it is needed and its files.
+/// A component as the README tables name it: its identity, display name, requirement and files.
 pub struct Download {
     pub id: &'static str,
+    pub name: String,
     pub requirement: Requirement,
     pub files: &'static [FileSpec],
 }
@@ -334,7 +335,7 @@ pub fn windows_downloads() -> Vec<Download> {
     manifest()
         .into_iter()
         .filter(|c| c.delivery == Delivery::Download)
-        .map(|c| Download { id: c.id, requirement: c.requirement, files: c.files })
+        .map(|c| Download { id: c.id, name: c.name, requirement: c.requirement, files: c.files })
         .collect()
 }
 

@@ -43,10 +43,11 @@ fn main() {
         let t = text_of(lang);
         let mut rows = vec![format!("| {} |", t.head.join(" | ")), format!("|{}|", vec!["---"; t.head.len()].join("|"))];
         for d in &downloads {
-            let Some(name) = name_of(d.id) else {
-                eprintln!("[ERROR] component \"{}\" has no name in scripts/readme-downloads.rs", d.id);
+            if d.name.trim().is_empty() {
+                eprintln!("[ERROR] component \"{}\" has no name in the setup manifest", d.id);
                 std::process::exit(1);
-            };
+            }
+            let name = d.name.replace('|', "\\|");
             let links: Vec<String> = d
                 .files
                 .iter()
@@ -194,15 +195,6 @@ fn text_of(lang: &str) -> Text {
         },
     }
 }
-
-#[cfg(windows)]
-fn name_of(id: &str) -> Option<&'static str> {
-    NAMES.iter().find(|(known, _)| *known == id).map(|(_, name)| *name)
-}
-
-/// Display names of the Download components of manifest(); the manifest has none yet.
-#[cfg(windows)]
-const NAMES: [(&str, &str); 0] = [];
 
 #[cfg(windows)]
 fn human(bytes: u64) -> String {
