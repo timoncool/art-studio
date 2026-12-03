@@ -41,6 +41,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Upscale recovery:** A saved setup can be edited before retrying, and settings for a different source are refused.
 - **Create plan:** The displayed Grid plan refreshes when the Avoid prompt changes.
 - **Search keyboard focus:** Removing a filter chip keeps focus on a remaining chip or the search field.
+- **LoRA selection:** If the active model changes before an add, the picker keeps the current stack and explains the refusal.
+- **Library viewer:** Changing duplicate groups or filters discards an older work read. Retrying details for a picture starts one request.
 
 - **Canvas region results:** Extend the visible canvas while preserving the source layers, transparency and one-step undo. Canvas keeps the result and its clearing mask together.
 - **Queue messages:** Keep the latest action's refusal visible when the queue reconnects or an older action finishes.

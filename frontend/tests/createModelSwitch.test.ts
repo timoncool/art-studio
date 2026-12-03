@@ -167,9 +167,9 @@ describe("what the sections do with a model switch, in the same notice", () => {
   });
 
   it("brings back what the switch turned off when a model that takes it is chosen again", () => {
-    useLora.getState().add(lora("detail", "roomy"));
-    useReferences.setState({ slots: [slot("a"), slot("b"), slot("c", { enabled: false })] });
     useCreate.setState({ modelId: "roomy" });
+    expect(useLora.getState().add(lora("detail", "roomy"))).toBeNull();
+    useReferences.setState({ slots: [slot("a"), slot("b"), slot("c", { enabled: false })] });
     useCreate.getState().set({ modelId: "turbo" });
     useCreate.getState().set({ modelId: "roomy" });
     expect(lines()).toEqual(["create.refs.switchBack", "lora.notice.back"]);
@@ -178,8 +178,8 @@ describe("what the sections do with a model switch, in the same notice", () => {
   });
 
   it("Undo of a switch that brought a LoRA back leaves it switched off by the model, and it comes back with the next return", () => {
-    useLora.getState().add(lora("detail", "roomy"));
     useCreate.setState({ modelId: "roomy" });
+    expect(useLora.getState().add(lora("detail", "roomy"))).toBeNull();
     useLora.getState().applyModel(roomy);
     useCreate.getState().set({ modelId: "turbo" });
     expect(useLora.getState().entries[0]).toMatchObject({ enabled: false, autoOff: true });

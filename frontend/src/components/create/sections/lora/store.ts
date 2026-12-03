@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import { art, type Asset, type ModelCard, type Recipe } from "../../../../lib/art";
 import { useFamilies } from "../../../models/familiesStore";
-import { touchSections, type SwitchChange, type SwitchLine } from "../../sections";
-import { clampWeight, DEFAULT_WEIGHT, entryOf, recommendedWeight, reconcile, refreshed, type Entry } from "./logic";
+import { useCreate } from "../../createStore";
+import { touchSections, type SwitchChange, type SwitchLine, type Words } from "../../sections";
+import { clampWeight, DEFAULT_WEIGHT, entryOf, fitOf, recommendedWeight, reconcile, refreshed, stops, type Entry } from "./logic";
 
 const RECENT_KEY = "art-studio:lora-recent";
 const RECENT_KEPT = 12;
@@ -25,7 +26,7 @@ type State = {
   modelKey: string | null;
   load: () => Promise<void>;
   loadRecent: () => void;
-  add: (asset: Asset) => void;
+  add: (asset: Asset) => Words | null;
   toggle: (id: string) => void;
   setWeight: (id: string, weight: number) => void;
   remove: (id: string) => void;
@@ -89,11 +90,19 @@ export const useLora = create<State>((set, get) => ({
       console.warn("[lora] the recent LoRAs were not read:", problem);
     }
   },
-  add: (asset) => {
+  add: (asset): Words | null => {
+    const { models, modelId } = useCreate.getState();
+    const model = models.find((card) => card.id === modelId);
+    if (model && stops(fitOf(model, asset.family))) {
+      return model.caps.lora
+        ? { key: "lora.reason.wrongFamily", values: { base: asset.base || asset.family || "", model: model.name } }
+        : { key: "lora.reason.unsupported", values: { model: model.name } };
+    }
     const recent = [asset.id, ...get().recent.filter((id) => id !== asset.id)].slice(0, RECENT_KEPT);
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(recent)); } catch (problem) { console.warn("[lora] the recent LoRAs were not kept:", problem); }
     const family = useFamilies.getState().overview?.families.find((one) => one.id === asset.family);
     set((state) => ({ recent, entries: state.entries.some((entry) => entry.asset === asset.id) ? state.entries : [...state.entries, entryOf(asset, recommendedWeight(asset, family?.lora_weight))] }));
+    return null;
   },
   toggle: (id) => set((state) => ({ entries: patch(state.entries, id, (entry) => ({ ...entry, enabled: !entry.enabled, autoOff: false })) })),
   setWeight: (id, weight) => set((state) => ({ entries: patch(state.entries, id, (entry) => ({ ...entry, weight: clampWeight(weight) })) })),

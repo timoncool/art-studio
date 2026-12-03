@@ -23,6 +23,7 @@ import { libraryQuery, subscribeLibraryTrash, useLibraryBatch, useLibrarySearch,
 import LibrarySavedViews from "./LibrarySavedViews";
 import LibraryPromptGroups from "./LibraryPromptGroups";
 import LibraryDuplicates from "./LibraryDuplicates";
+import { serializePromptGroupsQuery } from "./promptGroupsClient";
 import LibraryDuplicateMaintenance from "./LibraryDuplicateMaintenance";
 import LibrarySearchHelp from "./LibrarySearchHelp";
 import LibraryTrashNotice from "./LibraryTrashNotice";
@@ -50,6 +51,7 @@ function wideLibrary() {
 }
 
 type Viewing = { id: string; works: WorkSummary[]; awaitsFirstPage?: boolean };
+type DuplicateOpen = { key: string; signal: AbortSignal; button: HTMLButtonElement | null };
 
 function LibraryActions({ work }: { work: WorkSummary }) {
   const { t } = useTranslation();
@@ -144,7 +146,16 @@ export default function LibraryScreen() {
   const opener = useRef<HTMLButtonElement | null>(null);
   const restoreFocus = useRef(false);
   const setSection = useStore((s) => s.setSection);
-  const [askFault, setAskFault] = useState<{ id: string; fault: Fault } | null>(null);
+  const [readFault, setAskFault] = useState<{ id: string; fault: Fault; duplicate?: DuplicateOpen } | null>(null);
+  const duplicateScope = useRef<AbortSignal | null>(null);
+  const duplicateQuery = mode === "duplicates" && !queryIssue ? libraryQuery(searchState, projectId) : null;
+  const duplicateKey = duplicateQuery && !("issue" in duplicateQuery)
+    ? serializePromptGroupsQuery(duplicateQuery)
+    : null;
+  const failedDuplicate = readFault?.duplicate;
+  const askFault = failedDuplicate && (failedDuplicate.signal.aborted || failedDuplicate.key !== duplicateKey)
+    ? null
+    : readFault;
   const openRequest = useRef(0);
   const request = useLibraryNav((s) => s.request);
   useKeyAction("library-search", viewing ? null : () => {
@@ -168,21 +179,32 @@ export default function LibraryScreen() {
     if (!initialized.current && !projectStartsSearch) void search.search();
     initialized.current = true;
   }, [projectId]);
-  const readWork = useCallback((id: string, fromDuplicates = false) => {
-    const projectAtOpen = useProjects.getState().current?.id;
+  useLayoutEffect(() => {
+    if (duplicateKey === null) return;
+    const controller = new AbortController();
+    duplicateScope.current = controller.signal;
+    return () => {
+      controller.abort();
+      duplicateScope.current = null;
+    };
+  }, [duplicateKey]);
+  const readWork = useCallback((id: string, duplicate?: DuplicateOpen) => {
+    if (duplicate?.signal.aborted) return;
     const read = ++openRequest.current;
+    const isCurrent = () => read === openRequest.current && !duplicate?.signal.aborted;
     art.work(id).then((found) => {
-      if (read !== openRequest.current || (fromDuplicates && useProjects.getState().current?.id !== projectAtOpen)) return;
+      if (!isCurrent()) return;
       setAskFault(null);
       const gallery = useLibrarySearch.getState().found;
       const works = gallery.some((work) => work.id === id) ? gallery : [summaryOf(found), ...gallery];
+      opener.current = duplicate?.button ?? null;
       restoreFocus.current = true;
-      if (!fromDuplicates) setMode("works");
-      setViewing(fromDuplicates
+      if (!duplicate) setMode("works");
+      setViewing(duplicate
         ? { id, works: [gallery.find((work) => work.id === id) ?? summaryOf(found)] }
         : { id, works, awaitsFirstPage: gallery.length === 0 });
     }, (error: unknown) => {
-      if (read === openRequest.current) setAskFault({ id, fault: faultOf(error) });
+      if (isCurrent()) setAskFault({ id, fault: faultOf(error), duplicate });
     });
   }, []);
   useEffect(() => {
@@ -273,7 +295,6 @@ export default function LibraryScreen() {
   const groupQuery = mode === "prompts" && !queryIssue
     ? libraryQuery({ ...searchState, promptExact: undefined }, projectId)
     : null;
-  const duplicateQuery = mode === "duplicates" && !queryIssue ? libraryQuery(searchState, projectId) : null;
   const backfillDuplicatePage = useCallback(async (
     request: Parameters<typeof art.backfillDuplicates>[0], signal: AbortSignal,
   ) => {
@@ -290,7 +311,7 @@ export default function LibraryScreen() {
     modelName={modelName} operationName={(id) => searchOperationLabel(t, id)} />;
   const readFeedback = askFault && <div className="lb-feedback">
     <p className="lb-problem" role="alert">{t("library.readFailed")} <span className="mono">[{askFault.fault.code}]</span></p>
-    <button type="button" className="lb-act" onClick={() => readWork(askFault.id)}>{t("models.error.retry")}</button>
+    <button type="button" className="lb-act" onClick={() => readWork(askFault.id, askFault.duplicate)}>{t("models.error.retry")}</button>
   </div>;
 
   return (
@@ -351,11 +372,11 @@ export default function LibraryScreen() {
       <div className="flex min-w-0 flex-wrap items-start gap-3">
         <div className="flex flex-wrap gap-1" role="group" aria-label={t("library.promptGroups.viewLabel")}>
           <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
-            ref={worksModeButton} aria-pressed={mode === "works"} onClick={() => { openRequest.current += 1; setMode("works"); }}>
+            ref={worksModeButton} aria-pressed={mode === "works"} onClick={() => setMode("works")}>
             {t("library.promptGroups.works")}
           </button>
           <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
-            ref={promptsModeButton} aria-pressed={mode === "prompts"} onClick={() => { openRequest.current += 1; setMode("prompts"); }}>
+            ref={promptsModeButton} aria-pressed={mode === "prompts"} onClick={() => setMode("prompts")}>
             {t("library.promptGroups.prompts")}
           </button>
           <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
@@ -408,7 +429,7 @@ export default function LibraryScreen() {
               worksModeButton.current?.focus();
             }} />
           )}
-          {duplicateQuery && !("issue" in duplicateQuery) && (
+          {duplicateKey !== null && duplicateQuery && !("issue" in duplicateQuery) && (
             <div hidden={viewing !== null}>
               <LibraryDuplicateMaintenance project={duplicateQuery.project ?? null}
                 readiness={art.duplicateReadiness}
@@ -433,9 +454,11 @@ export default function LibraryScreen() {
                   continue: t("library.duplicateMaintenance.continue"),
                 }} />
               <LibraryDuplicates key={duplicateRevision} query={duplicateQuery} load={art.workDuplicates} onOpen={(id) => {
-              opener.current = Array.from(screen.current?.querySelectorAll<HTMLButtonElement>("[data-work-id]") ?? [])
-                .find((button) => button.dataset.workId === id) ?? null;
-              readWork(id, true);
+              const signal = duplicateScope.current;
+              if (!signal || !screen.current) return;
+              const button = Array.from(screen.current.querySelectorAll<HTMLButtonElement>("[data-work-id]"))
+                .find((tile) => tile.dataset.workId === id) ?? null;
+              readWork(id, { key: duplicateKey, signal, button });
             }} labels={{
               heading: t("library.duplicates.heading"),
               loading: t("library.duplicates.loading"),

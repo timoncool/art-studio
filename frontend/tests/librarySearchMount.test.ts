@@ -208,6 +208,82 @@ describe("work search mounted in Library", () => {
     expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([gallery.id]);
   });
 
+  it.each(["success", "refusal"] as const)("ignores duplicate tile opens after leaving their query (%s)", async (outcome) => {
+    const project = { id: "project-a", name: "Alpha", revision: 1, pinned: false, boards: [] };
+    useProjects.setState({ current: project });
+    const gallery = work("gallery", 1);
+    const selected = "duplicate";
+    const found = {
+      ...work(selected, 2), file: "duplicate.png", recipe: { model: "test" },
+      origin: { engine: "test", engine_version: "", model: "test", family: "", place: "", seed: 2, settings: {} },
+      timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 }, parent: undefined, task: undefined, project: undefined,
+    };
+    const refusal = new ArtError("not_found", "Work not found", {}, {}, 404);
+    vi.spyOn(art, "works").mockResolvedValue(page([gallery]));
+    vi.spyOn(art, "workDuplicates").mockImplementation(async (query) => ({
+      groups: [{ project: query.project ?? null, digest: "same", work_ids: [selected, "other"] }], next_cursor: null,
+    }));
+    vi.spyOn(art, "duplicateReadiness").mockResolvedValue({ remaining: 0, has_more: false });
+    const read = vi.spyOn(art, "work");
+    const deferRead = () => {
+      let resolve!: (value: typeof found) => void;
+      let reject!: (error: ArtError) => void;
+      read.mockReturnValueOnce(new Promise<typeof found>((finish, fail) => { resolve = finish; reject = fail; }));
+      return { resolve, reject };
+    };
+    const alert = () => host.querySelector(".lb-feedback [role='alert']");
+    const duplicates = () => action(en.library.duplicates.heading);
+    const works = () => action(en.library.promptGroups.works);
+    await mount(PaletteFixture);
+    await click(duplicates());
+
+    for (const leaveScope of [
+      async () => { await click(works()); await click(duplicates()); },
+      async () => { typeWords("different"); await keys(input(), "Enter"); },
+      () => act(async () => useProjects.setState({ current: { ...project, id: "project-b" } })),
+    ]) {
+      const pending = deferRead();
+      await click(tiles()[0]);
+      expect(read).toHaveBeenLastCalledWith(selected);
+      await leaveScope();
+      await act(async () => {
+        if (outcome === "success") pending.resolve(found);
+        else pending.reject(refusal);
+      });
+      expect(viewer()).toBeNull();
+      expect(alert()).toBeNull();
+    }
+
+    read.mockRejectedValueOnce(refusal).mockResolvedValueOnce(found);
+    const [source] = tiles();
+    await click(source);
+    expect(alert()?.textContent).toContain(en.library.readFailed);
+    await click(action(en.models.error.retry));
+    expect(slides()).toEqual([selected]);
+    expect(duplicates()?.getAttribute("aria-pressed")).toBe("true");
+    await click(action("Close viewer"));
+    expect(document.activeElement).toBe(source);
+    expect(alert()).toBeNull();
+
+    const direct = deferRead();
+    await act(async () => showInLibrary(selected));
+    await click(works());
+    await act(async () => direct.resolve(found));
+    expect(slides()).toEqual([selected, gallery.id]);
+    await click(action("Close viewer"));
+
+    await click(duplicates());
+    const unmounted = deferRead();
+    await click(tiles()[0]);
+    await click(action("Unmount Library"));
+    await act(async () => {
+      if (outcome === "success") unmounted.resolve(found);
+      else unmounted.reject(refusal);
+    });
+    expect(viewer()).toBeNull();
+    expect(alert()).toBeNull();
+  });
+
   it("opens prompt groups from the current search and keeps exact text on work pages", async () => {
     useProjects.setState({ current: { id: "project-a", name: "Alpha", revision: 1, pinned: false, boards: [] } });
     const first = work("gallery", 7);

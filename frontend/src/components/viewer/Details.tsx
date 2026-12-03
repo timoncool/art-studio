@@ -173,7 +173,7 @@ export default function Details({ item, compared, info, variant, actions }: Deta
       )}
       {item.remote && <Facts rows={factRows(item, formatDate).map(nameFact)} />}
       {!item.remote && !info.work && info.error === null && <p className="lx-note" role="status">{t("viewer.info.loading")}</p>}
-      {info.error !== null && (
+      {!item.remote && info.error !== null && (
         <div className="lx-note bad" role="alert">
           <p>{t("viewer.info.failed", { reason: reasonOf(info.error, t) })}</p>
           <button type="button" className="lx-link" onClick={info.reload}><RefreshCw size={14} />{t("viewer.info.retry")}</button>
