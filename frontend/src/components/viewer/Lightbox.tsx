@@ -10,6 +10,7 @@ import { useEscapeLayer } from "../../lib/escape";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import { openCanvasWork, useCanvasAvailability } from "../canvas/canvasStore";
+import { currentProjectId } from "../projects/current";
 import Compare, { type CompareOption } from "./Compare";
 import Details from "./Details";
 import { nextSlideId, SLIDE_INTERVAL_MS } from "./slideshow";
@@ -27,6 +28,7 @@ import "./slideshow.css";
 type PictureApi = { zoomIn: () => void; zoomOut: () => void; fit: () => void; actual: () => void };
 type PictureScale = { value: number; zoomed: boolean };
 type Box = { w: number; h: number };
+type ReplayStatus = { workId: string; projectId: string | null; queued: boolean | null };
 
 const thumbOf = (item: LightboxItem) => item.remote?.thumb ?? art.thumbUrl(item.id, 192);
 
@@ -299,7 +301,8 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const [holding, setHolding] = useState(false);
   const [say, setSay] = useState<string | null>(null);
   const replaying = useRef(false);
-  const [replayPending, setReplayPending] = useState(false);
+  const [replayStatus, setReplayStatus] = useState<ReplayStatus | null>(null);
+  const replayPending = replayStatus !== null && replayStatus.queued === null;
   const [menu, setMenu] = useState(false);
   const [playingFrom, setPlayingFrom] = useState<string | null>(null);
   const menuBox = useRef<HTMLDivElement>(null);
@@ -407,6 +410,12 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   }, [say]);
 
   useEffect(() => {
+    if (replayStatus?.queued == null) return;
+    const timer = window.setTimeout(() => setReplayStatus(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [replayStatus]);
+
+  useEffect(() => {
     if (!menu) return;
     const away = (event: MouseEvent) => { if (!menuBox.current?.contains(event.target as Node)) setMenu(false); };
     window.addEventListener("mousedown", away);
@@ -448,15 +457,16 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const replayWork = local && info.work?.id === currentId && isAdvancedUpscaleRecipe(info.work.recipe) ? info.work : null;
   const replay = async () => {
     if (!steps?.replayUpscale || !replayWork || replaying.current) return;
+    const source = { workId: currentId, projectId: currentProjectId() };
     replaying.current = true;
     setSay(null);
-    setReplayPending(true);
+    setReplayStatus({ ...source, queued: null });
+    let queued: boolean | null = null;
     try {
-      const queued = await steps.replayUpscale(currentId, replayWork);
-      setSay(t(queued ? "viewer.steps.replayUpscaleQueued" : "viewer.steps.replayUpscaleFailed"));
+      queued = await steps.replayUpscale(source.workId, replayWork);
     } finally {
       replaying.current = false;
-      setReplayPending(false);
+      setReplayStatus(queued === null ? null : { ...source, queued });
     }
   };
   const upscaleWhy = item && steps?.upscaleWhy ? steps.upscaleWhy(item) : null;
@@ -530,7 +540,11 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const scaleAction = scale.zoomed ? "viewer-fit" : "viewer-actual";
   const scaleLabel = t(`keys.action.${scaleAction}`);
   const slideshowLabel = t(playing ? "viewer.slideshow.pause" : "viewer.slideshow.start");
-  const announcement = replayPending ? t("viewer.steps.replayUpscalePending") : say;
+  const replayHere = local && replayStatus?.workId === currentId && replayStatus.projectId === currentProjectId();
+  const announcement = replayHere
+    ? t(replayStatus.queued === null ? "viewer.steps.replayUpscalePending"
+      : replayStatus.queued ? "viewer.steps.replayUpscaleQueued" : "viewer.steps.replayUpscaleFailed")
+    : say;
   const refuse = (reason: string) => (event: { preventDefault: () => void }) => { event.preventDefault(); setSay(reason); };
   return createPortal(
     <div ref={root} className={`lx-overlay${panel ? " with-panel" : ""}`} role="dialog" aria-modal="true" aria-label={item.prompt || t("viewer.title")} tabIndex={-1}>

@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
 import Lightbox, { type ViewerSteps } from "../src/components/viewer/Lightbox";
 import type { LightboxItem } from "../src/components/viewer/lightboxLogic";
 import { nextSlideId } from "../src/components/viewer/slideshow";
@@ -116,6 +117,49 @@ describe("exact replay of a saved Upscale in the Library viewer", () => {
     expect(repeat).not.toHaveBeenCalled();
     expect(changed).not.toHaveBeenCalled();
     expect(closed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["selection", true],
+    ["selection", false],
+    ["project", true],
+    ["project", false],
+  ] as const)("keeps a replay result off a changed %s when queued is %s", async (change, queued) => {
+    const previousProject = currentProjectId();
+    setCurrentProjectId("original-project");
+    try {
+      workState.work = tagged;
+      let answer!: (queued: boolean) => void;
+      const replayUpscale = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+      const fixture = await mount(local, { replayUpscale });
+      await click(exact());
+      expect(status()).toBe(en.viewer.steps.replayUpscalePending);
+
+      if (change === "selection") {
+        workState.work = { ...tagged, id: local[1].id };
+        await fixture.update(local[1].id);
+      } else {
+        setCurrentProjectId("next-project");
+        await fixture.update(tagged.id, [...local]);
+      }
+      expect(status()).toBeUndefined();
+      expect(exact()?.getAttribute("aria-disabled")).toBe("true");
+      await click(exact());
+
+      await act(async () => answer(queued));
+      expect(status()).toBeUndefined();
+      expect(exact()?.getAttribute("aria-disabled")).toBe("false");
+
+      setCurrentProjectId("original-project");
+      workState.work = tagged;
+      await fixture.update(tagged.id, [...local]);
+      expect(status()).toBe(queued ? en.viewer.steps.replayUpscaleQueued : en.viewer.steps.replayUpscaleFailed);
+      await tick(2500);
+      expect(status()).toBeUndefined();
+      expect(replayUpscale).toHaveBeenCalledExactlyOnceWith(tagged.id, tagged);
+    } finally {
+      setCurrentProjectId(previousProject);
+    }
   });
 
   it.each([
