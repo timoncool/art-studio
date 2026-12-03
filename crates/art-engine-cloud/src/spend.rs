@@ -254,7 +254,7 @@ impl Decimal {
     }
 
     fn normalized(mut coefficient: u128, mut scale: u32) -> Option<Self> {
-        while scale > 0 && coefficient % 10 == 0 {
+        while scale > 0 && coefficient.is_multiple_of(10) {
             coefficient /= 10;
             scale -= 1;
         }

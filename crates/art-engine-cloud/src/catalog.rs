@@ -2258,7 +2258,7 @@ impl Model {
                 continue;
             }
             let value = match role {
-                Some(Binding::Prompt) => Some(json!(request.prompt)).filter(|_| !request.prompt.is_empty()),
+                Some(Binding::Prompt) => (!request.prompt.is_empty()).then(|| json!(request.prompt)),
                 Some(Binding::Negative) => request.negative.as_deref().filter(|text| !text.is_empty()).map(|text| json!(text)),
                 Some(Binding::Seed) => Some(json!(request.seed)),
                 Some(Binding::Steps) => Some(json!(request.steps)),
