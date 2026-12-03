@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, TriangleAlert } from "lucide-react";
 import { useEscapeLayer } from "../lib/escape";
@@ -19,6 +19,8 @@ export default function ConfirmDialog({ title, message, extra, confirmLabel, dan
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const messageId = useId();
@@ -35,12 +37,24 @@ export default function ConfirmDialog({ title, message, extra, confirmLabel, dan
     }
   };
 
-  useEffect(() => { confirmRef.current?.focus(); }, []);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    const opener = document.activeElement;
+    const confirm = confirmRef.current;
+    (confirm?.disabled ? cancelRef.current : confirm)?.focus();
+    return () => {
+      const active = document.activeElement;
+      if (opener instanceof HTMLElement && opener.isConnected &&
+        (active === document.body || dialog?.contains(active))) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, []);
   useEscapeLayer(() => { if (!busy) onCancel(); });
 
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center glass-scrim anim-fade" onClick={() => { if (!busy) onCancel(); }}>
-      <div role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={messageId}
+      <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={messageId}
         className="w-[min(92vw,420px)] rounded-xl glass-panel anim-pop p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-3">
           {danger && <TriangleAlert size={18} className="shrink-0 mt-0.5 text-[var(--color-warn)]" />}
@@ -52,7 +66,7 @@ export default function ConfirmDialog({ title, message, extra, confirmLabel, dan
         {extra && <div className="mt-3">{extra}</div>}
         {error && <p role="alert" className="mt-3 mono text-[11px] text-[var(--color-warn)] break-words">{error}</p>}
         <div data-resource-monitor-slot className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onCancel} disabled={busy}
+          <button ref={cancelRef} type="button" onClick={onCancel} disabled={busy}
             className="px-3.5 py-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] text-[13px] text-[var(--color-text)] hover:border-[#3a414c] disabled:opacity-40 transition-colors">
             {t("common.cancel")}
           </button>
