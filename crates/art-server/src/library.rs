@@ -8,7 +8,6 @@ mod files;
 mod foreign;
 mod index;
 mod inputs;
-#[cfg_attr(not(test), expect(dead_code, reason = "explicit maintenance entry point"))]
 mod legacy_fingerprints;
 mod prompt_similarity;
 mod search_expression;
@@ -26,6 +25,7 @@ pub(crate) use exact_duplicates::{ExactDuplicateCursor, ExactDuplicateGroupsPage
 pub(crate) use files::read_pixels;
 pub(crate) use index::{Facets, Query};
 pub(crate) use inputs::Input;
+pub(crate) use legacy_fingerprints::{LegacyFingerprintPage, LegacyFingerprintReadiness};
 pub(crate) use prompt_similarity::MAX_PROMPT_SIMILARITY_SCORE;
 pub(crate) use search_expression::{SearchExpressionError, SearchExpressionErrorKind};
 pub(crate) use work::{LibraryError, NewWork, Origin, Parent, Summary, Work};
