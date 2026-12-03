@@ -204,6 +204,8 @@ const stampOf = (at: Date): string => `${at.getFullYear()}${two(at.getMonth() + 
 export const useQueue = create<State>((set, get) => {
   let recallRequest = 0;
   let orderRequest = 0;
+  // A cancellation can reach a running job before the window sees it start.
+  const finishing = new Map<string, string>();
   /** The outcome of an order the person gave: off the Queue section the panel slides out, so it is seen where the order was given. */
   const tell = (patch: Partial<State>) => set(useStore.getState().section === "queue" ? patch : { ...patch, panelOpen: true });
   const attempt = async (order: () => Promise<unknown>): Promise<boolean> => {
@@ -232,15 +234,21 @@ export const useQueue = create<State>((set, get) => {
         const recovered = readProblem;
         const { tasks: previous, loaded } = get();
         readProblem = null;
-        set((state) => ({
-          tasks, queue, loaded: true, problem: state.problem === recovered ? null : state.problem,
-          asked: Object.fromEntries(Object.entries(state.asked).filter(([id]) => {
+        set((state) => {
+          const asked = Object.fromEntries(Object.entries(state.asked).filter(([id]) => {
             const job = runningJobOf(tasks, id);
             return job && job === runningJobOf(previous, id);
-          })),
-          selected: state.selected && tasks.some((task) => task.id === state.selected) ? state.selected : null,
-          undo: livingUndo(state.undo, Date.now()),
-        }));
+          }));
+          for (const [id, job] of finishing) {
+            if (job === runningJobOf(tasks, id)) asked[id] ??= "after_current";
+          }
+          finishing.clear();
+          return {
+            tasks, queue, loaded: true, problem: state.problem === recovered ? null : state.problem, asked,
+            selected: state.selected && tasks.some((task) => task.id === state.selected) ? state.selected : null,
+            undo: livingUndo(state.undo, Date.now()),
+          };
+        });
         follow(tasks, set);
         announce(tasks, previous);
         measure(tasks);
@@ -274,7 +282,11 @@ export const useQueue = create<State>((set, get) => {
     },
     cancel: async (id) => {
       set({ confirm: null });
-      await done(() => art.taskStop(id, "after_current"));
+      await done(async () => {
+        const reply = await art.taskStop(id, "after_current");
+        const job = reply.stopped?.running_finishing[0];
+        if (job) finishing.set(id, job);
+      });
     },
     move: (id, slot) => {
       const to = placeFor(get().tasks, id, slot, get().queue?.running != null);

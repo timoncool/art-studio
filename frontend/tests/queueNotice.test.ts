@@ -10,6 +10,13 @@ import { QUEUE_CHANGED, startBridge } from "../src/lib/mcpBridge";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (problem: unknown) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
 class FakeStream {
   static last: FakeStream | null = null;
   static bridge: FakeStream | null = null;
@@ -74,18 +81,18 @@ describe("the queue screen and the studio's queue notices", () => {
   it("refreshes after a job stream becomes unavailable without showing an older action's refusal", async () => {
     const unit = (job_id: string, status: QueueTask["units"][number]["status"]) =>
       ({ index: 0, seed: 1, job_id, status, work: null, error: null });
-    const original: QueueTask = {
+    const original: QueueTask & { project: string } = {
       id: "a", project: "p1", status: "running", count: 1, units: [unit("gone", "running")],
       created_at: 1, recipe: { model: "mock", prompt: "original" },
     };
-    const other: QueueTask = {
+    const other: QueueTask & { project: string } = {
       ...original, id: "b", project: "p2", status: "failed", units: [unit("failed", "error")],
     };
     const state = { paused: false, running: "gone", cancelling: false, waiting: 0, removed: 0 };
     const read = vi.spyOn(art, "queueTasks").mockResolvedValue({ tasks: [original, other], queue: state });
     vi.spyOn(art, "works").mockResolvedValue({ works: [], next: null });
-    const pendingStop = Promise.withResolvers<QueueTask>();
-    const pendingRetry = Promise.withResolvers<QueueTask>();
+    const pendingStop = deferred<QueueTask>();
+    const pendingRetry = deferred<QueueTask>();
     vi.spyOn(art, "taskStop").mockReturnValue(pendingStop.promise);
     vi.spyOn(art, "taskRetry").mockReturnValue(pendingRetry.promise);
     useStore.setState({ section: "queue" });

@@ -8,6 +8,13 @@ import { stopFollowing, useQueue } from "../src/components/queue/queueStore";
 import { useCreate } from "../src/components/create/createStore";
 import { setCurrentProjectId } from "../src/components/projects/current";
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (problem: unknown) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
 const model = {
   id: "m1", name: "m1", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
   caps: { create: true, refine: false, mask: "none", edit_by_words: false, references: 0, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: false },
@@ -431,9 +438,9 @@ describe("the orders of the window", () => {
     const switched = snapshot([next, failed], !paused);
     const after = snapshot([next, failed], paused);
     const read = vi.spyOn(art, "queueTasks").mockResolvedValue(before);
-    const controlResponse = Promise.withResolvers<typeof after.queue>();
+    const controlResponse = deferred<typeof after.queue>();
     const controlApi = vi.spyOn(art, api).mockReturnValue(controlResponse.promise);
-    const retryResponse = Promise.withResolvers<QueueTask>();
+    const retryResponse = deferred<QueueTask>();
     const retryApi = vi.spyOn(art, "taskRetry").mockReturnValue(retryResponse.promise);
 
     setCurrentProjectId("p1");
@@ -480,14 +487,18 @@ describe("the orders of the window", () => {
     const old = task("a", "queued", [unit(0, "queued", { job_id: "old-job", position: 1 })]);
     const replacement = task("a", "running", [unit(0, "running", { job_id: "new-job" })]);
     const read = vi.spyOn(art, "queueTasks").mockResolvedValue(answer([old]));
-    const cancellation = Promise.withResolvers<QueueTask>();
-    const reorder = Promise.withResolvers<QueueTask>();
+    const cancellation = deferred<QueueTask>();
+    const reorder = deferred<QueueTask>();
     const stopped = vi.spyOn(art, "taskStop").mockReturnValueOnce(cancellation.promise);
     const moved = vi.spyOn(art, "taskMove").mockReturnValueOnce(reorder.promise);
     let stream: EventSource | undefined;
     vi.stubGlobal("EventSource", class {
       onmessage: EventSource["onmessage"] = null;
-      constructor(readonly url: string) { stream = this as unknown as EventSource; }
+      readonly url: string;
+      constructor(url: string) {
+        this.url = url;
+        stream = this as unknown as EventSource;
+      }
       close() {}
     });
     try {
@@ -523,6 +534,69 @@ describe("the orders of the window", () => {
       expect(read).toHaveBeenCalledTimes(5);
     } finally {
       stopFollowing();
+    }
+  });
+
+  it("shows the finishing picture when a restored task starts during cancellation", async () => {
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { default: QueueView } = await import("../src/components/queue/QueueView");
+    const { default: QueueWatch } = await import("../src/components/queue/QueueWatch");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+    const restored = waiting("a", [0]);
+    const removed = task("a", "removed", [{ ...restored.units[0], status: "removed", position: undefined }]);
+    const running = task("a", "running", [{ ...restored.units[0], status: "running", position: undefined }]);
+    const failed = task("b", "failed", [unit(0, "error", { job_id: "b-failed" })]);
+    const read = vi.spyOn(art, "queueTasks").mockResolvedValue(answer([removed, failed]));
+    const restoredResponse = deferred<QueueTask>();
+    const stopResponse = deferred<QueueTask & {
+      stopped: { waiting_cancelled: number; running_stopping: string[]; running_finishing: string[] };
+    }>();
+    const restoreApi = vi.spyOn(art, "taskRestore").mockReturnValue(restoredResponse.promise);
+    const stopApi = vi.spyOn(art, "taskStop").mockReturnValue(stopResponse.promise);
+    const retryApi = vi.spyOn(art, "taskRetry").mockRejectedValue(new ArtError("retry_refused", "The retry was refused.", {}));
+    useStore.setState({ section: "queue" });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const row = (id: string) => host.querySelector(`[data-row="${id}"]`);
+    const click = (scope: Element | null, name: string) => {
+      const button = [...scope!.querySelectorAll("button")].find((candidate) => candidate.textContent === name);
+      expect(button).toBeDefined();
+      button!.click();
+    };
+    try {
+      await act(async () => root.render([createElement(QueueWatch, { key: "watch" }), createElement(QueueView, { key: "queue" })]));
+      await act(async () => click(row("a"), "Put back"));
+      expect(restoreApi).toHaveBeenCalledExactlyOnceWith("a");
+      read.mockResolvedValue(answer([restored, failed]));
+      await act(async () => useQueue.getState().load());
+      expect(row("a")?.getAttribute("data-state")).toBe("waiting");
+      await act(async () => click(row("a"), "Stop"));
+      await act(async () => click(host.querySelector('[role="alertdialog"]'), "Stop the task"));
+      expect(stopApi).toHaveBeenCalledExactlyOnceWith("a", "after_current");
+
+      read.mockResolvedValue({ tasks: [running, failed], queue: { ...answer([]).queue, running: "a-0" } });
+      await act(async () => click(row("b"), "Retry the failed"));
+      expect(retryApi).toHaveBeenCalledExactlyOnceWith("b");
+      expect(row("a")?.getAttribute("data-state")).toBe("running");
+      expect(host.textContent).toContain("The retry was refused.");
+
+      await act(async () => restoredResponse.resolve(restored));
+      await act(async () => stopResponse.resolve({
+        ...running, stopped: { waiting_cancelled: 0, running_stopping: [], running_finishing: ["a-0"] },
+      }));
+      expect(row("a")?.textContent).toContain("Stopping after this picture");
+      expect(row("b")?.getAttribute("data-state")).toBe("failed");
+      const replacement = { ...running, units: [unit(0, "running", { job_id: "a-next" })] };
+      read.mockResolvedValue({ tasks: [replacement, failed], queue: { ...answer([]).queue, running: "a-next" } });
+      await act(async () => useQueue.getState().load());
+      expect(row("a")?.textContent).not.toContain("Stopping after this picture");
+      expect(host.textContent).toContain("The retry was refused.");
+    } finally {
+      act(() => root.unmount());
+      host.remove();
     }
   });
 
