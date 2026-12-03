@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { portableZip } from './windows-portable-zip.fixture.mjs';
 
 const script = fileURLToPath(new URL('./stage-unix-release-assets.mjs', import.meta.url));
 const verifier = fileURLToPath(new URL('./verify-release-assets.mjs', import.meta.url));
@@ -130,7 +131,7 @@ test('the release verifier writes and checks sums for staged Unix assets', async
   const payloads = {
     [installer]: 'synthetic NSIS package',
     [installer + '.sig']: signature + '\r\n',
-    [portable]: 'synthetic portable package',
+    [portable]: portableZip(),
     'latest.json': JSON.stringify({
       version,
       platforms: {

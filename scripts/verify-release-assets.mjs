@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { lstat, open, readFile, readdir, rename, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { verifyWindowsPortableZip } from './windows-portable-zip.mjs';
 
 const sumsName = 'SHA256SUMS.txt';
 const platforms = ['windows-x86_64', 'linux-x86_64', 'macos-aarch64'];
@@ -19,6 +20,7 @@ const usage = [
   '  art-trainer-cpu and art-plugin-animation: windows-x86_64, linux-x86_64, macos-aarch64',
   '  art-trainer-cuda: windows-x86_64 and linux-x86_64; art-trainer-mlx: macos-aarch64',
   'Checksums cover the packages, latest.json, and the NSIS .sig. Unrelated files and SHA256SUMS.txt are excluded.',
+  'Both modes check the Windows portable ZIP structure before processing checksums.',
   '--check requires the complete checksum file. --write-checksums creates it or expands a verified Windows builder file.',
   'The updater signature is compared as text. Verify the signer separately.',
 ].join('\n');
@@ -148,6 +150,11 @@ async function main() {
     if (!stat.isFile() || stat.size === 0) throw new Error(name + ': expected a nonempty regular file');
   }
   await verifyUpdater(directory, version, assets);
+  try {
+    await verifyWindowsPortableZip(join(directory, assets.portable));
+  } catch (error) {
+    throw new Error(assets.portable + ': ' + error.message, { cause: error });
+  }
 
   const lines = new Map();
   for (const name of assets.names) lines.set(name, await hashFile(join(directory, name)) + ' *' + name + '\n');
