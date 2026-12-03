@@ -18,7 +18,7 @@ import {
   type AddonProps, type Bounds, type Host, type Point, type Run, type Selection, type VisionAsk, type VisionPort, type VisionStatus,
 } from "./regionApi";
 import {
-  activeLayerMaskSource, band, boxBetween, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameSides, fullBounds,
+  activeLayerMaskSource, band, boxBetween, captureRegionSource, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameSides, fullBounds,
   initialState, insertResult, MAX_BAND, MAX_FRAME_SIDE, moveFrameEdge, operationReason, outline, prepareRun, registeredMask,
   layerMaskName, rememberRun, sides, smartPrompt, stageJob, summarizeMask, useRegion, verifySource, visionRequests, watchLayerMask,
   type Draft, type LayerMaskSource, type RepeatableRun, type Staged,
@@ -565,11 +565,19 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
       return;
     }
     void launch(async (signal) => {
-      const source = await verifySource(host, signal);
-      if (run && run.source_work === source && (run.kind === "extend" || !staged)) {
+      if (run?.kind === "extend") {
+        const source = await verifySource(host, signal);
         requireSize(doc, run.size);
-        if (live.current.doc !== doc) throw new ApiError("source_changed", "");
+        if (run.source_work !== source || live.current.doc !== doc) throw new ApiError("source_changed", "");
         return run;
+      }
+      const inputs = host.captureComposite ? await captureRegionSource(host, signal)
+        : { source_work: await verifySource(host, signal) };
+      const source = inputs.source_work;
+      if (run && !staged) {
+        requireSize(doc, run.size);
+        if (run.source_work !== source || live.current.doc !== doc) throw new ApiError("source_changed", "");
+        return { ...run, ...inputs };
       }
       if (!staged || staged.source !== source) throw new ApiError("result_invalid", "");
       const work = await regionApi.work(staged.id);
@@ -581,7 +589,7 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
       const summary = summarizeMask(coverage(await pixels(mask, doc)), doc);
       if (!summary) throw new ApiError("region_empty_selection", "");
       if (live.current.doc !== doc) throw new ApiError("source_changed", "");
-      return { kind: "region", source_work: source, pid: doc.pid, size: staged.size, bounds: summary.bounds,
+      return { kind: "region", ...inputs, pid: doc.pid, size: staged.size, bounds: summary.bounds,
         mask: mask.slice(0, mask.size, "image/png"), options, operation, area, point: point ?? undefined };
     });
   };
