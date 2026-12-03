@@ -1,0 +1,421 @@
+use std::sync::Mutex;
+
+use super::*;
+use crate::{engines::Engines, AppState};
+
+fn deps(root: &std::path::Path) -> Deps {
+    let state = AppState::new(root);
+    Deps {
+        jobs: state.jobs, engines: Arc::new(Engines::bare()), library: state.library, assets: state.assets,
+        previews: state.previews, tasks: state.tasks, prompts: state.prompts,
+    }
+}
+
+fn picture(deps: &Deps, image: Pixels, parent: Option<Parent>) -> String {
+    let mut new = library::tests::new_work("source", 11);
+    new.image = image;
+    new.task = None;
+    new.parent = parent;
+    deps.library.add(new).unwrap().id
+}
+
+fn pixels(deps: &Deps, id: &str) -> Pixels {
+    library::read_pixels(&deps.library.image(id).unwrap(), 4).unwrap()
+}
+
+fn works_count(deps: &Deps) -> usize {
+    let query = library::Query { limit: 10, with_purposes: true, ..Default::default() };
+    deps.library.list(&query).unwrap().works.len()
+}
+
+#[test]
+fn lanczos_preserves_visible_colour_at_transparent_edges() {
+    let source = RgbaImage::from_fn(4, 4, |x, _| {
+        if x < 2 { image::Rgba([255, 20, 0, 255]) } else { image::Rgba([0, 0, 255, 0]) }
+    });
+    assert_eq!(resize_rgba(source.clone(), source.dimensions()), source);
+    let resized = resize_rgba(source, (16, 16));
+    let mut transition = 0;
+    for pixel in resized.pixels() {
+        if (1..255).contains(&pixel[3]) {
+            transition += 1;
+            let [red, green, blue, _] = pixel.0;
+            assert_eq!((red, blue), (255, 0));
+            assert!(green.abs_diff(20) <= 1);
+        }
+    }
+    assert!(transition > 0);
+    let low_alpha = image::Rgba([127, 42, 63, 1]);
+    assert!(resize_rgba(RgbaImage::from_pixel(2, 2, low_alpha), (8, 8)).pixels().all(|pixel| *pixel == low_alpha));
+}
+
+fn enlargement(source: &str, mode: &str, scale: Value) -> Value {
+    json!({ "source_work": source, "mode": mode, "scale": scale })
+}
+
+async fn queue_enlargement(deps: &Deps, asked: Value) -> Result<String, Failure> {
+    enqueue(deps.clone(), RequestKind::Enlarge(serde_json::from_value(asked).unwrap()), None).await
+}
+
+#[tokio::test]
+async fn fast_uses_exact_dimensions_and_requires_no_engine() {
+    let root = tempfile::tempdir().unwrap();
+    let deps = deps(root.path());
+    let source_image = Pixels::filled(80, 50, 4, 37);
+    let original = picture(&deps, Pixels::filled(160, 104, 4, 75), None);
+    let reduced = picture(&deps, source_image.clone(), Some(Parent { work: original, relation: "refine".into() }));
+    let standalone = picture(&deps, source_image.clone(), None);
+    for (scale, expected, source) in [
+        (json!({ "kind": "factor", "factor": 1.5 }), (120, 75), &reduced),
+        (json!({ "kind": "factor", "factor": 2 }), (160, 100), &reduced),
+        (json!({ "kind": "factor", "factor": 4 }), (320, 200), &reduced),
+        (json!({ "kind": "width", "width": 96 }), (96, 60), &reduced),
+        (json!({ "kind": "size", "width": 160, "height": 75 }), (120, 75), &reduced),
+        (json!({ "kind": "source_size", "width": 160, "height": 104 }), (160, 104), &reduced),
+        (json!({ "kind": "source_size", "width": 80, "height": 50 }), (80, 50), &standalone),
+    ] {
+        let job = queue_enlargement(&deps, enlargement(source, "fast", scale)).await.unwrap();
+        let end = deps.jobs.wait(&job, 10).await.unwrap();
+        assert_eq!(end["status"], "done", "{end}");
+        let result = &end["result"];
+        assert_eq!(result["mode"], "fast");
+        assert_eq!(result["work_id"], result["work"]);
+        let id = result["work_id"].as_str().unwrap();
+        assert_ne!(id, source);
+        assert_eq!((result["width"].as_u64().unwrap() as u32, result["height"].as_u64().unwrap() as u32), expected);
+        let saved = deps.library.get(id).unwrap().work;
+        assert_eq!(saved.origin.engine, "art-studio");
+        assert!(saved.origin.model.is_empty());
+        assert_eq!(saved.recipe["filter"], "lanczos3");
+        assert_eq!(saved.parent.unwrap().work, source.as_str());
+        assert_eq!(pixels(&deps, id), Pixels::filled(expected.0, expected.1, 4, 37));
+    }
+    assert_eq!(pixels(&deps, &reduced), source_image);
+    for (scale, code) in [
+        (json!({ "kind": "factor", "factor": 3 }), "upscale_request_invalid"),
+        (json!({ "kind": "size", "width": 79, "height": 1000 }), "upscale_not_larger"),
+        (json!({ "kind": "source_size", "width": 80, "height": 50 }), "upscale_request_invalid"),
+    ] {
+        assert_eq!(queue_enlargement(&deps, enlargement(&reduced, "fast", scale)).await.unwrap_err().code, code);
+    }
+    let mut with_tile = enlargement(&reduced, "fast", json!({ "kind": "factor", "factor": 2 }));
+    with_tile["tile"] = json!(512);
+    assert_eq!(queue_enlargement(&deps, with_tile).await.unwrap_err().code, "upscale_request_invalid");
+}
+
+#[tokio::test]
+async fn detail_is_one_refine_and_huge_preserves_uniform_overlaps_and_crops_padded_edges() {
+    let root = tempfile::tempdir().unwrap();
+    let deps = deps(root.path());
+    let source = Pixels::filled(64, 32, 4, 42);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let taken = seen.clone();
+    let progress: ProgressFn = Arc::new(move |step| taken.lock().unwrap().push(step));
+    let mut asked = enlargement("unused", "detail", json!({ "kind": "factor", "factor": 2 }));
+    asked["options"] = json!({ "model": "mock", "strength": 0.8, "steps": 1, "seed": 7, "prompt": "detailed stone", "raw": {"detail": 2} });
+    let detail: Enlargement = serde_json::from_value(asked.clone()).unwrap();
+    let output = enlarge(&deps, source.clone(), &detail, (128, 64), None, &progress).unwrap();
+    assert_ne!(output.image, Pixels::filled(128, 64, 4, 42));
+    assert_eq!(output.origin.engine, "mock");
+    assert_eq!(output.origin.seed, 7);
+    assert_eq!(output.recipe["options"]["raw"]["detail"], 2);
+    assert_eq!(output.recipe["passes"].as_array().unwrap().len(), 1);
+    assert!(output.image.data.chunks_exact(4).all(|pixel| pixel[3] == 42));
+
+    asked["mode"] = json!("huge");
+    asked["options"]["strength"] = json!(0.0001);
+    asked["tile"] = json!(64);
+    asked["overlap"] = json!(16);
+    let huge: Enlargement = serde_json::from_value(asked).unwrap();
+    let size = (130, 46);
+    let output = enlarge(&deps, source, &huge, size, huge.tiles(size).unwrap(), &progress).unwrap();
+    assert_eq!(output.image, Pixels::filled(130, 46, 4, 42));
+    let order: Vec<_> = output.recipe["passes"].as_array().unwrap().iter().map(|pass| {
+        (pass["x"].as_u64().unwrap(), pass["width"].as_u64().unwrap(), pass["height"].as_u64().unwrap())
+    }).collect();
+    assert_eq!(order, [(0, 64, 46), (48, 64, 46), (66, 64, 46)]);
+    let seen = seen.lock().unwrap();
+    let beginnings: Vec<_> = seen.iter().filter(|step| step["stage"] == "starting_engine")
+        .map(|step| (step["tile"].as_u64().unwrap(), step["tiles"].as_u64().unwrap())).collect();
+    assert_eq!(beginnings, [(1, 1), (1, 3), (2, 3), (3, 3)]);
+}
+
+#[tokio::test]
+async fn invalid_model_and_geometry_are_refused_before_resampling() {
+    let root = tempfile::tempdir().unwrap();
+    let deps = deps(root.path());
+    let source = Pixels::filled(64, 32, 4, 42);
+    let progress: ProgressFn = Arc::new(|event| panic!("rejected request started processing: {event}"));
+
+    for (mode, model, size, code) in [
+        ("detail", "missing-model", (128, 64), "unknown_model"),
+        ("detail", "mock", (130, 64), "geometry_refused"),
+        ("huge", "mock", (130, 128), "upscale_method_unavailable"),
+    ] {
+        let mut asked = enlargement("unused", mode, json!({ "kind": "factor", "factor": 2 }));
+        asked["options"] = json!({ "model": model, "strength": 0.5 });
+        if mode == "huge" {
+            asked["tile"] = json!(65);
+            asked["overlap"] = json!(16);
+        }
+        let asked: Enlargement = serde_json::from_value(asked).unwrap();
+        let result = enlarge(&deps, source.clone(), &asked, size, asked.tiles(size).unwrap(), &progress);
+        assert_eq!(result.err().unwrap().code, code);
+    }
+}
+
+#[tokio::test]
+async fn failed_and_cancelled_tile_jobs_do_not_publish() {
+    let root = tempfile::tempdir().unwrap();
+    let deps = deps(root.path());
+    let source_image = Pixels::filled(64, 48, 4, 81);
+    let source = picture(&deps, source_image.clone(), None);
+    let mut asked = enlargement(&source, "huge", json!({ "kind": "factor", "factor": 2 }));
+    asked["tile"] = json!(64);
+    asked["overlap"] = json!(16);
+    asked["options"] = json!({ "model": "mock", "strength": 0.5, "steps": 1, "seed": 7, "raw": {"not_a_setting": true} });
+    let job = queue_enlargement(&deps, asked.clone()).await.unwrap();
+    let rejected = deps.jobs.wait(&job, 10).await.unwrap();
+    assert_eq!(rejected["status"], "error", "{rejected}");
+    assert_eq!(rejected["error_details"]["code"], "unknown_setting");
+
+    asked["options"].as_object_mut().unwrap().remove("raw");
+    asked["options"]["steps"] = json!(200);
+    let job = queue_enlargement(&deps, asked).await.unwrap();
+    let sub = deps.jobs.subscribe(&job).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        let mut events = sub.rx;
+        loop {
+            if let Ok(event) = events.recv().await {
+                if event["stage"] == "sampling" && event["tile"] == 1 {
+                    break;
+                }
+            }
+        }
+    }).await.unwrap();
+    deps.jobs.cancel(&job).await.unwrap();
+    let cancelled = deps.jobs.wait(&job, 10).await.unwrap();
+    assert_eq!(cancelled["status"], "cancelled", "{cancelled}");
+    assert_eq!(pixels(&deps, &source), source_image);
+    assert_eq!(works_count(&deps), 1);
+}
+
+fn zone_request(source: &str, shape: [i64; 3], values: &[f32], classes: usize, side: u32) -> Value {
+    json!({
+        "source_work": source,
+        "tensor": { "shape": shape, "values": values, "classes": classes, "input_width": side, "input_height": side },
+        "zones": [{"class": 0, "options": { "model": "mock", "seed": 7, "strength": 0.6, "steps": 1, "prompt": "face" }}]
+    })
+}
+
+#[test]
+fn accepts_v5_v8_v11_and_v10_plus_and_refuses_invalid_tensors() {
+    for (shape, values) in [
+        ([1, 1, 7], vec![20.0, 22.0, 8.0, 12.0, 1.0, 0.8, 0.1]),
+        ([1, 6, 1], vec![20.0, 22.0, 8.0, 12.0, 0.8, 0.1]),
+        ([1, 6, 2], vec![20.0, 0.0, 22.0, 0.0, 8.0, 0.0, 12.0, 0.0, 0.8, 0.0, 0.1, 0.0]),
+        ([1, 1, 6], vec![16.0, 16.0, 24.0, 28.0, 0.8, 0.0]),
+    ] {
+        let asked: UpscaleZones = serde_json::from_value(zone_request("unused", shape, &values, 2, 64)).unwrap();
+        let planned = asked.plan((64, 64)).unwrap();
+        let [pass] = planned.passes.as_slice() else { panic!("expected one configured zone") };
+        assert_eq!((pass.class, pass.score, pass.bounds), (0, 0.8, [16, 16, 24, 28]));
+    }
+    let mut malformed: UpscaleZones = serde_json::from_value(zone_request("unused", [1, 1, 6], &[1.0], 2, 64)).unwrap();
+    assert_eq!(malformed.plan((64, 64)).err().unwrap().code, "upscale_zone_invalid");
+    malformed = serde_json::from_value(zone_request("unused", [1, 7, 7], &[0.0; 49], 4, 64)).unwrap();
+    let error = malformed.plan((64, 64)).err().unwrap();
+    assert_eq!(error.code, "yolo_unknown_layout");
+    for layout in ["[1, N, 5 + C]", "[1, 4 + C, N]", "[1, N, 6]"] {
+        assert!(error.localize().contains(layout));
+    }
+    let mut duplicate = zone_request("unused", [1, 1, 6], &[0.0; 6], 2, 64);
+    let zone = duplicate["zones"][0].clone();
+    duplicate["zones"].as_array_mut().unwrap().push(zone);
+    let asked: UpscaleZones = serde_json::from_value(duplicate).unwrap();
+    assert_eq!(asked.plan((64, 64)).err().unwrap().code, "upscale_zone_invalid");
+}
+
+#[test]
+fn ambiguous_layouts_require_a_compatible_selector() {
+    let mut asked = zone_request("unused", [1, 1, 6], &[16.0, 16.0, 24.0, 28.0, 0.8, 0.0], 1, 64);
+    let plan = |body| serde_json::from_value::<UpscaleZones>(body).unwrap().plan((64, 64));
+    assert_eq!(plan(asked.clone()).err().unwrap().code, "yolo_unknown_layout");
+    asked["tensor"].as_object_mut().unwrap().remove("classes");
+    assert_eq!(plan(asked.clone()).err().unwrap().code, "yolo_unknown_layout");
+
+    asked["tensor"]["classes"] = json!(1);
+    asked["tensor"]["layout"] = json!("end_to_end");
+    assert_eq!(plan(asked.clone()).unwrap().passes[0].bounds, [16, 16, 24, 28]);
+    asked["tensor"]["layout"] = json!("v5");
+    asked["tensor"]["values"] = json!([20, 22, 8, 12, 1, 0.8]);
+    assert_eq!(plan(asked.clone()).unwrap().passes[0].bounds, [16, 16, 24, 28]);
+    asked["tensor"]["layout"] = json!("v8");
+    assert_eq!(plan(asked).err().unwrap().code, "yolo_unknown_layout");
+}
+
+#[test]
+fn only_selected_detections_count_toward_the_zone_limit() {
+    let mut rows = vec![[16.0, 16.0, 24.0, 28.0, 0.8, 1.0]; MAX_ZONES + 1];
+    let plan = |rows: &[[f32; 6]]| {
+        let body = zone_request("unused", [1, rows.len() as i64, 6], rows.as_flattened(), 2, 64);
+        serde_json::from_value::<UpscaleZones>(body).unwrap().plan((64, 64))
+    };
+    assert!(plan(&rows).unwrap().passes.is_empty());
+    rows[0][5] = 0.0;
+    assert_eq!(plan(&rows).unwrap().passes.len(), 1);
+    for row in &mut rows {
+        row[5] = 0.0;
+    }
+    assert_eq!(plan(&rows[..MAX_ZONES]).unwrap().passes.len(), MAX_ZONES);
+    assert_eq!(plan(&rows).err().unwrap().code, "upscale_zone_invalid");
+}
+
+#[test]
+fn configured_class_must_exist_when_the_class_count_is_known() {
+    let declared = zone_request("unused", [1, 1, 6], &[16.0, 16.0, 24.0, 28.0, 0.8, 0.0], 2, 64);
+    let mut inferred = zone_request("unused", [1, 1, 7], &[20.0, 22.0, 8.0, 12.0, 1.0, 0.8, 0.1], 2, 64);
+    inferred["tensor"].as_object_mut().unwrap().remove("classes");
+    for mut asked in [declared, inferred] {
+        let plan = |body| serde_json::from_value::<UpscaleZones>(body).unwrap().plan((64, 64));
+        asked["zones"][0]["class"] = json!(1);
+        assert!(plan(asked.clone()).unwrap().passes.is_empty());
+        asked["zones"][0]["class"] = json!(2);
+        assert_eq!(plan(asked).err().unwrap().code, "upscale_zone_invalid");
+    }
+}
+
+#[test]
+fn rejects_non_finite_values() {
+    let asked = zone_request("unused", [1, 1, 6], &[16.0, 16.0, 24.0, 28.0, 0.8, 0.0], 2, 64);
+    let mut asked: UpscaleZones = serde_json::from_value(asked).unwrap();
+    asked.tensor.values[0] = f32::INFINITY;
+    assert_eq!(asked.plan((64, 64)).err().unwrap().code, "upscale_zone_invalid");
+}
+
+#[tokio::test]
+async fn three_face_zones_stitch_in_order_and_unconfigured_classes_do_not_run() {
+    let root = tempfile::tempdir().unwrap();
+    let deps = deps(root.path());
+    let source_image = Pixels::filled(192, 192, 4, 73);
+    let source = picture(&deps, source_image.clone(), None);
+    let boxes = [
+        [30.0, 28.0, 52.0, 57.0, 0.8, 0.0],
+        [112.0, 30.0, 134.0, 59.0, 0.9, 1.0],
+        [30.0, 110.0, 52.0, 139.0, 0.7, 0.0],
+        [120.0, 120.0, 148.0, 144.0, 0.95, 2.0],
+    ];
+    let mut asked = zone_request(&source, [1, 4, 6], boxes.as_flattened(), 3, 192);
+    asked["zones"].as_array_mut().unwrap().push(json!({
+        "class": 1, "options": {"model":"mock", "seed":17, "strength":0.7, "steps":1, "prompt":"second face"}
+    }));
+    let job = enqueue(deps.clone(), RequestKind::Zones(serde_json::from_value(asked.clone()).unwrap()), None).await.unwrap();
+    let end = deps.jobs.wait(&job, 30).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    assert_eq!(end["result"]["zones"], 3);
+    let id = end["result"]["work"].as_str().unwrap();
+    let saved = deps.library.get(id).unwrap().work;
+    assert_eq!(saved.recipe["zones"][0]["class"], 1);
+    assert_eq!(saved.recipe["class_options"]["1"]["prompt"], "second face");
+    assert_eq!(saved.recipe["zones"][0]["origin"]["seed"], 17);
+    assert_eq!(saved.recipe["zones"][1]["box"], json!([30, 28, 52, 57]));
+    assert_eq!(saved.recipe["zones"][2]["box"], json!([30, 110, 52, 139]));
+    assert_eq!(saved.recipe["zones"][1]["seed"], 7);
+    assert_eq!(saved.recipe["class_options"]["0"]["strength"], json!(0.6_f32));
+    assert!(saved.recipe["zones"][2].get("region").is_none());
+    assert_eq!(saved.operation, "refine");
+    assert_eq!(saved.parent.unwrap().work, source);
+    let rendered = pixels(&deps, id);
+    for (x1, y1, x2, y2) in [(30, 28, 52, 57), (112, 30, 134, 59), (30, 110, 52, 139)] {
+        assert!((y1..y2).any(|y| (x1..x2).any(|x| rendered.pixel(x, y) != source_image.pixel(x, y))));
+    }
+    for y in 0..192 {
+        for x in 0..192 {
+            let near = |left: u32, top: u32, right: u32, bottom: u32| {
+                (left - 16..right + 16).contains(&x) && (top - 16..bottom + 16).contains(&y)
+            };
+            if !(near(30, 28, 52, 57) || near(112, 30, 134, 59) || near(30, 110, 52, 139)) {
+                assert_eq!(rendered.pixel(x, y), source_image.pixel(x, y));
+            }
+        }
+    }
+    assert_eq!(pixels(&deps, &source), source_image);
+    asked["min_score"] = json!(0.98);
+    let job = enqueue(deps.clone(), RequestKind::Zones(serde_json::from_value(asked).unwrap()), None).await.unwrap();
+    let end = deps.jobs.wait(&job, 10).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    assert_eq!(end["result"]["zones"], 0);
+    assert!(end["result"]["work_id"].is_null());
+    assert_eq!(works_count(&deps), 2);
+}
+
+#[tokio::test]
+async fn a_later_zone_failing_quality_checks_does_not_publish_earlier_zones() {
+    let root = tempfile::tempdir().unwrap();
+    let deps = deps(root.path());
+    let mut edge = Pixels::filled(128, 128, 4, 255);
+    for row in edge.data.chunks_exact_mut(128 * 4) {
+        for pixel in row.chunks_exact_mut(4).take(65) {
+            pixel[..3].fill(0);
+        }
+    }
+    let source = picture(&deps, edge.clone(), None);
+    let boxes = [[94.0, 27.0, 106.0, 42.0, 0.9, 0.0], [55.0, 0.0, 57.0, 128.0, 0.8, 0.0]];
+    let mut asked = zone_request(&source, [1, 2, 6], boxes.as_flattened(), 2, 128);
+    asked["zones"][0]["options"]["strength"] = json!(1);
+    asked["margin"] = json!(8);
+    let job = enqueue(deps.clone(), RequestKind::Zones(serde_json::from_value(asked).unwrap()), None).await.unwrap();
+    let end = deps.jobs.wait(&job, 30).await.unwrap();
+    assert_eq!(end["status"], "error", "{end}");
+    assert_eq!(end["error_details"]["code"], "upscale_zone_review", "{end}");
+    assert_eq!(end["error_details"]["zone"], 2, "{end}");
+    assert_eq!(pixels(&deps, &source), edge);
+    assert_eq!(works_count(&deps), 1);
+}
+
+#[test]
+fn returns_the_only_layout_allowed_by_the_class_limit() {
+    let tensor = Tensor {
+        shape: [1, 1029, 1029], values: Vec::new(), input_width: 64, input_height: 64, classes: None, layout: None,
+    };
+    assert_eq!(tensor.layout(1029, 1029).unwrap(), Layout::V5);
+}
+
+#[test]
+fn raw_suppression_only_considers_selected_classes_and_counts_survivors() {
+    let mut boxes = Vec::new();
+    for index in 0..(MAX_ZONES + 2) {
+        let (x, y) = ((2 + index % 40 * 2) as f32, (2 + index / 40 * 2) as f32);
+        boxes.push([x, y, 1.0, 1.0, 1.0, 0.1, 0.9]);
+    }
+    let plan = |boxes: &[[f32; 7]]| {
+        let body = zone_request("unused", [1, boxes.len() as i64, 7], boxes.as_flattened(), 2, 128);
+        serde_json::from_value::<UpscaleZones>(body).unwrap().plan((128, 128))
+    };
+    boxes[1][5] = 0.95;
+    let one = plan(&boxes).unwrap();
+    assert_eq!(one.passes.len(), 1);
+    assert_eq!(one.passes[0].bounds, [3, 1, 5, 3]);
+    for row in &mut boxes {
+        row[5] = 0.95;
+    }
+    assert_eq!(plan(&boxes).err().unwrap().code, "upscale_zone_invalid");
+    let same = boxes[0];
+    boxes.fill(same);
+    assert_eq!(plan(&boxes).unwrap().passes.len(), 1);
+}
+
+#[test]
+fn zone_plan_rejects_unused_iou_zero_weight_boxes_and_oversized_options() {
+    let mut body = zone_request("unused", [1, 1, 6], &[16.0, 16.0, 18.0, 24.0, 0.8, 0.0], 2, 64);
+    let plan = |body| serde_json::from_value::<UpscaleZones>(body).unwrap().plan((64, 64));
+    body["iou"] = json!(0.45);
+    assert_eq!(plan(body.clone()).err().unwrap().detail, "iou: v5 | v8");
+    body.as_object_mut().unwrap().remove("iou");
+    body["margin"] = json!(0);
+    assert_eq!(plan(body.clone()).err().unwrap().code, "upscale_zone_invalid");
+    body["zones"][0]["options"]["strength"] = json!(1);
+    assert_eq!(plan(body.clone()).unwrap().passes.len(), 1);
+    body["zones"][0]["options"]["prompt"] = json!("a".repeat(MAX_ZONE_OPTIONS_BYTES));
+    assert_eq!(plan(body).err().unwrap().detail, format!("zones.options <= {MAX_ZONE_OPTIONS_BYTES} B"));
+}

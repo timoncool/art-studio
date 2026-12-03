@@ -7,6 +7,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Upscale tools:** Queue Fast, Detail or tiled Huge enlargement through the service and MCP. Detail selected regions from precomputed YOLO detections and keep the source work intact.
 - **Reference sizing:** Choose Fit to scale a reference to the selected size, or Extend canvas to keep its scale at full detail and add plain margins.
 - **Effective prompt length:** See the character count of a composed sample with the active styles and LoRA triggers. The prompt panel shows when the encoder's token budget is unavailable.
 - **Project canvases:** Open a library image in a layered editor, return to earlier revisions and import or export layered OpenRaster files. The library image stays intact.

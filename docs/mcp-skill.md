@@ -205,6 +205,44 @@ Call `control_edit_create` with the original request to queue the edit, then pol
 This is reference guidance, not native ControlNet: omit `strength`, `start` and `end` at the top level, and
 omit `mode` or set it to `reference`.
 
+Use `image_upscale` to save an enlarged derivative, for example
+`{"source_work":"<work id>","mode":"fast","scale":{"kind":"factor","factor":2}}`.
+Fast uses Lanczos3. Omit `options` in Fast mode. Detail runs one Refine at the enlarged size. Huge runs Refine
+in tiles and blends their overlaps (`tile: 512`, `overlap: 64` by default). Both require `options` with a
+model and strength, for example `{"model":"<installed model>","strength":0.3,"seed":42}`. Only Huge takes
+tile controls.
+Scale is `factor` (1.5, 2 or 4), `width` with a pixel width, or `size` with a bounding width and height
+(keeping the aspect ratio). `source_size` requires the reference width and height exactly: the larger
+source parent's canvas for a reduced work, or the work's own canvas otherwise. All other scales must enlarge.
+Pass `pid` to assign the derivative to a project. Submission returns a `job_id`. Wait with `studio_wait`
+for the result's `work_id`.
+
+Use `image_detail_zones` with a library work and a precomputed YOLO output tensor. For example, one
+end-to-end detection on a 640 × 640 detector input:
+
+```json
+{"source_work":"<work id>","tensor":{"shape":[1,1,6],"layout":"end_to_end","classes":1,"values":[100,120,180,220,0.9,0],"input_width":640,"input_height":640},"zones":[{"class":0,"options":{"model":"<installed model>","strength":0.3}}]}
+```
+
+Supported layouts are `v5` `[1,N,5+C]`, `v8` (also v11) `[1,4+C,N]` and `end_to_end` (v10+) `[1,N,6]`.
+Set `tensor.layout` if the shape and optional `tensor.classes` don't identify a unique layout. For example,
+a one-class tensor with six trailing fields can be either v5 or end-to-end. Unknown or ambiguous layouts
+are refused with the accepted shapes. `min_score` defaults to 0.25. The `iou` threshold defaults to 0.45 for
+raw v5/v8 tensors only; it must be omitted for end-to-end tensors, which are already suppressed. `margin`
+sets the blend around each box (16 px by default). At partial strength, a box under three pixels wide or
+tall needs at least a two-pixel margin to have any blend weight. List each class at most once and within the
+tensor's class range when known. Only configured classes run, with a limit of 64 matching detections after
+suppression and 1 MiB of combined class options.
+Detections are processed in descending score order (tensor order breaks ties); a later overlap refines the
+already stitched pixels. The first failed quality check reports the zone and saves nothing. Zero matching
+zones is a successful job with `zones: 0` and `work_id: null`. Submission returns a `job_id` for `studio_wait`.
+
+Use `upscale_catalogue_list`, for example `{"q":"UltraSharp","limit":10}`, to search the offline
+OpenModelDB fixture (`mode: "fixture"`). The catalogue preserves document links when present and reports
+compatibility only for verified architecture and format pairs. No current adapter verifies import support:
+`compatible_only: true` returns an empty `items` list. Results without that filter include an unsupported
+reason.
+
 Use `region_edit` to redraw a selection on a library work without changing the source or the pixels outside the
 redraw area. Give it a white-coverage mask of the same size from `input_add`, for example:
 

@@ -296,6 +296,71 @@ pub(super) fn tools() -> Vec<Tool> {
             },
         },
         Tool {
+            name: "image_upscale",
+            description: "Enlarge a library work without changing it. Fast uses Lanczos3 without a model; Detail runs one Refine at the target size; Huge runs overlapping Refine tiles (512 pixels, 64 pixels overlap by default). Detail and Huge require model options. Returns a job_id.",
+            schema: || {
+                let side = json!({ "type": "integer", "minimum": 1 });
+                object(json!({
+                    "source_work": { "type": "string" }, "pid": pid(),
+                    "mode": { "type": "string", "enum": ["fast", "detail", "huge"] },
+                    "scale": { "type": "object", "oneOf": [
+                        { "required": ["kind", "factor"], "additionalProperties": false, "properties": {
+                            "kind": { "const": "factor" }, "factor": { "type": "number", "enum": [1.5, 2, 4] }
+                        }},
+                        { "required": ["kind", "width"], "additionalProperties": false, "properties": {
+                            "kind": { "const": "width" }, "width": side
+                        }},
+                        { "required": ["kind", "width", "height"], "additionalProperties": false, "properties": {
+                            "kind": { "enum": ["size", "source_size"] }, "width": side, "height": side
+                        }}
+                    ]},
+                    "options": region_options(),
+                    "tile": { "type": "integer", "minimum": 1, "maximum": 2048, "default": 512 },
+                    "overlap": { "type": "integer", "minimum": 0, "maximum": 2047, "default": 64 }
+                }), &["source_work", "mode", "scale"])
+            },
+            call: |args| post("/upscale".into(), body_without(args, &[])),
+        },
+        Tool {
+            name: "image_detail_zones",
+            description: "Detail the boxes of selected classes from a precomputed YOLO tensor. Refines in descending score order with per-class options. Returns a job_id; no work is saved if a zone fails its checks or if no detections match.",
+            schema: || object(json!({
+                "source_work": { "type": "string" }, "pid": pid(),
+                "tensor": { "type": "object", "additionalProperties": false,
+                    "required": ["shape", "values", "input_width", "input_height"], "properties": {
+                        "shape": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "integer", "minimum": 1 } },
+                        "values": { "type": "array", "maxItems": 3145728, "items": { "type": "number" } },
+                        "input_width": { "type": "integer", "minimum": 1, "maximum": 4096 },
+                        "input_height": { "type": "integer", "minimum": 1, "maximum": 4096 },
+                        "classes": { "type": "integer", "minimum": 1, "maximum": 1024 },
+                        "layout": { "type": "string", "enum": ["v5", "v8", "end_to_end"], "description": "Required if the shape and class count allow more than one layout; v8 also covers v11." }
+                    }
+                },
+                "zones": { "type": "array", "minItems": 1, "maxItems": 64, "items": {
+                    "type": "object", "required": ["class", "options"], "additionalProperties": false,
+                    "properties": { "class": { "type": "integer", "minimum": 0, "maximum": 1023 }, "options": region_options() }
+                }},
+                "min_score": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.25 },
+                "iou": { "type": "number", "minimum": 0, "maximum": 1, "description": "Suppression threshold for raw v5/v8 tensors only (default 0.45). Omit for end_to_end." },
+                "margin": { "type": "integer", "minimum": 0, "maximum": 256, "default": 16 }
+            }), &["source_work", "tensor", "zones"]),
+            call: |args| post("/upscale/zones".into(), body_without(args, &[])),
+        },
+        Tool {
+            name: "upscale_catalogue_list",
+            description: "Search the offline OpenModelDB fixture, not the live service. No adapter can install its models; compatible_only returns an empty list.",
+            schema: || object(json!({
+                "q": { "type": "string" }, "compatible_only": { "type": "boolean" },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
+            }), &[]),
+            call: |args| {
+                let compatible = args.get("compatible_only").and_then(Value::as_bool).map(|value| value.to_string());
+                get(format!("/upscale/catalogue{}", query(&[
+                    ("q", given(args, "q")), ("compatible_only", compatible), ("limit", given(args, "limit")),
+                ])))
+            },
+        },
+        Tool {
             name: "region_edit",
             description: "Queue a crop, redraw and stitch of a white mask on a library work. Wait on job_id with studio_wait; the result names the new work and reports accepted or to_check, with attempts and measurements. Remove requires a detector; Extend takes an already padded work.",
             schema: || object(json!({

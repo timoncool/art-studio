@@ -1,0 +1,927 @@
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+
+use art_engine_api::{CancelFlag, CancelKind, EngineError, Operation, Pixels, Place, Progress, Request, Sink, Source, Timings};
+use image::{imageops, RgbaImage};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use super::{
+    tiles::{assemble, plan, target_size, Scale, Tile},
+    yolo::{decode, letterbox, Detection, Layout, Letterbox},
+    UpscaleError,
+};
+use crate::{
+    app::{self, Localize},
+    create::{self, CreateError, Deps},
+    jobs::{self, JobKind, JobMeta, ProgressFn},
+    library::{self, Library, LibraryError, NewWork, Origin, Parent},
+    models,
+    region::{self, Mask, RegionError, RegionOperation, RegionOptions, RegionSettings, RegionSpec},
+};
+
+const MAX_SIDE: u32 = 16_384;
+const MAX_PIXELS: u64 = 64 * 1024 * 1024;
+const MAX_TILES: usize = 256;
+const MAX_ZONES: usize = 64;
+const MAX_TENSOR_BYTES: usize = 12 * 1024 * 1024;
+const MAX_CANDIDATES: usize = 30_000;
+const MAX_CLASSES: usize = 1024;
+const MAX_ZONE_OPTIONS_BYTES: usize = 1024 * 1024;
+const ACCEPTED_LAYOUTS: &str = "tensor.layout: v5 [1, N, 5 + C]; v8 (v8/v11) [1, 4 + C, N]; end_to_end (v10+) [1, N, 6]";
+
+type Size = (u32, u32);
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Mode {
+    Fast,
+    Detail,
+    Huge,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum ScaleSpec {
+    Factor { factor: f64 },
+    Width { width: u32 },
+    Size { width: u32, height: u32 },
+    SourceSize { width: u32, height: u32 },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Enlargement {
+    source_work: String,
+    pid: Option<String>,
+    mode: Mode,
+    scale: ScaleSpec,
+    options: Option<RegionOptions>,
+    tile: Option<u32>,
+    overlap: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tensor {
+    shape: [i64; 3],
+    values: Vec<f32>,
+    input_width: u32,
+    input_height: u32,
+    classes: Option<usize>,
+    layout: Option<TensorLayout>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TensorLayout {
+    V5,
+    V8,
+    EndToEnd,
+}
+
+impl Tensor {
+    fn layout(&self, rows: usize, columns: usize) -> Result<Layout, UpscaleError> {
+        let unknown = || UpscaleError::new("yolo_unknown_layout", format!("{:?}; {ACCEPTED_LAYOUTS}", self.shape));
+        let has_classes = |axis: usize, fields: usize| {
+            axis.checked_sub(fields).is_some_and(|count| {
+                (1..=MAX_CLASSES).contains(&count) && self.classes.is_none_or(|declared| declared == count)
+            })
+        };
+        let possible = [
+            (Layout::V5, has_classes(columns, 5)),
+            (Layout::V8, has_classes(rows, 4)),
+            (Layout::EndToEnd, columns == 6),
+        ];
+        if let Some(asked) = self.layout {
+            let requested = match asked {
+                TensorLayout::V5 => Layout::V5,
+                TensorLayout::V8 => Layout::V8,
+                TensorLayout::EndToEnd => Layout::EndToEnd,
+            };
+            return possible.contains(&(requested, true)).then_some(requested).ok_or_else(unknown);
+        }
+        let mut matches = possible.into_iter().filter_map(|(layout, fits)| fits.then_some(layout));
+        match (matches.next(), matches.next()) {
+            (Some(layout), None) => Ok(layout),
+            _ => Err(unknown()),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Zone {
+    class: usize,
+    options: RegionOptions,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpscaleZones {
+    source_work: String,
+    pid: Option<String>,
+    tensor: Tensor,
+    zones: Vec<Zone>,
+    min_score: Option<f32>,
+    iou: Option<f32>,
+    margin: Option<u32>,
+}
+
+pub(crate) enum RequestKind {
+    Enlarge(Enlargement),
+    Zones(UpscaleZones),
+    ReplayZones(ZoneReplay),
+}
+
+impl RequestKind {
+    pub(crate) fn project(&self) -> Option<&str> {
+        match self {
+            Self::Enlarge(asked) => asked.pid.as_deref(),
+            Self::Zones(asked) => asked.pid.as_deref(),
+            Self::ReplayZones(asked) => asked.pid.as_deref(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Failure {
+    pub(crate) code: &'static str,
+    pub(crate) detail: String,
+    details: Value,
+}
+
+impl From<UpscaleError> for Failure {
+    fn from(error: UpscaleError) -> Self {
+        Self { code: error.code, detail: error.localize(), details: json!({ "code": error.code }) }
+    }
+}
+
+impl From<CreateError> for Failure {
+    fn from(error: CreateError) -> Self {
+        Self { code: error.code(), detail: error.localize(), details: error.details() }
+    }
+}
+
+impl From<LibraryError> for Failure {
+    fn from(error: LibraryError) -> Self {
+        CreateError::from(error).into()
+    }
+}
+
+fn invalid(detail: impl Into<String>) -> UpscaleError {
+    UpscaleError::new("upscale_request_invalid", detail)
+}
+
+fn failed(detail: impl Into<String>) -> UpscaleError {
+    UpscaleError::new("upscale_request_failed", detail)
+}
+
+fn zone_invalid(detail: impl Into<String>) -> UpscaleError {
+    UpscaleError::new("upscale_zone_invalid", detail)
+}
+
+fn check_cancel() -> Result<(), Failure> {
+    if jobs::current().is_some_and(|job| job.is_cancelled()) {
+        return Err(CreateError::from(EngineError::Cancelled).into());
+    }
+    Ok(())
+}
+
+fn bounded((width, height): Size, max_side: u32, max_pixels: u64) -> bool {
+    (1..=max_side).contains(&width)
+        && (1..=max_side).contains(&height)
+        && u64::from(width) * u64::from(height) <= max_pixels
+}
+
+impl ScaleSpec {
+    fn target(self, source: Size, reference: Size) -> Result<Size, UpscaleError> {
+        let scale = match self {
+            Self::Factor { factor } if matches!(factor, 1.5 | 2.0 | 4.0) => Scale::Factor(factor as f32),
+            Self::Factor { .. } => return Err(invalid("scale.factor: 1.5 | 2 | 4")),
+            Self::Width { width } => Scale::ToWidth(width),
+            Self::Size { width, height } => Scale::ToSize(width, height),
+            Self::SourceSize { width, height } => {
+                if (width, height) != reference {
+                    return Err(invalid(format!("scale.source_size: {} x {}", reference.0, reference.1)));
+                }
+                if !bounded(reference, MAX_SIDE, MAX_PIXELS) {
+                    return Err(UpscaleError::new("upscale_too_large", format!("{width} x {height}; <= {MAX_PIXELS} px")));
+                }
+                return Ok(reference);
+            }
+        };
+        let target = target_size(source, &scale, 1).map_err(|error| {
+            UpscaleError::new(error.code, format!("scale; 1..={MAX_SIDE} px"))
+        })?;
+        if target == source || target.0 < source.0 || target.1 < source.1 {
+            return Err(UpscaleError::new("upscale_not_larger", format!("{} x {} -> {} x {}", source.0, source.1, target.0, target.1)));
+        }
+        if !bounded(target, MAX_SIDE, MAX_PIXELS) {
+            return Err(UpscaleError::new("upscale_too_large", format!("{} x {}; <= {MAX_PIXELS} px", target.0, target.1)));
+        }
+        Ok(target)
+    }
+}
+
+struct Tiled {
+    tiles: Vec<Tile>,
+    edge: u32,
+    overlap: u32,
+}
+
+impl Enlargement {
+    fn tiles(&self, size: Size) -> Result<Option<Tiled>, UpscaleError> {
+        match (self.mode, &self.options) {
+            (Mode::Fast, Some(_)) => return Err(invalid("mode: fast; options")),
+            (Mode::Detail | Mode::Huge, None) => return Err(invalid("mode: detail | huge; options.model, options.strength")),
+            _ => {}
+        }
+        if !matches!(self.mode, Mode::Huge) {
+            if self.tile.is_some() || self.overlap.is_some() {
+                return Err(invalid("tile, overlap: huge"));
+            }
+            return Ok(None);
+        }
+        let edge = self.tile.unwrap_or(512);
+        let overlap = self.overlap.unwrap_or(64);
+        if !(1..=2048).contains(&edge) || overlap >= edge {
+            return Err(invalid("tile: 1..=2048; overlap < tile"));
+        }
+        let count = |side: u32| 1 + side.saturating_sub(edge).div_ceil(edge - overlap);
+        let total = u64::from(count(size.0)) * u64::from(count(size.1));
+        let tile_pixels = u64::from(size.0.min(edge)) * u64::from(size.1.min(edge));
+        if total > MAX_TILES as u64 || total * tile_pixels > 2 * MAX_PIXELS {
+            return Err(invalid(format!("tiles <= {MAX_TILES}; total tile px <= {}", 2 * MAX_PIXELS)));
+        }
+        Ok(Some(Tiled { tiles: plan(size, edge, overlap), edge, overlap }))
+    }
+}
+
+struct ZonePlan {
+    passes: Vec<ZonePass>,
+    options: BTreeMap<usize, RegionOptions>,
+    settings: RegionSettings,
+    min_score: f32,
+    iou: Option<f32>,
+}
+
+struct ZonePass {
+    class: usize,
+    bounds: [u32; 4],
+    score: f32,
+    seed: Option<u64>,
+    steps: Option<u32>,
+}
+
+impl ZonePass {
+    fn check(&self, (width, height): Size, settings: &RegionSettings, options: &RegionOptions) -> Result<(), UpscaleError> {
+        let [left, top, right, bottom] = self.bounds;
+        if !(left < right && top < bottom && right <= width && bottom <= height && self.score.is_finite()) {
+            return Err(zone_invalid(format!("zones.box: {:?}", self.bounds)));
+        }
+        // With no outward weight, partial strength needs a pixel at least one pixel inside both edges.
+        if settings.expansion == 0 && settings.softness == 0 && settings.blend <= 1 && options.strength < 1.0
+            && (right - left < 3 || bottom - top < 3)
+        {
+            return Err(zone_invalid(format!("zones.box: {:?}; margin >= 2 | strength = 1", self.bounds)));
+        }
+        Ok(())
+    }
+}
+
+fn check_options_size(options: &BTreeMap<usize, RegionOptions>) -> Result<(), UpscaleError> {
+    let mut bytes = 0;
+    for options in options.values() {
+        bytes += serde_json::to_vec(options).map_err(|_| zone_invalid("zones.options"))?.len();
+        if bytes > MAX_ZONE_OPTIONS_BYTES {
+            return Err(zone_invalid(format!("zones.options <= {MAX_ZONE_OPTIONS_BYTES} B")));
+        }
+    }
+    Ok(())
+}
+
+fn overlaps(a: &Detection, b: &Detection, iou: f32) -> bool {
+    let width = (a.x2.min(b.x2) - a.x1.max(b.x1)).max(0.0);
+    let height = (a.y2.min(b.y2) - a.y1.max(b.y1)).max(0.0);
+    let intersection = width * height;
+    let area = |box_: &Detection| (box_.x2 - box_.x1) * (box_.y2 - box_.y1);
+    intersection / (area(a) + area(b) - intersection) > iou
+}
+
+impl Tensor {
+    fn selected(
+        &self, layout: Layout, transform: &Letterbox, size: Size, min_score: f32, iou: Option<f32>,
+        options: &BTreeMap<usize, RegionOptions>,
+    ) -> Result<Vec<Detection>, UpscaleError> {
+        let detections = if layout == Layout::EndToEnd {
+            decode(&self.values, &self.shape, layout, transform, size, min_score, 0.0)
+        } else {
+            let rows = self.shape[1] as usize;
+            let columns = self.shape[2] as usize;
+            let (candidates, fields, start) = match layout {
+                Layout::V5 => (rows, columns, 5),
+                _ => (columns, rows, 4),
+            };
+            let mut selected = Vec::new();
+            for candidate in 0..candidates {
+                let field = |index| match layout {
+                    Layout::V5 => self.values[candidate * columns + index],
+                    _ => self.values[index * columns + candidate],
+                };
+                let mut best = start;
+                for index in start + 1..fields {
+                    if field(index) > field(best) {
+                        best = index;
+                    }
+                }
+                let class = best - start;
+                if !options.contains_key(&class) {
+                    continue;
+                }
+                let [x, y, half_w, half_h] = [field(0), field(1), field(2) * 0.5, field(3) * 0.5];
+                let mut score = field(best);
+                if layout == Layout::V5 {
+                    score *= field(4);
+                }
+                selected.extend_from_slice(&[x - half_w, y - half_h, x + half_w, y + half_h, score, class as f32]);
+            }
+            // Decode the compact rows without NMS so the bounded suppression below can stop on the first excess box.
+            decode(&selected, &[1, (selected.len() / 6) as i64, 6], Layout::EndToEnd, transform, size, min_score, 0.0)
+        };
+
+        let mut kept: Vec<Detection> = Vec::new();
+        for detection in detections {
+            if !options.contains_key(&detection.class)
+                || iou.is_some_and(|iou| kept.iter().any(|prior| prior.class == detection.class && overlaps(prior, &detection, iou)))
+            {
+                continue;
+            }
+            if kept.len() == MAX_ZONES {
+                return Err(zone_invalid(format!("zones <= {MAX_ZONES}")));
+            }
+            kept.push(detection);
+        }
+        Ok(kept)
+    }
+}
+
+impl UpscaleZones {
+    fn plan(self, size: Size) -> Result<ZonePlan, UpscaleError> {
+        let min_score = self.min_score.unwrap_or(0.25);
+        let margin = self.margin.unwrap_or(16);
+        if !(0.0..=1.0).contains(&min_score) || self.iou.is_some_and(|iou| !(0.0..=1.0).contains(&iou)) || margin > 256 {
+            return Err(zone_invalid("min_score, iou: 0..=1; margin: 0..=256"));
+        }
+
+        let tensor = self.tensor;
+        let input = (tensor.input_width, tensor.input_height);
+        if !bounded(input, 4096, 4096 * 4096) || tensor.classes.is_some_and(|count| !(1..=MAX_CLASSES).contains(&count)) {
+            return Err(zone_invalid(format!("tensor.input_width, tensor.input_height: 1..=4096; tensor.classes: 1..={MAX_CLASSES}")));
+        }
+        let unknown = || UpscaleError::new("yolo_unknown_layout", format!("{:?}; {ACCEPTED_LAYOUTS}", tensor.shape));
+        let [batch, rows, columns] = tensor.shape;
+        let (Ok(rows), Ok(columns)) = (usize::try_from(rows), usize::try_from(columns)) else {
+            return Err(unknown());
+        };
+        if batch != 1 || rows == 0 || columns == 0 {
+            return Err(unknown());
+        }
+        let layout = tensor.layout(rows, columns)?;
+        let iou = if layout == Layout::EndToEnd {
+            if self.iou.is_some() {
+                return Err(zone_invalid("iou: v5 | v8"));
+            }
+            None
+        } else {
+            Some(self.iou.unwrap_or(0.45))
+        };
+        let (candidates, classes) = match layout {
+            Layout::V5 => (rows, Some(columns - 5)),
+            Layout::V8 => (columns, Some(rows - 4)),
+            Layout::EndToEnd => (rows, tensor.classes),
+        };
+        if candidates > MAX_CANDIDATES {
+            return Err(zone_invalid(format!("tensor.shape: N <= {MAX_CANDIDATES}")));
+        }
+        let count = rows.checked_mul(columns).filter(|count| *count <= MAX_TENSOR_BYTES / size_of::<f32>())
+            .ok_or_else(|| zone_invalid(format!("tensor.shape; <= {MAX_TENSOR_BYTES} B")))?;
+        if tensor.values.len() != count || tensor.values.iter().any(|value| !value.is_finite()) {
+            return Err(zone_invalid("tensor.shape / tensor.values"));
+        }
+        if !(1..=MAX_ZONES).contains(&self.zones.len()) {
+            return Err(zone_invalid(format!("zones: 1..={MAX_ZONES}")));
+        }
+        let mut options = BTreeMap::new();
+        let class_count = classes.unwrap_or(MAX_CLASSES);
+        for zone in self.zones {
+            if zone.class >= class_count {
+                return Err(zone_invalid(format!("zones.class: {}; 0..{}", zone.class, class_count)));
+            }
+            if options.insert(zone.class, zone.options).is_some() {
+                return Err(zone_invalid(format!("zones.class: {}", zone.class)));
+            }
+        }
+        check_options_size(&options)?;
+
+        let transform = letterbox(size, input);
+        let detections = tensor.selected(layout, &transform, size, min_score, iou, &options)?;
+        let settings = RegionSettings { expansion: 0, blend: margin, ..RegionSettings::default() };
+        let mut passes = Vec::with_capacity(detections.len());
+        for detection in detections {
+            let bounds = [
+                detection.x1.floor() as u32, detection.y1.floor() as u32,
+                detection.x2.ceil() as u32, detection.y2.ceil() as u32,
+            ];
+            let pass = ZonePass { class: detection.class, bounds, score: detection.score, seed: None, steps: None };
+            pass.check(size, &settings, &options[&pass.class])?;
+            passes.push(pass);
+        }
+        options.retain(|class, _| passes.iter().any(|pass| pass.class == *class));
+        Ok(ZonePlan { passes, options, settings, min_score, iou })
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ZoneReplay {
+    source_work: String,
+    #[serde(skip)]
+    pid: Option<String>,
+    settings: RegionSettings,
+    min_score: f32,
+    iou: Option<f32>,
+    class_options: Option<BTreeMap<usize, RegionOptions>>,
+    zones: Vec<SavedZone>,
+}
+
+#[derive(Deserialize)]
+struct SavedZone {
+    class: usize,
+    #[serde(rename = "box")]
+    bounds: [u32; 4],
+    score: f32,
+    seed: Option<u64>,
+    steps: Option<u32>,
+    region: Option<OldZoneRegion>,
+}
+
+#[derive(Deserialize)]
+struct OldZoneRegion {
+    options: RegionOptions,
+}
+
+impl ZoneReplay {
+    fn plan(self, size: Size) -> Result<ZonePlan, UpscaleError> {
+        if !(1..=MAX_ZONES).contains(&self.zones.len()) || !(0.0..=1.0).contains(&self.min_score)
+            || self.iou.is_some_and(|iou| !(0.0..=1.0).contains(&iou))
+        {
+            return Err(zone_invalid("recipe.zones / min_score / iou"));
+        }
+        let legacy = self.class_options.is_none();
+        let mut options = self.class_options.unwrap_or_default();
+        let mut passes = Vec::with_capacity(self.zones.len());
+        for zone in self.zones {
+            if zone.class >= MAX_CLASSES {
+                return Err(zone_invalid("recipe.zones.class"));
+            }
+            let (seed, steps) = match (legacy, zone.region) {
+                (false, None) => (zone.seed, zone.steps),
+                (true, Some(region)) if zone.seed.is_none() && zone.steps.is_none() => {
+                    let mut asked = region.options;
+                    let settings = (asked.seed.take(), asked.steps.take());
+                    if let Some(saved) = options.get(&zone.class) {
+                        if serde_json::to_value(saved).map_err(|_| zone_invalid("recipe.zones.options"))?
+                            != serde_json::to_value(&asked).map_err(|_| zone_invalid("recipe.zones.options"))?
+                        {
+                            return Err(zone_invalid("recipe.zones.options"));
+                        }
+                    } else {
+                        options.insert(zone.class, asked);
+                    }
+                    settings
+                }
+                _ => return Err(zone_invalid("recipe.zones")),
+            };
+            if seed.is_none() || steps.is_none() {
+                return Err(zone_invalid("recipe.zones.seed / steps"));
+            }
+            let pass = ZonePass { class: zone.class, bounds: zone.bounds, score: zone.score, seed, steps };
+            let options = options.get(&pass.class).ok_or_else(|| zone_invalid("recipe.class_options"))?;
+            pass.check(size, &self.settings, options)?;
+            passes.push(pass);
+        }
+        check_options_size(&options)?;
+        Ok(ZonePlan { passes, options, settings: self.settings, min_score: self.min_score, iou: self.iou })
+    }
+}
+
+pub(crate) fn replay(recipe: &Value, project: Option<String>, seed: Option<u64>) -> Result<RequestKind, UpscaleError> {
+    match recipe.get("kind").and_then(Value::as_str) {
+        Some("image_upscale") => {
+            let fields = ["source_work", "mode", "scale", "options", "tile", "overlap"];
+            let mut asked: Enlargement = serde_json::from_value(Value::Object(
+                fields.into_iter().filter_map(|key| Some((key.to_string(), recipe.get(key)?.clone()))).collect()
+            )).map_err(|_| invalid("recipe: source_work, mode, scale, options"))?;
+            asked.pid = project;
+            if let (Some(seed), Some(options)) = (seed, &mut asked.options) {
+                options.seed = Some(seed);
+            }
+            Ok(RequestKind::Enlarge(asked))
+        }
+        Some("image_detail_zones") => {
+            let mut asked = ZoneReplay::deserialize(recipe).map_err(|_| zone_invalid("recipe: source_work, settings, zones"))?;
+            asked.pid = project;
+            Ok(RequestKind::ReplayZones(asked))
+        }
+        _ => Err(invalid("recipe.kind")),
+    }
+}
+
+enum Planned {
+    Enlarge(Enlargement, Size, Option<Tiled>),
+    Zones(ZonePlan),
+}
+
+fn preflight(library: &Library, asked: RequestKind) -> Result<(String, PathBuf, Size, Planned), Failure> {
+    let source_work = match &asked {
+        RequestKind::Enlarge(asked) => asked.source_work.clone(),
+        RequestKind::Zones(asked) => asked.source_work.clone(),
+        RequestKind::ReplayZones(asked) => asked.source_work.clone(),
+    };
+    let path = library.image(&source_work)?;
+    let size = image::image_dimensions(&path).map_err(|error| LibraryError::Image(error.to_string()))?;
+    if !bounded(size, MAX_SIDE, MAX_PIXELS) {
+        return Err(invalid(format!("source_work: {} x {}", size.0, size.1)).into());
+    }
+    let plan = match asked {
+        RequestKind::Enlarge(asked) => {
+            let mut reference = size;
+            if matches!(asked.scale, ScaleSpec::SourceSize { .. }) {
+                if let Some(parent) = library.get(&source_work)?.work.parent {
+                    let original = library.get(&parent.work)?.work;
+                    if original.width >= size.0 && original.height >= size.1 {
+                        reference = (original.width, original.height);
+                    }
+                }
+            }
+            let target = asked.scale.target(size, reference)?;
+            let tiles = asked.tiles(target)?;
+            Planned::Enlarge(asked, target, tiles)
+        }
+        RequestKind::Zones(asked) => {
+            if !bounded(size, 8192, 16 * 1024 * 1024) {
+                return Err(zone_invalid("source_work: <= 8192 px; <= 16777216 px total").into());
+            }
+            Planned::Zones(asked.plan(size)?)
+        }
+        RequestKind::ReplayZones(asked) => {
+            if !bounded(size, 8192, 16 * 1024 * 1024) {
+                return Err(zone_invalid("source_work: <= 8192 px; <= 16777216 px total").into());
+            }
+            Planned::Zones(asked.plan(size)?)
+        }
+    };
+    Ok((source_work, path, size, plan))
+}
+
+pub(crate) async fn enqueue(deps: Deps, asked: RequestKind, feed: Option<(String, bool)>) -> Result<String, Failure> {
+    let pid = asked.project().map(str::to_owned);
+    let library = deps.library.clone();
+    let (source_work, path, size, plan) = tokio::task::spawn_blocking(app::carry(move || preflight(&library, asked)))
+        .await.map_err(|_| failed("source_work"))??;
+    let mut meta = JobMeta::new(JobKind::Upscale, pid.as_deref()).with_info(json!({ "source_work": source_work }));
+    let task = match feed {
+        Some((task, first)) => {
+            meta = meta.with_task(&task).with_unit(0);
+            if first {
+                meta = meta.ahead();
+            }
+            Some(task)
+        }
+        None => {
+            meta = meta.ahead();
+            None
+        }
+    };
+    let queue = deps.jobs.clone();
+    queue.enqueue(meta, Box::new(move |progress| {
+        let work = || {
+            check_cancel()?;
+            if let Planned::Zones(zones) = &plan {
+                if zones.passes.is_empty() {
+                    return Ok(json!({ "work": null, "work_id": null, "width": size.0, "height": size.1, "mode": "zones", "zones": 0 }));
+                }
+            }
+            progress(json!({ "stage": "preparing", "pct": 0 }));
+            let source = library::read_pixels(&path, 4)?;
+            if (source.width, source.height) != size {
+                return Err(failed("source_work: width, height").into());
+            }
+            let (rendered, mode, operation, relation, zones) = match plan {
+                Planned::Enlarge(asked, target, tiles) => {
+                    (enlarge(&deps, source, &asked, target, tiles, &progress)?, json!(asked.mode), "upscale", "upscale", None)
+                }
+                Planned::Zones(plan) => {
+                    let count = plan.passes.len();
+                    (detail_zones(&deps, source, plan, &progress)?, json!("zones"), RegionOperation::Refine.name(), "refine", Some(count))
+                }
+            };
+            progress(json!({ "stage": "saving", "pct": 100 }));
+            check_cancel()?;
+            let mut recipe = rendered.recipe;
+            recipe["source_work"] = json!(source_work);
+            let work = deps.library.add(NewWork {
+                image: rendered.image, shared_text: rendered.prompt.clone(), recipe, prompt: rendered.prompt,
+                operation: operation.into(), origin: rendered.origin, timings: rendered.timings,
+                parent: Some(Parent { work: source_work, relation: relation.into() }),
+                task, project: pid, purpose: None,
+            })?;
+            app::publish(json!({ "changed": "works", "work": work.id, "task": work.task }));
+            let mut result = json!({ "work": work.id, "work_id": work.id, "width": work.width, "height": work.height, "mode": mode });
+            if work.task.is_some() {
+                result["seed"] = json!(work.origin.seed);
+            }
+            if let Some(count) = zones {
+                result["zones"] = json!(count);
+            }
+            Ok(result)
+        };
+        work().map_err(|error: Failure| {
+            if error.code == EngineError::Cancelled.code() {
+                return jobs::CANCELLED.to_owned();
+            }
+            jobs::fail_details(error.details);
+            error.detail
+        })
+    })).await.map_err(|_| failed("queue").into())
+}
+
+struct Rendered {
+    image: Pixels,
+    origin: Origin,
+    recipe: Value,
+    timings: Timings,
+    prompt: String,
+}
+
+fn studio_origin(family: &str) -> Origin {
+    Origin {
+        engine: "art-studio".into(), engine_version: env!("CARGO_PKG_VERSION").into(), model: String::new(),
+        family: family.into(), place: "local".into(), seed: 0, settings: Default::default(),
+    }
+}
+
+fn add_timings(total: &mut Timings, pass: Timings) {
+    total.load_ms += pass.load_ms;
+    total.steps_ms += pass.steps_ms;
+    total.decode_ms += pass.decode_ms;
+}
+
+fn resize_rgba(source: RgbaImage, size: Size) -> RgbaImage {
+    let filter = imageops::FilterType::Lanczos3;
+    if source.dimensions() == size || source.pixels().all(|pixel| pixel[3] == 255) {
+        return imageops::resize(&source, size.0, size.1, filter);
+    }
+    let premultiplied = image::ImageBuffer::from_fn(source.width(), source.height(), |x, y| {
+        let [red, green, blue, alpha] = source.get_pixel(x, y).0.map(u16::from);
+        image::Rgba([red * alpha, green * alpha, blue * alpha, 255 * alpha])
+    });
+    drop(source);
+    let resized = imageops::resize(&premultiplied, size.0, size.1, filter);
+    drop(premultiplied);
+    RgbaImage::from_fn(size.0, size.1, |x, y| {
+        let [red, green, blue, alpha] = resized.get_pixel(x, y).0.map(f32::from);
+        let coverage = (alpha / 255.0).round() as u8;
+        if coverage == 0 {
+            return image::Rgba([0; 4]);
+        }
+        let straight = |channel: f32| (255.0 * channel / alpha).round() as u8;
+        image::Rgba([straight(red), straight(green), straight(blue), coverage])
+    })
+}
+
+fn enlarge(deps: &Deps, source: Pixels, asked: &Enlargement, size: Size, tiled: Option<Tiled>, progress: &ProgressFn) -> Result<Rendered, Failure> {
+    let resize = || -> Result<RgbaImage, Failure> {
+        check_cancel()?;
+        let source = RgbaImage::from_raw(source.width, source.height, source.data).ok_or_else(|| failed("RGBA"))?;
+        progress(json!({ "stage": "upscaling", "pct": 0 }));
+        let canvas = resize_rgba(source, size);
+        check_cancel()?;
+        Ok(canvas)
+    };
+    let mut recipe = json!({ "kind": "image_upscale", "mode": asked.mode, "scale": asked.scale, "width": size.0, "height": size.1 });
+    let Some(options) = &asked.options else {
+        let canvas = resize()?;
+        recipe["filter"] = json!("lanczos3");
+        return Ok(Rendered {
+            image: Pixels { width: size.0, height: size.1, channels: 4, data: canvas.into_raw() },
+            origin: studio_origin("lanczos3"), recipe, timings: Timings::default(), prompt: String::new(),
+        });
+    };
+    let model = models::resolve(&deps.engines, &options.model).ok_or_else(|| CreateError::UnknownModel(options.model.clone()))?;
+    if !model.family.caps.refine {
+        return Err(UpscaleError::new("upscale_method_unavailable", format!("{}: refine", options.model)).into());
+    }
+    let rule = &model.family.size;
+    let multiple = rule.multiple.max(1);
+    let (tiles, overlap, native_size) = match tiled {
+        None => (vec![Tile { x: 0, y: 0, w: size.0, h: size.1 }], 0, size),
+        Some(Tiled { tiles, edge, overlap }) => {
+            let tile = tiles.first().ok_or_else(|| failed("tiles"))?;
+            let round_up = |side: u32| {
+                side.max(rule.min_side).div_ceil(multiple).checked_mul(multiple).ok_or_else(|| invalid("tile: native width, height"))
+            };
+            let native = (round_up(tile.w)?, round_up(tile.h)?);
+            if (native.0 != tile.w && tile.w != size.0) || (native.1 != tile.h && tile.h != size.1) {
+                return Err(UpscaleError::new("upscale_method_unavailable", format!("{}: tile {edge} / {} x {}", options.model, native.0, native.1)).into());
+            }
+            recipe["tile"] = json!(edge);
+            recipe["overlap"] = json!(overlap);
+            (tiles, overlap, native)
+        }
+    };
+    if !rule.accepts(native_size.0, native_size.1) || !bounded(native_size, MAX_SIDE, MAX_PIXELS) {
+        let (width, height) = rule.nearest(native_size.0, native_size.1);
+        return Err(CreateError::from(EngineError::GeometryRefused {
+            family: model.family.id.clone(),
+            requested: art_engine_api::Geometry { width: native_size.0, height: native_size.1 },
+            alternative: art_engine_api::Geometry { width, height },
+        }).into());
+    }
+    let canvas = resize()?;
+    let mut options = options.clone();
+    let seed = options.seed.unwrap_or_else(create::new_seed);
+    let steps = options.steps.unwrap_or(model.family.defaults.steps);
+    options.seed = Some(seed);
+    options.steps = Some(steps);
+    recipe["options"] = json!(options);
+    recipe["negative"] = json!(options.negative);
+    let loras: Vec<_> = options.loras.iter().map(|lora| (lora.asset.clone(), lora.weight)).collect();
+    let cancel = CancelFlag::new();
+    let told = cancel.clone();
+    jobs::on_cancel(move || told.request(CancelKind::Abandon));
+    let mut outputs = Vec::with_capacity(tiles.len());
+    let mut timings = Timings::default();
+    let mut passes = Vec::with_capacity(tiles.len());
+    let mut origin = None;
+    for (index, tile) in tiles.iter().enumerate() {
+        check_cancel()?;
+        let mut sink = TileProgress { progress, index, total: tiles.len() };
+        let pixels = image::RgbImage::from_fn(native_size.0, native_size.1, |x, y| {
+            let pixel = canvas.get_pixel(tile.x + x.min(tile.w - 1), tile.y + y.min(tile.h - 1));
+            image::Rgb([pixel[0], pixel[1], pixel[2]])
+        });
+        let mut request = Request::new(model.family.id.clone(), Operation::Refine, options.prompt.clone(), native_size.0, native_size.1, steps, seed);
+        request.source = Some(Source {
+            image: Pixels { width: native_size.0, height: native_size.1, channels: 3, data: pixels.into_raw() },
+            strength: options.strength,
+        });
+        request.negative = options.negative.clone();
+        request.guidance = options.guidance;
+        request.sampler = options.sampler.clone();
+        request.scheduler = options.scheduler.clone();
+        request.raw = options.raw.clone();
+        let current = create::prepare_canvas_request(deps, &options.model, &mut request, &loras)?;
+        if current.model.engine != model.model.engine || current.model.set != model.model.set || current.family != model.family {
+            return Err(failed(&options.model).into());
+        }
+        sink.report("waiting_card", 0, 0, 0.0);
+        deps.engines.plan(&model.model, &request).map_err(CreateError::from)?;
+        let (output, engine_version) = deps.engines.run_phased_with_build(&model.model, &request, &cancel, &mut sink, &|| {
+            progress(json!({ "stage": "starting_engine", "tile": index + 1, "tiles": tiles.len() }));
+        }).map_err(CreateError::from)?;
+        check_cancel()?;
+        outputs.push((*tile, crop_output(&output.image, &canvas, *tile, native_size)?));
+        add_timings(&mut timings, output.timings);
+        let pass = Origin {
+            engine: model.model.engine.clone(), engine_version, model: options.model.clone(), family: model.family.id.clone(),
+            place: match model.place { Place::Local => "local", Place::Cloud => "cloud" }.into(),
+            seed: output.seed, settings: output.settings,
+        };
+        passes.push(json!({ "x": tile.x, "y": tile.y, "width": tile.w, "height": tile.h, "origin": pass }));
+        origin = Some(pass);
+    }
+    let image = match asked.mode {
+        Mode::Huge => assemble(size, &outputs, overlap)?,
+        _ => outputs.pop().ok_or_else(|| failed("refine"))?.1,
+    };
+    recipe["passes"] = json!(passes);
+    let origin = origin.ok_or_else(|| failed("refine.origin"))?;
+    Ok(Rendered { image, origin, recipe, timings, prompt: options.prompt })
+}
+
+fn crop_output(output: &Pixels, canvas: &RgbaImage, tile: Tile, size: Size) -> Result<Pixels, UpscaleError> {
+    if (output.width, output.height) != size || !matches!(output.channels, 3 | 4)
+        || output.data.len() != size.0 as usize * size.1 as usize * usize::from(output.channels)
+    {
+        return Err(failed(format!("refine: {} x {} RGB(A)", size.0, size.1)));
+    }
+    let image = RgbaImage::from_fn(tile.w, tile.h, |x, y| {
+        let rgb = output.pixel(x, y);
+        image::Rgba([rgb[0], rgb[1], rgb[2], canvas.get_pixel(tile.x + x, tile.y + y)[3]])
+    });
+    Ok(Pixels { width: tile.w, height: tile.h, channels: 4, data: image.into_raw() })
+}
+
+struct TileProgress<'a> {
+    progress: &'a ProgressFn,
+    index: usize,
+    total: usize,
+}
+
+impl TileProgress<'_> {
+    fn report(&self, stage: &str, step: u32, steps: u32, fraction: f32) {
+        let pct = 100.0 * (self.index as f32 + fraction.clamp(0.0, 1.0)) / self.total as f32;
+        (self.progress)(json!({ "stage": stage, "step": step, "steps": steps, "pct": pct, "tile": self.index + 1, "tiles": self.total }));
+    }
+}
+
+impl Sink for TileProgress<'_> {
+    fn progress(&mut self, progress: Progress) {
+        self.report(create::stage_name(progress.stage), progress.step, progress.steps, progress.fraction);
+    }
+
+    fn preview(&mut self, _: &Pixels) {}
+}
+
+fn detail_zones(deps: &Deps, mut source: Pixels, plan: ZonePlan, progress: &ProgressFn) -> Result<Rendered, Failure> {
+    let count = plan.passes.len();
+    let mut records = Vec::with_capacity(count);
+    let mut timings = Timings::default();
+    let mut origin = None;
+    for (index, pass) in plan.passes.into_iter().enumerate() {
+        check_cancel()?;
+        let zone = index + 1;
+        let ZonePass { class, bounds, score, seed, steps } = pass;
+        let mut options = plan.options[&class].clone();
+        if let Some(seed) = seed {
+            options.seed = Some(seed);
+        }
+        if let Some(steps) = steps {
+            options.steps = Some(steps);
+        }
+        let [left, top, right, bottom] = bounds.map(|side| side as usize);
+        let mut pixels = vec![0; source.width as usize * source.height as usize];
+        for row in pixels.chunks_exact_mut(source.width as usize).take(bottom).skip(top) {
+            row[left..right].fill(255);
+        }
+        let failure = |error: RegionError| {
+            let detail = if error.code == EngineError::Cancelled.code() {
+                jobs::CANCELLED.to_owned()
+            } else {
+                format!("#{zone} / {class}: {}", error.localize())
+            };
+            Failure { code: error.code, detail, details: json!({ "code": error.code, "zone": zone, "class": class, "box": bounds }) }
+        };
+        let mask = Mask::new(source.width, source.height, pixels).map_err(failure)?;
+        let spec = RegionSpec {
+            operation: RegionOperation::Refine, settings: plan.settings.clone(),
+            options, point: None, ladder_lora: None,
+        };
+        let report = progress.clone();
+        let zone_progress: ProgressFn = Arc::new(move |mut update| {
+            let local = update.get("pct").and_then(Value::as_f64).map_or(0.0, |pct| pct);
+            update["pct"] = json!((100.0 * index as f64 + local) / count as f64);
+            update["zone"] = json!(zone);
+            update["zones"] = json!(count);
+            report(update);
+        });
+        let run = region::run_region(deps, &source, &mask, &spec, &zone_progress).map_err(failure)?;
+        if !run.accepted {
+            let mut error = Failure::from(UpscaleError::new("upscale_zone_review", format!("#{zone} / {class} / {bounds:?} / {}", run.recipe["review"]["check"])));
+            error.details["zone"] = json!(zone);
+            error.details["class"] = json!(class);
+            error.details["box"] = json!(bounds);
+            error.details["attempts"] = json!(run.attempts);
+            return Err(error);
+        }
+        source = run.image;
+        add_timings(&mut timings, run.timings);
+        records.push(json!({
+            "class": class, "box": bounds, "score": score,
+            "seed": run.recipe["options"]["seed"], "steps": run.recipe["options"]["steps"],
+            "attempts": run.attempts,
+            "origin": {
+                "engine": run.origin.engine, "engine_version": run.origin.engine_version, "family": run.origin.family,
+                "place": run.origin.place, "seed": run.origin.seed,
+            },
+        }));
+        origin = Some(run.origin);
+    }
+    let origin = if count == 1 {
+        origin.ok_or_else(|| failed("zones.origin"))?
+    } else {
+        let mut composite = studio_origin("zone_detail");
+        if records.iter().any(|record| record["origin"]["place"] == "cloud") {
+            composite.place = "cloud".into();
+        }
+        composite
+    };
+    let recipe = json!({
+        "kind": "image_detail_zones", "settings": plan.settings, "min_score": plan.min_score, "iou": plan.iou,
+        "class_options": plan.options, "zones": records,
+    });
+    Ok(Rendered { image: source, origin, recipe, timings, prompt: String::new() })
+}
+
+#[cfg(test)]
+mod tests;
