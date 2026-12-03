@@ -1,12 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight, Plus } from "lucide-react";
+import { ArrowLeft, ChevronRight, Pencil, Plus } from "lucide-react";
 import { ApiError } from "../../lib/api";
-import { createPipelineDraft, getPipeline, listPipelines, type Pipeline } from "./pipelineClient";
+import { createPipelineDraft, getPipeline, listPipelines, renamePipeline, type Pipeline } from "./pipelineClient";
 
 type ReadResult<T> = { status: "loading" | "failed" } | { status: "ready"; value: T };
 type DraftPhase = "editing" | "saving" | "rejected" | "uncertain" | "refreshing" | "refreshFailed" | "review";
 type Draft = { name: string; phase: DraftPhase };
+type RenamePhase = "editing" | "saving" | "failed" | "conflict" | "refreshing" | "refreshFailed" | "refreshed";
+type Rename = { name: string; phase: RenamePhase };
 const utf8 = new TextEncoder();
 
 export default function PipelineIndex() {
@@ -17,22 +19,36 @@ export default function PipelineIndex() {
   const [detail, setDetail] = useState<ReadResult<Pipeline>>({ status: "loading" });
   const [detailAttempt, setDetailAttempt] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [rename, setRename] = useState<Rename | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const draftButton = useRef<HTMLButtonElement>(null);
   const draftInput = useRef<HTMLInputElement>(null);
   const restoreDraft = useRef(false);
   const draftRequest = useRef<AbortController | null>(null);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const renameInput = useRef<HTMLInputElement>(null);
+  const restoreRename = useRef(false);
+  const renameRequest = useRef<AbortController | null>(null);
   const rows = useRef(new Map<string, HTMLButtonElement>());
   const restore = useRef<string | null>(null);
   const draftNameId = useId();
   const draftIssueId = useId();
+  const renameNameId = useId();
+  const renameIssueId = useId();
   const draftOpen = draft !== null;
   const waiting = draft?.phase === "saving" || draft?.phase === "refreshing";
   const needsRefresh = draft?.phase === "uncertain" || draft?.phase === "refreshFailed";
   const name = draft?.name.trim() ?? "";
   const nameTooLong = utf8.encode(name).length > 200;
   const canSave = name.length > 0 && !nameTooLong && !waiting && !needsRefresh;
+  const renameOpen = rename !== null;
+  const renaming = rename?.phase === "saving" || rename?.phase === "refreshing";
+  const renameNeedsRefresh = rename?.phase === "conflict" || rename?.phase === "refreshFailed";
+  const renamedName = rename?.name.trim() ?? "";
+  const renamedNameTooLong = utf8.encode(renamedName).length > 200;
+  const canRename = detail.status === "ready" && renamedName.length > 0 && renamedName !== detail.value.name
+    && !renamedNameTooLong && !renaming && !renameNeedsRefresh;
 
   useEffect(() => {
     const request = new AbortController();
@@ -57,7 +73,10 @@ export default function PipelineIndex() {
     return () => request.abort();
   }, [detailReadId, detailAttempt]);
 
-  useEffect(() => () => draftRequest.current?.abort(), []);
+  useEffect(() => () => {
+    draftRequest.current?.abort();
+    renameRequest.current?.abort();
+  }, []);
 
   useLayoutEffect(() => {
     if (selectedId !== undefined) {
@@ -76,11 +95,81 @@ export default function PipelineIndex() {
     }
   }, [draftOpen]);
 
+  useLayoutEffect(() => {
+    if (renameOpen) renameInput.current?.focus();
+    else if (restoreRename.current) {
+      restoreRename.current = false;
+      renameButton.current?.focus();
+    }
+  }, [renameOpen]);
+
   function open(pipeline: Pipeline, known = false) {
     restore.current = pipeline.id;
     setDraft(null);
     setDetail(known ? { status: "ready", value: pipeline } : { status: "loading" });
     setSelected({ pipeline, needsRead: !known });
+  }
+
+  function backToList() {
+    renameRequest.current?.abort();
+    renameRequest.current = null;
+    setRename(null);
+    setSelected(null);
+  }
+
+  function closeRename() {
+    restoreRename.current = true;
+    setRename(null);
+  }
+
+  function showDefinition(value: Pipeline) {
+    setDetail({ status: "ready", value });
+    setList((current) => current.status === "ready"
+      ? { ...current, value: current.value.map((pipeline) => pipeline.id === value.id ? value : pipeline) }
+      : current);
+  }
+
+  async function saveRename() {
+    if (!rename || !canRename || detail.status !== "ready" || renameRequest.current) return;
+    const request = new AbortController();
+    renameRequest.current = request;
+    setRename({ ...rename, phase: "saving" });
+    try {
+      const value = await renamePipeline(detail.value, renamedName, request.signal);
+      if (request.signal.aborted) return;
+      showDefinition(value);
+      closeRename();
+    } catch (error) {
+      if (request.signal.aborted) return;
+      const conflict = error instanceof ApiError && error.code === "pipeline_conflict";
+      setRename({ ...rename, phase: conflict ? "conflict" : "failed" });
+      renameInput.current?.focus();
+    } finally {
+      if (renameRequest.current === request) renameRequest.current = null;
+    }
+  }
+
+  async function refreshRename() {
+    if (!rename || !renameNeedsRefresh || detail.status !== "ready" || renameRequest.current) return;
+    const request = new AbortController();
+    const current = detail.value;
+    renameRequest.current = request;
+    setRename({ ...rename, phase: "refreshing" });
+    try {
+      const value = await getPipeline(current.id, request.signal);
+      if (request.signal.aborted) return;
+      if (value.revision <= current.revision) {
+        setRename({ ...rename, phase: "refreshFailed" });
+        return;
+      }
+      showDefinition(value);
+      setRename({ ...rename, phase: "refreshed" });
+      renameInput.current?.focus();
+    } catch {
+      if (!request.signal.aborted) setRename({ ...rename, phase: "refreshFailed" });
+    } finally {
+      if (renameRequest.current === request) renameRequest.current = null;
+    }
   }
 
   function cancelDraft() {
@@ -134,11 +223,15 @@ export default function PipelineIndex() {
     : draft?.phase === "uncertain" ? t("scenarios.draftUnconfirmed")
     : draft?.phase === "refreshFailed" ? t("scenarios.draftRefreshFailed")
     : null;
+  const renameMessage = rename?.phase === "failed" ? t("scenarios.renameFailed")
+    : rename?.phase === "conflict" ? t("scenarios.renameConflict")
+    : rename?.phase === "refreshFailed" ? t("scenarios.renameRefreshFailed")
+    : null;
   return (
     <section className="min-h-0 flex-1 overflow-auto p-[clamp(12px,3vw,32px)]">
       <div className="mx-auto grid max-w-3xl gap-4">
         {selected && (
-          <button ref={backButton} type="button" className="cr-chip min-h-11 justify-self-start" onClick={() => setSelected(null)}>
+          <button ref={backButton} type="button" className="cr-chip min-h-11 justify-self-start" onClick={backToList}>
             <ArrowLeft size={16} className="rtl:rotate-180" aria-hidden="true" />{t("scenarios.back")}
           </button>
         )}
@@ -151,9 +244,61 @@ export default function PipelineIndex() {
               <Plus size={16} className="me-1.5" aria-hidden="true" />{t("scenarios.newDraft")}
             </button>
           )}
+          {selected && detail.status === "ready" && !renameOpen && (
+            <button
+              ref={renameButton} type="button" className="cr-chip min-h-11"
+              onClick={() => setRename({ name: detail.value.name, phase: "editing" })}
+            >
+              <Pencil size={16} aria-hidden="true" />{t("scenarios.rename")}
+            </button>
+          )}
         </div>
         {selected ? (
           <>
+            {rename && (
+              <form
+                className={`${panel} grid gap-3 p-4`}
+                aria-label={t("scenarios.rename")}
+                onSubmit={(event) => { event.preventDefault(); void saveRename(); }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || renaming || event.defaultPrevented || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  closeRename();
+                }}
+              >
+                <label htmlFor={renameNameId} className="grid min-w-0 gap-1 text-sm font-semibold">
+                  {t("scenarios.draftName")}
+                  <input
+                    id={renameNameId} ref={renameInput} type="text" className="cr-input" value={rename.name} required readOnly={renaming}
+                    aria-invalid={renamedNameTooLong || undefined} aria-describedby={renamedNameTooLong ? renameIssueId : undefined}
+                    onChange={(event) => setRename({
+                      name: event.currentTarget.value, phase: rename.phase === "failed" ? "editing" : rename.phase,
+                    })}
+                  />
+                </label>
+                {renamedNameTooLong && <p id={renameIssueId} className="cr-note warn">{t("scenarios.draftNameInvalid")}</p>}
+                {renameMessage && <p role="alert" className="cr-note warn">{renameMessage}</p>}
+                <div role="status" className={rename.phase === "refreshed" ? "cr-note" : "sr-only"}>
+                  {rename.phase === "refreshed" ? t("scenarios.renameRefreshed")
+                    : rename.phase === "saving" ? t("scenarios.renameSaving")
+                    : rename.phase === "refreshing" ? t("scenarios.renameRefreshing") : null}
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button type="button" className="cr-chip min-h-11" disabled={renaming} onClick={closeRename}>{t("common.cancel")}</button>
+                  {renameNeedsRefresh || rename.phase === "refreshing" ? (
+                    <button
+                      type="button" className={`cr-main min-h-11${renaming ? " off" : ""}`} aria-disabled={renaming || undefined}
+                      onClick={() => { void refreshRename(); }}
+                    >{t(rename.phase === "refreshing" ? "scenarios.renameRefreshing" : "scenarios.renameRefresh")}</button>
+                  ) : (
+                    <button type="submit" className={`cr-main min-h-11${canRename ? "" : " off"}`} aria-disabled={!canRename}>
+                      {t(rename.phase === "saving" ? "scenarios.renameSaving" : "scenarios.renameSave")}
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
             {detail.status === "loading" && <p role="status" className="cr-note">{t("scenarios.detailLoading")}</p>}
             {detail.status === "failed" && (
               <div className={`${panel} grid justify-items-start gap-3 p-4`}>
