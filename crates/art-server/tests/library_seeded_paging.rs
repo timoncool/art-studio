@@ -3,28 +3,42 @@ use std::cmp::Reverse;
 use art_server::{build_router, AppState};
 use axum::{
     body::{to_bytes, Body},
-    http::{header, Request, StatusCode},
+    http::{header, Method, Request, StatusCode},
     Router,
 };
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use rusqlite::{params, Connection};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
 const WORK_IDS: [&str; 9] = ["oak", "birch", "érable", "pine", "cedar", "ash", "elm", "willow", "spruce"];
 const RANDOM: &str = "/works?sort=random&random_seed=305419896&limit=2";
 
-async fn get(router: &Router, uri: &str, expected: StatusCode) -> Value {
+async fn request(router: &Router, method: Method, uri: &str, body: Option<Value>, expected: StatusCode) -> Value {
     let request = Request::builder()
+        .method(method)
         .uri(uri)
         .header(header::HOST, "127.0.0.1:8798")
-        .body(Body::empty())
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
         .unwrap();
     let response = router.clone().oneshot(request).await.unwrap();
     let status = response.status();
     let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
     assert_eq!(status, expected, "{uri}: {}", String::from_utf8_lossy(&body));
     serde_json::from_slice(&body).unwrap()
+}
+
+async fn get(router: &Router, uri: &str, expected: StatusCode) -> Value {
+    request(router, Method::GET, uri, None, expected).await
+}
+
+async fn mcp(router: &Router, arguments: Value) -> Value {
+    request(router, Method::POST, "/mcp", Some(json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "works_list", "arguments": arguments },
+    })), StatusCode::OK).await["result"].clone()
 }
 
 fn generation_seed(index: usize) -> i64 {
@@ -156,4 +170,27 @@ async fn random_cursors_accept_normalized_filters_but_reject_other_queries() {
         let answer = get(&router, &query, StatusCode::BAD_REQUEST).await;
         assert_eq!(answer["error"], "bad_request");
     }
+}
+
+#[tokio::test]
+async fn seeded_result_pages_match_through_rest_and_mcp() {
+    let (_root, router, _index) = fixture().await;
+    let head = get(&router, RANDOM, StatusCode::OK).await;
+    let first = mcp(&router, json!({ "sort": "random", "random_seed": 0x1234_5678u32, "limit": 2 })).await;
+    assert_eq!(first["isError"], false, "{first}");
+    assert_eq!(first["structuredContent"], head);
+
+    let cursor = head["next_cursor"].as_str().unwrap();
+    let encoded = utf8_percent_encode(cursor, NON_ALPHANUMERIC);
+    let rest = get(&router, &format!("{RANDOM}&cursor={encoded}"), StatusCode::OK).await;
+    let continuation = mcp(&router, json!({
+        "sort": "random", "random_seed": 0x1234_5678u32, "limit": 2, "cursor": cursor,
+    })).await;
+    assert_eq!(continuation["isError"], false, "{continuation}");
+    assert_eq!(continuation["structuredContent"], rest);
+
+    let refusal = mcp(&router, json!({
+        "sort": "random", "random_seed": 9, "limit": 2, "cursor": cursor,
+    })).await;
+    assert_eq!(refusal["isError"], true, "{refusal}");
 }
