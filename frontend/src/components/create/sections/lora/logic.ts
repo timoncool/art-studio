@@ -147,7 +147,7 @@ const matches = (asset: Asset, text: string): boolean => {
   return needle === "" || [asset.name, asset.base ?? "", ...asset.triggers.map((one) => one.word)].some((part) => part.toLowerCase().includes(needle));
 };
 
-/** The picker's order: compatible LoRAs, with the recent ones ahead. */
+/** The picker's order: compatible LoRAs (recent first), then the remaining matches. */
 export function pickerItems(assets: Asset[], model: ModelCard | undefined, text: string, recent: string[]): Pick[] {
   return pickerGroups(assets, model, text, recent).flatMap((group) => group.picks);
 }
@@ -162,19 +162,24 @@ export function folderOf(asset: Asset): string {
 /** A run of the picker: the recent LoRAs, or the LoRAs of one folder. */
 export type Group = { id: string; recent: boolean; folder: string; picks: Pick[] };
 
-/** The picker's groups in the order they are walked: the recent ones first, then the folders. */
+/** Each folder can have two groups so its other picks never precede compatible picks from another folder. */
 export function pickerGroups(assets: Asset[], model: ModelCard | undefined, text: string, recent: string[]): Group[] {
-  const picks: Pick[] = assets.filter((asset) => fitOf(model, asset.family) === "ok" && matches(asset, text)).map((asset) => ({ asset, fit: "ok" }));
+  const picks = assets.filter((asset) => matches(asset, text)).map((asset) => ({ asset, fit: fitOf(model, asset.family) }));
   const groups: Group[] = [];
-  const recentPicks = recent.flatMap((id) => picks.filter((pick) => pick.asset.id === id));
+  const recentPicks = recent.flatMap((id) => picks.filter((pick) => pick.fit === "ok" && pick.asset.id === id));
   if (recentPicks.length > 0) groups.push({ id: "recent", recent: true, folder: "", picks: recentPicks });
-  const rest = picks.filter((pick) => !recent.includes(pick.asset.id));
-  const folders = [...new Set(rest.map((pick) => folderOf(pick.asset)))].sort((a, b) => a.localeCompare(b));
-  const folderGroups = folders.map((folder): Group => ({
-    id: `folder:${folder}`, recent: false, folder,
-    picks: rest.filter((pick) => folderOf(pick.asset) === folder).sort((a, b) => a.asset.name.localeCompare(b.asset.name)),
-  }));
-  return [...groups, ...folderGroups];
+  const compatible = picks.filter((pick) => pick.fit === "ok" && !recent.includes(pick.asset.id));
+  const remaining = picks.filter((pick) => pick.fit !== "ok");
+  for (const [prefix, folderPicks] of [["folder", compatible], ["other", remaining]] as const) {
+    const folders = [...new Set(folderPicks.map((pick) => folderOf(pick.asset)))].sort((a, b) => a.localeCompare(b));
+    for (const folder of folders) {
+      groups.push({
+        id: `${prefix}:${folder}`, recent: false, folder,
+        picks: folderPicks.filter((pick) => folderOf(pick.asset) === folder).sort((a, b) => a.asset.name.localeCompare(b.asset.name)),
+      });
+    }
+  }
+  return groups;
 }
 
 /** The place in the walked order where the group before or after the one holding `at` begins; `at` itself when there is no such group. */

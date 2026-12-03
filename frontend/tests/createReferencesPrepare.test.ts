@@ -186,6 +186,35 @@ describe("sending a work to the references", () => {
     expect(useReferences.getState().slots[0]).toMatchObject({ offer: false, sent: { state: "ready", ref: { work: "preset" } } });
   });
 
+  it("offers all conversions without changing the form when only the current proportions match", async () => {
+    vi.spyOn(art, "work").mockResolvedValue({ width: 480, height: 800 } as Awaited<ReturnType<typeof art.work>>);
+    const upload = vi.spyOn(art, "addInput");
+    await addReference("same-proportions");
+    expect(useCreate.getState()).toMatchObject({ aspect: "3:5", budget: null, exactSize: { width: 600, height: 1000 } });
+    expect(useReferences.getState().slots[0]).toMatchObject({ offer: true, sent: { state: "ready", ref: { work: "same-proportions" } } });
+    expect(bitmapOf).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+
+    const i18n = createInstance();
+    await i18n.init({ resources: { en: { translation: en } }, lng: "en", fallbackLng: false });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const actEnvironment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const prior = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+    try {
+      const box = createRef<HTMLTextAreaElement>();
+      await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(Host, { box, model }))));
+      const buttons = [...container.querySelectorAll(".cr-ref-offer button")];
+      expect(buttons.map((button) => button.textContent)).toEqual([
+        "Crop to the form", "Fit 600 × 1,000", "Extend canvas 480 × 800", "Keep as it is",
+      ]);
+    } finally {
+      act(() => root.unmount());
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = prior;
+    }
+  });
+
   it.each([
     { detail: "full", label: "Fit", fit: "Fit 600 × 1,000", extend: "Extend canvas 1,002 × 1,670", size: [600, 1000], scaled: [600, 471 * 600 / 1001] },
     { detail: "full", label: "Extend canvas", fit: "Fit 600 × 1,000", extend: "Extend canvas 1,002 × 1,670", size: [1002, 1670], scaled: [1001, 471] },

@@ -1,4 +1,4 @@
-import { art, sizeFor } from "../../../../lib/art";
+import { art } from "../../../../lib/art";
 import { currentProjectVersion } from "../../../projects/current";
 import { MAX_COUNT, recalled } from "../../createLogic";
 import { useCreate } from "../../createStore";
@@ -7,7 +7,7 @@ import { fieldsOf } from "../../form/settings";
 import { accepts, canonicalSizes, choiceOf, sizeNow } from "../../form/size";
 import { recallSections, useSections } from "../../sections";
 import { fromWorks } from "../../taskViews";
-import { addVerdict, aspectOfShape, codeOf, cropToShape, nearestAspect, sameShape, shapeOf, type Layout, type Slot } from "./logic";
+import { addVerdict, codeOf, cropToShape, nearestAspect, shapeOf, type Layout, type Slot } from "./logic";
 import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setLayout, setNotice, useReferences } from "./store";
 import { readPngRecipe } from "./recipeDrop";
 
@@ -140,7 +140,7 @@ export async function recallWork(work: string): Promise<void> {
   }
 }
 
-/** Sends a work into the references and offers a conversion when the form has no matching shape. */
+/** Sends a work into the references and offers a conversion when neither the current size nor a preset matches its pixels. */
 export function addReference(work: string): Promise<void> {
   return inTurn(async () => {
     if (refused()) return;
@@ -163,15 +163,7 @@ export function addReference(work: string): Promise<void> {
     if (preset) {
       form.setForm({ ...preset, exactSize: null });
       dismissOffer(slot.id);
-      return;
     }
-    const own = aspectOfShape(slot.width / slot.height, (aspect) => sizeFor(model, aspect));
-    if (own) {
-      form.set({ aspect: own });
-      dismissOffer(slot.id);
-      return;
-    }
-    if (sameShape(slot.width / slot.height, target.width / target.height)) dismissOffer(slot.id);
   });
 }
 

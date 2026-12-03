@@ -204,12 +204,12 @@ describe("sending a work and copying a tag", () => {
   const found = (width: number, height: number) => vi.spyOn(art, "work").mockResolvedValue({ width, height } as Awaited<ReturnType<typeof art.work>>);
   const prepared = (id: string) => vi.spyOn(art, "addInput").mockResolvedValue({ id, width: 1, height: 1 });
 
-  it("switches the form to the aspect of the picture's shape, at any resolution", async () => {
-    useCreate.setState({ models: [model("flux3-klein", 2)], modelId: "flux3-klein", aspect: "16:9" });
+  it("keeps the form and the offer when only the aspect of another preset matches", async () => {
+    useCreate.setState({ models: [model("flux3-klein", 2)], modelId: "flux3-klein", aspect: "16:9", budget: null, exactSize: null });
     found(2048, 2048);
     await addReference("w1");
-    expect(useCreate.getState().aspect).toBe("1:1");
-    expect(useReferences.getState().slots[0].offer).toBe(false);
+    expect(useCreate.getState()).toMatchObject({ aspect: "16:9", budget: null, exactSize: null });
+    expect(useReferences.getState().slots[0].offer).toBe(true);
   });
 
   it("keeps the form and the offer when no preset has the shape", async () => {
@@ -383,13 +383,18 @@ describe("adding is limited to what the model takes", () => {
   });
 
   it("lets exactly one of two adds started together in when one place is left", async () => {
-    vi.spyOn(art, "work").mockImplementation(async (id: string) => ({ id, width: 1000, height: 1000 }) as never);
-    vi.spyOn(art, "addInput").mockResolvedValue({ id: "in", width: 1000, height: 1000 });
+    const get = vi.spyOn(art, "work").mockImplementation(async (id: string) => ({ id, width: 1000, height: 1000 }) as never);
+    const upload = vi.spyOn(art, "addInput");
     useCreate.setState({ models: [model("two", 2)], modelId: "two" });
     useReferences.setState({ slots: [slot("a")] });
     await Promise.all([addReference("w1"), addReference("w2"), addFiles([new Blob(["x"], { type: "image/png" })])]);
-    expect(useReferences.getState().slots.filter((one) => one.enabled)).toHaveLength(2);
+    expect(useReferences.getState().slots.map(({ source, enabled }) => ({ source, enabled }))).toEqual([
+      { source: { work: "w-a" }, enabled: true },
+      { source: { work: "w1" }, enabled: true },
+    ]);
     expect(useReferences.getState().notice).toEqual({ key: "create.refs.limit.full", values: { limit: 2 } });
+    expect(get).toHaveBeenCalledExactlyOnceWith("w1");
+    expect(upload).not.toHaveBeenCalled();
   });
 });
 

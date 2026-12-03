@@ -9,7 +9,7 @@ import { blurRadius } from "../../../models/modelsLogic";
 import { useModels } from "../../../models/modelsStore";
 import { useCreate } from "../../createStore";
 import { coverOf } from "./cover";
-import { groupJump, pickerGroups, stops, type Fit, type Pick } from "./logic";
+import { fitOf, groupJump, pickerGroups, stops, type Fit, type Pick } from "./logic";
 import { useLora } from "./store";
 import "../../../models/models.css";
 
@@ -89,16 +89,19 @@ export default function Picker({ quick }: { quick: boolean }) {
     document.querySelector(`[data-lora-index="${at}"]`)?.scrollIntoView({ block: "nearest" });
   }, [at, view]);
   const close = () => useLora.getState().close();
-  const apply = (pick: Pick) => {
-    if (stops(pick.fit)) {
-      setSaid(pick.fit === "unsupported" ? t("lora.reason.unsupported", { model: modelName }) : t("lora.reason.wrongFamily", { base: pick.asset.base ? pick.asset.base : pick.asset.family ? pick.asset.family : "", model: modelName }));
+  const apply = ({ asset }: Pick) => {
+    const { models, modelId } = useCreate.getState();
+    const currentModel = models.find((card) => card.id === modelId);
+    const fit = fitOf(currentModel, asset.family);
+    if (currentModel && stops(fit)) {
+      setSaid(fit === "unsupported" ? t("lora.reason.unsupported", { model: currentModel.name }) : t("lora.reason.wrongFamily", { base: asset.base || asset.family || "", model: currentModel.name }));
       return;
     }
     const lora = useLora.getState();
-    if (lora.entries.some((entry) => entry.asset === pick.asset.id)) {
-      lora.toggle(pick.asset.id);
+    if (lora.entries.some((entry) => entry.asset === asset.id)) {
+      lora.toggle(asset.id);
     } else {
-      const refusal = lora.add(pick.asset);
+      const refusal = lora.add(asset);
       if (refusal) {
         setSaid(t(refusal.key, refusal.values ?? {}));
         return;

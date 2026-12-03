@@ -319,6 +319,77 @@ describe("the picker's list", () => {
     }
   });
 
+  it("rechecks the active model before toggling an existing entry from a stale option", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      useCreate.setState({ models: [krea, flux], modelId: krea.id });
+      useLora.getState().add(detail);
+      useLora.getState().toggle(detail.id);
+      const { entries } = useLora.getState();
+      useLora.setState({ picker: { quick: true } });
+      await act(async () => root.render(createElement(Picker, { quick: true })));
+      const option = host.querySelector('[role="option"][aria-selected="true"]');
+      expect(option?.querySelector("b")?.textContent).toBe("Detail");
+      act(() => {
+        useCreate.setState({ modelId: flux.id });
+        option?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      expect(useLora.getState().entries).toBe(entries);
+      expect(useLora.getState().picker).toEqual({ quick: true });
+      expect(host.querySelector('[aria-live="polite"] .bad')?.textContent).toBe(
+        en.lora.reason.wrongFamily.replace("{{base}}", "krea2").replace("{{model}}", "flux"),
+      );
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it("lets keyboard and mouse users inspect an incompatible row without applying it", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      useCreate.setState({ models: [krea, flux], modelId: krea.id });
+      useLora.setState({ picker: { quick: true } });
+      await act(async () => root.render(createElement(Picker, { quick: true })));
+      const search = host.querySelector("input");
+      const press = (key: string) => act(() => search?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+      const selected = () => host.querySelector<HTMLButtonElement>('[role="option"][aria-selected="true"]');
+      const apply = () => host.querySelector<HTMLButtonElement>(".lr-apply");
+
+      expect(selected()?.querySelector("b")?.textContent).toBe("Detail");
+      press("ArrowRight");
+      const grey = selected();
+      const reason = en.lora.reason.wrongFamily.replace("{{base}}", "flux3").replace("{{model}}", "krea");
+      expect(grey?.querySelector("b")?.textContent).toBe("Other");
+      expect(grey?.classList.contains("grey")).toBe(true);
+      expect(grey?.querySelector("small")?.textContent).toBe(reason);
+      expect(apply()?.disabled).toBe(true);
+      press("Enter");
+      expect(host.querySelector('[aria-live="polite"] .bad')?.textContent).toBe(reason);
+      expect(useLora.getState().entries).toEqual([]);
+      expect(useLora.getState().picker).toEqual({ quick: true });
+
+      press("ArrowDown");
+      expect(selected()?.querySelector("b")?.textContent).toBe("Unknown");
+      expect(selected()?.classList.contains("grey")).toBe(false);
+      expect(host.querySelector(".lr-detail .lr-reason:not(.bad)")?.textContent).toBe(en.lora.reason.unknown);
+      expect(apply()?.disabled).toBe(false);
+
+      act(() => grey?.click());
+      expect(host.querySelector(".lr-detail .lr-reason.bad")?.textContent).toBe(reason);
+      act(() => apply()?.click());
+      expect(useLora.getState().entries).toEqual([]);
+      expect(useLora.getState().picker).toEqual({ quick: true });
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
   it("refusing an incompatible LoRA leaves the selected stack untouched", () => {
     useCreate.setState({ models: [krea, plain, flux], modelId: krea.id });
     const { add, setWeight, toggle } = useLora.getState();
@@ -353,12 +424,13 @@ describe("the picker's list", () => {
     expect(useLora.getState().entries.at(-1)).toMatchObject({ asset: other.id, enabled: true });
   });
 
-  it("lists only the model's family, with compatible recent ones ahead", () => {
+  it("lists the model's family first, with compatible recent ones ahead and the other fits preserved", () => {
     const names = (recent: string[], text = "") => pickerItems([other, detail, style, unknown], krea, text, recent).map((pick) => [pick.asset.id, pick.fit]);
-    expect(names([])).toEqual([["detail", "ok"], ["style", "ok"]]);
-    expect(names(["other", "style"]).map(([id]) => id)).toEqual(["style", "detail"]);
+    expect(names([])).toEqual([["detail", "ok"], ["style", "ok"], ["other", "wrong_family"], ["unknown", "unknown"]]);
+    expect(names(["other", "unknown", "style"])).toEqual([["style", "ok"], ["detail", "ok"], ["other", "wrong_family"], ["unknown", "unknown"]]);
     expect(names([], "inkwash")).toEqual([["style", "ok"]]);
-    expect(pickerItems([detail], plain, "", [])).toEqual([]);
+    expect(names([], "flux3")).toEqual([["other", "wrong_family"]]);
+    expect(pickerItems([detail], plain, "", [detail.id])).toEqual([{ asset: detail, fit: "unsupported" }]);
   });
 
   it("groups by folder under a labelled recent group and walks the groups", () => {
@@ -371,12 +443,16 @@ describe("the picker's list", () => {
       ["recent", true, ["style"]],
       ["folder:", false, ["loose"]],
       ["folder:krea2", false, ["detail"]],
+      ["other:flux3", false, ["other"]],
+      ["other:other", false, ["unknown"]],
     ]);
     expect(groupJump(groups, 0, 1)).toBe(1);
     expect(groupJump(groups, 1, 1)).toBe(2);
     expect(groupJump(groups, 2, -1)).toBe(1);
     expect(groupJump(groups, 0, -1)).toBe(0);
-    expect(groupJump(groups, 2, 1)).toBe(2);
+    expect(groupJump(groups, 2, 1)).toBe(3);
+    expect(groupJump(groups, 3, 1)).toBe(4);
+    expect(groupJump(groups, 4, 1)).toBe(4);
   });
 
   it("keeps a saved stack row visible after a base switch and after its file disappears", async () => {
@@ -393,16 +469,19 @@ describe("the picker's list", () => {
       useCreate.setState({ models: [krea, flux], modelId: krea.id });
       useLora.getState().recall({ model: krea.id, loras: [{ asset: detail.id, weight: 0.64 }] });
       await act(async () => root.render(createElement(Form)));
-      expect(choices()).toEqual(["Detail", "Style"]);
+      expect(choices()).toEqual(["Detail", "Style", "Other", "Unknown"]);
       act(() => useCreate.getState().set({ modelId: flux.id }));
-      expect(choices()).toEqual(["Other"]);
+      expect(choices()).toEqual(["Other", "Detail", "Style", "Unknown"]);
+      expect(host.querySelector('[role="option"].grey small')?.textContent).toBe(
+        en.lora.reason.wrongFamily.replace("{{base}}", "krea2").replace("{{model}}", "flux"),
+      );
       expect(stack()).toContain(en.lora.badge.incompatible);
       expect(useLora.getState().entries[0]).toMatchObject({ asset: detail.id, weight: 0.64, enabled: false });
       act(() => useCreate.getState().set({ modelId: krea.id }));
-      expect(choices()).toEqual(["Detail", "Style"]);
+      expect(choices()).toEqual(["Detail", "Style", "Other", "Unknown"]);
       expect(useLora.getState().entries[0].enabled).toBe(true);
       act(() => useLora.setState({ assets: [style, other] }));
-      expect(choices()).toEqual(["Style"]);
+      expect(choices()).toEqual(["Style", "Other"]);
       expect(stack()).toContain(en.lora.badge.missing);
     } finally {
       act(() => root.unmount());
