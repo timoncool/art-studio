@@ -980,6 +980,8 @@
       "notPicture": "Ce fichier n'est pas une image. Ajoutez un fichier PNG, JPEG ou WebP.",
       "notKept": "L'image n'a pas été conservée ({{code}}). Vérifiez que le studio tourne et que le disque a de la place, puis ajoutez-la de nouveau.",
       "recallNone": "Cette œuvre n'a pas été faite avec des mots : il n'y a pas de prompt à retrouver.",
+      "recallFileUnreadable": "Impossible de lire les réglages enregistrés dans le PNG.",
+      "recallFileUnsupported": "Les réglages enregistrés nécessitent un modèle ou une fonction indisponible ici.",
       "recallFailed": "Le prompt de l'œuvre n'a pas pu être lu ({{code}}). Vérifiez que le studio tourne, puis déposez-la de nouveau.",
       "cut": "Le modèle prend {{limit}} références au plus : {{removed}} désactivées en fin de liste. Réactivez-en une pour l'échanger.",
       "switchOff": "Ce modèle prend {{limit}} références au plus : {{count}} désactivées en fin de liste. Elles reviennent avec un modèle qui en prend plus.",

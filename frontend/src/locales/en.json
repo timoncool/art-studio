@@ -974,6 +974,8 @@
       "notPicture": "That file is not a picture. Add a PNG, JPEG or WebP file.",
       "notKept": "The picture was not kept ({{code}}). Check that the studio is running and the disk has room, then add it again.",
       "recallNone": "That work was not made from words, so there is no prompt to bring back.",
+      "recallFileUnreadable": "This PNG’s saved settings could not be read.",
+      "recallFileUnsupported": "The saved settings need a model or feature that is unavailable here.",
       "recallFailed": "The work's prompt could not be read ({{code}}). Check that the studio is running, then drop it again.",
       "cut": "The model takes {{limit}} references at most: {{removed}} switched off from the end. Switch one on again to swap it in.",
       "switchOff": "This model takes {{limit}} references at most: {{count}} switched off from the end. They come back with a model that takes more.",
