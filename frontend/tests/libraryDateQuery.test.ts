@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseLibraryDateQuery } from "../src/components/library/libraryDateQuery";
+import { originalSpan, parseLibraryDateQuery, parseLibraryDateQueryWithSourceMap } from "../src/components/library/libraryDateQuery";
 
 const seconds = (date: Date) => date.getTime() / 1000;
 const now = new Date(2026, 6, 16, 17, 35);
@@ -105,4 +105,78 @@ describe("library date tokens", () => {
       expect(parseLibraryDateQuery("to:yesterday", today)).toEqual({ q: "", until: seconds(new Date(year, month, day)) - 1 });
     },
   );
+});
+
+describe("original spans for the normalized Library search", () => {
+  function mapped(text: string) {
+    const parsed = parseLibraryDateQueryWithSourceMap(text, now);
+    if ("error" in parsed) throw new Error(`Unexpected date error: ${parsed.error}`);
+    return parsed;
+  }
+
+  it("maps retained operations across repeated dates, tabs, leading spaces and removed gaps", () => {
+    const text = "  fox\tfrom:2026-07-11   to:2026-07-18   model:xx\n  7d  tail\t";
+    const parsed = mapped(text);
+    const { sourceMap, ...query } = parsed;
+    const fox = text.indexOf("fox");
+    const model = text.indexOf("model:xx");
+    const tail = text.indexOf("tail");
+    expect(query).toEqual(parseLibraryDateQuery(text, now));
+    expect(query.q).toBe("fox model:xx tail");
+    expect(sourceMap).toEqual({
+      sourceLength: text.length,
+      segments: [
+        { queryStart: 0, queryEnd: 3, start: fox, end: fox + 3 },
+        { queryStart: 4, queryEnd: 12, start: model, end: model + 8 },
+        { queryStart: 13, queryEnd: 17, start: tail, end: tail + 4 },
+      ],
+    });
+    expect(originalSpan(parsed, { start: 4, end: 12 })).toEqual({ start: model, end: model + 8 });
+    expect(originalSpan(parsed, { start: 3, end: 4 })).toEqual({ start: fox + 3, end: fox + 4 });
+    expect(originalSpan(parsed, { start: 2, end: 5 })).toEqual({ start: fox + 2, end: model + 1 });
+    expect(originalSpan(parsed, { start: 0, end: 4 })).toEqual({ start: fox, end: fox + 4 });
+  });
+
+  it("preserves boxed and quoted literals and snaps partial UTF-16 pairs to whole characters", () => {
+    const text = String.raw`  [📷] 7d model:"fox  🦊 date:today \"star\"" tail`;
+    const parsed = mapped(text);
+    expect(parsed.q).toBe(String.raw`[📷] model:"fox  🦊 date:today \"star\"" tail`);
+    const boxStart = text.indexOf("[");
+    const fox = text.indexOf("🦊");
+    const queryFox = parsed.q.indexOf("🦊");
+    expect(originalSpan(parsed, { start: 0, end: 4 })).toEqual({ start: boxStart, end: boxStart + 4 });
+    expect(originalSpan(parsed, { start: 1, end: 2 })).toEqual({ start: boxStart + 1, end: boxStart + 3 });
+    expect(originalSpan(parsed, { start: queryFox + 1, end: queryFox + 2 })).toEqual({ start: fox, end: fox + 2 });
+    expect(originalSpan(parsed, { start: queryFox + 1, end: queryFox + 1 })).toEqual({ start: fox, end: fox });
+    const literal = "date:today";
+    const at = parsed.q.indexOf(literal);
+    expect(originalSpan(parsed, { start: at, end: at + literal.length })).toEqual({
+      start: text.indexOf(literal), end: text.indexOf(literal) + literal.length,
+    });
+  });
+
+  it("maps caret positions including empty and normalized end of input", () => {
+    const text = " from:2026-07-11  fox  7d   ";
+    const parsed = mapped(text);
+    const first = text.indexOf("fox");
+    expect(originalSpan(parsed, { start: 0, end: 0 })).toEqual({ start: first, end: first });
+    expect(originalSpan(parsed, { start: 3, end: 3 })).toEqual({ start: first + 3, end: first + 3 });
+    for (const empty of ["", " \t", "   from:2026-07-11 7d  "]) {
+      const withoutWords = mapped(empty);
+      expect(withoutWords.q).toBe("");
+      expect(originalSpan(withoutWords, { start: 0, end: 0 })).toEqual({ start: empty.length, end: empty.length });
+    }
+  });
+
+  it.each([
+    null, undefined, "1:2", {}, { start: 0 }, { start: "0", end: 1 }, { start: 0, end: NaN },
+    { start: 0, end: Infinity }, { start: 0.5, end: 2 }, { start: -1, end: 2 }, { start: 2, end: 1 },
+    { start: 0, end: 4 }, { start: Number.MAX_SAFE_INTEGER + 1, end: Number.MAX_SAFE_INTEGER + 1 },
+  ])("rejects malformed or out-of-bounds offsets (%j)", (offset) => {
+    expect(originalSpan(mapped("7d fox"), offset)).toBeNull();
+  });
+
+  it.each(["📷 fox date:tomorrow", "from:2026-07-16 to:2026-07-15"])("leaves original date errors unchanged (%s)", (text) => {
+    expect(parseLibraryDateQueryWithSourceMap(text, now)).toEqual(parseLibraryDateQuery(text, now));
+  });
 });
