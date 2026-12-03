@@ -897,6 +897,17 @@
       "choiceMissingOption": "组件不可用",
       "choiceFailed": "无法保存组件选择，请重试。",
       "choiceReadFailed": "无法读取已保存的组件选择。",
+      "diagnosisQuant": "{{quant}} 的组件",
+      "diagnosisRequired": "必需组件",
+      "diagnosisOptional": "可选组件",
+      "diagnosisOneOf": "需要一个兼容的组件。",
+      "diagnosisSummary": "缺少组件",
+      "diagnosisReason": {
+        "missing_file": "缺少 {{name}}。",
+        "unrecognised": "无法识别 {{name}} 的文件。",
+        "saved_choice_unavailable": "{{name}} 的已保存选择不可用。",
+        "no_catalogue_file": "目录中没有 {{name}} 的文件。"
+      },
       "choiceSaving": "正在保存…",
       "unlisted": "目录中没有 {{name}} 的文件。",
       "loading": "正在读取文件目录",

@@ -903,6 +903,17 @@
       "choiceMissingOption": "Componente no disponible",
       "choiceFailed": "No se pudo guardar el componente elegido. Inténtalo de nuevo.",
       "choiceReadFailed": "No se pudieron leer los componentes guardados.",
+      "diagnosisQuant": "Componentes para {{quant}}",
+      "diagnosisRequired": "Componentes necesarios",
+      "diagnosisOptional": "Componentes opcionales",
+      "diagnosisOneOf": "Se requiere un componente compatible.",
+      "diagnosisSummary": "Faltan componentes",
+      "diagnosisReason": {
+        "missing_file": "Falta {{name}}.",
+        "unrecognised": "No se reconoce el archivo de {{name}}.",
+        "saved_choice_unavailable": "La opción guardada para {{name}} no está disponible.",
+        "no_catalogue_file": "No hay archivo para {{name}} en el catálogo."
+      },
       "choiceSaving": "Guardando…",
       "unlisted": "El catálogo no lista archivos para {{name}}.",
       "loading": "Leyendo el catálogo de archivos",

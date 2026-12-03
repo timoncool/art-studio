@@ -903,6 +903,17 @@
       "choiceMissingOption": "Componente indisponível",
       "choiceFailed": "Não foi possível salvar o componente selecionado. Tente novamente.",
       "choiceReadFailed": "Não foi possível ler as escolhas de componentes salvas.",
+      "diagnosisQuant": "Componentes para {{quant}}",
+      "diagnosisRequired": "Componentes obrigatórios",
+      "diagnosisOptional": "Componentes opcionais",
+      "diagnosisOneOf": "É necessário um componente compatível.",
+      "diagnosisSummary": "Componentes ausentes",
+      "diagnosisReason": {
+        "missing_file": "Falta {{name}}.",
+        "unrecognised": "O arquivo de {{name}} não foi reconhecido.",
+        "saved_choice_unavailable": "A opção salva para {{name}} está indisponível.",
+        "no_catalogue_file": "Não há arquivo de {{name}} no catálogo."
+      },
       "choiceSaving": "Salvando…",
       "unlisted": "O catálogo não lista arquivos para {{name}}.",
       "loading": "Lendo o catálogo de arquivos",
