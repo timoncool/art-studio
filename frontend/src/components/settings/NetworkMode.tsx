@@ -7,6 +7,7 @@ import { Problem } from "../shell/Problem";
 import { fmtBytes } from "../../lib/format";
 import { networkReport, shellChanged, useShell } from "../../lib/shell";
 import { useUnsaved } from "../../lib/unsaved";
+import Hint from "../Hint";
 import SettingSwitch from "./SettingSwitch";
 
 /** The mode without the network and the speed limit of downloads: in the mode nothing is asked of any address, and
@@ -37,19 +38,20 @@ export default function NetworkMode() {
   return (
     <section data-settings-part="offline" className="max-w-2xl mb-6 space-y-3">
       <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)]/40">
-        <SettingSwitch icon={WifiOff} label={t("shell.offline.title")} hint={t("shell.offline.hint")} on={data?.offline ?? false} busy={busy} disabled={!data || busy}
+        <SettingSwitch icon={WifiOff} label={t("shell.offline.title")} hint={t("shell.offline.hint")} tip={t("shell.offline.hint")} on={data?.offline ?? false} busy={busy} disabled={!data || busy}
           onToggle={() => apply("offline", data?.offline ? "off" : "on")} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Gauge size={15} className="shrink-0 text-[var(--color-accent-2)]" />
         <label htmlFor="download-limit" className="text-[13px] font-medium">{t("shell.offline.limitTitle")}</label>
-        <input id="download-limit" inputMode="numeric" className={input} value={limit} onChange={(e) => setLimit(e.target.value)} disabled={!data || busy} />
+        <Hint text={t("shell.offline.limitHint")} />
+        <input id="download-limit" aria-describedby="download-limit-hint" inputMode="numeric" className={input} value={limit} onChange={(e) => setLimit(e.target.value)} disabled={!data || busy} />
         <span className="text-[12px] text-[var(--color-muted)]">{t("shell.offline.limitUnit")}</span>
         <button type="button" disabled={!dirty || !valid || busy} onClick={() => apply("download_limit_kbps", String(Number(limit)))}
           className="px-3 py-1 rounded-md bg-[var(--color-surface)] border border-[var(--color-border)] text-[12px] hover:border-[var(--color-accent)] disabled:opacity-40">{t("shell.offline.limitApply")}</button>
         {!valid && limit.trim() !== "" && <span role="alert" className="text-[11px] text-[var(--color-warn)]">{t("shell.offline.limitBad")}</span>}
       </div>
-      <p className="text-[11px] text-[var(--color-muted)]">{t("shell.offline.limitHint")}</p>
+      <p id="download-limit-hint" className="text-[11px] text-[var(--color-muted)]">{t("shell.offline.limitHint")}</p>
       {problem && <Problem problem={problem.shown} actions={[{ label: t("shell.problem.retry"), run: problem.again }]} />}
       {!problem && report.error && <Problem problem={report.error} actions={[{ label: t("shell.problem.retry"), run: report.reload }]} />}
       {data && (

@@ -1,10 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { describe, expect, it, vi } from "vitest";
 import { lostAfter, MISSES_TO_LOSE } from "../src/lib/serviceWatch";
-import { SECTION_LABEL, SETTINGS_SECTIONS } from "../src/lib/settingsNav";
+import { OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS } from "../src/lib/settingsNav";
 import { dropUnsaved, hasUnsaved } from "../src/lib/unsaved";
-import { ApiError } from "../src/lib/api";
+import { api, ApiError } from "../src/lib/api";
+import PresetsSection from "../src/components/setup/PresetsSection";
 import { shown } from "../src/lib/errorText";
 import { checkOutcome, type UpdatesView } from "../src/lib/shell";
 import { headerLevel, inMenu, NARROW_BELOW, placeOf } from "../src/lib/headerLevels";
@@ -61,6 +66,55 @@ describe("an error as the window shows it", () => {
     expect(shown(new Error("network down"))).toEqual({ text: "network down", code: null });
     expect(text("shell.problem.code")).toBe("({{code}})");
     for (const key of ["shell.problem.retry", "shell.problem.engines", "shell.problem.network", "shell.machine.cancelled", "shell.machine.failed", "shell.machine.again"]) expect(typeof text(key)).toBe("string");
+  });
+
+  it("names the hardware preset field and routes its failed actions", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+    const read = vi.spyOn(api, "hwPresets")
+      .mockRejectedValueOnce(new Error("Could not read presets"))
+      .mockResolvedValue({
+        current: "cpu",
+        presets: [{ id: "cpu", title: "CPU", subtitle: "" }, { id: "cloud", title: "Cloud", subtitle: "" }],
+        hardware: { gpuName: "", totalVramGb: 0, totalRamGb: 16, hasGpu: false, recommended: "cpu", reason: "" },
+      });
+    const apply = vi.spyOn(api, "applyPreset").mockRejectedValue(new ApiError("http_400", "Invalid preset"));
+    const open = vi.fn();
+    window.addEventListener(OPEN_SETTINGS_EVENT, open);
+    const reactEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previousAct = reactEnvironment.IS_REACT_ACT_ENVIRONMENT;
+    reactEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+    try {
+      await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(PresetsSection))));
+      const problem = () => host.querySelector('[role="alert"]');
+      expect(problem()?.textContent).toContain("Could not read presets");
+      await act(async () => problem()?.querySelector("button")?.click());
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(problem()).toBeNull();
+      const select = host.querySelector("select")!;
+      expect(select.labels?.[0].textContent).toBe(text("hwPreset.title"));
+      await act(async () => {
+        select.value = "cloud";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(apply).toHaveBeenCalledWith("cloud");
+      expect(select.value).toBe("cpu");
+      expect(problem()?.textContent).toContain("Invalid preset");
+      expect(problem()?.querySelector("button")?.textContent).toBe(text("shell.crash.details"));
+      await act(async () => problem()?.querySelector("button")?.click());
+      expect(open.mock.calls[0][0].detail).toBe("quality:diagnostics");
+      expect(apply).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+      reactEnvironment.IS_REACT_ACT_ENVIRONMENT = previousAct;
+      window.removeEventListener(OPEN_SETTINGS_EVENT, open);
+      read.mockRestore();
+      apply.mockRestore();
+      host.remove();
+    }
   });
 });
 
