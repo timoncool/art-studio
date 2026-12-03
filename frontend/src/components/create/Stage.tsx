@@ -1,7 +1,9 @@
-import type { CSSProperties, DragEvent } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Brush, Download, Eraser, Heart, Image as ImageIcon, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
-import { art, type Refusal, type Size } from "../../lib/art";
+import { art, type MemoryExit, type Refusal, type Size } from "../../lib/art";
+import { MEMORY_CONSENT, readPrivacy, setConsent } from "../../lib/consents";
+import ConfirmDialog from "../ConfirmDialog";
 import { useQueue } from "../queue/queueStore";
 import Grain from "./Grain";
 import { exitTime, exitWords, whereWords } from "./memoryExits";
@@ -58,9 +60,43 @@ function Empty() {
  */
 export function MemoryWays({ refusal, again }: { refusal: Refusal; again: Again | null }) {
   const { t } = useTranslation();
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ask, setAsk] = useState<{ exit: MemoryExit; again: Again } | null>(null);
+  const [dontAsk, setDontAsk] = useState(false);
+  const lifetime = useRef<AbortSignal | null>(null);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller.signal;
+    return () => controller.abort();
+  }, []);
   const problems = refusal.problems;
   const exits = problems?.flatMap((problem) => problem.exits);
   const symptoms = refusal.symptoms;
+  const takeExit = async (exit: MemoryExit) => {
+    const signal = lifetime.current;
+    if (!signal || signal.aborted || checking || ask) return;
+    if (exit.kind !== "weights_to_ram" || !again) {
+      await runMemoryExit(exit, again, signal);
+      return;
+    }
+    setChecking(true);
+    setError(null);
+    setDontAsk(false);
+    try {
+      const privacy = await readPrivacy();
+      if (signal.aborted) return;
+      if (privacy.consents.some((consent) => consent.id === MEMORY_CONSENT && consent.given)) {
+        await runMemoryExit(exit, again, signal);
+      } else {
+        setAsk({ exit, again });
+      }
+    } catch (problem) {
+      if (!signal.aborted) setError(problem instanceof Error ? problem.message : String(problem));
+    } finally {
+      if (!signal.aborted) setChecking(false);
+    }
+  };
   if (!problems?.length && !symptoms?.length) return null;
   return (
     <>
@@ -73,10 +109,24 @@ export function MemoryWays({ refusal, again }: { refusal: Refusal; again: Again 
           {exits.map((exit, at) => {
             const timed = exitTime(exit);
             const words = exitWords(exit, timed ? t(timed.key, timed.values ?? {}) : null);
-            return <button key={at} type="button" className="cr-chip" onClick={() => void runMemoryExit(exit, again)}>{t(words.key, words.values ?? {})}</button>;
+            return <button key={at} type="button" className="cr-chip" disabled={checking || ask !== null} onClick={() => void takeExit(exit)}>{t(words.key, words.values ?? {})}</button>;
           })}
         </div>
       ) : null}
+      {error && <p role="alert" className="cr-muted">{t("privacy.failed", { error })}</p>}
+      {ask && <ConfirmDialog title={t("prefs.memory.modes.ram")} message={t("prefs.memory.modeHint.ram")} confirmLabel={t("create.feed.retry")}
+        extra={<label className="inline-flex items-center gap-2 text-[13px] cursor-pointer">
+          <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={dontAsk} onChange={(event) => setDontAsk(event.target.checked)} />
+          {t("consent.dontAsk")}
+        </label>}
+        onCancel={() => setAsk(null)} onConfirm={async () => {
+          const signal = lifetime.current;
+          if (!signal || signal.aborted) return;
+          if (dontAsk) await setConsent(MEMORY_CONSENT, true);
+          if (signal.aborted) return;
+          await runMemoryExit(ask.exit, ask.again, signal);
+          if (!signal.aborted) setAsk(null);
+        }} />}
       {symptoms?.length ? (
         <div className="cr-guide">
           <b>{t("create.memory.whatToDo")}</b>
@@ -162,7 +212,7 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
               {alternative && again && (
                 <button type="button" className="cr-chip" onClick={() => void enqueue({ ...again.recipe, width: alternative.width, height: alternative.height }, alternative)}>{t("create.useSize", { width: alternative.width, height: alternative.height })}</button>
               )}
-              {activity.status === "error" && <MemoryWays refusal={activity.refusal} again={again} />}
+              {activity.status === "error" && <MemoryWays key={JSON.stringify([runningTask?.id, activity.index, activity.jobId])} refusal={activity.refusal} again={again} />}
             </div>
           </div>
         </div>

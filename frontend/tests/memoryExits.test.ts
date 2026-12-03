@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { api, type Selection } from "../src/lib/api";
 import type { MemoryExit, MemoryProblem, ModelCard } from "../src/lib/art";
-import type { PlanLine } from "../src/components/create/createStore";
+import { useCreate, type PlanLine } from "../src/components/create/createStore";
+import { runMemoryExit } from "../src/components/create/useMemoryExit";
 import { blocking, launchProblems, type Fixes, type LaunchState } from "../src/components/create/launch";
 import { applyExit, exitTime, exitWords, memoryProblem, problemWords, whereWords, type ExitHands } from "../src/components/create/memoryExits";
 import type { Words } from "../src/components/create/sections";
@@ -8,6 +10,31 @@ import { idleChoices, limitChoices, reserveSteps } from "../src/components/setti
 import { loadedLine } from "../src/components/shell/memoryPinLogic";
 
 const GIB = 1024 ** 3;
+
+it("does not retry a previous picture after its memory setting request settles", async () => {
+  let finish!: (selection: Selection) => void;
+  const pending = new Promise<Selection>((resolve) => { finish = resolve; });
+  const setSelection = vi.spyOn(api, "setSelection").mockReturnValueOnce(pending);
+  const enqueue = vi.spyOn(useCreate.getState(), "enqueue").mockResolvedValue(true);
+  const size = { width: 512, height: 512 };
+  const again = { recipe: { model: "m", prompt: "old picture" }, size };
+  const selection = new AbortController();
+  try {
+    const retry = runMemoryExit(toRam, again, selection.signal);
+    expect(setSelection).toHaveBeenCalledWith("memory_mode", "ram");
+    selection.abort();
+    finish({ memory_mode: "ram" });
+    await retry;
+    expect(enqueue).not.toHaveBeenCalled();
+
+    setSelection.mockResolvedValueOnce({ memory_mode: "ram" });
+    await runMemoryExit(toRam, again, new AbortController().signal);
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith(again.recipe, size);
+  } finally {
+    setSelection.mockRestore();
+    enqueue.mockRestore();
+  }
+});
 
 const toRam: MemoryExit = { kind: "weights_to_ram", setting: { key: "memory_mode", value: "ram" }, seconds: 120, text: "" };
 const quant = { kind: "smaller_quant", setting: { key: "quant.klein", value: "Q4_K_M" }, quant: { family: "klein", quant: "Q4_K_M", bytes: 3.9 * GIB, installed: false }, text: "" } satisfies MemoryExit;

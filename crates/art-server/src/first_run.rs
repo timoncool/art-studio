@@ -13,8 +13,14 @@ use serde_json::{json, Value};
 use crate::families::{self, Disk, Doc, Fit, Folder, Minimum, PartFile, Presence, Runs};
 use crate::setup::{self, DlError};
 
-pub(crate) use privacy::{consent_ids, privacy_table, Inputs as PrivacyInputs};
+pub(crate) use privacy::{privacy_table, Inputs as PrivacyInputs};
 pub(crate) use saved::{consents, load as saved, update, update_consents, Saved, HOW};
+
+pub(crate) const MEMORY_CONSENT: &str = "memory_weights_to_ram";
+
+pub(crate) fn consent_ids() -> impl Iterator<Item = &'static str> {
+    privacy::consent_ids().into_iter().chain([MEMORY_CONSENT])
+}
 
 /// What the computer is, as the rule needs it: injected, so nothing here reads the hardware.
 pub(crate) struct Machine {

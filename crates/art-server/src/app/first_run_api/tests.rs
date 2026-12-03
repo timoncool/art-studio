@@ -114,12 +114,33 @@ async fn the_privacy_table_and_the_consents_can_be_read_and_changed() {
     assert_eq!(rows.iter().find(|row| row["id"] == "news").unwrap()["on"], false, "the notices are not asked for before the box is ticked");
     assert_eq!(privacy["hub"]["code"], "statistics_off", "{privacy}");
     assert!(privacy["hub"]["detail"].as_str().is_some_and(|detail| !detail.is_empty()), "{privacy}");
-    assert!(privacy["consents"].as_array().unwrap().iter().all(|consent| consent["given"] == false));
+    let consent_states = |answer: &Value| {
+        answer["consents"].as_array().unwrap().iter().map(|consent| {
+            (consent["id"].as_str().unwrap().to_string(), consent["given"].as_bool().unwrap())
+        }).collect::<Vec<_>>()
+    };
+    let expected = |download, memory| vec![("download".to_string(), download), ("memory_weights_to_ram".to_string(), memory)];
+    assert_eq!(consent_states(&privacy), expected(false, false));
+    assert_ne!(privacy["consents"][0]["text"], privacy["consents"][1]["text"]);
+    let (status, memory) = call(&app, local("POST", "/consents/memory_weights_to_ram", Some(json!({ "given": true })))).await;
+    assert_eq!(status, StatusCode::OK, "{memory}");
+    assert_eq!(consent_states(&memory), expected(false, true));
+    assert_eq!(memory["rows"], privacy["rows"]);
     let (status, given) = call(&app, local("POST", "/consents/download", Some(json!({ "given": true })))).await;
     assert_eq!(status, StatusCode::OK, "{given}");
-    assert_eq!(given["consents"][0]["given"], true);
-    let (_, taken_back) = call(&app, local("POST", "/consents/download", Some(json!({ "given": false })))).await;
-    assert_eq!(taken_back["consents"][0]["given"], false);
+    assert_eq!(consent_states(&given), expected(true, true));
+    let (status, revoked) = call(&app, local("POST", "/consents/memory_weights_to_ram", Some(json!({ "given": false })))).await;
+    assert_eq!(status, StatusCode::OK, "{revoked}");
+    assert_eq!(consent_states(&revoked), expected(true, false));
+    drop(app);
+    let app = crate::build_router(crate::AppState::new(root.path()));
+    let (status, reopened) = call(&app, local("GET", "/privacy", None)).await;
+    assert_eq!(status, StatusCode::OK, "{reopened}");
+    assert_eq!(consent_states(&reopened), expected(true, false));
+    assert_eq!(reopened["rows"], privacy["rows"]);
+    let (status, taken_back) = call(&app, local("POST", "/consents/download", Some(json!({ "given": false })))).await;
+    assert_eq!(status, StatusCode::OK, "{taken_back}");
+    assert_eq!(consent_states(&taken_back), expected(false, false));
     let (status, _) = call(&app, local("POST", "/consents/nothing", Some(json!({ "given": true })))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
