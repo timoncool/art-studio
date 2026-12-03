@@ -138,6 +138,7 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
         return coverage ? entry?.coverage : entry?.bitmap;
       }, { scale: 1, x: -x, y: -y });
       const data = sample.getImageData(0, 0, 1, 1).data;
+      if (data[3] === 0) return "transparent";
       return `#${Array.from(data.slice(0, 3), (channel) => channel.toString(16).padStart(2, "0")).join("")}`;
     },
   }));

@@ -161,11 +161,7 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
         if (!on && state.tabs[key]?.incarnation !== incarnation) return;
         current(!on).changeView(key, { temporaryPan: on });
       },
-      setSelection: (selection) => {
-        const state = useCanvas.getState();
-        if (selection === null && state.tabs[key]?.incarnation !== incarnation) return;
-        current(selection === null).changeView(key, { selection });
-      },
+      setSelection: (selection) => current().changeView(key, { selection }),
       setFrame: (frame) => {
         const state = useCanvas.getState();
         if (frame === null && state.tabs[key]?.incarnation !== incarnation) return;
