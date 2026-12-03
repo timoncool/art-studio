@@ -50,6 +50,8 @@ pub(super) const JOURNAL: &[(&str, &str, &str)] = &[
     ("task_duplicate", "create", "image"),
     ("image_create", "create", "image"),
     ("region_edit", "create", "image"),
+    ("control_map_create", "create", "image"),
+    ("control_edit_create", "create", "image"),
     ("image_upscale", "create", "image"),
     ("image_detail_zones", "create", "image"),
     ("text_mask_render", "create", "image"),
@@ -143,6 +145,19 @@ pub(super) fn journal_call(name: &str, target: &str, answer: Option<&Value>) {
     if answer.is_some_and(|a| a.get("done") == Some(&Value::Bool(false)) || a.get("reused") == Some(&Value::Bool(true))) {
         return;
     }
+    let result_id = match name {
+        "control_map_create" => Some("/input/id"),
+        "control_edit_create" => Some("/id"),
+        _ => None,
+    };
+    let target = if let Some(pointer) = result_id {
+        let Some(id) = answer.and_then(|value| value.pointer(pointer)).and_then(Value::as_str) else {
+            return;
+        };
+        id
+    } else {
+        target
+    };
     crate::app::journal::agent_change(verb, kind, target);
 }
 
