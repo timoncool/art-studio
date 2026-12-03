@@ -77,10 +77,46 @@ async fn cloud_stage_policy_is_explicit_persistent_and_shared_with_mcp() {
     assert_eq!(tool(&api, "cloud_policy_get", json!({})).await, local);
     assert!(!policy.exists());
 
-    assert_eq!(request(&api, Method::PUT, "/cloud/policy", Some(cloud.clone())).await, (StatusCode::OK, cloud));
+    let legacy = root.join("first-run.json");
+    let mixed_local = json!({ "mode": "mixed", "stages": { "create": "local", "edit": "local", "upscale": "local" } });
+    let completed_cloud = br#"{"passed":true,"how":"cloud"}"#;
+    for (record, expected) in [
+        (br#"{"passed":false,"how":"cloud"}"#.as_slice(), &local),
+        (br#"{"passed":true,"how":"look_around"}"#.as_slice(), &local),
+        (br#"{"passed":true,"how":"future_choice"}"#.as_slice(), &local),
+        (br#"{"passed":true}"#.as_slice(), &local),
+        (completed_cloud.as_slice(), &cloud),
+        (br#"{"passed":true,"how":"mixed"}"#.as_slice(), &mixed_local),
+    ] {
+        fs::write(&legacy, record).unwrap();
+        assert_eq!(request(&api, Method::GET, "/cloud/policy", None).await, (StatusCode::OK, expected.clone()));
+        assert_eq!(&tool(&api, "cloud_policy_get", json!({})).await, expected);
+        assert!(!policy.exists());
+        assert_eq!(fs::read(&legacy).unwrap().as_slice(), record);
+    }
+
+    let corrupt_legacy = b"{ broken";
+    fs::write(&legacy, corrupt_legacy).unwrap();
+    let (status, error) = request(&api, Method::GET, "/cloud/policy", None).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{error}");
+    assert_eq!(error["error"], "cloud_policy_storage");
+    assert!(!policy.exists());
+    assert_eq!(fs::read(&legacy).unwrap().as_slice(), corrupt_legacy);
+    assert_eq!(request(&api, Method::PUT, "/cloud/policy", Some(cloud.clone())).await, (StatusCode::OK, cloud.clone()));
+    let recovered = fs::read(&policy).unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&recovered).unwrap(), cloud);
+    assert_eq!(fs::read(&legacy).unwrap().as_slice(), corrupt_legacy);
+    assert_eq!(request(&api, Method::GET, "/cloud/policy", None).await, (StatusCode::OK, cloud.clone()));
+    assert_eq!(tool(&api, "cloud_policy_get", json!({})).await, cloud);
+    assert_eq!(fs::read(&policy).unwrap(), recovered);
+
     assert_eq!(request(&api, Method::PUT, "/cloud/policy", Some(mixed.clone())).await, (StatusCode::OK, mixed.clone()));
     assert_eq!(tool(&api, "cloud_policy_get", json!({})).await, mixed);
     let persisted = fs::read(&policy).unwrap();
+    assert_eq!(request(&api, Method::GET, "/cloud/policy", None).await, (StatusCode::OK, mixed.clone()));
+    assert_eq!(tool(&api, "cloud_policy_get", json!({})).await, mixed);
+    assert_eq!(fs::read(&legacy).unwrap().as_slice(), corrupt_legacy);
+    assert_eq!(fs::read(&policy).unwrap(), persisted);
 
     let mut provider = mixed.clone();
     provider["provider"] = json!("unexpected");
@@ -117,6 +153,7 @@ async fn cloud_stage_policy_is_explicit_persistent_and_shared_with_mcp() {
     let reopened = build_router(AppState::new(&root));
     assert_eq!(request(&reopened, Method::GET, "/cloud/policy", None).await, (StatusCode::OK, mixed));
     let corrupt = b"{ broken";
+    fs::write(&legacy, completed_cloud).unwrap();
     fs::write(&policy, corrupt).unwrap();
     for (method, body) in [(Method::GET, None), (Method::PUT, Some(local))] {
         let (status, error) = request(&reopened, method, "/cloud/policy", body).await;
