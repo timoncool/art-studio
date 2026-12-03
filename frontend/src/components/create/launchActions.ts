@@ -1,4 +1,5 @@
 import { art, type Size } from "../../lib/art";
+import i18n from "../../lib/i18n";
 import { useCreate } from "./createStore";
 import { restoreStyleGuidanceWhenReady, useKept } from "./form/kept";
 import { exactRecipe, repeatedSettings, withNewSeeds, type Variation } from "./launch";
@@ -24,7 +25,11 @@ export async function fourVariants(work: string, options: { ahead?: boolean } = 
 
 /** "Repeat exactly": the picture again with its own settings and seed; the form stays as it is. */
 export async function repeatExactly(work: string, options: { ahead?: boolean } = {}): Promise<void> {
-  await useCreate.getState().queue(async () => exactRecipe(await art.work(work)), sizeOf(work), options);
+  await useCreate.getState().queue(async () => {
+    const recipe = exactRecipe(await art.work(work));
+    if (!recipe) throw new Error(i18n.t("viewer.steps.cannotRepeat"));
+    return recipe;
+  }, sizeOf(work), options);
 }
 
 /** "Repeat the settings": the picture's prompt, steps, seed and sections go to the form; its size and a model that is not installed do not. */

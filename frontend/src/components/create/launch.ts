@@ -6,6 +6,7 @@ import { settingsFrom, type Kept, type Settings } from "./form/settings";
 import { memoryProblem } from "./memoryExits";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import type { Problem, Words } from "./sections";
+import { isAdvancedUpscaleRecipe } from "../upscale/upscaleState";
 
 type LaunchInputs = Pick<Recipe, "references">;
 
@@ -392,7 +393,14 @@ export function withNewSeeds(work: Pick<Work, "recipe">, count: number, prompt =
 }
 
 /** "Repeat exactly": the picture's recipe with the picture's own seed, once. */
-export function exactRecipe(work: Pick<Work, "recipe" | "origin">): Recipe {
+export function exactRecipe(work: Pick<Work, "recipe" | "origin">): Recipe | null {
+  if (isAdvancedUpscaleRecipe(work.recipe)) {
+    const { options } = work.recipe;
+    const savedSeed = options && typeof options === "object" && "seed" in options ? options.seed : undefined;
+    const seed = work.origin.seed;
+    if (!Number.isSafeInteger(seed) || seed < 0 ||
+      (typeof savedSeed === "number" && (!Number.isSafeInteger(savedSeed) || savedSeed < 0))) return null;
+  }
   return { ...reusable(work.recipe), seed: work.origin.seed, count: 1 };
 }
 
