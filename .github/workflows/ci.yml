@@ -188,6 +188,12 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Check SDCPP adapter and catalogue metadata
+        working-directory: .
+        run: |
+          node scripts/check-sdcpp-abi-manifest.mjs
+          node scripts/check-sdcpp-lock-manifest.mjs
+          node --test scripts/check-sdcpp-abi-manifest.test.mjs scripts/check-sdcpp-lock-manifest.test.mjs
       - run: npm ci --no-audit --no-fund
       - name: Build
         run: npm run build
