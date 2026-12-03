@@ -75,6 +75,11 @@ pub struct FrameSample {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ScheduleError {
+    #[error("{format}: {detail}")]
+    Import {
+        format: &'static str,
+        detail: String,
+    },
     #[error("max_frames must be in 1..={MAX_FRAMES}, got {0}")]
     FrameCount(u32),
     #[error("frame {frame} is outside the schedule of {max_frames} frames")]
