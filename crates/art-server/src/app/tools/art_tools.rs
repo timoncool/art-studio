@@ -33,6 +33,7 @@ fn recipe_properties() -> Value {
         "steps": { "type": "integer", "minimum": 1 },
         "seed": { "type": "integer", "minimum": 0, "description": "absent asks for a new one; the pictures of one task take the seeds that follow it" },
         "count": { "type": "integer", "minimum": 1, "maximum": 64, "description": "how many pictures, 1 by default" },
+        "loopback_count": { "type": "integer", "minimum": 1, "maximum": 64, "description": "number of serial stages, 1 by default. More than 1 needs count 1 and a refine or edit of a source picture; each stage uses the preceding finished work as its source" },
         "guidance": { "type": "number" },
         "sampler": { "type": "string" },
         "scheduler": { "type": "string" },
@@ -146,7 +147,7 @@ fn vision_text_field() -> Value {
 fn recipe(args: &Value) -> Result<Value, String> {
     let mut recipe = Map::new();
     recipe.insert("model".into(), json!(text(args, "model")?));
-    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "guidance", "sampler", "scheduler", "variants", "template"] {
+    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "loopback_count", "guidance", "sampler", "scheduler", "variants", "template"] {
         if let Some(value) = args.get(key).filter(|value| !value.is_null()) {
             recipe.insert(key.into(), value.clone());
         }

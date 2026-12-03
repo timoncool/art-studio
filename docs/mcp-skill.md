@@ -332,6 +332,9 @@ Neither tool changes the source or the text layer, and a refusal never switches 
 2. `image_plan` with the recipe: it answers the defaults it filled and whether the picture fits the memory. A
    refused size comes with the size the model takes instead.
 3. `image_create`: one job per picture. `studio_wait` with a `job_id`; the finished job's result names its work.
+   For a serial refinement or edit, pass a source picture and `loopback_count` from 2 through 64 with
+   `count: 1`. Each stage uses the preceding finished work as its source. A failure or cancellation stops
+   the chain and keeps earlier finished works. Omitting `loopback_count` keeps the ordinary one-stage recipe.
 4. `work_image` to see it. To change it, `image_create` again with `source_work` and an operation: `refine`
    redraws it by `strength`, `fill` redraws what a mask covers (`mask_input` from `input_add`), `extend` adds new
    edges (`extend_left` and the other sides, in pixels), `upscale` enlarges it. Every result is a new work;
