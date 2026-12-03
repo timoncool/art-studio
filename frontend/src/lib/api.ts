@@ -98,7 +98,7 @@ export type FirstRunReport = {
   sets: FirstRunSet[];
 };
 export type PrivacyRow = { id: string; what: string; to: string; on: boolean; how_off: string };
-export type ConsentId = "download";
+export type ConsentId = "download" | "memory_weights_to_ram";
 /** `hub`: why the studios' hub cannot be reached now (code `offline` or `statistics_off`), null when it can. */
 export type Privacy = { rows: PrivacyRow[]; consents: { id: ConsentId; given: boolean; text: string }[]; hub: { code: string; detail: string } | null };
 export type ImportResult = { imported: string[]; files: number; errors: string[]; status: SetupStatus };

@@ -1,17 +1,12 @@
 import { useEffect, useState } from "react";
-import { api, SELECTION_CHANGED, type ConsentId as ApiConsentId, type Privacy as ApiPrivacy } from "./api";
+import { api, SELECTION_CHANGED, type ConsentId, type Privacy } from "./api";
 import { HUB_CHANGED } from "./studioHub";
 
 const CHANGED = "art:consents-changed";
 
-export const MEMORY_CONSENT = "memory_weights_to_ram";
-type ConsentId = ApiConsentId | typeof MEMORY_CONSENT;
-export type Privacy = Omit<ApiPrivacy, "consents"> & {
-  consents: (Omit<ApiPrivacy["consents"][number], "id"> & { id: ConsentId })[];
-};
+export const MEMORY_CONSENT = "memory_weights_to_ram" satisfies ConsentId;
 
-export const readPrivacy: () => Promise<Privacy> = api.privacy;
-const postConsent = api.setConsent as (id: ConsentId, given: boolean) => Promise<Privacy>;
+export const readPrivacy = () => api.privacy();
 
 /** What leaves the computer and the consents given with "do not ask again"; read again after a change. */
 export function usePrivacy(): { privacy: Privacy | null; error: string | null } {
@@ -42,6 +37,6 @@ export function useConsent(id: ConsentId): { given: boolean; loading: boolean } 
 }
 
 export async function setConsent(id: ConsentId, given: boolean): Promise<void> {
-  await postConsent(id, given);
+  await api.setConsent(id, given);
   window.dispatchEvent(new Event(CHANGED));
 }

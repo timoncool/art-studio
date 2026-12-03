@@ -5,6 +5,7 @@ import { useCreate, type TaskView, type UnitView } from "../src/components/creat
 import { MemoryWays } from "../src/components/create/Stage";
 import { againOf } from "../src/components/create/useMemoryExit";
 import { api } from "../src/lib/api";
+import { MEMORY_CONSENT } from "../src/lib/consents";
 import type { MemoryExit, MemoryProblem, ModelCard, Recipe, Refusal, Size } from "../src/lib/art";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -81,11 +82,28 @@ describe("a way out under a failed picture", () => {
     expect([state.modelId, state.prompt, state.exactSize]).toEqual([form.id, "a red kite", useCreate.getInitialState().exactSize]);
   });
 
-  it("sets the memory mode and sends the same picture again", async () => {
+  it("asks before changing the memory mode and sends the same picture once confirmed", async () => {
+    vi.spyOn(api, "privacy").mockResolvedValue({ rows: [], consents: [], hub: null });
     const { enqueue, setSelection, buttons } = setUp();
     await click(buttons[1]);
-    expect(setSelection).toHaveBeenCalledWith("memory_mode", "ram");
-    expect(enqueue).toHaveBeenCalledWith({ ...failedRecipe, seed: 11, count: 1 }, { width: 1024, height: 1024 });
+    expect(setSelection).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+    const dialog = host.querySelector('[role="alertdialog"]');
+    expect(dialog).not.toBeNull();
+    await click(dialog!.querySelectorAll("button")[1]);
+    expect(setSelection).toHaveBeenCalledExactlyOnceWith("memory_mode", "ram");
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith({ ...failedRecipe, seed: 11, count: 1 }, { width: 1024, height: 1024 });
+  });
+
+  it("uses remembered consent without opening the confirmation again", async () => {
+    vi.spyOn(api, "privacy").mockResolvedValue({
+      rows: [], hub: null, consents: [{ id: MEMORY_CONSENT, given: true, text: "" }],
+    });
+    const { enqueue, setSelection, buttons } = setUp();
+    await click(buttons[1]);
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(setSelection).toHaveBeenCalledExactlyOnceWith("memory_mode", "ram");
+    expect(enqueue).toHaveBeenCalledTimes(1);
   });
 
   it("decodes that picture in tiles and leaves the form's own values", async () => {
