@@ -5,6 +5,7 @@ import { createInstance } from "i18next";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MemoryStatus } from "../src/lib/art";
 import en from "../src/locales/en.json";
 
 vi.stubGlobal("fetch", () => new Promise(() => {}));
@@ -17,6 +18,9 @@ const { default: LayoutTabs } = await import("../src/components/shell/LayoutTabs
 const { default: HelpPanel } = await import("../src/components/shell/HelpPanel");
 const { default: PanelHelp } = await import("../src/components/shell/PanelHelp");
 const { default: AccentPicker } = await import("../src/components/settings/AccentPicker");
+const { default: MemorySection } = await import("../src/components/settings/MemorySection");
+const { api, ApiError } = await import("../src/lib/api");
+const { art, ArtError } = await import("../src/lib/art");
 const { putSwatchTokens, token } = await import("./themeTokens");
 const { default: Rail } = await import("../src/components/shell/Rail");
 const { default: TopBar } = await import("../src/components/shell/TopBar");
@@ -396,6 +400,123 @@ describe("help mode", () => {
     useFrame.getState().setHints(true);
     expect(document.documentElement.dataset.hints).toBe("on");
     expect(localStorage.getItem("art-studio:hints")).toBe("on");
+  });
+});
+
+describe("field help in Memory Settings", () => {
+  const words = en.prefs.memory;
+  const memory: MemoryStatus = {
+    rules: { mode: "ram", reserve_bytes: 1024 ** 3, limit_bytes: null, idle: 600, pin: false, weights: "full" },
+    limits: { vram_reserve_mb: [0, 8192], vram_limit_mb: [0, 8192], idle_unload_seconds: [0, 3600] },
+    cards: [],
+    ram: { total_bytes: 32 * 1024 ** 3, free_bytes: 16 * 1024 ** 3 },
+    budget: { card_bytes: null, ram_bytes: 16 * 1024 ** 3 },
+    status: { busy: false, loaded: null },
+    driver: null,
+    measures: [],
+    quants: [{ family: "test", name: "Test model", quant: "Q8", in_use: true }],
+    last_run: null,
+  };
+
+  beforeEach(() => { vi.spyOn(art, "models").mockResolvedValue([]); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("opens each field's localized help by keyboard without writing settings", async () => {
+    vi.spyOn(art, "memory").mockResolvedValue(memory);
+    const fetch = vi.spyOn(globalThis, "fetch");
+    await mount(MemorySection);
+
+    const labels = Array.from(document.querySelectorAll<HTMLLabelElement>("[data-settings-part=memory] label"));
+    const fields = [
+      [words.mode, words.modeHint.ram], [words.reserve, words.reserveHint], [words.limit, words.limitHint],
+      [words.idle, words.idleHint], [words.weights, words.weightsHint.full], [words.calibration, words.calibrationHint],
+    ];
+    expect(labels.map((label) => label.textContent)).toEqual(fields.map(([label]) => label));
+
+    const markName = (label: string) => `${en.a11y.fieldHelp}: ${label}`;
+    for (const [index, [label, description]] of fields.entries()) {
+      const control = labels[index].control;
+      if (!(control instanceof HTMLInputElement || control instanceof HTMLSelectElement)) {
+        throw new Error(`Expected an input or select for "${label}"`);
+      }
+      expect(control.labels).toHaveLength(1);
+      expect(control.labels?.[0]).toBe(labels[index]);
+      expect(control.labels?.[0].textContent).toBe(label);
+      expect(control.hasAttribute("aria-label")).toBe(false);
+      expect(control.hasAttribute("aria-labelledby")).toBe(false);
+      expect(document.getElementById(control.getAttribute("aria-describedby")!.split(" ")[0])?.textContent).toBe(description);
+      expect(labels[index].nextElementSibling).toBe(named(markName(label)));
+    }
+
+    const pin = document.querySelector('[role="switch"]')!;
+    const pinLabel = document.getElementById(pin.getAttribute("aria-labelledby")!);
+    expect(pinLabel?.textContent).toBe(words.pin);
+    expect(pinLabel?.nextElementSibling).toBe(named(words.pinHint));
+    expect(document.getElementById(pin.getAttribute("aria-describedby")!)?.textContent).toBe(words.pinHint);
+    expect(named(words.pinHint)?.closest("button, label")).toBeNull();
+    expect(document.querySelectorAll("[data-settings-part=memory] .hint-mark")).toHaveLength(7);
+    expect(Array.from(document.querySelectorAll("[data-settings-part=memory] button:not([role])")).map((button) => button.textContent))
+      .toEqual([words.calibrate, words.quantAuto]);
+
+    const tooltip = () => document.querySelector('[role="tooltip"]');
+    for (const [name, description] of [...fields.map(([label, text]) => [markName(label), text]), [words.pinHint, words.pinHint]]) {
+      const mark = named(name);
+      if (!(mark instanceof HTMLElement)) throw new Error(`Missing help control "${name}"`);
+      expect(mark.getAttribute("role")).toBe("button");
+      expect(mark.tabIndex).toBe(0);
+      expect(tooltip()).toBeNull();
+      await act(async () => mark.focus());
+      expect(document.activeElement).toBe(mark);
+      expect(tooltip()?.textContent).toBe(description);
+      await act(async () => mark.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+      expect(tooltip()).toBeNull();
+      expect(document.activeElement).toBe(mark);
+      await act(async () => mark.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+      expect(tooltip()?.textContent).toBe(description);
+      expect(mark.getAttribute("aria-describedby")).toBe(tooltip()?.id);
+      await act(async () => mark.blur());
+    }
+    expect(pin.getAttribute("aria-checked")).toBe("false");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps focus on the reserve input when the service rejects its value", async () => {
+    const reason = "The reserve is outside the allowed range";
+    const code = "memory.invalid_reserve";
+    vi.spyOn(art, "memory").mockResolvedValue(memory);
+    const save = vi.spyOn(api, "setSelection").mockRejectedValue(new ApiError(code, reason));
+    await mount(MemorySection);
+
+    const reserve = document.querySelector('[data-settings-part=memory] input[type="range"]');
+    if (!(reserve instanceof HTMLInputElement)) throw new Error("Missing reserve slider");
+    await act(async () => reserve.focus());
+    expect(document.activeElement).toBe(reserve);
+    await type(reserve, "1536");
+    await act(async () => reserve.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", bubbles: true })));
+
+    expect(save).toHaveBeenCalledExactlyOnceWith("vram_reserve_mb", "1536");
+    expect(document.querySelector('[data-settings-part=memory] [role="alert"] span')?.textContent)
+      .toBe(`${words.failed.replace("{{reason}}", reason)} (${code})`);
+    expect(document.activeElement).toBe(reserve);
+    expect(reserve.value).toBe("1024");
+  });
+
+  it("shows the refusal and retry without fields or help until the rules load", async () => {
+    const reason = "The rules could not be loaded";
+    const code = "memory.rules_unavailable";
+    const read = vi.spyOn(art, "memory").mockRejectedValueOnce(new ArtError(code, reason, {})).mockResolvedValue(memory);
+    await mount(MemorySection);
+
+    const alert = () => document.querySelector('[data-settings-part=memory] [role="alert"]');
+    expect(alert()?.querySelector("span")?.textContent).toBe(`${words.failed.replace("{{reason}}", reason)} (${code})`);
+    expect(document.querySelector('[data-settings-part=memory] :is(label, select, input, [role="switch"], .hint-mark)')).toBeNull();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    const retry = alert()?.querySelector("button");
+    expect(retry?.textContent).toBe(en.memory.retry);
+    await click(retry);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(alert()).toBeNull();
+    expect(document.querySelectorAll("[data-settings-part=memory] .hint-mark")).toHaveLength(7);
   });
 });
 

@@ -4,6 +4,7 @@ import { Gauge, Layers, Loader2, MemoryStick, Pin, RotateCcw, Ruler, Scale, Shri
 import { api, postCoded } from "../../lib/api";
 import { art, type MemoryStatus, type ModelCard } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
+import Hint from "../Hint";
 import { failureOf, type Failure } from "../shell/memoryPinLogic";
 import { MODES, gigabytes, idleChoices, limitChoices, reserveSteps } from "./memoryLogic";
 import SettingSwitch from "./SettingSwitch";
@@ -105,8 +106,17 @@ export default function MemorySection() {
   const stale = memory.measures.some((measure) => measure.stale);
   const last = memory.last_run;
   const row = "flex items-center gap-3 px-3 py-2.5";
-  const title = "block text-[13px] font-medium";
+  const title = "text-[13px] font-medium";
   const hint = "block text-[11px] leading-snug text-[var(--color-muted)]";
+  const hints = {
+    mode: t(`prefs.memory.modeHint.${rules.mode}`),
+    reserve: t("prefs.memory.reserveHint"),
+    limit: t("prefs.memory.limitHint"),
+    idle: t("prefs.memory.idleHint"),
+    pin: t("prefs.memory.pinHint"),
+    weights: t(`prefs.memory.weightsHint.${rules.weights}`),
+    model: t("prefs.memory.calibrationHint"),
+  };
 
   return (
     <section data-settings-part="memory" className="max-w-2xl mt-4 space-y-2">
@@ -120,21 +130,23 @@ export default function MemorySection() {
       <div className="rounded-lg border border-[var(--color-border)] divide-y divide-[var(--color-border)] bg-[var(--color-surface-2)]/40">
         <div className={row}>
           <Layers size={15} className="shrink-0 text-[var(--color-accent-2)]" />
-          <label htmlFor={ids.mode} className="min-w-0 flex-1">
-            <span className={title}>{t("prefs.memory.mode")}</span>
-            <span className={hint}>{t(`prefs.memory.modeHint.${rules.mode}`)}</span>
-          </label>
-          <select id={ids.mode} className={SELECT} value={rules.mode} disabled={saving === "memory_mode"} onChange={(event) => void change("memory_mode", event.target.value)}>
+          <div className="min-w-0 flex-1">
+            <label htmlFor={ids.mode} className={title}>{t("prefs.memory.mode")}</label>
+            <Hint label={t("prefs.memory.mode")} text={hints.mode} />
+            <span id={`${ids.mode}-hint`} className={hint}>{hints.mode}</span>
+          </div>
+          <select id={ids.mode} aria-describedby={`${ids.mode}-hint`} className={SELECT} value={rules.mode} disabled={saving === "memory_mode"} onChange={(event) => void change("memory_mode", event.target.value)}>
             {MODES.map((mode) => <option key={mode} value={mode}>{t(`prefs.memory.modes.${mode}`)}</option>)}
           </select>
         </div>
         <div className={row}>
           <Gauge size={15} className="shrink-0 text-[var(--color-accent-2)]" />
-          <label htmlFor={ids.reserve} className="min-w-0 flex-1">
-            <span className={title}>{t("prefs.memory.reserve")}</span>
-            <span className={hint}>{t("prefs.memory.reserveHint")}</span>
-          </label>
-          <input id={ids.reserve} type="range" className="shrink-0 w-32 accent-[var(--color-accent)]" {...reserveSteps(reserveMin, reserveMax)} value={shownReserve}
+          <div className="min-w-0 flex-1">
+            <label htmlFor={ids.reserve} className={title}>{t("prefs.memory.reserve")}</label>
+            <Hint label={t("prefs.memory.reserve")} text={hints.reserve} />
+            <span id={`${ids.reserve}-hint`} className={hint}>{hints.reserve}</span>
+          </div>
+          <input id={ids.reserve} aria-describedby={`${ids.reserve}-hint`} type="range" className="shrink-0 w-32 accent-[var(--color-accent)]" {...reserveSteps(reserveMin, reserveMax)} value={shownReserve}
             onChange={(event) => setReserve(Number(event.target.value))}
             onPointerUp={() => { if (reserve != null) void change("vram_reserve_mb", String(reserve)).then(() => setReserve(null)); }}
             onKeyUp={() => { if (reserve != null) void change("vram_reserve_mb", String(reserve)).then(() => setReserve(null)); }} />
@@ -142,11 +154,12 @@ export default function MemorySection() {
         </div>
         <div className={row}>
           <Ruler size={15} className="shrink-0 text-[var(--color-accent-2)]" />
-          <label htmlFor={ids.limit} className="min-w-0 flex-1">
-            <span className={title}>{t("prefs.memory.limit")}</span>
-            <span className={hint}>{t("prefs.memory.limitHint")}</span>
-          </label>
-          <select id={ids.limit} className={SELECT} value={limit} disabled={saving === "vram_limit_mb"} onChange={(event) => void change("vram_limit_mb", event.target.value)}>
+          <div className="min-w-0 flex-1">
+            <label htmlFor={ids.limit} className={title}>{t("prefs.memory.limit")}</label>
+            <Hint label={t("prefs.memory.limit")} text={hints.limit} />
+            <span id={`${ids.limit}-hint`} className={hint}>{hints.limit}</span>
+          </div>
+          <select id={ids.limit} aria-describedby={`${ids.limit}-hint`} className={SELECT} value={limit} disabled={saving === "vram_limit_mb"} onChange={(event) => void change("vram_limit_mb", event.target.value)}>
             {limitChoices(limit).map((megabytes) => (
               <option key={megabytes} value={megabytes}>{megabytes === 0 ? t("prefs.memory.limitOff") : `${(megabytes / 1024).toFixed(megabytes % 1024 === 0 ? 0 : 1)} ${t("units.gb")}`}</option>
             ))}
@@ -154,40 +167,43 @@ export default function MemorySection() {
         </div>
         <div className={row}>
           <Timer size={15} className="shrink-0 text-[var(--color-accent-2)]" />
-          <label htmlFor={ids.idle} className="min-w-0 flex-1">
-            <span className={title}>{t("prefs.memory.idle")}</span>
-            <span className={hint}>{t("prefs.memory.idleHint")}</span>
-          </label>
-          <select id={ids.idle} className={SELECT} value={idle} disabled={saving === "idle_unload_seconds" || rules.pin} onChange={(event) => void change("idle_unload_seconds", event.target.value)}>
+          <div className="min-w-0 flex-1">
+            <label htmlFor={ids.idle} className={title}>{t("prefs.memory.idle")}</label>
+            <Hint label={t("prefs.memory.idle")} text={hints.idle} />
+            <span id={`${ids.idle}-hint`} className={hint}>{hints.idle}</span>
+          </div>
+          <select id={ids.idle} aria-describedby={`${ids.idle}-hint`} className={SELECT} value={idle} disabled={saving === "idle_unload_seconds" || rules.pin} onChange={(event) => void change("idle_unload_seconds", event.target.value)}>
             {idleChoices(idle).map((seconds) => (
               <option key={seconds} value={seconds}>{seconds === 0 ? t("prefs.memory.idleNever") : t("prefs.memory.minutes", { count: Math.round(seconds / 60) })}</option>
             ))}
           </select>
         </div>
-        <SettingSwitch icon={Pin} label={t("prefs.memory.pin")} hint={t("prefs.memory.pinHint")} on={rules.pin} busy={saving === "pin_model"}
+        <SettingSwitch icon={Pin} label={t("prefs.memory.pin")} hint={hints.pin} tip={hints.pin} on={rules.pin} busy={saving === "pin_model"}
           onToggle={() => void change("pin_model", rules.pin ? "off" : "on")} />
         <div className={row}>
           <Scale size={15} className="shrink-0 text-[var(--color-accent-2)]" />
-          <label htmlFor={ids.weights} className="min-w-0 flex-1">
-            <span className={title}>{t("prefs.memory.weights")}</span>
-            <span className={hint}>{t(`prefs.memory.weightsHint.${rules.weights}`)}</span>
-          </label>
-          <select id={ids.weights} className={SELECT} value={rules.weights} disabled={saving === "weights"} onChange={(event) => void change("weights", event.target.value)}>
+          <div className="min-w-0 flex-1">
+            <label htmlFor={ids.weights} className={title}>{t("prefs.memory.weights")}</label>
+            <Hint label={t("prefs.memory.weights")} text={hints.weights} />
+            <span id={`${ids.weights}-hint`} className={hint}>{hints.weights}</span>
+          </div>
+          <select id={ids.weights} aria-describedby={`${ids.weights}-hint`} className={SELECT} value={rules.weights} disabled={saving === "weights"} onChange={(event) => void change("weights", event.target.value)}>
             <option value="quant">{t("prefs.memory.weightsQuant")}</option>
             <option value="full">{t("prefs.memory.weightsFull")}</option>
           </select>
         </div>
         <div className={row}>
           <MemoryStick size={15} className="shrink-0 text-[var(--color-accent-2)]" />
-          <label htmlFor={ids.model} className="min-w-0 flex-1">
-            <span className={title}>{t("prefs.memory.calibration")}</span>
-            <span className={hint}>{t("prefs.memory.calibrationHint")}</span>
-            <span className={hint}>{t("prefs.memory.measured", { count: memory.measures.filter((measure) => measure.calibrated).length })}</span>
+          <div className="min-w-0 flex-1">
+            <label htmlFor={ids.model} className={title}>{t("prefs.memory.calibration")}</label>
+            <Hint label={t("prefs.memory.calibration")} text={hints.model} />
+            <span id={`${ids.model}-hint`} className={hint}>{hints.model}</span>
+            <span id={`${ids.model}-measured`} className={hint}>{t("prefs.memory.measured", { count: memory.measures.filter((measure) => measure.calibrated).length })}</span>
             <span role="status" className="block text-[11px] text-[var(--color-warn)] first-letter:uppercase">
               {unmeasuredModel === chosen && t("runs.noPeak")}
             </span>
-          </label>
-          <select id={ids.model} className={`${SELECT} max-w-[10rem]`} value={chosen} disabled={calibrating || models.length === 0} onChange={(event) => setModel(event.target.value)}>
+          </div>
+          <select id={ids.model} aria-describedby={`${ids.model}-hint ${ids.model}-measured`} className={`${SELECT} max-w-[10rem]`} value={chosen} disabled={calibrating || models.length === 0} onChange={(event) => setModel(event.target.value)}>
             {models.map((card) => <option key={card.id} value={card.id}>{card.name}</option>)}
           </select>
           <button type="button" onClick={() => void calibrate()} disabled={!chosen || calibrating || memory.status.busy}
@@ -200,7 +216,7 @@ export default function MemorySection() {
           <div key={chosen.family} className={row} data-quant={chosen.family}>
             <Shrink size={15} className="shrink-0 text-[var(--color-accent-2)]" />
             <span className="min-w-0 flex-1">
-              <span className={title}>{t("prefs.memory.quants")}</span>
+              <span className={`block ${title}`}>{t("prefs.memory.quants")}</span>
               <span className={`${hint} mono`}>{chosen.name} · {chosen.quant}</span>
               <span className={hint}>{chosen.in_use ? t("prefs.memory.quantsHint") : t("prefs.memory.quantWaiting")}</span>
             </span>
