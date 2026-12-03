@@ -20,6 +20,7 @@ import { searchOperationLabel } from "../create/search/searchLabels";
 import { isFiltered } from "../create/search/worksQuery";
 import { useLibraryNav } from "./libraryNav";
 import { subscribeLibraryTrash, useLibraryBatch, useLibrarySearch, useLibraryTrash } from "./librarySearch";
+import LibrarySavedViews from "./LibrarySavedViews";
 import LibraryTrashNotice from "./LibraryTrashNotice";
 import LibraryGrid from "./LibraryGrid";
 import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
@@ -106,6 +107,8 @@ export default function LibraryScreen() {
   const selectedIds = new Set(visibleSelection.cells);
   const selectedWorks = visibleWorks.filter(({ id }) => selectedIds.has(id));
   const phase = useLibrarySearch((state) => state.phase);
+  const searchState = useLibrarySearch((state) => state.state);
+  const applySearchState = useLibrarySearch((state) => state.applyState);
   const queryIssue = useLibrarySearch((state) => state.queryIssue);
   const invalidWords = useLibrarySearch((state) => state.queryIssue ? state.state.words : "");
   const filtered = useLibrarySearch((state) => isFiltered(state.state));
@@ -314,6 +317,7 @@ export default function LibraryScreen() {
           </div>
         </details>
       </div>
+      <LibrarySavedViews state={searchState} onApply={applySearchState} canSave={!queryIssue} />
       {queryIssue && (
         <p id={dateIssueId} role="alert" className="cr-note warn wrap-anywhere">
           {t(queryIssue.reason === "date" ? "library.searchDateInvalid" : "library.searchDateRange")}

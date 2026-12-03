@@ -1413,6 +1413,20 @@
     }
   },
   "library": {
+    "savedViews": {
+      "label": "Pesquisas salvas",
+      "name": "Nome da pesquisa",
+      "save": "Salvar pesquisa",
+      "empty": "Ainda não há pesquisas salvas.",
+      "apply": "Aplicar {{name}}",
+      "remove": "Remover {{name}}",
+      "saved": "Pesquisa «{{name}}» salva.",
+      "applied": "Pesquisa «{{name}}» aplicada.",
+      "removed": "Pesquisa «{{name}}» removida.",
+      "limit": "Você pode salvar até {{count}} pesquisas.",
+      "readFailed": "Não foi possível ler as pesquisas salvas.",
+      "writeFailed": "Não foi possível salvar as alterações."
+    },
     "searchDateInvalid": "Informe uma data válida no formato AAAA-MM-DD ou use date:today ou to:yesterday.",
     "searchDateRange": "As datas não coincidem. Verifique a pesquisa e o filtro de data.",
     "markFailed": "Não foi possível salvar a avaliação.",

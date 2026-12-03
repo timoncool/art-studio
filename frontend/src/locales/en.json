@@ -1399,6 +1399,20 @@
     }
   },
   "library": {
+    "savedViews": {
+      "label": "Saved searches",
+      "name": "Search name",
+      "save": "Save current search",
+      "empty": "No saved searches yet.",
+      "apply": "Apply {{name}}",
+      "remove": "Remove {{name}}",
+      "saved": "Saved {{name}}.",
+      "applied": "Applied {{name}}.",
+      "removed": "Removed {{name}}.",
+      "limit": "You can keep up to {{count}} saved searches.",
+      "readFailed": "Saved searches could not be read.",
+      "writeFailed": "The change could not be saved."
+    },
     "searchDateInvalid": "Use a valid date in YYYY-MM-DD format, or use date:today or to:yesterday.",
     "searchDateRange": "These dates have no days in common. Check the date tokens and the When filter.",
     "markFailed": "Couldn't save the rating.",

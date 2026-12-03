@@ -1413,6 +1413,20 @@
     }
   },
   "library": {
+    "savedViews": {
+      "label": "Búsquedas guardadas",
+      "name": "Nombre de la búsqueda",
+      "save": "Guardar búsqueda",
+      "empty": "Aún no hay búsquedas guardadas.",
+      "apply": "Aplicar {{name}}",
+      "remove": "Eliminar {{name}}",
+      "saved": "Se guardó «{{name}}».",
+      "applied": "Se aplicó «{{name}}».",
+      "removed": "Se eliminó «{{name}}».",
+      "limit": "Puedes guardar hasta {{count}} búsquedas.",
+      "readFailed": "No se pudieron leer las búsquedas guardadas.",
+      "writeFailed": "No se pudieron guardar los cambios."
+    },
     "searchDateInvalid": "Escribe una fecha válida con formato AAAA-MM-DD o usa date:today o to:yesterday.",
     "searchDateRange": "No hay días en común. Comprueba la búsqueda y el filtro de fecha.",
     "markFailed": "No se pudo guardar la valoración.",

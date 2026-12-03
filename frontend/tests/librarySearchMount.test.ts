@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showInLibrary } from "../src/components/library/libraryNav";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch } from "../src/components/library/librarySearch";
+import { SAVED_VIEWS_KEY, saveLibraryView } from "../src/components/library/savedViewsStorage";
 import { createWorksSearch } from "../src/components/create/search/searchStore";
 import { useProjects } from "../src/components/projects/projectStore";
 import type { LightboxProps } from "../src/components/viewer/Lightbox";
@@ -25,6 +26,7 @@ let host: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   useLibrarySearch.setState(useLibrarySearch.getInitialState());
+  localStorage.removeItem(SAVED_VIEWS_KEY);
 });
 
 afterEach(() => {
@@ -102,6 +104,26 @@ describe("work search mounted in Library", () => {
     expect(viewer()?.dataset.viewing).toBe(match.id);
     await click(action("Close viewer"));
     expect(document.activeElement).toBe(tile);
+  });
+
+  it("restores a saved search and every filter in one request", async () => {
+    const saved = saveLibraryView("Fox favorites", {
+      words: "fox from:2026-07-14", rating: "liked", models: ["test"], operations: ["upscale"], when: "all", scope: "all",
+    });
+    expect(saved).toHaveProperty("views");
+    const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([work("previous", 2)]))
+      .mockResolvedValueOnce(page([work("saved result", 1)]));
+    await mount();
+    const summary = [...host.querySelectorAll("summary")].find((item) => item.textContent === en.library.savedViews.label);
+    expect(summary).toBeDefined();
+    await click(summary);
+    await click(host.querySelector<HTMLButtonElement>('[aria-label="Apply Fox favorites"]')!);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenLastCalledWith({
+      q: "fox", since: midnight(14), favorite: true, model: ["test"], operation: ["upscale"], facets: true, limit: 60,
+    }, false);
+    expect(input().value).toBe("fox from:2026-07-14");
+    expect(tiles().map((tile) => tile.dataset.workId)).toEqual(["saved result"]);
   });
 
   it("appends a later page and focuses its first real tile even for a CSS-sensitive ID", async () => {
