@@ -18,7 +18,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use compose::compose;
-use expand::{check, enumerate, random, tidy_lines, Env};
+use expand::{check, enumerate, random, random_with_origins, tidy_lines, Env};
 use syntax::{parse, strip_comments, Template};
 
 pub(crate) use error::PromptError;
@@ -62,6 +62,12 @@ pub(crate) struct Launch {
     pub(crate) negative_dropped: Vec<String>,
 }
 
+#[derive(Serialize)]
+pub(crate) struct StyleRanges {
+    prompt: Vec<[usize; 2]>,
+    negative: Vec<[usize; 2]>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct Variant {
     pub(crate) n: u32,
@@ -90,6 +96,7 @@ pub(crate) struct Prompts {
 struct Plan {
     prompt: Template,
     negative: Option<Template>,
+    typed_groups: [Option<usize>; 2],
     clean: String,
     styled: bool,
     dropped: Vec<String>,
@@ -149,7 +156,26 @@ impl Prompts {
         if let Some(negative) = &composed.negative {
             check(negative, env)?;
         }
-        Ok(Plan { prompt: composed.prompt, negative: composed.negative, clean: tidy_lines(&strip_comments(ask.prompt)), styled: !chosen.is_empty(), dropped })
+        Ok(Plan {
+            prompt: composed.prompt,
+            negative: composed.negative,
+            typed_groups: composed.typed_groups,
+            clean: tidy_lines(&strip_comments(ask.prompt)),
+            styled: !chosen.is_empty(),
+            dropped,
+        })
+    }
+
+    pub(crate) fn compose_preview(&self, ask: &Ask, seed: u64) -> Result<(Launch, StyleRanges), PromptError> {
+        let env = Env::new(&self.wildcards);
+        let plan = self.plan(ask, &env)?;
+        let parts = random_with_origins(&plan.templates(), &env, seed, plan.typed_groups)?;
+        let ranges = StyleRanges {
+            prompt: parts[0].style_ranges(),
+            negative: parts.get(1).map_or_else(Vec::new, |part| part.style_ranges()),
+        };
+        let launch = plan.launch(parts.into_iter().map(|part| part.text).collect());
+        Ok((launch, ranges))
     }
 
     /// The text of the picture of each seed. A seed always makes the same text.

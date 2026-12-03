@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use regex::Regex;
@@ -137,7 +138,115 @@ impl Chooser for Odometer {
     }
 }
 
-fn tidy(text: &str) -> String {
+#[derive(Default)]
+pub(super) struct Fragment {
+    pub(super) text: String,
+    // Sorted, coalesced byte ranges on character boundaries.
+    style: Vec<Range<usize>>,
+}
+
+impl Fragment {
+    fn push(&mut self, text: &str, styled: bool) {
+        let start = self.text.len();
+        self.text.push_str(text);
+        if styled && !text.is_empty() {
+            self.mark(start..self.text.len());
+        }
+    }
+
+    fn mark(&mut self, range: Range<usize>) {
+        if let Some(last) = self.style.last_mut().filter(|last| last.end == range.start) {
+            last.end = range.end;
+        } else {
+            self.style.push(range);
+        }
+    }
+
+    fn append(&mut self, source: &Self) {
+        self.append_slice(source, 0..source.text.len());
+    }
+
+    fn append_slice(&mut self, source: &Self, slice: Range<usize>) {
+        let offset = self.text.len();
+        self.text.push_str(&source.text[slice.clone()]);
+        let first = source.style.partition_point(|range| range.end <= slice.start);
+        for range in source.style[first..].iter().take_while(|range| range.start < slice.end) {
+            let start = range.start.max(slice.start);
+            let end = range.end.min(slice.end);
+            if start < end {
+                self.mark((offset + start - slice.start)..(offset + end - slice.start));
+            }
+        }
+    }
+
+    fn trim(self) -> Self {
+        let end = self.text.trim_end().len();
+        let start = end - self.text[..end].trim_start().len();
+        if start == 0 && end == self.text.len() {
+            return self;
+        }
+        let mut trimmed = Self::default();
+        trimmed.append_slice(&self, start..end);
+        trimmed
+    }
+
+    fn replace(self, pattern: &Regex, replacement: &str) -> Self {
+        if self.style.is_empty() {
+            return Self { text: pattern.replace_all(&self.text, replacement).into_owned(), ..self };
+        }
+        let mut out = Self::default();
+        let mut start = 0;
+        for matched in pattern.find_iter(&self.text) {
+            out.append_slice(&self, start..matched.start());
+            if !replacement.is_empty() {
+                // A collapsed separator takes the origin of the final space, tab, or comma in the match.
+                let kept = matched.end() - 1;
+                let at = self.style.partition_point(|range| range.end <= kept);
+                out.push(replacement, self.style.get(at).is_some_and(|range| range.contains(&kept)));
+            }
+            start = matched.end();
+        }
+        out.append_slice(&self, start..self.text.len());
+        out
+    }
+
+    fn tidy_lines(self) -> Self {
+        let mut out = Self::default();
+        let mut start = 0;
+        for line in self.text.split_inclusive('\n') {
+            out.append_slice(&self, start..start + line.trim_end().len());
+            start += line.len();
+            if line.ends_with('\n') {
+                out.append_slice(&self, start - 1..start);
+            }
+        }
+        out.trim()
+    }
+
+    pub(super) fn style_ranges(&self) -> Vec<[usize; 2]> {
+        let mut byte = 0;
+        let mut utf16 = 0;
+        let mut ranges = Vec::new();
+        let separator = |c: char| c.is_whitespace() || c == ',';
+        for range in &self.style {
+            let text = &self.text[range.clone()];
+            let without_leading = text.trim_start_matches(separator);
+            let words = without_leading.trim_end_matches(separator);
+            if words.is_empty() {
+                continue;
+            }
+            let start = range.end - without_leading.len();
+            utf16 += self.text[byte..start].encode_utf16().count();
+            let end = utf16 + words.encode_utf16().count();
+            ranges.push([utf16, end]);
+            byte = start + words.len();
+            utf16 = end;
+        }
+        ranges
+    }
+}
+
+fn tidy(text: Fragment) -> Fragment {
     static PATTERNS: OnceLock<[Regex; 4]> = OnceLock::new();
     let [spaces, commas, before_comma, edges] = PATTERNS.get_or_init(|| {
         [
@@ -147,28 +256,26 @@ fn tidy(text: &str) -> String {
             Regex::new(r"^[\s,]+|[\s,]+$").expect("a pattern"),
         ]
     });
-    let text = spaces.replace_all(text, " ");
-    let text = commas.replace_all(&text, ",");
-    let text = before_comma.replace_all(&text, ",");
-    edges.replace_all(&text, "").into_owned()
+    text.replace(spaces, " ").replace(commas, ",").replace(before_comma, ",").replace(edges, "")
 }
 
 /// A text without the space at the end of its lines and without empty lines at its ends.
 pub(super) fn tidy_lines(text: &str) -> String {
-    text.lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim().to_string()
+    Fragment { text: text.to_string(), ..Fragment::default() }.tidy_lines().text
 }
 
 struct Run<'a, 'e> {
     env: &'e Env<'a>,
-    vars: HashMap<String, String>,
-    groups: HashMap<usize, String>,
+    vars: HashMap<String, Fragment>,
+    groups: HashMap<usize, Fragment>,
+    typed_group: Option<usize>,
 }
 
 impl Run<'_, '_> {
-    fn eval(&mut self, chooser: &mut dyn Chooser, nodes: &[Node], depth: usize, out: &mut String) -> Result<(), PromptError> {
+    fn eval(&mut self, chooser: &mut dyn Chooser, nodes: &[Node], depth: usize, styled: bool, out: &mut Fragment) -> Result<(), PromptError> {
         for node in nodes {
             match node {
-                Node::Text(text) => out.push_str(text),
+                Node::Text(text) => out.push(text, styled),
                 Node::Choice(choice) => {
                     let count = choice.options.len();
                     let taken: Vec<usize> = match &choice.pick {
@@ -190,13 +297,15 @@ impl Run<'_, '_> {
                             taken
                         }
                     };
-                    let mut parts = Vec::with_capacity(taken.len());
-                    for at in taken {
-                        let mut part = String::new();
-                        self.eval(chooser, &choice.options[at].nodes, depth, &mut part)?;
-                        parts.push(part);
+                    let separator = choice.pick.as_ref().map_or("", |pick| pick.separator.as_str());
+                    for (index, at) in taken.into_iter().enumerate() {
+                        if index > 0 {
+                            out.push(separator, styled);
+                        }
+                        let mut part = Fragment::default();
+                        self.eval(chooser, &choice.options[at].nodes, depth, styled, &mut part)?;
+                        out.append(&part);
                     }
-                    out.push_str(&parts.join(choice.pick.as_ref().map_or("", |pick| pick.separator.as_str())));
                 }
                 Node::Wildcard { name, at, args } => {
                     if depth >= MAX_DEPTH {
@@ -205,9 +314,13 @@ impl Run<'_, '_> {
                     let lines = self.env.lines(name)?.ok_or_else(|| PromptError::UnknownWildcard { name: name.clone(), at: *at })?;
                     let weights: Vec<f64> = lines.iter().map(|line| line.weight).collect();
                     let chosen = if lines.len() == 1 { 0 } else { chooser.pick(lines.len(), Some(&weights)) };
-                    let kept: Vec<(String, Option<String>)> = args.iter().map(|(key, value)| (key.clone(), self.vars.insert(key.clone(), value.clone()))).collect();
-                    let mut value = String::new();
-                    let done = self.eval(chooser, &lines[chosen].nodes, depth + 1, &mut value);
+                    let kept: Vec<_> = args.iter().map(|(key, value)| {
+                        let mut argument = Fragment::default();
+                        argument.push(value, styled);
+                        (key.clone(), self.vars.insert(key.clone(), argument))
+                    }).collect();
+                    let mut value = Fragment::default();
+                    let done = self.eval(chooser, &lines[chosen].nodes, depth + 1, styled, &mut value);
                     for (key, before) in kept.into_iter().rev() {
                         match before {
                             Some(text) => self.vars.insert(key, text),
@@ -215,31 +328,32 @@ impl Run<'_, '_> {
                         };
                     }
                     done.map_err(|error| in_wildcard(name, lines[chosen].number, error))?;
-                    out.push_str(&value);
+                    out.append(&value);
                 }
                 Node::Define { name, value } => {
-                    let mut text = String::new();
-                    self.eval(chooser, value, depth, &mut text)?;
-                    self.vars.insert(name.clone(), text.trim().to_string());
+                    let mut text = Fragment::default();
+                    self.eval(chooser, value, depth, styled, &mut text)?;
+                    self.vars.insert(name.clone(), text.trim());
                 }
                 Node::Var { name, at, default } => match (self.vars.get(name), default) {
-                    (Some(text), _) => out.push_str(text),
-                    (None, Some(fallback)) => out.push_str(fallback),
+                    (Some(text), _) => out.append(text),
+                    (None, Some(fallback)) => out.push(fallback, styled),
                     (None, None) => return Err(PromptError::UnknownVariable { name: name.clone(), at: *at }),
                 },
                 Node::Slot => unreachable!("slots are replaced when styles are composed"),
                 Node::Group { id, nodes } => {
                     if let Some(text) = self.groups.get(id) {
-                        out.push_str(text);
+                        out.append(text);
                     } else {
-                        let mut text = String::new();
-                        self.eval(chooser, nodes, depth, &mut text)?;
-                        out.push_str(&text);
+                        let mut text = Fragment::default();
+                        let styled = styled && self.typed_group != Some(*id);
+                        self.eval(chooser, nodes, depth, styled, &mut text)?;
+                        out.append(&text);
                         self.groups.insert(*id, text);
                     }
                 }
             }
-            if out.len() > MAX_OUTPUT {
+            if out.text.len() > MAX_OUTPUT {
                 return Err(PromptError::TooLong { max: MAX_OUTPUT });
             }
         }
@@ -254,21 +368,28 @@ fn in_wildcard(name: &str, line: u32, error: PromptError) -> PromptError {
     }
 }
 
-fn once(templates: &[&Template], env: &Env, chooser: &mut dyn Chooser) -> Result<Vec<String>, PromptError> {
-    let mut run = Run { env, vars: HashMap::new(), groups: HashMap::new() };
+fn once(templates: &[&Template], env: &Env, chooser: &mut dyn Chooser, typed_groups: &[Option<usize>]) -> Result<Vec<Fragment>, PromptError> {
+    let mut run = Run { env, vars: HashMap::new(), groups: HashMap::new(), typed_group: None };
     let mut texts = Vec::with_capacity(templates.len());
     for (field, template) in templates.iter().enumerate() {
         chooser.begin(field as u64);
-        let mut out = String::new();
-        run.eval(chooser, &template.nodes, 0, &mut out)?;
-        texts.push(tidy_lines(&if template.plain { out } else { tidy(&out) }));
+        let typed_group = typed_groups.get(field).copied().flatten();
+        run.typed_group = typed_group;
+        let mut out = Fragment::default();
+        run.eval(chooser, &template.nodes, 0, typed_group.is_some(), &mut out)?;
+        let out = if template.plain { out } else { tidy(out) };
+        texts.push(out.tidy_lines());
     }
     Ok(texts)
 }
 
 /// The texts of the templates for one seed; the same seed always makes the same texts.
 pub(super) fn random(templates: &[&Template], env: &Env, seed: u64) -> Result<Vec<String>, PromptError> {
-    once(templates, env, &mut Seeded::new(seed))
+    Ok(once(templates, env, &mut Seeded::new(seed), &[])?.into_iter().map(|fragment| fragment.text).collect())
+}
+
+pub(super) fn random_with_origins(templates: &[&Template], env: &Env, seed: u64, typed_groups: [Option<usize>; 2]) -> Result<Vec<Fragment>, PromptError> {
+    once(templates, env, &mut Seeded::new(seed), &typed_groups)
 }
 
 pub(super) struct Enumerated {
@@ -285,10 +406,10 @@ pub(super) fn enumerate(templates: &[&Template], env: &Env, keep: usize, limit: 
     let mut found = Enumerated { items: Vec::new(), total: 0, capped: false };
     loop {
         odometer.rewind();
-        let texts = once(templates, env, &mut odometer)?;
+        let texts = once(templates, env, &mut odometer, &[])?;
         found.total += 1;
         if found.items.len() < keep {
-            found.items.push(texts);
+            found.items.push(texts.into_iter().map(|fragment| fragment.text).collect());
         }
         if !odometer.advance() {
             break;

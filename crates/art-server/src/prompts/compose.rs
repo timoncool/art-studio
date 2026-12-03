@@ -9,28 +9,36 @@ use super::syntax::{Choice, Node, Opt, Template};
 pub(super) struct Composed {
     pub(super) prompt: Template,
     pub(super) negative: Option<Template>,
+    pub(super) typed_groups: [Option<usize>; 2],
 }
 
 /// Wraps the typed prompt in the styles, the first style innermost. Each text stays a tree of its own, so what a
 /// person typed is never parsed again as part of a style and a style's `{prompt}` takes it whole.
 pub(super) fn compose(typed: Template, negative: Option<Template>, chosen: &[Style], env: &Env) -> Result<Composed, PromptError> {
     if chosen.is_empty() {
-        return Ok(Composed { prompt: typed, negative });
+        return Ok(Composed { prompt: typed, negative, typed_groups: [None; 2] });
     }
     let mut next = 0;
     let mut prompt = typed.nodes;
     let mut negative = negative.map(|template| template.nodes);
+    let mut typed_groups = [None; 2];
     for style in chosen {
         styles::check_style(style, env)?;
         let (own_prompt, own_negative) = styles::parsed(style)?;
         if !style.prompt.trim().is_empty() {
+            typed_groups[0].get_or_insert(next);
             prompt = wrap(own_prompt.nodes, prompt, &mut next);
         }
         if let Some(own) = own_negative {
+            typed_groups[1].get_or_insert(next);
             negative = Some(wrap(own.nodes, negative.unwrap_or_default(), &mut next));
         }
     }
-    Ok(Composed { prompt: Template { nodes: prompt, plain: false }, negative: negative.map(|nodes| Template { nodes, plain: false }) })
+    Ok(Composed {
+        prompt: Template { nodes: prompt, plain: false },
+        negative: negative.map(|nodes| Template { nodes, plain: false }),
+        typed_groups,
+    })
 }
 
 fn wrap(own: Vec<Node>, inner: Vec<Node>, next: &mut usize) -> Vec<Node> {

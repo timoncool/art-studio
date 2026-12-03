@@ -71,6 +71,7 @@ async fn the_final_text_and_the_ways_of_a_prompt_are_answered_and_a_fault_says_w
     let (_, again) = call(&app, local("POST", "/prompts/compose", Some(ask))).await;
     assert_eq!(first, again, "a seed makes one text");
     assert_eq!(first["template"], "a __animal__ {big|small}");
+    assert_eq!(first["style_ranges"], json!({ "prompt": [], "negative": [] }));
     let (_, fresh) = call(&app, local("POST", "/prompts/compose", Some(json!({ "prompt": "a plain kite" })))).await;
     assert_eq!((fresh["prompt"].as_str(), fresh["template"].is_null(), fresh["seed"].is_u64()), (Some("a plain kite"), true, true));
 
@@ -85,6 +86,7 @@ async fn the_final_text_and_the_ways_of_a_prompt_are_answered_and_a_fault_says_w
 
     let (status, refused) = call(&app, local("POST", "/prompts/compose", Some(json!({ "prompt": "ab\ncd {e|f" })))).await;
     assert_eq!((status, refused["error"].as_str(), refused["position"].as_u64(), refused["line"].as_u64(), refused["column"].as_u64()), (StatusCode::BAD_REQUEST, Some("prompt_unclosed"), Some(6), Some(2), Some(4)));
+    assert!(refused.get("style_ranges").is_none());
     let (status, refused) = call(&app, local("POST", "/tasks/plan", Some(json!({ "model": "mock", "prompt": "a {red|__missing__}" })))).await;
     assert_eq!((status, refused["error"].as_str(), refused["name"].as_str()), (StatusCode::BAD_REQUEST, Some("wildcard_unknown"), Some("missing")));
     let (status, refused) = call(&app, local("POST", "/tasks", Some(json!({ "model": "mock", "prompt": "x", "styles": ["nothing"] })))).await;
@@ -109,6 +111,7 @@ async fn a_style_is_made_liked_put_around_a_prompt_and_deleted_and_the_shipped_o
     let id = made["id"].as_str().unwrap().to_string();
     let (_, text) = call(&app, local("POST", "/prompts/compose", Some(json!({ "prompt": "a kite", "negative": "blur", "styles": [id], "seed": 1 })))).await;
     assert_eq!((text["prompt"].as_str(), text["negative"].as_str(), text["template"].as_str()), (Some("ink drawing of a kite"), Some("blur, color"), Some("a kite")));
+    assert_eq!(text["style_ranges"], json!({ "prompt": [[0, 14]], "negative": [[6, 11]] }));
 
     let (_, liked) = call(&app, local("PATCH", &format!("/prompts/styles/{id}"), Some(json!({ "favorite": true })))).await;
     assert_eq!(liked["favorite"], true);
@@ -132,6 +135,61 @@ async fn a_style_is_made_liked_put_around_a_prompt_and_deleted_and_the_shipped_o
     assert_eq!(status, StatusCode::OK);
     let (status, _) = call(&app, local("GET", &format!("/prompts/styles/{id}"), None)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn compose_marks_expanded_style_words_by_their_utf16_origin() {
+    let root = tempfile::tempdir().unwrap();
+    let app = app(root.path());
+    let (status, ink) = call(&app, local("POST", "/prompts/styles", Some(json!({
+        "name": "Ink suffix", "prompt": "{prompt}, ink"
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{ink}");
+    let (status, text) = call(&app, local("POST", "/prompts/compose", Some(json!({
+        "prompt": "ink", "styles": [ink["id"]], "seed": 41
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(text, json!({
+        "seed": 41, "prompt": "ink, ink", "negative": null, "template": "ink",
+        "style_ranges": { "prompt": [[5, 8]], "negative": [] }
+    }));
+
+    let (status, wildcard) = call(&app, local("PUT", "/prompts/wildcards/one", Some(json!({
+        "name": "accent", "values": ["${t}彩"]
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{wildcard}");
+    let (status, style) = call(&app, local("POST", "/prompts/styles", Some(json!({
+        "name": "Dynamic", "prompt": "{prompt}, ${tone={𝄞墨|𝄢彩}}${tone}\t\r\n__accent(t=光)__, {prompt}",
+        "negative": "{prompt}, , __accent(t=暗)__"
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{style}");
+    let request = json!({
+        "prompt": "𝄞ink # note", "negative": "ぼけ𝄞", "styles": [style["id"]]
+    });
+    for (seed, tone) in [(41, "𝄞墨"), (42, "𝄢彩")] {
+        let mut request = request.clone();
+        request["seed"] = json!(seed);
+        let (status, text) = call(&app, local("POST", "/prompts/compose", Some(request))).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(text, json!({
+            "seed": seed, "prompt": format!("𝄞ink, {tone}\n光彩, 𝄞ink"), "negative": "ぼけ𝄞, 暗彩",
+            "template": "𝄞ink", "style_ranges": { "prompt": [[7, 13]], "negative": [[6, 8]] }
+        }));
+    }
+
+    let path = root.path().join("data/prompts/styles.json");
+    let mut stored: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let stored_style = stored["styles"].as_array_mut().unwrap().iter_mut()
+        .find(|stored_style| stored_style["id"] == style["id"]).unwrap();
+    stored_style["prompt"] = json!("{prompt}, {open");
+    std::fs::write(path, serde_json::to_vec(&stored).unwrap()).unwrap();
+    let (status, refused) = call(&app, local("POST", "/prompts/compose", Some(request))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(refused["error"], "style_syntax");
+    assert_eq!(refused["inner"]["code"], "prompt_unclosed");
+    for field in ["prompt", "negative", "template", "style_ranges"] {
+        assert!(refused.get(field).is_none(), "{refused}");
+    }
 }
 
 #[tokio::test]
@@ -219,6 +277,7 @@ async fn compose_variants_and_task_use_the_same_effective_guidance_for_negatives
         assert_eq!(composed["negative_dropped"], expected);
         if dropped {
             assert!(composed["negative"].is_null(), "{composed}");
+            assert_eq!(composed["style_ranges"]["negative"], json!([]));
         } else {
             assert!(composed["negative"].as_str().unwrap().contains("motion blur"), "{composed}");
         }

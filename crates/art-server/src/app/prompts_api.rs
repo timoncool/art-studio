@@ -459,8 +459,14 @@ pub(super) async fn prompt_compose(State(state): State<AppState>, Json(body): Js
     };
     let prompts = state.prompts.clone();
     answered(move || {
-        let launch = prompts.launches(&asked.ask(family.as_ref()), &[seed])?.remove(0);
-        let mut answer = json!({ "seed": seed, "prompt": launch.prompt, "negative": launch.negative, "template": launch.template });
+        let (launch, style_ranges) = prompts.compose_preview(&asked.ask(family.as_ref()), seed)?;
+        let mut answer = json!({
+            "seed": seed,
+            "prompt": launch.prompt,
+            "negative": launch.negative,
+            "template": launch.template,
+            "style_ranges": style_ranges,
+        });
         if !launch.negative_dropped.is_empty() {
             answer["negative_dropped"] = json!(launch.negative_dropped);
         }
