@@ -4,6 +4,7 @@ import { CircleHelp, Dices, Eraser, Eye, History, Library, Palette, ScanSearch, 
 import { art, type ModelCard } from "../../../lib/art";
 import { useCommands } from "../../../lib/commands";
 import LazyPart from "../../LazyPart";
+import { useCreate } from "../createStore";
 import { useStyle } from "../sections/style/store";
 import AvoidRow from "./AvoidRow";
 import { avoidReasonKey } from "./avoid";
@@ -129,7 +130,9 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
     { id: "prompt.styles.clear", label: t("prompts.cmd.stylesClear"), group, disabled: chosenCount === 0, run: () => useStyle.getState().clear() },
     {
       id: "prompt.styles.render", label: t("prompts.cmd.stylesRender"), group, disabled: !model || queuing,
-      run: () => { if (model) void useStyle.getState().render(model.id); },
+      run: () => {
+        if (model) void useStyle.getState().render(model.id, false, () => useCreate.getState().modelId);
+      },
     },
     { id: "prompt.variants", label: t("prompts.cmd.variants"), group, run: () => useVariants.getState().setOpen(true) },
     { id: "prompt.eye", label: t("prompts.cmd.eye"), group, run: () => setEyeOpen(true) },

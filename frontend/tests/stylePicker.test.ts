@@ -92,7 +92,7 @@ describe("the style picker", () => {
     const { models, modelId } = useCreate.getState();
     const model = { id: "m1", name: "Model one" } as ModelCard;
     const ink = style("ink", { has_cover: true });
-    const render = vi.spyOn(useStyle.getState(), "render").mockResolvedValue(undefined);
+    const preview = vi.spyOn(art, "previewStyle").mockResolvedValue({ style: "ink", task: {} as never });
     try {
       act(() => {
         useCreate.setState({ models: [model], modelId: model.id });
@@ -104,7 +104,44 @@ describe("the style picker", () => {
         .find((button) => button.textContent === "Make pictures (1)")!;
       expect(make.disabled).toBe(false);
       await act(async () => { make.click(); });
-      expect(render).toHaveBeenCalledWith(model.id);
+      expect(preview).toHaveBeenCalledExactlyOnceWith("ink", { model: model.id, subject: undefined });
+    } finally {
+      act(() => useCreate.setState({ models, modelId }));
+    }
+  });
+
+  it("stops a preview batch when the model changes while the first request is outstanding", async () => {
+    const { models, modelId } = useCreate.getState();
+    const first = { id: "m1", name: "Model one" } as ModelCard;
+    const second = { id: "m2", name: "Model two" } as ModelCard;
+    const make = () => document.querySelector<HTMLButtonElement>(".st-acts button")!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const preview = vi.spyOn(art, "previewStyle")
+      .mockResolvedValue({ style: "gold", task: {} as never })
+      .mockImplementationOnce(async () => {
+        await gate;
+        return { style: "ink", task: {} as never };
+      });
+    vi.mocked(art.styles).mockResolvedValue([style("ink", { preview_job: "preview-m1" }), style("gold")]);
+
+    try {
+      act(() => useCreate.setState({ models: [first, second], modelId: first.id }));
+      expect(make().textContent).toBe("Make pictures (2)");
+      act(() => make().click());
+      expect(preview).toHaveBeenCalledTimes(1);
+      expect(preview).toHaveBeenCalledWith("ink", { model: first.id, subject: undefined });
+
+      act(() => useCreate.setState({ modelId: second.id }));
+      await act(async () => { release(); });
+      expect(preview).toHaveBeenCalledTimes(1);
+      expect(useStyle.getState()).toMatchObject({ queuing: false, renderError: null });
+      expect(document.querySelector(".st-state")?.textContent).toBe("Picture is being made");
+
+      expect(make().disabled).toBe(false);
+      await act(async () => { make().click(); });
+      expect(preview).toHaveBeenCalledTimes(2);
+      expect(preview).toHaveBeenLastCalledWith("gold", { model: second.id, subject: undefined });
     } finally {
       act(() => useCreate.setState({ models, modelId }));
     }
