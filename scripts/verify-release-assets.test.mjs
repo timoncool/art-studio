@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { portableEntries, portableZip } from './windows-portable-zip.fixture.mjs';
 
 const script = fileURLToPath(new URL('./verify-release-assets.mjs', import.meta.url));
 const version = '1.0.0';
@@ -67,8 +68,9 @@ async function fixture(t) {
   async function writeUpdater() {
     await writeFile(path('latest.json'), JSON.stringify(updates));
   }
-  await Promise.all(names.filter((name) => name !== 'latest.json').map((name) =>
+  await Promise.all(names.filter((name) => name !== 'latest.json' && name !== portable).map((name) =>
     writeFile(path(name), name.endsWith('.sig') ? 'fixture-signature\r\n' : 'synthetic: ' + name)));
+  await writeFile(path(portable), portableZip());
   await writeUpdater();
   const inventory = { ...components };
   const writeInventory = () => writeFile(path(inventoryName), JSON.stringify(inventory));
@@ -128,6 +130,33 @@ test('accepts real Docker export names and expands a matching Windows builder ch
 });
 
 const invalidCases = [
+  ['plain text portable ZIP', async ({ path }) => writeFile(path(portable), 'text instead of ZIP'), /missing ZIP end/],
+  ['missing portable marker', async ({ path }) =>
+    writeFile(path(portable), portableZip(portableEntries.slice(0, 2))), /missing required ZIP entry: portable.flag/],
+  ['empty portable executable', async ({ path }) =>
+    writeFile(path(portable), portableZip([['Art-Studio.exe', ''], ...portableEntries.slice(1)])), /empty required ZIP entry: Art-Studio.exe/],
+  ['duplicate Windows-case entry', async ({ path }) =>
+    writeFile(path(portable), portableZip([...portableEntries, ['ART-STUDIO.EXE', 'duplicate']])), /duplicate ZIP entry/],
+  ['noncanonical portable path separators', async ({ path }) =>
+    writeFile(path(portable), portableZip([...portableEntries, ['frontend\\dist\\asset.js', 'fixture']])), /noncanonical ZIP entry name/],
+  ['portable file-directory collision', async ({ path }) =>
+    writeFile(path(portable), portableZip([...portableEntries, ['frontend/dist', 'fixture']])), /ZIP file is also a directory/],
+  ['empty frontend index', async ({ path }) =>
+    writeFile(path(portable), portableZip([portableEntries[0], ['frontend/dist/index.html', ''], portableEntries[2]])), /empty required ZIP entry/],
+  ['directory metadata on required file', async ({ path }) =>
+    writeFile(path(portable), portableZip([...portableEntries.slice(0, 2), ['portable.flag', '', 0x10]])), /ZIP entry is not a regular file/],
+  ['nonmatching local member name', async ({ path }) => {
+    const zip = portableZip();
+    zip.write('a', 30);
+    await writeFile(path(portable), zip);
+  }, /local ZIP name disagrees/],
+  ['truncated portable ZIP', async ({ path }) =>
+    writeFile(path(portable), portableZip().subarray(0, -1)), /missing ZIP end/],
+  ['inconsistent ZIP64 entry count', async ({ path }) => {
+    const zip = portableZip(portableEntries, { zip64: true });
+    zip.writeBigUInt64LE(4n, zip.length - 98 + 32);
+    await writeFile(path(portable), zip);
+  }, /consistent counts in a single-disk ZIP64/],
   ['corrupt package', async ({ path }) => writeFile(path(appimage), 'changed bytes'), /computed checksums/],
   ['missing Apple Silicon DMG', async ({ path }) => unlink(path(dmg)), /Apple Silicon DMG/],
   ['second AppImage', async ({ path }) => writeFile(path('Art-Studio-1.0.0-linux-x86_64-experimental.AppImage'), 'duplicate'), /AppImage: expected exactly one file, found 2/],
@@ -169,6 +198,24 @@ const invalidCases = [
   }, /in release v1.0.0 of timoncool\/art-studio/],
   ['wrong detached signature', async ({ path }) => writeFile(path(installer + '.sig'), 'different signature'), /signature differs/],
 ];
+
+test('accepts ZIP64 metadata, deflate, a populated marker and UTF-8 filenames', async (t) => {
+  const { directory, path } = await fixture(t);
+  const entries = [...portableEntries.slice(0, 2), ['portable.flag', 'portable'], ['assets/頁.js', 'fixture']];
+  await writeFile(path(portable), portableZip(entries, { zip64: true, deflate: true }));
+  verifySuccess(run(directory, '--write-checksums'));
+  verifySuccess(run(directory, '--check'));
+});
+
+test('write mode refuses an invalid portable ZIP before creating checksums', async (t) => {
+  const { directory, path } = await fixture(t);
+  await writeFile(path(portable), 'invalid archive');
+  const result = run(directory, '--write-checksums');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /missing ZIP end/);
+  assert.doesNotMatch(result.stdout, /\[OK\]/);
+  await assert.rejects(stat(path(sumsName)), { code: 'ENOENT' });
+});
 
 for (const [description, modify, diagnostic] of invalidCases) {
   test(description + ' fails in either mode and preserves the existing checksum file', async (t) => {
