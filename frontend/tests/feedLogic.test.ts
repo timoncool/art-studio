@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Work } from "../src/lib/art";
+import type { Work, WorkSummary } from "../src/lib/art";
 import type { TaskView, UnitView } from "../src/components/create/createStore";
 import {
-  activeAfter, batchFor, cellOf, extendTo, extensionOf, feedKey, viewingAfter, marksToFlip, menuFor, mergedTasks, NO_SELECTION, pick, pruned, repeatRecipe, selectAll, shownWork,
+  activeAfter, batchFor, cellOf, extendTo, extensionOf, feedKey, viewingAfter, marksToFlip, menuFor, mergedTasks, NO_SELECTION, orderOf, pick, pruned, repeatRecipe, selectAll, shownWork,
   similarRecipe, stepsOf, summaryOf, toggle, withoutWorks, worksOf,
 } from "../src/components/create/feedLogic";
 
@@ -15,6 +15,10 @@ const task = (id: string, units: Partial<UnitView>[]): TaskView => ({
 });
 const key = (name: string, extra: Partial<KeyboardEvent> = {}) => ({ key: name, code: "", shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...extra });
 const order = ["a", "b", "c", "d", "e"];
+const foundWork = (id: string): WorkSummary => ({
+  id, created_at: 1, width: 512, height: 512, prompt: id, operation: "create",
+  model: "m", seed: 1, parent: null, task: null, favorite: false, disliked: false,
+});
 
 describe("cellOf", () => {
   it("shows the live step of a running picture and the earliest place of the waiting ones", () => {
@@ -112,12 +116,41 @@ describe("feedKey", () => {
   });
 });
 
+describe("the order of tasks and search results", () => {
+  const tasks = [
+    task("completed", [{ work: "completed-picture" }]),
+    task("waiting", [{ status: "queued" }]),
+    task("active", [{ work: "shown" }, { work: "another-picture" }, { status: "running" }]),
+    task("failed", [{ status: "error" }]),
+  ];
+  const found = ["match", "shown", "hidden", "another-picture", "completed-picture", "match"].map(foundWork);
+
+  it("keeps the original task order outside search", () => {
+    expect(orderOf(tasks, found, ["hidden"], false)).toEqual(["completed", "waiting", "active", "failed"]);
+  });
+
+  it("leads with live tasks and only adds distinct visible matches in result order", () => {
+    expect(orderOf(tasks, found, ["hidden"], true)).toEqual([
+      "waiting", "active", "work:match", "work:another-picture", "work:completed-picture",
+    ]);
+    expect(orderOf(tasks, [], [], true)).toEqual(["waiting", "active"]);
+  });
+});
+
 describe("works of selected cells", () => {
   const tasks = [task("t1", [{ work: "w1" }, { work: "w2" }]), task("t2", [{ work: "w3" }, { status: "running" }]), task("t3", [{ status: "queued" }])];
   it("are the finished pictures of every selected task, in the feed's order", () => {
     expect(worksOf(tasks, ["t2", "t1"])).toEqual(["w1", "w2", "w3"]);
     expect(worksOf(tasks, ["t3"])).toEqual([]);
     expect(shownWork(tasks[1])).toBe("w3");
+  });
+  it("adds only exact selected matches after the finished works of selected tasks", () => {
+    const found = ["first", "w3", "second", "first"].map(foundWork);
+    expect(worksOf(tasks, ["work:second", "t2", "work:w3", "work:unknown", "work:first", "t3"], found))
+      .toEqual(["w3", "first", "second"]);
+    expect(worksOf(tasks, ["work:second"], found)).toEqual(["second"]);
+    expect(worksOf(tasks, ["work:unknown", "second", "work:w1"], found)).toEqual([]);
+    expect(worksOf(tasks, ["work:w3"])).toEqual([]);
   });
   it("leave the feed without the deleted ones, and a task without pictures goes", () => {
     const left = withoutWorks(tasks, ["w1", "w3"]);

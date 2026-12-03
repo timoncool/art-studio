@@ -41,6 +41,28 @@ export function cellOf(task: TaskView): Cell {
 /** The picture a cell shows: the first finished one. */
 export const shownWork = (task: TaskView): string | null => task.units.find((unit) => unit.work)?.work ?? null;
 
+const workCellId = (work: string): string => `work:${work}`;
+
+/** While searching, active tasks lead the matching works in the order returned by the search. */
+export function orderOf(tasks: TaskView[], found: WorkSummary[], hidden: readonly string[], searching: boolean): string[] {
+  if (!searching) return tasks.map((task) => task.id);
+
+  const order: string[] = [];
+  const seen = new Set(hidden);
+  for (const task of tasks) {
+    if (!task.units.some((unit) => unit.status === "running" || unit.status === "queued")) continue;
+    order.push(task.id);
+    const work = shownWork(task);
+    if (work !== null) seen.add(work);
+  }
+  for (const { id } of found) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    order.push(workCellId(id));
+  }
+  return order;
+}
+
 export type Selection = { cells: string[]; anchor: string | null };
 export const NO_SELECTION: Selection = { cells: [], anchor: null };
 
@@ -131,9 +153,13 @@ const FEED_KEYS: readonly string[] = ["create-upscale", "create-vary", "feed-to-
 const FEED_LOOSE: readonly string[] = ["feed-next", "feed-prev", "feed-mark", "feed-open", "feed-delete", "feed-first", "feed-last"];
 
 /** The finished works of the selected cells, in the feed's order. */
-export function worksOf(tasks: TaskView[], cells: string[]): string[] {
+export function worksOf(tasks: TaskView[], cells: string[], found: WorkSummary[] = []): string[] {
   const wanted = new Set(cells);
-  return tasks.filter((task) => wanted.has(task.id)).flatMap((task) => cellOf(task).works);
+  const works = new Set(tasks.filter((task) => wanted.has(task.id)).flatMap((task) => cellOf(task).works));
+  for (const { id } of found) {
+    if (wanted.has(workCellId(id))) works.add(id);
+  }
+  return [...works];
 }
 
 /** The tasks without the given works; a task left without pictures goes too. Pictures keep their indexes. */

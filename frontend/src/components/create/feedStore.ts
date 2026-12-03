@@ -8,6 +8,7 @@ import {
 import { branchedFrom, LIVE, stepHistory, type HistoryState } from "./promptHistory";
 import { historyEntries } from "../projects/historyStore";
 import { fromWorks } from "./taskViews";
+import { useFeedSearch } from "./search/feedSearch";
 import type { Words } from "./sections";
 
 const referenceModules = import.meta.glob<{ addReference?: (work: string) => Promise<void> }>("./sections/references/actions.ts", { eager: true });
@@ -120,6 +121,7 @@ export const useFeed = create<FeedState>((set, get) => {
     const results = await Promise.allSettled(works.map((work) => art.deleteWork(work, keepalive)));
     const gone = works.filter((_, at) => results[at].status === "fulfilled");
     const refused = results.flatMap((result) => (result.status === "rejected" ? [result.reason as unknown] : []));
+    useFeedSearch.getState().forget(gone);
     useCreate.setState((state) => ({
       tasks: withoutWorks(state.tasks, gone),
       lineage: Object.fromEntries(Object.entries(state.lineage).filter(([work]) => !gone.includes(work))),
@@ -180,7 +182,12 @@ export const useFeed = create<FeedState>((set, get) => {
     flush: (keepalive = false) => commit(keepalive),
     markWorks: async (works, kind) => {
       const create = useCreate.getState();
-      for (const work of marksToFlip(works, create.marks, kind)) await create.mark(work, kind);
+      for (const work of marksToFlip(works, create.marks, kind)) {
+        await create.mark(work, kind);
+        const marks = useCreate.getState().marks[work];
+        if (marks && useFeedSearch.getState().open) useFeedSearch.getState().patchMarks(work, marks);
+      }
+      useFeedSearch.getState().reread();
     },
     takeAsReference: (works) => {
       if (!addReference) return set({ notice: { words: { key: "create.feed.referencesMissing" }, detail: null } });
