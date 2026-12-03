@@ -115,7 +115,7 @@ it.each(["Cancel", "Confirm"])("focuses Downloads after %s when the only job fin
   expect(install.start).not.toHaveBeenCalled();
 });
 
-it.each(["row", "queue"] as const)("keeps the successor active after a stale %s confirmation", async (scope) => {
+it.each([["row", 200], ["queue", 200], ["queue", 409]] as const)("keeps the successor active after a stale %s confirmation and checks a fresh stop with HTTP %i", async (scope, status) => {
   const target: DownloadJob = {
     id: "target-download", ids: ["target-weights"], label: "Target weights",
     status: "downloading", phase: "download", downloaded: 4, total: 10,
@@ -132,7 +132,8 @@ it.each(["row", "queue"] as const)("keeps the successor active after a stale %s 
   vi.stubGlobal("fetch", vi.fn(async (path: string, options: RequestInit) => {
     const body: unknown = typeof options.body === "string" ? JSON.parse(options.body) : null;
     requests.push({ path: new URL(path).pathname, method: options.method ?? "GET", body });
-    return Response.json({ paused: true });
+    return status === 200 ? Response.json({ paused: true })
+      : Response.json({ code: "cancel_refused", detail: "The next download is saving model information" }, { status });
   }));
   useAssets.setState({ job: target, waiting, drive: vi.fn(async () => {}) });
   act(() => root.render(createElement(DownloadsBar, { install })));
@@ -167,4 +168,52 @@ it.each(["row", "queue"] as const)("keeps the successor active after a stale %s 
   expect(requests).toEqual([{
     path: "/setup/cancel", method: "POST", body: { expectedJobId: next.id },
   }]);
+  if (status === 409) {
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("The next download is saving model information");
+    expect(host.querySelector(".md-bar-rows > li")?.textContent).toContain("Next weights");
+    expect(useAssets.getState().job).toEqual(next);
+    expect(remove()?.disabled).toBe(false);
+  }
+});
+
+it("binds a successful stop to its ID when the next download has the same name", async () => {
+  const first: DownloadJob = {
+    id: "first-copy", ids: ["first-weights"], label: "Model weights",
+    status: "downloading", phase: "download", downloaded: 4, total: 10,
+    speedBps: 0, waitingS: 0, parts: [], startedAt: 0, updatedAt: 0,
+  };
+  const next = { ...first, id: "second-copy", ids: ["second-weights"], downloaded: 7 };
+  const requests: { path: string; method: string; body: unknown }[] = [];
+  const acknowledgement = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", vi.fn((path: string, options: RequestInit) => {
+    const body: unknown = typeof options.body === "string" ? JSON.parse(options.body) : null;
+    requests.push({ path: new URL(path).pathname, method: options.method ?? "GET", body });
+    return acknowledgement.promise;
+  }));
+  useAssets.setState({ job: first, drive: vi.fn(async () => {}) });
+  act(() => root.render(createElement(DownloadsBar, { install })));
+
+  const remove = () => host.querySelector<HTMLButtonElement>('button[aria-label="models.bar.drop"]');
+  const dialog = () => host.querySelector('[role="alertdialog"]');
+  const firstRemove = remove()!;
+  act(() => firstRemove.click());
+  act(() => dialog()!.querySelectorAll("button")[1].click());
+  expect(dialog()).toBeNull();
+  expect(requests).toEqual([{ path: "/setup/cancel", method: "POST", body: { expectedJobId: first.id } }]);
+
+  act(() => useAssets.setState({ job: next }));
+  expect(firstRemove.isConnected).toBe(false);
+  expect(remove()?.disabled).toBe(true);
+  await act(async () => { acknowledgement.resolve(Response.json({ paused: true })); });
+  expect(useAssets.getState().job).toEqual(next);
+  expect(host.querySelector(".md-bar-rows > li")?.textContent).toContain("Model weights");
+  expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("70");
+  expect(remove()?.disabled).toBe(false);
+
+  act(() => remove()!.click());
+  const dismiss = dialog()!.querySelectorAll("button")[0];
+  act(() => dismiss.click());
+  expect(dialog()).toBeNull();
+  expect(document.activeElement).toBe(remove());
+  expect(requests).toEqual([{ path: "/setup/cancel", method: "POST", body: { expectedJobId: first.id } }]);
 });
