@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, ChevronRight, Download, ExternalLink, RefreshCw, SlidersHorizontal, Star } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { fmtBytes } from "../../lib/format";
-import type { FamilyView, Overview, SetView, Variant } from "../../lib/families";
+import { setSizes, type FamilyView, type Overview, type SetView, type Variant } from "../../lib/families";
 import { checkProgram, shellChanged, useUpdateCheck } from "../../lib/shell";
 import { applySettings } from "./applySettings";
 import { catalogueLine, chosenVariant, criteriaOf, engineBytes, engineNeed, engineOf, fitOf, formatText, leastGb, membersOf, quantMark, slotChoices, statusOf, usableCard, wantedOf, type StatusView } from "./familiesLogic";
@@ -151,6 +151,7 @@ function FamilyCard({ overview, family }: { overview: Overview; family: FamilyVi
 
 function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
   const { t } = useTranslation();
+  const { total } = setSizes(set);
   const engine = useFamilies((s) => engineBytes(engineOf(overview, { set: set.id }, s.cards, s.components)));
   return (
     <div className="fm-sethead">
@@ -164,7 +165,7 @@ function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
           </button>
         )}
       </div>
-      <p className="md-quiet">{set.role_text} · {t("models.families.forGb", { gb: set.for_gb.from })}</p>
+      <p className="md-quiet">{set.role_text} · {t("models.families.forGb", { gb: set.for_gb.from })}{total !== null && <> · {t("firstRun.total", { size: fmtBytes(total) })}</>}</p>
     </div>
   );
 }
