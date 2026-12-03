@@ -446,6 +446,49 @@ describe("staged region work", () => {
     expect(base.addLayer).not.toHaveBeenCalled();
   });
 
+  it.each(["another tab", "a newer revision"])("keeps a late staged composite out of %s", async change => {
+    drawing();
+    vi.stubGlobal("EventSource", Stream);
+    const work = { ...size, id: "result", parent: { work: "source" }, recipe: { source_input: "composite-id" } };
+    const fetch = serve({ result: full }, { result: work });
+    const serveRequest = fetch.getMockImplementation()!;
+    let finishDownload!: () => void;
+    const downloading = new Promise<void>(resolve => { finishDownload = resolve; });
+    fetch.mockImplementation(async (url, init) => {
+      if (url.endsWith("/works/result/file")) await downloading;
+      return serveRequest(url, init);
+    });
+    const base = host({ acceptComposite: vi.fn(async () => "group") });
+    const candidate = watch({ ...pendingRun, composite: full, compositeStamp });
+    Stream.active.send({ type: "done", result: answer("accepted") });
+    await candidate;
+    const [item] = useRegion.getState().documents.one.staged;
+    expect(item.run).toMatchObject({ compositeStamp });
+    expect(item.run).not.toHaveProperty("composite");
+
+    let live = base;
+    const accepted = expect(insertResult(base, item, "Composite", false, signal(), () => live))
+      .rejects.toMatchObject({ code: "source_changed" });
+    await vi.waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).toMatch(/\/works\/result\/file$/));
+    const changed = change === "another tab"
+      ? { ...base.doc, id: "tab-two" }
+      : { ...base.doc, layers: [{ ...sourceLayer, x: 1 }] };
+    live = host({ doc: changed, acceptComposite: vi.fn(async () => "wrong group") });
+    finishDownload();
+    await accepted;
+    for (const target of [base, live]) {
+      expect(target.acceptComposite).not.toHaveBeenCalled();
+      expect(target.addLayer).not.toHaveBeenCalled();
+    }
+    expect(useRegion.getState().documents.one.staged).toEqual([item]);
+
+    if (change === "another tab") {
+      live = base;
+      await expect(insertResult(base, item, "Composite", false, signal(), () => live)).resolves.toBe("group");
+      expect(base.acceptComposite).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("closes a tab's subscription and distinguishes cancellation from failure", async () => {
     vi.stubGlobal("EventSource", Stream);
     const controller = new AbortController();
