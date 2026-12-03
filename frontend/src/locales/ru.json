@@ -911,6 +911,7 @@
       "diagnosisOptional": "Необязательные компоненты",
       "diagnosisOneOf": "Нужен один из совместимых компонентов.",
       "diagnosisSummary": "Не хватает компонентов",
+      "downloadPart": "Скачать {{name}} · {{size}}",
       "diagnosisReason": {
         "missing_file": "Нет файла для компонента «{{name}}».",
         "unrecognised": "Файл компонента «{{name}}» не распознан.",
