@@ -103,6 +103,6 @@ pub(crate) use engine_setup::{remove_components, setup_status};
 pub(crate) mod agent {
     pub(crate) use super::tools::{
         annotations, app_version, cut, guides, name_agent, resource, run_for_agent, seen, tools, Answer, LIMIT, SKILL, SKILL_URI,
-        validate_mcp_scene, PoseValidation,
+        validate_mcp_scene, with_api, PoseValidation,
     };
 }

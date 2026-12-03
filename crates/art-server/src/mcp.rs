@@ -4,13 +4,13 @@ use std::collections::BTreeMap;
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json, Router};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
 
 use crate::app::agent::{
     annotations, app_version, cut, guides, name_agent, resource, run_for_agent, seen, tools, validate_mcp_scene, Answer,
-    PoseValidation, LIMIT, SKILL, SKILL_URI,
+    with_api, PoseValidation, LIMIT, SKILL, SKILL_URI,
 };
 
 const STUDIO: &str = "Art Studio";
@@ -212,7 +212,11 @@ fn calls_local_plugin_tool(params: &Value) -> bool {
     }
 }
 
-pub async fn handle(headers: HeaderMap, body: axum::body::Bytes) -> Response {
+pub async fn handle(Extension(api): Extension<Router>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    with_api(api, handle_message(headers, body)).await
+}
+
+async fn handle_message(headers: HeaderMap, body: axum::body::Bytes) -> Response {
     // The outer guard checks Host. The plugin registry also requires a local Origin before tool dispatch.
     // Value would discard duplicate joint names before the pose routes see the arguments.
     let pose_validation = validate_pose_calls(&body).unwrap_or_default();
@@ -354,7 +358,7 @@ mod tests {
 
     async fn request(method: &str, params: Value) -> Value {
         let body = json!({"jsonrpc":"2.0","id":7,"method":method,"params":params});
-        let response = handle(HeaderMap::new(), body.to_string().into()).await;
+        let response = handle_message(HeaderMap::new(), body.to_string().into()).await;
         assert_eq!(response.status(), StatusCode::OK);
         serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1 << 22).await.unwrap()).unwrap()
     }
