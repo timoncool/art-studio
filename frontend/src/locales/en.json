@@ -583,6 +583,9 @@
     "dimensions": "Source {{width}} × {{height}} → output {{targetWidth}} × {{targetHeight}} px",
     "loading": "Reading the source image…",
     "sourceFailed": "Could not read the source image.",
+    "restorePartial": "Some saved settings could not be restored. Review the settings before queuing.",
+    "restoreMissingModel": "{{model}} (unavailable)",
+    "restoreStrength": "Set the strength to {{limit}} or less for this model.",
     "error": {
       "size": "Choose a larger size within the supported limits.",
       "model": "Choose an available refinement model.",

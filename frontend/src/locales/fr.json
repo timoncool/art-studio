@@ -585,6 +585,9 @@
     "dimensions": "Source {{width}} × {{height}} → résultat {{targetWidth}} × {{targetHeight}} px",
     "loading": "Lecture de l’image source…",
     "sourceFailed": "Impossible de lire l’image source.",
+    "restorePartial": "Certains réglages enregistrés n’ont pas pu être restaurés. Vérifiez-les avant de lancer la tâche.",
+    "restoreMissingModel": "{{model}} (indisponible)",
+    "restoreStrength": "Réglez l’intensité sur {{limit}} ou moins pour ce modèle.",
     "error": {
       "size": "Choisissez une taille supérieure dans les limites prises en charge.",
       "model": "Choisissez un modèle d’affinage disponible.",

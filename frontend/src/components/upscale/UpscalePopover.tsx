@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { art } from "../../lib/art";
 import { useEscapeLayer } from "../../lib/escape";
-import { planUpscale, type UpscaleDraft, type UpscaleRequest, type UpscaleSize } from "./upscaleState";
+import { planUpscale, type UpscaleDraft, type UpscaleRequest, type UpscaleRestore, type UpscaleSize } from "./upscaleState";
 import "./upscale.css";
 
 type Props = {
@@ -11,6 +11,7 @@ type Props = {
   models: ReadonlyArray<{ id: string; name: string; maxStrength?: number }>;
   initialModel?: string;
   initialFactor?: 2 | 4;
+  restore?: UpscaleRestore;
   onSubmit: (request: UpscaleRequest, size: UpscaleSize, ahead: boolean) => Promise<boolean>;
   onClose: () => void;
 };
@@ -23,7 +24,7 @@ const FACTORS = { "1.5": 1.5, "2": 2, "4": 4 } as const;
 type Scale = keyof typeof FACTORS | "width" | "size";
 const numberOf = (words: string) => words.trim() ? Number(words) : NaN;
 
-export default function UpscalePopover({ workId, models, initialModel, initialFactor = 2, onSubmit, onClose }: Props) {
+export default function UpscalePopover({ workId, models, initialModel, initialFactor = 2, restore, onSubmit, onClose }: Props) {
   const { t, i18n } = useTranslation();
   const title = useId();
   const dialog = useRef<HTMLFormElement>(null);
@@ -31,14 +32,19 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
   const [read, setRead] = useState<SourceRead | null>(null);
   const [submission, setSubmission] = useState<Submission | null>(null);
   const ticket = useRef<object | null>(null);
-  const [mode, setMode] = useState<UpscaleDraft["mode"]>("fast");
-  const [scale, setScale] = useState<Scale>(initialFactor === 4 ? "4" : "2");
-  const [width, setWidth] = useState("");
-  const [height, setHeight] = useState("");
-  const [selectedModel, setSelectedModel] = useState(initialModel ?? "");
-  const [strength, setStrength] = useState(0.35);
-  const [tile, setTile] = useState("512");
-  const [overlap, setOverlap] = useState("64");
+  const saved = restore?.draft;
+  const savedScale = saved?.scale;
+  const [mode, setMode] = useState<UpscaleDraft["mode"]>(saved?.mode ?? "fast");
+  const [scale, setScale] = useState<Scale>(() => {
+    if (!savedScale) return initialFactor === 4 ? "4" : "2";
+    return savedScale.kind === "factor" ? `${savedScale.factor}` : savedScale.kind;
+  });
+  const [width, setWidth] = useState(savedScale && savedScale.kind !== "factor" ? String(savedScale.width) : "");
+  const [height, setHeight] = useState(savedScale?.kind === "size" ? String(savedScale.height) : "");
+  const [selectedModel, setSelectedModel] = useState(saved?.model ?? initialModel ?? "");
+  const [strength, setStrength] = useState(saved?.strength ?? 0.35);
+  const [tile, setTile] = useState(String(saved?.tile ?? 512));
+  const [overlap, setOverlap] = useState(String(saved?.overlap ?? 64));
   const [ahead, setAhead] = useState(false);
 
   useEffect(() => {
@@ -65,7 +71,9 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
   const refused = submission?.id === workId && submission.status === "refused";
   const card = models.find(({ id }) => id === selectedModel);
   const maxStrength = card?.maxStrength ?? 1;
-  const selectedStrength = Math.min(strength, maxStrength);
+  const selectedStrength = restore ? strength : Math.min(strength, maxStrength);
+  const exceedsCurrentStrength = restore && mode !== "fast" && card && strength > maxStrength;
+  const missingSavedModel = Boolean(restore && selectedModel && !card);
   const draft: UpscaleDraft = {
     mode, model: card?.id ?? "", strength: selectedStrength, tile: numberOf(tile), overlap: numberOf(overlap),
     scale: scale === "width" ? { kind: "width", width: numberOf(width) }
@@ -102,7 +110,7 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!plan || "error" in plan || pending || ticket.current) return;
+    if (!plan || "error" in plan || exceedsCurrentStrength || pending || ticket.current) return;
     const sent = {};
     ticket.current = sent;
     setSubmission({ id: workId, status: "submitting" });
@@ -137,6 +145,7 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
             }}>{t("create.prompt.retry")}</button>
           </div>
         )}
+        {source && restore?.partial && <p role="status" className="upscale-note">{t("upscale.restorePartial")}</p>}
         {source && (
           <fieldset className="upscale-fields" disabled={pending}>
             <div className="upscale-pair">
@@ -167,14 +176,16 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
               <div className="upscale-pair">
                 <label>
                   {t("upscale.model")}
-                  <select className="cr-input" value={card?.id ?? ""} onChange={(event) => setSelectedModel(event.target.value)}>
+                  <select className="cr-input" value={card?.id ?? (missingSavedModel ? selectedModel : "")}
+                    onChange={(event) => setSelectedModel(event.target.value)}>
                     <option value="">{t("upscale.chooseModel")}</option>
+                    {missingSavedModel && <option value={selectedModel} disabled>{t("upscale.restoreMissingModel", { model: selectedModel })}</option>}
                     {models.map((one) => <option key={one.id} value={one.id}>{one.name}</option>)}
                   </select>
                 </label>
                 <label>
                   {t("upscale.strength")} <span className="mono">{format.format(selectedStrength)}</span>
-                  <input type="range" min={Math.min(0.01, maxStrength)} max={maxStrength} step="any" value={selectedStrength}
+                  <input type="range" min={Math.min(0.01, maxStrength)} max={Math.max(maxStrength, selectedStrength)} step="any" value={selectedStrength}
                     aria-label={t("upscale.strength")} onChange={(event) => setStrength(event.target.valueAsNumber)} />
                 </label>
               </div>
@@ -197,10 +208,13 @@ export default function UpscalePopover({ workId, models, initialModel, initialFa
           </p>
         )}
         {plan && "error" in plan && <p role="status" className="upscale-feedback">{t(`upscale.error.${plan.error}`)}</p>}
+        {exceedsCurrentStrength && <p role="status" className="upscale-feedback">
+          {t("upscale.restoreStrength", { limit: format.format(maxStrength) })}
+        </p>}
         {refused && <p role="alert" className="upscale-feedback">{t("upscale.refused")}</p>}
         <div data-resource-monitor-slot className="upscale-actions">
           <button type="button" className="cr-chip" disabled={pending} onClick={close}>{t("common.cancel")}</button>
-          <button type="submit" className="cr-main" disabled={pending || !plan || "error" in plan}>
+          <button type="submit" className="cr-main" disabled={pending || !plan || "error" in plan || Boolean(exceedsCurrentStrength)}>
             {pending && <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" />}
             {t(pending ? "upscale.submitting" : "upscale.enqueue")}
           </button>

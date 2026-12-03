@@ -149,6 +149,52 @@ describe("Upscale from the Composer", () => {
     expect(host.querySelector("textarea")?.value).toBe(prompt);
   });
 
+  it("opens a restored tiled recipe without submitting until the user queues it", async () => {
+    vi.spyOn(art, "work").mockResolvedValue(sourceWork);
+    const queue = vi.spyOn(art, "createUpscale").mockResolvedValue({
+      id: "restored-tiled", units: [{ job_id: "upscale-job", index: 0, seed: 7 }],
+    });
+    const refiner = { ...model, id: "refiner", caps: { ...model.caps, refine: true } };
+    const draft = { mode: "huge", scale: { kind: "size", width: 1536, height: 1152 },
+      model: refiner.id, strength: 0.62, tile: 384, overlap: 48 } as const;
+    await act(async () => useCreate.setState({ models: [model, refiner], mode: "upscale",
+      upscaleRestore: { workId: sourceWork.id, draft, partial: true } }));
+
+    const openDialog = dialog()!;
+    expect(openDialog.textContent).toContain(en.upscale.restorePartial);
+    expect(Array.from(openDialog.querySelectorAll("select"), (select) => select.value)).toEqual(["huge", "size", "refiner"]);
+    expect(queue).not.toHaveBeenCalled();
+    await act(async () => button(en.upscale.enqueue, openDialog).click());
+
+    expect(queue).toHaveBeenCalledExactlyOnceWith({
+      kind: "image_upscale", source_work: sourceWork.id, mode: draft.mode, scale: draft.scale,
+      options: { model: refiner.id, strength: draft.strength }, tile: draft.tile, overlap: draft.overlap,
+    }, { ahead: false, project: firstProject });
+    expect(useCreate.getState().upscaleRestore).toBeNull();
+    expect(host.querySelector("textarea")?.value).toBe(prompt);
+  });
+
+  it("blocks saved settings when the exact model is missing or its strength limit dropped", async () => {
+    vi.spyOn(art, "work").mockResolvedValue(sourceWork);
+    const queue = vi.spyOn(art, "createUpscale");
+    const refiner = { ...model, id: "saved-refiner", caps: { ...model.caps, refine: true, max_refine_strength: 0.5 } };
+    const draft = { mode: "detail", scale: { kind: "factor", factor: 4 },
+      model: refiner.id, strength: 0.75, tile: 512, overlap: 64 } as const;
+    await act(async () => useCreate.setState({ mode: "upscale",
+      upscaleRestore: { workId: sourceWork.id, draft, partial: false } }));
+
+    const openDialog = dialog()!;
+    const select = openDialog.querySelectorAll("select")[2];
+    expect(select.value).toBe(refiner.id);
+    expect(select.selectedOptions[0].disabled).toBe(true);
+    expect(button(en.upscale.enqueue, openDialog).disabled).toBe(true);
+    await act(async () => useCreate.setState({ models: [model, refiner] }));
+    expect(openDialog.querySelector<HTMLInputElement>('input[type="range"]')?.value).toBe("0.75");
+    expect(openDialog.textContent).toContain("Set the strength to 0.5 or less");
+    expect(button(en.upscale.enqueue, openDialog).disabled).toBe(true);
+    expect(queue).not.toHaveBeenCalled();
+  });
+
   it("keeps the main launch on the ordinary Create endpoint", async () => {
     const read = vi.spyOn(art, "work");
     const upscale = vi.spyOn(art, "createUpscale");
