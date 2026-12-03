@@ -1,0 +1,60 @@
+name: macOS release candidate
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Build Apple Silicon DMG
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          xcode-select -p
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            version="$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")"
+            test "$GITHUB_REF_NAME" = "v$version" || {
+              echo "Release tag must match the Tauri version: v$version" >&2
+              exit 1
+            }
+          fi
+          mkdir "$RUNNER_TEMP/art-studio-macos"
+          bash scripts/build-release-macos.sh --stage "$RUNNER_TEMP/art-studio-macos"
+      - name: Verify and checksum the DMG
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/art-studio-macos"
+          shopt -s nullglob
+          dmgs=(Art-Studio_*_aarch64.dmg)
+          if [[ "${#dmgs[@]}" -ne 1 ]]; then
+            echo "Expected exactly one Apple Silicon DMG" >&2
+            exit 1
+          fi
+          test -f "${dmgs[0]}"
+          test -s "${dmgs[0]}"
+          hdiutil verify "${dmgs[0]}"
+          shasum -a 256 -b "${dmgs[0]}" > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: art-studio-macos-arm64-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/art-studio-macos/Art-Studio_*_aarch64.dmg
+            ${{ runner.temp }}/art-studio-macos/SHA256SUMS.txt
