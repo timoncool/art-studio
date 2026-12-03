@@ -267,4 +267,72 @@ describe("saved component choices", () => {
       expect(service.posts).toEqual([{ key: previewKey, value: replacementId }]);
     });
   });
+
+  it("keeps the new family's catalogue and Auto target when the previous catalogue resolves last", async () => {
+    const otherKey = "part.other.preview";
+    const otherId = `part:${"d".repeat(64)}`;
+    const otherDecoder = { ...replacement, name: "Other family's preview decoder", selection_id: otherId };
+    const otherFamily: FamilyView = {
+      ...selectable,
+      id: "other",
+      slots: [{ ...selectable.slots[0], choices: [otherDecoder] }],
+    };
+    const otherModel = { ...healthy, id: "m2", family: otherFamily.id };
+    const selection: Record<string, string> = { [previewKey]: replacementId, [otherKey]: otherId };
+    const posts: unknown[] = [];
+    let releaseFirst!: (response: Response) => void;
+    const first = new Promise<Response>((resolve) => { releaseFirst = resolve; });
+    const catalogues = vi.fn(() => Promise.resolve(Response.json({ ...overview, families: [otherFamily] })))
+      .mockReturnValueOnce(first);
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/families")) return catalogues();
+      if (url.endsWith("/models")) return Response.json({ models: [healthy, otherModel] });
+      if (url.endsWith("/setup/status")) return Response.json({ components: [] });
+      if (url.endsWith("/engine/settings")) return Response.json({ selection });
+      if (url.endsWith("/engine/select") && init?.method === "POST") {
+        const body: { key: string; value: string } = JSON.parse(String(init.body));
+        posts.push(body);
+        if (body.value === "auto") delete selection[body.key];
+        return Response.json(selection);
+      }
+      throw new Error(`Unexpected request ${url}`);
+    }));
+    useFamilies.setState({ overview: null, phase: "idle" });
+    await mount(async (host, render) => {
+      let loadingFirst!: Promise<void>;
+      await act(async () => { loadingFirst = useFamilies.getState().load(); });
+      expect(catalogues).toHaveBeenCalledOnce();
+      expect(host.querySelector("select")).toBeNull();
+
+      await act(async () => {
+        render(otherModel);
+        await useFamilies.getState().load();
+      });
+      function expectOtherOptions() {
+        const select = host.querySelector("select")!;
+        expect(Array.from(select.options, ({ value, textContent }) => [value, textContent])).toEqual([
+          ["auto", en.create.parts.auto],
+          [otherId, otherDecoder.name],
+        ]);
+        expect(select.value).toBe(otherId);
+        expect(host.textContent).not.toContain(replacement.name);
+        return select;
+      }
+      expectOtherOptions();
+
+      await act(async () => {
+        releaseFirst(Response.json({ ...overview, families: [selectable] }));
+        await loadingFirst;
+      });
+      expect(posts).toEqual([]);
+      const select = expectOtherOptions();
+      await act(async () => {
+        select.value = "auto";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(posts).toEqual([{ key: otherKey, value: "auto" }]);
+      expect(select.value).toBe("auto");
+      expect(selection).toEqual({ [previewKey]: replacementId });
+    });
+  });
 });
