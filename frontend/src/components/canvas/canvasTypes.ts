@@ -40,6 +40,7 @@ export type CanvasHost = {
   doc: CanvasDoc; viewport: HTMLElement; selection: CanvasSelection | null; tool: string; settings: BrushSettings;
   activeLayerId: string | null; temporaryPan: boolean; tools: ReadonlySet<string>;
   layerPixels(id: string): Promise<Blob>;
+  readCompositeStamp(): CompositeStamp | null;
   captureComposite(): Promise<CompositeCapture>;
   acceptComposite(stamp: CompositeStamp, draft: CompositeResult, signal?: AbortSignal, options?: Pick<LayerPlacement, "resize">): Promise<string>;
   setLayerPreview(id: string, png: Blob | null): void;

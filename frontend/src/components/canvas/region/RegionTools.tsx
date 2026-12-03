@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Crop, Scan } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ApiError, SELECTION_CHANGED } from "../../../lib/api";
-import { art, type ModelCard } from "../../../lib/art";
+import { art, ArtError, type ModelCard } from "../../../lib/art";
 import { isPaletteOpen, isRecording, pressed, useKeymap, withKey } from "../../../lib/keyStore";
 import { typingIn } from "../../../lib/shortcuts";
 import { useCreate } from "../../create/createStore";
@@ -15,13 +15,13 @@ import RegionBar from "./RegionBar";
 import ResultStrip from "./ResultStrip";
 import {
   coverage, depthPixels, maskPng, operations, pixels, regionApi, regionError, requireSize, vision,
-  type AddonProps, type Bounds, type Host, type Point, type Run, type Selection, type VisionAsk, type VisionPort, type VisionStatus,
+  type AddonProps, type Bounds, type Point, type Run, type Selection, type VisionAsk, type VisionPort, type VisionStatus,
 } from "./regionApi";
 import {
   activeLayerMaskSource, band, boxBetween, captureRegionSource, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameSides, fullBounds,
   initialState, insertResult, MAX_BAND, MAX_FRAME_SIDE, moveFrameEdge, operationReason, outline, prepareRun, registeredMask,
-  layerMaskName, rememberRun, sides, smartPrompt, stageJob, summarizeMask, useRegion, verifySource, visionMask, visionRequests, watchLayerMask,
-  type Draft, type LayerMaskSource, type RepeatableRun, type Staged,
+  layerMaskName, rememberRun, requireSourceStamp, sides, smartPrompt, stageJob, summarizeMask, useRegion, verifySource, visionMask, visionRequests, watchLayerMask,
+  type Draft, type LayerMaskSource, type RegionHost as Host, type RepeatableRun, type Staged,
 } from "./regionState";
 import "./region.css";
 
@@ -344,7 +344,9 @@ function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["
   </>;
 }
 
-export default function RegionTools({ host, slots }: AddonProps) {
+type RegionProps = Pick<AddonProps, "slots"> & { host: Host };
+
+export default function RegionTools({ host, slots }: RegionProps) {
   const key = JSON.stringify([host.doc.pid, host.doc.id, host.doc.sourceWork]);
   return <DocumentRegion key={key} docKey={key} host={host} slots={slots} />;
 }
@@ -353,7 +355,7 @@ type Insertion = {
   before: Host["doc"]; item: Staged; id: string | null; observed: Host["doc"] | null; superseded: boolean;
 };
 
-function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }) {
+function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string }) {
   const { t } = useTranslation();
   useKeymap();
   const createModel = useCreate((state) => state.modelId);
@@ -565,13 +567,19 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
     patch(docKey, { preparing: true, error: null, cancelled: false, last: null });
     let mask: ReturnType<typeof watchLayerMask> | undefined;
     try {
+      const sourceStamp = live.current.readCompositeStamp?.();
+      if (sourceStamp === null) throw new ApiError("source_changed", "");
       if (sourceMask) mask = watchLayerMask(live.current, sourceMask, controller);
       const run = await getRun(signal, mask);
       signal.throwIfAborted();
+      if (sourceStamp) {
+        requireSourceStamp(sourceStamp, live.current.readCompositeStamp?.());
+        if (run.compositeStamp) requireSourceStamp(sourceStamp, run.compositeStamp);
+      }
       const remembered = rememberRun(run, mask?.source);
       patch(docKey, { last: remembered });
       const ticket = await regionApi.launch(run, signal);
-      patch(docKey, { waiting: { run: remembered, ticket, remaining: ticket.jobs }, cancelled: false });
+      patch(docKey, { waiting: { run: remembered, ticket, remaining: ticket.jobs, sourceStamp }, cancelled: false });
       if (signal.aborted && !lifetime.current?.signal.aborted) {
         patch(docKey, { stopping: true });
         await Promise.all(ticket.jobs.map(art.cancelJob));
@@ -675,6 +683,7 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
         }
       } catch (error) {
         insertion.current = null;
+        if (error instanceof ArtError && error.code === "canvas_stale_action") throw new ApiError("source_changed", "");
         throw error;
       }
     });
