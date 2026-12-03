@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { hubChanged, refreshHub, resetInstall, setTelemetry, useHubState } from "../../lib/studioHub";
 import HubTelemetryPreview from "../HubTelemetryPreview";
 import Hint from "../Hint";
-import { MEMORY_CONSENT, setConsent, usePrivacy, type Privacy } from "../../lib/consents";
+import { MEMORY_CONSENT, setConsent, usePrivacy } from "../../lib/consents";
+import type { Privacy } from "../../lib/api";
 
 // What leaves the computer, where to and how to turn it off, and the questions the person stopped being asked.
 function LeavingTable({ privacy, error }: { privacy: Privacy | null; error: string | null }) {
