@@ -181,6 +181,13 @@ pub const NVIDIA_DRIVER_URL: &str = "https://www.nvidia.com/Download/index.aspx"
 /// Every external file the program downloads and every part of the system it needs. An engine build or a model
 /// set becomes an entry here in the stage that turns it on; nothing is downloaded that is not listed.
 pub fn manifest() -> Vec<Component> {
+    let all = production_manifest();
+    #[cfg(test)]
+    let all = all.into_iter().chain(test_components()).collect();
+    all
+}
+
+fn production_manifest() -> Vec<Component> {
     let mut all = vec![Component {
         id: "nvidia-driver",
         name: t!("setup-comp-nvidia-driver-name"),
@@ -196,8 +203,6 @@ pub fn manifest() -> Vec<Component> {
         all.retain(|c| c.id != "nvidia-driver");
     }
     all.extend(picture_components(crate::families::current()));
-    #[cfg(test)]
-    all.extend(test_components());
     all
 }
 
@@ -3004,7 +3009,7 @@ mod tests {
     #[ignore]
     fn the_release_staging_carries_every_bundled_file() {
         let stage = PathBuf::from(std::env::var("ART_RELEASE_STAGING").expect("ART_RELEASE_STAGING = the staging or portable folder"));
-        let absent: Vec<String> = manifest()
+        let absent: Vec<String> = production_manifest()
             .iter()
             .filter(|c| c.delivery == Delivery::Bundled)
             .flat_map(|c| c.markers.iter().map(move |m| (c.id, m)))
