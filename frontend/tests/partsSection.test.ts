@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelCard } from "../src/lib/art";
+import type { MissingModelPart, ModelCard } from "../src/lib/art";
 import type { FamilyView, Overview, PartFile } from "../src/lib/families";
 import { launchProblems, type Fixes, type LaunchState } from "../src/components/create/launch";
 import { problemsOf, useSections } from "../src/components/create/sections";
@@ -135,7 +135,11 @@ describe("saved component choices", () => {
       { slot: "llm", label: "Text encoder", role: "text_encoder", required: true, one_of: null, default: true, encoder: null, choices: [encoder] },
     ],
   };
-  const affected = card({ code: "not_installed", detail: previewKey });
+  const savedPreview: MissingModelPart = {
+    slot: "preview", label: "Preview decoder", role: "preview_decoder", requirement: "optional",
+    reason: "saved_choice_unavailable", download: null,
+  };
+  const affected = { ...card({ code: "not_installed", detail: previewKey }), model_parts: { quant: "Q8", missing: [savedPreview] } };
   const healthy = card(null);
 
   async function mount(run: (host: HTMLDivElement, render: (model: ModelCard) => void) => Promise<void>) {
@@ -187,6 +191,10 @@ describe("saved component choices", () => {
 
   it("shows a missing optional saved choice, and Auto recovers only that slot and rereads settings and the plan", async () => {
     const service = mockService();
+    const before = useFamilies.getState().overview!;
+    const staleChoice = { ...replacement, name: "Stale preview decoder", selection_id: absentPreviewId };
+    const stalePreview = { ...selectable.slots[0], choices: [...selectable.slots[0].choices, staleChoice] };
+    useFamilies.setState({ overview: { ...before, families: [{ ...selectable, slots: [stalePreview, selectable.slots[1]] }, before.families[1]] } });
     const initial = useCreate.getState();
     const askPlan = vi.fn(async () => undefined);
     useCreate.setState({ loaded: true, models: [affected], askPlan });
@@ -197,9 +205,10 @@ describe("saved component choices", () => {
         expect(preview.selectedOptions[0]).toMatchObject({ disabled: true, textContent: en.create.parts.choiceMissingOption });
         expect(host.textContent).toContain(en.create.parts.choiceMissing);
         expect(host.textContent).not.toContain(absentPreviewId);
+        expect(host.textContent).not.toContain(staleChoice.name);
         expect(Array.from(preview.options).map(({ value }) => value)).toEqual(["auto", absentPreviewId, replacementId]);
         expect(textEncoder.value).toBe(savedEncoderId);
-        expect(section.summary?.(affected)).toEqual({ key: "create.parts.choiceMissingOption" });
+        expect(section.summary?.(affected)).toEqual({ key: "create.parts.diagnosisSummary" });
         const previousSectionRequest = useSections.getState().asked;
         problemsOf(affected, [section])[0].fix?.run();
         expect(useSections.getState().asked).toMatchObject({ id: "parts" });
@@ -243,6 +252,20 @@ describe("saved component choices", () => {
     });
   });
 
+  it("keeps a confirmed replacement selectable while the previous card snapshot is displayed", async () => {
+    const service = mockService();
+    await mount(async (host) => {
+      const preview = host.querySelector("select")!;
+      await act(async () => {
+        preview.value = replacementId;
+        preview.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(service.posts).toEqual([{ key: previewKey, value: replacementId }]);
+      expect(preview.selectedOptions[0]).toMatchObject({ disabled: false, textContent: replacement.name });
+      expect(host.textContent).not.toContain(en.create.parts.choiceMissing);
+    });
+  });
+
   it("keeps siblings enabled while saving and ignores a rejection after the family changes", async () => {
     let finishSave!: () => void;
     const save = new Promise<void>((resolve) => { finishSave = resolve; });
@@ -265,6 +288,58 @@ describe("saved component choices", () => {
       expect(otherPreview.disabled).toBe(false);
       expect(host.textContent).not.toContain(en.create.parts.choiceFailed);
       expect(service.posts).toEqual([{ key: previewKey, value: replacementId }]);
+    });
+  });
+
+  it("uses the active card's effective quant and groups missing parts without stale catalogue rows or download actions", async () => {
+    const service = mockService();
+    const file: MissingModelPart = { slot: "diffusion", label: "Diffusion weights", role: "diffusion", requirement: "required", reason: "missing_file", download: null };
+    const group: MissingModelPart = { ...file, slot: "decoder", label: "Decoder", role: "vae", requirement: "one_of", reason: "no_catalogue_file" };
+    const optional: MissingModelPart = { ...file, slot: "projector", label: "Projector", role: "projector", requirement: "optional", reason: "unrecognised" };
+    const current: ModelCard = { ...affected, unavailable: { code: "not_installed", detail: "part.fam.llm, stale-engine-path" }, model_parts: { quant: "Q8_EFFECTIVE", missing: [file, group, optional] } };
+    const other: ModelCard = { ...current, id: "other-model", family: "other", model_parts: { quant: "Q4_OTHER", missing: [{ ...file, label: "Other weights" }] } };
+    const before = useFamilies.getState().overview!;
+    useFamilies.setState({ overview: { ...before, families: [{ ...selectable, blocking: family.blocking, files: [vae], missing: [vae] }, before.families[1]] } });
+
+    await mount(async (host, render) => {
+      await act(async () => { render(other); });
+      expect(host.textContent).toContain("Q4_OTHER");
+      expect(host.textContent).toContain("Other weights");
+      await act(async () => { render(current); });
+      expect(host.textContent).toContain("Q8_EFFECTIVE");
+      expect(host.textContent).not.toMatch(/Q4_OTHER|Other weights|ae\.safetensors|Fam needs a file|stale-engine-path/);
+      const [required, extra] = host.querySelectorAll("section[aria-labelledby]");
+      expect(required.querySelector("h4")?.textContent).toBe(en.create.parts.diagnosisRequired);
+      expect(required.textContent).toContain(en.create.parts.diagnosisOneOf);
+      expect(Array.from(required.querySelectorAll("li"), (row) => row.textContent)).toEqual([
+        en.create.parts.diagnosisReason.missing_file.replace("{{name}}", file.label),
+        en.create.parts.diagnosisReason.no_catalogue_file.replace("{{name}}", group.label),
+      ]);
+      expect(extra.querySelector("h4")?.textContent).toBe(en.create.parts.diagnosisOptional);
+      expect(extra.querySelector("li")?.textContent).toBe(en.create.parts.diagnosisReason.unrecognised.replace("{{name}}", optional.label));
+      expect(host.querySelector("button")).toBeNull();
+      expect(host.querySelector("select option[value='auto']")).not.toBeNull();
+      expect(problemsOf(current, [section]).map((problem) => problem.id)).toEqual(["parts.diffusion", "parts.decoder"]);
+      expect(useFamilies.getState().asking).toBeNull();
+      expect(service.posts).toEqual([]);
+    });
+  });
+
+  it("shows an engine library reason outside part rows and does not recover stale catalogue blockers from an empty snapshot", async () => {
+    mockService();
+    useFamilies.setState({ overview });
+    const engineOnly: ModelCard = {
+      ...healthy,
+      unavailable: { code: "engine_library_missing", detail: "plain engine error details" },
+      model_parts: { quant: "Q8", missing: [] },
+    };
+    await mount(async (host, render) => {
+      await act(async () => { render(engineOnly); });
+      expect(host.textContent).toContain(en.create.unavailable.engine_library_missing);
+      expect(host.textContent).not.toContain(engineOnly.unavailable?.detail);
+      expect(host.querySelector("section[aria-labelledby]")).toBeNull();
+      expect(problemsOf(engineOnly, [section])).toEqual([]);
+      expect(section.summary?.(engineOnly)).toBeNull();
     });
   });
 
