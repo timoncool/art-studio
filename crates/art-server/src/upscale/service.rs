@@ -142,6 +142,16 @@ impl RequestKind {
             Self::ReplayZones(asked) => asked.pid.as_deref(),
         }
     }
+
+    pub(crate) async fn enqueue_duplicate(self, deps: Deps, task: String) -> Result<Value, Failure> {
+        let project = self.project().map(str::to_owned);
+        let record = UpscaleRecord::new(self)?;
+        let recipe = record.recipe();
+        let seed = record.seed();
+        let unit = StoredUnit { task: task.clone(), first: false, record, fresh: true, validate_settings: true };
+        let job_id = enqueue_job(deps, unit.record.request(project), Some(unit)).await?;
+        Ok(json!({ "id": task, "recipe": recipe, "units": [{ "index": 0, "job_id": job_id, "seed": seed }] }))
+    }
 }
 
 #[derive(Debug)]
@@ -639,7 +649,7 @@ pub(crate) async fn enqueue(deps: Deps, asked: RequestKind, feed: Option<(String
     match feed {
         Some((task, first)) => {
             let record = UpscaleRecord::new(asked)?;
-            enqueue_job(deps, record.request(pid), Some(StoredUnit { task, first, record, fresh: true })).await
+            enqueue_job(deps, record.request(pid), Some(StoredUnit { task, first, record, fresh: true, validate_settings: false })).await
         }
         None => enqueue_job(deps, asked, None).await,
     }
@@ -648,7 +658,7 @@ pub(crate) async fn enqueue(deps: Deps, asked: RequestKind, feed: Option<(String
 pub(crate) async fn enqueue_recorded(
     deps: Deps, record: UpscaleRecord, task: String, project: Option<String>, first: bool,
 ) -> Result<String, Failure> {
-    enqueue_job(deps, record.request(project), Some(StoredUnit { task, first, record, fresh: false })).await
+    enqueue_job(deps, record.request(project), Some(StoredUnit { task, first, record, fresh: false, validate_settings: false })).await
 }
 
 struct StoredUnit {
@@ -656,12 +666,22 @@ struct StoredUnit {
     first: bool,
     record: UpscaleRecord,
     fresh: bool,
+    validate_settings: bool,
 }
 
 async fn enqueue_job(deps: Deps, asked: RequestKind, feed: Option<StoredUnit>) -> Result<String, Failure> {
     let pid = asked.project().map(str::to_owned);
     let library = deps.library.clone();
-    let (source_work, path, size, plan) = tokio::task::spawn_blocking(app::carry(move || preflight(&library, asked)))
+    let validate = feed.as_ref().is_some_and(|unit| unit.validate_settings).then(|| deps.clone());
+    let (source_work, path, size, plan) = tokio::task::spawn_blocking(app::carry(move || {
+        let prepared = preflight(&library, asked)?;
+        if let (Some(deps), Planned::Enlarge(asked, size, tiles)) = (validate, &prepared.3) {
+            if let Some(options) = &asked.options {
+                check_enlargement(&deps, options, *size, tiles.as_ref())?;
+            }
+        }
+        Ok::<_, Failure>(prepared)
+    }))
         .await.map_err(|_| failed("source_work"))??;
     let mut meta = JobMeta::new(JobKind::Upscale, pid.as_deref()).with_info(json!({ "source_work": source_work }));
     let task = match &feed {
@@ -790,6 +810,66 @@ fn resize_rgba(source: RgbaImage, size: Size) -> RgbaImage {
     })
 }
 
+fn refine_geometry(
+    deps: &Deps, options: &RegionOptions, size: Size, tiled: Option<&Tiled>,
+) -> Result<(models::Resolved, Size), Failure> {
+    let model = models::resolve(&deps.engines, &options.model).ok_or_else(|| CreateError::UnknownModel(options.model.clone()))?;
+    if !model.family.caps.refine {
+        return Err(UpscaleError::new("upscale_method_unavailable", format!("{}: refine", options.model)).into());
+    }
+    let rule = &model.family.size;
+    let multiple = rule.multiple.max(1);
+    let native_size = match tiled {
+        None => size,
+        Some(Tiled { tiles, edge, .. }) => {
+            let tile = tiles.first().ok_or_else(|| failed("tiles"))?;
+            let round_up = |side: u32| {
+                side.max(rule.min_side).div_ceil(multiple).checked_mul(multiple).ok_or_else(|| invalid("tile: native width, height"))
+            };
+            let native = (round_up(tile.w)?, round_up(tile.h)?);
+            if (native.0 != tile.w && tile.w != size.0) || (native.1 != tile.h && tile.h != size.1) {
+                return Err(UpscaleError::new("upscale_method_unavailable", format!("{}: tile {edge} / {} x {}", options.model, native.0, native.1)).into());
+            }
+            native
+        }
+    };
+    if !rule.accepts(native_size.0, native_size.1) || !bounded(native_size, MAX_SIDE, MAX_PIXELS) {
+        let (width, height) = rule.nearest(native_size.0, native_size.1);
+        return Err(CreateError::from(EngineError::GeometryRefused {
+            family: model.family.id.clone(),
+            requested: art_engine_api::Geometry { width: native_size.0, height: native_size.1 },
+            alternative: art_engine_api::Geometry { width, height },
+        }).into());
+    }
+    Ok((model, native_size))
+}
+
+fn refine_request(
+    deps: &Deps, model: &models::Resolved, options: &RegionOptions, size: Size, image: Pixels, seed: u64, steps: u32,
+) -> Result<Request, Failure> {
+    let mut request = Request::new(model.family.id.clone(), Operation::Refine, options.prompt.clone(), size.0, size.1, steps, seed);
+    request.source = Some(Source { image, strength: options.strength });
+    request.negative = options.negative.clone();
+    request.guidance = options.guidance;
+    request.sampler = options.sampler.clone();
+    request.scheduler = options.scheduler.clone();
+    request.raw = options.raw.clone();
+    let loras: Vec<_> = options.loras.iter().map(|lora| (lora.asset.clone(), lora.weight)).collect();
+    let current = create::prepare_canvas_request(deps, &options.model, &mut request, &loras)?;
+    if current.model.engine != model.model.engine || current.model.set != model.model.set || current.family != model.family {
+        return Err(failed(&options.model).into());
+    }
+    Ok(request)
+}
+
+fn check_enlargement(deps: &Deps, options: &RegionOptions, size: Size, tiled: Option<&Tiled>) -> Result<(), Failure> {
+    let (model, native_size) = refine_geometry(deps, options, size, tiled)?;
+    let steps = options.steps.unwrap_or(model.family.defaults.steps);
+    // Refine settings validation uses the requested geometry and strength without reading source pixels.
+    refine_request(deps, &model, options, native_size, Pixels::filled(1, 1, 3, 0), options.seed.unwrap_or(0), steps)?;
+    Ok(())
+}
+
 fn enlarge(deps: &Deps, source: Pixels, asked: &Enlargement, size: Size, tiled: Option<Tiled>, progress: &ProgressFn) -> Result<Rendered, Failure> {
     let resize = || -> Result<RgbaImage, Failure> {
         check_cancel()?;
@@ -808,36 +888,15 @@ fn enlarge(deps: &Deps, source: Pixels, asked: &Enlargement, size: Size, tiled: 
             origin: studio_origin("lanczos3"), recipe, timings: Timings::default(), prompt: String::new(),
         });
     };
-    let model = models::resolve(&deps.engines, &options.model).ok_or_else(|| CreateError::UnknownModel(options.model.clone()))?;
-    if !model.family.caps.refine {
-        return Err(UpscaleError::new("upscale_method_unavailable", format!("{}: refine", options.model)).into());
-    }
-    let rule = &model.family.size;
-    let multiple = rule.multiple.max(1);
-    let (tiles, overlap, native_size) = match tiled {
-        None => (vec![Tile { x: 0, y: 0, w: size.0, h: size.1 }], 0, size),
+    let (model, native_size) = refine_geometry(deps, options, size, tiled.as_ref())?;
+    let (tiles, overlap) = match tiled {
+        None => (vec![Tile { x: 0, y: 0, w: size.0, h: size.1 }], 0),
         Some(Tiled { tiles, edge, overlap }) => {
-            let tile = tiles.first().ok_or_else(|| failed("tiles"))?;
-            let round_up = |side: u32| {
-                side.max(rule.min_side).div_ceil(multiple).checked_mul(multiple).ok_or_else(|| invalid("tile: native width, height"))
-            };
-            let native = (round_up(tile.w)?, round_up(tile.h)?);
-            if (native.0 != tile.w && tile.w != size.0) || (native.1 != tile.h && tile.h != size.1) {
-                return Err(UpscaleError::new("upscale_method_unavailable", format!("{}: tile {edge} / {} x {}", options.model, native.0, native.1)).into());
-            }
             recipe["tile"] = json!(edge);
             recipe["overlap"] = json!(overlap);
-            (tiles, overlap, native)
+            (tiles, overlap)
         }
     };
-    if !rule.accepts(native_size.0, native_size.1) || !bounded(native_size, MAX_SIDE, MAX_PIXELS) {
-        let (width, height) = rule.nearest(native_size.0, native_size.1);
-        return Err(CreateError::from(EngineError::GeometryRefused {
-            family: model.family.id.clone(),
-            requested: art_engine_api::Geometry { width: native_size.0, height: native_size.1 },
-            alternative: art_engine_api::Geometry { width, height },
-        }).into());
-    }
     let canvas = resize()?;
     let mut options = options.clone();
     let seed = options.seed.unwrap_or_else(create::new_seed);
@@ -846,7 +905,6 @@ fn enlarge(deps: &Deps, source: Pixels, asked: &Enlargement, size: Size, tiled: 
     options.steps = Some(steps);
     recipe["options"] = json!(options);
     recipe["negative"] = json!(options.negative);
-    let loras: Vec<_> = options.loras.iter().map(|lora| (lora.asset.clone(), lora.weight)).collect();
     let cancel = CancelFlag::new();
     let told = cancel.clone();
     jobs::on_cancel(move || told.request(CancelKind::Abandon));
@@ -861,20 +919,8 @@ fn enlarge(deps: &Deps, source: Pixels, asked: &Enlargement, size: Size, tiled: 
             let pixel = canvas.get_pixel(tile.x + x.min(tile.w - 1), tile.y + y.min(tile.h - 1));
             image::Rgb([pixel[0], pixel[1], pixel[2]])
         });
-        let mut request = Request::new(model.family.id.clone(), Operation::Refine, options.prompt.clone(), native_size.0, native_size.1, steps, seed);
-        request.source = Some(Source {
-            image: Pixels { width: native_size.0, height: native_size.1, channels: 3, data: pixels.into_raw() },
-            strength: options.strength,
-        });
-        request.negative = options.negative.clone();
-        request.guidance = options.guidance;
-        request.sampler = options.sampler.clone();
-        request.scheduler = options.scheduler.clone();
-        request.raw = options.raw.clone();
-        let current = create::prepare_canvas_request(deps, &options.model, &mut request, &loras)?;
-        if current.model.engine != model.model.engine || current.model.set != model.model.set || current.family != model.family {
-            return Err(failed(&options.model).into());
-        }
+        let image = Pixels { width: native_size.0, height: native_size.1, channels: 3, data: pixels.into_raw() };
+        let request = refine_request(deps, &model, &options, native_size, image, seed, steps)?;
         sink.report("waiting_card", 0, 0, 0.0);
         deps.engines.plan(&model.model, &request).map_err(CreateError::from)?;
         let (output, engine_version) = deps.engines.run_phased_with_build(&model.model, &request, &cancel, &mut sink, &|| {

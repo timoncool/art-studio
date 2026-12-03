@@ -791,8 +791,39 @@ pub(crate) async fn repeat(deps: &Deps, id: &str) -> Result<super::Task, TaskErr
 
 impl Deps {
     pub(crate) async fn repeat_upscale(&self, id: &str) -> Result<Option<Value>, TaskError> {
+        self.copy_upscale(id, None).await
+    }
+
+    pub(crate) async fn duplicate_upscale(&self, id: &str, patch: &Value) -> Result<Option<Value>, TaskError> {
+        self.copy_upscale(id, Some(patch)).await
+    }
+
+    async fn copy_upscale(&self, id: &str, patch: Option<&Value>) -> Result<Option<Value>, TaskError> {
         let batch = known(self, id)?;
         let BatchRecipe::Upscale(record) = batch.recipe else { return Ok(None) };
+        if let Some(patch) = patch {
+            let fields = patch.as_object().ok_or_else(|| TaskError::BadPatch(t!("queue-patch-not-object")))?;
+            if !fields.is_empty() {
+                if !matches!(record.as_ref(), UpscaleRecord::ImageUpscale(_)) {
+                    return Err(TaskError::BadPatch("image_detail_zones: patch {}".into()));
+                }
+                if let Some(field) = fields.keys().find(|field| !matches!(field.as_str(), "scale" | "mode" | "options" | "tile" | "overlap")) {
+                    return Err(TaskError::BadPatch(field.clone()));
+                }
+                let mut recipe = record.recipe();
+                merge_patch(&mut recipe, patch);
+                let asked = upscale::replay(&recipe, batch.project, None)
+                    .map_err(|error| TaskError::BadPatch(error.localize()))?;
+                let fresh = uuid::Uuid::new_v4().simple().to_string();
+                return asked.enqueue_duplicate(self.clone(), fresh).await.map(Some).map_err(|error| {
+                    if error.code == "upscale_request_failed" {
+                        CreateError::Queue(error.detail).into()
+                    } else {
+                        TaskError::BadPatch(error.detail)
+                    }
+                });
+            }
+        }
         let [unit] = batch.units.as_slice() else {
             return Err(TaskError::Broken(id.to_owned(), "Upscale task must have one unit".into()));
         };
