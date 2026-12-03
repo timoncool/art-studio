@@ -137,7 +137,9 @@ export function SeedRow({ onResize }: { onResize: () => void }) {
       </div>
       <input className="cr-input mono" inputMode="numeric" value={seed} placeholder={t("create.seedNew")} aria-label={t("create.seed")} onChange={(event) => typed(event.target.value)} />
       {refused && <div className="cr-note warn" role="alert">{t("create.form.seedTooLarge", { seed: refused, max: MAX_SEED })}</div>}
-      <div className="cr-note mono">{next ? t("create.form.seedNext", { seeds: next.slice(0, 4).join(", ") + (next.length > 4 ? " …" : "") }) : t("create.form.seedNextNew")}</div>
+      <div className="cr-note mono whitespace-normal wrap-anywhere">
+        {next ? t("create.form.seedNext", { seeds: next.join(", ") }) : t("create.form.seedNextNew")}
+      </div>
       {recent.length > 0 && (
         <div>
           <div className="cr-label">{t("create.form.seedRecent")} <Hint text={t("create.form.hint.seedRecent", { max: RECENT_SEEDS })} /></div>

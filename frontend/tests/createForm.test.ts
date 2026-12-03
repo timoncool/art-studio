@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import "../src/lib/i18n";
+import i18n from "../src/lib/i18n";
 import type { ModelCard, ParamSpec } from "../src/lib/art";
 import { formRecipe, useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
-import { AdvancedRow } from "../src/components/create/form/Rows";
+import { AdvancedRow, SeedRow } from "../src/components/create/form/Rows";
 import {
   applyPreset, chooseAspect, chooseFamilySize, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, followLaunches, makeAllDefault, makeDefault, resetSettings, resetSize,
   lockShownSeed, savePreset, setField, setLoop, stepCount, swapSides, takeSeed, toggleSizeLock,
@@ -194,6 +194,52 @@ describe("size", () => {
 });
 
 describe("seed", () => {
+  it("renders all 16 seeds in order, keeps the forecast on refusal, and shows no numbers in random mode", () => {
+    const previous = useCreate.getState();
+    const reactGlobals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previousAct = reactGlobals.IS_REACT_ACT_ENVIRONMENT;
+    reactGlobals.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    document.body.append(host);
+    try {
+      const seed = String(MAX_SEED);
+      const tooLarge = String(MAX_SEED + 1);
+      const seeds = [MAX_SEED, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].join(", ");
+      const forecast = i18n.t("create.form.seedNext", { seeds });
+      useCreate.setState({ seed, seedMode: "locked", count: 16, tasks: [] });
+      act(() => root.render(createElement(SeedRow, { onResize: vi.fn() })));
+      const row = host.querySelector<HTMLButtonElement>(".cr-layer")!;
+      expect(host.querySelector(".cr-section")).toBeNull();
+      act(() => row.click());
+      const notes = () => Array.from(host.querySelectorAll(".cr-note"), (note) => note.textContent);
+      expect(notes()).toEqual([forecast]);
+
+      const input = host.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!;
+      const summary = row.textContent;
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, tooLarge);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const warning = i18n.t("create.form.seedTooLarge", { seed: tooLarge, max: MAX_SEED });
+      expect(host.querySelector('[role="alert"]')?.textContent).toBe(warning);
+      expect(input.value).toBe(seed);
+      expect(row.textContent).toBe(summary);
+      expect(notes()).toEqual([warning, forecast]);
+
+      const random = host.querySelector<HTMLButtonElement>(".cr-seg button")!;
+      expect(random.getAttribute("aria-label")).toBe(i18n.t("create.form.seedMode.random"));
+      act(() => random.click());
+      expect(input.value).toBe("");
+      expect(notes()).toEqual([i18n.t("create.form.seedNextNew")]);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      useCreate.setState(previous);
+      reactGlobals.IS_REACT_ACT_ENVIRONMENT = previousAct;
+    }
+  });
+
   it("shows the seeds of the next batch as the service gives them", () => {
     expect(nextSeeds("locked", "7", 3)).toEqual([7, 8, 9]);
     expect(nextSeeds("up", "7", 2)).toEqual([7, 8]);
