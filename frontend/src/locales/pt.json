@@ -1893,6 +1893,15 @@
       "removed": "Remoção do objeto"
     }
   },
+  "pluginRegistry": {
+    "title": "Plugins locais",
+    "loading": "Carregando os plugins instalados…",
+    "empty": "Nenhum plugin instalado.",
+    "error": "Não foi possível carregar a lista de plugins instalados.",
+    "enabled": "Ativado",
+    "disabled": "Desativado",
+    "blocked": "Bloqueado"
+  },
   "common": {
     "cancel": "Cancelar",
     "streamLost": "Conexão com o fluxo de eventos perdida"

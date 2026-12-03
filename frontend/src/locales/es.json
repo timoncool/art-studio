@@ -1893,6 +1893,15 @@
       "removed": "Eliminación del objeto"
     }
   },
+  "pluginRegistry": {
+    "title": "Complementos locales",
+    "loading": "Cargando los complementos instalados…",
+    "empty": "No hay complementos instalados.",
+    "error": "No se pudo cargar la lista de complementos instalados.",
+    "enabled": "Activado",
+    "disabled": "Desactivado",
+    "blocked": "Bloqueado"
+  },
   "common": {
     "cancel": "Cancelar",
     "streamLost": "Se perdió la conexión con el flujo de eventos"

@@ -36,7 +36,7 @@ export default function PluginRegistry() {
 
   return (
     <section aria-labelledby={title} className="min-w-0 px-4 py-5">
-      <h2 id={title} className="mb-3 text-[14px] font-semibold">{t("pluginRegistry.title")}</h2>
+      <h1 id={title} className="mb-3 text-[14px] font-semibold">{t("pluginRegistry.title")}</h1>
       {state.kind === "loading" && <p role="status" className="text-[13px] text-[var(--color-muted)]">{t("pluginRegistry.loading")}</p>}
       {state.kind === "error" && (
         <div className="space-y-2">

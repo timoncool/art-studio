@@ -1875,6 +1875,15 @@
       "removed": "Object removal"
     }
   },
+  "pluginRegistry": {
+    "title": "Local plugins",
+    "loading": "Reading installed plugins…",
+    "empty": "No plugins installed.",
+    "error": "Could not read installed plugins.",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "blocked": "Blocked"
+  },
   "common": {
     "cancel": "Cancel",
     "streamLost": "Event stream connection lost"

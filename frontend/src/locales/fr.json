@@ -1893,6 +1893,15 @@
       "removed": "Retrait de l’objet"
     }
   },
+  "pluginRegistry": {
+    "title": "Extensions locales",
+    "loading": "Chargement des extensions installées…",
+    "empty": "Aucune extension installée.",
+    "error": "Impossible de lire la liste des extensions installées.",
+    "enabled": "Activée",
+    "disabled": "Désactivée",
+    "blocked": "Bloquée"
+  },
   "common": {
     "cancel": "Annuler",
     "streamLost": "Connexion au flux d'événements perdue"

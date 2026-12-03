@@ -3,8 +3,10 @@ import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import PluginRegistry from "../src/components/plugins/PluginRegistry";
+import PluginsScreen from "../src/components/plugins/PluginsScreen";
 import { BASE } from "../src/lib/api";
+import en from "../src/locales/en.json";
+import ru from "../src/locales/ru.json";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -25,19 +27,13 @@ function deferredResponse() {
   return { promise, resolve };
 }
 
-async function mount(strict = false) {
+async function mount(strict = false, lng = "en") {
   const i18n = createInstance();
   await i18n.init({
-    lng: "en",
-    resources: { en: { translation: {
-      pluginRegistry: {
-        title: "Local plugins", loading: "Reading installed plugins…", empty: "No plugins installed.",
-        error: "Could not read installed plugins.", enabled: "Enabled", disabled: "Disabled", blocked: "Blocked",
-      },
-      shell: { problem: { retry: "Try again" } },
-    } } },
+    lng,
+    resources: { en: { translation: en }, ru: { translation: ru } },
   });
-  const panel = createElement(I18nextProvider, { i18n, children: createElement(PluginRegistry) });
+  const panel = createElement(I18nextProvider, { i18n, children: createElement(PluginsScreen) });
   await act(async () => root.render(strict ? createElement(StrictMode, null, panel) : panel));
 }
 
@@ -59,6 +55,7 @@ describe("local plugin registry", () => {
   it("shows the actual version and status, including blocked precedence", async () => {
     api.mockResolvedValueOnce(response([plugin("Animation", true), plugin("Panels", false), plugin("Legacy", true, true)]));
     await mount();
+    expect(host.querySelector('[data-screen="plugins"] h1')?.textContent).toBe(en.pluginRegistry.title);
     expect(api).toHaveBeenCalledExactlyOnceWith(`${BASE}/plugins`, { method: "GET", signal: expect.any(AbortSignal) });
     expect(Array.from(host.querySelectorAll("li"), (row) => row.textContent)).toEqual([
       "Animation0.1.0Enabled", "Panels0.1.0Disabled", "Legacy0.1.0Blocked",
@@ -84,6 +81,13 @@ describe("local plugin registry", () => {
     await mount();
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     expect(host.querySelector("li")).toBeNull();
+  });
+
+  it("uses the active locale for an empty registry", async () => {
+    api.mockResolvedValueOnce(response([]));
+    await mount(false, "ru");
+    expect(host.querySelector("h1")?.textContent).toBe(ru.pluginRegistry.title);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe(ru.pluginRegistry.empty);
   });
 
   it("aborts a stale request and ignores its late reply even if fetch resolves", async () => {
