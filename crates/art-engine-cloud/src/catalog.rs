@@ -68,9 +68,21 @@ struct ExactTariff {
     usd_per_input_image: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ConfirmedRequestQuote {
     pub(crate) amount_microusd: u64,
+    pub(crate) pricing_revision: PricingRevision,
+}
+
+/// Versioned tariff identity for hashing by the caller. Fields are length-prefixed
+/// provider, model, USD/output, then a presence byte and optional USD/input image.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PricingRevision(Vec<u8>);
+
+impl PricingRevision {
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
 }
 
 impl ExactTariff {
@@ -78,6 +90,27 @@ impl ExactTariff {
         provider: Provider, model: &str, usd_per_output: String, usd_per_input_image: Option<String>,
     ) -> Self {
         Self { provider, model: model.to_owned(), usd_per_output, usd_per_input_image }
+    }
+
+    fn revision(&self) -> Option<PricingRevision> {
+        let mut bytes = b"art-cloud-pricing-revision\0v1\0".to_vec();
+        let append = |bytes: &mut Vec<u8>, field: &str| {
+            let len = u32::try_from(field.len()).ok()?;
+            bytes.extend_from_slice(&len.to_be_bytes());
+            bytes.extend_from_slice(field.as_bytes());
+            Some(())
+        };
+        append(&mut bytes, self.provider.as_str())?;
+        append(&mut bytes, &self.model)?;
+        append(&mut bytes, &self.usd_per_output)?;
+        if let Some(input) = &self.usd_per_input_image {
+            bytes.push(1);
+            append(&mut bytes, input)?;
+        } else {
+            bytes.push(0);
+        }
+        // The transport and catalogue do not supply a trusted price stamp.
+        Some(PricingRevision(bytes))
     }
 
     fn valid_for(&self, form: &ModelForm) -> bool {
@@ -541,8 +574,8 @@ mod exact_tariff_snapshot_tests {
         let model = catalog.model(FAMILY).unwrap();
         let mut values = model.values(&request).unwrap();
         assert_eq!(
-            model.confirmed_request_quote(&values, &request),
-            Some(ConfirmedRequestQuote { amount_microusd: 124 }),
+            model.confirmed_request_quote(&values, &request).unwrap().amount_microusd,
+            124,
         );
         values.remove("input_references");
         assert_eq!(model.confirmed_request_quote(&values, &request), None);
@@ -559,6 +592,67 @@ mod exact_tariff_snapshot_tests {
         let legacy = legacy.model(FAMILY).unwrap();
         assert_eq!(legacy.confirmed_request_quote(&values, &request), None);
         assert_eq!(legacy.quote(&values, &request).unwrap(), old_estimate);
+    }
+
+    fn confirmed_create(catalog: &CloudCatalog) -> Option<ConfirmedRequestQuote> {
+        let model = catalog.model(FAMILY).unwrap();
+        let request = Request::new(FAMILY, Operation::Create, "fixture", 64, 64, 1, 1);
+        model.validate(&request).unwrap();
+        let values = model.values(&request).unwrap();
+        model.confirmed_request_quote(&values, &request)
+    }
+
+    #[test]
+    fn pricing_revision_differs_for_equal_totals_from_different_schedules() {
+        let revision = |output, input| {
+            let mut v2 = document(2);
+            v2["models"][0]["exact_tariff"] = json!({
+                "provider":"openrouter","model":"fixture/paint",
+                "usd_per_output":output,"usd_per_input_image":input
+            });
+            let quote = confirmed_create(&read(&v2)).unwrap();
+            assert_eq!(quote.amount_microusd, 124);
+            quote.pricing_revision
+        };
+        assert_ne!(
+            revision("0.0001231", "0.0000005"),
+            revision("0.0001232", "0.0000006"),
+        );
+        assert_ne!(
+            revision("0.0001231", "0.0000005"),
+            revision("0.0001231", "0.0000006"),
+        );
+    }
+
+    #[test]
+    fn pricing_revision_ignores_transport_order_and_display_metadata() {
+        let first = r#"{"pricing":[
+            {"billable":"output_image","unit":"image","cost_usd":0.000123100},
+            {"billable":"input_image","unit":"image","cost_usd":"5e-7"}
+        ]}"#;
+        let second = r#"{"pricing":[
+            {"billable":"input_image","unit":"image","cost_usd":0.0000005},
+            {"billable":"output_image","unit":"image","cost_usd":"0.0001231"}
+        ]}"#;
+
+        let digest_input = |first, second, display| {
+            let raw = format!(r#"{{"endpoints":[{first},{second}]}}"#);
+            let rates = verified_openrouter_tariff(raw.as_bytes(), 0).unwrap();
+            let tariff = ExactTariff::new(
+                Provider::Openrouter, "fixture/paint", rates.usd_per_output, rates.usd_per_input,
+            );
+            let mut v2 = document(2);
+            v2["models"][0]["description"] = json!(display);
+            v2["models"][0]["name"] = json!(display);
+            v2["models"][0]["form"]["price"]["rates"][0]["amount"] = json!(0.02);
+            v2["models"][0]["exact_tariff"] = serde_json::to_value(tariff).unwrap();
+            confirmed_create(&read(&v2)).unwrap().pricing_revision.as_bytes().to_vec()
+        };
+        assert_eq!(
+            digest_input(first, second, "Original display"),
+            digest_input(second, first, "Changed display"),
+        );
+        assert!(confirmed_create(&read(&document(1))).is_none());
     }
 
     #[test]
@@ -888,14 +982,21 @@ pub(crate) fn verified_openrouter_tariff(
         }
         Some((output?, input))
     });
-    let (output, input) = schedules.next()??;
-    let input_value = input.as_ref().map(|rate| rate.1);
-    if !schedules.all(|schedule| {
-        schedule.is_some_and(|(other_output, other_input)| {
-            output.1 == other_output.1 && input_value == other_input.map(|rate| rate.1)
-        })
-    }) {
-        return None;
+    let (mut output, mut input) = schedules.next()??;
+    for schedule in schedules {
+        let (other_output, other_input) = schedule?;
+        if output.1 != other_output.1
+            || input.as_ref().map(|rate| rate.1) != other_input.as_ref().map(|rate| rate.1)
+        {
+            return None;
+        }
+        // Choose a stable original spelling when equal routes use different lexemes.
+        output.0 = output.0.min(other_output.0);
+        if let (Some(input), Some(other_input)) = (&mut input, other_input) {
+            if other_input.0 < input.0 {
+                input.0 = other_input.0;
+            }
+        }
     }
     Some(OpenrouterTariff {
         usd_per_output: output.0,
@@ -2114,7 +2215,10 @@ impl Model {
         };
         let charges = std::iter::once((rate.usd_per_output.as_str(), 1)).chain(input);
         let amount_microusd = crate::spend::quote_microusd(charges).ok()??;
-        Some(ConfirmedRequestQuote { amount_microusd })
+        Some(ConfirmedRequestQuote {
+            amount_microusd,
+            pricing_revision: rate.revision()?,
+        })
     }
 
     pub(crate) fn quote(&self, values: &Map<String, Value>, request: &Request) -> Result<Quote, CloudError> {
