@@ -19,6 +19,8 @@ pub(crate) const MAX_COUNT: u32 = 64;
 const SEED_SPACE: u64 = 1 << 53;
 const DEFAULT_STRENGTH: f32 = 0.6;
 const SOURCE_PIXEL_CAP: u64 = 2048 * 2048;
+const CANVAS_EXTEND_MAX_SIDE: u32 = 8192;
+const CANVAS_EXTEND_MAX_PIXELS: u64 = 16 * 1024 * 1024;
 const DEFAULT_LORA_WEIGHT: f32 = 0.75;
 const LORA_WEIGHTS: std::ops::RangeInclusive<f32> = -4.0..=4.0;
 
@@ -186,6 +188,9 @@ pub(crate) struct SourceRef {
     /// The work an input was made from: the parent of the result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) of: Option<String>,
+    /// Restore the uploaded canvas rectangle after Extend generates its margins.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) preserve_alpha: bool,
     /// 0 keeps the source, 1 ignores it; absent is 0.6.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) strength: Option<f32>,
@@ -253,6 +258,44 @@ fn file_of(library: &Library, field: &str, work: Option<&str>, input: Option<&st
 
 fn size_of(path: &std::path::Path) -> Result<(u32, u32), CreateError> {
     image::image_dimensions(path).map_err(|error| CreateError::Library(crate::library::LibraryError::Image(format!("{}: {error}", path.display()))))
+}
+
+fn alpha_extend_path(recipe: &Recipe, library: &Library) -> Result<Option<PathBuf>, CreateError> {
+    let Some(source) = recipe.source.as_ref().filter(|source| source.preserve_alpha) else {
+        return Ok(None);
+    };
+    if recipe.operation != Op::Extend {
+        return Err(bad("source.preserve_alpha", "only extend preserves source alpha"));
+    }
+    let (None, Some(input), Some(parent)) = (source.work.as_deref(), source.input.as_deref(), source.of.as_deref()) else {
+        return Err(bad("source", "preserve_alpha requires input and of"));
+    };
+    let path = library.input(input)?;
+    library.image(parent)?;
+    if path.extension().and_then(|ext| ext.to_str()) != Some("png") {
+        return Err(bad("source.input", "an alpha-preserving extension requires a PNG"));
+    }
+    Ok(Some(path))
+}
+
+fn extend_size((width, height): (u32, u32), sides: Sides) -> Result<(u32, u32), CreateError> {
+    let add = |side: u32, before: u32, after: u32| {
+        side.checked_add(before)
+            .and_then(|total| total.checked_add(after))
+            .ok_or_else(|| bad("extend", "expanded dimensions overflow"))
+    };
+    Ok((add(width, sides.left, sides.right)?, add(height, sides.top, sides.bottom)?))
+}
+
+fn check_alpha_extend_target(recipe: &Recipe, (width, height): (u32, u32)) -> Result<(), CreateError> {
+    if (recipe.width, recipe.height) != (Some(width), Some(height)) {
+        return Err(bad("size", "width and height must equal the input size plus the extend margins"));
+    }
+    if width > CANVAS_EXTEND_MAX_SIDE || height > CANVAS_EXTEND_MAX_SIDE ||
+        u64::from(width) * u64::from(height) > CANVAS_EXTEND_MAX_PIXELS {
+        return Err(bad("size", "expanded canvas exceeds the supported size"));
+    }
+    Ok(())
 }
 
 /// Fit both sides together before snapping to the engine's grid.
@@ -361,9 +404,11 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
         return Err(CreateError::BadCount);
     }
     check_raw(&recipe.raw, family)?;
-    let source_size = match &recipe.source {
-        Some(source) => Some(size_of(&file_of(library, "source", source.work.as_deref(), source.input.as_deref())?)?),
-        None => None,
+    let alpha_path = alpha_extend_path(&recipe, library)?;
+    let source_size = match (alpha_path.as_deref(), &recipe.source) {
+        (Some(path), _) => Some(size_of(path)?),
+        (None, Some(source)) => Some(size_of(&file_of(library, "source", source.work.as_deref(), source.input.as_deref())?)?),
+        (None, None) => None,
     };
     if let (Some(mask), Some((width, height))) = (&recipe.mask, source_size) {
         if size_of(&file_of(library, "mask", mask.work.as_deref(), mask.input.as_deref())?)? != (width, height) {
@@ -381,8 +426,12 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
             if recipe.mask.is_some() {
                 return Err(bad("mask", "an extension makes its own mask"));
             }
-            recipe.width = Some(width + sides.left + sides.right);
-            recipe.height = Some(height + sides.top + sides.bottom);
+            let target = extend_size((width, height), sides)?;
+            if alpha_path.is_some() {
+                check_alpha_extend_target(&recipe, target)?;
+            }
+            recipe.width = Some(target.0);
+            recipe.height = Some(target.1);
         }
         (Op::Extend, None, _) => return Err(bad("extend", "the sides to add")),
         (Op::Extend, Some(_), None) => return Err(bad("source", "the operation needs a source picture")),
@@ -407,6 +456,12 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
     recipe.seed = Some(recipe.seed.map_or_else(new_seed, |seed| seed % SEED_SPACE));
     let mut request = shape(&recipe, family);
     let lora_notes = prepare_settings(&mut request, family, assets, &mut recipe.loras)?;
+    if let Some(path) = alpha_path {
+        let rgba = read_pixels(&path, 4)?;
+        if source_size != Some((rgba.width, rgba.height)) {
+            return Err(bad("source.input", "input dimensions changed while preparing the extension"));
+        }
+    }
     if let (Op::Fill, Some(source_size)) = (recipe.operation, source_size) {
         // The engine copies unmasked pixels back from the original coordinate grid.
         if (request.width, request.height) != source_size {
@@ -465,8 +520,41 @@ fn refine_pixels(image: Pixels, (width, height): (u32, u32)) -> Pixels {
     Pixels { width, height, channels: 3, data }
 }
 
-/// The request of a prepared recipe with its pictures read from the library.
-pub(crate) fn request(prepared: &Prepared, library: &Library) -> Result<Request, CreateError> {
+#[derive(Debug)]
+pub(super) struct ExtendAlpha {
+    source: Pixels,
+    sides: Sides,
+    target: (u32, u32),
+}
+
+impl ExtendAlpha {
+    pub(super) fn restore(self, image: Pixels) -> Result<Pixels, CreateError> {
+        let (width, height) = self.target;
+        let invalid = || EngineError::Backend {
+            code: "extend_output".into(),
+            detail: format!("expected {width}x{height} RGB or RGBA pixels"),
+        };
+        if (image.width, image.height) != self.target || !matches!(image.channels, 3 | 4) {
+            return Err(invalid().into());
+        }
+        let mut image = Pixels::new(width, height, image.channels, image.data).ok_or_else(invalid)?;
+        if image.channels == 3 {
+            image.data = image.data.chunks_exact(3).flat_map(|rgb| [rgb[0], rgb[1], rgb[2], 255]).collect();
+            image.channels = 4;
+        }
+        let row_bytes = self.source.width as usize * 4;
+        let stride = width as usize * 4;
+        let start = self.sides.top as usize * stride + self.sides.left as usize * 4;
+        for (y, row) in self.source.data.chunks_exact(row_bytes).enumerate() {
+            let at = start + y * stride;
+            image.data[at..at + row_bytes].copy_from_slice(row);
+        }
+        Ok(image)
+    }
+}
+
+/// The engine request and any source pixels needed to preserve the original rectangle after generation.
+pub(super) fn request(prepared: &Prepared, library: &Library) -> Result<(Request, Option<ExtendAlpha>), CreateError> {
     let recipe = &prepared.recipe;
     // a LoRA deleted while the picture waited in the queue: the picture is not made without it
     if let Some((asked, _)) = recipe.loras.iter().zip(&prepared.loras).find(|(_, lora)| !lora.path.is_file()) {
@@ -474,8 +562,30 @@ pub(crate) fn request(prepared: &Prepared, library: &Library) -> Result<Request,
     }
     let mut request = planned(prepared);
     let target = (request.width, request.height);
+    let alpha = if let Some(path) = alpha_extend_path(recipe, library)? {
+        let sides = recipe.extend.ok_or_else(|| bad("extend", "the sides to add"))?;
+        let size = size_of(&path)?;
+        check_alpha_extend_target(recipe, extend_size(size, sides)?)?;
+        let source = read_pixels(&path, 4)?;
+        if (source.width, source.height) != size {
+            return Err(bad("source.input", "input dimensions changed while reading the extension"));
+        }
+        Some(ExtendAlpha { source, sides, target })
+    } else {
+        None
+    };
     if let (Some(source), Some(asked)) = (request.source.as_mut(), &recipe.source) {
-        let image = read_pixels(&file_of(library, "source", asked.work.as_deref(), asked.input.as_deref())?, 3)?;
+        let image = if let Some(alpha) = &alpha {
+            let Pixels { width, height, data, .. } = &alpha.source;
+            Pixels {
+                width: *width,
+                height: *height,
+                channels: 3,
+                data: data.chunks_exact(4).flat_map(|rgba| [rgba[0], rgba[1], rgba[2]]).collect(),
+            }
+        } else {
+            read_pixels(&file_of(library, "source", asked.work.as_deref(), asked.input.as_deref())?, 3)?
+        };
         source.image = if recipe.operation == Op::Refine { refine_pixels(image, target) } else { image };
     }
     if let (Some(mask), Some(asked)) = (request.mask.as_mut(), &recipe.mask) {
@@ -485,11 +595,14 @@ pub(crate) fn request(prepared: &Prepared, library: &Library) -> Result<Request,
         reference.image = read_pixels(&file_of(library, "references", asked.work.as_deref(), asked.input.as_deref())?, 3)?;
     }
     if let (Op::Extend, Some(sides), Some(source)) = (recipe.operation, recipe.extend, request.source.as_mut()) {
+        if extend_size((source.image.width, source.image.height), sides)? != target {
+            return Err(bad("size", "input dimensions changed while preparing the extension"));
+        }
         let (canvas, mask) = extended(&source.image, sides);
         source.image = canvas;
         request.mask = Some(Mask { image: mask });
     }
-    Ok(request)
+    Ok((request, alpha))
 }
 
 impl From<EngineError> for CreateError {
@@ -519,7 +632,7 @@ mod tests {
         let prepared = prepare(read(&asked), &library, &engines, &assets).unwrap();
         let plan = planned(&prepared);
         assert_eq!((plan.width, plan.height), (2728, 1536));
-        let delivered = request(&prepared, &library).unwrap().source.unwrap().image;
+        let delivered = request(&prepared, &library).unwrap().0.source.unwrap().image;
         assert_eq!((delivered.width, delivered.height), (plan.width, plan.height));
         let rule = &prepared.model.family.size;
         assert!(rule.accepts(plan.width, plan.height));
@@ -543,7 +656,7 @@ mod tests {
 
         let mut fill = json!({"model": "mock", "operation": "fill", "source": {"input": source.id}, "mask": {"input": source.id}});
         let prepared = prepare(read(&fill), &library, &engines, &assets).unwrap();
-        let delivered = request(&prepared, &library).unwrap();
+        let (delivered, _) = request(&prepared, &library).unwrap();
         let (image, mask) = (delivered.source.unwrap().image, delivered.mask.unwrap().image);
         assert_eq!((delivered.width, delivered.height), (4096, 2304));
         assert_eq!((image.width, image.height, image.channels, image.pixel(0, 0)), (4096, 2304, 3, &[71, 71, 71][..]));
@@ -619,7 +732,7 @@ mod tests {
         // the model of the LoRA's own family takes both, in the recipe's order, with the weights asked
         model.family.id = "krea2-turbo".into();
         let prepared = prepare_for(ask(json!([{ "asset": known, "weight": -1.5 }, { "asset": unknown, "weight": 4.0 }])), model, &library, &assets).unwrap();
-        let sent = request(&prepared, &library).unwrap().loras;
+        let sent = request(&prepared, &library).unwrap().0.loras;
         assert_eq!(sent.iter().map(|lora| (lora.path.file_name().unwrap().to_string_lossy().into_owned(), lora.weight)).collect::<Vec<_>>(), [("known.safetensors".to_string(), -1.5), ("unknown.safetensors".to_string(), 4.0)]);
         assert!(prepared.lora_notes[0].family_known && !prepared.lora_notes[1].family_known);
         let kept = serde_json::to_value(&prepared.recipe).unwrap();
