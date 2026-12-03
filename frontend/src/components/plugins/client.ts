@@ -1,4 +1,4 @@
-import { BASE, coded } from "../../lib/api";
+import { ApiError, BASE, coded } from "../../lib/api";
 
 export type InstalledPlugin = {
   manifest: { id: string; name: string; version: string };
@@ -19,6 +19,6 @@ function isPlugin(value: unknown): value is InstalledPlugin {
 
 export async function installedPlugins(signal: AbortSignal): Promise<InstalledPlugin[]> {
   const reply = await fetch(`${BASE}/plugins`, { method: "GET", signal }).then(coded<unknown>);
-  if (!Array.isArray(reply) || !reply.every(isPlugin)) throw new Error("Invalid plugin registry response");
+  if (!Array.isArray(reply) || !reply.every(isPlugin)) throw new ApiError("plugins_invalid_response", "");
   return reply;
 }
