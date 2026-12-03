@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 const script = fileURLToPath(new URL('./stage-unix-release-assets.mjs', import.meta.url));
@@ -60,6 +60,41 @@ test('concurrent staging publishes the Linux pair from one invocation', async (t
   assert.deepEqual((await readdir(staging)).sort(), [debName, appimageName].sort());
   assert.deepEqual(await readFile(join(staging, debName)), await readFile(pairs[winner][0]));
   assert.deepEqual(await readFile(join(staging, appimageName)), await readFile(pairs[winner][1]));
+});
+
+test('a failure publishing the AppImage rolls back the Debian link and permits a retry', async (t) => {
+  const { root, staging, deb, appimage, run } = await fixture(t);
+  const predecessor = '.stage-unix-predecessor';
+  await mkdir(join(staging, predecessor));
+  const preload = join(root, 'fail-appimage-link.mjs');
+  await writeFile(preload, `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    import { basename, dirname, join } from 'node:path';
+
+    const link = fs.link;
+    fs.link = async (source, destination) => {
+      if (basename(destination) === ${JSON.stringify(appimageName)}) {
+        await fs.lstat(join(dirname(destination), ${JSON.stringify(debName)}));
+        throw Object.assign(new Error('Injected AppImage link failure'), { code: 'EIO' });
+      }
+      await link(source, destination);
+    };
+    syncBuiltinESMExports();
+  `);
+  const args = ['--deb', deb, '--appimage', appimage];
+  const failed = spawnSync(process.execPath,
+    ['--import', pathToFileURL(preload).href, script, '--staging', staging, '--version', version, ...args],
+    { encoding: 'utf8' });
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /Injected AppImage link failure/);
+  assert.deepEqual(await readdir(staging), [predecessor]);
+
+  const retried = run(...args);
+  assert.equal(retried.status, 0, retried.stderr);
+  assert.deepEqual((await readdir(staging)).sort(), [predecessor, debName, appimageName].sort());
+  assert.deepEqual(await readFile(join(staging, debName)), await readFile(deb));
+  assert.deepEqual(await readFile(join(staging, appimageName)), await readFile(appimage));
 });
 
 test('stages the Apple Silicon DMG under the verifier name', async (t) => {
