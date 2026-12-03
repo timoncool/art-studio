@@ -714,7 +714,7 @@
       "licence": {
         "flux3": "Le code et l'optimiseur de prompts de FLUX.3 Image Klein sont sous Apache-2.0, d'après son dépôt. Vérifiez la licence des poids sur la page du modèle avant un usage commercial.",
         "qwen": "Qwen Research License Agreement, d'après la fiche du modèle. Lisez-la avant un usage commercial.",
-        "krea2": "Le code de Krea 2 est sous Apache-2.0, d'après son dépôt. Les poids sont à accès restreint sur Hugging Face : lisez leurs conditions avant un usage commercial.",
+        "krea2": "Le code de Krea 2 est sous Apache-2.0, d'après son dépôt. La version quantifiée Krea 2 Turbo Q4_K_M est téléchargeable dans Art Studio. Demandez l'accès aux poids d'origine sur Hugging Face. Lisez les conditions du modèle avant tout usage commercial, y compris avec les poids quantifiés.",
         "ideogram4": "Le code est sous Apache-2.0 ; les poids du modèle sont réservés à un usage non commercial.",
         "fibo2": "Les poids sont sous CC BY-NC : usage non commercial uniquement.",
         "minimaxH3": "La licence communautaire de MiniMax. Lisez ses conditions avant un usage commercial."
