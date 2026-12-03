@@ -1844,6 +1844,7 @@
     "moveFirst": "Поставить первой",
     "cancelled": "Отменено. Холст не изменился.",
     "layerName": "Результат правки области",
+    "compositeKnockout": "Маска замены",
     "visionUnavailable": "Выделение объектов недоступно: {{detail}}",
     "instances_one": "{{number}} найденный объект",
     "instances_few": "{{number}} найденных объекта",

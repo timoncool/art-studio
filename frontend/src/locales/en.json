@@ -1810,6 +1810,7 @@
     "moveFirst": "Move to front",
     "cancelled": "Cancelled. The canvas was not changed.",
     "layerName": "Region result",
+    "compositeKnockout": "Replacement mask",
     "visionUnavailable": "Smart Select is unavailable: {{detail}}",
     "instances_one": "{{number}} matching object",
     "instances_other": "{{number}} matching objects",

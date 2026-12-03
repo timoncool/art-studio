@@ -19,10 +19,14 @@ export type LayerPlacement = { above?: string; hideOnAccept?: boolean; resize?: 
 export type LayerPatch = {
   name?: string; x?: number; y?: number; opacity?: number; visible?: boolean; meta?: Record<string, unknown>; png?: Blob;
 };
+type CompositeStamp = { incarnation: string; generation: number; width: number; height: number };
+type CompositeResult = { name: string; png: Blob; workId?: string; visible?: boolean; meta?: Record<string, unknown> };
 export type CanvasHost = {
   doc: CanvasDoc; viewport: HTMLElement; selection: CanvasSelection | null; tool: string; settings: BrushSettings;
   activeLayerId: string | null; temporaryPan: boolean; tools: ReadonlySet<string>;
   layerPixels(id: string): Promise<Blob>;
+  captureComposite(): Promise<{ png: Blob; stamp: CompositeStamp }>;
+  acceptComposite(stamp: CompositeStamp, draft: CompositeResult, signal?: AbortSignal): Promise<string>;
   setLayerPreview(id: string, png: Blob | null): void;
   setTool(id: string): void;
   setBrush(patch: Partial<BrushSettings>): void;
