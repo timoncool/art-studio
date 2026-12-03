@@ -906,6 +906,7 @@
       "diagnosisOneOf": "One compatible component is required.",
       "diagnosisSummary": "Missing components",
       "downloadPart": "Download {{name}} · {{size}}",
+      "downloadPlanChanged": "The download plan changed. Reopen Parts to review it.",
       "diagnosisReason": {
         "missing_file": "{{name}} is missing.",
         "unrecognised": "The file for {{name}} is unrecognised.",
