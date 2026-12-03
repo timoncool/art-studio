@@ -235,13 +235,18 @@ describe("Library similar prompt groups", () => {
     await click(similarAction(host, en.library.promptGroups.similarAction));
     await advance(250);
     expect(fetchGroups).toHaveBeenCalledTimes(2);
+    const threshold = slider();
+    threshold.focus();
     await setThreshold(81);
+    expect(document.activeElement).toBe(threshold);
     expect(at(1).init?.signal?.aborted).toBe(true);
     await advance(100);
     await setThreshold(94);
+    expect(document.activeElement).toBe(threshold);
     await advance(249);
     expect(fetchGroups).toHaveBeenCalledTimes(2);
     await advance(1);
+    expect(document.activeElement).toBe(threshold);
     expect(at(2).url.searchParams.get("min_score")).toBe("9400");
     expect(at(2).url.searchParams.has("cursor")).toBe(false);
 
@@ -277,22 +282,30 @@ describe("Library similar prompt groups", () => {
   });
 
   it("requires an explicit restart for an expired similarity cursor", async () => {
+    const expired = deferred();
     fetchGroups.mockResolvedValueOnce(page([{ prompt: "anchor", count: 1 }]))
       .mockResolvedValueOnce(similarPage([{ prompt: "old page", count: 1, score: 9999 }], "expired"))
-      .mockResolvedValueOnce(Response.json({ error: "prompt_groups_cursor_stale" }, { status: 409 }))
+      .mockReturnValueOnce(expired.promise)
       .mockResolvedValueOnce(similarPage([]));
     const render = await mounted();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await render({ project: "p1" });
     await click(similarAction(host, en.library.promptGroups.similarAction));
     await advance(250);
-    await click(similarAction(similar(), en.create.search.showMore));
+    const more = similarAction(similar(), en.create.search.showMore);
+    more.focus();
+    await click(more);
+    expect(document.activeElement).toBe(more);
+    await act(async () => expired.resolve(Response.json({ error: "prompt_groups_cursor_stale" }, { status: 409 })));
+    const restart = similarAction(similar(), en.library.promptGroups.similarRestart);
+    expect(restart).toBe(more);
+    expect(document.activeElement).toBe(restart);
     expect(at(2).url.searchParams.get("cursor")).toBe("expired");
     expect(similar().querySelector('[role="alert"]')?.textContent).toBe(en.library.promptGroups.similarStale);
     expect(similarRows()).toHaveLength(1);
     await advance(1000);
     expect(fetchGroups).toHaveBeenCalledTimes(3);
-    await click(similarAction(similar(), en.library.promptGroups.similarRestart));
+    await click(restart);
     expect(at(3).url.href).toBe(at(1).url.href);
     expect(similarRows()).toHaveLength(0);
     expect(similar().querySelector('[role="status"]')?.textContent).toBe(en.library.promptGroups.similarEmpty);
