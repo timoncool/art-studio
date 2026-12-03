@@ -169,4 +169,31 @@ describe("Library duplicate groups", () => {
     expect(thumbnails()).toHaveLength(0);
     expect(document.activeElement).toBe(viewerControl);
   });
+
+  it("reveals a group of 400 in bounded batches with a focusable continuation", async () => {
+    const ids = Array.from({ length: 400 }, (_, index) => `work-${index + 1}`);
+    load.mockResolvedValueOnce({ groups: [{ project: null, digest: "large", work_ids: ids }], next_cursor: null });
+
+    await render({});
+    const batchSize = thumbnails().length;
+    expect(batchSize).toBe(12);
+
+    while (thumbnails().length < ids.length) {
+      const before = thumbnails().length;
+      const continuation = host.querySelector<HTMLButtonElement>("button[aria-controls]")!;
+      expect(continuation.textContent).toBe(labels.loadMore);
+      expect(continuation.tabIndex).toBe(0);
+      expect(document.getElementById(continuation.getAttribute("aria-controls")!)?.contains(thumbnails()[0])).toBe(true);
+      continuation.focus();
+      await click(continuation);
+      expect(thumbnails()).toHaveLength(Math.min(before + batchSize, ids.length));
+      expect(document.activeElement).toBe(thumbnails()[before]);
+      expect(thumbnails()[before].getAttribute("aria-label")).toBe(labels.thumbnail(before + 1, ids.length));
+    }
+
+    expect(host.querySelector("button[aria-controls]")).toBeNull();
+    await click(thumbnails().at(-1)!);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("work-400");
+    expect(load).toHaveBeenCalledTimes(1);
+  });
 });
