@@ -247,6 +247,7 @@ pub(super) fn works_list_tool() -> Tool {
             "purpose": { "type": "string", "enum": ["all"], "description": "also include pictures made for previews" },
             "q": { "type": "string", "description": "search text in the prompt or negative prompt; by default all words must match and the last can be a prefix" },
             "syntax": { "type": "string", "enum": ["expression"], "description": "interpret q as a text expression: whitespace or comma for AND, | for OR, parentheses for grouping, double quotes for an exact phrase" },
+            "prompt_exact": { "type": "string", "minLength": 1, "description": "match the complete nonblank stored prompt, preserving case and whitespace, together with all other filters. The full encoded request target can be at most 65534 bytes." },
             "model": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these model ids; an array or a comma-separated string" },
             "operation": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these operations; an array or a comma-separated string" },
             "favorite": { "type": "boolean", "description": "true for favorites, false for works not marked favorite" },
@@ -274,7 +275,7 @@ pub(super) fn works_list_query_pairs(args: &Value) -> Result<Vec<(&'static str, 
     if args.get("seed").is_some_and(|value| !value.is_string() && value.as_u64().is_none()) {
         return Err("seed: expected an unsigned integer or decimal text".into());
     }
-    for name in ["size", "steps", "sampler"] {
+    for name in ["size", "steps", "sampler", "prompt_exact"] {
         if args.get(name).is_some_and(|value| !value.is_string()) {
             return Err(format!("{name}: expected text"));
         }
@@ -282,7 +283,7 @@ pub(super) fn works_list_query_pairs(args: &Value) -> Result<Vec<(&'static str, 
     if args.get("cfg").is_some_and(|value| !value.is_string() && !value.is_number()) {
         return Err("cfg: expected a finite nonnegative decimal number or text".into());
     }
-    let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent"]
+    let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent"]
         .into_iter()
         .map(|name| (name, given(args, name)))
         .collect();
@@ -833,7 +834,7 @@ mod tests {
     fn works_list_advertises_and_forwards_search_filters() {
         let tool = tools().into_iter().find(|tool| tool.name == "works_list").unwrap();
         let schema = (tool.schema)();
-        for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "model", "operation", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "facets"] {
+        for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "model", "operation", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "facets"] {
             assert!(schema["properties"][name]["description"].is_string(), "{name}");
         }
         let call = (tool.call)(&json!({
@@ -846,6 +847,14 @@ mod tests {
         let expression = (tool.call)(&json!({ "q": "cat|dog", "syntax": "expression", "facets": true })).unwrap();
         assert_eq!(expression.path, "/works?q=cat%7Cdog&syntax=expression&facets=1");
         assert!((tool.call)(&json!({ "q": "cat", "syntax": true })).is_err());
+        let exact = (tool.call)(&json!({ "q": "cat|dog", "syntax": "expression", "prompt_exact": "  Cat + ", "facets": true })).unwrap();
+        assert_eq!(exact.path, "/works?q=cat%7Cdog&syntax=expression&prompt_exact=%20%20Cat%20%2B%20&facets=1");
+        assert_eq!(schema["properties"]["prompt_exact"]["type"], "string");
+        assert!((tool.call)(&json!({ "prompt_exact": true })).is_err());
+        let groups = super::super::prompt_groups_tools::tools().pop().unwrap();
+        let exact_groups = (groups.call)(&json!({ "prompt_exact": "  Cat + " })).unwrap();
+        assert_eq!(exact_groups.path, "/works/prompts?prompt_exact=%20%20Cat%20%2B%20");
+        assert_eq!((groups.schema)()["properties"]["prompt_exact"], schema["properties"]["prompt_exact"]);
         for seed in [json!("18446744073709551615"), json!(u64::MAX)] {
             let call = (tool.call)(&json!({ "seed": seed, "size": "16:9", "facets": true })).unwrap();
             assert_eq!(call.path, "/works?seed=18446744073709551615&size=16%3A9&facets=1");

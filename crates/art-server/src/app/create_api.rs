@@ -295,6 +295,14 @@ pub(super) fn works_query(asked: &[(String, String)]) -> Result<(library::Query,
     if since.zip(until).is_some_and(|(since, until)| since > until) {
         return Err(bad_works_parameter("until", "at or after since"));
     }
+    // The full encoded request target is limited to 65,534 bytes by the HTTP stack.
+    // Preserve boundary whitespace and case. Trimming here only checks for blank input.
+    let prompt_exact = match single("prompt_exact")? {
+        Some(prompt) if prompt.trim().is_empty() || prompt.contains('\0') => {
+            return Err(bad_works_parameter("prompt_exact", "a nonblank prompt without null characters"));
+        }
+        prompt => prompt.map(str::to_owned),
+    };
     let q = single("q")?;
     let (text, expression) = match single("syntax")? {
         None => {
@@ -341,6 +349,7 @@ pub(super) fn works_query(asked: &[(String, String)]) -> Result<(library::Query,
         project: id("project")?,
         text,
         expression,
+        prompt_exact,
         model: list("model")?,
         operation: list("operation")?,
         favorite: flag("favorite")?,
@@ -458,6 +467,93 @@ mod library_tests {
     use super::*;
     use tower::ServiceExt;
 
+    async fn get_json(app: &axum::Router, uri: &str) -> Value {
+        let request = Request::builder()
+            .uri(uri)
+            .header(header::HOST, "127.0.0.1:8798")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{uri}: {body:?}");
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    #[tokio::test]
+    async fn prompt_exact_intersects_legacy_and_expression_search_across_pages_and_facets() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let add = |prompt, project: &str, seed, favorite| {
+            let mut new = library::tests::new_work(prompt, seed);
+            new.recipe["steps"] = json!(20);
+            new.project = Some(project.into());
+            let work = state.library.add(new).unwrap();
+            if favorite {
+                state.library.mark(&work.id, Some(true), None).unwrap();
+            }
+            work.id
+        };
+        let oldest = add("Red fox ", "p1", 4, true);
+        let newest = add("Red fox ", "p1", 4, true);
+        add("red fox ", "p1", 4, true);
+        add("Red fox", "p1", 4, true);
+        add("Red fox ", "p1", 4, false);
+        add("Red fox ", "p2", 4, true);
+        add("Red fox ", "p1", 5, true);
+        let app = crate::build_router(state);
+        let filters = "project=p1&favorite=1&seed=4&steps=20";
+        let exact = "prompt_exact=Red%20fox%20";
+        let legacy = get_json(&app, &format!("/works?{filters}&q=red+fo&facets=1")).await;
+        assert_eq!(legacy["facets"]["total"], 4);
+        let query = format!("/works?{filters}&q=red+fo&{exact}&limit=1&facets=1");
+        let first = get_json(&app, &query).await;
+        assert_eq!(first["works"][0]["id"], newest);
+        assert_eq!(first["works"][0]["prompt"], "Red fox ");
+        assert_eq!(first["facets"]["total"], 2);
+        assert_eq!(first["facets"]["favorite"], json!([
+            {"value": false, "count": 1},
+            {"value": true, "count": 2}
+        ]));
+        let before = first["next"].as_i64().unwrap();
+        let last = get_json(&app, &format!("{query}&before={before}")).await;
+        assert_eq!(last["works"][0]["id"], oldest);
+        assert!(last["next"].is_null());
+        assert_eq!(first["facets"], last["facets"]);
+
+        let expression = get_json(&app, &format!("/works?{filters}&syntax=expression&q=%22red+fox%22&{exact}")).await;
+        assert_eq!(expression["works"].as_array().unwrap().len(), 2);
+        let no_match = get_json(&app, &format!("/works?{filters}&syntax=expression&q=bird&{exact}")).await;
+        assert_eq!(no_match["works"], json!([]));
+        let groups = get_json(&app, &format!("/works/prompts?{filters}&q=red+fo&{exact}")).await;
+        assert_eq!(groups, json!({"prompts":[{"prompt":"Red fox ","count":2}]}));
+    }
+
+    #[tokio::test]
+    async fn prompt_exact_preserves_encoded_prompts_up_to_the_http_request_target_limit() {
+        // This is the limit of http::Uri and the Hyper HTTP/1 request target.
+        const MAX_TARGET: usize = 65_534;
+        let prefix = "/works?prompt_exact=";
+        let body_len = MAX_TARGET - prefix.len() - "%20".len();
+        let pairs = body_len / "a%2B".len();
+        let tail = "x".repeat(body_len % "a%2B".len());
+        let prompt = format!("{}{tail} ", "a+".repeat(pairs));
+        let uri = format!("{prefix}{}{tail}%20", "a%2B".repeat(pairs));
+        assert_eq!(uri.len(), MAX_TARGET);
+
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let matching = state.library.add(library::tests::new_work(&prompt, 1)).unwrap();
+        state.library.add(library::tests::new_work(prompt.trim_end(), 2)).unwrap();
+        let app = crate::build_router(state);
+        let answer = get_json(&app, &uri).await;
+        let works = answer["works"].as_array().unwrap();
+        assert_eq!(works.len(), 1);
+        assert_eq!(works[0]["id"], matching.id);
+        assert_eq!(works[0]["prompt"], prompt);
+        assert!(Request::builder().uri(format!("{uri}x")).body(Body::empty()).is_err());
+    }
+
     #[tokio::test]
     async fn works_route_searches_filters_and_rejects_malformed_parameters() {
         let root = tempfile::tempdir().unwrap();
@@ -539,6 +635,10 @@ mod library_tests {
             ("/works?q=cat%00", "q"),
             ("/works?syntax=unknown", "syntax"),
             ("/works?syntax=expression&syntax=expression", "syntax"),
+            ("/works?prompt_exact=", "prompt_exact"),
+            ("/works?prompt_exact=%C2%A0%E3%80%80", "prompt_exact"),
+            ("/works?prompt_exact=cat%00", "prompt_exact"),
+            ("/works?prompt_exact=cat&prompt_exact=cat", "prompt_exact"),
             ("/works?seed=", "seed"),
             ("/works?seed=-1", "seed"),
             ("/works?seed=%2B1", "seed"),
