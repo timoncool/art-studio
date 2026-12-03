@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, Minus, PanelRightClose, PanelRightDashed, PictureInPicture2, Plus } from "lucide-react";
+import { ChevronDown, Layers, Minus, PanelRightClose, PanelRightDashed, PictureInPicture2, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
 import { useFloatable } from "../../lib/useFloatable";
 import Hint from "../Hint";
@@ -16,14 +16,17 @@ import { useSize } from "./form/hooks";
 import { useKept } from "./form/kept";
 import { FormNotice, Presets, PresetsButton, UndoNote } from "./form/Presets";
 import { AdvancedRow, LoopRow, QualityRow, SeedRow } from "./form/Rows";
+import { canSwitchSection, sectionEnabled } from "./form/sectionSwitches";
 import { isTuned } from "./form/settings";
 import { megapixels } from "./form/size";
 import SizeMenu, { SizeLine } from "./form/SizeMenu";
 import { unavailableKey } from "./modelDownload";
 import type { ModelInstall } from "./useModelInstall";
-import { SECTIONS, useSections, type Section } from "./sections";
+import { SECTIONS, toggleSection, useSections, type Section } from "./sections";
 import CompareButton from "./sections/grid/CompareButton";
 import { useGridCommands } from "./sections/grid/useGridCommands";
+import { carriesPicture } from "./sections/references/actions";
+import { limitOf } from "./sections/references/logic";
 
 const LAYERS = ["references", "style", "lora", "post", "control"] as const;
 
@@ -38,10 +41,13 @@ function Cover({ model }: { model: ModelCard | undefined }) {
 function SectionRow({ section, model }: { section: Section; model: ModelCard | undefined }) {
   const { t } = useTranslation();
   useSections((s) => s.revision + s.shown);
+  const enabled = useSections((s) => sectionEnabled(s.switches, section.id, model));
   const [open, setOpen] = useState(false);
+  const [dragOpen, setDragOpen] = useState(false);
   const asked = useSections((s) => (s.asked?.id === section.id ? s.asked.at : 0));
   const [answered, setAnswered] = useState(asked);
   const row = useRef<HTMLButtonElement>(null);
+  const region = useRef<HTMLDivElement>(null);
   if (asked !== answered) {
     setAnswered(asked);
     setOpen(true);
@@ -49,20 +55,60 @@ function SectionRow({ section, model }: { section: Section; model: ModelCard | u
   useEffect(() => {
     if (asked) window.requestAnimationFrame(() => row.current?.scrollIntoView({ block: "nearest" }));
   }, [asked]);
-  const summary = section.summary(model);
+  useEffect(() => {
+    if (section.id !== "references") return;
+    const area = region.current;
+    const panel = area?.closest(".cr-panel");
+    const screen = panel?.closest(".cr-screen");
+    if (!area || !panel || !screen) return;
+
+    const inside = (target: EventTarget | null) => target instanceof Element &&
+      (area.contains(target) || (screen.contains(target) && !!target.closest(".cr-composer")));
+    const clear = () => setDragOpen(false);
+    const over = (event: DragEvent) => {
+      setDragOpen(!panel.hasAttribute("inert") && inside(event.target) && carriesPicture(event.dataTransfer));
+    };
+    const leave = (event: DragEvent) => { if (!inside(event.relatedTarget)) clear(); };
+    const cancel = (event: KeyboardEvent) => { if (event.key === "Escape") clear(); };
+
+    window.addEventListener("dragover", over, true);
+    window.addEventListener("dragleave", leave, true);
+    window.addEventListener("dragend", clear, true);
+    window.addEventListener("drop", clear, true);
+    window.addEventListener("keydown", cancel, true);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("dragover", over, true);
+      window.removeEventListener("dragleave", leave, true);
+      window.removeEventListener("dragend", clear, true);
+      window.removeEventListener("drop", clear, true);
+      window.removeEventListener("keydown", cancel, true);
+      window.removeEventListener("blur", clear);
+    };
+  }, [section.id]);
+  const expanded = open || (dragOpen && !!model && limitOf(model.caps) > 0);
+  const summary = enabled ? section.summary(model) : null;
+  const name = t(`create.layer.${section.id}`);
   const { Body } = section;
   return (
-    <>
-      <button ref={row} type="button" className="cr-layer" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="cr-l">
-          <span className={`cr-tg${summary ? " on" : ""}`} aria-hidden="true" />
-          {t(`create.layer.${section.id}`)}
-          {section.changed() && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
-        </span>
-        <span className="cr-lv">{summary ? t(summary.key, summary.values ?? {}) : t("create.off")}</span>
-      </button>
-      {open && <div className="cr-section"><Body model={model} /></div>}
-    </>
+    <div ref={region}>
+      <div className="flex items-center">
+        <button ref={row} type="button" className="cr-layer min-w-0" aria-expanded={expanded} onClick={() => setOpen(!open)}>
+          <span className="cr-l">
+            <span className={`cr-tg${summary ? " on" : ""}`} aria-hidden="true" />
+            {name}
+            {section.changed() && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
+          </span>
+          <span className="cr-lv">{summary ? t(summary.key, summary.values ?? {}) : t("create.off")}</span>
+        </button>
+        {canSwitchSection(section.id, model) && (
+          <button type="button" className="cr-icon cr-icon-s" aria-label={name} aria-pressed={enabled} title={t(enabled ? "lora.switchOff" : "lora.switchOn", { name })} onClick={() => toggleSection(section.id, model)}>
+            <Layers size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {expanded && <div className="cr-section"><Body model={model} /></div>}
+    </div>
   );
 }
 
@@ -88,7 +134,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   }, []);
   useGridCommands(model);
   useFormCommands(model, { sizes: () => setSizesOpen(true), presets: () => setPresetsOpen(true), models: () => setListOpen(true) });
-  const onEscape = (event: KeyboardEvent) => {
+  const onEscape = (event: ReactKeyboardEvent) => {
     if (event.key !== "Escape" || (!presetsOpen && !sizesOpen && !listOpen)) return;
     event.stopPropagation();
     if (presetsOpen) setPresetsOpen(false);

@@ -3,6 +3,7 @@ import type { ParseKeys } from "i18next";
 import { create } from "zustand";
 import type { ModelCard, Recipe } from "../../lib/art";
 import type en from "../../locales/en.json";
+import { canSwitchSection, sectionEnabled, type SectionSwitches } from "./form/sectionSwitches";
 
 /** A text of the window by its key: a section returns keys, the form words them in the window's language. */
 export type Words = { key: ParseKeys; values?: Record<string, string | number> };
@@ -54,7 +55,20 @@ export const SECTIONS: Section[] = Object.values(found)
  * Counts the changes of every section: the form asks the plan again and redraws its summaries on each `revision`;
  * `shown` counts what changes only what the form shows (a plan a section asked for itself), so it asks nothing again.
  */
-export const useSections = create<{ revision: number; shown: number; asked: { id: SectionId; at: number } | null }>(() => ({ revision: 0, shown: 0, asked: null }));
+export const useSections = create<{
+  revision: number;
+  shown: number;
+  asked: { id: SectionId; at: number } | null;
+  switches: SectionSwitches;
+}>(() => ({ revision: 0, shown: 0, asked: null, switches: {} }));
+
+export function toggleSection(id: SectionId, model: ModelCard | undefined): void {
+  if (!canSwitchSection(id, model)) return;
+  useSections.setState((state) => ({
+    switches: { ...state.switches, [id]: { enabled: !sectionEnabled(state.switches, id, model) } },
+    revision: state.revision + 1,
+  }));
+}
 
 /** Asks the panel to open a section and bring it into view: an entry point elsewhere on the screen leads there. */
 export const openSection = (id: SectionId) => useSections.setState((state) => ({ asked: { id, at: (state.asked?.at ?? 0) + 1 } }));
@@ -67,15 +81,22 @@ export const touchShown = () => useSections.setState((state) => ({ shown: state.
 
 export function contributed(recipe: Recipe, model: ModelCard, sections: Section[] = SECTIONS): Recipe {
   const typed = recipe.prompt ?? "";
-  return sections.reduce((made, section) => section.contribute(made, model, typed), recipe);
+  const { switches } = useSections.getState();
+  return sections.reduce((made, section) => sectionEnabled(switches, section.id, model) ? section.contribute(made, model, typed) : made, recipe);
 }
 
 export function problemsOf(model: ModelCard | undefined, sections: Section[] = SECTIONS): Problem[] {
-  return sections.flatMap((section) => section.problems(model));
+  const { switches } = useSections.getState();
+  return sections.filter((section) => sectionEnabled(switches, section.id, model)).flatMap((section) => section.problems(model));
 }
 
 export function recallSections(recipe: Recipe, sections: Section[] = SECTIONS): void {
   for (const section of sections) section.recall(recipe);
+  useSections.setState((state) => {
+    const switches = { ...state.switches };
+    for (const section of sections) delete switches[section.id];
+    return { switches, revision: state.revision + 1 };
+  });
 }
 
 /** What every section changed for the model the form has moved to. */
