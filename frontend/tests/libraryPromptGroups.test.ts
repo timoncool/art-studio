@@ -185,7 +185,85 @@ const setThreshold = (value: number) => act(async () => {
 const similarPage = (prompts: Array<PromptGroup & { score: number }>, next?: string) =>
   Response.json({ algorithm: "unicode-trigram-dice-v1", prompts, next });
 
+async function press(target: HTMLElement, key: string, options?: KeyboardEventInit) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
+  await act(async () => target.dispatchEvent(event));
+  return event;
+}
+
 describe("Library similar prompt groups", () => {
+  it("keeps Back, the slider, results, and explicit Restart in native tab order", async () => {
+    fetchGroups.mockResolvedValueOnce(page([{ prompt: "anchor", count: 1 }]))
+      .mockResolvedValueOnce(similarPage([{ prompt: "match", count: 1, score: 9999 }], "expired"))
+      .mockResolvedValueOnce(Response.json({ error: "prompt_groups_cursor_stale" }, { status: 409 }))
+      .mockResolvedValueOnce(similarPage([{ prompt: "fresh match", count: 1, score: 9999 }]));
+    const render = await mounted();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await render({});
+    await click(similarAction(host, en.library.promptGroups.similarAction));
+    await advance(250);
+    await click(similarAction(similar(), en.create.search.showMore));
+
+    const back = similarAction(similar(), en.library.promptGroups.similarBack);
+    const threshold = slider();
+    const result = similarRows()[0];
+    const restart = similarAction(similar(), en.library.promptGroups.similarRestart);
+    const controls = [...host.querySelectorAll<HTMLElement>("button, input")]
+      .filter((control) => !control.closest("[hidden]"));
+    expect(controls).toEqual([back, threshold, result, restart]);
+    expect(controls.map((control) => control.tabIndex)).toEqual([0, 0, 0, 0]);
+    for (const control of controls) {
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      expect((await press(control, "Tab")).defaultPrevented).toBe(false);
+      expect((await press(control, "Tab", { shiftKey: true })).defaultPrevented).toBe(false);
+    }
+    expect(fetchGroups).toHaveBeenCalledTimes(3);
+    await click(restart);
+    expect(at(3).url.href).toBe(at(1).url.href);
+    expect(document.activeElement).toBe(similarRows()[0]);
+  });
+
+  it("handles Escape inside the similar view and leaves outside and repeated Escape alone", async () => {
+    fetchGroups.mockResolvedValueOnce(page([{ prompt: "anchor", count: 1 }]));
+    const render = await mounted();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await render({});
+    const trigger = similarAction(host, en.library.promptGroups.similarAction);
+    await click(trigger);
+    const dialog = document.createElement("dialog");
+    const input = document.createElement("input");
+    dialog.append(input);
+    host.append(dialog);
+    dialog.showModal();
+    input.focus();
+    const modalEscape = vi.fn((event: KeyboardEvent) => event.preventDefault());
+    dialog.addEventListener("keydown", modalEscape);
+    const outside = await press(input, "Escape");
+    expect(modalEscape).toHaveBeenCalledExactlyOnceWith(outside);
+    expect(similar()).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+    dialog.close();
+
+    const observer = vi.fn();
+    document.body.addEventListener("keydown", observer);
+    try {
+      const threshold = slider();
+      threshold.focus();
+      expect((await press(threshold, "Escape")).defaultPrevented).toBe(true);
+      expect(observer).not.toHaveBeenCalled();
+      expect(similar()).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+      const repeat = await press(trigger, "Escape", { repeat: true });
+      expect(observer).toHaveBeenCalledExactlyOnceWith(repeat);
+      expect(repeat.defaultPrevented).toBe(false);
+      expect(document.activeElement).toBe(trigger);
+      expect(fetchGroups).toHaveBeenCalledTimes(1);
+    } finally {
+      document.body.removeEventListener("keydown", observer);
+    }
+  });
+
   it("closes from a focused similar result on Escape and restores its original trigger", async () => {
     fetchGroups.mockResolvedValueOnce(page([{ prompt: "anchor", count: 1 }]))
       .mockResolvedValueOnce(similarPage([{ prompt: "match", count: 1, score: 9999 }]));
@@ -203,19 +281,24 @@ describe("Library similar prompt groups", () => {
   });
 
   it("returns focus to the prompts heading if Back replaces the originating results", async () => {
+    const replacement = deferred();
     fetchGroups.mockResolvedValueOnce(page([{ prompt: "anchor", count: 1 }]))
-      .mockResolvedValueOnce(page([{ prompt: "new result", count: 1 }]));
+      .mockReturnValueOnce(replacement.promise);
     const render = await mounted();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await render({ project: "old" });
     const trigger = similarAction(host, en.library.promptGroups.similarAction);
     await click(trigger);
     await render({ project: "new" });
+    const heading = host.querySelector("h2[tabindex='-1']");
     await click(similarAction(similar(), en.library.promptGroups.similarBack));
     expect(trigger.isConnected).toBe(false);
-    expect(document.activeElement).toBe(host.querySelector("h2[tabindex='-1']"));
+    expect(document.activeElement).toBe(heading);
     expect(document.activeElement?.textContent).toBe(en.library.promptGroups.prompts);
+    expect(prompts()).toEqual([]);
+    await act(async () => replacement.resolve(page([{ prompt: "new result", count: 1 }])));
     expect(prompts()).toEqual(["new result"]);
+    expect(document.activeElement).toBe(heading);
   });
 
   it("preserves focus moved outside the similar section before it closes", async () => {
