@@ -14,6 +14,8 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 pub(crate) use preview::Previews;
+#[cfg(test)]
+pub(crate) use preview::Slot;
 pub(crate) use recipe::{new_seed, prepare_canvas_request, seed_of, LoraRef, Recipe};
 use recipe::{prepare, LoraNote, Op, Prepared};
 pub(crate) use tasks::{

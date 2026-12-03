@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Columns2, Contrast, Pause, Play, SplitSquareHorizontal, X } from "lucide-react";
-import { fileOf, fitScale, ROOM, type LightboxItem } from "./lightboxLogic";
+import { compareFileOf, fitScale, ROOM, type CompareItem, type LightboxItem, type PreviewItem } from "./lightboxLogic";
 import { COMPARE_MODES, differenceOf, DIFFERENCE_GAIN, dividerAt, FLICKER_MS, moveDivider, reasonOf, sameShape, ViewerError, type CompareMode } from "./viewerLogic";
+import "./lightbox.css";
 
 const MAX_SIDE = 2048;
 const BAR_ROOM = 72;
@@ -10,12 +12,17 @@ const ICONS = { curtain: SplitSquareHorizontal, flicker: Columns2, difference: C
 const SHAPE = "viewer.compare.differentShape";
 
 type Box = { w: number; h: number };
-export type CompareOption = { id: string; label: string };
+export type CompareOption = { id: string; label: string; unavailable?: boolean };
 
-async function bitmapOf(url: string): Promise<ImageBitmap> {
-  const answer = await fetch(url);
+async function bitmapOf(url: string, signal: AbortSignal, width: number | undefined, height: number | undefined): Promise<ImageBitmap> {
+  const answer = await fetch(url, { signal, cache: width === undefined ? "default" : "no-store" });
   if (!answer.ok) throw new ViewerError("viewer.error.http", { status: answer.status });
-  return createImageBitmap(await answer.blob());
+  const bitmap = await createImageBitmap(await answer.blob());
+  if (width !== undefined && (bitmap.width !== width || bitmap.height !== height)) {
+    bitmap.close();
+    throw new ViewerError("viewer.compare.pictureFailed");
+  }
+  return bitmap;
 }
 
 function pixelsOf(bitmap: ImageBitmap, w: number, h: number): Uint8ClampedArray {
@@ -30,19 +37,39 @@ function pixelsOf(bitmap: ImageBitmap, w: number, h: number): Uint8ClampedArray 
 
 type Outcome = { key: string; changed: number; total: number } | { key: string; failed: string };
 
-function Difference({ base, other, box }: { base: LightboxItem; other: LightboxItem; box: Box }) {
+function Difference({ base, other, box, onBroken }: Pair) {
   const { t } = useTranslation();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const baseUrl = fileOf(base);
-  const otherUrl = fileOf(other);
-  const key = `${baseUrl}|${otherUrl}`;
-  const remote = !!(base.remote || other.remote);
+  const live = "jobId" in base;
+  const baseUrl = compareFileOf(base);
+  const otherUrl = compareFileOf(other);
+  const baseWidth = live ? base.width : undefined;
+  const baseHeight = live ? base.height : undefined;
+  const otherWidth = live ? other.width : undefined;
+  const otherHeight = live ? other.height : undefined;
+  const key = JSON.stringify([base.id, baseUrl, other.id, otherUrl]);
+  const remote = ("remote" in base && !!base.remote) || ("remote" in other && !!other.remote);
   const [done, setDone] = useState<Outcome | null>(null);
   useEffect(() => {
-    let current = true;
-    Promise.all([bitmapOf(baseUrl), bitmapOf(otherUrl)])
-      .then(([a, b]) => {
+    const controller = new AbortController();
+    Promise.allSettled([
+      bitmapOf(baseUrl, controller.signal, baseWidth, baseHeight),
+      bitmapOf(otherUrl, controller.signal, otherWidth, otherHeight),
+    ])
+      .then(([first, second]) => {
         try {
+          if (controller.signal.aborted) return;
+          if (first.status === "rejected" || second.status === "rejected") {
+            if (live) {
+              if (first.status === "rejected") onBroken("base");
+              if (second.status === "rejected") onBroken("other");
+              return;
+            }
+            if (first.status === "rejected") throw first.reason;
+            if (second.status === "rejected") throw second.reason;
+          }
+          const a = first.value;
+          const b = second.value;
           if (!sameShape(a.width, a.height, b.width, b.height)) {
             throw new ViewerError(SHAPE, { a: `${a.width} × ${a.height}`, b: `${b.width} × ${b.height}` });
           }
@@ -50,23 +77,23 @@ function Difference({ base, other, box }: { base: LightboxItem; other: LightboxI
           const w = Math.max(1, Math.round(a.width * shrink));
           const h = Math.max(1, Math.round(a.height * shrink));
           const { data, changed } = differenceOf(pixelsOf(a, w, h), pixelsOf(b, w, h), DIFFERENCE_GAIN);
-          if (!current || !canvas.current) return;
+          if (!canvas.current) return;
           canvas.current.width = w;
           canvas.current.height = h;
           canvas.current.getContext("2d")?.putImageData(new ImageData(data, w, h), 0, 0);
           setDone({ key, changed, total: w * h });
         } finally {
-          a.close();
-          b.close();
+          if (first.status === "fulfilled") first.value.close();
+          if (second.status === "fulfilled") second.value.close();
         }
       })
       .catch((error: unknown) => {
-        if (!current) return;
+        if (controller.signal.aborted) return;
         const reason = reasonOf(error instanceof TypeError && remote ? new ViewerError("viewer.error.crossOrigin") : error, t);
         setDone({ key, failed: error instanceof ViewerError && error.key === SHAPE ? reason : t("viewer.compare.failed", { reason }) });
       });
-    return () => { current = false; };
-  }, [baseUrl, otherUrl, key, remote, t]);
+    return () => controller.abort();
+  }, [baseUrl, otherUrl, baseWidth, baseHeight, otherWidth, otherHeight, key, live, onBroken, remote, t]);
   const state = done && done.key === key ? done : null;
   const failed = state && "failed" in state;
   return (
@@ -84,7 +111,11 @@ function Difference({ base, other, box }: { base: LightboxItem; other: LightboxI
 }
 
 type Which = "base" | "other";
-type Pair = { base: LightboxItem; other: LightboxItem; box: Box; onBroken: (which: Which) => void };
+type Pair = { base: CompareItem; other: CompareItem; box: Box; onBroken: (which: Which) => void };
+
+function checkPreviewSize(item: CompareItem, image: HTMLImageElement, onBroken: () => void) {
+  if ("jobId" in item && (image.naturalWidth !== item.width || image.naturalHeight !== item.height)) onBroken();
+}
 
 function Curtain({ base, other, box, onBroken }: Pair) {
   const { t } = useTranslation();
@@ -103,8 +134,8 @@ function Curtain({ base, other, box, onBroken }: Pair) {
   };
   return (
     <div ref={frame} className="lx-cmp-frame" style={{ width: box.w, height: box.h }}>
-      <img src={fileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => onBroken("base")} />
-      <img src={fileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ clipPath: `inset(0 0 0 ${position}%)` }} onError={() => onBroken("other")} />
+      <img src={compareFileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => onBroken("base")} onLoad={(event) => checkPreviewSize(base, event.currentTarget, () => onBroken("base"))} />
+      <img src={compareFileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ clipPath: `inset(0 0 0 ${position}%)` }} onError={() => onBroken("other")} onLoad={(event) => checkPreviewSize(other, event.currentTarget, () => onBroken("other"))} />
       <div
         className="lx-handle"
         style={{ left: `${position}%` }}
@@ -139,8 +170,8 @@ function Flicker({ base, other, box, onBroken }: Pair) {
   const label = paused ? t("viewer.compare.resume") : t("viewer.compare.pause");
   return (
     <div className="lx-cmp-frame" style={{ width: box.w, height: box.h }}>
-      <img src={fileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => onBroken("base")} />
-      <img src={fileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ opacity: second ? 1 : 0 }} onError={() => onBroken("other")} />
+      <img src={compareFileOf(base)} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => onBroken("base")} onLoad={(event) => checkPreviewSize(base, event.currentTarget, () => onBroken("base"))} />
+      <img src={compareFileOf(other)} alt="" draggable={false} referrerPolicy="no-referrer" style={{ opacity: second ? 1 : 0 }} onError={() => onBroken("other")} onLoad={(event) => checkPreviewSize(other, event.currentTarget, () => onBroken("other"))} />
       <div className="lx-cmp-note lx-cmp-flick">
         <button type="button" className="lx-btn" title={label} aria-label={label} aria-pressed={paused} onClick={() => setPaused((was) => !was)}>{paused ? <Play size={16} /> : <Pause size={16} />}</button>
         {paused ? (
@@ -157,21 +188,29 @@ function Flicker({ base, other, box, onBroken }: Pair) {
 }
 
 export type CompareProps = {
-  base: LightboxItem;
-  other: LightboxItem | null;
   options: CompareOption[];
   onOther: (id: string) => void;
   mode: CompareMode;
   onMode: (mode: CompareMode) => void;
   onClose: () => void;
-};
+} & (
+  | { base: LightboxItem; other: LightboxItem | null; live?: undefined }
+  | {
+    base: PreviewItem | null;
+    other: PreviewItem | null;
+    live: { onBase: (id: string) => void; unavailable: string | null };
+  }
+);
 
 /** The two pictures over each other inside the viewer's stage: curtain, flicker or pixel difference. Each picture keeps its own proportion inside the shared box. */
-export default function Compare({ base, other, options, onOther, mode, onMode, onClose }: CompareProps) {
-  const { t } = useTranslation();
+export default function Compare({ base, other, options, onOther, mode, onMode, onClose, live }: CompareProps) {
+  const { t, i18n } = useTranslation();
   const area = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [room, setRoom] = useState<Box | null>(null);
   const [broken, setBroken] = useState<{ pair: string; which: Which } | null>(null);
+  const [failedFrames, setFailedFrames] = useState<ReadonlySet<string>>(() => new Set());
+  const isLive = live !== undefined;
   useLayoutEffect(() => {
     const el = area.current;
     if (!el) return;
@@ -179,39 +218,76 @@ export default function Compare({ base, other, options, onOther, mode, onMode, o
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  const dims = base.width > 0 && base.height > 0 ? { w: base.width, h: base.height } : { w: 1024, h: 1024 };
+  useLayoutEffect(() => {
+    if (isLive) closeButton.current?.focus();
+  }, [isLive]);
+  const dims = base && base.width > 0 && base.height > 0 ? { w: base.width, h: base.height } : { w: 1024, h: 1024 };
   const scale = room ? fitScale(dims.w, dims.h, room.w, room.h, { ...ROOM, bottom: BAR_ROOM }) : 1;
   const box = { w: Math.round(dims.w * scale), h: Math.round(dims.h * scale) };
-  const pair = `${base.id}|${other?.id ?? ""}`;
+  const baseId = base?.id;
+  const otherId = other?.id;
+  const pair = JSON.stringify([baseId, otherId]);
   const lost = broken !== null && broken.pair === pair ? broken.which : null;
-  const onBroken = (which: Which) => setBroken({ pair, which });
+  const onBroken = useCallback((which: Which) => {
+    const id = which === "base" ? baseId : otherId;
+    if (isLive && id !== undefined) {
+      setFailedFrames((failed) => new Set(failed).add(id));
+    } else {
+      setBroken({ pair, which });
+    }
+  }, [baseId, otherId, isLive, pair]);
+  const failed = isLive && [base, other].find((item) => item && "jobId" in item &&
+    (failedFrames.has(item.id) || options.some((one) => one.id === item.id && one.unavailable)));
+  const unavailable = live?.unavailable || (failed && "jobId" in failed
+    ? t("viewer.compare.unavailableStep" as ParseKeys, { step: failed.frame.toLocaleString(i18n.language) })
+    : null);
+  const canCompare = base && other && !unavailable;
+  const option = (one: CompareOption, selectedOpposite?: string) => (
+    <option key={one.id} value={one.id} disabled={one.unavailable || failedFrames.has(one.id) || one.id === selectedOpposite}>{one.label}</option>
+  );
   return (
-    <div className="lx-cmp" ref={area}>
-      <div className="lx-cmp-bar" role="toolbar" aria-label={t("viewer.compare.title")}>
+    <div className="lx-cmp" ref={area} role={isLive ? "dialog" : undefined} aria-label={isLive ? t("viewer.compare.steps" as ParseKeys) : undefined}
+      onKeyDown={isLive ? (event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      } : undefined}>
+      <div className={isLive ? "lx-cmp-bar w-max flex-wrap justify-center" : "lx-cmp-bar"} role="toolbar" aria-label={t("viewer.compare.title")}>
         <div className="lx-cmp-modes" role="radiogroup" aria-label={t("viewer.compare.mode")}>
           {COMPARE_MODES.map((one) => {
             const Icon = ICONS[one];
             return (
-              <button key={one} type="button" role="radio" aria-checked={mode === one} className="lx-btn" title={t(`viewer.compare.${one}`)} aria-label={t(`viewer.compare.${one}`)} onClick={() => onMode(one)}>
+              <button key={one} type="button" role="radio" aria-checked={mode === one} className="lx-btn" title={t(`viewer.compare.${one}`)} aria-label={t(`viewer.compare.${one}`)} disabled={isLive && !canCompare} onClick={() => onMode(one)}>
                 <Icon size={18} />
               </button>
             );
           })}
         </div>
+        {live && (
+          <label className="lx-cmp-pick">
+            <span>{t("viewer.compare.firstStep" as ParseKeys)}</span>
+            <select value={baseId ?? ""} onChange={(event) => live.onBase(event.target.value)} disabled={!!live.unavailable || options.length === 0}>
+              {!base && <option value="">{t("viewer.compare.choose")}</option>}
+              {options.map((one) => option(one, otherId))}
+            </select>
+          </label>
+        )}
         <label className="lx-cmp-pick">
-          <span>{t("viewer.compare.with")}</span>
-          <select value={other?.id ?? ""} onChange={(event) => onOther(event.target.value)} disabled={options.length === 0}>
+          <span>{isLive ? t("viewer.compare.secondStep" as ParseKeys) : t("viewer.compare.with")}</span>
+          <select value={otherId ?? ""} onChange={(event) => onOther(event.target.value)} disabled={!!live?.unavailable || options.length === 0}>
             {!other && <option value="">{t("viewer.compare.choose")}</option>}
-            {options.map((one) => <option key={one.id} value={one.id}>{one.label}</option>)}
+            {options.map((one) => option(one, isLive ? baseId : undefined))}
           </select>
         </label>
-        <button type="button" className="lx-btn" title={t("viewer.compare.close")} aria-label={t("viewer.compare.close")} onClick={onClose}><X size={18} /></button>
+        <button ref={closeButton} type="button" className="lx-btn" title={t("viewer.compare.close")} aria-label={t("viewer.compare.close")} onClick={onClose}><X size={18} /></button>
       </div>
-      {!other && <p className="lx-cmp-empty">{t("viewer.compare.none")}</p>}
+      {!isLive && !other && <p className="lx-cmp-empty">{t("viewer.compare.none")}</p>}
+      {unavailable && <p className="lx-cmp-note bad" role="alert">{unavailable}</p>}
       {lost && <p className="lx-cmp-note bad" role="alert">{lost === "base" ? t("viewer.failed") : t("viewer.compare.pictureFailed")}</p>}
-      {other && mode === "curtain" && <Curtain base={base} other={other} box={box} onBroken={onBroken} />}
-      {other && mode === "flicker" && <Flicker base={base} other={other} box={box} onBroken={onBroken} />}
-      {other && mode === "difference" && <Difference base={base} other={other} box={box} />}
+      {canCompare && mode === "curtain" && <Curtain key={isLive ? pair : undefined} base={base} other={other} box={box} onBroken={onBroken} />}
+      {canCompare && mode === "flicker" && <Flicker key={isLive ? pair : undefined} base={base} other={other} box={box} onBroken={onBroken} />}
+      {canCompare && mode === "difference" && <Difference key={isLive ? pair : undefined} base={base} other={other} box={box} onBroken={onBroken} />}
     </div>
   );
 }

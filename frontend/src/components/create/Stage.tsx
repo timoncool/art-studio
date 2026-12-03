@@ -1,10 +1,14 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Brush, Download, Eraser, Heart, Image as ImageIcon, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
 import { art, type MemoryExit, type Refusal, type Size } from "../../lib/art";
 import { MEMORY_CONSENT, readPrivacy, setConsent } from "../../lib/consents";
 import ConfirmDialog from "../ConfirmDialog";
 import { useQueue } from "../queue/queueStore";
+import Compare, { type CompareOption } from "../viewer/Compare";
+import { itemOfPreview, type PreviewItem } from "../viewer/lightboxLogic";
+import { reasonOf, ViewerError, type CompareMode } from "../viewer/viewerLogic";
 import Grain from "./Grain";
 import { exitTime, exitWords, whereWords } from "./memoryExits";
 import { againOf, runMemoryExit, type Again } from "./useMemoryExit";
@@ -137,6 +141,79 @@ export function MemoryWays({ refusal, again }: { refusal: Refusal; again: Again 
   );
 }
 
+const PREVIEW_LIST_REFRESH_MS = 2000;
+
+function PreviewComparison({ jobId, frame, onClose }: { jobId: string; frame: number; onClose: () => void }) {
+  const { t, i18n } = useTranslation();
+  const [list, setList] = useState<{ items: PreviewItem[] } | { error: unknown } | null>(null);
+  const [base, setBase] = useState<PreviewItem | null>(null);
+  const [other, setOther] = useState<PreviewItem | null>(null);
+  const [mode, setMode] = useState<CompareMode>("curtain");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number;
+    const refresh = async () => {
+      try {
+        const answer = await art.previewFrames(jobId, controller.signal);
+        if (controller.signal.aborted) return;
+        if (answer.job_id !== jobId || !Array.isArray(answer.frames) ||
+            !answer.frames.every((one) => one && [one.frame, one.width, one.height].every((value) => Number.isSafeInteger(value) && value > 0)) ||
+            new Set(answer.frames.map((one) => one.frame)).size !== answer.frames.length) {
+          throw new ViewerError("viewer.error.unexpected");
+        }
+        setList({ items: answer.frames.map((one) => itemOfPreview(jobId, one)).sort((a, b) => a.frame - b.frame) });
+      } catch (error) {
+        if (!controller.signal.aborted) setList({ error });
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(() => void refresh(), PREVIEW_LIST_REFRESH_MS);
+    };
+    void refresh();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [jobId, frame]);
+
+  const available = list && "items" in list ? list.items : [];
+  const options: CompareOption[] = available.map((item) => ({
+    id: item.id, label: t("viewer.compare.step" as ParseKeys, { step: item.frame.toLocaleString(i18n.language) }),
+  }));
+  for (const selected of [base, other]) {
+    if (selected && !available.some((item) => item.id === selected.id)) {
+      options.push({
+        id: selected.id, label: t("viewer.compare.unavailableStep" as ParseKeys, { step: selected.frame.toLocaleString(i18n.language) }), unavailable: true,
+      });
+    }
+  }
+  const choose = (id: string, select: (item: PreviewItem) => void) => {
+    const item = available.find((one) => one.id === id);
+    if (item) select(item);
+  };
+  const unavailable = list && "error" in list ? reasonOf(list.error, t)
+    : list && options.length === 0 ? t("viewer.compare.unavailableStep" as ParseKeys, { step: frame.toLocaleString(i18n.language) })
+      : null;
+  return <Compare base={base} other={other} options={options} mode={mode} onMode={setMode} onClose={onClose}
+    live={{ onBase: (id) => choose(id, setBase), unavailable }} onOther={(id) => choose(id, setOther)} />;
+}
+
+function RunningPreview({ jobId, frame }: { jobId: string; frame: number }) {
+  const { t } = useTranslation();
+  const [comparing, setComparing] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <img className="cr-frame" src={art.previewUrl(jobId, frame)} alt="" />
+      <button ref={trigger} type="button" className="cr-chip absolute right-4 top-4" aria-haspopup="dialog" aria-expanded={comparing}
+        tabIndex={comparing ? -1 : undefined} onClick={() => setComparing(true)}>{t("viewer.compare.steps" as ParseKeys)}</button>
+      {comparing && <PreviewComparison jobId={jobId} frame={frame} onClose={() => {
+        setComparing(false);
+        trigger.current?.focus();
+      }} />}
+    </>
+  );
+}
+
 function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView | null; previous: { work: string; size: Size } | null }) {
   const { t, i18n } = useTranslation();
   const set = useCreate((s) => s.set);
@@ -183,7 +260,9 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
       {activity && busy && !finished && (
         <>
           <Grain density={activity.frame > 0 ? 0.5 : 1} />
-          {activity.frame > 0 && activity.jobId && <img key={activity.jobId} className="cr-frame" src={art.previewUrl(activity.jobId, activity.frame)} alt="" />}
+          {activity.frame > 0 && activity.jobId && (activity.status === "running"
+            ? <RunningPreview key={activity.jobId} jobId={activity.jobId} frame={activity.frame} />
+            : <img key={activity.jobId} className="cr-frame" src={art.previewUrl(activity.jobId, activity.frame)} alt="" />)}
         </>
       )}
       {finished && (

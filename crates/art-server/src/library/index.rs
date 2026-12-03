@@ -1,14 +1,18 @@
 //! The index of the library: one row per work, rebuilt from the sidecars when lost. What a person marked lives
 //! only here and a rescan never rewrites it.
 
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rusqlite::types::{FromSql, Value};
 use rusqlite::{ffi, params, params_from_iter, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::exact_duplicates::{ExactDuplicateCursor, ExactDuplicateGroup, ExactDuplicateGroupsPage};
 use super::files;
@@ -394,7 +398,7 @@ pub(super) fn remove(conn: &Connection, id: &str) -> Result<(), LibraryError> {
 /// Which works a list shows.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Query {
-    /// At most this many, newest first.
+    /// At most this many works per page.
     pub(crate) limit: u32,
     /// Only works older than this cursor: the `next` of the page before.
     pub(crate) before: Option<i64>,
@@ -431,7 +435,85 @@ pub(crate) enum SizeFilter {
     Square,
 }
 
+pub(crate) enum RandomPagingError {
+    InvalidCursor,
+    Mismatch,
+    Library(LibraryError),
+}
+
+type RandomKey = (u64, Reverse<i64>);
+
+#[derive(Clone, Debug)]
+pub(crate) struct RandomOrder {
+    seed: u32,
+    scope: [u8; 32],
+    after: Option<RandomKey>,
+}
+
+const RANDOM_CURSOR_VERSION: u8 = 1;
+const RANDOM_CURSOR_BYTES: usize = 49;
+
+impl RandomOrder {
+    pub(crate) fn for_query(query: &Query, seed: u32, cursor: Option<&str>) -> Result<Self, RandomPagingError> {
+        let decoded = cursor.map(|token| {
+            if token.len() != (RANDOM_CURSOR_BYTES * 4).div_ceil(3) {
+                return Err(RandomPagingError::InvalidCursor);
+            }
+            let bytes = URL_SAFE_NO_PAD.decode(token).map_err(|_| RandomPagingError::InvalidCursor)?;
+            let bytes: [u8; RANDOM_CURSOR_BYTES] = bytes.try_into().map_err(|_| RandomPagingError::InvalidCursor)?;
+            if bytes[0] != RANDOM_CURSOR_VERSION {
+                return Err(RandomPagingError::InvalidCursor);
+            }
+            let scope: [u8; 32] = bytes[1..33].try_into().expect("32-byte cursor scope");
+            let rank = u64::from_be_bytes(bytes[33..41].try_into().expect("8-byte cursor rank"));
+            let n = i64::from_be_bytes(bytes[41..49].try_into().expect("8-byte cursor row number"));
+            Ok((scope, (rank, Reverse(n))))
+        }).transpose()?;
+        let scope = query.random_scope(seed).map_err(RandomPagingError::Library)?;
+        if decoded.as_ref().is_some_and(|(prior_scope, _)| *prior_scope != scope) {
+            return Err(RandomPagingError::Mismatch);
+        }
+        Ok(Self { seed, scope, after: decoded.map(|(_, key)| key) })
+    }
+
+    fn cursor(&self, (rank, Reverse(n)): RandomKey) -> String {
+        let mut bytes = Vec::with_capacity(RANDOM_CURSOR_BYTES);
+        bytes.push(RANDOM_CURSOR_VERSION);
+        bytes.extend(self.scope);
+        bytes.extend(rank.to_be_bytes());
+        bytes.extend(n.to_be_bytes());
+        URL_SAFE_NO_PAD.encode(bytes)
+    }
+}
+
 impl Query {
+    fn random_scope(&self, seed: u32) -> Result<[u8; 32], LibraryError> {
+        let mut normalized = self.clone();
+        normalized.model.sort_unstable();
+        normalized.model.dedup();
+        normalized.operation.sort_unstable();
+        normalized.operation.dedup();
+        if let Some(SizeFilter::Ratio(width, height)) = normalized.size {
+            let (mut divisor, mut remainder) = (width, height);
+            while remainder != 0 {
+                (divisor, remainder) = (remainder, divisor % remainder);
+            }
+            if divisor > 1 {
+                normalized.size = Some(SizeFilter::Ratio(width / divisor, height / divisor));
+            }
+        }
+        let (clause, values) = conditions(&normalized, None, None)?;
+        let bindings: Vec<serde_json::Value> = values.into_iter().map(|value| match value {
+            Value::Integer(value) => value.into(),
+            Value::Real(value) => value.into(),
+            Value::Text(value) => value.into(),
+            _ => unreachable!("work filters bind only integers, reals and text"),
+        }).collect();
+        let binding = serde_json::to_vec(&(seed, clause, bindings))
+            .map_err(|error| LibraryError::Index(error.to_string()))?;
+        Ok(Sha256::digest(binding).into())
+    }
+
     pub(crate) fn parse_steps_filter(value: &str) -> Option<(u32, u32)> {
         fn positive(text: &str) -> Option<u32> {
             if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -763,35 +845,86 @@ pub(super) fn prompt_similarity_candidates(
     Ok(candidates)
 }
 
+const SUMMARY_COLUMNS: &str =
+    "n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose";
+
+fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
+    Ok(Summary {
+        n: row.get(0)?,
+        id: row.get(1)?,
+        created_at: row.get::<_, i64>(2)? as u64,
+        width: row.get(3)?,
+        height: row.get(4)?,
+        prompt: row.get(5)?,
+        operation: row.get(6)?,
+        model: row.get(7)?,
+        seed: row.get::<_, i64>(8)? as u64,
+        parent: row.get(9)?,
+        task: row.get(10)?,
+        project: row.get(11)?,
+        favorite: row.get(12)?,
+        disliked: row.get(13)?,
+        purpose: row.get(14)?,
+    })
+}
+
+pub(super) fn list_random(
+    conn: &Connection,
+    query: &Query,
+    order: &RandomOrder,
+) -> Result<(Vec<Summary>, Option<String>), LibraryError> {
+    let (conditions, values) = conditions(query, None, None)?;
+    let limit = query.limit as usize;
+    let transaction = conn.unchecked_transaction().map_err(failed)?;
+    let mut heap = BinaryHeap::new();
+    let mut prefix = Sha256::new();
+    prefix.update(order.seed.to_be_bytes());
+    {
+        let mut scan = transaction.prepare(&format!("SELECT id, n FROM works{conditions}")).map_err(failed)?;
+        let mut rows = scan.query(params_from_iter(values)).map_err(failed)?;
+        while let Some(row) = rows.next().map_err(failed)? {
+            let id = row.get_ref(0).map_err(failed)?.as_str()
+                .map_err(|error| LibraryError::Index(error.to_string()))?;
+            let mut digest = prefix.clone();
+            digest.update(id.as_bytes());
+            let rank = u64::from_be_bytes(digest.finalize()[..8].try_into().expect("8-byte rank prefix"));
+            let key = (rank, Reverse(row.get::<_, i64>(1).map_err(failed)?));
+            if order.after.is_some_and(|after| key <= after) {
+                continue;
+            }
+            if heap.len() <= limit {
+                heap.push(key);
+            } else if let Some(mut worst) = heap.peek_mut() {
+                if key < *worst {
+                    *worst = key;
+                }
+            }
+        }
+    }
+    let more = heap.len() > limit;
+    let mut ranked = heap.into_sorted_vec();
+    ranked.truncate(limit);
+    let next_cursor = if more { ranked.last().map(|&key| order.cursor(key)) } else { None };
+    let works = {
+        let mut load = transaction.prepare_cached(&format!("SELECT {SUMMARY_COLUMNS} FROM works WHERE n = ?"))
+            .map_err(failed)?;
+        ranked.into_iter().map(|(_, Reverse(n))| load.query_row([n], summary))
+            .collect::<Result<Vec<_>, _>>().map_err(failed)?
+    };
+    transaction.commit().map_err(failed)?;
+    Ok((works, next_cursor))
+}
+
 pub(super) fn list(conn: &Connection, query: &Query) -> Result<(Vec<Summary>, Option<i64>), LibraryError> {
     let (conditions, mut values) = conditions(query, None, query.before)?;
     values.push((i64::from(query.limit) + 1).into());
     let mut statement = conn
         .prepare_cached(&format!(
-            "SELECT n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose
-             FROM works{conditions} ORDER BY n DESC LIMIT ?"
+            "SELECT {SUMMARY_COLUMNS} FROM works{conditions} ORDER BY n DESC LIMIT ?"
         ))
         .map_err(failed)?;
     let rows = statement
-        .query_map(params_from_iter(values), |row| {
-            Ok(Summary {
-                n: row.get(0)?,
-                id: row.get(1)?,
-                created_at: row.get::<_, i64>(2)? as u64,
-                width: row.get(3)?,
-                height: row.get(4)?,
-                prompt: row.get(5)?,
-                operation: row.get(6)?,
-                model: row.get(7)?,
-                seed: row.get::<_, i64>(8)? as u64,
-                parent: row.get(9)?,
-                task: row.get(10)?,
-                project: row.get(11)?,
-                favorite: row.get(12)?,
-                disliked: row.get(13)?,
-                purpose: row.get(14)?,
-            })
-        })
+        .query_map(params_from_iter(values), summary)
         .map_err(failed)?;
     let mut found = rows.collect::<Result<Vec<_>, _>>().map_err(failed)?;
     let more = found.len() > query.limit as usize;

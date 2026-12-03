@@ -236,6 +236,7 @@ library-work-file-missing = Файла работы нет на диске: { $f
 library-failed = Библиотека не справилась: { $detail }
 library-not-picture = Это не картинка, которую берёт студия. Она берёт PNG, JPEG и WebP.
 works-expression-invalid = Проверьте выражение поиска.
+works-cursor-mismatch = Эта страница относится к другому поиску. Начните с первой страницы.
 cloud-policy-invalid = Укажите режим и место выполнения для создания, правки и увеличения.
 cloud-policy-storage = Не удалось прочитать или сохранить настройки стадий.
 pipeline-invalid = Проверьте определение сценария ({ $detail }).

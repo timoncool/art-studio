@@ -1,8 +1,16 @@
+import { createInstance } from "i18next";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelCard, Work } from "../src/lib/art";
+import { art, type ArtJobEvent, type ModelCard, type PreviewFrames, type Work } from "../src/lib/art";
+import Stage from "../src/components/create/Stage";
 import { modelCan, recalledOfWork } from "../src/components/create/createLogic";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
+import { shownOf } from "../src/components/create/taskViews";
+import Lightbox from "../src/components/viewer/Lightbox";
 import { upscaleInCreate } from "../src/components/viewer/repeat";
+import en from "../src/locales/en.json";
 
 const card = (id: string, upscale: boolean): ModelCard => ({
   id, name: id, engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
@@ -144,5 +152,224 @@ describe("a run that fails as a whole", () => {
     expect(tasks[1].units[0]).toMatchObject({ status: "done", work: "w-a" });
     expect(activeTask).toBe("a");
     expect(held).toMatchObject({ task: "n", work: "w-a" });
+  });
+});
+
+describe("comparing intermediate frames on Stage", () => {
+  const i18n = createInstance();
+  let host: HTMLDivElement;
+  let root: Root;
+  let list: PreviewFrames;
+  let job: string;
+  let readList: () => Response | Promise<Response>;
+  let failedFrame: number | null;
+  const sources = new Map<string, (event: ArtJobEvent) => void>();
+  const present = (...frames: number[]): PreviewFrames => ({
+    job_id: job, frames: frames.map((frame) => ({ frame, width: 2, height: 1 })),
+  });
+  const identity = (frame: number) => JSON.stringify([job, frame, 2, 1]);
+  const fetchFixture = vi.fn(async (url: string) => {
+    if (url.endsWith("/tasks")) {
+      return Response.json({ id: job, recipe: { model: plain.id, width: 2, height: 1 }, units: [{ index: 0, job_id: job, seed: 7 }] });
+    }
+    if (url.endsWith("/preview?frames=true")) return readList();
+    if (url.endsWith("/works/final")) return Response.json(work({ id: "final", width: 2, height: 1 }));
+    if (url.endsWith("/mcp/status")) return Response.json({ document_tools: [] });
+    const frame = new URL(url).searchParams.get("frame");
+    if (frame !== null) return Number(frame) === failedFrame ? new Response(null, { status: 410 }) : new Response(frame);
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  const render = () => root.render(createElement(I18nextProvider, { i18n },
+    createElement(Stage, shownOf(useCreate.getState()))));
+  const emit = (event: ArtJobEvent, jobId = job) => {
+    const source = sources.get(jobId);
+    if (!source) throw new Error(`No mock job events for ${jobId}`);
+    source(event);
+    render();
+  };
+  const progress = (frame: number, frames: number[]) => act(async () => {
+    list = present(...frames);
+    emit({ type: "progress", stage: "sampling", step: frame, steps: 8, preview: frame });
+  });
+  const trigger = () => host.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!;
+  const picks = () => [...host.querySelectorAll<HTMLSelectElement>(".lx-cmp select")];
+  const mode = (name: string) => host.querySelector<HTMLButtonElement>(`[role="radio"][aria-label="${name}"]`)!;
+  const choose = (select: HTMLSelectElement, frame: number) => act(() => {
+    select.value = identity(frame);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const images = () => [...host.querySelectorAll(".lx-cmp-frame img")].map((image) => image.getAttribute("src"));
+
+  beforeEach(async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+    i18n.addResourceBundle("en", "translation", { viewer: { compare: {
+      steps: "Compare preview frames", step: "Frame {{step}}", unavailableStep: "Frame {{step}} is unavailable",
+      firstStep: "First frame", secondStep: "Second frame",
+    } } }, true, true);
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    job = "live-job";
+    failedFrame = null;
+    list = present();
+    sources.clear();
+    readList = () => Response.json(list);
+    fetchFixture.mockClear();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    vi.stubGlobal("fetch", fetchFixture);
+    vi.stubGlobal("EventSource", class {
+      onmessage: ((message: { data: string }) => void) | null = null;
+      constructor(url: string) {
+        const jobId = new URL(url).pathname.split("/").at(-2)!;
+        sources.set(jobId, (event) => this.onmessage?.({ data: JSON.stringify(event) }));
+      }
+      close() {}
+    });
+    useCreate.setState(useCreate.getInitialState(), true);
+    useCreate.setState({ models: [{ ...plain, caps: { ...plain.caps, preview: true } }], modelId: plain.id });
+    await act(async () => {
+      await useCreate.getState().enqueue({ model: plain.id });
+      emit({ type: "running" });
+    });
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the exact pair and difference as new frames arrive, then returns to the final work with normal viewer zoom", async () => {
+    const pixels = [
+      [10, 20, 30, 255, 1, 2, 3, 255],
+      [11, 24, 28, 255, 1, 2, 3, 255],
+      [100, 200, 123, 255, 4, 5, 6, 255],
+    ];
+    const putImageData = vi.fn();
+    vi.stubGlobal("ImageData", class {
+      readonly data: Uint8ClampedArray;
+
+      constructor(data: Uint8ClampedArray) {
+        this.data = data;
+      }
+    });
+    vi.stubGlobal("createImageBitmap", async (blob: Blob) => ({
+      width: 2, height: 1, data: new Uint8ClampedArray(pixels[Number(await blob.text()) - 1]), close() {},
+    }));
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(function (this: HTMLCanvasElement) {
+      if (this.classList.contains("cr-grain")) return null;
+      let data: Uint8ClampedArray;
+      return {
+        drawImage: (bitmap: { data: Uint8ClampedArray }) => { data = bitmap.data; },
+        getImageData: () => ({ data }),
+        putImageData,
+      } as unknown as CanvasRenderingContext2D;
+    });
+    expect(trigger()).toBeNull();
+    await progress(1, [1]);
+    await progress(2, [1, 2]);
+    await act(async () => trigger().click());
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Close the comparison");
+    choose(picks()[0], 1);
+    choose(picks()[1], 2);
+    const urls = [art.previewUrl(job, 1), art.previewUrl(job, 2)];
+    expect(images()).toEqual(urls);
+    await act(async () => mode("Difference").click());
+    expect([...putImageData.mock.calls[0][0].data]).toEqual([4, 16, 8, 255, 0, 0, 0, 255]);
+    expect(host.textContent).toContain("50.0% of the pixels differ.");
+    const canvas = host.querySelector(".lx-diff");
+
+    await progress(3, [1, 2, 3]);
+    expect(picks().map((select) => select.value)).toEqual([identity(1), identity(2)]);
+    expect([...picks()[0].options].map((option) => option.value)).toContain(identity(3));
+    expect(host.querySelector(".lx-diff")).toBe(canvas);
+    expect(putImageData).toHaveBeenCalledTimes(1);
+    expect(fetchFixture.mock.calls.map(([url]) => url).filter((url) => url.includes("preview?frame="))).toEqual(urls);
+    act(() => mode("Flicker").click());
+    expect(images()).toEqual(urls);
+    act(() => emit({ type: "done", result: { work: "final", seed: 7, width: 2, height: 1 } }));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.querySelector(".cr-picture-open img")?.getAttribute("src")).toBe(art.fileUrl("final"));
+    act(() => host.querySelector<HTMLButtonElement>(".cr-picture-open")!.click());
+    expect(useCreate.getState().viewing).toBe("final");
+
+    const base = { id: "final", prompt: "", width: 2, height: 1 };
+    const other = { ...base, id: "saved-other" };
+    let resizePicture: () => void = () => { throw new Error("Viewer picture was not observed"); };
+    vi.stubGlobal("ResizeObserver", class {
+      private readonly callback: () => void;
+
+      constructor(callback: () => void) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        if (target.classList.contains("lx-area")) resizePicture = this.callback;
+      }
+      unobserve() {}
+      disconnect() {}
+    });
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(Lightbox, {
+      items: [base, other], currentId: base.id, onClose: vi.fn(), onChange: vi.fn(),
+    }))));
+    act(resizePicture);
+    const viewer = document.querySelector(".lx-overlay")!;
+    const clickViewer = (label: string) => act(() => viewer.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click());
+    clickViewer("Zoom in");
+    expect(viewer.querySelector(".lx-pct")?.textContent).toBe("120%");
+    clickViewer("Compare two pictures");
+    expect(viewer.querySelectorAll(".lx-cmp select")).toHaveLength(1);
+    expect([...viewer.querySelectorAll(".lx-cmp-frame img")].map((image) => image.getAttribute("src")))
+      .toEqual([art.fileUrl(base.id), art.fileUrl(other.id)]);
+    clickViewer("Close the comparison");
+    expect(viewer.querySelector(".lx-cmp")).toBeNull();
+    expect(viewer.querySelector(".lx-pct")?.textContent).toBe("120%");
+    expect(viewer.querySelector(".lx-full")?.getAttribute("src")).toBe(art.fileUrl(base.id));
+  });
+
+  it("does not substitute for an evicted frame or a failed exact fetch and restores focus on Escape", async () => {
+    await progress(2, [1, 2]);
+    await act(async () => trigger().click());
+    choose(picks()[0], 1);
+    choose(picks()[1], 2);
+    await progress(3, [2, 3]);
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Frame 1 is unavailable");
+    expect(picks()[0].value).toBe(identity(1));
+    expect(images()).toEqual([]);
+    expect(mode("Difference").disabled).toBe(true);
+
+    choose(picks()[0], 3);
+    failedFrame = 2;
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 2, height: 1, close() {} }));
+    await act(async () => mode("Difference").click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Frame 2 is unavailable");
+    expect(host.querySelector(".lx-diff")).toBeNull();
+    expect(mode("Curtain").disabled).toBe(true);
+    act(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it("discards a late response after switching jobs and reports an expired list", async () => {
+    await progress(1, [1]);
+    const oldList = present(1, 2);
+    let release!: (response: Response) => void;
+    readList = () => new Promise((resolve) => { release = resolve; });
+    act(() => trigger().click());
+    job = "next-job";
+    readList = () => Response.json({ error: "preview_expired", detail: "Preview frames expired" }, { status: 410 });
+    await act(async () => { await useCreate.getState().enqueue({ model: plain.id }); });
+    await progress(1, [1]);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => {
+      trigger().click();
+      release(Response.json(oldList));
+    });
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Preview frames expired");
+    expect(picks().every((select) => select.disabled)).toBe(true);
+    expect(images()).toEqual([]);
   });
 });

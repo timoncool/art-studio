@@ -14,7 +14,7 @@ use super::http::{joined, refuse};
 use super::{serve_file_range, Localize};
 use crate::create::{self, CreateError, Recipe};
 use crate::engines::Busy;
-use crate::library::{self, LibraryError};
+use crate::library::{self, LibraryError, RandomOrder, RandomPagingError};
 use crate::{models, AppState};
 
 pub(super) fn deps(state: &AppState) -> create::Deps {
@@ -173,12 +173,31 @@ pub(super) async fn task_plan(State(state): State<AppState>, Json(mut body): Jso
     }
 }
 
-/// The latest preview frame of a unit that runs; 404 before the first frame and after the unit ended.
-pub(super) async fn job_preview(State(state): State<AppState>, AxPath(job_id): AxPath<String>) -> Response {
-    match state.previews.latest(&job_id) {
-        Some(frame) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], frame.jpeg).into_response(),
-        None => refuse(StatusCode::NOT_FOUND, "no_preview", job_id),
-    }
+pub(super) async fn job_preview(
+    State(state): State<AppState>,
+    AxPath(job_id): AxPath<String>,
+    Query(query): Query<Vec<(String, String)>>,
+) -> Response {
+    let invalid_query = || refuse(StatusCode::BAD_REQUEST, "bad_request", t!(
+        "engine-bad-request", field = "query".to_string(), detail = "frame=N (N > 0) | frames=true".to_string()
+    ));
+    let jpeg = |number| state.previews.jpeg(&job_id, number)
+        .map(|bytes| ([(header::CONTENT_TYPE, "image/jpeg")], bytes).into_response());
+    let response = match query.as_slice() {
+        [] => jpeg(None),
+        [(key, value)] if key == "frame" && value.bytes().all(|byte| byte.is_ascii_digit()) => {
+            let Ok(number) = value.parse::<std::num::NonZeroU32>() else {
+                return invalid_query();
+            };
+            jpeg(Some(number.get()))
+        }
+        [(key, value)] if key == "frames" && value == "true" => {
+            state.previews.frames(&job_id).map(|frames| Json(json!({ "frames": frames })).into_response())
+        }
+        _ => return invalid_query(),
+    };
+    let response = response.unwrap_or_else(|| refuse(StatusCode::NOT_FOUND, "no_preview", job_id));
+    ([(header::CACHE_CONTROL, "no-store")], response).into_response()
 }
 
 /// Takes a picture handed to an operation (a mask, a painted-over copy): the picture itself as the body, or
@@ -241,15 +260,17 @@ fn invalid_works_expression(error: library::SearchExpressionError) -> Fail {
     }))).into_response())
 }
 
+fn single_works_parameter<'a>(asked: &'a [(String, String)], key: &str) -> Result<Option<&'a str>, Fail> {
+    let mut values = asked.iter().filter(|(name, _)| name == key).map(|(_, value)| value.as_str());
+    let value = values.next();
+    if values.next().is_some() {
+        return Err(bad_works_parameter(key, "one value"));
+    }
+    Ok(value)
+}
+
 pub(super) fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fail> {
-    let single = |key: &str| {
-        let mut values = asked.iter().filter(|(name, _)| name == key).map(|(_, value)| value.as_str());
-        let value = values.next();
-        if values.next().is_some() {
-            return Err(bad_works_parameter(key, "one value"));
-        }
-        Ok(value)
-    };
+    let single = |key: &str| single_works_parameter(asked, key);
     let id = |key: &str| match single(key)? {
         Some(value) if value.trim().is_empty() || value.contains('\0') => Err(bad_works_parameter(key, "a nonempty id")),
         value => Ok(value.map(str::to_owned)),
@@ -369,14 +390,55 @@ pub(super) fn works_query(asked: &[(String, String)]) -> Result<(library::Query,
     }, with_facets))
 }
 
+fn works_page_query(asked: &[(String, String)]) -> Result<(library::Query, bool, Option<RandomOrder>), Fail> {
+    let (query, with_facets) = works_query(asked)?;
+    let single = |key: &str| single_works_parameter(asked, key);
+    let sort = single("sort")?;
+    let random_seed = single("random_seed")?;
+    let cursor = single("cursor")?;
+    let random = match sort {
+        None => {
+            for (key, value) in [("random_seed", random_seed), ("cursor", cursor)] {
+                if value.is_some() {
+                    return Err(bad_works_parameter(key, "requires sort=random"));
+                }
+            }
+            None
+        }
+        Some("random") => {
+            if query.before.is_some() {
+                return Err(bad_works_parameter("before", "unavailable with sort=random"));
+            }
+            let seed = random_seed
+                .filter(|value| value.bytes().all(|byte| byte.is_ascii_digit()))
+                .and_then(|value| value.parse::<u32>().ok())
+                .ok_or_else(|| bad_works_parameter("random_seed", "an unsigned 32-bit decimal integer"))?;
+            Some(RandomOrder::for_query(&query, seed, cursor).map_err(|error| match error {
+                RandomPagingError::InvalidCursor => bad_works_parameter("cursor", "a seeded-random continuation token"),
+                RandomPagingError::Mismatch => Fail::of(refuse(
+                    StatusCode::CONFLICT,
+                    "works_cursor_mismatch",
+                    t!("works-cursor-mismatch"),
+                )),
+                RandomPagingError::Library(error) => Fail::of(lost(error)),
+            })?)
+        }
+        Some(_) => return Err(bad_works_parameter("sort", "random")),
+    };
+    Ok((query, with_facets, random))
+}
+
 pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<Vec<(String, String)>>) -> Response {
-    let (query, with_facets) = match works_query(&asked) {
+    let (query, with_facets, random) = match works_page_query(&asked) {
         Ok(query) => query,
         Err(fail) => return fail.into_response(),
     };
     let library = state.library.clone();
     match joined(tokio::task::spawn_blocking(move || {
-        let mut page = library.list(&query)?;
+        let mut page = match random {
+            Some(order) => library.list_random(&query, &order)?,
+            None => library.list(&query)?,
+        };
         if with_facets {
             page.facets = Some(library.facets(&query)?);
         }
@@ -459,6 +521,111 @@ pub(super) async fn work_delete(State(state): State<AppState>, AxPath(id): AxPat
         }
         Ok(Err(error)) => lost(error),
         Err(response) => response,
+    }
+}
+
+#[cfg(test)]
+mod preview_http_tests {
+    use super::*;
+    use art_engine_api::Pixels;
+    use axum::body::{to_bytes, Bytes};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    async fn get(app: &axum::Router, path: &str, status: StatusCode) -> Response {
+        let request = Request::builder()
+            .uri(path)
+            .header(header::HOST, "127.0.0.1:8798")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), status, "{path}");
+        if status != StatusCode::BAD_REQUEST {
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store", "{path}");
+        }
+        response
+    }
+
+    async fn jpeg(app: &axum::Router, path: &str) -> Bytes {
+        let response = get(app, path, StatusCode::OK).await;
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "image/jpeg");
+        to_bytes(response.into_body(), usize::MAX).await.unwrap()
+    }
+
+    async fn body_json(response: Response) -> Value {
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    #[tokio::test]
+    async fn retained_frames_are_exact_and_the_latest_path_still_works() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let slot = Arc::new(create::Slot::default());
+        state.previews.bind("j1", &slot);
+        let app = crate::build_router(state);
+        let response = get(&app, "/jobs/j1/preview?frames=true", StatusCode::OK).await;
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        assert_eq!(body_json(response).await, json!({ "frames": [] }));
+        let response = get(&app, "/jobs/j1/preview", StatusCode::NOT_FOUND).await;
+        assert_eq!(body_json(response).await, json!({ "error": "no_preview", "detail": "j1" }));
+
+        assert_eq!(slot.put(&Pixels::filled(8, 8, 3, 40)), Some(1));
+        let first = jpeg(&app, "/jobs/j1/preview?frame=1").await;
+        assert_eq!(slot.put(&Pixels::filled(8, 8, 3, 90)), Some(2));
+        let second = jpeg(&app, "/jobs/j1/preview?frame=2").await;
+        assert_ne!(first, second);
+        assert_eq!(slot.put(&Pixels::filled(16, 8, 3, 140)), Some(3));
+        assert_eq!(jpeg(&app, "/jobs/j1/preview?frame=1").await, first);
+        assert_eq!(jpeg(&app, "/jobs/j1/preview?frame=2").await, second);
+        let latest = jpeg(&app, "/jobs/j1/preview").await;
+        assert_ne!(latest, second);
+        assert_eq!(jpeg(&app, "/jobs/j1/preview?frame=3").await, latest);
+        let response = get(&app, "/jobs/j1/preview?frames=true", StatusCode::OK).await;
+        assert_eq!(body_json(response).await, json!({ "frames": [
+            { "number": 1, "width": 8, "height": 8 },
+            { "number": 2, "width": 8, "height": 8 },
+            { "number": 3, "width": 16, "height": 8 },
+        ] }));
+    }
+
+    #[tokio::test]
+    async fn missing_frames_and_invalid_selectors_are_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let slot = Arc::new(create::Slot::default());
+        let other = Arc::new(create::Slot::default());
+        state.previews.bind("j1", &slot);
+        state.previews.bind("j2", &other);
+        let app = crate::build_router(state);
+        let pixels = Pixels::filled(8, 8, 3, 90);
+        for number in 1..=17 {
+            assert_eq!(slot.put(&pixels), Some(number));
+        }
+        assert_eq!(other.put(&pixels), Some(1));
+        for path in [
+            "/jobs/j1/preview?frame=1",
+            "/jobs/j2/preview?frame=17",
+            "/jobs/j1/preview?frame=18",
+            "/jobs/unknown/preview?frames=true",
+        ] {
+            let response = get(&app, path, StatusCode::NOT_FOUND).await;
+            assert_eq!(body_json(response).await["error"], "no_preview", "{path}");
+        }
+        for query in [
+            "frame=0", "frame=-1", "frame=1.5", "frame=%2B1", "frame=4294967296", "frame=",
+            "frames=false", "frames=1", "frames", "frame=2&frames=true", "frame=2&frame=3",
+            "frames=true&frames=true", "unknown=1",
+        ] {
+            let path = format!("/jobs/j1/preview?{query}");
+            let response = get(&app, &path, StatusCode::BAD_REQUEST).await;
+            assert_eq!(body_json(response).await["error"], "bad_request", "{path}");
+        }
+        drop(slot);
+        for path in ["/jobs/j1/preview", "/jobs/j1/preview?frame=17", "/jobs/j1/preview?frames=true"] {
+            let response = get(&app, path, StatusCode::NOT_FOUND).await;
+            assert_eq!(body_json(response).await["error"], "no_preview", "{path}");
+        }
     }
 }
 

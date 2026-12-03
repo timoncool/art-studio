@@ -2,10 +2,11 @@ import { create } from "zustand";
 import { ApiError, JobCancelledError } from "../../../lib/api";
 import { art, type ModelCard, type Sides, type Size, type SizeRule } from "../../../lib/art";
 import { useCanvas } from "../canvasStore";
+import type { GeneratedSource } from "../generatedLayer";
 import { layerCoverage } from "./layerCoverage";
 import {
   coverage, maskPng, outcome, pixels, png, regionApi, requireSize, surface,
-  type Area, type Bounds, type CompositeStamp, type ExtendRun, type Host, type Operation, type Point, type Progress,
+  type Area, type Bounds, type CompositeStamp, type ExtendRun, type Host, type LaunchReceipt, type Operation, type Point, type Progress,
   type RegionRun, type Review, type Run, type Ticket, type VisionAsk, type VisionPoint,
   type VisionPort, type VisionResult,
 } from "./regionApi";
@@ -224,9 +225,9 @@ export async function verifySource(host: Host, signal: AbortSignal): Promise<str
 }
 
 export type LayerMaskSource = { layerId: string; incarnation: string };
-type RememberedRegionRun = Omit<RegionRun, "composite"> & { composite?: never };
+type RememberedRegionRun = Omit<RegionRun, "composite" | "checkComposite"> & { composite?: never };
 type LayerMaskRun = Omit<RememberedRegionRun, "mask"> & { layerMask: LayerMaskSource };
-type RememberedExtendRun = Omit<ExtendRun, "composite"> & { composite?: never };
+type RememberedExtendRun = Omit<ExtendRun, "composite" | "checkComposite"> & { composite?: never };
 export type RepeatableRun = RememberedExtendRun | RememberedRegionRun | LayerMaskRun;
 
 function activeCanvasTab(host: Host) {
@@ -263,7 +264,7 @@ export function watchLayerMask(host: Host, source: LayerMaskSource, controller: 
   const current = () => {
     const live = activeCanvasTab(host);
     return live?.incarnation === tab.incarnation && live.generation === tab.generation
-      && live.doc === tab.doc && eligibleLayer(live, source.layerId) === layer;
+      && live.doc.frame === doc.frame && eligibleLayer(live, source.layerId) !== undefined;
   };
   const check = () => {
     signal.throwIfAborted();
@@ -295,12 +296,12 @@ export function watchLayerMask(host: Host, source: LayerMaskSource, controller: 
 
 export function rememberRun(run: Run, layerMask?: LayerMaskSource): RepeatableRun {
   if (run.kind === "extend") {
-    const { kind, source_work, pid, recipe, size, bounds, resize, compositeStamp } = run;
-    return { kind, source_work, pid, recipe, size, bounds, resize, compositeStamp };
+    const { kind, source_work, pid, recipe, size, bounds, resize, compositeStamp, sourceHead } = run;
+    return { kind, source_work, pid, recipe, size, bounds, resize, compositeStamp, sourceHead };
   }
-  const { kind, source_work, pid, operation, options, area, size, bounds } = run;
+  const { kind, source_work, pid, operation, options, area, size, bounds, sourceHead } = run;
   const remembered = { kind, source_work, pid, operation, options, area, size, bounds,
-    ...(run.compositeStamp ? { compositeStamp: run.compositeStamp } : {}) };
+    ...(run.compositeStamp ? { compositeStamp: run.compositeStamp } : {}), ...(sourceHead ? { sourceHead } : {}) };
   if (layerMask) return { ...remembered, layerMask };
   return { ...remembered, mask: run.mask, ...(run.point ? { point: run.point } : {}) };
 }
@@ -332,14 +333,21 @@ export async function captureRegionSource(host: Host, signal: AbortSignal, allow
   signal.throwIfAborted();
   if (source.id !== doc.sourceWork) throw new ApiError("source_changed", "");
   if (!allowResizedCanvas) requireSize(source, doc);
-  const { png, stamp } = await host.captureComposite();
+  const { png, stamp, sourceHead, checkCurrent } = await host.captureComposite();
   signal.throwIfAborted();
   if (!validStamp(stamp, doc)) throw new ApiError("source_changed", "");
+  if (sourceHead && (sourceHead.pid !== doc.pid || sourceHead.docId !== doc.id || !sameSize(sourceHead, doc))) {
+    throw new ApiError("source_changed", "");
+  }
   const compositeStamp = Object.freeze({ ...stamp });
   if (!png.size || png.type !== "image/png") throw new ApiError("result_invalid", "");
   await verifyImageSize(png, doc, signal);
   signal.throwIfAborted();
-  return { source_work: doc.sourceWork, composite: png, compositeStamp };
+  checkCurrent?.();
+  return {
+    source_work: doc.sourceWork, composite: png, compositeStamp,
+    ...(sourceHead ? { sourceHead, checkComposite: checkCurrent } : {}),
+  };
 }
 
 export async function prepareRun(
@@ -388,6 +396,7 @@ export type Draft = {
 export type Staged = {
   id: string; source: string; status: "accepted" | "to_check"; bounds: Bounds;
   size: Size; run: RepeatableRun | null; review: Review | null;
+  receipt?: Readonly<{ workId: string; launch: LaunchReceipt }>;
 };
 type Pending = { run: RepeatableRun; ticket: Ticket; remaining: string[] };
 type DocState = {
@@ -421,6 +430,14 @@ export async function stageJob(key: string, pending: Pending, signal: AbortSigna
   let remaining = pending.remaining;
   let failureCode: string | undefined;
   try {
+    const launch = pending.ticket.receipt;
+    if (pending.run.sourceHead && !launch) throw new ApiError("result_invalid", "");
+    if (launch && (launch.kind !== pending.run.kind || launch.head !== pending.run.sourceHead ||
+        launch.stamp !== pending.run.compositeStamp ||
+        (launch.kind === "extend" ? launch.task : null) !== pending.ticket.task ||
+        new Set(remaining).size !== remaining.length || remaining.some((job) => !pending.ticket.jobs.includes(job)))) {
+      throw new ApiError("result_invalid", "");
+    }
     for (const job of pending.remaining) {
       const value = await regionApi.watch(job, (progress) => {
         if (progress.type === "error") failureCode = progress.details?.code;
@@ -434,6 +451,7 @@ export async function stageJob(key: string, pending: Pending, signal: AbortSigna
         id: result.work, source: pending.run.source_work, status: result.status, size: pending.run.size,
         bounds: pending.run.bounds, run: pending.run,
         review: review && failed ? { step: review.step, check: failed.name, value: failed.value, limit: failed.limit } : null,
+        ...(launch ? { receipt: { workId: result.work, launch } } : {}),
       });
       remaining = remaining.slice(1);
       patch(key, { waiting: remaining.length ? { ...pending, remaining } : null, progress: null, stopping: false });
@@ -458,6 +476,11 @@ export async function insertResult(host: Host, staged: Staged, name: string, hid
   if (stamp && (!host.acceptComposite || !validStamp(stamp, host.doc) || staged.run?.source_work !== staged.source)) {
     throw new ApiError("source_changed", "");
   }
+  const launch = staged.receipt?.launch;
+  if (staged.run?.sourceHead && !launch) throw new ApiError("result_invalid", "");
+  if (launch && (!stamp || launch.stamp !== stamp || launch.kind !== staged.run?.kind ||
+      launch.head !== staged.run.sourceHead || launch.head.pid !== host.doc.pid || launch.head.docId !== host.doc.id ||
+      !sameSize(launch.head, host.doc))) throw new ApiError("source_changed", "");
   const source = staged.source;
   const work = await regionApi.work(staged.id);
   signal.throwIfAborted();
@@ -469,6 +492,25 @@ export async function insertResult(host: Host, staged: Staged, name: string, hid
   if (stamp && (resize ? !recordedExtend || recipeSource.of !== source : !work.recipe?.source_input)) {
     throw new ApiError("result_invalid", "");
   }
+  let generatedSource: GeneratedSource | undefined;
+  if (launch) {
+    const seed = work.origin?.seed;
+    if (staged.receipt?.workId !== work.id || work.project !== launch.head.pid ||
+        typeof seed !== "number" || !Number.isSafeInteger(seed) || seed < 0 ||
+        launch.source.sha256 !== launch.head.compositeSha256) throw new ApiError("result_invalid", "");
+    if (launch.kind === "extend") {
+      if (work.task !== launch.task || work.operation !== "extend" || work.recipe.model !== launch.submitted.model ||
+          recipeSource?.input !== launch.source.id || launch.submitted.source?.input !== launch.source.id ||
+          launch.submitted.source.of !== source) throw new ApiError("result_invalid", "");
+    } else if (work.operation !== launch.submitted.operation || work.recipe.model !== launch.submitted.options.model ||
+        work.recipe.source_input !== launch.source.id || launch.submitted.source_input !== launch.source.id ||
+        work.recipe.mask_input !== launch.mask.id || launch.submitted.mask_input !== launch.mask.id ||
+        launch.submitted.source_work !== source) throw new ApiError("result_invalid", "");
+    generatedSource = {
+      version: 1, workId: work.id, recipe: { ...work.recipe, seed },
+      sourceHeads: [launch.head], mediaIds: { source: launch.source, ...(launch.kind === "region" ? { mask: launch.mask } : {}) },
+    };
+  }
   if (!stamp) await verifySource(host, signal);
   requireSize(work, resize ?? staged.size);
   const blob = await regionApi.file(staged.id, signal);
@@ -479,7 +521,10 @@ export async function insertResult(host: Host, staged: Staged, name: string, hid
   if (live.doc !== host.doc) throw new ApiError("source_changed", "");
   const draft = {
     name, png: blob.slice(0, blob.size, "image/png"), workId: staged.id, visible: !hidden,
-    meta: { sourceWork: source, regionWork: staged.id, bounds: staged.bounds, status: staged.status },
+    meta: {
+      sourceWork: source, regionWork: staged.id, bounds: staged.bounds, status: staged.status,
+      ...(generatedSource ? { generatedSource } : {}),
+    },
   };
   if (stamp) {
     if (!live.acceptComposite) throw new ApiError("source_changed", "");

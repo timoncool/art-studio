@@ -233,6 +233,7 @@ library-work-file-missing = The file of the work is not on the disk: { $file }
 library-failed = The library could not do it: { $detail }
 library-not-picture = This is not a picture the studio takes. It takes PNG, JPEG and WebP.
 works-expression-invalid = Check the search expression.
+works-cursor-mismatch = This page belongs to a different search. Start again from the first page.
 cloud-policy-invalid = The stage policy is invalid. Choose a mode and a route for Create, Edit, and Upscale.
 cloud-policy-storage = The stage policy could not be read or saved.
 pipeline-invalid = Check the scenario definition ({ $detail }).

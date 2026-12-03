@@ -224,6 +224,7 @@ library-work-file-missing = 磁盘上找不到作品文件：{ $file }
 library-failed = 作品库操作失败：{ $detail }
 library-not-picture = 这不是工作室能接受的图片。支持 PNG、JPEG 和 WebP。
 works-expression-invalid = 请检查搜索式。
+works-cursor-mismatch = 此页属于其他搜索。请从第一页重新开始。
 cloud-policy-invalid = 阶段策略无效。请选择模式，并指定生成、编辑和放大的运行位置。
 cloud-policy-storage = 无法读取或保存阶段策略。
 pipeline-invalid = 请检查场景定义（{ $detail }）。

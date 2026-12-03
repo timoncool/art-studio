@@ -38,7 +38,10 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
     phrase and parentheses group terms. AND binds more tightly than OR. The same expression applies to results
     and facets. Invalid expressions return `works_expression_invalid` with `reason` and half-open UTF-16 offsets
     `start_utf16` and `end_utf16` in the supplied `q`. Omit `syntax` to keep prefix search.
-  - Results are newest first; use the same filters and pass `next` as `before` to get the next page.
+  - Results are newest first by default. Keep the filters and pass `next` as `before` for the next page.
+    For repeatable random order, send `sort: "random"` with an unsigned 32-bit `random_seed`.
+    Pass `next_cursor` as `cursor` with the same seed and filters. If the service returns
+    `works_cursor_mismatch`, start the query again without a cursor.
     `facets: true` includes the total and counts by model, operation, project and both marks, independently of
     the page. Each facet excludes its own filter but keeps the rest. Counts are lists of `{value, count}`; a
     project value of `null` means no project. Style preview pictures are left out unless `purpose: "all"`.
