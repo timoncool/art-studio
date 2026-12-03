@@ -14,6 +14,7 @@ use crate::app::Localize;
 use crate::jobs::store as job_store;
 use crate::jobs::{EnqueueError, JobMeta, MoveTo, QueueError, Target, UnitEnd};
 use crate::library::{Library, Query};
+use crate::upscale::{self, UpscaleRecord};
 
 const BATCH: &str = "batch.json";
 const BROKEN_CODE: &str = "task_record_broken";
@@ -25,7 +26,7 @@ pub(super) struct Batch {
     pub(super) id: String,
     pub(super) created_at: u64,
     /// The prepared recipe of the whole task: repeating it makes the same pictures, seeds included.
-    pub(super) recipe: Recipe,
+    recipe: BatchRecipe,
     /// The units go before the pictures that wait in turn.
     pub(super) ahead: bool,
     /// The project the works belong to; a unit continued after a restart keeps it.
@@ -42,6 +43,29 @@ pub(super) struct Batch {
     /// already saved, so they are not continued until they are.
     #[serde(skip)]
     pub(super) unreconciled: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+enum BatchRecipe {
+    Upscale(Box<UpscaleRecord>),
+    Image(Box<Recipe>),
+}
+
+impl BatchRecipe {
+    fn view(&self) -> Value {
+        match self {
+            Self::Upscale(record) => record.recipe(),
+            Self::Image(recipe) => json!(recipe),
+        }
+    }
+
+    fn image(self) -> Result<Recipe, TaskError> {
+        match self {
+            Self::Image(recipe) => Ok(*recipe),
+            Self::Upscale(_) => Err(TaskError::BadPatch("Use the saved Upscale recipe with POST /tasks".into())),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -134,9 +158,12 @@ impl Tasks {
                 }
             };
             interrupted += job_store::recover(&folder);
+            let mut unsubmitted = matches!(&batch.recipe, BatchRecipe::Upscale(_))
+                && batch.units.iter().all(|unit| unit.job_id.is_empty());
             for unit in &mut batch.units {
                 match job_store::read(&folder.join(unit.index.to_string())) {
                     Ok(Some(record)) => {
+                        unsubmitted = false;
                         unit.job_id = record.job_id.clone();
                         unit.state = state_of_record(&record).into();
                         unit.work = record.result.as_ref().and_then(|result| result["work"].as_str()).map(str::to_string);
@@ -144,10 +171,16 @@ impl Tasks {
                     }
                     Ok(None) => unit.state = "interrupted".into(),
                     Err(error) => {
+                        unsubmitted = false;
                         tracing::error!("[ERROR] {error}");
                         unit.state = "interrupted".into();
                     }
                 }
+            }
+            if unsubmitted {
+                // A crash before the first job record was written did not submit the task.
+                remove_folder(&folder);
+                continue;
             }
             if batch.units.iter().any(|unit| unit.state == "interrupted") {
                 match library.list(&Query { limit: 200, task: Some(batch.id.clone()), with_purposes: true, ..Default::default() }) {
@@ -291,6 +324,24 @@ impl Tasks {
             self.discard(&id);
         }
         made
+    }
+
+    pub(crate) fn create_upscale(
+        &self, id: &str, recipe: UpscaleRecord, project: Option<String>, ahead: bool, seed: u64,
+    ) -> Result<(), String> {
+        self.create(batch_of(id, BatchRecipe::Upscale(Box::new(recipe)), project, ahead, seed, 1))
+    }
+
+    pub(crate) fn upscale_unit_dir(&self, task: &str) -> PathBuf {
+        self.unit_dir(task, 0)
+    }
+
+    pub(crate) fn set_upscale_job(&self, task: &str, job: &str) {
+        self.set_unit(task, 0, |unit| unit.job_id = job.to_owned());
+    }
+
+    pub(crate) fn discard_upscale(&self, id: &str) {
+        self.discard(id);
     }
 
     pub(super) fn get(&self, id: &str) -> Option<Batch> {
@@ -523,7 +574,19 @@ async fn requeue(deps: &Deps, id: &str, from: &str, what: &'static str) -> Resul
     if taken.is_empty() {
         return Err(TaskError::Nothing(what));
     }
-    let (library, engines, assets, prompts, recipe) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone(), batch.recipe.clone());
+    let recipe = match batch.recipe {
+        BatchRecipe::Upscale(record) => {
+            return match upscale::enqueue_recorded(deps.clone(), *record, id.to_owned(), batch.project, batch.ahead).await {
+                Ok(_) => Ok(()),
+                Err(error) => {
+                    deps.tasks.give_back(id, &taken);
+                    Err(CreateError::Queue(error.detail).into())
+                }
+            };
+        }
+        BatchRecipe::Image(recipe) => *recipe,
+    };
+    let (library, engines, assets, prompts) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone());
     let prepared = tokio::task::spawn_blocking(move || {
         let prepared = prepare(recipe, &library, &engines, &assets)?;
         let written = super::prompting::texts(&prepared, &prompts, &super::seeds_of(&prepared.recipe))?;
@@ -695,14 +758,25 @@ pub(crate) async fn load_queue(deps: &Deps, path: &Path) -> Result<Value, TaskEr
     let entries = file["tasks"].as_array().ok_or_else(|| bad("tasks".into()))?;
     let mut recipes = Vec::with_capacity(entries.len());
     for (position, entry) in entries.iter().enumerate() {
-        let recipe: Recipe = serde_json::from_value(entry["recipe"].clone()).map_err(|error| bad(format!("tasks[{position}].recipe: {error}")))?;
+        let recipe: BatchRecipe = serde_json::from_value(entry["recipe"].clone()).map_err(|error| bad(format!("tasks[{position}].recipe: {error}")))?;
         let first = entry["first"].as_bool().ok_or_else(|| bad(format!("tasks[{position}].first")))?;
         recipes.push((recipe, first));
     }
     let (mut queued, mut refused) = (Vec::new(), Vec::new());
     for (position, (recipe, first)) in recipes.into_iter().enumerate() {
-        match super::submit_in(deps, recipe, None, first).await {
-            Ok(task) => queued.push(serde_json::to_value(task).map_err(|error| bad(error.to_string()))?),
+        let submitted = match recipe {
+            BatchRecipe::Image(recipe) => super::submit_in(deps, *recipe, None, first).await.map_err(TaskError::from)
+                .and_then(|task| serde_json::to_value(task).map_err(|error| bad(error.to_string()))),
+            BatchRecipe::Upscale(record) => {
+                let id = uuid::Uuid::new_v4().simple().to_string();
+                match upscale::enqueue(deps.clone(), record.request(None), Some((id.clone(), first))).await {
+                    Ok(_) => view_of(deps, &id).await,
+                    Err(error) => Err(CreateError::Queue(error.detail).into()),
+                }
+            }
+        };
+        match submitted {
+            Ok(task) => queued.push(task),
             Err(error) => refused.push(json!({ "index": position, "code": error.code(), "detail": error.localize() })),
         }
     }
@@ -712,7 +786,7 @@ pub(crate) async fn load_queue(deps: &Deps, path: &Path) -> Result<Value, TaskEr
 /// The same task again, seeds included: the recipe as it was kept.
 pub(crate) async fn repeat(deps: &Deps, id: &str) -> Result<super::Task, TaskError> {
     let batch = known(deps, id)?;
-    Ok(super::submit_in(deps, batch.recipe, batch.project, false).await?)
+    Ok(super::submit_in(deps, batch.recipe.image()?, batch.project, false).await?)
 }
 
 /// A task made from this one's recipe with changes: `patch` is a JSON merge patch (a null removes a field, so a
@@ -722,7 +796,7 @@ pub(crate) async fn duplicate(deps: &Deps, id: &str, patch: &Value) -> Result<su
     if !patch.is_object() {
         return Err(TaskError::BadPatch(t!("queue-patch-not-object")));
     }
-    let mut recipe = serde_json::to_value(&batch.recipe).map_err(|error| TaskError::BadPatch(error.to_string()))?;
+    let mut recipe = serde_json::to_value(batch.recipe.image()?).map_err(|error| TaskError::BadPatch(error.to_string()))?;
     merge_patch(&mut recipe, patch);
     let changed: Recipe = serde_json::from_value(recipe).map_err(|error| TaskError::BadPatch(error.to_string()))?;
     Ok(super::submit_in(deps, changed, batch.project.clone(), false).await?)
@@ -869,7 +943,7 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
         "count": batch.units.len(),
         "counts": counts,
         "eta_s": eta,
-        "recipe": batch.recipe,
+        "recipe": batch.recipe.view(),
         "grid": batch.grid,
         "units": units,
     })
@@ -877,6 +951,10 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
 
 /// Writes a new task's record before any unit is queued: a unit whose record cannot be written is never run.
 pub(super) fn new_batch(id: &str, recipe: Recipe, project: Option<String>, ahead: bool, first_seed: u64, count: u32) -> Batch {
+    batch_of(id, BatchRecipe::Image(Box::new(recipe)), project, ahead, first_seed, count)
+}
+
+fn batch_of(id: &str, recipe: BatchRecipe, project: Option<String>, ahead: bool, first_seed: u64, count: u32) -> Batch {
     let units = (0..count).map(|index| UnitRec { index, seed: super::seed_of(first_seed, index), job_id: String::new(), state: "queued".into(), work: None, error: None }).collect();
     Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, project, purpose: None, grid: None, units, unreconciled: false }
 }
@@ -904,6 +982,17 @@ mod tests {
         };
         assert_eq!(indexes_in(&batch, "error"), [1, 3]);
         assert_eq!(indexes_in(&batch, "interrupted"), [4]);
+    }
+
+    #[test]
+    fn the_existing_recipe_shape_round_trips_through_the_task_record() {
+        let recipe: Recipe = serde_json::from_value(json!({ "model": "mock", "count": 2, "seed": 9 })).unwrap();
+        let expected = serde_json::to_value(&recipe).unwrap();
+        let batch = new_batch("t1", recipe, None, false, 9, 2);
+        let serialized = serde_json::to_value(batch).unwrap();
+        assert_eq!(serialized["recipe"], expected);
+        let read: Batch = serde_json::from_value(serialized).unwrap();
+        assert_eq!(read.recipe.view(), expected);
     }
 
     #[test]

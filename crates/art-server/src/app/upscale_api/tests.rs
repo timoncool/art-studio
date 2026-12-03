@@ -194,6 +194,10 @@ async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
         let (status, task) = request(&router, Method::POST, "/tasks", Some(recipe)).await;
         assert_eq!(status, StatusCode::OK, "{task}");
         assert_eq!(task["recipe"]["source"]["work"], source);
+        let (status, listed) = request(&router, Method::GET, &format!("/tasks/{}", task["id"].as_str().unwrap()), None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(listed["units"][0]["job_id"], task["units"][0]["job_id"]);
+        assert_eq!(listed["recipe"]["kind"], task["recipe"]["kind"]);
         let end = state.jobs.wait(task["units"][0]["job_id"].as_str().unwrap(), 30).await.unwrap();
         assert_eq!(end["status"], "done", "{end}");
         let repeated = end["result"]["work_id"].as_str().unwrap();
@@ -213,4 +217,54 @@ async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
             assert_eq!(made.operation, "refine");
         }
     }
+
+    state.jobs.set_paused(true).await;
+    let request_body = json!({
+        "kind": "image_upscale", "source_work": source, "mode": "fast",
+        "scale": { "kind": "factor", "factor": 2 }, "project": project,
+    });
+    let (status, task) = request(&router, Method::POST, "/tasks", Some(request_body.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+    let task_id = task["id"].as_str().unwrap();
+    let data = root.path().join("data");
+    let folder = data.join("tasks").join(task_id);
+    assert!(folder.join("batch.json").is_file());
+    assert!(folder.join("0").join("job.json").is_file());
+    let (status, visible) = request(&router, Method::GET, &format!("/tasks/{task_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{visible}");
+    assert_eq!(visible["status"], "queued");
+    assert_eq!(visible["recipe"]["kind"], "image_upscale");
+    assert!(visible["recipe"].get("model").is_none());
+
+    let failed_id = uuid::Uuid::new_v4().simple().to_string();
+    let failed_folder = data.join("tasks").join(&failed_id);
+    std::fs::create_dir_all(failed_folder.join("0").join("job.json")).unwrap();
+    let asked = upscale::replay(&request_body, Some(project), None).unwrap();
+    assert!(upscale::enqueue(create_api::deps(&state), asked, Some((failed_id.clone(), false))).await.is_err());
+    assert!(!failed_folder.exists());
+    let (status, _) = request(&router, Method::GET, &format!("/tasks/{failed_id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let orphan = data.join("tasks").join("unsubmitted");
+    std::fs::create_dir(&orphan).unwrap();
+    let mut before_enqueue: Value = serde_json::from_slice(&std::fs::read(folder.join("batch.json")).unwrap()).unwrap();
+    before_enqueue["id"] = json!("unsubmitted");
+    before_enqueue["units"][0]["job_id"] = json!("");
+    std::fs::write(orphan.join("batch.json"), before_enqueue.to_string()).unwrap();
+
+    let reopened = AppState::new(root.path());
+    assert!(!orphan.exists());
+    let reloaded = create_api::deps(&reopened);
+    let visible = crate::create::task_view(&reloaded, task_id).await.unwrap();
+    assert_eq!(visible["status"], "interrupted");
+    assert_eq!(visible["units"][0]["job_id"], task["units"][0]["job_id"]);
+    assert_eq!(visible["recipe"]["source_work"], source);
+    let continued = crate::create::resume_task(&reloaded, task_id).await.unwrap();
+    let job = continued["units"][0]["job_id"].as_str().unwrap();
+    assert_ne!(Some(job), task["units"][0]["job_id"].as_str());
+    let done = reopened.jobs.wait(job, 15).await.unwrap();
+    assert_eq!(done["status"], "done", "{done}");
+    let work = reopened.library.get(done["result"]["work"].as_str().unwrap()).unwrap().work;
+    assert_eq!(work.task.as_deref(), Some(task_id));
+    assert_eq!(work.project.as_deref(), request_body["project"].as_str());
 }

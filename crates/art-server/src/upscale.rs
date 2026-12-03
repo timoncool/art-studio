@@ -7,6 +7,7 @@ mod yolo;
 
 pub(crate) use openmodeldb::{CatalogueQuery, catalogue};
 pub(crate) use service::{Enlargement, Failure, RequestKind, UpscaleZones, enqueue, replay};
+pub(crate) use service::{UpscaleRecord, enqueue_recorded};
 
 #[cfg(test)]
 pub(crate) use self::{
