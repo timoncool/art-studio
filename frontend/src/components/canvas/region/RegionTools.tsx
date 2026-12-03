@@ -566,10 +566,11 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
     }
     void launch(async (signal) => {
       if (run?.kind === "extend") {
-        const source = await verifySource(host, signal);
         requireSize(doc, run.size);
-        if (run.source_work !== source || live.current.doc !== doc) throw new ApiError("source_changed", "");
-        return run;
+        const source = run.compositeStamp ? await captureRegionSource(host, signal, true)
+          : { source_work: await verifySource(host, signal) };
+        if (run.source_work !== source.source_work || live.current.doc !== doc) throw new ApiError("source_changed", "");
+        return { ...run, ...source };
       }
       const inputs = host.captureComposite ? await captureRegionSource(host, signal)
         : { source_work: await verifySource(host, signal) };

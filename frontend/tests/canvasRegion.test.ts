@@ -66,7 +66,7 @@ function drawing() {
 }
 
 function serve(files: Record<string, Blob> = { source: full }, works?: {
-  source?: Size & { id: string }; result?: Size & { id: string; parent: { work: string }; recipe?: { source_input: string } };
+  source?: Size & { id: string }; result?: Size & { id: string; parent: { work: string }; recipe?: { source_input?: string; source?: { input: string; of: string; preserve_alpha: boolean } } };
 }) {
   let upload = 0;
   const calls = vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -240,8 +240,7 @@ describe("canvas region request", () => {
   it("uses the true extend recipe, the source as parent, and a single resize insertion", async () => {
     drawing();
     const fetch = serve({ source: full, result: raster(Array<number>(24).fill(255), { width: 6, height: 4 }) });
-    const captureComposite = vi.fn();
-    const base = host({ captureComposite });
+    const base = host();
     const extend = { left: 2, right: 1, top: 0, bottom: 2 };
     const frame = frameBounds(size, extend);
     const run = await prepareRun(base, "extend", options, DEFAULT_AREA, frame, false, signal());
@@ -252,12 +251,51 @@ describe("canvas region request", () => {
     });
     expect(fetch.mock.calls.some(([url]) => url.endsWith("/inputs"))).toBe(false);
     await expect(insertResult(base, { ...staged, run: rememberRun(run) }, "Outpaint", true, signal(), () => base)).resolves.toBe("added");
-    expect(captureComposite).not.toHaveBeenCalled();
     expect(base.addLayer).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ visible: false, workId: "result", x: 0, y: 0, meta: expect.objectContaining({ sourceWork: "source" }) }),
       { above: "base", resize: { width: 6, height: 4, offsetX: 2, offsetY: 0 } },
     );
     expect(base.setFrame).not.toHaveBeenCalled();
+  });
+
+  it("extends a layered RGBA canvas and hands the unchanged capture stamp and new anchor to acceptance", async () => {
+    drawing();
+    const sourceSize = { width: 640, height: 480 };
+    const targetSize = { width: 832, height: 512 };
+    const stamp = { ...sourceSize, incarnation: "layered-canvas", generation: 5 };
+    const composite = raster([], sourceSize);
+    const result = raster([], targetSize);
+    const recipe = { source: { input: "mask-id", of: "source", preserve_alpha: true } };
+    const fetch = serve({ result }, {
+      source: { ...size, id: "source" },
+      result: { ...targetSize, id: "result", parent: { work: "source" }, recipe },
+    });
+    const acceptComposite = vi.fn<NonNullable<Host["acceptComposite"]>>()
+      .mockRejectedValueOnce(new ApiError("canvas_stale_action", "")).mockResolvedValue("result-group");
+    const base = host({ captureComposite: vi.fn(async () => ({ png: composite, stamp })), acceptComposite, selection: null });
+    base.doc = { ...base.doc, ...sourceSize, layers: [sourceLayer, { ...sourceLayer, id: "edited" }] };
+    const extend = { left: 64, top: 32, right: 128, bottom: 0 };
+    const frame = frameBounds(sourceSize, extend);
+    const run = await prepareRun(base, "extend", options, DEFAULT_AREA, frame, false, signal());
+
+    expect(await regionApi.launch(run, signal())).toEqual({ jobs: ["extend-job"], task: "task" });
+    const posts = fetch.mock.calls.filter(([, request]) => request?.method === "POST");
+    expect(posts.map(([url]) => new URL(url, "http://localhost").pathname)).toEqual(["/inputs", "/tasks"]);
+    expect(posts[0][1]?.body).toBe(composite);
+    expect(JSON.parse(posts[1][1]?.body as string)).toEqual({
+      ...targetSize, model: "m", operation: "extend", prompt: "blue", extend, ...recipe, project: "project",
+    });
+
+    const remembered = rememberRun(run);
+    expect(remembered).not.toHaveProperty("composite");
+    expect(remembered.compositeStamp).toEqual(stamp);
+    const item = { ...staged, size: sourceSize, bounds: frame, run: remembered };
+    const active = signal();
+    await expect(insertResult(base, item, "Outpaint", false, active, () => base)).rejects.toMatchObject({ code: "canvas_stale_action" });
+    expect(base.addLayer).not.toHaveBeenCalled();
+    await expect(insertResult(base, item, "Outpaint", false, active, () => base)).resolves.toBe("result-group");
+    expect(acceptComposite).toHaveBeenLastCalledWith(stamp, expect.objectContaining({ workId: "result" }), active,
+      { resize: { ...targetSize, offsetX: 64, offsetY: 32 } });
   });
 });
 
