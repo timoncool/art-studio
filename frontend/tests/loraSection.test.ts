@@ -289,6 +289,46 @@ describe("what is removed can be taken back", () => {
 });
 
 describe("the picker's list", () => {
+  it("applies the first result from the search field after ArrowDown during loading", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    let resolveAssets!: (assets: Asset[]) => void;
+    const response = new Promise<Asset[]>((resolve) => { resolveAssets = resolve; });
+    const assets = vi.spyOn(art, "assets").mockReturnValueOnce(response);
+    try {
+      useCreate.setState({ models: [krea], modelId: krea.id });
+      useLora.setState({ assets: [], phase: "idle", picker: { quick: true } });
+      const loading = useLora.getState().load();
+      await act(async () => root.render(createElement(Picker, { quick: true })));
+      const search = host.querySelector("input");
+      if (!search) throw new Error("LoRA picker did not render its search field");
+      expect(document.activeElement).toBe(search);
+      expect(host.querySelector('[aria-busy="true"]')).not.toBeNull();
+
+      act(() => {
+        search.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+        search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      expect(useLora.getState().entries).toEqual([]);
+      expect(useLora.getState().picker).toEqual({ quick: true });
+
+      await act(async () => {
+        resolveAssets([detail, style]);
+        await loading;
+      });
+      expect(document.activeElement).toBe(search);
+      expect(host.querySelector('[role="option"][aria-selected="true"] b')?.textContent).toBe(detail.name);
+      act(() => search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+      expect(useLora.getState().entries.map((entry) => entry.asset)).toEqual([detail.id]);
+      expect(useLora.getState().picker).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      assets.mockRestore();
+      host.remove();
+    }
+  });
+
   it("keeps the picker open and explains a refusal after the active model changed", async () => {
     const host = document.createElement("div");
     document.body.append(host);

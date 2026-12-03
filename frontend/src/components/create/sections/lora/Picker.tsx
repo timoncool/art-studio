@@ -78,7 +78,7 @@ export default function Picker({ quick }: { quick: boolean }) {
   const groups = useMemo(() => pickerGroups(assets, model, text, recent), [assets, model, text, recent]);
   const items = useMemo(() => groups.flatMap((group) => group.picks), [groups]);
   const dialog = useRef<HTMLDivElement>(null);
-  const at = Math.min(cursor, Math.max(0, items.length - 1));
+  const at = Math.max(0, Math.min(cursor, items.length - 1));
   const modelName = model ? model.name : "";
   useEffect(() => {
     const before = document.activeElement;
@@ -120,11 +120,17 @@ export default function Picker({ quick }: { quick: boolean }) {
       else if (first && last && !event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       return;
     }
-    if (event.key === "ArrowDown") { event.preventDefault(); setCursor(Math.min(items.length - 1, at + 1)); setSaid(null); return; }
-    if (event.key === "ArrowUp") { event.preventDefault(); setCursor(Math.max(0, at - 1)); setSaid(null); return; }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (items.length > 0) {
+        setCursor(event.key === "ArrowDown" ? Math.min(items.length - 1, at + 1) : Math.max(0, at - 1));
+      }
+      setSaid(null);
+      return;
+    }
     if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && (!inField || text === "")) {
       event.preventDefault();
-      setCursor(groupJump(groups, at, event.key === "ArrowRight" ? 1 : -1));
+      if (items.length > 0) setCursor(groupJump(groups, at, event.key === "ArrowRight" ? 1 : -1));
       setSaid(null);
       return;
     }
