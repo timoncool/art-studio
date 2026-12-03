@@ -101,12 +101,12 @@
 @keyframes cr-popin { from { transform: scale(0.8); opacity: 0; } }
 .cr-actions { display: flex; align-items: center; gap: 8px; height: 40px; opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity var(--base) var(--out), transform var(--base) var(--out), height var(--base) var(--out); }
 .cr-actions.on { opacity: 1; transform: none; pointer-events: auto; }
-.cr-under .cr-actions { position: relative; }
+.cr-under .cr-actions { position: relative; transform: none; transition-property: opacity; }
 .cr-result-actions { display: contents; }
-.cr-result-actions[inert] { visibility: hidden; }
+.cr-result-actions[inert], .cr-stop-action[inert] { visibility: hidden; }
 .cr-stop-action { position: absolute; left: 50%; translate: -50%; }
 .cr-stop-action.beside-result { left: auto; right: calc(100% + 8px); translate: none; }
-.editing .cr-actions { height: 0; overflow: hidden; }
+.editing .gs-actions { height: 0; overflow: hidden; }
 @keyframes cr-rise { from { opacity: 0; transform: translateY(8px); } }
 .cr-act { height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--color-border); background: var(--color-surface); display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; white-space: nowrap; transition: background var(--fast) var(--out), border-color var(--base), color var(--base), transform 80ms var(--out); }
 .cr-act:hover:not(:disabled), .cr-chip:hover:not(:disabled), .cr-icon:hover:not(:disabled) { background: var(--color-surface-2); }
@@ -407,17 +407,16 @@
   .cr-under .cr-steps,
   .cr-under .cr-actions { max-width: 100%; flex-wrap: wrap; justify-content: center; }
   .cr-under .cr-steps { height: auto; min-height: 28px; }
-  .cr-under .cr-actions.on { height: auto; min-height: 44px; }
-  .editing .cr-under .cr-actions.on { height: 0; min-height: 0; }
+  .cr-under .cr-actions { height: auto; min-height: 44px; }
   .cr-under .cr-steps-item,
   .cr-under .cr-step { min-width: 0; max-width: 100%; }
   .cr-under .cr-act,
   .cr-under .cr-v { height: auto; min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .cr-under .cr-icon { width: 44px; height: 44px; }
   .cr-under .cr-stop-action { position: static; translate: none; }
-  .cr-under .cr-result-actions[inert],
   .cr-under .cr-sp { display: none; }
   .cr-under .cr-more { position: static; }
+  .cr-result-actions > .cr-more { display: flex; }
   .cr-under :is(.cr-menu, .cr-menu.left) {
     inset-inline: 0; min-width: 0; max-height: min(50dvh, 360px); overflow-y: auto; overscroll-behavior: contain;
   }

@@ -12,7 +12,7 @@ const isKnown = (operation: string): operation is (typeof KNOWN)[number] => KNOW
 
 function Step({ work, operation, current }: { work: string; operation: string; current: boolean }) {
   const { t } = useTranslation();
-  const { open, setOpen, box } = useMenu();
+  const { open, setOpen, box, trigger } = useMenu();
   const showWork = useFeed((s) => s.showWork);
   const repeatStep = useFeed((s) => s.repeatStep);
   const branchFrom = useFeed((s) => s.branchFrom);
@@ -21,7 +21,7 @@ function Step({ work, operation, current }: { work: string; operation: string; c
   const run = (action: () => unknown) => () => { setOpen(false); void action(); };
   return (
     <div className="cr-more cr-step" ref={box}>
-      <button type="button" className={`cr-v cr-vstep${current ? " on" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-current={current} title={t("create.feed.stepMenu")} onClick={() => setOpen(!open)}>
+      <button type="button" ref={trigger} className={`cr-v cr-vstep${current ? " on" : ""}`} aria-haspopup="menu" aria-expanded={open} aria-current={current} title={t("create.feed.stepMenu")} onClick={() => setOpen(!open)}>
         <img src={art.thumbUrl(work, 48)} alt="" />{name}
       </button>
       {open && (

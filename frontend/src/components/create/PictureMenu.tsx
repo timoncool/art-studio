@@ -48,10 +48,10 @@ function MenuGroups({ work, hideOff, done, repeat }: { work: string; hideOff: bo
 /** The menu of the picture on screen, under its "More" button; what cannot be done is dimmed with its reason. */
 export default function PictureMenu({ work }: { work: string }) {
   const { t } = useTranslation();
-  const { open, setOpen, box } = useMenu();
+  const { open, setOpen, box, trigger } = useMenu();
   return (
     <div className="cr-more" ref={box}>
-      <button type="button" className="cr-icon" title={t("create.more")} aria-label={t("create.more")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Ellipsis size={16} /></button>
+      <button type="button" ref={trigger} className="cr-icon" title={t("create.more")} aria-label={t("create.more")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Ellipsis size={16} /></button>
       {open && (
         <div className="cr-menu" role="menu">
           <MenuGroups work={work} hideOff={false} done={() => setOpen(false)} repeat={<LaunchMenuItems work={work} onPick={() => setOpen(false)} />} />
