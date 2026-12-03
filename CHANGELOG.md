@@ -9,6 +9,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 - **Preview comparison:** Compare two retained generation preview frames while their exact frame data is available.
 - **Seeded Library order:** REST and MCP can page through a repeatable random order using the same seed and filters.
+- **Random Library order:** Choose a random order in the Library and save that order with a search to revisit it later.
 
 - **Exact image duplicates:** Review groups of pixel-identical images by project in the Library, using the current search and filters.
 - **Saved Library searches:** Save a search and restore its query and filters together. The field includes examples for expressions, dates, seeds and sizes.
@@ -43,6 +44,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Search keyboard focus:** Removing a filter chip keeps focus on a remaining chip or the search field.
 - **LoRA selection:** If the active model changes before an add, the picker keeps the current stack and explains the refusal.
 - **Library viewer:** Changing duplicate groups or filters discards an older work read. Retrying details for a picture starts one request.
+- **Canvas Smart Select:** Text and depth controls stay available when the service only supports those modes. Empty or outdated results keep the existing selection.
 
 - **Canvas region results:** Extend the visible canvas while preserving the source layers, transparency and one-step undo. Canvas keeps the result and its clearing mask together.
 - **Queue messages:** Keep the latest action's refusal visible when the queue reconnects or an older action finishes.

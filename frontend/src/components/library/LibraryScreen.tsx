@@ -384,7 +384,28 @@ export default function LibraryScreen() {
             {t("library.duplicates.heading")}
           </button>
         </div>
-        <LibrarySavedViews state={searchState} onApply={applySearchState} canSave={!queryIssue} />
+        {mode === "works" && <div className="lb-gallery-fields py-0!">
+          <label>
+            {t("library.sort.label")}
+            <select value={searchState.sort} onChange={(event) => {
+              const sort = event.currentTarget.value;
+              const { state } = useLibrarySearch.getState();
+              if (sort === state.sort) return;
+              if (sort === "recent") applySearchState({ ...state, sort, randomSeed: undefined });
+              if (sort === "random") {
+                const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
+                applySearchState({ ...state, sort, randomSeed });
+              }
+            }}>
+              <option value="recent">{t("library.sort.recent")}</option>
+              <option value="random">{t("library.sort.random")}</option>
+            </select>
+          </label>
+        </div>}
+        <LibrarySavedViews state={searchState} onApply={(state) => {
+          if (state.sort === "random") setMode("works");
+          applySearchState(state);
+        }} canSave={!queryIssue} />
       </div>
       {queryIssue && (
         <p id={searchIssueId} role="alert" className="cr-note warn wrap-anywhere">
@@ -496,7 +517,9 @@ export default function LibraryScreen() {
                   <p>{t("library.empty.hint")}</p>
                 </div>
               )}
-              {!queryIssue && <SearchMore store={useLibrarySearch} onAdded={(id) => setAdded({ id })}
+              {!queryIssue && <SearchMore store={useLibrarySearch} onAdded={(id) => {
+                if (searchState.sort !== "random" || document.activeElement !== input.current) setAdded({ id });
+              }}
                 command={{ id: "library.search.more", group: t("rail.library") }} />}
               {visibleSelection.cells.length > 0 && <div className="cr-batch lb-batch">
                 <b role="status">{t("create.feed.selected", { count: visibleSelection.cells.length })}</b>

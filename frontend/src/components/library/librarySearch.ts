@@ -39,7 +39,15 @@ function explainLibraryQueryError(state: SearchState, query: WorksQuery) {
   };
 }
 
-export const useLibrarySearch = createWorksSearch({ alwaysOpen: true, buildQuery: libraryQuery, explainQueryError: explainLibraryQueryError });
+export const useLibrarySearch = createWorksSearch({
+  alwaysOpen: true,
+  buildQuery: (state, projectId) => {
+    const query = libraryQuery(state, projectId);
+    if ("issue" in query || state.sort === "recent") return query;
+    return { ...query, sort: "random", random_seed: state.randomSeed };
+  },
+  explainQueryError: explainLibraryQueryError,
+});
 
 async function saveWork(id: string) {
   const response = await fetch(art.fileUrl(id));

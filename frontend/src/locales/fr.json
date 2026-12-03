@@ -1481,6 +1481,11 @@
     "retry": "Réessayer"
   },
   "library": {
+    "sort": {
+      "label": "Ordre",
+      "recent": "Plus récentes d’abord",
+      "random": "Aléatoire"
+    },
     "duplicateMaintenance": {
       "run": "Vérifier les anciennes créations",
       "disclosure": "Art Studio lit jusqu’à 32 images à la fois pour trouver les correspondances exactes. Les fichiers image restent inchangés.",

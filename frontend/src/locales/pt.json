@@ -1481,6 +1481,11 @@
     "retry": "Tentar novamente"
   },
   "library": {
+    "sort": {
+      "label": "Ordem",
+      "recent": "Mais recentes primeiro",
+      "random": "Aleatória"
+    },
     "duplicateMaintenance": {
       "run": "Verificar trabalhos antigos",
       "disclosure": "O Art Studio lê até 32 imagens por lote para encontrar correspondências exatas. Os ficheiros de imagem permanecem intactos.",

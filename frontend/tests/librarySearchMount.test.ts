@@ -9,7 +9,7 @@ import { useLibrarySearch } from "../src/components/library/librarySearch";
 import { SAVED_VIEWS_KEY, saveLibraryView } from "../src/components/library/savedViewsStorage";
 import { createWorksSearch } from "../src/components/create/search/searchStore";
 import { SearchMore } from "../src/components/create/search/SearchResults";
-import type { SearchState } from "../src/components/create/search/worksQuery";
+import { DEFAULTS } from "../src/components/create/search/worksQuery";
 import { useProjects } from "../src/components/projects/projectStore";
 import CommandPalette from "../src/components/shell/CommandPalette";
 import type { LightboxProps } from "../src/components/viewer/Lightbox";
@@ -371,7 +371,7 @@ describe("work search mounted in Library", () => {
 
   it("restores a saved exact prompt unchanged and clears it with the other filters", async () => {
     const exact = " Saved fox ";
-    const search: SearchState = { words: "fox", rating: "liked", models: [], operations: [], when: "all", scope: "project" };
+    const search = { ...DEFAULTS, words: "fox", rating: "liked" as const };
     const saved = saveLibraryView("Exact fox", { ...search, promptExact: exact });
     expect(saved).toHaveProperty("views");
     const oversized = saveLibraryView("Oversized", { ...search, promptExact: "+".repeat(22_000) });
@@ -406,6 +406,7 @@ describe("work search mounted in Library", () => {
 
   it("restores a saved search and every filter in one request", async () => {
     const saved = saveLibraryView("Fox favorites", {
+      ...DEFAULTS,
       words: "fox from:2026-07-14", rating: "liked", models: ["test"], operations: ["upscale"], when: "all", scope: "all",
     });
     expect(saved).toHaveProperty("views");
@@ -422,6 +423,104 @@ describe("work search mounted in Library", () => {
     }, false);
     expect(input().value).toBe("fox from:2026-07-14");
     expect(tiles().map((tile) => tile.dataset.workId)).toEqual(["saved result"]);
+  });
+
+  it("restores a saved seed with one live head request and ignores an older continuation", async () => {
+    const saved = saveLibraryView("Random foxes", {
+      ...DEFAULTS, words: "fox", scope: "all", rating: "liked", sort: "random", randomSeed: 0xffff_ffff,
+    });
+    expect(saved).toHaveProperty("views");
+    const first = work("old first match", 2);
+    const second = work("old second match", 5);
+    const added = work("newly matching work", 7);
+    let finishOld!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finishOld = resolve; });
+    const read = vi.fn<(path: string) => Promise<Response>>()
+      .mockResolvedValueOnce(Response.json(page([])))
+      .mockResolvedValueOnce(Response.json({ ...page([first, second]), next_cursor: "older/+page" }))
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(Response.json({ ...page([added, first]), next_cursor: "live cursor" }));
+    vi.stubGlobal("fetch", read);
+    const seed = vi.spyOn(crypto, "getRandomValues");
+    await mount();
+    const summary = [...host.querySelectorAll("summary")].find((item) => item.textContent === en.library.savedViews.label);
+    await click(summary);
+    const apply = host.querySelector<HTMLButtonElement>('[aria-label="Apply Random foxes"]')!;
+    await click(apply);
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([first.id, second.id]);
+    await click(action(en.create.search.showMore));
+    input().focus();
+    await click(apply);
+    expect(read).toHaveBeenCalledTimes(4);
+    const sent = (index: number) => Object.fromEntries(new URL(read.mock.calls[index][0], "http://studio.test").searchParams);
+    const tuple = { q: "fox", favorite: "1", sort: "random", random_seed: "4294967295", limit: "60" };
+    expect(sent(1)).toEqual({ ...tuple, facets: "1" });
+    expect(sent(2)).toEqual({ ...tuple, cursor: "older/+page" });
+    expect(sent(3)).toEqual({ ...tuple, facets: "1" });
+    await act(async () => finishOld(Response.json({ works: [second], next: null, next_cursor: null })));
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([added.id, first.id]);
+    expect(useLibrarySearch.getState().next).toBe("live cursor");
+    expect(document.activeElement).toBe(input());
+    expect(seed).not.toHaveBeenCalled();
+  });
+
+  it("follows fresh random cursors on reread and retries a stale continuation at the same seed's head", async () => {
+    vi.useFakeTimers();
+    const first = work("first random work", 2);
+    const second = work("second random work", 5);
+    const newer = work("refreshed first work", 7);
+    const read = vi.spyOn(art, "works")
+      .mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce({ ...page([first]), next_cursor: "original cursor" })
+      .mockResolvedValueOnce({ works: [second], next: null, next_cursor: "original tail" })
+      .mockResolvedValueOnce({ ...page([newer]), next_cursor: "fresh cursor" })
+      .mockResolvedValueOnce({ works: [first], next: null, next_cursor: "fresh tail" })
+      .mockRejectedValueOnce(new ArtError("works_cursor_mismatch", "Cursor mismatch", {}, {}, 409))
+      .mockResolvedValueOnce({ ...page([second]), next_cursor: null })
+      .mockResolvedValueOnce(page([newer]));
+    const seed = vi.spyOn(crypto, "getRandomValues");
+    await mount();
+    const sort = host.querySelector<HTMLOptionElement>('option[value="random"]')!.closest("select")!;
+    const selectSort = (value: string) => act(async () => {
+      sort.value = value;
+      sort.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await selectSort("random");
+    const { randomSeed } = useLibrarySearch.getState().state;
+    expect(seed).toHaveBeenCalledTimes(1);
+    expect(randomSeed).toEqual(expect.any(Number));
+    const tuple = { sort: "random", random_seed: randomSeed };
+    const head = { ...tuple, limit: 60, facets: true };
+    expect(read).toHaveBeenLastCalledWith(head, false);
+    input().focus();
+    await click(action(en.create.search.showMore));
+    expect(read).toHaveBeenLastCalledWith({ ...tuple, limit: 60, cursor: "original cursor" }, false);
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([first.id, second.id]);
+    expect(document.activeElement).toBe(input());
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works" } }));
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(read.mock.calls.slice(3)).toEqual([
+      [{ ...tuple, limit: 2, facets: true }, true],
+      [{ ...tuple, limit: 1, cursor: "fresh cursor" }, true],
+    ]);
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([newer.id, first.id]);
+    await click(action(en.create.search.showMore));
+    expect(read).toHaveBeenLastCalledWith({ ...tuple, limit: 60, cursor: "fresh tail" }, false);
+    expect(useLibrarySearch.getState().next).toBeNull();
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([newer.id, first.id]);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("works_cursor_mismatch");
+    expect(document.activeElement).toBe(input());
+    await click(action(en.create.search.retry));
+    expect(read).toHaveBeenLastCalledWith(head, false);
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([second.id]);
+    expect(seed).toHaveBeenCalledTimes(1);
+
+    await selectSort("recent");
+    expect(read).toHaveBeenLastCalledWith({ limit: 60, facets: true }, false);
+    expect(useLibrarySearch.getState().state.randomSeed).toBeUndefined();
   });
 
   it("appends a later page and focuses its first real tile even for a CSS-sensitive ID", async () => {
@@ -800,13 +899,20 @@ describe("work search mounted in Library", () => {
     expect(tiles().map((button) => button.dataset.workId)).toEqual(["current query"]);
   });
 
-  it("does not interpret dates or expressions with the default Create search builder", async () => {
-    const read = vi.spyOn(art, "works").mockResolvedValue(page([]));
+  it("still sends a numeric cursor and literal text for ordinary Create paging", async () => {
+    const first = work("first Create work", 2);
+    const older = work("older Create work", 1);
+    const read = vi.spyOn(art, "works")
+      .mockResolvedValueOnce(page([first], first.n))
+      .mockResolvedValueOnce({ works: [older], next: null });
     const createSearch = createWorksSearch({ alwaysOpen: false });
     createSearch.getState().openSearch();
     const q = 'fox|(cat,dog) from:2026-07-14 seed:0 size:16:9 steps:20 sampler:"dpm plus" cfg:7.5';
     createSearch.getState().setWords(q);
     await createSearch.getState().search();
     expect(read).toHaveBeenCalledExactlyOnceWith({ q, facets: true, limit: 60 }, false);
+    await createSearch.getState().more();
+    expect(read).toHaveBeenLastCalledWith({ q, limit: 60, before: first.n }, false);
+    expect(createSearch.getState().found.map(({ id }) => id)).toEqual([first.id, older.id]);
   });
 });

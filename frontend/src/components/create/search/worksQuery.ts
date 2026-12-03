@@ -8,12 +8,17 @@ export type SearchState = {
   operations: string[];
   when: "all" | "today" | "week" | "month";
   scope: "project" | "all";
-};
+} & (
+  { sort: "recent"; randomSeed?: undefined }
+  | { sort: "random"; randomSeed: number }
+);
 
-export const DEFAULTS: SearchState = { words: "", rating: "any", models: [], operations: [], when: "all", scope: "project" };
+export const DEFAULTS: Extract<SearchState, { sort: "recent" }> = {
+  words: "", rating: "any", models: [], operations: [], when: "all", scope: "project", sort: "recent",
+};
 export const WORKS_PAGE_SIZE = 60;
 
-export type SearchFilters = Omit<SearchState, "words">;
+export type SearchFilters = Omit<SearchState, "words" | "sort" | "randomSeed">;
 export type SearchChip = {
   id: string;
   kind: "rating" | "model" | "operation" | "when" | "project";

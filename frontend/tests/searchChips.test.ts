@@ -24,7 +24,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(patch: Partial<SearchState>) {
+async function mount(patch: Partial<Extract<SearchState, { sort: "recent" }>>) {
   const store = createWorksSearch({ alwaysOpen: false });
   store.setState({ state: { ...DEFAULTS, words: "red lake", ...patch } });
   const translations = createInstance();

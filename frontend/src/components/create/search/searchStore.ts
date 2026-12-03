@@ -16,7 +16,7 @@ type SearchStore = {
   projectId: string | null;
   found: WorkSummary[];
   facets: WorksFacets | null;
-  next: number | null;
+  next: number | string | null;
   phase: "idle" | "loading" | "ready" | "more" | "failed";
   error: SearchError | null;
   queryIssue: SearchQueryIssue | null;
@@ -38,6 +38,7 @@ type SearchStore = {
 };
 
 const MAX_PAGE_SIZE = 200;
+const STALE_RANDOM_CURSOR = "works_cursor_mismatch";
 const defaultFilters = (): SearchFilters => ({ rating: DEFAULTS.rating, models: [], operations: [], when: DEFAULTS.when, scope: DEFAULTS.scope });
 const emptyResults = (): Pick<SearchStore, "found" | "facets" | "next" | "error" | "queryIssue" | "phase" | "viewing"> =>
   ({ found: [], facets: null, next: null, error: null, queryIssue: null, phase: "idle", viewing: null });
@@ -89,17 +90,20 @@ function validateFacets(facets: unknown) {
   }
 }
 
-async function readPage(query: WorksQuery, polled: boolean): Promise<WorksPage & { generation: number }> {
+async function readPage(query: WorksQuery, polled: boolean): Promise<Pick<WorksPage, "works" | "facets"> & {
+  next: SearchStore["next"]; generation: number;
+}> {
   const generation = nextWorkMarkGeneration();
   const page = await art.works(query, polled);
   if (!isRecord(page)) invalidPage("page");
   if (!Array.isArray(page.works)) invalidPage("works");
+  const random = query.sort === "random";
   let previous = query.before ?? Infinity;
   for (const [index, work] of page.works.entries()) {
     const field = `works.${index}`;
     if (!isRecord(work)) invalidPage(field);
     const { n } = work;
-    if (typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0 || n >= previous) {
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0 || (!random && n >= previous)) {
       throw new ArtError("works_invalid_cursor", `${field}.n`, {});
     }
     for (const key of ["id", "prompt", "operation", "model"] as const) {
@@ -117,11 +121,21 @@ async function readPage(query: WorksQuery, polled: boolean): Promise<WorksPage &
     }
     previous = n;
   }
-  if (page.next !== null && (!page.works.length || page.next !== previous)) {
-    throw new ArtError("works_invalid_cursor", "next", {});
+  let next: SearchStore["next"];
+  if (random) {
+    const cursor = page.next_cursor;
+    if (cursor !== null && (typeof cursor !== "string" || !cursor || !page.works.length || cursor === query.cursor)) {
+      throw new ArtError("works_invalid_cursor", "next_cursor", {});
+    }
+    next = cursor;
+  } else {
+    next = page.next;
+    if (next !== null && (!page.works.length || next !== previous)) {
+      throw new ArtError("works_invalid_cursor", "next", {});
+    }
   }
   if (page.facets !== undefined) validateFacets(page.facets);
-  return { ...page, generation };
+  return { works: page.works, facets: page.facets, next, generation };
 }
 
 function uniqueWorks(first: WorkSummary[], rest: WorkSummary[]): WorkSummary[] {
@@ -206,11 +220,13 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
       const marks = new Map<string, MarkPatch>();
       const current = get();
       const polled = kind === "refresh";
-      const loaded = polled && hasRange ? current.found.length : 0;
+      const random = base.sort === "random";
       const cutoffChanged = polled && boundsChanged(query, base);
-      const revalidate = polled && hasRange && !cutoffChanged && (loaded > 0 || current.next !== null);
-      const boundary = revalidate ? current.next : null;
-      const limit = loaded > MAX_PAGE_SIZE || loaded === 0 ? WORKS_PAGE_SIZE : loaded;
+      const loaded = polled && hasRange && !(random && cutoffChanged) ? current.found.length : 0;
+      const revalidate = !random && polled && hasRange && !cutoffChanged && (loaded > 0 || current.next !== null);
+      const boundary = revalidate && typeof current.next === "number" ? current.next : null;
+      const pageLimit = random ? WORKS_PAGE_SIZE : MAX_PAGE_SIZE;
+      const limit = loaded === 0 || loaded > pageLimit ? WORKS_PAGE_SIZE : loaded;
       const asked = kind === "more" ? base : { ...base, limit, facets: true as const };
       const explain = explainQueryError?.(current.state, asked);
       const fail = (error: SearchError) => {
@@ -226,9 +242,11 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
         const batches = [{ start: 0, end: works.length, generation: first.generation }];
         let next = first.next;
         while (mine === requestId && next !== null) {
-          if (revalidate ? boundary !== null && next <= boundary : works.length >= loaded) break;
+          if (revalidate ? typeof next === "number" && boundary !== null && next <= boundary : works.length >= loaded) break;
           const remaining = loaded - works.length;
-          const page = await readPage({ ...base, limit: remaining > 0 ? Math.min(MAX_PAGE_SIZE, remaining) : WORKS_PAGE_SIZE, before: next }, polled);
+          const continuation = typeof next === "string" ? { cursor: next } : { before: next };
+          const page = await readPage({ ...base, ...continuation,
+            limit: remaining > 0 ? Math.min(pageLimit, remaining) : WORKS_PAGE_SIZE }, polled);
           const start = works.length;
           works.push(...page.works);
           batches.push({ start, end: works.length, generation: page.generation });
@@ -267,6 +285,13 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
         return true;
       }, (problem: unknown) => {
         if (mine !== requestId) return false;
+        if (random && problem instanceof ArtError && problem.status === 409 && problem.code === STALE_RANDOM_CURSOR) {
+          cancelRefresh();
+          query = null;
+          hasRange = false;
+          set({ next: null, phase: "failed", error: searchError(problem, "search") });
+          return false;
+        }
         const issue = explain?.(problem);
         if (!issue) return fail(searchError(problem, kind));
         set({ queryIssue: issue, next: null, error: null, phase: "idle" });
@@ -286,7 +311,8 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
 
     const refresh = async () => {
       const current = get();
-      if (!enabled(current) || typing !== undefined || current.queryIssue?.reason === "expression") return;
+      if (!enabled(current) || typing !== undefined || current.queryIssue?.reason === "expression"
+        || current.error?.code === STALE_RANDOM_CURSOR) return;
       if (active) { refreshDue = true; return; }
       refreshDue = false;
       const built = checkedQuery(current);
@@ -327,7 +353,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
     return {
       ...emptyResults(),
       open: alwaysOpen,
-      state: { words: DEFAULTS.words, ...defaultFilters() },
+      state: { words: DEFAULTS.words, sort: DEFAULTS.sort, ...defaultFilters() },
       projectId: null,
       chipOrder: [],
       openSearch: () => {
@@ -336,7 +362,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
         void search();
       },
       closeSearch: () => {
-        if (!alwaysOpen) changeQuery({ open: false, state: { words: DEFAULTS.words, ...defaultFilters() }, chipOrder: [] });
+        if (!alwaysOpen) changeQuery({ open: false, state: { words: DEFAULTS.words, sort: DEFAULTS.sort, ...defaultFilters() }, chipOrder: [] });
       },
       setProject: (projectId) => {
         const current = get();
@@ -374,10 +400,11 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
           if (!current || !query) return;
           if (boundsChanged(query, current)) {
             const refreshed = await read("refresh", current);
-            if (!refreshed) return;
+            if (!refreshed || current.sort === "random") return;
             continue;
           }
-          if (state.next !== null) await read("more", { ...query, before: state.next });
+          if (typeof state.next === "string") await read("more", { ...query, cursor: state.next });
+          else if (state.next !== null) await read("more", { ...query, before: state.next });
           return;
         }
       },

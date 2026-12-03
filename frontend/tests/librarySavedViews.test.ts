@@ -12,8 +12,9 @@ import en from "../src/locales/en.json";
 
 const search: SearchState = {
   words: 'night  "city lights" date:today', rating: "liked", models: ["test-model"],
-  operations: ["create", "upscale"], when: "month", scope: "all",
+  operations: ["create", "upscale"], when: "month", scope: "all", sort: "recent",
 };
+const randomSearch: SearchState = { ...search, sort: "random", randomSeed: 0 };
 const wordsOnly = { ...DEFAULTS, words: "Other search" };
 
 function put(views: unknown[]) {
@@ -41,7 +42,7 @@ describe("saved Library search storage", () => {
       { id: "", name: "No ID", state: search },
       {
         id: "first", name: "  My  search  ", sort: "popular",
-        state: { ...search, words: ` ${search.words} `, models: [" test-model ", "test-model", ""], boardId: "old-board" },
+        state: { ...search, sort: undefined, words: ` ${search.words} `, models: [" test-model ", "test-model", ""], boardId: "old-board" },
       },
       { id: "first", name: "Duplicate ID", state: wordsOnly },
       { id: "second", name: "My search", state: wordsOnly },
@@ -54,6 +55,22 @@ describe("saved Library search storage", () => {
     });
     expect(removeLibraryView("second")).toMatchObject({ changed: { id: "second" } });
     expect(readLibrarySavedViews()).toEqual({ views: [{ id: "first", name: "My search", state: search }] });
+  });
+
+  it("round-trips random seeds and rejects invalid sort and seed pairs", () => {
+    const invalid = [
+      { sort: "random" }, { sort: "random", randomSeed: -1 }, { sort: "random", randomSeed: 1.5 },
+      { sort: "random", randomSeed: 0x1_0000_0000 }, { sort: "random", randomSeed: "9" },
+      { sort: "recent", randomSeed: 0 }, { sort: "popular" },
+    ];
+    put(invalid.map((ordering, i) => ({ id: String(i), name: "Invalid", state: { ...search, ...ordering } })));
+    expect(readLibrarySavedViews()).toEqual({ views: [] });
+    expect(saveLibraryView("Random zero", randomSearch)).toMatchObject({ changed: { state: randomSearch } });
+    const maximum = { ...randomSearch, randomSeed: 0xffff_ffff };
+    expect(saveLibraryView("Random maximum", maximum)).toMatchObject({ changed: { state: maximum } });
+    expect(readLibrarySavedViews()).toMatchObject({ views: [
+      { name: "Random zero", state: randomSearch }, { name: "Random maximum", state: maximum },
+    ] });
   });
 
   it("keeps its bounded index intact at capacity, with no implicit replacement", () => {
@@ -97,7 +114,7 @@ describe("the Library saved searches controls", () => {
     host.remove();
   });
 
-  const mount = async (state = search) => {
+  const mount = async (state: SearchState = search) => {
     await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(LibrarySavedViews, { state, onApply }))));
     host.querySelector("details")!.open = true;
   };
@@ -112,7 +129,7 @@ describe("the Library saved searches controls", () => {
   });
 
   it("saves only on submit, restores later, applies independent copies, and removes the named row", async () => {
-    await mount();
+    await mount(randomSearch);
     expect(nameField().labels?.[0].textContent).toBe(en.library.savedViews.name);
     expect(nameField().maxLength).toBe(SAVED_VIEW_NAME_LIMIT);
     const form = host.querySelector("form")!;
@@ -128,10 +145,10 @@ describe("the Library saved searches controls", () => {
     await mount(wordsOnly);
     const apply = label("Apply City lights");
     act(() => apply.click());
-    expect(onApply).toHaveBeenCalledExactlyOnceWith(search);
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(randomSearch);
     onApply.mock.calls[0][0].models.push("modified-by-caller");
     act(() => apply.click());
-    expect(onApply.mock.calls[1][0]).toEqual(search);
+    expect(onApply.mock.calls[1][0]).toEqual(randomSearch);
     const remove = label("Remove City lights");
     remove.focus();
     act(() => remove.click());

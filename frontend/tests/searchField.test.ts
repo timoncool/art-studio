@@ -8,7 +8,7 @@ import { createWorksSearch } from "../src/components/create/search/searchStore";
 import { art } from "../src/lib/art";
 
 const labels = { field: "Search by prompt words", placeholder: "Words from the prompt", clear: "Clear search words" };
-const filters = { rating: "liked", models: ["model"], operations: ["refine"], when: "week", scope: "project" } as const;
+const filters = { rating: "liked", models: ["model"], operations: ["refine"], when: "week", scope: "project", sort: "recent" } as const;
 let host: HTMLDivElement;
 let root: Root | undefined;
 
