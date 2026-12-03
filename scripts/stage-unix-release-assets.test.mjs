@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const script = fileURLToPath(new URL('./stage-unix-release-assets.mjs', import.meta.url));
 const verifier = fileURLToPath(new URL('./verify-release-assets.mjs', import.meta.url));
@@ -13,6 +14,7 @@ const version = '1.2.3-rc.1+build';
 const debName = 'Art-Studio-1.2.3-rc.1+build-linux-amd64-experimental.deb';
 const appimageName = 'Art-Studio-1.2.3-rc.1+build-linux-x86_64-experimental.AppImage';
 const dmgName = 'Art-Studio_1.2.3-rc.1+build_aarch64.dmg';
+const execute = promisify(execFile);
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'art-unix-assets-'));
@@ -36,6 +38,28 @@ test('stages a Linux pair under the verifier names and keeps both sources', asyn
   assert.deepEqual((await readdir(staging)).sort(), [debName, appimageName].sort());
   assert.deepEqual(await readFile(join(staging, debName)), await readFile(deb));
   assert.deepEqual(await readFile(join(staging, appimageName)), await readFile(appimage));
+});
+
+test('concurrent staging publishes the Linux pair from one invocation', async (t) => {
+  const { root, staging, deb, appimage } = await fixture(t);
+  const otherDeb = join(root, 'second.deb');
+  const otherAppimage = join(root, 'second.AppImage');
+  await writeFile(otherDeb, 'Another Debian package');
+  await writeFile(otherAppimage, 'Another AppImage');
+
+  const pairs = [[deb, appimage], [otherDeb, otherAppimage]];
+  const results = await Promise.allSettled(pairs.map(([debSource, appimageSource]) =>
+    execute(process.execPath, [script, '--staging', staging, '--version', version,
+      '--deb', debSource, '--appimage', appimageSource])));
+
+  assert.deepEqual(results.map(({ status }) => status).sort(), ['fulfilled', 'rejected']);
+  const winner = results.findIndex(({ status }) => status === 'fulfilled');
+  const loser = results[1 - winner];
+  assert.equal(loser.reason.code, 1);
+  assert.match(loser.reason.stderr, /already exists/);
+  assert.deepEqual((await readdir(staging)).sort(), [debName, appimageName].sort());
+  assert.deepEqual(await readFile(join(staging, debName)), await readFile(pairs[winner][0]));
+  assert.deepEqual(await readFile(join(staging, appimageName)), await readFile(pairs[winner][1]));
 });
 
 test('stages the Apple Silicon DMG under the verifier name', async (t) => {
