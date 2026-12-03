@@ -298,6 +298,33 @@ describe("the orders of the window", () => {
     expect(useQueue.getState().problem).toMatchObject({ kind: "refused", code: "queue_refused" });
   });
 
+  it.each(["succeeds", "fails"])("keeps a clear-finished refusal when an earlier retry %s", async (outcome) => {
+    const failed = task("f", "failed", [unit(0, "error")]);
+    const refreshed = waiting("other", [1]);
+    let releaseRetry = () => {};
+    const retryPending = new Promise<void>((resolve) => { releaseRetry = resolve; });
+    vi.spyOn(art, "taskRetry").mockImplementation(async () => {
+      await retryPending;
+      if (outcome === "fails") throw new ArtError("retry_refused", "The retry was refused.", {});
+      return waiting("f", [1]);
+    });
+    vi.spyOn(art, "queueClearFinished").mockRejectedValue(new ArtError("clear_refused", "Clearing history was refused.", {}));
+    const list = vi.spyOn(art, "queueTasks")
+      .mockResolvedValueOnce(answer([failed]))
+      .mockResolvedValueOnce(answer([refreshed]));
+
+    const retry = useQueue.getState().retry("f");
+    await useQueue.getState().clearFinished();
+    expect(useQueue.getState().problem).toMatchObject({ code: "clear_refused" });
+
+    releaseRetry();
+    await retry;
+
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(useQueue.getState().tasks).toEqual([refreshed]);
+    expect(useQueue.getState().problem).toMatchObject({ code: "clear_refused" });
+  });
+
   it("shows measured loading speed only during loading and replaces the spinner with a known countdown", async () => {
     const { createElement, act } = await import("react");
     const { createRoot } = await import("react-dom/client");
