@@ -137,6 +137,39 @@ test('stages the Apple Silicon DMG under the verifier name', async (t) => {
   assert.deepEqual(await readFile(join(staging, dmgName)), await readFile(dmg));
 });
 
+test('builder handoff requires the selected version and preserves staged release files', async (t) => {
+  const { root, staging, run } = await fixture(t);
+  const bundle = join(root, 'fresh bundle');
+  const deb = join(bundle, 'deb', `Art Studio_${version}_amd64.deb`);
+  const image = join(bundle, 'appimage', `Art Studio_${version}_amd64.AppImage`);
+  const dmg = join(bundle, 'dmg', `Art Studio_${version}_aarch64.dmg`);
+  for (const format of ['deb', 'appimage', 'dmg']) await mkdir(join(bundle, format), { recursive: true });
+  await writeFile(deb, 'New Debian package');
+  await writeFile(join(bundle, 'appimage', 'Art Studio_1.2.2_amd64.AppImage'), 'Earlier build');
+
+  const linux = ['--linux-bundle', bundle];
+  const stale = run(...linux);
+  assert.equal(stale.status, 1);
+  assert.match(stale.stderr, /expected one package ending in .+\.AppImage, found 0/);
+  assert.deepEqual(await readdir(staging), []);
+
+  await writeFile(image, 'New AppImage package');
+  await writeFile(dmg, 'New Disk Image');
+  await writeFile(join(staging, dmgName), 'Previously staged Disk Image');
+  const mac = ['--macos-bundle', bundle];
+  const collision = run(...mac);
+  assert.equal(collision.status, 1);
+  assert.match(collision.stderr, /already exists/);
+  assert.equal(await readFile(join(staging, dmgName), 'utf8'), 'Previously staged Disk Image');
+
+  const result = run(...linux);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual((await readdir(staging)).sort(), [debName, appimageName, dmgName].sort());
+  assert.equal(await readFile(join(staging, debName), 'utf8'), 'New Debian package');
+  assert.equal(await readFile(join(staging, appimageName), 'utf8'), 'New AppImage package');
+  assert.equal(await readFile(join(staging, dmgName), 'utf8'), 'Previously staged Disk Image');
+});
+
 test('refuses a staging directory alias and permits a retry with the real directory', async (t) => {
   const { root, staging, dmg, run } = await fixture(t);
   const alias = join(root, 'release alias');

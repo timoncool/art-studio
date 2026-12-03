@@ -5,8 +5,10 @@ Use one fresh local staging directory for the candidate. Record the version, sou
 ## 1. Collect each platform’s build outputs
 
 - [ ] **Windows x64.** Run [`scripts/build-release.ps1`](../scripts/build-release.ps1) with PowerShell from the candidate checkout. Supply `-ModelsSource` if the checkout lacks the bundled runtime and `-ReleaseNotes` for the updater. `-DryRun` checks inputs and prints the plan. `-StopAfterStaging` stops before the Tauri build. The full build writes to `release/<version>/`. Copy the NSIS `*_<version>_x64-setup.exe` with its builder-produced dotted basename, the matching `.exe.sig`, `Art-Studio-<version>-portable-windows-x64.zip` and `latest.json` directly into the candidate staging directory. Keep the original Windows output separately. The optional Windows-only `SHA256SUMS.txt` can also be copied if it is the unmodified file from this build.
-- [ ] **Linux x86-64.** Run `bash scripts/build-release-linux.sh` on Linux x86-64. The [builder](../scripts/build-release-linux.sh) prints the paths to its experimental `.deb` and AppImage under `desktop/src-tauri/target/release/bundle/`. Record the two files produced by this build.
-- [ ] **macOS Apple Silicon.** Run `bash scripts/build-release-macos.sh` on Apple Silicon. The [builder](../scripts/build-release-macos.sh) targets `aarch64-apple-darwin` and prints the ad hoc signed DMG under `desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/`. Record the file produced by this build.
+- [ ] **Linux x86-64.** Run `bash scripts/build-release-linux.sh --stage "/absolute/path/to/candidate staging"` on Linux x86-64.
+- [ ] **macOS Apple Silicon.** Run `bash scripts/build-release-macos.sh --stage "/absolute/path/to/candidate staging"` on Apple Silicon. The builder targets `aarch64-apple-darwin` and signs the DMG ad hoc.
+
+Create the destination directory before running the builder. With `--stage`, each builder assigns Tauri a fresh Cargo target directory and hands that run's versioned packages directly to the staging helper. Record the printed target directory with the source commit and version. The builder keeps that directory available for inspection. Run without arguments to build into the usual target directory and print the paths as before.
 
 The Unix builders use the host Rust stable toolchain through `RUSTUP_TOOLCHAIN` unless a
 toolchain is supplied explicitly. Install it for the build host first. Both the workspace
@@ -14,7 +16,7 @@ tests and the Tauri build require their checked-in Cargo lockfiles.
 
 ## 2. Stage the Unix artifacts and component inventory
 
-- [ ] Create the staging directory before invoking [`stage-unix-release-assets.mjs`](../scripts/stage-unix-release-assets.mjs). Use a filesystem that supports hard links. Supply the exact build paths. These commands use the synthetic fixture version and example paths. Substitute the recorded version and actual paths for the candidate.
+- [ ] If the Unix packages came from separate build exports, invoke [`stage-unix-release-assets.mjs`](../scripts/stage-unix-release-assets.mjs) with the recorded paths and version. Use an existing staging directory on a filesystem that supports hard links. These commands use example paths and a fixture version.
 
   ```sh
   node scripts/stage-unix-release-assets.mjs --staging "./candidate staging" --version 1.2.3-rc.1+build --deb "./build outputs/Linux xxx.deb" --appimage "./build outputs/Linux xxx.AppImage"
