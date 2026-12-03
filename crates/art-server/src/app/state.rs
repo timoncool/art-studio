@@ -23,6 +23,7 @@ pub struct AppState {
     pub(crate) engines: std::sync::Arc<crate::engines::Engines>,
     /// The works: `<root>/data/works`, their index and thumbnails.
     pub(crate) library: std::sync::Arc<crate::library::Library>,
+    pub(super) prompt_group_pages: super::prompt_group_pages::PromptGroupPages,
     pub(crate) vision: std::sync::Arc<crate::vision::Vision>,
     /// The latest preview frame of every unit that runs.
     pub(crate) previews: crate::create::Previews,
@@ -120,6 +121,7 @@ impl AppState {
             autosaves: super::documents_api::Autosaves::default(),
             engines,
             library,
+            prompt_group_pages: Default::default(),
             vision: std::sync::Arc::new(crate::vision::Vision::new(None)),
             previews: crate::create::Previews::default(),
             tasks,

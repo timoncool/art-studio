@@ -297,6 +297,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "vision_status",
         "document_media",
         "work_image",
+        "work_prompt_groups_similar",
         "job_preview",
         "studio_wait",
         "proxy_test",
