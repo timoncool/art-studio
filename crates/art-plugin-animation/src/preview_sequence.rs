@@ -15,7 +15,7 @@ pub enum PreviewSequenceError {
     FrameCount { planned: u32, scheduled: u32 },
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, serde::Serialize)]
 pub struct PreviewFrame {
     pub sample: FrameSample,
     pub dimensions: [NonZeroU32; 2],
@@ -60,6 +60,7 @@ impl<'a> PreviewSequence<'a> {
         })
     }
 
+    #[cfg(test)]
     pub fn frames(
         &self,
     ) -> impl ExactSizeIterator<Item = Result<PreviewFrame, ScheduleError>> + '_ {

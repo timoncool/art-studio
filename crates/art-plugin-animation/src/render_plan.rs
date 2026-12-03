@@ -79,6 +79,7 @@ impl RenderPlan {
     }
 
     /// The exact duration in seconds as a numerator and a nonzero denominator.
+    #[cfg(test)]
     pub fn duration_seconds(&self) -> (u64, NonZeroU32) {
         (
             u64::from(self.frame_count) * u64::from(self.frame_rate.denominator.get()),
@@ -90,6 +91,7 @@ impl RenderPlan {
         self.dimensions
     }
 
+    #[cfg(test)]
     pub fn total_pixels(&self) -> u64 {
         self.total_pixels
     }

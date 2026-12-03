@@ -127,7 +127,7 @@ fn initialization_lists_exact_tools_and_samples_the_canonical_schedule() {
     peer.send(json!({"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "unknown"}}));
     let listed = peer.request(json!(1), "tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 2);
+    assert_eq!(tools.len(), 3);
     assert_eq!(tools[0]["name"], "animation_schedule_parse");
     assert_eq!(
         tools[0]["inputSchema"]["required"],
@@ -137,6 +137,19 @@ fn initialization_lists_exact_tools_and_samples_the_canonical_schedule() {
     assert_eq!(
         tools[1]["inputSchema"]["required"],
         json!(["schedule", "frame"])
+    );
+    assert_eq!(tools[2]["name"], "animation_schedule_preview");
+    assert_eq!(tools[2]["annotations"]["readOnlyHint"], true);
+    assert_eq!(
+        tools[2]["inputSchema"]["required"],
+        json!([
+            "schedule",
+            "frame",
+            "fps_numerator",
+            "fps_denominator",
+            "width",
+            "height"
+        ])
     );
 
     let parsed = tool_result(&peer.request(json!(2), "tools/call", json!({
@@ -154,6 +167,27 @@ fn initialization_lists_exact_tools_and_samples_the_canonical_schedule() {
         let returned = tool_result(&peer.request(json!(frame + 3), "tools/call", json!({
             "name": "animation_schedule_sample", "arguments": {"schedule": parsed, "frame": frame}
         })));
+        if let Some((span, prompt)) = match frame {
+            19 => Some(([19019, 20020], "early")),
+            20 => Some(([20020, 21021], "late")),
+            _ => None,
+        } {
+            let preview = tool_result(&peer.request(
+                json!(format!("preview-{frame}")),
+                "tools/call",
+                preview_call(&parsed, frame, 1920),
+            ));
+            assert_eq!(
+                preview,
+                json!({
+                    "sample": returned,
+                    "dimensions": [1920, 1080],
+                    "time_numerators": span,
+                    "time_denominator": 30000
+                })
+            );
+            assert_eq!(preview["sample"]["prompt"], prompt);
+        }
         let returned: FrameSample = serde_json::from_value(returned).unwrap();
         let direct = sample(&schedule, frame).unwrap();
         assert_eq!(returned.frame, direct.frame);
@@ -187,7 +221,31 @@ fn initialization_lists_exact_tools_and_samples_the_canonical_schedule() {
             assert_eq!(returned.prompt.as_deref(), Some("late"));
         }
     }
+    for (frame, width, reason) in [
+        (60, 1920, "outside the schedule"),
+        (0, 0, "width and height must be positive"),
+    ] {
+        let response = peer.request(
+            json!("rejected"),
+            "tools/call",
+            preview_call(&parsed, frame, width),
+        );
+        assert_eq!(response["result"]["isError"], true);
+        let text = response["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(reason), "{response}");
+    }
     peer.finish();
+}
+
+fn preview_call(schedule: &Value, frame: u32, width: u32) -> Value {
+    json!({
+        "name": "animation_schedule_preview",
+        "arguments": {
+            "schedule": schedule, "frame": frame,
+            "fps_numerator": 30000, "fps_denominator": 1001,
+            "width": width, "height": 1080
+        }
+    })
 }
 
 #[test]
