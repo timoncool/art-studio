@@ -46,6 +46,9 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
     ordered by count descending, then by exact prompt text. To continue, pass `next.count` as
     `after_count` and `next.prompt` as `after_prompt`. Keep the same work filters.
   - `work_prompt_groups_similar` compares local prompt templates using Unicode trigram overlap.
+  - `works_duplicates_list` groups pixel-identical images by project under the active Library filters. Reuse `next_cursor` with the same filters.
+  - `works_duplicates_readiness_status` counts older works with no exact pixel fingerprint under the chosen project scope.
+  - `works_duplicates_backfill` explicitly checks one batch of up to 32 older works. It returns a cursor for an optional next batch and leaves image files intact.
     Supply an exact `anchor` and optionally `min_score` from 0 to 10000 (default 8000). Results
     carry the original `prompt`, filtered use `count` and `score`. Pass opaque `next` as `cursor`
     with the same anchor and filters. On `prompt_groups_cursor_stale`, start a fresh search.
