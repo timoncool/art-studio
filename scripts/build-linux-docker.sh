@@ -5,6 +5,36 @@
 # The cache keeps Rust, Node, ffmpeg and the cargo target between runs; CARGO_BUILD_JOBS, when set, caps the compile jobs.
 set -euo pipefail
 
+begin_bundle_build() {
+  local bundle_dir="$1" target_dir="$2" run_dir
+  mkdir -p -- "$(dirname -- "$bundle_dir")" || return
+  run_dir="$(mktemp -d "$target_dir/bundle-run.XXXXXXXX")" || return
+  # Keep earlier packages in the cache but give this build an empty output directory.
+  # Bundle identity then does not depend on the cache filesystem's timestamp resolution.
+  if [ -e "$bundle_dir" ] || [ -L "$bundle_dir" ]; then
+    mv -- "$bundle_dir" "$run_dir/previous" || return
+  fi
+  mkdir -- "$bundle_dir" || return
+  : > "$run_dir/build-started"
+}
+
+fresh_package() (
+  local directory="$1" suffix="$2" path
+  local -a matches=()
+  shopt -s globstar nullglob
+  for path in "$directory"/**/*"$suffix"; do
+    if [ -f "$path" ] && [ ! -L "$path" ] && [ -s "$path" ]; then
+      matches+=("$path")
+    fi
+  done
+  if [ "${#matches[@]}" -ne 1 ]; then
+    printf '[ERROR] expected one fresh nonempty *%s in %s, found %s\n' \
+      "$suffix" "$directory" "${#matches[@]}" >&2
+    return 1
+  fi
+  printf '%s\n' "${matches[0]}"
+)
+
 if [ "${1:-}" = "--inside" ]; then
   export DEBIAN_FRONTEND=noninteractive APPIMAGE_EXTRACT_AND_RUN=1 RUSTUP_TOOLCHAIN=stable CARGO_TERM_COLOR=never
   export CARGO_HOME=/cache/cargo RUSTUP_HOME=/cache/rustup npm_config_cache=/cache/npm PATH=/cache/cargo/bin:/cache/node/bin:$PATH
@@ -31,6 +61,9 @@ if [ "${1:-}" = "--inside" ]; then
     tar -xJf /tmp/ffmpeg.tar.xz -C /cache && rm /tmp/ffmpeg.tar.xz
   fi
   export PATH=/cache/$ffmpeg_build/bin:$PATH
+  # Serialise source and bundle writes by containers sharing this target cache.
+  exec 9>/cache/linux-build.lock
+  flock 9
   echo "[..] source $(git -c safe.directory=/src -C /src rev-parse --short HEAD)"
   rm -rf /cache/src && mkdir -p /cache/src
   git -c safe.directory=/src -C /src archive HEAD | tar -x -C /cache/src
@@ -39,15 +72,17 @@ if [ "${1:-}" = "--inside" ]; then
   mkdir -p desktop/src-tauri
   ln -sfn /cache/target desktop/src-tauri/target
   echo "[..] build (log: build.log)"
+  bundle_dir="$CARGO_TARGET_DIR/release/bundle"
+  begin_bundle_build "$bundle_dir" "$CARGO_TARGET_DIR"
   bash scripts/build-release-linux.sh > /out/build.log 2>&1 || { echo "[ERROR] build failed"; tail -40 /out/build.log; exit 1; }
   version="$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")"
-  # the cache keeps the packages of earlier versions: take this version's by name
-  deb="$(find /cache/target/release/bundle/deb -name "*_${version}_amd64.deb" | head -n 1)"
-  appimage="$(find /cache/target/release/bundle/appimage -name "*_${version}_amd64.AppImage" | head -n 1)"
-  [ -f "$deb" ] && [ -f "$appimage" ] || { echo "[ERROR] no ${version} package in the bundle folder"; exit 1; }
-  cp "$deb" "/out/Art-Studio-${version}-linux-amd64-experimental.deb"
-  cp "$appimage" "/out/Art-Studio-${version}-linux-x86_64-experimental.AppImage"
-  ls -la /out/*.deb /out/*.AppImage
+  deb="$(fresh_package "$bundle_dir/deb" "_${version}_amd64.deb")"
+  appimage="$(fresh_package "$bundle_dir/appimage" "_${version}_amd64.AppImage")"
+  staged_deb="/out/Art-Studio-${version}-linux-amd64-experimental.deb"
+  staged_appimage="/out/Art-Studio-${version}-linux-x86_64-experimental.AppImage"
+  cp -- "$deb" "$staged_deb"
+  cp -- "$appimage" "$staged_appimage"
+  ls -la -- "$staged_deb" "$staged_appimage"
   echo "[OK] Art Studio ${version} for Linux"
   exit 0
 fi
