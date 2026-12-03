@@ -199,7 +199,14 @@ try {
     New-Item -ItemType Directory -Force -Path $stagedEngine | Out-Null
     # The server is compiled into the desktop executable: no art-server.exe goes into the bundle.
     Copy-Item -LiteralPath (Join-Path $frontendRoot 'dist') -Destination (Join-Path $stagingRoot 'frontend\dist') -Recurse
-    foreach ($file in $bundledRuntime) { Copy-Required (Join-Path $modelsRoot "engine\$file") $stagedEngine }
+    foreach ($file in $bundledRuntime) {
+        $sourceRuntime = Join-Path $modelsRoot "engine\$file"
+        $stagedRuntime = Join-Path $stagedEngine $file
+        Copy-Required $sourceRuntime $stagedRuntime
+        if ((Get-FileHash -LiteralPath $sourceRuntime).Hash -ne (Get-FileHash -LiteralPath $stagedRuntime).Hash) {
+            Fail "bundled runtime differs after staging: $file"
+        }
+    }
     Write-Host "[OK] bundle staged in $stagingRoot"
     $env:ART_RELEASE_STAGING = $stagingRoot
     try {
