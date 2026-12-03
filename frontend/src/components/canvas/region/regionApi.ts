@@ -18,11 +18,17 @@ type LayerDraft = {
   name: string; kind: Exclude<Kind, "group">; png: Blob; x?: number; y?: number;
   opacity?: number; visible?: boolean; meta?: Record<string, unknown>; workId?: string; parentId?: string;
 };
+export type CompositeStamp = Readonly<Size & { incarnation: string; generation: number }>;
+export type CompositeResultDraft = {
+  name: string; png: Blob; workId: string; visible: boolean; meta: Record<string, unknown>;
+};
 export type Resize = Size & { offsetX: number; offsetY: number };
 export type Host = {
   doc: Document; viewport: HTMLElement; selection: Selection | null; tool: string;
   activeLayerId: string | null; temporaryPan: boolean;
   layerPixels(id: string): Promise<Blob>;
+  captureComposite?(): Promise<{ png: Blob; stamp: CompositeStamp }>;
+  acceptComposite?(stamp: CompositeStamp, draft: CompositeResultDraft, signal?: AbortSignal): Promise<string>;
   setTool(id: string): void;
   setSelection(value: Selection | null): void;
   toDocument(clientX: number, clientY: number): Point;
@@ -62,7 +68,7 @@ type Edit = {
   area: Area; point?: [number, number];
 };
 export type RegionRun = Omit<Edit, "mask_input" | "source_input"> & {
-  kind: "region"; mask: Blob; composite?: Blob; size: Size; bounds: Bounds;
+  kind: "region"; mask: Blob; composite?: Blob; compositeStamp?: CompositeStamp; size: Size; bounds: Bounds;
 };
 export type ExtendRun = {
   kind: "extend"; source_work: string; pid: string; recipe: Recipe; bounds: Bounds; size: Size; resize: Resize;
@@ -139,6 +145,7 @@ export const regionApi = {
       return { task: task.id, jobs: task.units.map((unit) => unit.job_id) };
     }
     const { source_work, composite, pid, operation, options, area, point } = run;
+    if (run.compositeStamp && !composite) throw new ApiError("source_changed", "");
     const upload = async (png: Blob): Promise<string> => {
       signal.throwIfAborted();
       const input = await art.addInput(png);

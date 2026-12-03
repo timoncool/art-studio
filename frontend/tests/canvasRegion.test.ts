@@ -9,7 +9,7 @@ import {
 import RegionTools from "../src/components/canvas/region/RegionTools";
 import {
   band, boxBetween, DEFAULT_AREA, defaultOperation, deferDiscard, DISCARD_MS, exactInsertion, frameBounds,
-  initialState, insertResult, moveFrameEdge, prepareRun, registeredMask, smartPrompt, stageJob, useRegion, visionRequests,
+  captureRegionSource, initialState, insertResult, moveFrameEdge, prepareRun, registeredMask, rememberRun, smartPrompt, stageJob, useRegion, visionRequests,
   type Staged,
 } from "../src/components/canvas/region/regionState";
 
@@ -65,7 +65,10 @@ function drawing() {
   });
 }
 
-function serve(files: Record<string, Blob> = { source: full }) {
+function serve(files: Record<string, Blob> = { source: full }, works?: {
+  source?: Size & { id: string }; result?: Size & { id: string; parent: { work: string }; recipe?: { source_input: string } };
+}) {
+  let upload = 0;
   const calls = vi.fn(async (url: string, init: RequestInit = {}) => {
     const path = new URL(url, "http://localhost").pathname;
     if (path.endsWith("/file")) {
@@ -75,11 +78,13 @@ function serve(files: Record<string, Blob> = { source: full }) {
     }
     if (path === "/inputs" && init.method === "POST") {
       const image = JSON.parse(await (init.body as Blob).text()) as Size;
-      return Response.json({ id: "mask-id", width: image.width, height: image.height });
+      return Response.json({ id: upload++ === 0 ? "mask-id" : "composite-id", width: image.width, height: image.height });
     }
     if (path === "/region/edit") return Response.json({ job_id: "job" }, { status: 202 });
     if (path === "/tasks") return Response.json({ id: "task", units: [{ index: 0, job_id: "extend-job", seed: 9 }] });
+    if (path === "/works/source") return Response.json(works?.source ?? { ...size, id: "source" });
     if (path === "/works/result") {
+      if (works?.result) return Response.json(works.result);
       const image = JSON.parse(await files.result.text()) as Size;
       return Response.json({ ...image, id: "result", parent: { work: "source" } });
     }
@@ -89,9 +94,10 @@ function serve(files: Record<string, Blob> = { source: full }) {
   return calls;
 }
 
-const pendingRun: RegionRun = {
+const pendingRun = {
   kind: "region", pid: "project", source_work: "source", mask, operation: "edit", size, bounds, options, area: DEFAULT_AREA,
-};
+} satisfies RegionRun;
+const compositeStamp = { ...size, incarnation: "tab-incarnation", generation: 7 };
 const staged: Staged = { id: "result", source: "source", status: "accepted", run: pendingRun, size, bounds, review: null };
 const ticket = { jobs: ["job"], task: null };
 const signal = () => new AbortController().signal;
@@ -143,6 +149,61 @@ describe("canvas region request", () => {
     });
   });
 
+  it("submits a captured layered composite with the exact selected mask and remembers the stamp without its pixels", async () => {
+    drawing();
+    const fetch = serve();
+    const composite = raster([10, 20, 30, 40, 50, 60]);
+    const stamp = { ...compositeStamp };
+    const base = host({ captureComposite: vi.fn(async () => ({ png: composite, stamp })) });
+    base.doc = { ...base.doc, layers: [sourceLayer, { ...sourceLayer, id: "above", opacity: 0.5 }] };
+    const run = await prepareRun(base, "edit", options, DEFAULT_AREA, null, false, signal());
+    expect(run).toMatchObject({ source_work: "source", composite, compositeStamp, bounds });
+    expect(base.layerPixels).not.toHaveBeenCalled();
+    expect(await regionApi.launch(run, signal())).toEqual(ticket);
+    const uploads = fetch.mock.calls.filter(([url]) => url.endsWith("/inputs"));
+    expect(await (uploads[0][1]?.body as Blob).text()).toBe(await mask.text());
+    expect(uploads[1][1]?.body).toBe(composite);
+    const edit = fetch.mock.calls.find(([url]) => url.endsWith("/region/edit"));
+    expect(JSON.parse(edit?.[1]?.body as string)).toMatchObject({ source_work: "source", mask_input: "mask-id", source_input: "composite-id" });
+    const remembered = rememberRun(run);
+    stamp.generation++;
+    expect(remembered).toMatchObject({ compositeStamp, bounds });
+    expect(remembered).not.toHaveProperty("composite");
+    const liveMask = rememberRun(run, { layerId: "above", incarnation: stamp.incarnation });
+    expect(liveMask).toMatchObject({ compositeStamp, layerMask: { layerId: "above" } });
+    expect(liveMask).not.toHaveProperty("mask");
+    expect(liveMask).not.toHaveProperty("composite");
+    if (!("mask" in remembered)) throw new Error("A drawn mask should survive history");
+    fetch.mockClear();
+    await expect(regionApi.launch(remembered, signal())).rejects.toMatchObject({ code: "source_changed" });
+    expect(fetch).not.toHaveBeenCalled();
+    const replay = await captureRegionSource(base, signal());
+    expect(replay.compositeStamp.generation).toBe(8);
+    expect(fetch.mock.calls.some(([url]) => url.endsWith("/file"))).toBe(false);
+  });
+
+  it("checks lineage and decoded geometry and rejects cancellation during mask preparation", async () => {
+    drawing();
+    const capture = vi.fn(async () => ({ png: full, stamp: compositeStamp }));
+    const base = host({ captureComposite: capture });
+    serve({}, { source: { ...size, id: "unrelated" } });
+    await expect(captureRegionSource(base, signal())).rejects.toMatchObject({ code: "source_changed" });
+    serve({}, { source: { ...size, height: 9, id: "source" } });
+    await expect(captureRegionSource(base, signal())).rejects.toMatchObject({ code: "region_size_mismatch" });
+    expect(capture).not.toHaveBeenCalled();
+    const fetch = serve();
+    capture.mockResolvedValueOnce({ png: raster([9], { width: 1, height: 1 }), stamp: compositeStamp });
+    await expect(captureRegionSource(base, signal())).rejects.toMatchObject({ code: "region_size_mismatch" });
+    const controller = new AbortController();
+    const readMask = async () => {
+      controller.abort();
+      return new Uint8Array(size.width * size.height).fill(255);
+    };
+    await expect(prepareRun(base, "edit", options, DEFAULT_AREA, null, false, controller.signal, readMask))
+      .rejects.toMatchObject({ name: "AbortError" });
+    expect(fetch.mock.calls.every(([url]) => url.endsWith("/works/source"))).toBe(true);
+  });
+
   it("distinguishes a deliberate whole-image edit, an empty mask and a changed source", async () => {
     drawing();
     serve();
@@ -179,7 +240,8 @@ describe("canvas region request", () => {
   it("uses the true extend recipe, the source as parent, and a single resize insertion", async () => {
     drawing();
     const fetch = serve({ source: full, result: raster(Array<number>(24).fill(255), { width: 6, height: 4 }) });
-    const base = host();
+    const captureComposite = vi.fn();
+    const base = host({ captureComposite });
     const extend = { left: 2, right: 1, top: 0, bottom: 2 };
     const frame = frameBounds(size, extend);
     const run = await prepareRun(base, "extend", options, DEFAULT_AREA, frame, false, signal());
@@ -189,7 +251,8 @@ describe("canvas region request", () => {
       model: "m", operation: "extend", prompt: "blue", extend, source: { work: "source" }, project: "project",
     });
     expect(fetch.mock.calls.some(([url]) => url.endsWith("/inputs"))).toBe(false);
-    await expect(insertResult(base, { ...staged, run }, "Outpaint", true, signal(), () => base)).resolves.toBe("added");
+    await expect(insertResult(base, { ...staged, run: rememberRun(run) }, "Outpaint", true, signal(), () => base)).resolves.toBe("added");
+    expect(captureComposite).not.toHaveBeenCalled();
     expect(base.addLayer).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ visible: false, workId: "result", x: 0, y: 0, meta: expect.objectContaining({ sourceWork: "source" }) }),
       { above: "base", resize: { width: 6, height: 4, offsetX: 2, offsetY: 0 } },
@@ -319,7 +382,7 @@ describe("staged region work", () => {
   const attempts = [{ step: "native_mask", checks: [{ name: "seamless", passed: false, value: 0.6, limit: 0.4 }] }];
   const answer = (status: "accepted" | "to_check") => ({ work: "result", work_id: "result", status, attempts });
   const watch = (run: Run, nextSignal = signal(), key = "one") => {
-    const pending = { run, ticket, remaining: ticket.jobs };
+    const pending = { run: rememberRun(run), ticket, remaining: ticket.jobs };
     useRegion.getState().patch(key, { waiting: pending });
     return stageJob(key, pending, nextSignal);
   };
@@ -352,6 +415,37 @@ describe("staged region work", () => {
     expect(base.addLayer).not.toHaveBeenCalled();
   });
 
+  it("accepts a decoded composite only through the current port with its original capture stamp", async () => {
+    drawing();
+    const work = { ...size, id: "result", parent: { work: "source" }, recipe: { source_input: "composite-id" } };
+    const fetch = serve({ result: full }, { result: work });
+    const acceptComposite = vi.fn(async () => "group");
+    const base = host({ acceptComposite: vi.fn() });
+    const activeSignal = signal();
+    const current = () => ({ ...base, acceptComposite });
+    const item = { ...staged, run: { ...pendingRun, compositeStamp } };
+    await expect(insertResult(base, item, "Composite", true, activeSignal, current)).resolves.toBe("group");
+    expect(acceptComposite).toHaveBeenCalledExactlyOnceWith(compositeStamp, {
+      name: "Composite", png: expect.any(Blob), workId: "result", visible: false,
+      meta: { sourceWork: "source", regionWork: "result", bounds, status: "accepted" },
+    }, activeSignal);
+    expect(base.acceptComposite).not.toHaveBeenCalled();
+    expect(base.addLayer).not.toHaveBeenCalled();
+    expect(fetch.mock.calls.map(([url]) => new URL(url, "http://localhost").pathname)).toEqual(["/works/result", "/works/result/file"]);
+
+    acceptComposite.mockClear();
+    await expect(insertResult(base, { ...item, run: null }, "Composite", false, signal(), current))
+      .rejects.toMatchObject({ code: "source_changed" });
+    await expect(insertResult(base, item, "Composite", false, signal(), () => ({ ...base, acceptComposite: undefined })))
+      .rejects.toMatchObject({ code: "source_changed" });
+    serve({ result: raster([9], { width: 1, height: 1 }) }, { result: work });
+    await expect(insertResult(base, item, "Composite", false, signal(), current)).rejects.toMatchObject({ code: "region_size_mismatch" });
+    serve({ result: full }, { result: { ...work, parent: { work: "different" } } });
+    await expect(insertResult(base, item, "Composite", false, signal(), current)).rejects.toMatchObject({ code: "result_invalid" });
+    expect(acceptComposite).not.toHaveBeenCalled();
+    expect(base.addLayer).not.toHaveBeenCalled();
+  });
+
   it("closes a tab's subscription and distinguishes cancellation from failure", async () => {
     vi.stubGlobal("EventSource", Stream);
     const controller = new AbortController();
@@ -376,6 +470,20 @@ describe("staged region work", () => {
     expect(exactInsertion(doc, { ...after, layers: [{ ...sourceLayer, x: 1 }, added] }, added.id, staged)).toBe(false);
     expect(exactInsertion(doc, { ...after, layers: [...after.layers, { ...added, id: "extra" }] }, added.id, staged)).toBe(false);
     expect(exactInsertion(doc, { ...after, name: "other tab change" }, added.id, staged)).toBe(false);
+  });
+
+  it("recognizes the hidden composite group with both children and the unchanged underlying layers", () => {
+    const { doc } = host();
+    const item = { ...staged, run: { ...pendingRun, compositeStamp } };
+    const group = { ...sourceLayer, id: "group", kind: "group" as const, visible: false,
+      meta: { compositeResult: true, regionWork: "result", sourceWork: "source" } };
+    const result = { ...sourceLayer, id: "replacement", kind: "region" as const };
+    const knockout = { ...sourceLayer, id: "knockout", kind: "mask" as const, locked: true };
+    const after = { ...doc, layers: [group, result, knockout, sourceLayer] };
+    expect(exactInsertion(doc, after, group.id, item)).toBe(true);
+    expect(exactInsertion(doc, { ...after, layers: [group, knockout, result, sourceLayer] }, group.id, item)).toBe(false);
+    expect(exactInsertion(doc, { ...after, layers: [group, result, knockout, { ...sourceLayer, visible: false }] }, group.id, item)).toBe(false);
+    expect(exactInsertion(doc, { ...after, layers: [sourceLayer, group, result, knockout] }, group.id, item)).toBe(false);
   });
 
   it("defers trashing, supports undo, and reports trash failures without committing the discard", async () => {
