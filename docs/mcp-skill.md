@@ -47,6 +47,10 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
     `after_count` and `next.prompt` as `after_prompt`. Keep the same work filters.
 - Model parts: `settings_set` accepts `part.<family>.<slot>`. Set it to `auto` or to a `selection_id` from
   that slot’s choices in `families_list`. If the selected file goes away, select an available part or reset to `auto`.
+- Local plugins: `plugins_list`, `plugin_get`, `plugin_manifest_validate`, `plugin_marketplace_list`,
+  `plugin_marketplace_refresh`, `plugin_install`, `plugin_enable`, `plugin_disable` and `plugin_uninstall`.
+  Refresh accepts a local index. Installs require bytes that match the indexed size and SHA-256. Newly installed
+  entries are disabled until the exact declared permissions are approved. These tools do not launch plugins.
 - Saved scenarios: `pipelines_list`, `pipeline_get`, `pipeline_create` and `pipeline_update`. Updates require the current
   revision. Definitions store steps and pins and have no execution command.
 - Profile policy: `cloud_policy_get` and `cloud_policy_set` store the chosen routes for Create, Edit and Upscale.

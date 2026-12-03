@@ -35,6 +35,7 @@ pub struct AppState {
     /// The projects and the history of prompts.
     pub(crate) projects: std::sync::Arc<crate::projects::Projects>,
     pub(crate) pipelines: std::sync::Arc<crate::pipelines::PipelineStore>,
+    pub(crate) plugins: std::sync::Arc<crate::plugins::PluginService>,
     pub(super) autosaves: super::documents_api::Autosaves,
     /// The wildcards and the styles: `<root>/data/prompts`.
     pub(crate) prompts: std::sync::Arc<crate::prompts::Prompts>,
@@ -126,6 +127,7 @@ impl AppState {
             assets,
             prompts: std::sync::Arc::new(crate::prompts::Prompts::new(repo_root.join("data"))),
             pipelines: std::sync::Arc::new(crate::pipelines::PipelineStore::new(repo_root.clone())),
+            plugins: std::sync::Arc::new(crate::plugins::PluginService::new(repo_root.clone())),
             repo_root,
             workspace,
             web_root,

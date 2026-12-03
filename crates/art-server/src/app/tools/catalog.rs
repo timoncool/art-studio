@@ -222,6 +222,7 @@ pub(super) fn tools() -> &'static [Tool] {
         all.extend(shell_tools::tools());
         all.extend(pose_tools::tools());
         all.extend(pipeline_tools::tools());
+        all.extend(plugins_tools::tools());
         all.extend(text_fonts_tools::tools());
         all.extend(guides::tools());
         all
@@ -325,7 +326,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "prompt_random",
     ];
     // writes over what was stored, so the earlier content is gone: a client asks first
-    const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop", "jobs_clear", "pipeline_update"];
+    const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop", "jobs_clear", "pipeline_update", "plugin_uninstall"];
     let changes = CHANGES.iter().any(|verb| name.split('_').any(|word| word == *verb));
     let read_only =
         READ_NAMES.contains(&name) || !changes && READS.iter().any(|part| name.ends_with(part) || name.contains(&format!("{part}_")));

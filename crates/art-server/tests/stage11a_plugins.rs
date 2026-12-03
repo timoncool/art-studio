@@ -120,12 +120,12 @@ async fn plugin_rest_and_mcp_share_the_local_registry() {
     )
     .await;
     assert_eq!(
-        payload(market, StatusCode::SERVICE_UNAVAILABLE).await["code"],
+        payload(market, StatusCode::SERVICE_UNAVAILABLE).await["error"],
         "plugins_marketplace_unavailable"
     );
     let absent = post(&api, "/plugins/marketplace/refresh", json!({})).await;
     assert_eq!(
-        payload(absent, StatusCode::SERVICE_UNAVAILABLE).await["code"],
+        payload(absent, StatusCode::SERVICE_UNAVAILABLE).await["error"],
         "plugins_marketplace_unavailable"
     );
     assert_eq!(
@@ -150,7 +150,7 @@ async fn plugin_rest_and_mcp_share_the_local_registry() {
     )
     .await;
     assert_eq!(
-        payload(huge, StatusCode::PAYLOAD_TOO_LARGE).await["code"],
+        payload(huge, StatusCode::PAYLOAD_TOO_LARGE).await["error"],
         "plugins_invalid"
     );
 
@@ -186,7 +186,7 @@ async fn plugin_rest_and_mcp_share_the_local_registry() {
     let install = |encoded| json!({"id":"animation","version":"0.1.0","platform":"linux-x86_64","archive_base64":encoded});
     let bad = post(&api, "/plugins/install", install("eHl6")).await;
     assert_eq!(
-        payload(bad, StatusCode::BAD_REQUEST).await["code"],
+        payload(bad, StatusCode::BAD_REQUEST).await["error"],
         "plugins_integrity"
     );
     let none = send(&api, Method::GET, "/plugins", Body::empty(), None).await;
@@ -210,7 +210,7 @@ async fn plugin_rest_and_mcp_share_the_local_registry() {
     )
     .await;
     assert_eq!(
-        payload(denied, StatusCode::FORBIDDEN).await["code"],
+        payload(denied, StatusCode::FORBIDDEN).await["error"],
         "plugins_scope"
     );
     let enabled = post(
@@ -227,7 +227,7 @@ async fn plugin_rest_and_mcp_share_the_local_registry() {
     )
     .await;
     assert_eq!(
-        payload(extra, StatusCode::BAD_REQUEST).await["code"],
+        payload(extra, StatusCode::BAD_REQUEST).await["error"],
         "plugins_invalid"
     );
     assert_eq!(
