@@ -488,7 +488,7 @@ pub(crate) mod tests {
         let backup = Connection::open_with_flags(data.join(format!("{}.schema-3.bak", index::FILE)), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(backup.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 3);
         assert_eq!(backup.query_row("SELECT COUNT(*) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 2);
-        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 4);
+        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 5);
     }
 
     #[test]

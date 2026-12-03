@@ -32,7 +32,35 @@ pub(crate) struct Work {
     pub(crate) purpose: Option<String>,
 }
 
+pub(super) fn valid_recipe_cfg(cfg: f64) -> bool {
+    (0.0..=f64::from(f32::MAX)).contains(&cfg)
+}
+
+pub(super) fn valid_recipe_sampler(sampler: &str) -> bool {
+    !sampler.trim().is_empty() && sampler.len() <= 128 && !sampler.contains('\0')
+}
+
+#[derive(Default)]
+pub(super) struct RecipeSearchFields<'a> {
+    pub(super) steps: Option<u32>,
+    pub(super) sampler: Option<&'a str>,
+    pub(super) cfg: Option<f64>,
+}
+
 impl Work {
+    pub(super) fn recipe_search_fields(&self) -> RecipeSearchFields<'_> {
+        RecipeSearchFields {
+            steps: self.recipe.get("steps").and_then(Value::as_u64)
+                .and_then(|steps| u32::try_from(steps).ok()).filter(|&steps| steps > 0),
+            sampler: self.recipe.get("sampler").and_then(Value::as_str)
+                .filter(|sampler| valid_recipe_sampler(sampler)),
+            // Recipe.guidance is f32. Store that engine value losslessly in SQLite REAL.
+            cfg: self.recipe.get("guidance").and_then(Value::as_f64)
+                .filter(|&cfg| valid_recipe_cfg(cfg))
+                .map(|cfg| f64::from(cfg as f32)),
+        }
+    }
+
     pub(super) fn negative_prompt(&self) -> Result<Option<&str>, LibraryError> {
         match self.recipe.get("negative") {
             None | Some(Value::Null) => Ok(None),
