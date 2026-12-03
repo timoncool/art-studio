@@ -1,0 +1,188 @@
+import { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Lightbox from "../src/components/viewer/Lightbox";
+import { itemOfWork } from "../src/components/viewer/lightboxLogic";
+import { BASE } from "../src/lib/api";
+import type { Work, WorkSummary } from "../src/lib/art";
+import en from "../src/locales/en.json";
+
+vi.mock("../src/components/canvas/canvasStore", () => ({ useCanvasAvailability: () => false }));
+
+const tiles = ["first", "second", "third"].map((id, index): WorkSummary => ({
+  id, prompt: id, width: 64, height: 48, created_at: index + 1, operation: "generate",
+  model: "fixture", seed: index, task: index < 2 ? "pair" : null, parent: null,
+  favorite: false, disliked: false,
+}));
+
+const request = vi.fn(async (url: string, options: RequestInit) => {
+  const tile = tiles.find(({ id }) => url === `${BASE}/works/${id}`);
+  if (!tile || (options.method && options.method !== "GET")) throw new Error(`Unexpected request: ${url}`);
+  const work: Work = {
+    ...tile, file: `${tile.id}.png`, recipe: { model: tile.model }, parent: undefined,
+    task: tile.task ?? undefined, project: tile.project ?? undefined,
+    origin: { engine: "fixture", engine_version: "1", model: tile.model, family: "fixture", place: "local", seed: tile.seed, settings: {} },
+    timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 },
+  };
+  return new Response(JSON.stringify(work));
+});
+
+let root: Root;
+let host: HTMLDivElement;
+
+beforeEach(() => {
+  request.mockClear();
+  vi.stubGlobal("fetch", request);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+const viewer = () => document.querySelector<HTMLDivElement>(".lx-overlay");
+const film = () => [...document.querySelectorAll<HTMLButtonElement>(".lx-film")];
+const button = (label: string) => viewer()!.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+const click = (target: HTMLButtonElement) => act(async () => { target.focus(); target.click(); });
+const key = async (key: string, code = key) => {
+  const event = new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true });
+  await act(async () => { document.activeElement!.dispatchEvent(event); });
+  return event.defaultPrevented;
+};
+
+function expectFrame(id: string, position: number, count: number) {
+  expect(viewer()?.getAttribute("aria-label")).toBe(id);
+  expect(film()).toHaveLength(count);
+  const current = film().filter((tile) => tile.hasAttribute("aria-current"));
+  expect(current).toEqual([film()[position - 1]]);
+  expect(current[0].getAttribute("aria-current")).toBe("true");
+  expect(current[0].getAttribute("aria-label")).toBe(`Picture ${position} of ${count}`);
+  expect(current[0].classList.contains("on")).toBe(true);
+}
+
+async function mount() {
+  const i18n = createInstance();
+  await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+  const selected = vi.fn();
+  const closed = vi.fn();
+  let refresh!: (items: WorkSummary[], selectedByOwner?: string) => void;
+
+  function Fixture() {
+    const [items, setItems] = useState(tiles);
+    const [id, setId] = useState(tiles[0].id);
+    const [open, setOpen] = useState(false);
+    refresh = (entries, selectedByOwner) => {
+      setItems(entries);
+      if (selectedByOwner !== undefined) setId(selectedByOwner);
+    };
+    return <>
+      <button type="button" onClick={() => setOpen(true)}>Open tile</button>
+      {open && <Lightbox items={items.map(itemOfWork)} currentId={id}
+        onChange={(next) => { selected(next); setId(next); }} onClose={() => { closed(); setOpen(false); }}
+        feedback={<input aria-label="Fixture text" />} />}
+    </>;
+  }
+
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><Fixture /></I18nextProvider>));
+  const opener = host.querySelector("button")!;
+  await click(opener);
+  expect(document.activeElement).toBe(viewer());
+  return { opener, selected, closed, refresh: (items: WorkSummary[], selectedByOwner?: string) => act(async () => refresh(items, selectedByOwner)) };
+}
+
+describe("the viewer film strip", () => {
+  it("toggles with T, navigates with both arrows and returns focus on Escape", async () => {
+    const { opener, selected, closed } = await mount();
+    expectFrame("first", 1, 3);
+    expect(film()[2].classList.contains("apart")).toBe(true);
+    film()[0].focus();
+    await key("ArrowRight");
+    expectFrame("second", 2, 3);
+
+    film()[1].focus();
+    const toggle = button(en.viewer.strip.toggle);
+    const requestsBeforeToggle = request.mock.calls.length;
+    expect(request.mock.calls.map(([url]) => url)).toEqual([`${BASE}/works/first`, `${BASE}/works/second`]);
+    await key("t", "KeyT");
+    expect(film()).toHaveLength(0);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
+    await key("t", "KeyT");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expectFrame("second", 2, 3);
+    expect(request).toHaveBeenCalledTimes(requestsBeforeToggle);
+    expect(selected.mock.calls).toEqual([["second"]]);
+
+    await key("ArrowLeft");
+    expectFrame("first", 1, 3);
+    expect(selected.mock.calls).toEqual([["second"], ["first"]]);
+    await key("Escape");
+    expect(closed).toHaveBeenCalledOnce();
+    expect(viewer()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("leaves the arrows to text fields and to another modal's controls", async () => {
+    const { selected } = await mount();
+    viewer()!.querySelector("input")!.focus();
+    expect(await key("ArrowRight")).toBe(false);
+    expect(selected).not.toHaveBeenCalled();
+
+    const modal = document.createElement("div");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    const control = modal.appendChild(document.createElement("button"));
+    host.append(modal);
+    control.focus();
+    expect(await key("ArrowRight")).toBe(false);
+    expect(await key("ArrowLeft")).toBe(false);
+    expectFrame("first", 1, 3);
+    expect(selected).not.toHaveBeenCalled();
+  });
+
+  it("keeps the comparison pair and leaves its divider arrows in Compare", async () => {
+    const { selected } = await mount();
+    await click(button(en.viewer.compare.toggle));
+    const picker = viewer()!.querySelector<HTMLSelectElement>(".lx-cmp-pick select")!;
+    const divider = viewer()!.querySelector<HTMLElement>('[role="slider"]')!;
+    expect(picker.value).toBe("second");
+    divider.focus();
+    await key("ArrowRight");
+    expect(divider.getAttribute("aria-valuenow")).toBe("55");
+    await key("t", "KeyT");
+    expect(film()).toHaveLength(0);
+    await key("t", "KeyT");
+    expectFrame("first", 1, 3);
+    expect(picker.isConnected).toBe(true);
+    expect(picker.value).toBe("second");
+    expect(divider.getAttribute("aria-valuenow")).toBe("55");
+    expect(selected).not.toHaveBeenCalled();
+  });
+
+  it("tracks the active ID across replaced tiles and respects the owner's removal fallback", async () => {
+    const { opener, selected, closed, refresh } = await mount();
+    await key("ArrowRight");
+    const reads = request.mock.calls.length;
+    await refresh([tiles[1], tiles[0], tiles[2]].map((tile) => ({ ...tile })));
+    expectFrame("second", 1, 3);
+    expect(request).toHaveBeenCalledTimes(reads);
+
+    await refresh([{ ...tiles[2] }, { ...tiles[0] }], "third");
+    expectFrame("third", 1, 2);
+    expect(selected.mock.calls).toEqual([["second"]]);
+    expect(closed).not.toHaveBeenCalled();
+
+    await refresh([{ ...tiles[0] }]);
+    expect(closed).toHaveBeenCalledOnce();
+    expect(viewer()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+});

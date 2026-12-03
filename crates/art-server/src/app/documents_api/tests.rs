@@ -105,6 +105,34 @@ async fn loose_work_read_has_no_project_and_first_edits_share_one_project() {
 }
 
 #[tokio::test]
+async fn opening_oversized_or_corrupt_work_does_not_create_a_project() {
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let work = state.library.add(new_work("invalid media", 70)).unwrap();
+    let image = state.library.image(&work.id).unwrap();
+    let router = routes(state);
+    let projects = root.path().join("data/projects");
+
+    let mut oversized = Vec::new();
+    let mut encoder = png::Encoder::new(&mut oversized, 8192, 8192);
+    encoder.set_color(png::ColorType::Rgba);
+    // The decoded size limit is checked before any pixel data is read.
+    drop(encoder.write_header().unwrap());
+
+    for (bytes, expected_status, expected_code) in [
+        (oversized.as_slice(), StatusCode::PAYLOAD_TOO_LARGE, "document_limit"),
+        (b"broken".as_slice(), StatusCode::INTERNAL_SERVER_ERROR, "document_storage"),
+    ] {
+        std::fs::write(&image, bytes).unwrap();
+        let (status, _, reply) = call(
+            &router, Method::POST, "/documents", "a", None, json!({"work_id": work.id}),
+        ).await;
+        assert_eq!((status, reply["error"].as_str()), (expected_status, Some(expected_code)), "{reply}");
+        assert!(!projects.try_exists().unwrap() || std::fs::read_dir(&projects).unwrap().next().is_none());
+    }
+}
+
+#[tokio::test]
 async fn layered_ora_reopens_exactly_and_export_never_overwrites() {
     let root = tempfile::tempdir().unwrap();
     let state = AppState::new(root.path());
@@ -112,10 +140,57 @@ async fn layered_ora_reopens_exactly_and_export_never_overwrites() {
     let (status, _, invalid) = call(&router, Method::POST, "/documents", "a", None, json!({"ora_base64": STANDARD.encode(b"not ora")})).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(invalid["error"], "ora_not_ora");
+
+    let broken_path = root.path().join("broken.ora");
+    let mut broken = zip::ZipWriter::new(std::fs::File::create(&broken_path).unwrap());
+    broken.start_file("mimetype", zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)).unwrap();
+    broken.write_all(b"image/openraster").unwrap();
+    broken.finish().unwrap();
+    let broken_bytes = std::fs::read(&broken_path).unwrap();
+    let (status, _, invalid) = call(&router, Method::POST, "/documents", "a", None,
+        json!({"ora_base64": STANDARD.encode(&broken_bytes)})).await;
+    assert_eq!((status, invalid["error"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("ora_broken")));
+    assert_eq!(std::fs::read(broken_path).unwrap(), broken_bytes);
     assert!(!root.path().join("data/projects").exists() || std::fs::read_dir(root.path().join("data/projects")).unwrap().count() == 0);
-    let (path, opened) = open_fixture(&router).await;
+    let query = crate::library::Query { limit: 1, ..Default::default() };
+    assert!(state.library.list(&query).unwrap().works.is_empty());
+
+    let mut mask_png = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut mask_png, 2, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.write_header().unwrap().write_image_data(&[255, 255, 255, 0, 255, 255, 255, 128]).unwrap();
+    }
+    let mut fixture = layered();
+    for (index, op) in [
+        CompositeOp::SrcOver, CompositeOp::Screen, CompositeOp::Overlay, CompositeOp::Darken,
+        CompositeOp::Lighten, CompositeOp::HardLight, CompositeOp::SoftLight, CompositeOp::Difference,
+    ].into_iter().enumerate() {
+        let layer = OraNode::Layer(OraLayer {
+            name: format!("paint {index}"), x: index as i32, y: 1,
+            opacity: 0.75, visible: index % 2 == 0, op, png: png(2, 1, 100 + index as u8),
+        });
+        let node = if index == 0 {
+            OraNode::Stack(documents::masked("masked paint", layer, OraLayer {
+                name: "alpha mask".into(), x: 0, y: 1, opacity: 1.0, visible: true,
+                op: CompositeOp::SrcOver, png: mask_png.clone(),
+            }))
+        } else {
+            layer
+        };
+        fixture.stack.push(node);
+    }
+    let source = root.path().join("source.ora");
+    let source_bytes = documents::write(&fixture).unwrap();
+    std::fs::write(&source, &source_bytes).unwrap();
+    let (status, headers, opened) = call(&router, Method::POST, "/documents", "a", None,
+        json!({"ora_base64": STANDARD.encode(std::fs::read(&source).unwrap())})).await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    assert_eq!(headers[REV], "1");
     let pid = opened["pid"].as_str().unwrap();
     let id = opened["id"].as_str().unwrap();
+    let path = format!("/projects/{pid}/documents/{id}");
     let project_file = root.path().join("data/projects").join(pid).join("project.json");
     let on_disk: Value = serde_json::from_slice(&std::fs::read(project_file).unwrap()).unwrap();
     assert_eq!(on_disk["version"], 2);
@@ -140,14 +215,23 @@ async fn layered_ora_reopens_exactly_and_export_never_overwrites() {
     assert_eq!(status, StatusCode::OK, "{view}");
     assert_eq!(headers[REV], "2");
     assert_eq!(view["document"], document);
+    for (index, expected_png) in [(0, png(2, 1, 90)), (2, mask_png)] {
+        assert_eq!(view["document"]["stack"][index]["children"][0]["op"], "svg:dst-in");
+        let hash = documents::digest(&expected_png);
+        let request = Request::builder().uri(format!("{path}/media/{hash}")).body(Body::empty()).unwrap();
+        let response = reopened.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "mask in stack {index}");
+        assert_eq!(&to_bytes(response.into_body(), 1024).await.unwrap()[..], expected_png.as_slice());
+    }
     let target = root.path().join("preserved.ora");
     let export_path = format!("{path}/export");
     let args = json!({"path":target});
     assert_eq!(call(&reopened, Method::POST, &export_path, "a", None, args.clone()).await.0, StatusCode::OK);
     let contents = std::fs::read(&target).unwrap();
-    assert_eq!(documents::read(&contents).unwrap(), layered());
+    assert_eq!(documents::read(&contents).unwrap(), fixture);
     assert_eq!(call(&reopened, Method::POST, &export_path, "a", None, args).await.0, StatusCode::CONFLICT);
     assert_eq!(std::fs::read(target).unwrap(), contents);
+    assert_eq!(std::fs::read(source).unwrap(), source_bytes);
 }
 
 #[tokio::test]
@@ -399,7 +483,16 @@ async fn stale_project_revision_does_not_replace_a_queued_save() {
 
 #[test]
 fn project_exchange_copies_canvas_only_works_and_imports_a_pre_canvas_archive() {
+    const CHILD: &str = "ART_TEST_ARCHIVE_WORKSPACE_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "app::documents_api::tests::project_exchange_copies_canvas_only_works_and_imports_a_pre_canvas_archive", "--nocapture"])
+            .env(CHILD, "1").output().unwrap();
+        assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        return;
+    }
     let root = tempfile::tempdir().unwrap();
+    tempfile::env::override_temp_dir(&root.path().join("unavailable")).unwrap();
     let data = root.path().join("data");
     let projects = Projects::new(&data);
     let library = crate::library::Library::new(data.clone());
@@ -421,6 +514,7 @@ fn project_exchange_copies_canvas_only_works_and_imports_a_pre_canvas_archive() 
     drop(zip);
     assert_eq!(projects.export(&library, &opened.pid, &archive).unwrap_err().code(), "project_export_exists");
     let imported = projects.import(&library, &archive).unwrap();
+    assert!(std::fs::read_dir(&data).unwrap().all(|entry| !entry.unwrap().file_name().to_string_lossy().starts_with(".canvas-import-")));
     for copy in [duplicate, imported] {
         assert_eq!((copy.works, copy.missing), (1, 1));
         let view = projects.canvas_get(&copy.project.id, &opened.id, None).unwrap();
@@ -436,7 +530,9 @@ fn project_exchange_copies_canvas_only_works_and_imports_a_pre_canvas_archive() 
     zip.start_file("manifest.json", zip::write::SimpleFileOptions::default()).unwrap();
     zip.write_all(br#"{"format":"art-studio-project","version":1,"exported_at":1,"project":{"version":1,"name":"Legacy","created_at":1,"opened_at":1,"changed_at":1},"works":[]}"#).unwrap();
     zip.finish().unwrap();
-    let imported = projects.import(&library, &legacy).unwrap();
+    let legacy_data = root.path().join("legacy-data");
+    let imported = Projects::new(&legacy_data).import(&crate::library::Library::new(legacy_data.clone()), &legacy).unwrap();
+    assert_eq!(std::fs::read_dir(&legacy_data).unwrap().count(), 1);
     assert!(imported.project.project.canvas.is_empty());
     assert_eq!(imported.project.project.version, 1);
     let reopened = Projects::new(&data);
@@ -487,6 +583,67 @@ fn import_rejects_a_snapshot_over_budget_even_with_only_one_distinct_png() {
     let error = projects.import(&library, &file).unwrap_err();
     assert!(matches!(error, ProjectError::ArchiveInvalid(detail) if detail.ends_with(": media size")));
     assert_eq!(std::fs::read_dir(data.join("projects")).unwrap().count(), 1);
+}
+
+#[test]
+fn import_rejects_invalid_merged_pngs_before_publishing_project_or_works() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    let projects = Projects::new(&data);
+    let library = crate::library::Library::new(data.clone());
+    let work = library.add(new_work("archive work", 71)).unwrap();
+    let work_png = std::fs::read(library.image(&work.id).unwrap()).unwrap();
+    let opened = projects.canvas_open_ora(None, &documents::write(&layered()).unwrap()).unwrap();
+    let mut project = projects.get(&opened.pid).unwrap().project;
+    let mut canvas = std::mem::take(&mut project.canvas);
+    project.version = 1;
+
+    let grayscale = |width, height, depth, pixels: &[u8]| {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(depth);
+        encoder.write_header().unwrap().write_image_data(pixels).unwrap();
+        bytes
+    };
+    let mut incomplete = png(3, 2, 7);
+    incomplete.truncate(incomplete.len() - 12);
+    let cases = [
+        ("16-bit", grayscale(3, 2, png::BitDepth::Sixteen, &[0; 12])),
+        ("decoded-budget", grayscale(8192, 4097, png::BitDepth::Eight, &vec![0; 8192 * 4097])),
+        ("incomplete", incomplete),
+        ("wrong-dimensions", png(2, 3, 7)),
+    ];
+    for (name, bytes) in cases {
+        let hash = documents::digest(&bytes);
+        let step = &mut canvas.get_mut(&opened.id).unwrap().steps[0];
+        step.info.preview = hash.clone();
+        step.document.merged = hash.clone();
+        step.document.stack.clear();
+        let manifest = json!({
+            "format":"art-studio-project", "version":2, "exported_at":0, "project":project, "works":[{"work":work}],
+            "canvas":{"version":1,"documents":canvas},
+        });
+        let file = root.path().join(format!("{name}.zip"));
+        let mut archive = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+        let entry = format!("canvas/{hash}.png");
+        for (path, bytes) in [
+            ("manifest.json", serde_json::to_vec(&manifest).unwrap().as_slice()),
+            ("works/00000.png", work_png.as_slice()),
+            (entry.as_str(), bytes.as_slice()),
+        ] {
+            archive.start_file(path, zip::write::SimpleFileOptions::default()).unwrap();
+            archive.write_all(bytes).unwrap();
+        }
+        archive.finish().unwrap();
+        let error = projects.import(&library, &file).unwrap_err();
+        assert!(matches!(error, ProjectError::ArchiveInvalid(ref detail) if detail == &entry), "{name}: {error:?}");
+        assert_eq!(std::fs::read_dir(data.join("projects")).unwrap().count(), 1, "{name}");
+        let works = library.list(&crate::library::Query { limit: 10, ..Default::default() }).unwrap().works;
+        assert_eq!(works.len(), 1, "{name}");
+        assert_eq!(works[0].id, work.id, "{name}");
+        assert!(std::fs::read_dir(&data).unwrap().all(|entry| !entry.unwrap().file_name().to_string_lossy().starts_with(".canvas-import-")), "{name}");
+    }
 }
 
 #[tokio::test]

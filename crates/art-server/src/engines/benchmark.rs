@@ -1,23 +1,23 @@
 //! "Check this machine": a short run of every model that can run here, with the time of its steps, the load and the
 //! peak memory, written as a report to copy into a discussion. Where a family has a path the engine can switch
-//! (flash attention) the run is made both ways, and a path that is slower on this card is switched off for it.
+//! (flash attention) the run is made both ways; only a verified comparison can recommend a different setting.
 
 use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use art_engine_api::{CancelFlag, CancelKind, EngineError, Operation, Pixels, Progress, Request, Sink};
+use art_engine_api::{CancelFlag, CancelKind, EngineError, Operation, Output, Pixels, Progress, Request, Sink};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use super::Engines;
+use super::{Engines, Model};
 use crate::models::{self, Card};
 
 pub(crate) const FILE: &str = "benchmark.json";
 
 /// The family parameters that are a path of the engine, not a setting of the picture: the run is made with each
-/// value, and the faster one is kept for the family.
+/// value, and the alternate is kept only when verified to be clearly faster.
 pub(crate) const PATH_PARAMS: &[&str] = &["flash_attention"];
 
 /// A path is switched off only when the run without it has steps this many times faster: noise is not a verdict.
@@ -25,8 +25,12 @@ pub(crate) const SLOWER_BY: f64 = 1.3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Run {
-    /// The path setting this run had, `flash_attention=true`; none for the run with the family's own defaults.
+    /// The requested path, `flash_attention=true`; none for the run with the family's own defaults.
     pub(crate) path: Option<String>,
+    #[serde(default)]
+    path_evidence: Option<PathEvidence>,
+    #[serde(default)]
+    path_verified: Option<bool>,
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) steps: u32,
@@ -35,6 +39,58 @@ pub(crate) struct Run {
     pub(crate) decode_ms: u64,
     pub(crate) ms_per_step: f64,
     pub(crate) peak_vram_bytes: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct PathEvidence {
+    engine_build: String,
+    backend: String,
+    recipe: String,
+    seed: u64,
+    timing_interval: String,
+    applied: Map<String, Value>,
+}
+
+impl PathEvidence {
+    fn read(engines: &Engines, model: &Model, request: &Request, output: &Output) -> Option<Self> {
+        // Only explicit adapter readback describes the applied path and the interval covered by steps_ms.
+        let resolved = output.settings.get("resolved")?;
+        let applied = resolved.get("applied")?.as_object()?;
+        if output.seed != request.seed
+            || (output.image.width, output.image.height) != (request.width, request.height)
+            || resolved.get("steps")?.as_u64()? != u64::from(request.steps)
+        {
+            return None;
+        }
+        let identifier = |key| {
+            resolved.get(key)?.as_str().filter(|value| !value.trim().is_empty()).map(str::to_owned)
+        };
+        let entry = engines.entries().iter().find(|entry| entry.id == model.engine)?;
+        let engine_build = entry.engine.run_build(output).filter(|value| !value.trim().is_empty())?;
+        Some(Self {
+            engine_build,
+            backend: identifier("backend")?,
+            recipe: identifier("recipe")?,
+            seed: output.seed,
+            timing_interval: identifier("timing_interval")?,
+            applied: applied.iter()
+                .filter(|(key, value)| PATH_PARAMS.contains(&key.as_str()) && value.is_boolean())
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+        })
+    }
+}
+
+fn matched_path(base: &Run, variant: &Run, key: &str, requested: bool) -> bool {
+    let (Some(base_evidence), Some(variant_evidence)) = (&base.path_evidence, &variant.path_evidence) else { return false };
+    (base.width, base.height, base.steps) == (variant.width, variant.height, variant.steps)
+        && base_evidence.engine_build == variant_evidence.engine_build
+        && base_evidence.backend == variant_evidence.backend
+        && base_evidence.recipe == variant_evidence.recipe
+        && base_evidence.seed == variant_evidence.seed
+        && base_evidence.timing_interval == variant_evidence.timing_interval
+        && base_evidence.applied.get(key).and_then(Value::as_bool) == Some(!requested)
+        && variant_evidence.applied.get(key).and_then(Value::as_bool) == Some(requested)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -91,52 +147,56 @@ impl Sink for Quiet<'_> {
     fn preview(&mut self, _image: &Pixels) {}
 }
 
-fn one_run(engines: &Engines, card: &Card, cancel: &CancelFlag, progress: &(dyn Fn(Value) + Send + Sync), path: Option<(&str, bool)>) -> Result<Run, EngineError> {
-    let resolved = models::resolve(engines, &card.id).ok_or_else(|| EngineError::UnknownFamily { family: card.family.clone() })?;
-    let (width, height, steps) = short_run(card);
-    let mut request = Request::new(card.family.clone(), Operation::Create, "a lighthouse on a cliff at dusk", width, height, steps, 1);
-    request.guidance = card.defaults.guidance;
-    request.sampler = card.defaults.sampler.clone();
-    request.scheduler = card.defaults.scheduler.clone();
-    // every path is named by the run, so the choices of an earlier check do not decide what this one measures
-    for param in card.params.iter().filter(|param| PATH_PARAMS.contains(&param.key.as_str())) {
-        let value = match path {
-            Some((key, value)) if key == param.key => value,
-            _ => param.default.as_bool().unwrap_or(true),
-        };
-        request.raw.insert(param.key.clone(), json!(value));
-    }
-    let mut sink = Quiet { family: &card.family, progress };
-    let output = engines.run_phased(&resolved.model, &request, cancel, &mut sink, &|| {})?;
+/// The first run warms the setting and supplies load time, not comparison evidence.
+fn warmed(engines: &Engines, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut Quiet<'_>) -> Result<Run, EngineError> {
+    let cold = engines.run_phased(model, request, cancel, sink, &|| {})?;
+    let cold_load_ms = cold.timings.load_ms;
+    drop(cold);
+    let output = engines.run_phased(model, request, cancel, sink, &|| {})?;
     Ok(Run {
-        path: path.map(|(key, value)| format!("{key}={value}")),
-        width,
-        height,
-        steps,
-        load_ms: output.timings.load_ms,
+        path: None,
+        path_evidence: PathEvidence::read(engines, model, request, &output),
+        path_verified: None,
+        width: request.width,
+        height: request.height,
+        steps: request.steps,
+        load_ms: output.timings.load_ms.max(cold_load_ms),
         steps_ms: output.timings.steps_ms,
         decode_ms: output.timings.decode_ms,
-        ms_per_step: ms_per_step(output.timings.steps_ms, steps),
+        ms_per_step: ms_per_step(output.timings.steps_ms, request.steps),
         peak_vram_bytes: output.peak_vram_bytes,
     })
-}
-
-/// A run after one that is thrown away: the first run of a setting loads the model and warms the card, and
-/// comparing it with a later one would show a difference that is not the setting's. The load time of the first run
-/// is the one reported.
-fn warmed(engines: &Engines, card: &Card, cancel: &CancelFlag, progress: &(dyn Fn(Value) + Send + Sync), path: Option<(&str, bool)>) -> Result<Run, EngineError> {
-    let cold = one_run(engines, card, cancel, progress, path)?;
-    let mut run = one_run(engines, card, cancel, progress, path)?;
-    run.load_ms = run.load_ms.max(cold.load_ms);
-    Ok(run)
 }
 
 /// Measures one model: with the family's own defaults, and once more with the other value of every path the
 /// family has. The runs are made with the card to themselves (the queue runs one job at a time).
 fn measure(engines: &Engines, card: &Card, cancel: &CancelFlag, progress: &(dyn Fn(Value) + Send + Sync)) -> Result<FamilyResult, EngineError> {
     let mut result = FamilyResult { model: card.id.clone(), family: card.family.clone(), engine: card.engine.clone(), runs: Vec::new(), switched_off: Map::new(), failure: None };
-    let base = match warmed(engines, card, cancel, progress, None) {
-        Ok(run) => run,
+    let (width, height, steps) = short_run(card);
+    let mut request = Request::new(card.family.clone(), Operation::Create, "a lighthouse on a cliff at dusk", width, height, steps, 1);
+    request.guidance = card.defaults.guidance;
+    request.sampler = card.defaults.sampler.clone();
+    request.scheduler = card.defaults.scheduler.clone();
+    let paths = card.params.iter().filter(|param| PATH_PARAMS.contains(&param.key.as_str()) && param.kind == art_engine_api::ParamKind::Bool);
+    let mut sink = Quiet { family: &card.family, progress };
+    // Resolve the family and set once so both variants run on the same model.
+    let baseline = models::resolve(engines, &card.id)
+        .ok_or_else(|| EngineError::UnknownFamily { family: card.family.clone() })
+        .and_then(|resolved| {
+            // Explicit defaults keep a previous check from changing the baseline.
+            let mut variants = Vec::new();
+            for param in paths {
+                let default = param.default.as_bool().ok_or_else(|| EngineError::BadRequest {
+                    field: param.key.clone(), detail: "the engine must declare a boolean default".into(),
+                })?;
+                request.raw.insert(param.key.clone(), json!(default));
+                variants.push((&param.key, !default));
+            }
+            let base = warmed(engines, &resolved.model, &request, cancel, &mut sink)?;
+            Ok((resolved.model, base, variants))
+        });
+    let (model, base, variants) = match baseline {
+        Ok(baseline) => baseline,
         Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
         Err(error) => {
             use crate::app::Localize;
@@ -145,13 +205,16 @@ fn measure(engines: &Engines, card: &Card, cancel: &CancelFlag, progress: &(dyn 
         }
     };
     result.runs.push(base.clone());
-    for param in card.params.iter().filter(|param| PATH_PARAMS.contains(&param.key.as_str()) && param.kind == art_engine_api::ParamKind::Bool) {
-        let default = param.default.as_bool().unwrap_or(true);
-        let other = !default;
-        match warmed(engines, card, cancel, progress, Some((&param.key, other))) {
-            Ok(run) => {
-                if path_is_slow(base.ms_per_step, run.ms_per_step) {
-                    result.switched_off.insert(param.key.clone(), json!(other));
+    for (key, other) in variants {
+        let mut variant = request.clone();
+        variant.raw.insert(key.clone(), json!(other));
+        match warmed(engines, &model, &variant, cancel, &mut sink) {
+            Ok(mut run) => {
+                run.path = Some(format!("{key}={other}"));
+                let verified = matched_path(&base, &run, key, other);
+                run.path_verified = Some(verified);
+                if verified && path_is_slow(base.ms_per_step, run.ms_per_step) {
+                    result.switched_off.insert(key.clone(), json!(other));
                 }
                 result.runs.push(run);
             }
@@ -253,7 +316,22 @@ pub(crate) fn save(root: &Path, report: &Report) -> Result<(), String> {
 /// The report of the last check; a file that does not parse is an error.
 pub(crate) fn load(root: &Path) -> Result<Option<Report>, String> {
     match std::fs::read_to_string(root.join(FILE)) {
-        Ok(text) => serde_json::from_str(&text).map(Some).map_err(|e| format!("{}: {e}", root.join(FILE).display())),
+        Ok(text) => {
+            let mut report: Report = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", root.join(FILE).display()))?;
+            for result in &mut report.results {
+                let runs = &result.runs;
+                result.switched_off.retain(|key, value| {
+                    let (true, Some(requested), Some(base)) = (PATH_PARAMS.contains(&key.as_str()), value.as_bool(), runs.first()) else { return false };
+                    let path = format!("{key}={requested}");
+                    base.path.is_none() && runs.iter().skip(1).any(|run| {
+                        run.path.as_deref() == Some(path.as_str())
+                            && matched_path(base, run, key, requested)
+                            && path_is_slow(base.ms_per_step, run.ms_per_step)
+                    })
+                });
+            }
+            Ok(Some(report))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("{}: {e}", root.join(FILE).display())),
     }

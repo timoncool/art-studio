@@ -173,13 +173,45 @@ async fn plan_cells(deps: &Deps, record: &Record) -> Result<Vec<(usize, create::
         recipes
             .into_iter()
             .map(|(cell, recipe)| {
-                let planned = recipe_of(&recipe).and_then(|recipe| create::plan(recipe, &library, &engines, &assets, &prompts));
+                let planned = recipe_of(&recipe).and_then(|recipe| create::plan_cell(recipe, &library, &engines, &assets, &prompts));
                 planned.map(|planned| (cell, planned)).map_err(|error| GridsError::Cell(cell + 1, error))
             })
             .collect()
     })
     .await
     .map_err(|error| GridsError::File(error.to_string()))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn comparison_cells_queue_with_the_negative_only_where_guidance_uses_it() {
+        let root = tempfile::tempdir().unwrap();
+        let state = crate::app::AppState::new(root.path());
+        let deps = Deps {
+            jobs: state.jobs.clone(),
+            engines: std::sync::Arc::new(crate::engines::Engines::bare()),
+            library: state.library.clone(),
+            assets: state.assets.clone(),
+            previews: state.previews.clone(),
+            tasks: state.tasks.clone(),
+            prompts: state.prompts.clone(),
+        };
+        deps.jobs.set_paused(true).await;
+        let order: Order = serde_json::from_value(json!({
+            "base": { "model": "mock", "prompt": "bird", "negative": "blur", "width": 64, "height": 64, "steps": 1 },
+            "axes": [{ "kind": "value", "field": "guidance", "values": [1, 2] }],
+        })).unwrap();
+        let grid = create(&deps, root.path(), order).await.unwrap();
+        for (cell, expected) in [Value::Null, json!("blur")].into_iter().enumerate() {
+            let id = grid["cells"][cell]["task"].as_str().unwrap();
+            let task = create::task_view(&deps, id).await.unwrap();
+            assert_eq!(task["recipe"]["guidance"].as_f64(), Some((cell + 1) as f64));
+            assert_eq!(task["recipe"]["negative"], expected);
+        }
+    }
 }
 
 /// POST /grids/plan: the cells, the time they add up to, the most memory one of them takes and how many models

@@ -315,13 +315,14 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   }
   const wanted = family && !diagnostics ? wantedOf(family, null) : null;
   const variant = diagnostics ? family?.variants.find((one) => one.quant === diagnostics.quant) : wanted?.variant;
+  const fit = family && (variant || wanted) ? fitOf(family, variant ?? null) : null;
   const gb = family ? leastGb(family.memory_min_bytes) : null;
   return (
     <div className="fm-fit">
       <CatalogueState />
-      {family && (variant || wanted || gb !== null) && (
+      {(fit || gb !== null) && (
         <div className="fm-fit-line">
-          {(variant || wanted) && <StatusLine view={fitOf(family, variant ?? null)} />}
+          {fit && <StatusLine view={fit} />}
           {gb !== null && <span className="cr-muted">{t("models.families.memory", { gb })}</span>}
         </div>
       )}

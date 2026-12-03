@@ -44,6 +44,8 @@ const linearSrgb = Float64Array.from({ length: 256 }, (_, byte) => {
   return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 });
 
+// Straight sRGB RGBA in, alpha-weighted L8 out. Hue ± tolerance is inclusive and wraps in degrees;
+// 0° tolerance matches only the target, and 180° spans the circle. Minimum OKLab chroma is inclusive.
 export function hueCoverage(
   width: number, height: number, rgba: Uint8Array | Uint8ClampedArray,
   options: { hue: number; tolerance: number; minChroma: number },
@@ -59,7 +61,7 @@ export function hueCoverage(
     throw new RangeError("selection_hue_options");
   }
 
-  const target = ((hue % 360) + 360) % 360;
+  const target = hue % 360;
   const result = new Uint8Array(length);
   for (let index = 0; index < length; index++) {
     const offset = 4 * index;
@@ -77,8 +79,8 @@ export function hueCoverage(
     const b = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
     if (Math.hypot(a, b) < minChroma) continue;
 
-    const angle = (Math.atan2(b, a) * (180 / Math.PI) + 360) % 360;
-    const difference = Math.abs(angle - target);
+    const angle = Math.atan2(b, a) * (180 / Math.PI);
+    const difference = Math.abs(angle - target) % 360;
     if (Math.min(difference, 360 - difference) <= tolerance) result[index] = alpha;
   }
   return result;

@@ -16,10 +16,11 @@ use sha2::{Digest, Sha256};
 
 use super::exact_duplicates::{ExactDuplicateCursor, ExactDuplicateGroup, ExactDuplicateGroupsPage};
 use super::files;
+use super::search_expression::MATCH_MEMBERSHIP;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
 
-const SCHEMA: i32 = 6;
+const SCHEMA: i32 = 7;
 pub(super) const FILE: &str = "library.db";
 const PENDING_BACKUP: &str = "library.db.backup-pending";
 
@@ -206,6 +207,14 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
     }
     if from < 6 {
         conn.execute_batch("ALTER TABLE works ADD COLUMN exact_pixel_digest TEXT;").map_err(failed)?;
+    }
+    if from < 7 {
+        conn.execute_batch(
+            "CREATE INDEX works_pending_fingerprint_id ON works(id COLLATE BINARY)
+                 WHERE exact_pixel_digest IS NULL AND purpose IS NULL;
+             CREATE INDEX works_pending_fingerprint_project_id ON works(project, id COLLATE BINARY)
+                 WHERE exact_pixel_digest IS NULL AND purpose IS NULL;",
+        ).map_err(failed)?;
         conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
     }
     Ok(())
@@ -469,7 +478,7 @@ impl RandomOrder {
             let n = i64::from_be_bytes(bytes[41..49].try_into().expect("8-byte cursor row number"));
             Ok((scope, (rank, Reverse(n))))
         }).transpose()?;
-        let scope = query.random_scope(seed).map_err(RandomPagingError::Library)?;
+        let scope = query.paging_scope(Some(seed)).map_err(RandomPagingError::Library)?;
         if decoded.as_ref().is_some_and(|(prior_scope, _)| *prior_scope != scope) {
             return Err(RandomPagingError::Mismatch);
         }
@@ -487,7 +496,7 @@ impl RandomOrder {
 }
 
 impl Query {
-    fn random_scope(&self, seed: u32) -> Result<[u8; 32], LibraryError> {
+    fn paging_scope(&self, random_seed: Option<u32>) -> Result<[u8; 32], LibraryError> {
         let mut normalized = self.clone();
         normalized.model.sort_unstable();
         normalized.model.dedup();
@@ -509,7 +518,7 @@ impl Query {
             Value::Text(value) => value.into(),
             _ => unreachable!("work filters bind only integers, reals and text"),
         }).collect();
-        let binding = serde_json::to_vec(&(seed, clause, bindings))
+        let binding = serde_json::to_vec(&(random_seed, clause, bindings))
             .map_err(|error| LibraryError::Index(error.to_string()))?;
         Ok(Sha256::digest(binding).into())
     }
@@ -617,8 +626,8 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
         clauses.push("purpose IS NULL");
     }
     if let Some(expression) = &query.expression {
-        clauses.push("n IN (SELECT rowid FROM works_text WHERE works_text MATCH ?)");
-        values.push(expression.0.clone().into());
+        clauses.push(expression.0.predicate.as_str());
+        values.extend(expression.0.matches.iter().cloned().map(Value::from));
     } else if let Some(text) = query.text.as_deref().filter(|text| !text.trim().is_empty()) {
         let mut words: Vec<_> = text.split(|character: char| !character.is_alphanumeric())
             .filter(|word| !word.is_empty())
@@ -626,7 +635,7 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
             .collect();
         if let Some(last) = words.last_mut() {
             last.push('*');
-            clauses.push("n IN (SELECT rowid FROM works_text WHERE works_text MATCH ?)");
+            clauses.push(MATCH_MEMBERSHIP);
             values.push(words.join(" AND ").into());
         } else {
             clauses.push("0");
@@ -913,6 +922,60 @@ pub(super) fn list_random(
     };
     transaction.commit().map_err(failed)?;
     Ok((works, next_cursor))
+}
+
+const DATE_CURSOR_VERSION: u8 = 2;
+const DATE_CURSOR_BYTES: usize = 49;
+
+pub(super) fn list_date(
+    conn: &Connection,
+    query: &Query,
+    cursor: Option<&str>,
+) -> Result<(Vec<Summary>, Option<String>), super::DatePagingError> {
+    use super::DatePagingError;
+
+    if query.before.is_some() {
+        return Err(DatePagingError::Mismatch);
+    }
+    let scope = query.paging_scope(None)?;
+    let (mut clause, mut values) = conditions(query, None, None)?;
+    if let Some(token) = cursor {
+        if token.len() != (DATE_CURSOR_BYTES * 4).div_ceil(3) {
+            return Err(DatePagingError::InvalidCursor);
+        }
+        let bytes = URL_SAFE_NO_PAD.decode(token).map_err(|_| DatePagingError::InvalidCursor)?;
+        let bytes: [u8; DATE_CURSOR_BYTES] = bytes.try_into().map_err(|_| DatePagingError::InvalidCursor)?;
+        if bytes[0] != DATE_CURSOR_VERSION {
+            return Err(DatePagingError::InvalidCursor);
+        }
+        if bytes[1..33] != scope {
+            return Err(DatePagingError::Mismatch);
+        }
+        let created_at = i64::from_be_bytes(bytes[33..41].try_into().expect("8-byte cursor timestamp"));
+        let n = i64::from_be_bytes(bytes[41..49].try_into().expect("8-byte cursor row number"));
+        clause.push_str(if clause.is_empty() { " WHERE " } else { " AND " });
+        clause.push_str("(created_at, n) < (?, ?)");
+        values.extend([created_at.into(), n.into()]);
+    }
+    values.push((i64::from(query.limit) + 1).into());
+    let mut statement = conn
+        .prepare_cached(&format!(
+            "SELECT {SUMMARY_COLUMNS} FROM works{clause} ORDER BY created_at DESC, n DESC LIMIT ?"
+        ))
+        .map_err(failed)?;
+    let rows = statement.query_map(params_from_iter(values), summary).map_err(failed)?;
+    let mut works = rows.collect::<Result<Vec<_>, _>>().map_err(failed)?;
+    let more = works.len() > query.limit as usize;
+    works.truncate(query.limit as usize);
+    let next = works.last().filter(|_| more).map(|work| {
+        let mut bytes = Vec::with_capacity(DATE_CURSOR_BYTES);
+        bytes.push(DATE_CURSOR_VERSION);
+        bytes.extend(scope);
+        bytes.extend((work.created_at as i64).to_be_bytes());
+        bytes.extend(work.n.to_be_bytes());
+        URL_SAFE_NO_PAD.encode(bytes)
+    });
+    Ok((works, next))
 }
 
 pub(super) fn list(conn: &Connection, query: &Query) -> Result<(Vec<Summary>, Option<i64>), LibraryError> {

@@ -201,7 +201,7 @@ fn xml_error(error: impl fmt::Display) -> OraError {
     OraError::Broken(format!("{STACK_XML}: {error}"))
 }
 
-pub(super) fn thumbnail(merged_png: &[u8]) -> Result<Vec<u8>, OraError> {
+pub(crate) fn check_merged_png_header(merged_png: &[u8]) -> Result<(), OraError> {
     let mut header = png::Decoder::new(Cursor::new(merged_png));
     let info = header
         .read_header_info()
@@ -213,7 +213,11 @@ pub(super) fn thumbnail(merged_png: &[u8]) -> Result<Vec<u8>, OraError> {
     if info.bit_depth != png::BitDepth::Eight {
         return Err(OraError::Broken(format!("{MERGED_IMAGE} must be an 8-bit PNG")));
     }
+    Ok(())
+}
 
+pub(super) fn thumbnail(merged_png: &[u8]) -> Result<Vec<u8>, OraError> {
+    check_merged_png_header(merged_png)?;
     let merged = image::load_from_memory_with_format(merged_png, image::ImageFormat::Png)
         .map_err(|error| match error {
             image::ImageError::Limits(_) => OraError::TooLarge(format!("{MERGED_IMAGE}: {error}")),

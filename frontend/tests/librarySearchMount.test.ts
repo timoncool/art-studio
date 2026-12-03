@@ -537,15 +537,19 @@ describe("work search mounted in Library", () => {
     expect(document.activeElement).toBe(tiles()[1]);
   });
 
-  it("pages the current Library search from the palette only while a cursor is available", async () => {
+  it("keeps the selected Library tile on page failure and focuses the first added tile after palette retry", async () => {
     useProjects.setState({ current: { id: "project-a", name: "Alpha", revision: 1, pinned: false, boards: [] } });
     const first = work("first", 4);
     const older = work('work["older"]', 3);
     const oldest = work("oldest", 2);
+    const last = work("last", 1);
     let finish!: (value: WorksPage) => void;
     const pending = new Promise<WorksPage>((resolve) => { finish = resolve; });
     const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([]))
-      .mockResolvedValueOnce(page([first], first.n)).mockReturnValueOnce(pending);
+      .mockResolvedValueOnce(page([first], first.n))
+      .mockReturnValueOnce(pending)
+      .mockRejectedValueOnce(new ArtError("index_failed", "Index unavailable", {}, {}, 500))
+      .mockResolvedValueOnce({ works: [oldest, last], next: null });
     await mount(PaletteFixture);
     typeWords("fox from:2026-07-14 to:2026-07-18");
     await keys(input(), "Enter");
@@ -556,23 +560,49 @@ describe("work search mounted in Library", () => {
     expect(paletteOption()?.textContent).toContain(label);
     expect(paletteOption()?.querySelector("kbd")).toBeNull();
     await keys(paletteInput(), "Enter");
-    expect(read.mock.calls.slice(2)).toEqual([[{
-      q: "fox", since: midnight(14), until: midnight(19) - 1, project: "project-a", limit: 60, before: first.n,
-    }, false]]);
+    const query = { q: "fox", since: midnight(14), until: midnight(19) - 1, project: "project-a", limit: 60 };
+    expect(read.mock.calls.slice(2)).toEqual([[{ ...query, before: first.n }, false]]);
+    const loadingButton = action(en.create.search.loadingMore);
+    expect(loadingButton?.getAttribute("aria-disabled")).toBe("true");
+    await click(loadingButton);
+    expect(read).toHaveBeenCalledTimes(3);
 
     await openPalette(label);
     expect(paletteOption()).toBeNull();
     await keys(paletteInput(), "Enter");
     expect(read).toHaveBeenCalledTimes(3);
     await keys(paletteInput(), "Escape");
-    await act(async () => finish({ works: [older, oldest], next: null }));
-    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([first.id, older.id, oldest.id]);
-    expect(document.activeElement).toBe(tiles()[1]);
+    await act(async () => finish({ works: [older], next: older.n }));
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([first.id, older.id]);
+    const [original, selectedTile] = tiles();
+    expect(document.activeElement).toBe(selectedTile);
+    const selection = selectedTile.closest(".lb-cell")!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await click(selection);
+    expect(selection.checked).toBe(true);
+
+    const moreButton = action(label);
+    expect(moreButton?.getAttribute("aria-disabled")).toBe("false");
+    await click(moreButton);
+    const continuation = { ...query, before: older.n };
+    expect(read.mock.calls.slice(3)).toEqual([[continuation, false]]);
+    expect(action(label)).toBeUndefined();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("index_failed");
+    expect(tiles()).toEqual([original, selectedTile]);
+    expect(selection.checked).toBe(true);
+    expect(document.activeElement).toBe(selectedTile);
+
+    await openPalette(en.create.search.retry);
+    expect(paletteOption()?.textContent).toContain(en.create.search.retry);
+    await keys(paletteInput(), "Enter");
+    expect(read.mock.calls.slice(3)).toEqual([[continuation, false], [continuation, false]]);
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([first.id, older.id, oldest.id, last.id]);
+    expect(document.activeElement).toBe(tiles()[2]);
+    expect(action(en.create.search.retry)).toBeUndefined();
 
     await openPalette(label);
     expect(paletteOption()).toBeNull();
     await keys(paletteInput(), "Enter");
-    expect(read).toHaveBeenCalledTimes(3);
+    expect(read).toHaveBeenCalledTimes(5);
   });
 
   it("retries from the palette without stealing focus after a project change and unregisters on unmount", async () => {

@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useCanvas } from "../src/components/canvas/canvasStore";
 import { useCreate } from "../src/components/create/createStore";
+import { fromWorks } from "../src/components/create/taskViews";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch } from "../src/components/library/librarySearch";
 import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
@@ -189,4 +190,54 @@ it("replays the saved Upscale once from the filtered Library and follows its job
   await click(button(en.a11y.close));
   expect(viewer()).toBeNull();
   expect(document.activeElement).toBe(opener);
+});
+
+it("does not substitute another saved Upscale when the open Library work is missing at replay", async () => {
+  const stale = row(firstId, 3);
+  const other = row(nextId, 2);
+  const otherWork = {
+    ...savedWork(other),
+    recipe: { ...recipe, source_work: resultId, source: { work: resultId } },
+  };
+  const tasks = fromWorks([other]);
+  useCreate.setState({ tasks, activeTask: other.id, activeUnit: 0 });
+
+  const missingDetail = "The requested work was not found.";
+  const posts: { path: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const url = new URL(input, "http://test.invalid");
+    if (init?.method === "POST") {
+      const body = JSON.parse(String(init.body));
+      posts.push({ path: url.pathname, body });
+      if (url.pathname === "/tasks" && body.work_id === stale.id) {
+        return Response.json({ error: "work_not_found", detail: missingDetail }, { status: 404 });
+      }
+    } else {
+      if (url.pathname === "/works") {
+        return Response.json({ works: [stale, other], next: null, facets: {
+          total: 2, model: [], operation: [{ value: "upscale", count: 2 }], project: [], favorite: [], disliked: [],
+        } });
+      }
+      if (url.pathname === `/works/${stale.id}`) return Response.json(savedWork(stale));
+      if (url.pathname === `/works/${other.id}`) return Response.json(otherWork);
+    }
+    throw new Error(`Unexpected request to ${url.pathname}`);
+  });
+  const openEvents = vi.fn();
+  vi.stubGlobal("EventSource", openEvents);
+
+  await mount();
+  await click(host.querySelector(`[data-work-id="${other.id}"]`));
+  expect(exact()).toBeTruthy();
+  await click(button(en.viewer.previous));
+  expect(viewer()?.getAttribute("aria-label")).toBe(stale.prompt);
+  await click(exact(), true);
+
+  expect(posts).toEqual([{ path: "/tasks", body: { kind: "image_upscale_replay", work_id: stale.id, project } }]);
+  expect(openEvents).not.toHaveBeenCalled();
+  expect(useCreate.getState()).toMatchObject({ activeTask: other.id, activeUnit: 0, submitError: missingDetail });
+  expect(useCreate.getState().tasks).toEqual(tasks);
+  expect(appState().section).toBe("library");
+  expect(viewer()?.getAttribute("aria-label")).toBe(stale.prompt);
+  expect(status()).toBe(en.viewer.steps.replayUpscaleFailed);
 });

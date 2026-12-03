@@ -48,6 +48,39 @@ describe("library trash queue", () => {
     expect(deleteWork).not.toHaveBeenCalled();
   });
 
+  it("keeps rapid Trash and Undo operations scoped to existing IDs across project filters", async () => {
+    const { trash, deleteWork, onDeleted } = fixture();
+    const firstProject = ["a", "b"];
+    const secondProject = ["c", "d"];
+    let project = firstProject;
+    const visibleIds = () => project.filter((id) => !trash().hidden.includes(id));
+
+    trash().remove([visibleIds()[0]]);
+    expect(visibleIds()).toEqual(["b"]);
+    trash().remove(visibleIds());
+    expect(trash().pending).toEqual(["a", "b"]);
+    expect(visibleIds()).toEqual([]);
+
+    project = secondProject;
+    trash().undo();
+    expect(trash().hidden).toEqual([]);
+    expect(visibleIds()).toEqual(["c", "d"]);
+    await vi.advanceTimersByTimeAsync(1);
+    trash().remove([visibleIds()[0]]);
+    trash().undo();
+    trash().remove(visibleIds().slice(1));
+    expect(trash().pending).toEqual(["d"]);
+    expect(visibleIds()).toEqual(["c"]);
+    await vi.advanceTimersByTimeAsync(6499);
+    expect(deleteWork).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(deleteWork).toHaveBeenCalledExactlyOnceWith("d", false);
+    expect(onDeleted).toHaveBeenCalledExactlyOnceWith(["d"]);
+
+    project = firstProject;
+    expect(visibleIds()).toEqual(["a", "b"]);
+  });
+
   it("flushes with keepalive and undo leaves in-flight work hidden", async () => {
     const { trash, deleteWork, onDeleted } = fixture();
     const a = deferred();

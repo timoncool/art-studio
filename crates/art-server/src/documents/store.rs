@@ -346,7 +346,10 @@ pub(crate) struct Prepared {
 impl Prepared {
     pub(crate) fn from_work(id: &str, name: String, path: &Path) -> Result<Self, DocumentError> {
         let png = read_png_file(path)?;
-        let (width, height) = png_dimensions(&png).map_err(|_| DocumentError::Storage(id.into()))?;
+        let (width, height) = png_dimensions(&png).map_err(|error| match error {
+            DocumentError::Limit(_) => error,
+            _ => DocumentError::Storage(id.into()),
+        })?;
         Self::from_ora_document(Ora {
             width, height, resolution: None, merged_png: png.clone(),
             stack: vec![OraNode::Layer(OraLayer { name, x: 0, y: 0, opacity: 1.0, visible: true, op: CompositeOp::SrcOver, png })],

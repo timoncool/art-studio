@@ -6,6 +6,78 @@ const ANIMATION: &str = include_str!("../../../art-plugin-animation/plugin.json"
 const PACKAGE: &[u8] = b"opaque synthetic archive";
 
 #[test]
+fn contribution_admission_rechecks_current_package_and_registry_state() {
+    let root = tempfile::tempdir().unwrap();
+    let service = PluginService::new(root.path().to_path_buf());
+    let installed = service.install(package(manifest(), PACKAGE)).unwrap();
+    let permissions = &installed.manifest.permissions;
+    let sha256 = &installed.sha256;
+    let stale_sha256 = digest(b"previous archive");
+    let contribution = "animation_schedule";
+    service
+        .enable("animation", permissions, Some(sha256))
+        .unwrap();
+    assert_eq!(
+        service.check_contribution("animation", sha256, contribution),
+        Ok(())
+    );
+    assert_eq!(
+        service.check_contribution("uninstalled", sha256, contribution),
+        Err(ContributionError::Plugin(PluginError::NotFound))
+    );
+    assert_eq!(
+        service.check_contribution("animation", &stale_sha256, contribution),
+        Err(ContributionError::Plugin(PluginError::Changed))
+    );
+    for name in ["animation", "animation_schedule_extra", "Animation_schedule"] {
+        assert_eq!(
+            service.check_contribution("animation", sha256, name),
+            Err(ContributionError::UndeclaredContribution)
+        );
+    }
+
+    service.disable("animation").unwrap();
+    for pin in [sha256.as_str(), stale_sha256.as_str()] {
+        assert_eq!(
+            service.check_contribution("animation", pin, contribution),
+            Err(ContributionError::Disabled)
+        );
+    }
+    service
+        .enable("animation", permissions, Some(sha256))
+        .unwrap();
+    service
+        .open()
+        .unwrap()
+        .execute(
+            "UPDATE plugins SET approved_permissions = NULL WHERE id = ?1",
+            ["animation"],
+        )
+        .unwrap();
+    assert_eq!(
+        service.check_contribution("animation", sha256, contribution),
+        Err(ContributionError::Plugin(PluginError::Scope))
+    );
+    service
+        .enable("animation", permissions, Some(sha256))
+        .unwrap();
+    service
+        .apply_blocklist(&BTreeSet::from(["animation".into()]))
+        .unwrap();
+    for pin in [sha256.as_str(), stale_sha256.as_str()] {
+        assert_eq!(
+            service.check_contribution("animation", pin, contribution),
+            Err(ContributionError::Plugin(PluginError::Blocked))
+        );
+    }
+    service.uninstall("animation").unwrap();
+    assert_eq!(
+        service.check_contribution("animation", &stale_sha256, contribution),
+        Err(ContributionError::Plugin(PluginError::NotFound))
+    );
+}
+
+#[test]
 fn approval_pin_matches_the_current_package_even_after_same_version_reinstall() {
     let root = tempfile::tempdir().unwrap();
     let service = PluginService::new(root.path().to_path_buf());
@@ -148,6 +220,124 @@ fn indexed_install_requires_cached_exact_verified_release_and_preserves_existing
     ));
     assert_eq!(service.get("animation").unwrap().manifest.version, "0.1.0");
     assert_eq!(service.get("animation").unwrap().sha256, digest(PACKAGE));
+}
+
+#[test]
+fn an_explicit_replacement_is_atomic_pinned_and_disabled() {
+    let root = tempfile::tempdir().unwrap();
+    let service = PluginService::new(root.path().to_path_buf());
+    let newer = b"new archive";
+    let linux = Platform::LinuxX86_64;
+    let permissions = manifest().permissions;
+    let replace = |version: &str, bytes: &[u8], pin: &str| {
+        service.replace_indexed("animation", version, linux, bytes.to_vec(), pin)
+    };
+    let old_pin = digest(PACKAGE);
+    let new_pin = digest(newer);
+
+    service.refresh_index(&index("0.1.0", PACKAGE, &[])).unwrap();
+    assert_eq!(
+        replace("0.1.0", PACKAGE, &old_pin).unwrap_err(),
+        PluginError::NotFound
+    );
+    service
+        .install_indexed("animation", "0.1.0", linux, PACKAGE.to_vec())
+        .unwrap();
+    service
+        .enable("animation", &permissions, Some(&old_pin))
+        .unwrap();
+    service.refresh_index(&index("0.1.1", newer, &[])).unwrap();
+    assert_eq!(
+        replace("0.1.1", newer, &old_pin).unwrap_err(),
+        PluginError::Conflict
+    );
+    assert!(service.get("animation").unwrap().enabled);
+    service.disable("animation").unwrap();
+    service
+        .refresh_index(&index("0.1.1", newer, &["animation"]))
+        .unwrap();
+    assert_eq!(
+        replace("0.1.1", newer, &old_pin).unwrap_err(),
+        PluginError::Blocked
+    );
+    service.refresh_index(&index("0.1.1", newer, &[])).unwrap();
+
+    let wrong_digest = vec![b'x'; newer.len()];
+    for (bytes, pin, error) in [
+        (
+            &newer[..],
+            "",
+            PluginError::InvalidManifest("expected_sha256"),
+        ),
+        (&newer[..], new_pin.as_str(), PluginError::Changed),
+        (PACKAGE, old_pin.as_str(), PluginError::Integrity),
+        (
+            wrong_digest.as_slice(),
+            old_pin.as_str(),
+            PluginError::Integrity,
+        ),
+    ] {
+        assert_eq!(replace("0.1.1", bytes, pin).unwrap_err(), error);
+    }
+    let original = service.get("animation").unwrap();
+    assert_eq!(original.manifest.version, "0.1.0");
+    assert_eq!(original.sha256, old_pin);
+    assert_eq!(original.approved_permissions.as_ref(), Some(&permissions));
+    assert!(!original.enabled);
+
+    let barrier = std::sync::Barrier::new(2);
+    let upgrade = || {
+        barrier.wait();
+        replace("0.1.1", newer, &old_pin)
+    };
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(&upgrade);
+        let second = upgrade();
+        (first.join().unwrap(), second)
+    });
+    let (winner, loser) = if first.is_ok() {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(winner.unwrap().sha256, new_pin);
+    assert_eq!(loser.unwrap_err(), PluginError::Changed);
+
+    let assert_reopened = |version: &str, bytes: &[u8]| {
+        let reopened = PluginService::new(root.path().to_path_buf());
+        let installed = reopened.get("animation").unwrap();
+        assert_eq!(installed.manifest.version, version);
+        assert_eq!(installed.sha256, digest(bytes));
+        assert_eq!(installed.size, bytes.len() as u64);
+        assert!(!installed.enabled);
+        assert!(installed.approved_permissions.is_none());
+        let archive: Vec<u8> = reopened
+            .open()
+            .unwrap()
+            .query_row("SELECT archive FROM plugins WHERE id = 'animation'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(archive.as_slice(), bytes);
+    };
+    assert_reopened("0.1.1", newer);
+    assert_eq!(
+        replace("0.1.1", newer, &new_pin).unwrap_err(),
+        PluginError::Conflict
+    );
+    assert_eq!(
+        replace("0.1.0", PACKAGE, &new_pin).unwrap_err(),
+        PluginError::IndexedReleaseNotFound
+    );
+    assert_reopened("0.1.1", newer);
+
+    service
+        .enable("animation", &permissions, Some(&new_pin))
+        .unwrap();
+    service.disable("animation").unwrap();
+    service.refresh_index(&index("0.1.0", PACKAGE, &[])).unwrap();
+    replace("0.1.0", PACKAGE, &new_pin).unwrap();
+    assert_reopened("0.1.0", PACKAGE);
 }
 
 #[test]

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Check, Copy, RefreshCw } from "lucide-react";
 import { art } from "../../lib/art";
@@ -188,8 +189,8 @@ export default function Details({ item, compared, info, variant, actions, dockHa
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}
       {compared && (
         <>
-          <Facts label={t("viewer.compare.this")} rows={comparisonRows(item)} />
-          <Facts label={t("viewer.compare.other")} rows={comparisonRows(compared)} />
+          <Facts label={t("viewer.compare.currentFacts" as ParseKeys)} rows={comparisonRows(item)} />
+          <Facts label={t("viewer.compare.otherFacts" as ParseKeys)} rows={comparisonRows(compared)} />
         </>
       )}
       {prompt && (

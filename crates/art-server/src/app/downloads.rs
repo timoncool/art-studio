@@ -11,7 +11,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::setup::{self, DlError, Fetched, LooseFile};
+use super::families_api::ReplacementContext;
+use crate::setup::{self, DlError, Fetched, LooseFile, Replacement};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -69,6 +70,8 @@ struct PersistentState {
     /// Verified files still waiting for their metadata, even if another job becomes active.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     metadata: Vec<LooseFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    replacements: Vec<Replacement>,
 }
 
 /// What the owner of loose files does around their download.
@@ -88,7 +91,7 @@ pub(crate) trait FileHooks: Send + Sync {
 const MOST_RENEWALS: usize = 5;
 
 enum Work {
-    Components(Vec<String>),
+    Components(Vec<String>, Vec<Replacement>),
     Files(Vec<LooseFile>),
 }
 
@@ -102,6 +105,7 @@ struct Inner {
     last_persist: Mutex<Instant>,
     hooks: Mutex<Option<Arc<dyn FileHooks>>>,
     gate: Mutex<Option<Gate>>,
+    replacement_context: Mutex<Option<ReplacementContext>>,
     /// Download threads still alive, by job id, with the ids they fetch: a paused job's thread may still be
     /// publishing what it finished after another job became the active one.
     alive: Mutex<Vec<(String, Vec<String>)>>,
@@ -171,6 +175,7 @@ impl Downloads {
                 last_persist: Mutex::new(Instant::now()),
                 hooks: Mutex::new(None),
                 gate: Mutex::new(None),
+                replacement_context: Mutex::new(None),
                 alive: Mutex::new(Vec::new()),
             }),
         }
@@ -218,6 +223,36 @@ impl Downloads {
     /// download (its ids are components, no other download runs, the disk has the space), so what it does to
     /// make room for the download is never done for a download that does not start.
     pub(crate) fn start_after(&self, ids: Vec<String>, before: impl FnOnce() -> Result<(), DlError>) -> Result<DownloadJob, DlError> {
+        if let Some(resumed) = self.resume_replacements(&ids) {
+            return resumed;
+        }
+        self.start_components(ids, Vec::new(), false, before)
+    }
+
+    pub(super) fn set_replacement_context(&self, context: ReplacementContext) {
+        *lock(&self.inner.replacement_context) = Some(context);
+    }
+
+    pub(super) fn start_replacements(&self, ids: Vec<String>, replacements: Vec<Replacement>) -> Result<DownloadJob, DlError> {
+        if let Some(resumed) = self.resume_replacements(&ids) {
+            return resumed;
+        }
+        self.start_components(ids, replacements, false, || Ok(()))
+    }
+
+    pub(super) fn resume_replacements(&self, ids: &[String]) -> Option<Result<DownloadJob, DlError>> {
+        let state = lock(&self.inner.state);
+        let replacement = state.replacements.iter().find(|replacement| ids.contains(&replacement.id))?;
+        let job = state.active.as_ref()?;
+        if job.ids.len() != ids.len() || !job.ids.iter().all(|id| ids.contains(id)) {
+            return Some(Err(replacement.changed()));
+        }
+        let replacements = state.replacements.clone();
+        drop(state);
+        Some(self.start_components(ids.to_vec(), replacements, true, || Ok(())))
+    }
+
+    fn start_components(&self, ids: Vec<String>, replacements: Vec<Replacement>, resuming: bool, before: impl FnOnce() -> Result<(), DlError>) -> Result<DownloadJob, DlError> {
         let known: Vec<String> = setup::manifest()
             .iter()
             .filter(|c| c.delivery == setup::Delivery::Download && ids.iter().any(|x| x == c.id))
@@ -232,11 +267,32 @@ impl Downloads {
             if state.active.as_ref().is_some_and(|j| j.status == DownloadStatus::Downloading) {
                 return Err(DlError::new("busy", t!("downloads-busy")));
             }
-            setup::check_space(&self.inner.repo_root, &known)?;
+            if resuming && replacements.iter().any(|planned| !state.replacements.iter().any(|held| held.token == planned.token)) {
+                return Err(replacements[0].changed());
+            }
+            if let Some(replacement) = state.replacements.iter().find(|replacement| {
+                known.contains(&replacement.id) && !replacements.iter().any(|planned| planned.token == replacement.token)
+            }) {
+                return Err(replacement.changed());
+            }
+            let components: Vec<String> = known.iter().filter(|id| !replacements.iter().any(|replacement| &replacement.id == *id)).cloned().collect();
+            if let Some(replacement) = replacements.iter().find(|replacement| !known.contains(&replacement.id)) {
+                return Err(replacement.changed());
+            }
+            if !replacements.is_empty() {
+                if lock(&self.inner.alive).iter().any(|(_, ids)| known.iter().any(|id| ids.contains(id))) {
+                    return Err(DlError::new("busy", t!("downloads-busy")));
+                }
+                if lock(&self.inner.replacement_context).is_none() {
+                    return Err(replacements[0].changed());
+                }
+                setup::check_space_replacements(&self.inner.repo_root, &replacements)?;
+            }
+            setup::check_space(&self.inner.repo_root, &components)?;
             if let Some(before) = before.take() {
                 before()?;
             }
-            self.begin(state, known.clone(), None, Vec::new(), Work::Components(known.clone()))
+            self.begin(state, known.clone(), None, Vec::new(), Work::Components(components, replacements.clone()))
         };
         let gate = lock(&self.inner.gate).clone();
         match gate {
@@ -310,9 +366,22 @@ impl Downloads {
             started_at: now,
             updated_at: now,
         };
-        state.active = Some(job.clone());
-        state.files = files;
-        self.save(&state);
+        match &work {
+            Work::Components(_, replacements) if !replacements.is_empty() => {
+                let next = PersistentState { active: Some(job.clone()), files: Vec::new(), replacements: replacements.clone(), metadata: state.metadata.clone() };
+                persist(&self.inner.state_path, &next).map_err(|error| {
+                    DlError::new("io", t!("common-write", what = self.inner.state_path.display().to_string(), error = error.to_string()))
+                })?;
+                *state = next;
+                *lock(&self.inner.last_persist) = Instant::now();
+            }
+            _ => {
+                state.active = Some(job.clone());
+                state.files = files;
+                state.replacements.clear();
+                self.save(&state);
+            }
+        }
         lock(&self.inner.alive).push((job.id.clone(), job.ids.clone()));
         drop(state);
         let me = self.clone();
@@ -343,9 +412,20 @@ impl Downloads {
         // what another program has is taken first, by copy too when it sits on another drive: still faster than the network
         // a panic in the download must end the job as failed: a thread gone silently leaves it «downloading» for good
         let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &work {
-            Work::Components(ids) => {
-                setup::import_from_neighbors(&self.inner.repo_root, &crate::app::hub::neighbors(), true);
-                super::engine_setup::download_components(&self.inner.repo_root, ids, &stop, &on_progress).map(|_| ())
+            Work::Components(ids, replacements) => {
+                if replacements.is_empty() {
+                    setup::import_from_neighbors(&self.inner.repo_root, &crate::app::hub::neighbors(), true);
+                } else {
+                    let context = lock(&self.inner.replacement_context).clone().ok_or_else(|| replacements[0].changed())?;
+                    for replacement in replacements {
+                        context.replace(&self.inner.repo_root, replacement, &stop, &on_progress)?;
+                    }
+                }
+                if ids.is_empty() {
+                    Ok(())
+                } else {
+                    super::engine_setup::download_components(&self.inner.repo_root, ids, &stop, &on_progress).map(|_| ())
+                }
             }
             Work::Files(files) => self.fetch_files(id, files, &stop, &on_progress),
         }))
@@ -355,7 +435,7 @@ impl Downloads {
             Err(setup::DlError::new("panic", t!("downloads-panicked", error = why)))
         });
         // the hub counts components of the manifest; a file of a model site is not one of them
-        let components = matches!(work, Work::Components(_));
+        let components = matches!(work, Work::Components(..));
         let mut state = lock(&self.inner.state);
         let mut completed = false;
         // Закачку уже сменила следующая — итог этой никому не нужен.
@@ -392,6 +472,7 @@ impl Downloads {
         }
         if completed {
             state.files.clear();
+            state.replacements.clear();
         }
         self.save(&state);
     }
@@ -537,6 +618,7 @@ impl Downloads {
         });
         if stale {
             state.active = None;
+            state.replacements.clear();
             self.save(&state);
         }
     }
@@ -677,7 +759,7 @@ mod tests {
     fn ended(d: &Downloads) -> DownloadJob {
         for _ in 0..600 {
             let job = d.active().expect("a job");
-            if job.status != DownloadStatus::Downloading {
+            if job.status != DownloadStatus::Downloading && lock(&d.inner.alive).is_empty() {
                 return job;
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -735,18 +817,44 @@ mod tests {
     }
 
 
-    struct FailsMetadataOnce(Mutex<Vec<String>>);
+    struct MetadataHooks<F> {
+        publish: F,
+        calls: Mutex<Vec<String>>,
+        registered: Mutex<Vec<String>>,
+    }
 
-    impl FileHooks for FailsMetadataOnce {
+    impl<F> MetadataHooks<F> {
+        fn new(publish: F) -> Self {
+            Self { publish, calls: Mutex::new(Vec::new()), registered: Mutex::new(Vec::new()) }
+        }
+    }
+
+    impl<F: Fn(&str, bool) -> Result<(), DlError> + Send + Sync> FileHooks for MetadataHooks<F> {
         fn bearer(&self, _file: &LooseFile) -> Option<String> {
             None
         }
 
         fn fetched(&self, file: &LooseFile, _fetched: &Fetched) -> Result<(), DlError> {
-            let mut calls = lock(&self.0);
-            let fail = file.id == "catalog:b" && !calls.contains(&file.id);
+            let mut calls = lock(&self.calls);
+            let first = !calls.contains(&file.id);
             calls.push(file.id.clone());
-            if fail { Err(DlError::new("io", "metadata write failed")) } else { Ok(()) }
+            (self.publish)(&file.id, first)?;
+            lock(&self.registered).push(file.id.clone());
+            Ok(())
+        }
+    }
+
+    fn verified_file(root: &Path, name: &str, url: &str) -> LooseFile {
+        let dest_rel = format!("models/{name}.safetensors");
+        std::fs::write(root.join(&dest_rel), name.as_bytes()).unwrap();
+        LooseFile {
+            id: format!("catalog:{name}"),
+            url: url.into(),
+            dest_rel,
+            size: Some(name.len() as u64),
+            sha256: Some(sha_of(name.as_bytes())),
+            key_of: None,
+            meta: serde_json::json!({ "name": name }),
         }
     }
 
@@ -754,26 +862,16 @@ mod tests {
     fn only_failed_metadata_is_retried_after_the_active_job_changes() {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("models")).unwrap();
-        let file = |name: &str| {
-            let dest_rel = format!("models/{name}.safetensors");
-            std::fs::write(root.path().join(&dest_rel), name.as_bytes()).unwrap();
-            LooseFile {
-                id: format!("catalog:{name}"),
-                url: "http://127.0.0.1:1/unused".into(),
-                dest_rel,
-                size: Some(name.len() as u64),
-                sha256: Some(sha_of(name.as_bytes())),
-                key_of: None,
-                meta: serde_json::json!({ "name": name }),
-            }
-        };
+        let file = |name| verified_file(root.path(), name, "http://127.0.0.1:1/unused");
         let downloads = Downloads::open(root.path());
-        let hooks = Arc::new(FailsMetadataOnce(Mutex::new(Vec::new())));
+        let hooks = Arc::new(MetadataHooks::new(|id: &str, first| {
+            if id == "catalog:b" && first { Err(DlError::new("io", "metadata write failed")) } else { Ok(()) }
+        }));
         downloads.set_file_hooks(hooks.clone());
         downloads.start_files("models".into(), vec![file("a"), file("b"), file("c")]).unwrap();
         let failed = ended(&downloads);
         assert_eq!((failed.status, failed.phase.as_str()), (DownloadStatus::Failed, "metadata"));
-        assert_eq!(*lock(&hooks.0), ["catalog:a", "catalog:b", "catalog:c"]);
+        assert_eq!(*lock(&hooks.calls), ["catalog:a", "catalog:b", "catalog:c"]);
 
         {
             let mut state = lock(&downloads.inner.state);
@@ -787,7 +885,58 @@ mod tests {
         let resumed = reopened.start(vec!["catalog:b".into()]).unwrap();
         assert_eq!(resumed.ids, ["catalog:b"]);
         assert_eq!(ended(&reopened).status, DownloadStatus::Completed);
-        assert_eq!(*lock(&hooks.0), ["catalog:a", "catalog:b", "catalog:c", "catalog:b"]);
+        assert_eq!(*lock(&hooks.calls), ["catalog:a", "catalog:b", "catalog:c", "catalog:b"]);
+    }
+
+    #[test]
+    fn cancelled_multi_file_metadata_resumes_only_unfinished() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("models")).unwrap();
+        let served = setup::testserver::serve(b"b".to_vec(), true);
+        let a = verified_file(root.path(), "a", &served.url);
+        let b = verified_file(root.path(), "b", &served.url);
+        let target = root.path().join(&b.dest_rel);
+        let downloads = Downloads::open(root.path());
+        let pause = Mutex::new(Some(downloads.clone()));
+        let hooks = Arc::new(MetadataHooks::new(move |id: &str, _| {
+            if id == "catalog:a" {
+                let downloads = lock(&pause).take().expect("A publishes only once");
+                let active = downloads.active().unwrap();
+                assert_eq!(active.status, DownloadStatus::Downloading);
+                assert_eq!(active.phase, "metadata");
+                assert_eq!((active.downloaded, active.total), (2, 2));
+                assert!(downloads.pause(Some(&active.id)));
+            }
+            Ok(())
+        }));
+        downloads.set_file_hooks(hooks.clone());
+        downloads.start_files("models".into(), vec![a.clone(), b.clone()]).unwrap();
+        let paused = ended(&downloads);
+        assert_eq!((paused.status, paused.phase.as_str()), (DownloadStatus::Paused, "metadata"));
+        assert_eq!(*lock(&hooks.calls), ["catalog:a"]);
+        assert_eq!(*lock(&hooks.registered), ["catalog:a"]);
+        drop(downloads);
+
+        let reopened = Downloads::open(root.path());
+        reopened.set_file_hooks(hooks.clone());
+        let saved = reopened.active().unwrap();
+        assert_eq!((saved.status, saved.phase.as_str()), (DownloadStatus::Paused, "metadata"));
+        assert_eq!(reopened.start(vec![a.id]).unwrap_err().code, "nothing_to_download");
+
+        std::fs::write(&target, b"x").unwrap();
+        reopened.start(vec![b.id.clone()]).unwrap();
+        let failed = ended(&reopened);
+        assert_eq!((failed.status, failed.error_code.as_deref()), (DownloadStatus::Failed, Some("destination_taken")));
+        assert_eq!(*lock(&hooks.calls), ["catalog:a"]);
+        assert_eq!(*lock(&hooks.registered), ["catalog:a"]);
+
+        std::fs::write(&target, b"b").unwrap();
+        let resumed = reopened.start(vec![b.id]).unwrap();
+        assert_eq!(resumed.ids, ["catalog:b"]);
+        assert_eq!(ended(&reopened).status, DownloadStatus::Completed);
+        assert_eq!(*lock(&hooks.calls), ["catalog:a", "catalog:b"]);
+        assert_eq!(*lock(&hooks.registered), ["catalog:a", "catalog:b"]);
+        assert!(served.heads().is_empty(), "verified files never need a byte request");
     }
 
     struct Renewing {

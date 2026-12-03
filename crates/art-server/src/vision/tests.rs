@@ -325,7 +325,13 @@ fn no_live_graphs_does_not_implicitly_enable_the_fixture() {
         }
     }
     let live = Vision::configured(Some(VettedGraphs {
-        graphs: vec![Graph { role: "encoder", revision: "test", path: root.path().join("missing.onnx") }],
+        graphs: vec![Graph {
+            role: "encoder",
+            revision: "test",
+            path: root.path().join("missing.onnx"),
+            byte_len: 5,
+            sha256: <sha2::Sha256 as sha2::Digest>::digest(b"graph").into(),
+        }],
         capabilities: Capabilities { text: true, ..Capabilities::default() },
         adapter: |run| Box::new(DriverProbe(run)),
     }), true);

@@ -135,6 +135,34 @@ describe("the page's side of the bridge", () => {
     expect(prompts).toEqual([{ changed: "everything" }]);
   });
 
+  it("reports the original task_continue command as server-only before and after reconnecting", async () => {
+    vi.useFakeTimers();
+    try {
+      const stream = FakeStream.last!;
+      await stream.send({ window: 7 });
+      const resume = { id: "resume-selected", command: "task_continue", args: { id: "selected-task" } };
+      posted.length = 0;
+      await stream.send({ ...resume, window: 7 });
+
+      stream.onerror!();
+      await vi.advanceTimersByTimeAsync(2000);
+      const reconnected = FakeStream.last!;
+      expect(reconnected).not.toBe(stream);
+      await reconnected.send({ window: 8 });
+      await reconnected.send({ ...resume, window: 7 });
+      await reconnected.send({ ...resume, window: 8 });
+
+      const results = posted.filter(({ url }) => url.endsWith("/mcp/window/result"));
+      expect(results.map(({ body }) => body)).toEqual([
+        { id: "resume-selected", error: expect.stringContaining('cannot do "task_continue"') },
+        { id: "resume-selected", error: expect.stringContaining('cannot do "task_continue"') },
+      ]);
+      expect(posted.some(({ url }) => url.endsWith("/tasks/selected-task/continue"))).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("which screens hear a notice of the studio", () => {
     const ALL = { PROJECT_CHANGED, PROJECTS_CHANGED, SETTINGS_CHANGED, JOBS_CHANGED, JOURNAL_CHANGED, WORKS_CHANGED, ASSETS_CHANGED, PROMPTS_CHANGED, QUEUE_CHANGED, HISTORY_CHANGED, FAMILIES_CHANGED };
     /** The events a notice sent through the stream reaches, by their constant's name. */

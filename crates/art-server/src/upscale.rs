@@ -1,10 +1,16 @@
 //! Upscaling: tiles with overlap and seams, and detection layouts for detailing zones.
 
+#[allow(dead_code)]
+mod calibration;
 mod openmodeldb;
 mod service;
 mod tiles;
 mod yolo;
 
+#[allow(unused_imports)]
+pub(crate) use calibration::{Calibration, CalibrationCrop, CalibrationRequest};
+#[allow(unused_imports)]
+pub(crate) use service::calibrate;
 pub(crate) use openmodeldb::{CatalogueQuery, catalogue};
 pub(crate) use service::{Enlargement, Failure, RequestKind, UpscaleZones, enqueue, replay};
 pub(crate) use service::{UpscaleRecord, enqueue_recorded};

@@ -1,4 +1,5 @@
 import { canvasError } from "../canvasApi";
+import { ordinaryBlend } from "../canvasPixels";
 import type { CanvasHost, CanvasLayer } from "../canvasTypes";
 
 export type BrightnessContrast = { brightness: number; contrast: number };
@@ -98,24 +99,50 @@ type AdjustmentWritePort = Pick<CanvasHost, "addLayer" | "patchLayer"> & {
   prepare(): Promise<void>;
 };
 
-export async function commitBrightnessContrast(
-  port: AdjustmentWritePort, target: AdjustmentTarget, source: Blob, pixels: AdjustmentPixels,
-  settings: BrightnessContrast, name: string, encode = writeAdjustmentPng,
-): Promise<void> {
+async function prepareAdjustmentPng(
+  port: Pick<AdjustmentWritePort, "check" | "prepare">, source: Blob, pixels: AdjustmentPixels,
+  settings: BrightnessContrast, encode: typeof writeAdjustmentPng,
+) {
   const brightness = adjustmentLimit(settings.brightness), contrast = adjustmentLimit(settings.contrast);
-  port.check();
   const png = brightness === 0 && contrast === 0 ? source
     : await encode({ ...pixels, rgba: pixels.rgba instanceof Uint16Array
       ? adjustRgba16(pixels.rgba, { brightness, contrast })
       : adjustBrightnessContrast(pixels.rgba, { brightness, contrast }) });
   port.check();
   await port.prepare();
+  return { png, brightness, contrast };
+}
+
+export async function commitBrightnessContrast(
+  port: AdjustmentWritePort, target: AdjustmentTarget, source: Blob, pixels: AdjustmentPixels,
+  settings: BrightnessContrast, name: string, encode = writeAdjustmentPng,
+): Promise<void> {
+  port.check();
+  const { png, brightness, contrast } = await prepareAdjustmentPng(port, source, pixels, settings, encode);
   port.check();
   const { parent, filter } = target;
   const meta = { adjustment: { version: 1, kind: adjustmentKind, brightness, contrast } };
   const patch = { png, x: parent.x, y: parent.y, meta };
   if (filter) await port.patchLayer(filter.id, patch);
   else await port.addLayer({ ...patch, name, kind: "filter", parentId: parent.id });
+}
+
+export function canApplyAdjustmentAsLayer(parent: CanvasLayer, layers: readonly CanvasLayer[]): boolean {
+  return parent.kind === "raster" && parent.node.kind === "layer" && parent.visible && parent.editable
+    && parent.node.op === ordinaryBlend
+    && !layers.some(layer => layer.kind === "mask" && layer.meta.parentId === parent.id && parent.siblings.includes(layer.id));
+}
+
+export async function applyBrightnessContrastAsLayer(
+  port: Pick<AdjustmentWritePort, "check" | "prepare" | "addLayer">, parent: CanvasLayer, layers: readonly CanvasLayer[],
+  source: Blob, pixels: AdjustmentPixels, settings: BrightnessContrast, name: string, encode = writeAdjustmentPng,
+): Promise<void> {
+  port.check();
+  if (!canApplyAdjustmentAsLayer(parent, layers)) throw canvasError("canvas_adjustment_apply_as_layer_unsupported");
+  const { png } = await prepareAdjustmentPng(port, source, pixels, settings, encode);
+  port.check();
+  await port.addLayer({ kind: "raster", name, png, x: parent.x, y: parent.y, opacity: parent.opacity },
+    { above: parent.id, hideOnAccept: true });
 }
 
 // Canvas 2D premultiplies RGB before exposing pixels. Read and write PNG scanlines

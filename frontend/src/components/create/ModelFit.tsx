@@ -29,6 +29,9 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
   const local = model?.place === "local";
   const family = local ? familyOf(overview, model?.family) : null;
   const wanted = family ? wantedOf(family, null) : null;
+  const diagnostics = model?.model_parts;
+  const variant = diagnostics ? family?.variants.find((one) => one.quant === diagnostics.quant) : wanted?.variant;
+  const fit = family && (variant || (!diagnostics && wanted)) ? fitOf(family, variant ?? null) : null;
   const lacking = !!wanted && wanted.missing.length > 0;
   const lacks = model ? cardLacks(model) : null;
   const group = t("palette.groups.create");
@@ -43,9 +46,9 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
   return (
     <>
       {local && !family && <CatalogueState />}
-      {family && wanted && (
+      {(fit || gb !== null) && (
         <div className="fm-fit-line">
-          <StatusLine view={fitOf(family, wanted.variant)} />
+          {fit && <StatusLine view={fit} />}
           {gb !== null && <span>{t("models.families.memory", { gb })}</span>}
         </div>
       )}

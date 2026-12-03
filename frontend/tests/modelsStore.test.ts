@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CatalogFailure, type Entry, type FileAsk, type SourceInfo } from "../src/lib/catalog";
+import { CatalogFailure, type Entry, type FileAsk, type Page, type SourceInfo } from "../src/lib/catalog";
 
 const entryOf = vi.fn();
 const search = vi.fn();
@@ -107,11 +107,40 @@ describe("reading an open page again", () => {
   });
 });
 
+const card = (id: string, author: string | null = "Ann") => ({
+  source: "civitai", id, name: `Model ${id}`, author, kind: "lora", sub_kind: null, base: null, family: null, adult_level: 0, cover: null, downloads: null, likes: null, updated: null,
+  access: { kind: "open" }, url: `https://site/${id}`, installed: "asset",
+}) as never;
+
+describe("searching a site's models", () => {
+  it("discards a late 18+ search and loads the next page with 18+ off", async () => {
+    const adultPage = later<Page>();
+    search.mockReturnValueOnce(adultPage.promise);
+    search.mockResolvedValueOnce({ items: [card("safe")], next: "safe-next" });
+
+    useModels.getState().setAdult(true);
+    useModels.getState().setTab("civitai");
+    expect(new URLSearchParams(search.mock.calls[0][0]).get("adult")).toBe("1");
+    useModels.getState().setAdult(false);
+    expect(new URLSearchParams(search.mock.calls[1][0]).has("adult")).toBe(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useModels.getState().items.map((item) => item.id)).toEqual(["safe"]);
+
+    adultPage.done({ items: [card("stale")], next: "stale-next" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useModels.getState().items.map((item) => item.id)).toEqual(["safe"]);
+
+    search.mockResolvedValueOnce({ items: [card("safe-page-two")], next: null });
+    await useModels.getState().more();
+    expect(search).toHaveBeenCalledTimes(3);
+    const nextQuery = new URLSearchParams(search.mock.calls[2][0]);
+    expect(nextQuery.get("cursor")).toBe("safe-next");
+    expect(nextQuery.has("adult")).toBe(false);
+    expect(useModels.getState().items.map((item) => item.id)).toEqual(["safe", "safe-page-two"]);
+  });
+});
+
 describe("what a person keeps about the models of the sites", () => {
-  const card = (id: string, author: string | null = "Ann") => ({
-    source: "civitai", id, name: `Model ${id}`, author, kind: "lora", sub_kind: null, base: null, family: null, adult_level: 0, cover: null, downloads: null, likes: null, updated: null,
-    access: { kind: "open" }, url: `https://site/${id}`, installed: "asset",
-  }) as never;
   const keptUnder = (key: string) => JSON.parse(localStorage.getItem(key) ?? "null") as unknown;
 
   it("bans an author once, whatever the letters, and lets them back", () => {

@@ -1,8 +1,13 @@
+import { createInstance } from "i18next";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import { useFeed } from "../src/components/create/feedStore";
 import { menuFacts, runKeyItem, runMenuItem } from "../src/components/create/pictureActions";
 import { useFeedSearch } from "../src/components/create/search/feedSearch";
+import Strip from "../src/components/create/Strip";
 import type { WorkSummary } from "../src/lib/art";
 
 const found: WorkSummary = {
@@ -26,6 +31,62 @@ beforeEach(() => {
   useCreate.setState({ tasks: [], prompt: "", seed: "", exactSize: null, viewing: "old-id", viewingCompare: true });
   const initial = useFeedSearch.getInitialState();
   useFeedSearch.setState({ ...initial, open: true, found: [found], state: { ...initial.state, words: "matching" } });
+});
+
+it("selects a running feed cell once while the previous image is held, without opening a viewer", async () => {
+  const running: TaskView = {
+    ...task,
+    id: "live:task-42",
+    units: [{ ...unit(null, "running"), jobId: "live-job", frame: 1, pct: 25 }],
+  };
+  const tasks = [running, task];
+  const select = vi.fn(useCreate.getState().select);
+  const recall = vi.fn().mockResolvedValue(undefined);
+  const viewResult = vi.fn();
+  useFeedSearch.setState({ open: false });
+  useCreate.setState({
+    tasks,
+    tasksOpen: true,
+    activeTask: task.id,
+    activeUnit: 0,
+    held: { task: running.id, work: found.id, size: task.units[0].size },
+    viewing: null,
+    viewingCompare: false,
+    select,
+    recall,
+  });
+  const i18n = createInstance();
+  await i18n.init({ lng: "en", resources: { en: { translation: {} } } });
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    act(() => root.render(createElement(I18nextProvider, { i18n },
+      createElement(Strip, { tasks, active: task.id, onOpenFound: viewResult }),
+    )));
+    const liveCell = host.querySelector<HTMLButtonElement>(`[data-cell="${running.id}"] .cr-cell-main`);
+    const previousCell = host.querySelector<HTMLButtonElement>(`[data-cell="${task.id}"] .cr-cell-main`);
+    expect(liveCell?.getAttribute("aria-current")).toBe("false");
+    expect(previousCell?.getAttribute("aria-current")).toBe("true");
+
+    act(() => liveCell!.click());
+    expect(select).toHaveBeenCalledExactlyOnceWith(running.id);
+    expect(recall).toHaveBeenCalledExactlyOnceWith(running.id);
+    expect(useCreate.getState()).toMatchObject({ activeTask: running.id, activeUnit: 0, held: null, viewing: null });
+
+    act(() => previousCell!.click());
+    expect(select.mock.calls).toEqual([[running.id], [task.id]]);
+    expect(recall.mock.calls).toEqual([[running.id], [task.id]]);
+    expect(useCreate.getState()).toMatchObject({ activeTask: task.id, activeUnit: 0, viewing: null });
+    expect(viewResult).not.toHaveBeenCalled();
+    expect(showWork).not.toHaveBeenCalled();
+    expect(useFeedSearch.getState().viewing).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
 });
 
 afterEach(() => {

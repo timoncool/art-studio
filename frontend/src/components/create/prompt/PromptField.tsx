@@ -1,7 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { art, type ModelCard, type PromptAsk } from "../../../lib/art";
+import { heard } from "../../../lib/keyStore";
 import { PROMPTS_CHANGED, useChanged } from "../../../lib/mcpBridge";
+import { currentProjectVersion } from "../../projects/current";
+import { historyEntries } from "../../projects/historyStore";
+import { useCreate } from "../createStore";
+import { LIVE, stepHistory, type HistoryState } from "../promptHistory";
 import { accept, suggest, wordAt, type Suggestion, type Tag } from "./autocomplete";
 import { errorRange, marked, slices, type Fault } from "./faults";
 import { editText, isShownEdit } from "./edit";
@@ -15,6 +20,14 @@ import "./prompt.css";
 const NO_NAMES: string[] = [];
 const SAMPLE_DELAY_MS = 350;
 const graphemes = new Intl.Segmenter();
+type Selection = [start: number, end: number, direction?: HTMLTextAreaElement["selectionDirection"]];
+type Traversal = {
+  projectVersion: number;
+  entries: string[];
+  state: HistoryState;
+  text: string;
+  draftSelection: Selection;
+};
 const referenceMessages = {
   missing: "create.prompt.referenceMissing",
   ambiguous: "create.prompt.referenceAmbiguous",
@@ -117,6 +130,8 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
   const [lit, setLit] = useState(false);
   const typed = useRef(value);
   const wrap = useRef<HTMLDivElement>(null);
+  const traversal = useRef<Traversal | null>(null);
+  const pendingSelection = useRef<Selection | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -125,10 +140,15 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
   }, []);
 
   useLayoutEffect(() => {
+    if (traversal.current?.text !== value) traversal.current = null;
     const box = boxRef.current;
     if (!box) return;
     box.style.height = "0px";
     box.style.height = `${Math.min(box.scrollHeight, 240)}px`;
+    if (pendingSelection.current) {
+      box.setSelectionRange(...pendingSelection.current);
+      pendingSelection.current = null;
+    }
   }, [value, boxRef]);
 
   useEffect(() => {
@@ -165,6 +185,30 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    const older = heard(event, "create-feed-prompt-older");
+    if (older || heard(event, "create-feed-prompt-newer")) {
+      event.stopPropagation();
+      if (event.nativeEvent.isComposing || useCreate.getState().mode) return;
+      event.preventDefault();
+      const box = event.currentTarget;
+      const projectVersion = currentProjectVersion();
+      const previous = traversal.current?.projectVersion === projectVersion ? traversal.current : null;
+      const entries = previous ? previous.entries : historyEntries();
+      const step = stepHistory(entries, previous ? previous.state : LIVE, value, older ? "older" : "newer");
+      if (!step) return;
+      const draftSelection: Selection = previous ? previous.draftSelection : [box.selectionStart, box.selectionEnd, box.selectionDirection];
+      const selection: Selection = step.state.cursor < 0 ? draftSelection : [step.text.length, step.text.length];
+      traversal.current = step.state.cursor < 0 ? null : { projectVersion, entries, state: step.state, text: step.text, draftSelection };
+      setDismissed(true);
+      setActive(0);
+      setCaret(selection[0]);
+      if (step.text === value) box.setSelectionRange(...selection);
+      else {
+        pendingSelection.current = selection;
+        onChange(step.text);
+      }
+      return;
+    }
     if (event.nativeEvent.isComposing || !open) return;
     const plain = !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -190,6 +234,7 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
       </div>
       <textarea
         ref={boxRef}
+        data-key-area="prompt"
         value={value}
         placeholder={placeholder}
         aria-label={placeholder}
@@ -204,6 +249,7 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
         aria-describedby={diagnostics.length ? diagnosticId : undefined}
         spellCheck={false}
         onChange={(event) => {
+          traversal.current = null;
           if (!isShownEdit()) {
             typed.current = event.target.value;
             setLit(false);

@@ -546,6 +546,8 @@ struct ArchiveRecord {
     sha256: String,
     url: String,
     files: Vec<RecordedFile>,
+    #[serde(default)]
+    owned: bool,
 }
 
 #[derive(Serialize, serde::Deserialize)]
@@ -619,6 +621,10 @@ fn write_record_of(repo_root: &Path, f: &FileSpec, sha256: &str, written: &[Path
 }
 
 fn write_record_at(repo_root: &Path, dest_rel: &str, url: &str, sha256: &str, written: &[PathBuf]) -> Result<(), DlError> {
+    write_install_record(repo_root, dest_rel, url, sha256, written, false)
+}
+
+pub(crate) fn write_install_record(repo_root: &Path, dest_rel: &str, url: &str, sha256: &str, written: &[PathBuf], owned: bool) -> Result<(), DlError> {
     let files = written
         .iter()
         .map(|p| RecordedFile {
@@ -627,12 +633,11 @@ fn write_record_at(repo_root: &Path, dest_rel: &str, url: &str, sha256: &str, wr
             modified: modified_secs(p),
         })
         .collect();
-    let rec = ArchiveRecord { sha256: sha256.to_string(), url: url.to_string(), files };
+    let rec = ArchiveRecord { sha256: sha256.to_string(), url: url.to_string(), files, owned };
     let path = with_suffix(&repo_root.join(dest_rel), ".json");
-    let tmp = with_suffix(&path, ".tmp");
     let body = serde_json::to_vec_pretty(&rec).map_err(|e| DlError::new("io", t!("setup-install-record", error = e.to_string())))?;
-    std::fs::write(&tmp, body).map_err(|e| DlError::new("io", t!("common-write", what = tmp.display().to_string(), error = e.to_string())))?;
-    std::fs::rename(&tmp, &path).map_err(|e| DlError::new("io", t!("common-write", what = path.display().to_string(), error = e.to_string())))
+    crate::platform::fs::write_atomic(&path, &body)
+        .map_err(|error| DlError::new("io", t!("common-write", what = path.display().to_string(), error = error)))
 }
 
 /// Are ffmpeg and ffprobe on the system PATH? The studio calls both by name, and ffmpeg without ffprobe beside it
@@ -817,13 +822,16 @@ pub fn free_bytes(path: &Path) -> Option<u64> {
 
 /// Отказ, если на томе моделей меньше места, чем нужно под докачку `need` байт.
 fn ensure_space(repo_root: &Path, need: u64) -> Result<(), DlError> {
-    let models = repo_root.join("models");
-    match free_bytes(&models) {
+    ensure_space_at(&repo_root.join("models"), need)
+}
+
+fn ensure_space_at(path: &Path, need: u64) -> Result<(), DlError> {
+    match free_bytes(path) {
         Some(free) if free < need => Err(DlError::new(
             "disk_space",
-            t!("setup-disk-space", need = format!("{:.1}", need as f64 / 1e9), free = format!("{:.1}", free as f64 / 1e9), path = models.display().to_string()),
+            t!("setup-disk-space", need = format!("{:.1}", need as f64 / 1e9), free = format!("{:.1}", free as f64 / 1e9), path = path.display().to_string()),
         )
-        .with(json!({ "need_bytes": need, "free_bytes": free, "path": models.display().to_string() }))),
+        .with(json!({ "need_bytes": need, "free_bytes": free, "path": path.display().to_string() }))),
         _ => Ok(()),
     }
 }
@@ -1638,6 +1646,8 @@ fn publish(repo_root: &Path, f: Wanted, part: &Path, cancel: &dyn Fn() -> bool, 
         let _ = std::fs::remove_file(done_manifest_path(part));
         if let Some(program) = f.pinned.filter(|spec| is_program(spec)) {
             write_record(repo_root, program, &[dest])?;
+        } else if f.pinned.is_some() && crate::families::doc().files.iter().any(|entry| entry.dest == f.dest_rel && entry.sha256 == hash) {
+            write_install_record(repo_root, f.dest_rel, f.url, &hash, &[dest], true)?;
         }
         return Ok(hash);
     };
@@ -1840,6 +1850,205 @@ fn expired(error: DlError, files: &[LooseFile]) -> DlError {
 /// The space loose files still need, checked before their download starts: what their `.part` has not taken yet.
 pub(crate) fn check_space_files(repo_root: &Path, files: &[LooseFile]) -> Result<(), DlError> {
     ensure_space(repo_root, files.iter().map(|f| loose_space_needed(repo_root, &f.dest_rel, f.size)).sum())
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Replacement {
+    pub(crate) id: String,
+    pub(crate) family: String,
+    pub(crate) dest: String,
+    pub(crate) old_bytes: u64,
+    pub(crate) old_sha: String,
+    pub(crate) next: String,
+    pub(crate) next_bytes: u64,
+    pub(crate) token: [u8; 16],
+}
+
+impl Replacement {
+    pub(crate) fn changed(&self) -> DlError {
+        DlError::new("replacement_changed", t!("families-replacement-changed", file = self.dest.clone()))
+    }
+
+    fn stage(&self) -> String {
+        format!("{}.replacement-{}.stage", self.dest, uuid::Uuid::from_bytes(self.token).simple())
+    }
+
+    fn backup(&self, root: &Path) -> PathBuf {
+        root.join(format!("{}.replacement-{}.previous", self.dest, uuid::Uuid::from_bytes(self.token).simple()))
+    }
+}
+
+pub(crate) fn replacement_file(root: &Path, dest: &str) -> std::io::Result<PathBuf> {
+    let rel = Path::new(dest);
+    if !rel.components().all(|part| matches!(part, std::path::Component::Normal(_))) {
+        return Err(std::io::Error::other("invalid replacement path"));
+    }
+    let path = root.canonicalize()?.join(rel);
+    let meta = std::fs::symlink_metadata(&path)?;
+    if !meta.is_file() || path.canonicalize()? != path {
+        return Err(std::io::Error::other("replacement path is not a regular file inside the data folder"));
+    }
+    Ok(path)
+}
+
+fn owns_pin(root: &Path, rel: &str, path: &Path, bytes: u64, sha: &str) -> bool {
+    let Ok(marker) = replacement_file(root, &format!("{rel}.json")) else { return false };
+    let Some(record) = read_record_at(&marker) else { return false };
+    let [file] = record.files.as_slice() else { return false };
+    record.owned && record.sha256 == sha && file.path == rel && file.size == bytes
+        && file.modified != 0 && file.modified == modified_secs(path) && file_len(path) == bytes
+}
+
+pub(crate) fn owns_predecessor(root: &Path, replacement: &Replacement) -> bool {
+    replacement_file(root, &replacement.dest).is_ok_and(|path| {
+        owns_pin(root, &replacement.dest, &path, replacement.old_bytes, &replacement.old_sha)
+    })
+}
+
+pub(crate) fn check_space_replacements(root: &Path, replacements: &[Replacement]) -> Result<(), DlError> {
+    let mut by_folder = std::collections::BTreeMap::<PathBuf, u64>::new();
+    for replacement in replacements {
+        let dest = replacement_file(root, &replacement.dest).map_err(|_| replacement.changed())?;
+        if !owns_pin(root, &replacement.dest, &dest, replacement.next_bytes, &replacement.next) {
+            let parent = dest.parent().ok_or_else(|| replacement.changed())?;
+            let need = loose_space_needed(root, &replacement.stage(), Some(replacement.next_bytes));
+            let total = by_folder.entry(parent.to_path_buf()).or_default();
+            *total = total.saturating_add(need);
+        }
+    }
+    for (folder, need) in by_folder {
+        ensure_space_at(&folder, need)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn stage_replacement(root: &Path, replacement: &Replacement, url: &str, cancel: &dyn Fn() -> bool, progress: &ProgressCb) -> Result<(), DlError> {
+    let dest = replacement_file(root, &replacement.dest).map_err(|_| replacement.changed())?;
+    if owns_pin(root, &replacement.dest, &dest, replacement.next_bytes, &replacement.next) {
+        return Ok(());
+    }
+    let staged = LooseFile {
+        id: replacement.id.clone(),
+        dest_rel: replacement.stage(),
+        url: url.to_string(),
+        size: Some(replacement.next_bytes),
+        sha256: Some(replacement.next.clone()),
+        key_of: None,
+        meta: Value::Null,
+    };
+    for suffix in ["", ".part", ".part.done"] {
+        let path = format!("{}{suffix}", staged.dest_rel);
+        match replacement_file(root, &path) {
+            Ok(_) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(_) => return Err(replacement.changed()),
+        }
+    }
+    let parent = dest.parent().ok_or_else(|| replacement.changed())?;
+    ensure_space_at(parent, loose_space_needed(root, &staged.dest_rel, staged.size))?;
+    #[cfg(test)]
+    let agent = direct_agent();
+    #[cfg(not(test))]
+    let agent = dl_agent()?;
+    fetch_files(root, &agent, &[staged], &|_| None, cancel, progress).map(|_| ())
+}
+
+pub(crate) type DiscardPredecessor = dyn Fn(&[PathBuf]) -> Result<(), String> + Send + Sync;
+
+pub(crate) fn promote_replacement(
+    root: &Path,
+    replacement: &Replacement,
+    url: &str,
+    cancel: &dyn Fn() -> bool,
+    admit: impl FnOnce(&mut dyn FnMut() -> Result<(), DlError>) -> Result<(), DlError>,
+    discard: &DiscardPredecessor,
+    #[cfg(test)] before_record: &dyn Fn() -> Result<(), DlError>,
+) -> Result<(), DlError> {
+    let _claim = claim(std::slice::from_ref(&replacement.id), cancel, &|| ())?;
+    let stamp = |path: &Path| {
+        let meta = std::fs::symlink_metadata(path).map_err(|_| replacement.changed())?;
+        if !meta.is_file() {
+            return Err(replacement.changed());
+        }
+        Ok((meta.len(), meta.modified().map_err(|_| replacement.changed())?))
+    };
+    let verify = |path: &Path, bytes: u64, sha: &str| {
+        let before = stamp(path)?;
+        if before.0 != bytes {
+            return Err(replacement.changed());
+        }
+        let actual = sha256_file(path, cancel).map_err(|_| replacement.changed())?.ok_or_else(cancelled)?;
+        if actual != sha || stamp(path)? != before {
+            return Err(replacement.changed());
+        }
+        Ok(before)
+    };
+    let backup = replacement.backup(root);
+    let io = |error: std::io::Error| DlError::new("io", t!("setup-rename", path = backup.display().to_string(), error = error.to_string()));
+    if cancel() {
+        return Err(cancelled());
+    }
+    let dest = replacement_file(root, &replacement.dest).map_err(|_| replacement.changed())?;
+    let (dest_stamp, staged, predecessor_stamp) = if owns_pin(root, &replacement.dest, &dest, replacement.next_bytes, &replacement.next) {
+        let dest_stamp = verify(&dest, replacement.next_bytes, &replacement.next)?;
+        let predecessor_stamp = match std::fs::symlink_metadata(&backup) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(io(error)),
+            Ok(meta) if !meta.is_file() => return Err(replacement.changed()),
+            Ok(_) => verify(&backup, replacement.old_bytes, &replacement.old_sha)?,
+        };
+        (dest_stamp, None, predecessor_stamp)
+    } else {
+        if !owns_predecessor(root, replacement) {
+            return Err(replacement.changed());
+        }
+        let staged = replacement_file(root, &replacement.stage()).map_err(|_| replacement.changed())?;
+        let staged_stamp = verify(&staged, replacement.next_bytes, &replacement.next)?;
+        File::options().write(true).open(&staged).and_then(|file| file.sync_all()).map_err(|error| {
+            DlError::new("io", t!("common-write", what = staged.display().to_string(), error = error.to_string()))
+        })?;
+        let old_stamp = verify(&dest, replacement.old_bytes, &replacement.old_sha)?;
+        (old_stamp, Some((staged, staged_stamp)), old_stamp)
+    };
+    admit(&mut || {
+        if cancel() {
+            return Err(cancelled());
+        }
+        if stamp(&dest)? != dest_stamp {
+            return Err(replacement.changed());
+        }
+        if let Some((staged, staged_stamp)) = &staged {
+            if stamp(staged)? != *staged_stamp || !owns_predecessor(root, replacement) {
+                return Err(replacement.changed());
+            }
+            // Keep the verified inode reachable until the new pin and its record have both been published.
+            std::fs::hard_link(&dest, &backup).map_err(io)?;
+            if stamp(&backup)? != predecessor_stamp {
+                return Err(replacement.changed());
+            }
+            if let Err(error) = std::fs::rename(staged, &dest) {
+                std::fs::remove_file(&backup).map_err(|cleanup| io(std::io::Error::other(format!("{error}; {cleanup}"))))?;
+                return Err(io(error));
+            }
+            let record = || write_install_record(root, &replacement.dest, url, &replacement.next, &[root.join(&replacement.dest)], true);
+            #[cfg(test)]
+            let recorded = before_record().and_then(|()| record());
+            #[cfg(not(test))]
+            let recorded = record();
+            if let Err(error) = recorded {
+                if let Err(rollback) = std::fs::rename(&backup, &dest) {
+                    return Err(io(std::io::Error::other(format!("{error}; rollback: {rollback}"))));
+                }
+                return Err(error);
+            }
+        }
+        if stamp(&backup)? != predecessor_stamp {
+            return Err(replacement.changed());
+        }
+        discard(std::slice::from_ref(&backup)).map_err(|error| {
+            DlError::new("bin_failed", t!("assets-bin-failed", detail = format!("{}: {error}", backup.display())))
+        })
+    })
 }
 
 fn loose_space_needed(repo_root: &Path, dest_rel: &str, size: Option<u64>) -> u64 {
@@ -2606,7 +2815,7 @@ mod tests {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
         let recorded = |name: &str| RecordedFile { path: format!("models/engine-runtime/{name}"), size: 1, modified: 0 };
-        let before = ArchiveRecord { sha256: "old".into(), url: String::new(), files: vec![recorded("engine.dll"), recorded("ggml.dll"), recorded("ggml-base.dll")] };
+        let before = ArchiveRecord { sha256: "old".into(), url: String::new(), files: vec![recorded("engine.dll"), recorded("ggml.dll"), recorded("ggml-base.dll")], owned: false };
         let written = vec![dir.join("engine.dll"), dir.join("engine-ggml.dll")];
         remove_left_behind(root.path(), Some(before), &written);
         let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();

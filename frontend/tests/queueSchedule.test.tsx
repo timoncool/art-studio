@@ -1,0 +1,131 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import QueueView from "../src/components/queue/QueueView";
+import QueueWatch from "../src/components/queue/QueueWatch";
+import { useQueue } from "../src/components/queue/queueStore";
+import type { QueueState, QueueTask } from "../src/lib/art";
+import en from "../src/locales/en.json";
+import { useStore } from "../src/store";
+
+const empty: QueueState = { paused: false, running: null, cancelling: false, waiting: 0, removed: 0 };
+const initialQueue = useQueue.getState();
+const initialShell = useStore.getState();
+
+describe("Queue header global stop", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  let queue: QueueState | null;
+  let tasks: QueueTask[];
+  let posts: string[];
+  const dialog = () => host.querySelector('[role="alertdialog"]');
+  const stop = () => host.querySelector<HTMLButtonElement>(`header button[aria-label="${en.queue.command.stopAll}"]`);
+  const button = (label: string, scope: ParentNode = host) =>
+    [...scope.querySelectorAll("button")].find((element) => element.textContent === label)!;
+  const click = async (element: HTMLButtonElement) => {
+    await act(async () => element.click());
+  };
+
+  async function render(compact = false, watch = true) {
+    const i18n = createInstance();
+    await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t" });
+    await act(async () => root.render(
+      <I18nextProvider i18n={i18n}>
+        <QueueView compact={compact} />
+        {watch && <QueueWatch />}
+      </I18nextProvider>,
+    ));
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    useStore.setState({ section: "queue" });
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    queue = empty;
+    tasks = [];
+    posts = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      const path = new URL(url, window.location.href).pathname;
+      if (init.method === "POST") posts.push(path);
+      switch (path) {
+        case "/tasks": return Response.json({ tasks, queue });
+        case "/works": return Response.json({ works: [], next: null });
+        case "/queue/cancel":
+          queue = empty;
+          return Response.json({ waiting_cancelled: 0, running_stopping: ["training"], queue });
+        case "/queue/pause":
+          queue = { ...empty, ...queue, paused: true };
+          return Response.json(queue);
+        case "/jobs/clear":
+          tasks = [];
+          return Response.json({ jobs: 1, tasks: 1 });
+        default: throw new Error(`Unexpected request: ${path}`);
+      }
+    }));
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    useQueue.setState(initialQueue, true);
+    useStore.setState(initialShell, true);
+    vi.unstubAllGlobals();
+  });
+
+  it("confirms stopping a non-picture job and sends no cancel when dismissed", async () => {
+    queue = { ...empty, running: "training" };
+    await render();
+
+    expect(stop()?.disabled).toBe(false);
+    await click(stop()!);
+    expect(dialog()?.textContent).toContain("The job in hand (not a picture");
+    expect(posts).toEqual([]);
+    await click(button(en.common.cancel, dialog()!));
+    expect(dialog()).toBeNull();
+    expect(posts).toEqual([]);
+
+    await click(stop()!);
+    await click(button(en.queue.confirm.stopAllDo, dialog()!));
+    expect(dialog()).toBeNull();
+    expect(posts).toEqual(["/queue/cancel"]);
+    expect(stop()?.disabled).toBe(true);
+  });
+
+  it.each([{ waiting: 2 }, { removed: 2 }])("can stop waiting or removed jobs with no visible task: %j", async (counts) => {
+    queue = { ...empty, ...counts, paused: true };
+    await render();
+
+    expect(stop()?.disabled).toBe(false);
+    await click(stop()!);
+    expect(dialog()?.textContent).toContain("Other waiting jobs cancelled (training, downloads, captions): 2.");
+    expect(posts).toEqual([]);
+  });
+
+  it.each([null, empty, { ...empty, running: "training", cancelling: true }])("cannot arm a stop for %j", async (state) => {
+    queue = state;
+    await render();
+
+    expect(stop()?.disabled).toBe(true);
+    await click(stop()!);
+    expect(dialog()).toBeNull();
+    expect(posts).toEqual([]);
+  });
+
+  it("keeps pause and clear finished independent, with no duplicate stop in compact mode", async () => {
+    queue = { ...empty, waiting: 1 };
+    tasks = [{ id: "finished", status: "done", count: 1, units: [] }];
+    await render();
+    await click(button(en.queue.pause));
+    expect(button(en.queue.resume)).toBeDefined();
+    await click(button(en.queue.clearFinished));
+    expect(dialog()).toBeNull();
+    expect(posts).toEqual(["/queue/pause", "/jobs/clear"]);
+    expect(stop()?.disabled).toBe(false);
+
+    await render(true);
+    expect(stop()).toBeNull();
+  });
+});

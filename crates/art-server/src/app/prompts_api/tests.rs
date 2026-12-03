@@ -234,6 +234,15 @@ async fn compose_variants_and_task_use_the_same_effective_guidance_for_negatives
         task_body["width"] = json!(64);
         task_body["height"] = json!(64);
         task_body["steps"] = json!(1);
+        if dropped {
+            for path in ["/tasks/plan", "/tasks"] {
+                let (status, refusal) = call(&app, local("POST", path, Some(task_body.clone()))).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{refusal}");
+                assert_eq!(refusal["error"], "unsupported");
+                assert_eq!(refusal["feature"], "negative_prompt_at_cfg_one");
+            }
+            task_body["negative"] = json!(" \t\n");
+        }
         let (status, task) = call(&app, local("POST", "/tasks", Some(task_body))).await;
         assert_eq!(status, StatusCode::OK, "{task}");
         assert_eq!(task["negative_dropped"], expected);
@@ -276,7 +285,7 @@ async fn the_composed_length_sample_uses_the_text_that_is_sent_for_a_picture() {
 }
 
 #[tokio::test]
-async fn replaying_a_resolved_recipe_omits_its_negative_at_cfg_one_without_changing_the_source() {
+async fn replaying_a_resolved_recipe_refuses_its_negative_at_cfg_one_without_changing_the_source() {
     let root = tempfile::tempdir().unwrap();
     let app = app(root.path());
     let recipe = json!({
@@ -294,20 +303,51 @@ async fn replaying_a_resolved_recipe_omits_its_negative_at_cfg_one_without_chang
 
     let mut replay = original["recipe"].clone();
     replay["guidance"] = json!(1.0);
-    let (status, task) = call(&app, local("POST", "/tasks", Some(replay))).await;
-    assert_eq!(status, StatusCode::OK, "{task}");
-    let result = work_of_job(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
-    assert_ne!(result, source);
-    let (status, repeated) = call(&app, local("GET", &format!("/works/{result}"), None)).await;
-    assert_eq!(status, StatusCode::OK, "{repeated}");
-    assert_eq!(repeated["recipe"]["guidance"], json!(1.0));
-    assert!(repeated["recipe"]["negative"].is_null(), "{repeated}");
-    assert_eq!(repeated["recipe"]["prompt"], recipe["prompt"]);
-    assert_eq!(repeated["recipe"]["template"], recipe["template"]);
+    for path in ["/tasks/plan", "/tasks"] {
+        let (status, refusal) = call(&app, local("POST", path, Some(replay.clone()))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refusal}");
+        assert_eq!(refusal["error"], "unsupported");
+        assert_eq!(refusal["feature"], "negative_prompt_at_cfg_one");
+    }
 
     let (status, source_after) = call(&app, local("GET", &source_url, None)).await;
     assert_eq!(status, StatusCode::OK, "{source_after}");
     assert_eq!(source_after["recipe"], original["recipe"]);
+}
+
+#[tokio::test]
+async fn image_create_refuses_explicit_avoid_at_cfg_one_without_queuing() {
+    const CHILD: &str = "ART_TEST_IMAGE_CREATE_CFG_ONE_CHILD";
+    if std::env::var(CHILD).as_deref() != Ok("1") {
+        // The MCP tool router is installed once per process.
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "app::prompts_api::tests::image_create_refuses_explicit_avoid_at_cfg_one_without_queuing"])
+            .env(CHILD, "1");
+        let output = dub_core::proc::output(&mut command).unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let mut state = AppState::new(root.path());
+    state.set_engines(std::sync::Arc::new(crate::engines::Engines::bare()));
+    let app = crate::build_router(state.clone());
+    let args = json!({ "model": "mock", "prompt": "bird", "negative": "blur", "guidance": 1 });
+    let (status, rest) = call(&app, local("POST", "/tasks", Some(args.clone()))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{rest}");
+    assert_eq!(rest["error"], "unsupported");
+    assert_eq!(rest["feature"], "negative_prompt_at_cfg_one");
+
+    let (status, answer) = call(&app, local("POST", "/mcp", Some(json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "image_create", "arguments": args }
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["result"]["isError"], true, "{answer}");
+    let refusal: Value = serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(refusal, rest);
+    assert!(state.jobs.list(None).await.is_empty());
 }
 
 #[tokio::test]

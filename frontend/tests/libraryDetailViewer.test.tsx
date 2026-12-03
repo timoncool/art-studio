@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch, useLibraryTrash } from "../src/components/library/librarySearch";
 import Lightbox from "../src/components/viewer/Lightbox";
+import { itemOfWork } from "../src/components/viewer/lightboxLogic";
 import { art, ArtError, type IndexedWork, type Work } from "../src/lib/art";
 import en from "../src/locales/en.json";
 
@@ -13,7 +14,9 @@ const language = "de-DE";
 const captured = 1_735_689_600;
 const date = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" });
 const number = new Intl.NumberFormat(language);
-const labels = en.viewer.compare;
+const compare = { ...en.viewer.compare, currentFacts: "Current work facts", otherFacts: "Compared work facts" };
+const labels = { ...compare, this: compare.currentFacts, other: compare.otherFacts };
+const translation = { ...en, viewer: { ...en.viewer, compare } };
 const [a, b, c] = ["a", "b", "c"].map((id, index): IndexedWork => ({
   id, n: index + 1, prompt: `Prompt ${id}`, model: `Model ${id}`, operation: "create",
   width: 1024 + index * 128, height: 1024 + index * 256, created_at: captured + index * 86_400,
@@ -64,7 +67,7 @@ async function mount(narrow: boolean, parent?: Work["parent"]) {
   });
   const deleted = vi.spyOn(art, "deleteWork").mockImplementation(async (id) => ({ deleted: id }));
   const i18n = createInstance();
-  await i18n.init({ lng: language, resources: { [language]: { translation: en } } });
+  await i18n.init({ lng: language, resources: { [language]: { translation } } });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -198,6 +201,32 @@ it("deduplicates a deferred details retry for the current frame", async () => {
 });
 
 describe("Library Lightbox comparison facts", () => {
+  it("uses replacement item facts when the panel reopens", async () => {
+    const { read, i18n } = await mount(false);
+    const onChange = vi.fn();
+    const onClose = vi.fn();
+    const render = (works: IndexedWork[]) => act(async () => root!.render(
+      createElement(I18nextProvider, { i18n }, createElement(Lightbox, {
+        items: works.map(itemOfWork), currentId: b.id, onChange, onClose,
+      })),
+    ));
+
+    await render([a, b, c]);
+    await click(control(labels.toggle));
+    await choose(c.id);
+    await click(control(en.viewer.parameters));
+    expect(panel()).toBeNull();
+    read.mockClear();
+    const current = { ...b, model: "Refreshed current model" };
+    const compared = { ...c, width: 2048, created_at: c.created_at + 3600 };
+    await render([compared, a, current]);
+    expect(panel()).toBeNull();
+    await click(control(en.viewer.parameters));
+    expect(facts(labels.this)).toEqual(expected(current));
+    expect(facts(labels.other)).toEqual(expected(compared));
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])("tracks the exact pair across panel and trash changes (narrow: %s)", async (narrow) => {
     const { list, read, deleted } = await mount(narrow);
     await click(control(labels.toggle));
@@ -238,12 +267,23 @@ describe("Library Lightbox comparison facts", () => {
     const { read } = await mount(false, parent);
     await click(control(labels.toggle));
     expect(viewer()?.querySelector<HTMLSelectElement>(".lx-cmp-pick select")?.value).toBe(parent.work);
+    expect(facts(labels.this)).toBeUndefined();
     expect(facts(labels.other)).toBeUndefined();
+    expect(read.mock.calls).toEqual([[b.id]]);
 
     await choose(a.id);
+    expect(facts(labels.this)).toEqual(expected(b));
     expect(facts(labels.other)).toEqual(expected(a));
-    await click(control(labels.close));
+    await choose(parent.work);
+    expect(facts(labels.this)).toBeUndefined();
     expect(facts(labels.other)).toBeUndefined();
+    expect(read.mock.calls).toEqual([[b.id]]);
+    await choose(a.id);
+    await click(control(labels.close));
+    expect(viewer()?.querySelector(".lx-cmp-pick select")).toBeNull();
+    expect(facts(labels.this)).toBeUndefined();
+    expect(facts(labels.other)).toBeUndefined();
+    expect(read.mock.calls).toEqual([[b.id]]);
     await click(control(labels.toggle));
     expect(facts(labels.other)).toEqual(expected(a));
     await click(control(en.viewer.parameters));

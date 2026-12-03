@@ -1,8 +1,54 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { originalSpan, parseLibraryDateQuery, parseLibraryDateQueryWithSourceMap } from "../src/components/library/libraryDateQuery";
+import { useLibrarySearch } from "../src/components/library/librarySearch";
+import { art } from "../src/lib/art";
 
 const seconds = (date: Date) => date.getTime() / 1000;
 const now = new Date(2026, 6, 16, 17, 35);
+
+it("continues a restored random date search but restarts at the same seed when its date window moves", async () => {
+  const created_at = seconds(new Date(2026, 6, 15, 12));
+  const first = {
+    id: "fox-a", n: 2, prompt: "fox", width: 512, height: 512, seed: 1, model: "test",
+    operation: "create", created_at, parent: null, task: null, favorite: true, disliked: false,
+  };
+  const second = { ...first, id: "fox-b", n: 1 };
+  const facets = { total: 2, model: [], operation: [], project: [], favorite: [], disliked: [] };
+  const read = vi.spyOn(art, "works")
+    .mockResolvedValueOnce({ works: [first], next: null, next_cursor: "first cursor", facets })
+    .mockResolvedValueOnce({ works: [second], next: null, next_cursor: "old tail" })
+    .mockResolvedValueOnce({ works: [second], next: null, next_cursor: "new head cursor", facets });
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
+  try {
+    const { state, applyState, search, more } = useLibrarySearch.getState();
+    const randomSeed = 0xffff_ffff;
+    applyState({ ...state, words: "fox from:2026-07-14 to:yesterday", rating: "liked", sort: "random", randomSeed });
+    await search();
+
+    const query = {
+      q: "fox", favorite: true, since: seconds(new Date(2026, 6, 14)),
+      until: seconds(new Date(2026, 6, 16)) - 1, sort: "random", random_seed: randomSeed, limit: 60,
+    };
+    expect(read).toHaveBeenNthCalledWith(1, { ...query, facets: true }, false);
+    await more();
+    expect(read).toHaveBeenNthCalledWith(2, { ...query, cursor: "first cursor" }, false);
+    expect(useLibrarySearch.getState().found.map(({ id }) => id)).toEqual(["fox-a", "fox-b"]);
+    expect(useLibrarySearch.getState().next).toBe("old tail");
+
+    vi.setSystemTime(new Date(2026, 6, 17, 1));
+    await more();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read).toHaveBeenNthCalledWith(3, {
+      ...query, until: seconds(new Date(2026, 6, 17)) - 1, facets: true,
+    }, true);
+    expect(useLibrarySearch.getState().found.map(({ id }) => id)).toEqual(["fox-b"]);
+    expect(useLibrarySearch.getState().next).toBe("new head cursor");
+  } finally {
+    read.mockRestore();
+    vi.useRealTimers();
+  }
+});
 
 describe("library date tokens", () => {
   it("extracts inclusive dates while leaving normalized plain and quoted words", () => {

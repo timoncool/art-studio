@@ -18,10 +18,13 @@ use crate::{app::Localize, library::LibraryError};
 
 use self::cache::{DepthCache, Encodings};
 
+// Callers must not approve ONNX graphs that reference external tensor data.
 pub(crate) struct Graph {
     pub(crate) role: &'static str,
     pub(crate) revision: &'static str,
     pub(crate) path: PathBuf,
+    pub(crate) byte_len: u64,
+    pub(crate) sha256: [u8; 32],
 }
 
 pub(crate) struct TensorInput {

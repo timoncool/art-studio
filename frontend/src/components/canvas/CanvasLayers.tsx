@@ -1,9 +1,8 @@
 import { useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, Redo2, Undo2, Unlock } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, Redo2, Unlock } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { documentApi } from "./canvasApi";
-import { compositeOps, isAttachedFilter } from "./canvasPixels";
 import { canMoveLayer, useCanvas, type CanvasTab, type LayerInsertion } from "./canvasStore";
 import type { HistoryStep } from "./canvasTypes";
 import { canCheckoutHistory, checkoutHistory, historyRows, historyTarget } from "./historyRows";
@@ -161,44 +160,11 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
       </section>
       <section className="cv-pane" aria-label={t("canvas.properties")}>
         <div className="cv-pane-heading"><h2>{t("canvas.properties")}</h2></div>
-        {active && (
-          <div className="cv-property-fields" key={active.id}>
-            <label>{t("canvas.name")}
-              <input key={active.name} className="cr-input" defaultValue={active.name} disabled={active.locked || active.inheritedLock || editingLocked}
-                onBlur={(event) => {
-                  const name = event.currentTarget.value.trim();
-                  if (name && name !== active.name) patch(active.id, { name });
-                  else event.currentTarget.value = active.name;
-                }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-            </label>
-            {isAttachedFilter(active) ? <small>{t("canvas.filterCompositing")}</small> : <>
-              <label>{t("canvas.opacity")}
-                <input key={active.opacity} className="cr-input" type="number" min={0} max={100} step={1} defaultValue={Math.round(100 * active.opacity)}
-                  disabled={active.locked || active.inheritedLock || !!active.compositeParentId || editingLocked} onBlur={(event) => {
-                    const field = event.currentTarget;
-                    const value = field.valueAsNumber;
-                    if (field.validity.valid && Number.isFinite(value) && value !== Math.round(active.opacity * 100)) patch(active.id, { opacity: value / 100 });
-                    else field.value = String(Math.round(active.opacity * 100));
-                  }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-              </label>
-              <label>{t("canvas.blend")}
-                <select className="cr-input" value={active.node.op}
-                  disabled={active.locked || active.inheritedLock || !!active.compositeParentId || active.meta.compositeResult === true || editingLocked}
-                  onChange={(event) => patch(active.id, { op: event.target.value })}>
-                  {!compositeOps.has(active.node.op) && <option value={active.node.op}>{active.node.op}</option>}
-                  {[...compositeOps].map(([op, name]) => <option key={op} value={op}>{t(`canvas.blends.${name}`)}</option>)}
-                </select>
-              </label>
-            </>}
-          </div>
-        )}
         <div ref={properties} data-canvas-slot="properties" />
       </section>
       <section className="cv-pane" aria-label={t("canvas.history")}>
         <div className="cv-pane-heading">
           <h2>{t("canvas.history")}</h2>
-          <button type="button" className="cr-chip cr-small" {...named(t("canvas.undo"))} disabled={historyBlocked || !historyTarget(tab, "undo")}
-            onClick={() => checkoutHistory(tab, { direction: "undo" })}><Undo2 size={14} /></button>
           <button type="button" className="cr-chip cr-small" {...named(t("canvas.redo"))} disabled={historyBlocked || !historyTarget(tab, "redo")}
             onClick={() => checkoutHistory(tab, { direction: "redo" })}><Redo2 size={14} /></button>
         </div>

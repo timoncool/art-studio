@@ -1,0 +1,151 @@
+import type { ParseKeys } from "i18next";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Actions from "../src/components/create/Actions";
+import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
+import { useFeed } from "../src/components/create/feedStore";
+import { useReferences } from "../src/components/create/sections/references/store";
+import { shownOf } from "../src/components/create/taskViews";
+import { art, type ModelCard, type Work } from "../src/lib/art";
+import i18n from "../src/lib/i18n";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const model: ModelCard = {
+  id: "current-model", name: "Current model", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
+  caps: { create: true, refine: true, mask: "none", edit_by_words: false, references: 1, lora: false, negative_prompt: false, preview: false, cancel: true, upscale: true },
+  defaults: { width: 768, height: 768, steps: 20, guidance: null, sampler: null, scheduler: null },
+  size: { min_side: 256, max_side: 1024, multiple: 8, max_pixels: 1048576 }, params: [],
+};
+const selected: UnitView = {
+  jobId: null, index: 5, seed: 1, status: "done", position: null, stage: null, step: 0, steps: 0, pct: 100, frame: 0,
+  work: "work-selected", size: { width: 768, height: 768 }, error: null, refusal: {},
+};
+const batch: TaskView = {
+  id: "batch", model: "original-model", prompt: "a lake", operation: "create",
+  units: [{ ...selected, index: 0, work: "work-neighbor" }, selected],
+};
+const labels = ["create.launch.refine", "create.upscale", "viewer.steps.asReference"] as const;
+
+let host: HTMLDivElement;
+let root: Root;
+
+function Panel() {
+  const tasks = useCreate((s) => s.tasks);
+  const activeTask = useCreate((s) => s.activeTask);
+  const activeUnit = useCreate((s) => s.activeUnit);
+  return <Actions {...shownOf({ tasks, activeTask, activeUnit })} />;
+}
+
+function button(label: ParseKeys) {
+  const matches = [...host.querySelectorAll<HTMLButtonElement>(".cr-result-actions button")]
+    .filter((candidate) => candidate.textContent === i18n.t(label));
+  expect(matches).toHaveLength(1);
+  return matches[0];
+}
+
+beforeEach(() => {
+  useCreate.setState({
+    ...useCreate.getInitialState(), models: [model], modelId: model.id, loaded: true,
+    tasks: [batch], activeTask: batch.id, activeUnit: selected.index,
+    lineage: {
+      "work-selected": { parent: null, operation: "create" },
+      "work-neighbor": { parent: null, operation: "create" },
+    },
+  }, true);
+  useFeed.setState(useFeed.getInitialState(), true);
+  useReferences.setState(useReferences.getInitialState(), true);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.restoreAllMocks();
+});
+
+describe("next actions of the finished Create result", () => {
+  it.each([
+    ["create.launch.refine", "refine"],
+    ["create.upscale", "upscale"],
+  ] as const)("opens %s on the exact selected work via its focusable native button", (label, mode) => {
+    const create = vi.spyOn(art, "create");
+    useCreate.setState({ start: { input: "previous-file", size: selected.size } });
+    act(() => root.render(<Panel />));
+    const action = button(label);
+    expect(action.type).toBe("button");
+    action.focus();
+    expect(document.activeElement).toBe(action);
+    act(() => {
+      // Keyboard activation of a native button delivers a click with no pointer count.
+      action.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+    });
+    expect(useCreate.getState()).toMatchObject({ mode, activeTask: batch.id, activeUnit: selected.index, start: null });
+    expect(shownOf(useCreate.getState()).unit?.work).toBe("work-selected");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("uses the selected work as a reference without changing the selected cell", async () => {
+    const read = vi.spyOn(art, "work").mockResolvedValue({ id: selected.work, ...selected.size } as Work);
+    act(() => root.render(<Panel />));
+    const reference = button("viewer.steps.asReference");
+    expect(reference.disabled).toBe(false);
+    await act(async () => { reference.click(); });
+    expect(read).toHaveBeenCalledExactlyOnceWith("work-selected");
+    expect(useReferences.getState().slots.map((slot) => slot.source)).toEqual([{ work: "work-selected" }]);
+    expect(shownOf(useCreate.getState()).unit?.work).toBe("work-selected");
+    expect(reference.disabled).toBe(true);
+    expect(reference.title).toBe(i18n.t("create.refs.limit.full", { limit: 1 }));
+  });
+
+  it("explains why the current model cannot run each step", () => {
+    useCreate.setState({ models: [{ ...model, caps: { ...model.caps, refine: false, upscale: false, references: 0 } }] });
+    act(() => root.render(<Panel />));
+    expect(button("create.launch.refine").title).toBe(i18n.t("create.launch.problem.cantRefine", { name: model.name }));
+    expect(button("create.upscale").title).toBe(i18n.t("create.launch.problem.cantUpscale", { name: model.name }));
+    expect(button("viewer.steps.asReference").title).toBe(i18n.t("create.refs.limit.none"));
+    expect(labels.every((label) => button(label).disabled)).toBe(true);
+
+    act(() => useCreate.setState({ modelId: "missing" }));
+    expect(labels.every((label) => button(label).disabled && button(label).title === i18n.t("create.launch.problem.noModel"))).toBe(true);
+  });
+
+  it("does not trust a model card after the current list fails to load", () => {
+    act(() => root.render(<Panel />));
+    const actions = labels.map(button);
+    expect(actions.every((action) => !action.disabled)).toBe(true);
+    act(() => useCreate.setState({ loadError: "model list failed" }));
+    expect(actions.every((action) => action.disabled && action.title === i18n.t("create.unavailable.other"))).toBe(true);
+  });
+
+  it.each([
+    { status: "running", work: selected.work },
+    { status: "done", work: null },
+  ] satisfies Pick<UnitView, "status" | "work">[])("leaves unfinished or missing work inert ($status, $work)", (change) => {
+    useCreate.setState({ tasks: [{ ...batch, units: [{ ...selected, ...change }] }] });
+    act(() => root.render(<Panel />));
+    expect(host.querySelector(".cr-result-actions")?.hasAttribute("inert")).toBe(true);
+    expect(labels.every((label) => button(label).disabled)).toBe(true);
+  });
+
+  it("does not write through a result row whose selection has already changed", async () => {
+    const read = vi.spyOn(art, "work");
+    act(() => root.render(<Panel />));
+    const actions = labels.map(button);
+    expect(actions.every((action) => !action.disabled)).toBe(true);
+    const referencesBefore = useReferences.getState();
+    await act(async () => {
+      useCreate.setState({ activeUnit: 0 });
+      const afterSelection = useCreate.getState();
+      // Invoke the old controls before React commits the newly selected work.
+      actions.forEach((action) => action.click());
+      expect(useCreate.getState()).toBe(afterSelection);
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(useReferences.getState()).toBe(referencesBefore);
+    expect(shownOf(useCreate.getState()).unit?.work).toBe("work-neighbor");
+  });
+});

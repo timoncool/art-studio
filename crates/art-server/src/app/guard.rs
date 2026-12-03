@@ -3,6 +3,7 @@
 //! merely withholds the answer from the page.
 
 use axum::extract::Request;
+use axum::http::uri::Authority;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -14,16 +15,38 @@ const LOCAL_HOSTS: [&str; 4] = ["localhost", "127.0.0.1", "[::1]", "tauri.localh
 /// the user's browser, or one rebinding a domain to this computer, sends its
 /// own origin and is refused.
 pub(crate) fn local_origin(headers: &HeaderMap) -> bool {
-    let Some(origin) = headers.get(header::ORIGIN) else { return true };
-    local_origin_value(origin)
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    match (origins.next(), origins.next()) {
+        (None, _) => true,
+        (Some(origin), None) => local_origin_value(origin),
+        _ => false,
+    }
 }
 
 fn local_origin_value(origin: &HeaderValue) -> bool {
     let Ok(origin) = origin.to_str() else { return false };
-    let Some((scheme, rest)) = origin.split_once("://") else { return false };
-    let host = rest.split('/').next().unwrap_or_default();
-    let host = if host.starts_with('[') { host.split(']').next().map(|name| format!("{name}]")).unwrap_or_default() } else { host.split(':').next().unwrap_or_default().to_string() };
-    scheme == "tauri" || LOCAL_HOSTS.contains(&host.as_str())
+    if origin == "tauri://localhost" {
+        return true;
+    }
+    let Some((scheme, authority)) = origin.split_once("://") else { return false };
+    matches!(scheme, "http" | "https")
+        && local_authority(authority, |local, host| local == host)
+}
+
+fn local_authority(value: &str, host_matches: impl Fn(&str, &str) -> bool) -> bool {
+    let Ok(authority) = value.parse::<Authority>() else { return false };
+    let host = authority.host();
+    if !LOCAL_HOSTS.iter().any(|local| host_matches(local, host)) {
+        return false;
+    }
+    // Check the original suffix: Authority can recognize a host without a valid numeric port.
+    match value.strip_prefix(host) {
+        Some("") => true,
+        Some(suffix) => suffix.strip_prefix(':').is_some_and(|port| {
+            port.bytes().all(|byte| byte.is_ascii_digit()) && port.parse::<u16>().is_ok()
+        }),
+        None => false,
+    }
 }
 
 pub(crate) fn foreign_origin() -> Response {
@@ -33,19 +56,17 @@ pub(crate) fn foreign_origin() -> Response {
 /// DNS-rebinding: страница чужого домена, перепривязанного на 127.0.0.1, шлёт свой Host. Порт в Host браузер
 /// берёт из того же URL, по которому подключился, поэтому решает имя хоста.
 fn local_host(request: &Request) -> bool {
-    let host = request
-        .headers()
-        .get(header::HOST)
-        .map(|host| host.to_str().ok())
-        .unwrap_or_else(|| request.uri().authority().map(|authority| authority.as_str()));
-    let Some(host) = host else { return false };
-    let host = host.rsplit('@').next().unwrap_or_default();
-    let name = if host.starts_with('[') {
-        host.split(']').next().map(|name| format!("{name}]")).unwrap_or_default()
-    } else {
-        host.split(':').next().unwrap_or_default().to_string()
-    };
-    LOCAL_HOSTS.iter().any(|local| local.eq_ignore_ascii_case(&name))
+    let mut hosts = request.headers().get_all(header::HOST).iter();
+    let uri_authority = request.uri().authority().map(Authority::as_str);
+    let is_local = |value: &str| local_authority(value, str::eq_ignore_ascii_case);
+    match (hosts.next(), hosts.next()) {
+        (None, _) => uri_authority.is_some_and(is_local),
+        (Some(host), None) => host.to_str().is_ok_and(|value| {
+            is_local(value)
+                && uri_authority.is_none_or(|authority| authority.eq_ignore_ascii_case(value))
+        }),
+        _ => false,
+    }
 }
 
 /// Запрос, который браузер кросс-доменно может прислать только после CORS-preflight (его студия отклоняет для
@@ -63,7 +84,11 @@ pub(crate) async fn origin_guard(request: Request, next: Next) -> Response {
     // источника CORS отклоняет; поэтому локальный агент (Claude Code, DeepSeek, другая студия), который ставит
     // свой не-локальный Origin, доходит до студии, а «простой» кросс-доменный POST, который мог бы подделать
     // браузер, не проходит.
-    let allowed = local_host(&request) && (local_origin(request.headers()) || is_json_request(request.headers()));
+    let headers = request.headers();
+    let agent_json = || {
+        headers.get_all(header::ORIGIN).iter().nth(1).is_none() && is_json_request(headers)
+    };
+    let allowed = local_host(&request) && (local_origin(headers) || agent_json());
     if !allowed {
         let shown = |name: header::HeaderName| {
             request.headers().get(name).map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned()).unwrap_or_default()
@@ -83,7 +108,7 @@ pub(crate) async fn origin_guard(request: Request, next: Next) -> Response {
 /// CORS отвечает только локальным источникам (dev-фронт Vite на localhost:<порт>, окно студии).
 pub(crate) fn cors() -> CorsLayer {
     CorsLayer::new()
-        .allow_origin(AllowOrigin::predicate(|origin, _| local_origin_value(origin)))
+        .allow_origin(AllowOrigin::predicate(|_, parts| local_origin(&parts.headers)))
         .allow_methods(Any)
         .allow_headers(Any)
         .expose_headers([header::HeaderName::from_static(crate::app::tools::REV_HEADER)])
@@ -194,6 +219,74 @@ mod tests {
         let (code, allowed) = status(preflight("https://evil.example")).await;
         assert_eq!(code, StatusCode::FORBIDDEN);
         assert!(allowed.is_none());
+    }
+
+    #[tokio::test]
+    async fn guards_validate_authority_without_widening_cors() {
+        let probe = || Request::builder().uri("/probe");
+        let refused = (StatusCode::FORBIDDEN, None);
+        for host in [
+            "localhost:", "localhost:+8798", "localhost:65536", "[::1]suffix",
+            "localhost/path", "user@localhost", "localhost, localhost",
+        ] {
+            let request = probe().header(header::HOST, host).body(Body::empty()).unwrap();
+            assert_eq!(status(request).await, refused, "{host}");
+        }
+        let duplicate_host = probe()
+            .header(header::HOST, "localhost")
+            .header(header::HOST, "localhost")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(status(duplicate_host).await, refused);
+        let conflicting_authority = probe()
+            .uri("http://example.com/probe")
+            .header(header::HOST, "localhost")
+            .body(Body::empty())
+            .unwrap();
+        assert!(!local_host(&conflicting_authority));
+
+        let local_probe = || probe().header(header::HOST, "[::1]:8798");
+        for origin in [
+            "http://localhost/", "http://localhost?query", "http://localhost#fragment",
+            "https://user@localhost", "http://[::1]:invalid", "http://localhost:",
+            "http://localhost, http://localhost", "ftp://localhost", "tauri://example.com",
+            "tauri://localhost:8798", "http://LOCALHOST",
+        ] {
+            let request = local_probe().header(header::ORIGIN, origin).body(Body::empty()).unwrap();
+            assert_eq!(status(request).await, refused, "{origin}");
+        }
+        for origin in ["http://LOCALHOST", "http://localhost/"] {
+            let request = local_probe()
+                .method("POST")
+                .header(header::ORIGIN, origin)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::empty())
+                .unwrap();
+            assert!(!local_origin(request.headers()), "{origin}");
+            assert_eq!(status(request).await, (StatusCode::OK, None), "{origin}");
+        }
+        let duplicate_origin = local_probe()
+            .method("POST")
+            .header(header::ORIGIN, "http://localhost")
+            .header(header::ORIGIN, "http://localhost")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::empty())
+            .unwrap();
+        assert!(!local_origin(duplicate_origin.headers()));
+        assert_eq!(status(duplicate_origin).await, refused);
+
+        for origin in ["https://[::1]:5173", "tauri://localhost", "http://tauri.localhost"] {
+            let request = local_probe().header(header::ORIGIN, origin).body(Body::empty()).unwrap();
+            assert_eq!(status(request).await, (StatusCode::OK, Some(origin.parse().unwrap())));
+        }
+        let foreign_preflight = local_probe()
+            .method("OPTIONS")
+            .header(header::ORIGIN, "https://example.com")
+            .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+            .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "content-type")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(status(foreign_preflight).await, refused);
     }
 
     #[tokio::test]

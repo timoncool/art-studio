@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Dices, Lock, Minus, Plus, Scaling, X } from "lucide-react";
 import { art, type ModelCard, type ParamSpec } from "../../../lib/art";
@@ -17,7 +18,7 @@ import { changedFields, fieldsOf, GUIDANCE_MARKS, guidanceWord, isTuned, paramAv
 import { megapixels, sizeAt } from "./size";
 
 /** A row of the panel that opens its body in place: the name, the dot of a change, the summary. */
-function Row({ name, summary, changed, children }: { name: string; summary: string; changed: boolean; children: ReactNode }) {
+function Row({ name, summary, collapsedSummary, changed, children }: { name: string; summary: string; collapsedSummary?: string; changed: boolean; children: ReactNode }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
@@ -28,7 +29,7 @@ function Row({ name, summary, changed, children }: { name: string; summary: stri
           {name}
           {changed && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
         </span>
-        <span className="cr-lv">{summary}</span>
+        <span className="cr-lv">{open ? summary : collapsedSummary ?? summary}</span>
       </button>
       {open && <div className="cr-section cr-fields">{children}</div>}
     </>
@@ -326,14 +327,11 @@ function Structured({ model, param, label }: { model: ModelCard; param: ParamSpe
 }
 
 /** One setting the family describes: the control follows the kind of the setting. */
-function Param({ model, param, state }: { model: ModelCard; param: ParamSpec; state: ReturnType<typeof paramAvailability> }) {
+function Param({ model, param, state, label, missing }: { model: ModelCard; param: ParamSpec; state: ReturnType<typeof paramAvailability>; label: string; missing: boolean }) {
   const { t, i18n } = useTranslation();
   const field: FieldId = `raw.${param.key}`;
-  const { value, follows } = useField(model, field);
+  const { follows } = useField(model, field);
   const language = i18n.resolvedLanguage ?? "en";
-  const label = param.label?.[language] ?? param.label?.en ?? param.key;
-  const empty = value == null || (typeof value === "string" && value.trim() === "") || (Array.isArray(value) && value.length === 0);
-  const missing = state === "active" && param.required && empty;
   if (state === "invalid") return <p className="cr-note warn" role="alert">{t("create.launch.problem.refused", { text: label })}</p>;
   const number = new Intl.NumberFormat(language, { maximumSignificantDigits: 21 });
   const format = (value: unknown): string => {
@@ -396,18 +394,27 @@ function Param({ model, param, state }: { model: ModelCard; param: ParamSpec; st
 
 /** Advanced: the settings the model's family describes as data; a family that describes none has no such row. */
 export function AdvancedRow({ model }: { model: ModelCard | undefined }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const settings = useSettings();
   const kept = useKept((s) => (model ? s.defaults[model.id] : undefined));
   if (!model || model.params.length === 0) return null;
-  const shown = model.params.map((param) => ({ param, state: paramAvailability(param, model, settings, kept) })).filter(({ state }) => state !== "hidden");
+  const language = i18n.resolvedLanguage ?? "en";
+  const shown = model.params.map((param) => {
+    const state = paramAvailability(param, model, settings, kept);
+    const label = param.label?.[language] ?? param.label?.en ?? param.key;
+    const value = valueOf(settings, model, kept, `raw.${param.key}`);
+    const empty = value == null || (typeof value === "string" && value.trim() === "") || (Array.isArray(value) && value.length === 0);
+    return { param, state, label, missing: state === "active" && param.required === true && empty };
+  }).filter(({ state }) => state !== "hidden");
   if (shown.length === 0) return null;
+  const firstMissing = shown.find(({ missing }) => missing);
   const changedFieldsNow = changedFields(settings, model, kept);
   const changed = shown.filter(({ param, state }) => state === "active" && changedFieldsNow.includes(`raw.${param.key}`)).length;
   return (
-    <Row name={t("create.form.advanced")} summary={changed > 0 ? t("create.form.changedN", { n: changed }) : t("create.form.asModel")} changed={changed > 0}>
+    <Row name={t("create.form.advanced")} summary={changed > 0 ? t("create.form.changedN", { n: changed }) : t("create.form.asModel")}
+      collapsedSummary={firstMissing && t("create.form.help.requiredField" as ParseKeys, { name: firstMissing.label })} changed={changed > 0}>
       <div className="cr-label">{t("create.form.advanced")} <Hint text={t("create.form.hint.advanced")} /></div>
-      {shown.map(({ param, state }) => <Param key={param.key} model={model} param={param} state={state} />)}
+      {shown.map((entry) => <Param key={entry.param.key} model={model} {...entry} />)}
     </Row>
   );
 }

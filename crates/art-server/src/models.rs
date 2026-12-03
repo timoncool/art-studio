@@ -501,13 +501,13 @@ mod tests {
         ModelFiles { root, disk, vram: 0, download_models_root: None }
     }
 
-    fn encoder_bytes(mark: &str) -> Vec<u8> {
+    fn encoder_bytes(width: u64, mark: &str) -> Vec<u8> {
         let header = serde_json::json!({
-            "model.language_model.embed_tokens.weight": { "shape": [4, 2560] },
-            "model.language_model.layers.0.input_layernorm.weight": { "shape": [2560] },
-            "model.language_model.layers.0.self_attn.q_proj.weight": { "shape": [2560, 2560] },
+            "model.language_model.embed_tokens.weight": { "shape": [4, width] },
+            "model.language_model.layers.0.input_layernorm.weight": { "shape": [width] },
+            "model.language_model.layers.0.self_attn.q_proj.weight": { "shape": [width, width] },
             "model.visual.patch_embed.proj.weight": { "shape": [16, 3, 2, 16, 16] },
-            "model.visual.deepstack_merger_list.0.linear_fc2.weight": { "shape": [2560, 16] },
+            "model.visual.deepstack_merger_list.0.linear_fc2.weight": { "shape": [width, 16] },
             "__metadata__": { "revision": mark }
         });
         let header = serde_json::to_vec(&header).unwrap();
@@ -527,8 +527,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let chosen_path = dir.join("selected.safetensors");
         let alternative = dir.join("alternative.safetensors");
-        std::fs::write(&chosen_path, encoder_bytes("A")).unwrap();
-        std::fs::write(&alternative, encoder_bytes("much larger header")).unwrap();
+        std::fs::write(&chosen_path, encoder_bytes(2560, "A")).unwrap();
+        std::fs::write(&alternative, encoder_bytes(2560, "much larger header")).unwrap();
+        let wrong_width_name = "wrong-width.safetensors";
+        let wrong_width = dir.join(wrong_width_name);
+        std::fs::write(&wrong_width, encoder_bytes(4096, "A")).unwrap();
+        let (kind, width, _, _) = Assets::encoder_stamp(&std::fs::File::open(&wrong_width).unwrap(), &wrong_width).unwrap();
+        assert_eq!((kind, width), ("qwen3vl", 4096));
         let untrusted = serde_json::to_vec(&json!({
             "text_model.embeddings.token_embedding.weight": { "shape": [4, 2560] },
             "text_model.encoder.layers.0.layer_norm1.weight": { "shape": [2560] }
@@ -555,9 +560,16 @@ mod tests {
         };
         let (status, catalogue) = call("GET", "/families", None).await;
         assert_eq!(status, StatusCode::OK);
-        let family = catalogue["families"].as_array().unwrap().iter().find(|family| family["id"] == "flux3-klein").unwrap();
-        let choices = family["slots"].as_array().unwrap().iter().find(|slot| slot["slot"] == "llm").unwrap()["choices"].as_array().unwrap();
-        assert!(!choices.iter().any(|part| part["name"] == "same-width-other-kind.safetensors"));
+        let llm_choices = |id: &str| {
+            let family = catalogue["families"].as_array().unwrap().iter().find(|family| family["id"] == id).unwrap();
+            family["slots"].as_array().unwrap().iter().find(|slot| slot["slot"] == "llm").unwrap()["choices"].as_array().unwrap()
+        };
+        let choices = llm_choices("flux3-klein");
+        for name in ["same-width-other-kind.safetensors", wrong_width_name] {
+            assert!(!choices.iter().any(|part| part["name"] == name), "{name} must not be offered");
+        }
+        let wrong_width_token = llm_choices("qwen-image-21-turbo").iter()
+            .find(|part| part["name"] == wrong_width_name).unwrap()["selection_id"].as_str().unwrap();
         let selected = choices.iter().find(|part| part["name"] == "selected.safetensors").unwrap()["selection_id"].as_str().unwrap();
         assert!(selected.starts_with("part:") && !selected.contains("selected"));
         let key = "part.flux3-klein.llm";
@@ -566,6 +578,7 @@ mod tests {
             ("part.flux3-klein.diffusion_model", "auto", "invalid_part_slot"),
             ("part.flux3-klein.tae", selected, "invalid_part_candidate"),
             ("part.krea2-turbo.llm", selected, "invalid_part_candidate"),
+            (key, wrong_width_token, "invalid_part_candidate"),
             (key, "models/image/selected.safetensors", "invalid_part_candidate"),
             (key, "part:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", "invalid_part_candidate"),
         ] {
@@ -593,7 +606,9 @@ mod tests {
         let (status, settings) = call("POST", "/engine/select", Some(json!({ "key": key, "value": "auto" }))).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(settings[key], "auto");
-        assert_eq!(used(&reopened), Some(alternative));
+        assert_eq!(used(&reopened).as_deref(), Some(alternative.as_path()));
+        std::fs::remove_file(alternative).unwrap();
+        assert!(used(&reopened).is_none(), "Auto must not resolve an incompatible encoder");
     }
 
     #[test]
@@ -656,8 +671,8 @@ mod tests {
         let relative = "models/image/encoder.safetensors";
         let path = root.path().join(relative);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let before = encoder_bytes("A");
-        let after = encoder_bytes("B");
+        let before = encoder_bytes(2560, "A");
+        let after = encoder_bytes(2560, "B");
         assert_eq!(before.len(), after.len());
         std::fs::write(&path, before).unwrap();
 
@@ -694,7 +709,7 @@ mod tests {
         let dir = root.path().join(ENCODER_FOLDER);
         std::fs::create_dir_all(&dir).unwrap();
         let path = Path::new("models/image/../encoder.safetensors");
-        std::fs::write(root.path().join("models/encoder.safetensors"), encoder_bytes("A")).unwrap();
+        std::fs::write(root.path().join("models/encoder.safetensors"), encoder_bytes(2560, "A")).unwrap();
         assert_eq!(read_local_encoder(root.path(), path), Err(encoder_refusal(LOCAL_ENCODER_UNTRUSTED, path)));
 
         let path = Path::new("models/image/encoder.safetensors");
@@ -710,7 +725,7 @@ mod tests {
         let dir = root.path().join(ENCODER_FOLDER);
         std::fs::create_dir_all(&dir).unwrap();
         let original = outside.path().join("encoder.safetensors");
-        std::fs::write(&original, encoder_bytes("A")).unwrap();
+        std::fs::write(&original, encoder_bytes(2560, "A")).unwrap();
         let path = Path::new("models/image/encoder.safetensors");
         std::os::unix::fs::symlink(original, root.path().join(path)).unwrap();
         assert_eq!(read_local_encoder(root.path(), path), Err(encoder_refusal(LOCAL_ENCODER_UNTRUSTED, path)));
@@ -933,10 +948,8 @@ mod tests {
         assert!(next.as_ref().is_none_or(|quant| quant.bytes < offered.bytes), "{next:?}");
     }
 
-    /// Regression check 3: a model larger than the card the limit of the settings makes stops with one problem
-    /// and three ways out — the weights to the computer's memory, from the disk, a smaller quantization.
     #[test]
-    fn a_model_larger_than_the_limited_card_stops_with_three_ways_out() {
+    fn a_model_larger_than_the_limited_card_offers_only_ram_and_smaller_quant() {
         const GIB: u64 = 1 << 30;
         let doc = families::doc();
         let listed = doc.family("qwen-image-21-turbo").unwrap();
@@ -962,9 +975,9 @@ mod tests {
         let problem = &advised.problems[0];
         assert_eq!((problem.code, problem.blocks, problem.memory, problem.when), ("model_larger_than_card", true, "card", "loading"));
         let exits: Vec<&str> = problem.exits.iter().map(|exit| exit.kind).collect();
-        assert_eq!(exits, ["weights_to_ram", "weights_from_disk", "smaller_quant"]);
+        assert_eq!(exits, ["weights_to_ram", "smaller_quant"]);
         let keys: Vec<&str> = problem.exits.iter().filter_map(|exit| exit.setting.as_ref()).map(|setting| setting.key.as_str()).collect();
-        assert_eq!(keys, ["memory_mode", "memory_mode", "quant.qwen-image-21-turbo"], "each way out is a setting a click sets");
+        assert_eq!(keys, ["memory_mode", "quant.qwen-image-21-turbo"], "each way out is a setting a click sets");
     }
 
     #[test]

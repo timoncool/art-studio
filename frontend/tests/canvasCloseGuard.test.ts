@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { documentApi, documentTools } from "../src/components/canvas/canvasApi";
 import { createCanvasCloseGuard, listenForCanvasClose } from "../src/components/canvas/canvasCloseGuard";
+import { createCanvasStore } from "../src/components/canvas/canvasStore";
+import type { StoredDocument } from "../src/components/canvas/canvasTypes";
 
 type CloseState = ReturnType<Parameters<typeof createCanvasCloseGuard>[0]>;
 type CloseTab = CloseState["tabs"][string];
@@ -24,6 +27,86 @@ function setup(tabs: Record<string, CloseTab> = {}) {
   const updateTabs = (next: CloseState["tabs"]) => { state = { ...state, tabs: next }; };
   return { verify: createCanvasCloseGuard(read), read, updateTabs, flush };
 }
+
+describe("canvas tab close", () => {
+  it("keeps a failed save reopenable and persists the latest pixels on retry", async () => {
+    const root = { id: "root", parent: null, timestamp: 1, reason: "open" };
+    const initial: StoredDocument = {
+      pid: "project", id: "canvas", head: root.id, active: root.id, revision: 1, steps: [root], points: [],
+      document: {
+        width: 1, height: 1, work_ids: [], merged: { hash: "original" },
+        stack: [{ kind: "layer", name: "Layer", x: 0, y: 0, visible: true, opacity: 1, op: "svg:src-over", png: { hash: "original" } }],
+      },
+    };
+    const latest = new Blob(["latest pixels"], { type: "image/png" });
+    const saveStarted = deferred<void>();
+    const finishSave = deferred<void>();
+    let stored = initial;
+    const port = {
+      ...documentApi,
+      discover: vi.fn().mockResolvedValue(new Set(documentTools)),
+      get: vi.fn<typeof documentApi.get>().mockImplementation(async () => stored),
+      upload: vi.fn<typeof documentApi.upload>().mockResolvedValue({ input_id: "latest" }),
+      media: vi.fn<typeof documentApi.media>().mockResolvedValue(latest),
+      save: vi.fn<typeof documentApi.save>()
+        .mockImplementationOnce(async () => {
+          saveStarted.resolve();
+          await finishSave.promise;
+          throw new Error("offline");
+        })
+        .mockImplementationOnce(async () => {
+          const step = { id: "edited", parent: root.id, timestamp: 2, reason: "edit" };
+          stored = {
+            ...initial, head: step.id, active: step.id, revision: 2, steps: [root, step],
+            document: { ...initial.document, merged: { hash: "latest" }, stack: initial.document.stack.map((node) => ({ ...node, png: { hash: "latest" } })) },
+          };
+          return stored;
+        }),
+    };
+    const store = createCanvasStore(port, async () => latest);
+    const { openProject, patchLayer, close, deactivate, flush, layerPixels } = store.getState();
+    await openProject(initial.pid, initial.id);
+    const key = JSON.stringify([initial.pid, initial.id]);
+    const layer = store.getState().tabs[key].layers[0].id;
+    patchLayer(key, layer, { png: latest });
+    const draft = store.getState().tabs[key];
+
+    const closing = close(key);
+    await saveStarted.promise;
+    expect(store.getState()).toMatchObject({ order: [key], active: key });
+    expect(store.getState().tabs[key]).toMatchObject({ transitioning: true, saving: true });
+    finishSave.resolve();
+    await closing;
+
+    expect(store.getState()).toMatchObject({ order: [key], active: key });
+    const retained = store.getState().tabs[key];
+    expect(retained).toMatchObject({ head: root.id, generation: 1, saved: 0, transitioning: false, saving: false, problem: { detail: "offline" } });
+    expect(retained.doc).toBe(draft.doc);
+    expect(retained.history).toBe(draft.history);
+    expect(await layerPixels(key, layer)).toBe(latest);
+
+    deactivate();
+    await openProject(initial.pid, initial.id);
+    expect(store.getState()).toMatchObject({ order: [key], active: key });
+    expect(Object.keys(store.getState().tabs)).toEqual([key]);
+    expect(store.getState().tabs[key]).toBe(retained);
+    expect(port.get).toHaveBeenCalledTimes(1);
+
+    expect(await flush(key, true)).toBe(true);
+    expect(port.save).toHaveBeenCalledTimes(2);
+    expect(port.upload).toHaveBeenNthCalledWith(2, latest);
+    expect(port.save).toHaveBeenLastCalledWith(initial.pid, initial.id, expect.objectContaining({
+      baseStep: root.id, document: expect.objectContaining({
+        merged: { input_id: "latest" }, stack: [expect.objectContaining({ png: { input_id: "latest" } })],
+      }),
+    }), initial.revision);
+    expect(store.getState().tabs[key]).toMatchObject({ head: "edited", generation: 1, saved: 1, problem: null });
+    expect(store.getState().tabs[key].history.steps.map((step) => step.id)).toEqual([root.id, "edited"]);
+    await close(key);
+    expect(store.getState()).toMatchObject({ order: [], active: null });
+    expect(Object.keys(store.getState().tabs)).toEqual([]);
+  });
+});
 
 describe("desktop canvas close guard", () => {
   it("accepts a clean canvas with no persistence work", async () => {

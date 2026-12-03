@@ -7,6 +7,7 @@ use super::error::ProjectError;
 use super::listing::Entry;
 use super::model::Project;
 use super::store::{now, Projects};
+#[cfg(test)]
 use super::CanvasWorkUse;
 use crate::documents::{
     self, CanvasDescriptor, CanvasHistory, DocumentError, MediaRef, Prepared, SaveReason, StepInfo,
@@ -17,6 +18,13 @@ use crate::platform::{ids::new_id, workspace::is_pid};
 pub(super) const CANVAS_MEDIA_MAX: usize = 32_768;
 pub(super) const CANVAS_BYTES_MAX: u64 = 2 << 30;
 pub(super) const CANVAS_INDEX_MAX: u64 = 16 << 20;
+
+#[derive(Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub(crate) enum WorkUse {
+    Board { pid: String, board_id: String },
+    Canvas { pid: String, document_id: String, step_id: String },
+}
 
 #[derive(Serialize)]
 pub(crate) struct CanvasVersion {
@@ -41,6 +49,11 @@ pub(crate) struct CanvasSave {
     head_revision: u64,
     reason: SaveReason,
     prepared: Prepared,
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum CanvasTempItem {
+    UnreferencedCanvasMedia(String),
 }
 
 impl CanvasSave {
@@ -158,6 +171,62 @@ fn project_canvas_save(dir: &Path, project: &mut Project, id: &str, save: &Canva
 }
 
 impl Projects {
+    // This snapshot is not a deletion permit: producers may still hold unpublished references.
+    #[allow(dead_code, reason = "internal inventory for a future paired REST/MCP capability")]
+    pub(crate) fn canvas_temp_inventory(&self, pid: &str) -> Result<Vec<CanvasTempItem>, DocumentError> {
+        checked_id(pid)?;
+        let _guard = self.guard();
+        let dir = self.dir_of(pid)?;
+        let index = dir.join("project.json");
+        for (path, directory) in [(&self.dir, true), (&dir, true), (&index, false)] {
+            let storage = || DocumentError::Storage(path.display().to_string());
+            let metadata = path.symlink_metadata().map_err(|_| storage())?;
+            if !(if directory { metadata.is_dir() } else { metadata.is_file() }) {
+                return Err(storage());
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                const REPARSE_POINT: u32 = 0x400;
+                if metadata.file_attributes() & REPARSE_POINT != 0 {
+                    return Err(storage());
+                }
+            }
+        }
+        let project = self.load(pid)?;
+        let media = canvas_media(&project)?;
+        let retained = media.keys().copied().collect();
+        let candidates = documents::unreferenced_media(&dir, &retained)?;
+        for (hash, dimensions) in media {
+            let bytes = documents::read_media(&dir, hash)?;
+            let actual = documents::png_dimensions(&bytes)?;
+            if dimensions.is_some_and(|expected| expected != actual) {
+                return Err(DocumentError::Storage(hash.into()));
+            }
+        }
+        let mut items = Vec::new();
+        for path in candidates {
+            let hash = path.file_stem().and_then(|stem| stem.to_str())
+                .ok_or_else(|| DocumentError::Storage("canvas/media".into()))?;
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                const REPARSE_POINT: u32 = 0x400;
+                let metadata = path.symlink_metadata()
+                    .map_err(|_| DocumentError::Storage(hash.into()))?;
+                if metadata.file_attributes() & REPARSE_POINT != 0 {
+                    continue;
+                }
+            }
+            if documents::digest(&documents::read_png_file(&path)?) != hash {
+                return Err(DocumentError::Storage(hash.into()));
+            }
+            items.push(CanvasTempItem::UnreferencedCanvasMedia(hash.to_owned()));
+        }
+        items.sort_unstable();
+        Ok(items)
+    }
+
     pub(crate) fn canvas_open_work(&self, library: &Library, pid: Option<&str>, work_id: &str) -> Result<CanvasVersion, DocumentError> {
         if let Some(pid) = pid {
             checked_id(pid)?;
@@ -427,8 +496,7 @@ impl Projects {
         Ok(documents::write(&ora)?)
     }
 
-    #[allow(dead_code, reason = "the library service consumes this project-side query")]
-    pub(crate) fn canvas_work_uses(&self, work_id: &str) -> Result<Vec<CanvasWorkUse>, ProjectError> {
+    pub(crate) fn work_uses(&self, work_id: &str) -> Result<Vec<WorkUse>, ProjectError> {
         let _guard = self.guard();
         let mut uses = BTreeSet::new();
         for entry in self.scan()? {
@@ -437,13 +505,26 @@ impl Projects {
                 Entry::Broken(pid, why) => return Err(ProjectError::Broken { pid, why }),
             };
             validate_canvas(&project).map_err(|_| ProjectError::Io(format!("{pid}/project.json: canvas")))?;
+            for board in &project.boards {
+                if board.works.iter().any(|work| work == work_id) {
+                    uses.insert(WorkUse::Board { pid: pid.clone(), board_id: board.id.clone() });
+                }
+            }
             for (document, step, work) in work_links(&project) {
                 if work == work_id {
-                    uses.insert(CanvasWorkUse { pid: pid.clone(), document: document.into(), step: step.into() });
+                    uses.insert(WorkUse::Canvas { pid: pid.clone(), document_id: document.into(), step_id: step.into() });
                 }
             }
         }
         Ok(uses.into_iter().collect())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn canvas_work_uses(&self, work_id: &str) -> Result<Vec<CanvasWorkUse>, ProjectError> {
+        Ok(self.work_uses(work_id)?.into_iter().filter_map(|usage| match usage {
+            WorkUse::Canvas { pid, document_id, step_id } => Some(CanvasWorkUse { pid, document: document_id, step: step_id }),
+            WorkUse::Board { .. } => None,
+        }).collect())
     }
 }
 
@@ -486,6 +567,64 @@ mod tests {
 
     fn ora(merged_png: Vec<u8>) -> Vec<u8> {
         documents::write(&Ora { width: 2, height: 1, resolution: None, stack: Vec::new(), merged_png }).unwrap()
+    }
+
+    #[test]
+    fn canvas_temp_inventory_lists_only_unreferenced_regular_media() {
+        let root = tempfile::tempdir().unwrap();
+        let bin = root.path().join("bin");
+        let projects = Projects::with_bin(root.path(), Box::new(FolderBin(bin.clone())));
+        let library = Library::new(root.path().join("library"));
+        let initial = png(20);
+        let replacement = png(40);
+        let opened = projects.canvas_open_ora(None, &ora(initial.clone())).unwrap();
+        let mut descriptor = projects.canvas_get(&opened.pid, &opened.id, None).unwrap().document;
+        descriptor.merged = MediaRef::InputId(library.add_input(&replacement).unwrap().id);
+        let save = projects.canvas_prepare(&library, &opened.pid, &opened.id, opened.head, SaveReason::Clear, descriptor).unwrap();
+        projects.canvas_commit(&opened.pid, &opened.id, save).unwrap();
+
+        let mut project = projects.load(&opened.pid).unwrap();
+        let history = project.canvas.get_mut(&opened.id).unwrap();
+        history.steps.remove(0);
+        history.steps[0].info.parent = None;
+        history.points[0].info.parent = None;
+        projects.write_revised(&opened.pid, &mut project).unwrap();
+
+        let dir = projects.dir_of(&opened.pid).unwrap();
+        let media = dir.join("canvas/media");
+        let orphan = png(60);
+        let orphan_hash = documents::digest(&orphan);
+        let orphan_path = media.join(format!("{orphan_hash}.png"));
+        let recovery_path = media.join(format!("{}.png", documents::digest(&initial)));
+        let replacement_path = media.join(format!("{}.png", documents::digest(&replacement)));
+        std::fs::write(&orphan_path, &orphan).unwrap();
+        std::fs::create_dir(media.join(format!("{}.png", "0".repeat(64)))).unwrap();
+        std::fs::write(media.join(format!("{}.png.part", "1".repeat(64))), &orphan).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&replacement_path, media.join(format!("{}.png", "2".repeat(64)))).unwrap();
+
+        assert_eq!(projects.canvas_temp_inventory(&opened.pid).unwrap(), vec![CanvasTempItem::UnreferencedCanvasMedia(orphan_hash)]);
+        assert_eq!(std::fs::read(orphan_path).unwrap(), orphan);
+        assert_eq!(std::fs::read(recovery_path).unwrap(), initial);
+        assert_eq!(std::fs::read(&replacement_path).unwrap(), replacement);
+        assert!(!bin.exists());
+        assert!(matches!(projects.canvas_temp_inventory("../outside"), Err(DocumentError::Invalid(_))));
+
+        let alias_hash = "3".repeat(64);
+        let alias = media.join(format!("{alias_hash}.png"));
+        std::fs::hard_link(&replacement_path, &alias).unwrap();
+        assert!(matches!(projects.canvas_temp_inventory(&opened.pid), Err(DocumentError::Storage(hash)) if hash == alias_hash));
+        std::fs::remove_file(alias).unwrap();
+
+        let moved_replacement = media.join("moved-replacement");
+        std::fs::rename(&replacement_path, &moved_replacement).unwrap();
+        assert!(matches!(projects.canvas_temp_inventory(&opened.pid), Err(DocumentError::Storage(_))));
+        std::fs::write(&replacement_path, &orphan).unwrap();
+        assert!(matches!(projects.canvas_temp_inventory(&opened.pid), Err(DocumentError::Storage(_))));
+        std::fs::remove_file(replacement_path).unwrap();
+        std::fs::rename(&media, dir.join("moved-media")).unwrap();
+        std::fs::write(&media, b"not a directory").unwrap();
+        assert!(matches!(projects.canvas_temp_inventory(&opened.pid), Err(DocumentError::Storage(_))));
     }
 
     #[test]

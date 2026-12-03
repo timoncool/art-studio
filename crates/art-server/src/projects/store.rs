@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use super::bin::{Bin, SystemBin};
 use super::error::ProjectError;
 use super::history::{self, Global};
-use super::listing::{arrange, Entry, ListQuery};
+use super::listing::{arrange, Entry, ListQuery, ScannedProject};
 use super::model::{Board, Broken, HistoryItem, Project, Shown, Summary, CANVAS_PROJECT_VERSION, NAME_MAX, VERSION};
 
 /// The most the settings of one project may weigh once written.
@@ -123,6 +123,14 @@ impl Projects {
     }
 
     pub(super) fn scan(&self) -> Result<Vec<Entry>, ProjectError> {
+        self.scan_with(std::convert::identity)
+    }
+
+    pub(super) fn scan_compact(&self) -> Result<Vec<Entry<ScannedProject>>, ProjectError> {
+        self.scan_with(ScannedProject::from)
+    }
+
+    fn scan_with<P>(&self, project_fields: impl Fn(Project) -> P) -> Result<Vec<Entry<P>>, ProjectError> {
         let read = match std::fs::read_dir(&self.dir) {
             Ok(read) => read,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -139,7 +147,7 @@ impl Projects {
             }
             let pid = pid.to_string();
             entries.push(match read_project(&path) {
-                Ok(project) => Entry::Open(pid, project),
+                Ok(project) => Entry::Open(pid, project_fields(project)),
                 Err(why) => Entry::Broken(pid, why),
             });
         }
@@ -149,7 +157,7 @@ impl Projects {
     /// Reads every project once at the start: the revision counter goes on from what is on disk and a project that
     /// does not open is reported. Answers how many do not open; none of them stops the service.
     pub(crate) fn open(&self) -> usize {
-        let entries = match self.scan() {
+        let entries = match self.scan_compact() {
             Ok(entries) => entries,
             Err(error) => {
                 tracing::error!("[ERROR] projects: {}: {error:?}", self.dir.display());
@@ -172,7 +180,7 @@ impl Projects {
     pub(crate) fn list(&self, query: &ListQuery, today_start: u64, running: &HashMap<String, u32>) -> Result<Listing, ProjectError> {
         let entries = {
             let _guard = self.guard();
-            self.scan()?
+            self.scan_compact()?
         };
         let resume = entries
             .iter()
@@ -219,7 +227,7 @@ impl Projects {
 
     pub(super) fn default_name(&self) -> Result<String, ProjectError> {
         let taken: Vec<String> = self
-            .scan()?
+            .scan_compact()?
             .into_iter()
             .filter_map(|entry| match entry {
                 Entry::Open(_, project) => Some(project.name),

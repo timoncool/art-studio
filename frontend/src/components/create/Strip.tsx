@@ -1,9 +1,10 @@
-import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { Fragment, useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Clock, Link2, PanelLeftClose, PanelLeftOpen, RotateCcw, Rows2, Rows3, Search, TriangleAlert, X } from "lucide-react";
+import { Check, Clock, Link2, PanelLeftClose, PanelLeftDashed, PanelLeftOpen, PictureInPicture2, RotateCcw, Rows2, Rows3, Search, TriangleAlert, X } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useKeyAction, useKeymap, withKey } from "../../lib/keyStore";
 import { pageZoom } from "../../lib/uiScale";
+import { useFloatable } from "../../lib/useFloatable";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
 import { dragWork } from "./feedDrag";
 import { cellOf, feedKey, orderOf, shownWork, worksOf } from "./feedLogic";
@@ -161,6 +162,12 @@ export default function Strip({
   const searchLabel = t(searchVisible ? "create.search.close" : "create.search.open");
   const [focusId, setFocusId] = useState<string | null>(null);
   const [peek, setPeek] = useState<Peek | null>(null);
+  const float = useFloatable("create.tasks", { x: 16, y: 72 });
+  const floatButton = useRef<HTMLButtonElement>(null);
+  const tasksButton = useRef<HTMLButtonElement>(null);
+  const lastFocusedCell = useRef<string | null>(null);
+  const dockEntry = useRef<string | null>(null);
+  const restoreHostFocus = useRef(false);
   const strip = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const searchPanel = useRef<HTMLDivElement>(null);
@@ -173,6 +180,7 @@ export default function Strip({
   const modelName = (id: string) => models.find((model) => model.id === id)?.name ?? id;
   const roving = focusId && order.includes(focusId) ? focusId : active && order.includes(active) ? active : order[0] ?? null;
   const chosen = new Set(selection.cells);
+  const floatLabel = t(float.floating ? "frame.panel.dock" : "frame.panel.detach");
 
   const showSearch = () => {
     if (searchInput.current) {
@@ -207,12 +215,32 @@ export default function Strip({
     useGrids.getState().close();
     void useFeed.getState().branchFrom(work.id);
   };
-  const focusCell = (id: string): boolean => {
+  const focusCell = useCallback((id: string): boolean => {
     const button = list.current?.querySelector<HTMLButtonElement>(`[data-cell="${CSS.escape(id)}"] .cr-cell-main`);
     if (!button) return false;
     setFocusId(id);
     button.focus();
     return true;
+  }, []);
+  useLayoutEffect(() => {
+    if (!restoreHostFocus.current) return;
+    restoreHostFocus.current = false;
+    const entry = dockEntry.current;
+    if (!float.floating) dockEntry.current = null;
+    if (entry && focusCell(entry)) return;
+    if (roving && focusCell(roving)) return;
+    (floatButton.current ?? tasksButton.current)?.focus();
+  }, [float.floating, focusCell, roving]);
+
+  const switchHost = () => {
+    setPeek(null);
+    restoreHostFocus.current = true;
+    if (float.floating) float.dock();
+    else {
+      const lastCell = lastFocusedCell.current;
+      dockEntry.current = lastCell && order.includes(lastCell) ? lastCell : roving;
+      float.pop();
+    }
   };
   const focusAdded = (id: string) => {
     window.requestAnimationFrame(() => {
@@ -243,6 +271,7 @@ export default function Strip({
     else askPromptFocus();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+    if (float.floating && event.key === "Escape") return;
     const target = event.target as HTMLElement;
     const id = target.closest<HTMLElement>("[data-cell]")?.dataset.cell ?? null;
     if (!id || ((target.getAttribute("role") === "checkbox" || target.classList.contains("cr-retry")) && (event.key === "Enter" || event.key === " "))) return;
@@ -286,8 +315,16 @@ export default function Strip({
     }
   };
   return (
-    <aside ref={strip} className={`cr-strip${density === "compact" ? " dense" : ""}`} aria-label={t("create.tasks")}>
-      <div className={`cr-sh${tasksOpen ? "" : " cr-sh-search-collapsed"}`}>
+    <aside ref={strip} className={`cr-strip${density === "compact" ? " dense" : ""}${float.floating ? " glass-panel fixed z-[45] h-[min(72vh,640px)] max-w-[calc(100vw-8px)] rounded-xl" : ""}`}
+      data-feed-host={float.floating ? "floating" : "docked"} style={float.floating ? { left: float.pos.x, top: float.pos.y } : undefined}
+      aria-label={t("create.tasks")} onKeyDown={(event) => {
+        if (!float.floating || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        switchHost();
+      }}>
+      <div className={`cr-sh${tasksOpen ? "" : " cr-sh-search-collapsed"}${float.floating ? " cursor-grab" : ""}${float.floating && !tasksOpen ? " !h-auto flex-wrap" : ""}`}
+        onPointerDown={float.floating ? (event) => { if (!(event.target as Element).closest("button")) float.onDragStart(event); } : undefined}>
         <span className="cr-kick cr-st2">{t("create.tasks")}</span>
         <span className="cr-grow" />
         <button type="button" className="cr-icon" title={withKey(searchLabel, "feed-search", keymap.overrides)} aria-label={searchLabel}
@@ -298,7 +335,12 @@ export default function Strip({
         <button type="button" className="cr-icon cr-st2" title={t("create.feed.density")} aria-label={t("create.feed.density")} aria-pressed={density === "compact"} onClick={toggleDensity}>
           {density === "compact" ? <Rows2 size={16} /> : <Rows3 size={16} />}
         </button>
-        <button type="button" className="cr-icon" title={t("create.tasksToggle")} aria-label={t("create.tasksToggle")} aria-expanded={tasksOpen} onClick={toggleTasks}>
+        {(tasksOpen || float.floating) && (
+          <button ref={floatButton} type="button" className="cr-icon" title={floatLabel} aria-label={floatLabel} aria-pressed={float.floating} onClick={switchHost}>
+            {float.floating ? <PanelLeftDashed size={16} /> : <PictureInPicture2 size={16} />}
+          </button>
+        )}
+        <button ref={tasksButton} type="button" className="cr-icon" title={t("create.tasksToggle")} aria-label={t("create.tasksToggle")} aria-expanded={tasksOpen} onClick={toggleTasks}>
           {tasksOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
         </button>
       </div>
@@ -313,7 +355,9 @@ export default function Strip({
         </div>
       )}
       {!searching && <GridEntries grids={grids} />}
-      <ul className="cr-task-list" ref={list} aria-label={t("create.tasks")} onKeyDown={onKeyDown} onKeyUp={(event) => { if (event.key === " " && (event.target as HTMLElement).classList.contains("cr-cell-main")) event.preventDefault(); }} onClickCapture={(event) => {
+      <ul className="cr-task-list" ref={list} aria-label={t("create.tasks")} onKeyDown={onKeyDown} onKeyUp={(event) => { if (event.key === " " && (event.target as HTMLElement).classList.contains("cr-cell-main")) event.preventDefault(); }} onFocus={(event) => {
+        lastFocusedCell.current = (event.target as HTMLElement).closest<HTMLElement>("[data-cell]")?.dataset.cell ?? null;
+      }} onClickCapture={(event) => {
         const main = (event.target as HTMLElement).closest<HTMLElement>(".cr-cell-main");
         const id = main?.closest<HTMLElement>("[data-cell]")?.dataset.cell;
         if (!id) return;

@@ -54,7 +54,7 @@ function press(target: Element, key: string, init: KeyboardEventInit = {}) {
   return target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
 }
 
-describe("Create Settings close command", () => {
+describe("Create Settings commands", () => {
   let host: HTMLDivElement;
   let root: Root;
   const previousCreate = useCreate.getState();
@@ -65,7 +65,7 @@ describe("Create Settings close command", () => {
   const panelButton = (name: string) => panel().querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
   const options = () => host.querySelectorAll<HTMLElement>('[role="option"]');
 
-  function searchPalette(target: HTMLElement) {
+  function searchPalette(target: HTMLElement, query = en.create.closeSettings) {
     act(() => {
       target.focus();
       press(target, "k", { code: "KeyK", ctrlKey: true });
@@ -73,7 +73,7 @@ describe("Create Settings close command", () => {
     const search = host.querySelector<HTMLInputElement>('[data-command-palette] input')!;
     expect(document.activeElement).toBe(search);
     act(() => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, en.create.closeSettings);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, query);
       search.dispatchEvent(new Event("input", { bubbles: true }));
     });
     return search;
@@ -164,6 +164,57 @@ describe("Create Settings close command", () => {
     expect(panel()).toBeNull();
     expect(useCreate.getState().panelOpen).toBe(true);
     searchPalette(host.querySelector<HTMLButtonElement>(".lb-screen button")!);
+    expect(options()).toHaveLength(0);
+  });
+
+  it("fixed seed mode uses the same change through Settings and the palette", () => {
+    const launch = vi.fn<typeof previousCreate.press>();
+    const setForm = vi.fn(previousCreate.setForm);
+    const initialSeed = { seed: draft.seed, seedMode: "up" } as const;
+    act(() => useCreate.setState({ ...initialSeed, setForm, press: launch, tasks: [] }));
+    const prompt = host.querySelector<HTMLTextAreaElement>(".cr-composer textarea")!;
+    const seedRow = Array.from(panel().querySelectorAll<HTMLButtonElement>("button.cr-layer"))
+      .find((row) => row.querySelector(".cr-l")?.textContent === en.create.seed)!;
+    act(() => seedRow.click());
+
+    const fixedLabel = en.create.form.seedMode.locked;
+    const fixedButton = panelButton(fixedLabel);
+    expect(fixedButton.getAttribute("aria-pressed")).toBe("false");
+    act(() => {
+      fixedButton.dispatchEvent(new PointerEvent("click", { bubbles: true, pointerType: "mouse", detail: 1 }));
+    });
+    const fixedSeed = { seed: draft.seed, seedMode: "locked" };
+    expect(setForm.mock.calls).toEqual([[fixedSeed]]);
+    expect(useCreate.getState()).toMatchObject({ ...draft, ...fixedSeed, panelOpen: true, tasks: [] });
+    expect(fixedButton.getAttribute("aria-pressed")).toBe("true");
+    expect(prompt.value).toBe(draft.prompt);
+
+    act(() => useCreate.setState(initialSeed));
+    setForm.mockClear();
+    expect(fixedButton.getAttribute("aria-pressed")).toBe("false");
+    const seedCommand = en.create.form.command.seed;
+    const search = searchPalette(prompt, seedCommand.replace("{{name}}", "").trim());
+    const fixedCommand = seedCommand.replace("{{name}}", fixedLabel);
+    const paletteOptions = Array.from(options());
+    const fixedIndex = paletteOptions.findIndex((option) => option.firstElementChild?.textContent === fixedCommand);
+    expect(fixedIndex).toBeGreaterThan(0);
+    expect(paletteOptions[fixedIndex].querySelector("kbd")).toBeNull();
+    for (let index = 0; index < fixedIndex; index += 1) {
+      act(() => { press(search, "ArrowDown"); });
+    }
+    expect(paletteOptions[fixedIndex].getAttribute("aria-selected")).toBe("true");
+    act(() => { press(search, "Enter"); });
+
+    expect(host.querySelector("[data-command-palette]")).toBeNull();
+    expect(setForm.mock.calls).toEqual([[fixedSeed]]);
+    expect(useCreate.getState()).toMatchObject({ ...draft, ...fixedSeed, panelOpen: true, tasks: [] });
+    expect(fixedButton.getAttribute("aria-pressed")).toBe("true");
+    expect(prompt.value).toBe(draft.prompt);
+    expect(launch).not.toHaveBeenCalled();
+
+    act(() => useStore.setState({ section: "library" }));
+    expect(panel()).toBeNull();
+    searchPalette(host.querySelector<HTMLButtonElement>(".lb-screen button")!, fixedCommand);
     expect(options()).toHaveLength(0);
   });
 });

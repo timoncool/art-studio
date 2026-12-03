@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { documentApi, documentTools } from "../src/components/canvas/canvasApi";
+import { canvasError, documentApi, documentTools } from "../src/components/canvas/canvasApi";
 import { canMoveLayer, createCanvasStore, type LayerInsertion } from "../src/components/canvas/canvasStore";
 import type { CanvasNode, Descriptor, EditorMetadata, StoredDocument } from "../src/components/canvas/canvasTypes";
 
@@ -36,7 +36,9 @@ async function fixture() {
     get: vi.fn(async (_pid, _id, active = head) => ({
       pid: "p", id: "d", head, revision, active, steps: [...steps], points: [], document: versions.get(active)!,
     })),
-    save: vi.fn(async (_pid, _id, body) => {
+    save: vi.fn(async (_pid, _id, body, expectedRevision) => {
+      if (expectedRevision !== revision) throw canvasError("project_changed");
+      if (body.baseStep !== head) throw canvasError("document_superseded");
       const id = `step-${++revision}`;
       // All raster inputs in this fixture use preexisting hashes.
       versions.set(id, { ...body.document, stack: body.document.stack as Descriptor["stack"], merged: { hash: "merged" } });
@@ -45,7 +47,8 @@ async function fixture() {
       return { pid: "p", id: "d", head, revision };
     }),
     upload: vi.fn(async () => ({ input_id: "merged" })),
-    checkout: vi.fn(async (_pid, _id, step) => {
+    checkout: vi.fn(async (_pid, _id, step, expectedRevision) => {
+      if (expectedRevision !== revision) throw canvasError("project_changed");
       head = step;
       return { pid: "p", id: "d", head, revision: ++revision };
     }),
@@ -114,5 +117,35 @@ describe("canvas layer insertion", () => {
     await state.undoEdit(key, tab().generation);
     expect(tab().tags.layers).toEqual(original.tags.layers);
     expect(tab().activeLayerId).toBe("c");
+  });
+
+  it("refuses a stale local undo without overwriting the external document revision", async () => {
+    const { state, key, tab, port } = await fixture();
+    const original = tab();
+    state.moveLayer(key, "a", "c", "after");
+    expect(await state.flush(key)).toBe(true);
+    const local = tab();
+    const stored = await port.get("p", "d");
+    const externalDocument = {
+      ...stored.document,
+      stack: stored.document.stack.map((node, index) => index === 0 ? { ...node, name: "External edit" } : node),
+    };
+
+    const undo = state.undoEdit(key, local.generation);
+    const refusal = expect(undo).rejects.toMatchObject({ code: "project_changed" });
+    const external = await port.save("p", "d", {
+      baseStep: stored.head, document: externalDocument, reason: "edit",
+    }, stored.revision);
+    await refusal;
+
+    expect(external.revision).toBeGreaterThan(local.revision);
+    expect(port.checkout).toHaveBeenCalledExactlyOnceWith("p", "d", original.head, local.revision);
+    expect(port.save).toHaveBeenNthCalledWith(1, "p", "d", expect.objectContaining({ baseStep: original.head }), original.revision);
+    expect(port.save).toHaveBeenCalledTimes(2);
+    expect(await port.get("p", "d")).toMatchObject({ ...external, active: external.head, document: externalDocument });
+    expect(tab()).toMatchObject({ head: local.head, revision: local.revision, problem: { code: "project_changed" } });
+    await state.reloadConflict(key);
+    expect(tab()).toMatchObject({ head: external.head, revision: external.revision, lastEdit: null });
+    expect(tab().layers[0].name).toBe("External edit");
   });
 });

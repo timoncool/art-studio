@@ -22,6 +22,7 @@ type CanvasTabLayer = CanvasLayer & { compositeParentId?: string };
 
 export type CanvasTab = {
   key: string; incarnation: string; doc: CanvasDoc; descriptor: EditorDescriptor; tags: EditorMetadata; layers: CanvasTabLayer[];
+  persistedDescriptor?: StoredDocument["document"];
   activeLayerId: string | null; selection: CanvasSelection | null; tool: string; settings: BrushSettings; temporaryPan: boolean;
   head: string; revision: number; history: Pick<StoredDocument, "steps" | "points">; pendingHistory: PendingHistory | null;
   generation: number; saved: number; pixelGeneration: number; lastEdit: { generation: number; parent: string } | null;
@@ -35,6 +36,7 @@ type EditPatch = LayerPatch & { locked?: boolean; op?: string };
 export type CompositeResultDraft = Pick<NewCanvasLayer, "name" | "png" | "visible" | "workId" | "meta">
   & Pick<CanvasTab, "incarnation" | "generation"> & Pick<CanvasDoc, "width" | "height"> & { knockoutName: string };
 export type LayerInsertion = "before" | "after";
+type RestoreSource = { png: Blob; x: number; y: number; hash: string; step: string };
 type State = {
   tabs: Record<string, CanvasTab>; order: string[]; active: string | null;
   tools: ReadonlySet<string> | null; discoveryProblem: Problem | null; openProblem: Problem | null;
@@ -55,6 +57,7 @@ type State = {
   frame(key: string, frame: CanvasBounds | null): void;
   preview(key: string, id: string, png: Blob | null): void;
   layerPixels(key: string, id: string): Promise<Blob>;
+  readRestoreSource(key: string, incarnation: string, step: string, id: string): Promise<RestoreSource>;
   compositePixels(key: string): Promise<Blob>;
   addLayer(key: string, draft: NewCanvasLayer, placement?: LayerPlacement): { id: string; generation: number };
   addCompositeResult(key: string, draft: CompositeResultDraft, knockoutPng: Blob, resize?: LayerPlacement["resize"]): { id: string; generation: number };
@@ -132,6 +135,7 @@ function readTab(stored: StoredDocument, existing?: CanvasTab, source?: string, 
   };
   return {
     key: tabKey(stored.pid, stored.id), incarnation: crypto.randomUUID(), doc, descriptor, tags, layers,
+    persistedDescriptor: descriptor,
     activeLayerId: layers.find((layer) => layer.id === existing?.activeLayerId)?.id ?? layers[0]?.id ?? null,
     selection: null, tool: existing?.tool ?? "brush", settings: existing?.settings ?? brush, temporaryPan: false,
     head: stored.head, revision: stored.revision, history: { steps: stored.steps, points: stored.points }, pendingHistory: null,
@@ -144,6 +148,15 @@ function locate(tab: CanvasTab, id: string): CanvasTabLayer {
   const layer = tab.layers.find((one) => one.id === id);
   if (!layer) throw canvasError("canvas_invalid_layer", id);
   return layer;
+}
+
+function persistedRaster(descriptor: StoredDocument["document"] | undefined, id: string) {
+  if (!descriptor || descriptor.edit_metadata?.[metadataKey] === undefined) throw canvasError("canvas_invalid_metadata");
+  const layer = layersOf(descriptor, tagsOf(descriptor)).find((one) => one.id === id);
+  if (layer?.kind !== "raster" || layer.node.kind !== "layer" || layer.node.png instanceof Blob || !layer.node.png.hash) {
+    throw canvasError("canvas_invalid_layer", id);
+  }
+  return { x: layer.x, y: layer.y, hash: layer.node.png.hash };
 }
 
 function layerInsertionIndex(layer: CanvasLayer, target: CanvasLayer, insertion?: LayerInsertion): number {
@@ -358,7 +371,8 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         : { ...node, png: node.png instanceof Blob ? hashes.get(node.png) ?? node.png : node.png });
       const descriptor = { ...tab.descriptor, merged: history.document.merged, stack: replace(tab.descriptor.stack) };
       const layers = layersOf(descriptor, tab.tags);
-      update(key, { descriptor, layers, doc: { ...tab.doc, layers }, pendingHistory: null, history: { steps: history.steps, points: history.points } });
+      update(key, { descriptor, layers, doc: { ...tab.doc, layers }, persistedDescriptor: history.document,
+        pendingHistory: null, history: { steps: history.steps, points: history.points } });
     };
     const save = async (key: string, retry: boolean) => {
       const start = tabOf(key);
@@ -577,6 +591,41 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         const layer = locate(tab, id);
         if (layer.node.kind !== "layer") throw canvasError("canvas_invalid_layer", id);
         return layer.node.png instanceof Blob ? layer.node.png : port.media(tab.doc.pid, tab.doc.id, layer.node.png.hash);
+      },
+      readRestoreSource: async (key, incarnation, step, id) => {
+        const start = tabOf(key);
+        const { pid, id: documentId } = start.doc;
+        if (start.incarnation !== incarnation || start.transitioning
+          || ![...start.history.steps, ...start.history.points].some((one) => one.id === step)) {
+          throw canvasError("canvas_stale_action", step);
+        }
+        const destination = locate(start, id);
+        if (destination.kind !== "raster" || destination.node.kind !== "layer" || !destination.editable) {
+          throw canvasError("canvas_invalid_layer", id);
+        }
+        persistedRaster(start.persistedDescriptor, id);
+        const checkCurrent = () => {
+          const live = tabOf(key);
+          const layer = live.layers.find((one) => one.id === id);
+          if (live.incarnation !== incarnation || live.doc.pid !== pid || live.doc.id !== documentId
+            || live.head !== start.head || live.revision !== start.revision || live.generation !== start.generation || live.transitioning
+            || ![...live.history.steps, ...live.history.points].some((one) => one.id === step)
+            || layer?.node !== destination.node || layer.kind !== "raster" || !layer.editable) {
+            throw canvasError("canvas_stale_action");
+          }
+        };
+        const historical = await port.get(pid, documentId, step);
+        checkCurrent();
+        if (historical.pid !== pid || historical.id !== documentId || historical.active !== step) {
+          throw canvasError("canvas_bad_response", "document");
+        }
+        if (historical.head !== start.head || historical.revision !== start.revision) {
+          throw canvasError("canvas_stale_action");
+        }
+        const source = persistedRaster(historical.document, id);
+        const png = await port.media(pid, documentId, source.hash);
+        checkCurrent();
+        return { ...source, png, step };
       },
       compositePixels: async (key) => {
         const start = writable(key);

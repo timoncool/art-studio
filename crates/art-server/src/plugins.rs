@@ -9,6 +9,13 @@ pub(crate) use registry::PluginService;
 use std::fmt;
 
 #[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ContributionError {
+    Plugin(PluginError),
+    Disabled,
+    UndeclaredContribution,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PluginError {
     InvalidManifest(&'static str),
     InvalidIndex(String),

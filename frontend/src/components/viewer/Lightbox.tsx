@@ -288,6 +288,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const picture = useRef<PictureApi>(null);
   const parametersButton = useRef<HTMLButtonElement>(null);
   const compareButton = useRef<HTMLButtonElement>(null);
+  const stripButton = useRef<HTMLButtonElement>(null);
   const slideshowButton = useRef<HTMLButtonElement>(null);
   const [narrow, setNarrow] = useState(() => window.matchMedia(DETAILS_OVERLAY).matches);
   const [widePanel, setWidePanel] = useState(true);
@@ -389,6 +390,13 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     if (!shown) restorePanelFocus();
     if (narrow) setNarrowPanel(shown);
     else setWidePanel(shown);
+  }
+
+  function toggleStrip() {
+    if (strip && root.current?.querySelector(".lx-strip")?.contains(document.activeElement)) {
+      stripButton.current?.focus({ preventScroll: true });
+    }
+    setStrip((shown) => !shown);
   }
 
   const onPanelLayout = useEffectEvent((matches: boolean) => {
@@ -498,9 +506,14 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const onKey = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useLayoutEffect(() => {
     onKey.current = (event) => {
-      if (event.defaultPrevented || typingIn(event.target) || event.target instanceof HTMLSelectElement) return;
+      const target = event.target instanceof Element ? event.target : document.activeElement;
+      if (event.defaultPrevented || typingIn(target) || target instanceof HTMLSelectElement) return;
       const action = keyAction(event);
       if (!action) return;
+      if (action === "prev" || action === "next") {
+        const modal = target?.closest('dialog[open], [aria-modal="true"]');
+        if (modal && modal !== root.current) return;
+      }
       if (action === "canvas" && (event.repeat || !local)) return;
       event.preventDefault();
       switch (action) {
@@ -515,7 +528,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           if (!compare && document.activeElement === slideshowButton.current) compareButton.current?.focus();
           openCompare();
           break;
-        case "strip": setStrip((shown) => !shown); break;
+        case "strip": toggleStrip(); break;
         case "upscale": upscale(); break;
         case "canvas": editCanvas(); break;
         default: {
@@ -535,7 +548,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   useCommands("viewer", [
     { id: "viewer.compare", action: "viewer-compare", label: t("viewer.compare.toggle"), group: t("viewer.title"), run: () => openCompare() },
     ...(["curtain", "flicker", "difference"] as const).map((one) => ({ id: `viewer.compare.${one}`, label: t(`viewer.compare.${one}`), group: t("viewer.title"), run: () => openCompare(one) })),
-    { id: "viewer.strip", action: "viewer-strip", label: t("viewer.strip.toggle"), group: t("viewer.title"), run: () => setStrip((shown) => !shown) },
+    { id: "viewer.strip", action: "viewer-strip", label: t("viewer.strip.toggle"), group: t("viewer.title"), run: toggleStrip },
     { id: "viewer.panel", action: "viewer-panel", label: t("viewer.parameters"), group: t("viewer.title"), run: () => setPanel(!panel) },
     { id: "viewer.strip.show", action: "viewer-strip", label: t("keys.showPanel", { name: t("viewer.strip.toggle") }), group: t("viewer.title"), run: () => setStrip(true) },
     { id: "viewer.panel.show", action: "viewer-panel", label: t("keys.showPanel", { name: t("viewer.parameters") }), group: t("viewer.title"), run: () => setPanel(true) },
@@ -602,7 +615,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
             <button type="button" className="lx-btn lx-pct" title={withKey(scaleLabel, scaleAction)} aria-label={scaleLabel} onClick={() => scale.zoomed ? picture.current?.fit() : picture.current?.actual()}>{`${Math.round(scale.value * 100)}%`}</button>
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomIn"), "viewer-zoom-in")} aria-label={t("viewer.zoomIn")} onClick={() => picture.current?.zoomIn()}><ZoomIn size={18} /></button>
             <button ref={compareButton} type="button" className="lx-btn" title={withKey(t("viewer.compare.toggle"), "viewer-compare")} aria-label={t("viewer.compare.toggle")} aria-pressed={compare} onClick={() => openCompare()}><Columns2 size={18} /></button>
-            <button type="button" className="lx-btn" title={withKey(t("viewer.strip.toggle"), "viewer-strip")} aria-label={t("viewer.strip.toggle")} aria-pressed={strip} onClick={() => setStrip((shown) => !shown)}><Film size={18} /></button>
+            <button ref={stripButton} type="button" className="lx-btn" title={withKey(t("viewer.strip.toggle"), "viewer-strip")} aria-label={t("viewer.strip.toggle")} aria-pressed={strip} onClick={toggleStrip}><Film size={18} /></button>
             {showSlideshow && (
               <button ref={slideshowButton} type="button" className="lx-btn lx-slideshow" title={slideshowLabel} aria-label={slideshowLabel}
                 aria-disabled={slideAfter === null}

@@ -837,8 +837,27 @@ pub struct Subscription {
 pub struct JobQueue {
     inner: Arc<Mutex<Inner>>,
     wake: Arc<tokio::sync::Notify>,
+    admission_held: Arc<AtomicBool>,
     stall: Arc<std::sync::Mutex<StallFn>>,
     units: Arc<std::sync::Mutex<Option<UnitObserver>>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum IdleHoldError {
+    Running,
+    AlreadyHeld,
+}
+
+pub(crate) struct IdleAdmissionHold {
+    admission_held: Arc<AtomicBool>,
+    wake: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for IdleAdmissionHold {
+    fn drop(&mut self) {
+        self.admission_held.store(false, Ordering::Release);
+        self.wake.notify_one();
+    }
 }
 
 fn tell_units(units: &std::sync::Mutex<Option<UnitObserver>>, ends: &[UnitEnd]) {
@@ -873,11 +892,13 @@ impl JobQueue {
         dub_core::proc::set_carry(carry_current);
         let inner: Arc<Mutex<Inner>> = Arc::new(Mutex::new(Inner::default()));
         let wake = Arc::new(tokio::sync::Notify::new());
+        let admission_held = Arc::new(AtomicBool::new(false));
         let stall: Arc<std::sync::Mutex<StallFn>> = Arc::new(std::sync::Mutex::new(Arc::new(|| DEFAULT_STALL)));
         let units: Arc<std::sync::Mutex<Option<UnitObserver>>> = Arc::new(std::sync::Mutex::new(None));
 
         let worker_inner = inner.clone();
         let worker_wake = wake.clone();
+        let worker_admission_held = admission_held.clone();
         let worker_stall = stall.clone();
         let worker_units = units.clone();
         tokio::spawn(async move {
@@ -886,7 +907,7 @@ impl JobQueue {
                 let next = {
                     let mut g = worker_inner.lock().await;
                     let mut next = None;
-                    while !g.paused {
+                    while !g.paused && !worker_admission_held.load(Ordering::Acquire) {
                         let Some(job_id) = g.queue.pop_front() else { break };
                         let body = g.bodies.remove(&job_id);
                         let picked = match g.jobs.get_mut(&job_id) {
@@ -1027,7 +1048,7 @@ impl JobQueue {
             }
         });
 
-        JobQueue { inner, wake, stall, units }
+        JobQueue { inner, wake, admission_held, stall, units }
     }
 
     async fn insert(
@@ -1205,6 +1226,22 @@ impl JobQueue {
     /// The limit of silence of a running job, read when each job starts.
     pub fn set_stall(&self, limit: impl Fn() -> Duration + Send + Sync + 'static) {
         *self.stall.lock().unwrap_or_else(|p| p.into_inner()) = Arc::new(limit);
+    }
+
+    #[cfg_attr(not(test), expect(dead_code, reason = "queue admission prerequisite for the plugin host"))]
+    pub(crate) async fn try_hold_idle(&self) -> Result<IdleAdmissionHold, IdleHoldError> {
+        let g = self.inner.lock().await;
+        if g.running.is_some() {
+            return Err(IdleHoldError::Running);
+        }
+        // Only the live guard can clear the flag; acquiring and dispatching share the queue lock.
+        if self.admission_held.swap(true, Ordering::AcqRel) {
+            return Err(IdleHoldError::AlreadyHeld);
+        }
+        Ok(IdleAdmissionHold {
+            admission_held: self.admission_held.clone(),
+            wake: self.wake.clone(),
+        })
     }
 
     /// Pause finishes the running job and takes no new one; resume goes on.
@@ -1621,6 +1658,74 @@ mod tests {
         let first = q.enqueue(JobMeta::new(JobKind::Image, None), gated(rx)).await.unwrap();
         until_status(q, &first, "running").await;
         (tx, first)
+    }
+
+    #[tokio::test]
+    async fn idle_admission_hold() {
+        let q = JobQueue::new();
+        let (tx, first) = waiting_behind_a_gate(&q).await;
+        let before = q.state().await;
+        let refused = q.try_hold_idle().await.err();
+        let after = q.state().await;
+        tx.send(()).unwrap();
+        assert_eq!(refused, Some(IdleHoldError::Running));
+        assert_eq!(before, after);
+        until_status(&q, &first, "done").await;
+
+        let hold = q.try_hold_idle().await.unwrap();
+        assert_eq!(q.try_hold_idle().await.err(), Some(IdleHoldError::AlreadyHeld));
+        q.set_paused(true).await;
+        let second = q.enqueue(JobMeta::new(JobKind::Image, None), Box::new(|_| Ok(json!(2)))).await.unwrap();
+        q.set_paused(false).await;
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert_eq!(q.state().await["paused"], false);
+        let queued = q.subscribe(&second).await.unwrap().first.unwrap();
+        assert_eq!(queued["type"], "queued");
+        assert_eq!(queued["paused"], false);
+        drop(hold);
+        until_status(&q, &second, "done").await;
+
+        let hold = q.try_hold_idle().await.unwrap();
+        q.set_paused(true).await;
+        let third = q.enqueue(JobMeta::new(JobKind::Image, None), Box::new(|_| Ok(json!(3)))).await.unwrap();
+        drop(hold);
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert_eq!(q.state().await["paused"], true);
+        assert_eq!(q.snapshot(&third).await.unwrap()["status"], "queued");
+        q.set_paused(false).await;
+        until_status(&q, &third, "done").await;
+    }
+
+    #[tokio::test]
+    async fn idle_admission_hold_keeps_other_tasks_queued_after_batch_stop() {
+        let q = JobQueue::new();
+        q.set_paused(true).await;
+        let hold = q.try_hold_idle().await.unwrap();
+        let mut batch = Vec::new();
+        for index in 0..2 {
+            let meta = JobMeta::new(JobKind::Image, None).with_task("batch").with_unit(index);
+            batch.push(q.enqueue(meta, Box::new(|_| Ok(json!(1)))).await.unwrap());
+        }
+        let meta = JobMeta::new(JobKind::Image, None).with_task("other").with_unit(0);
+        let other = q.enqueue(meta, Box::new(|_| Ok(json!(2)))).await.unwrap();
+
+        let stopped = q.stop(&Target::Task("batch".into()), true).await.unwrap();
+        assert_eq!(stopped.waiting_cancelled.len(), batch.len());
+        assert!(stopped.running_stopping.is_empty());
+        assert!(stopped.running_finishing.is_empty());
+        for id in batch {
+            assert!(stopped.waiting_cancelled.contains(&id));
+            assert_eq!(q.snapshot(&id).await.unwrap()["status"], "cancelled");
+        }
+        assert_eq!(q.state().await["paused"], true);
+
+        q.set_paused(false).await;
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert_eq!(q.state().await["paused"], false);
+        assert_eq!(q.snapshot(&other).await.unwrap()["status"], "queued");
+
+        drop(hold);
+        until_status(&q, &other, "done").await;
     }
 
     #[tokio::test]

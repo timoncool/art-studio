@@ -42,6 +42,127 @@ pub(crate) fn backend_of(accelerator: &str) -> Option<BackendId> {
     serde_json::from_value(serde_json::Value::String(accelerator.to_string())).ok().filter(|backend| !matches!(backend, BackendId::Remote | BackendId::Synthetic))
 }
 
+#[cfg(test)]
+#[derive(Clone, Copy)]
+struct BundleSelection<'a> {
+    platform: &'a str,
+    backend: BackendId,
+    protocol: &'a str,
+    version: &'a str,
+}
+
+#[cfg(test)]
+struct BundlePin<'a> {
+    engine: &'a str,
+    selection: BundleSelection<'a>,
+    bytes: u64,
+    sha256: &'a str,
+    min_memory_bytes: u64,
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy)]
+struct BundleHost {
+    cuda: Option<CudaCapability>,
+    vulkan_validated: bool,
+    budget: art_engine_api::MemoryBudget,
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy)]
+struct CudaCapability {
+    compute: (u32, u32),
+    driver_api: u32,
+}
+
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+enum BundleRefusal {
+    Platform,
+    Backend,
+    Version,
+    Protocol,
+    UnreadableFile(std::io::ErrorKind),
+    Length { expected: u64, actual: u64 },
+    Digest,
+    UnsupportedDriver,
+    UnsupportedCompute,
+    MissingCapability(BackendId),
+    InsufficientMemory { required: u64, available: u64 },
+}
+
+#[cfg(test)]
+fn evaluate_local_bundle(
+    request: BundleSelection<'_>,
+    pin: &BundlePin<'_>,
+    file: &Path,
+    host: BundleHost,
+) -> Result<(), BundleRefusal> {
+    use super::hw::{cuda13_verdict, cuda_build, CUDA12_OLDEST, CUDA13_OLDEST};
+    use std::io::ErrorKind;
+
+    if request.platform != pin.selection.platform {
+        return Err(BundleRefusal::Platform);
+    }
+    if request.backend != pin.selection.backend {
+        return Err(BundleRefusal::Backend);
+    }
+    if request.version != pin.selection.version {
+        return Err(BundleRefusal::Version);
+    }
+    if request.protocol != pin.selection.protocol || !protocols(pin.engine).contains(&request.protocol) {
+        return Err(BundleRefusal::Protocol);
+    }
+
+    let metadata = file.metadata().map_err(|e| BundleRefusal::UnreadableFile(e.kind()))?;
+    if !metadata.is_file() {
+        return Err(BundleRefusal::UnreadableFile(ErrorKind::InvalidInput));
+    }
+    let actual = metadata.len();
+    if actual != pin.bytes {
+        return Err(BundleRefusal::Length { expected: pin.bytes, actual });
+    }
+    let digest = crate::setup::sha256_file(file, &|| false)
+        .map_err(|e| BundleRefusal::UnreadableFile(e.kind()))?
+        .ok_or(BundleRefusal::UnreadableFile(ErrorKind::Interrupted))?;
+    if digest != pin.sha256 {
+        return Err(BundleRefusal::Digest);
+    }
+
+    let missing = BundleRefusal::MissingCapability(request.backend);
+    match request.backend {
+        BackendId::Cuda12 | BackendId::Cuda13 => {
+            let cuda = host.cuda.ok_or(BundleRefusal::MissingCapability(request.backend))?;
+            let (supported, oldest) = if request.backend == BackendId::Cuda13 {
+                (cuda13_verdict(cuda.compute, cuda.driver_api).is_ok(), CUDA13_OLDEST)
+            } else {
+                // The preferred CUDA 13 build also implies CUDA 12 compatibility.
+                (cuda_build(cuda.compute, cuda.driver_api).is_some(), CUDA12_OLDEST)
+            };
+            if !supported {
+                return Err(if cuda.compute < oldest {
+                    BundleRefusal::UnsupportedCompute
+                } else {
+                    BundleRefusal::UnsupportedDriver
+                });
+            }
+        }
+        BackendId::Vulkan if !host.vulkan_validated => return Err(missing),
+        BackendId::Vulkan | BackendId::Cpu => {}
+        BackendId::Metal | BackendId::Remote | BackendId::Synthetic => return Err(BundleRefusal::Backend),
+    }
+
+    let available = if request.backend == BackendId::Cpu {
+        host.budget.ram_bytes
+    } else {
+        host.budget.vram_bytes.ok_or(missing)?
+    };
+    if available < pin.min_memory_bytes {
+        return Err(BundleRefusal::InsufficientMemory { required: pin.min_memory_bytes, available });
+    }
+    Ok(())
+}
+
 pub(crate) fn build_of(component: &str) -> Option<&'static Build> {
     builds().iter().find(|build| build.component == component)
 }

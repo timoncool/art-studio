@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { art, type Asset, type ModelCard, type Recipe } from "../src/lib/art";
 import type { Overview } from "../src/lib/families";
-import { useCreate } from "../src/components/create/createStore";
+import { formRecipe, useCreate } from "../src/components/create/createStore";
 import { contributed, problemsOf, recallSections, SECTIONS } from "../src/components/create/sections";
 import Body from "../src/components/create/sections/lora/Body";
 import { entryOf, fitOf, folderOf, groupJump, hasWord, pickerGroups, pickerItems, reconcile, withoutWord, withTriggers } from "../src/components/create/sections/lora/logic";
@@ -47,12 +47,20 @@ beforeEach(() => {
 
 describe("the LoRA section's part of the recipe", () => {
   it("sends the LoRAs that are on, in the stack's order, and keeps the ones that are off out", () => {
-    useLora.getState().add(style);
-    useLora.getState().add(detail);
-    useLora.getState().setWeight("detail", 0.8);
-    useLora.getState().toggle("style");
-    const made = contributed({ model: "krea", prompt: "a cat" }, krea);
-    expect(made.loras).toEqual([{ asset: "detail", weight: 0.8 }]);
+    const { add, setWeight, toggle } = useLora.getState();
+    add(style);
+    add(unknown);
+    add(detail);
+    setWeight(style.id, 1.25);
+    setWeight(unknown.id, 0.5);
+    setWeight(detail.id, 0.8);
+    toggle(unknown.id);
+
+    const made = formRecipe({ ...useCreate.getState(), prompt: "a cat" }, krea);
+    expect(made.loras).toEqual([
+      { asset: style.id, weight: 1.25 },
+      { asset: detail.id, weight: 0.8 },
+    ]);
   });
 
   it("leaves the recipe as it came while the stack is empty or all off", () => {

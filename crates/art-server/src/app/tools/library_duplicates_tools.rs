@@ -72,11 +72,11 @@ fn validate_maintenance_args(args: &Value, backfill: bool) -> Result<(), String>
         match name.as_str() {
             "project" => {
                 if !value.is_null()
-                    && !value
-                        .as_str()
-                        .is_some_and(|id| !id.trim().is_empty() && id.len() <= MAX_PROJECT_BYTES)
+                    && !value.as_str().is_some_and(|id| {
+                        !id.trim().is_empty() && !id.contains('\0') && id.len() <= MAX_PROJECT_BYTES
+                    })
                 {
-                    return Err(format!("project: expected a nonblank project id up to {MAX_PROJECT_BYTES} UTF-8 bytes or null"));
+                    return Err(format!("project: expected a nonblank project id up to {MAX_PROJECT_BYTES} UTF-8 bytes without NUL, or null"));
                 }
             }
             "limit" => {
@@ -279,6 +279,34 @@ mod tests {
         assert!(
             (backfill.call)(&json!({"project": "é".repeat(128), "after": "é".repeat(512)})).is_ok()
         );
+    }
+
+    #[test]
+    fn duplicate_maintenance_tools_reject_nul_project_before_dispatch() {
+        for (name, allows_after) in [
+            ("works_duplicates_readiness_status", false),
+            ("works_duplicates_backfill", true),
+        ] {
+            let tool = tool(name);
+            for project in ["p\0q".to_owned(), " ".to_owned(), "é".repeat(128) + "x"] {
+                let error = (tool.call)(&json!({"project": project}))
+                    .err()
+                    .expect("invalid project must not produce a Call");
+                assert!(error.starts_with("project:"), "{name}: {error}");
+            }
+            for args in [
+                json!({}),
+                json!({"project": null}),
+                json!({"project": "é".repeat(128)}),
+            ] {
+                assert!((tool.call)(&args).is_ok(), "{name}: {args}");
+            }
+            assert_eq!(
+                (tool.call)(&json!({"after": "opaque"})).is_ok(),
+                allows_after,
+                "{name}"
+            );
+        }
     }
 
     #[test]

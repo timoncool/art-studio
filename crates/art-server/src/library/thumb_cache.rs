@@ -22,6 +22,15 @@ impl Library {
     }
 
     pub(crate) fn thumb(&self, id: &str, width: u32) -> Result<PathBuf, LibraryError> {
+        self.thumb_with_snapshot_hook(id, width, || {})
+    }
+
+    fn thumb_with_snapshot_hook(
+        &self,
+        id: &str,
+        width: u32,
+        after_snapshot: impl FnOnce(),
+    ) -> Result<PathBuf, LibraryError> {
         let _guard = self.lock_thumbs()?;
         let source = self.image(id)?;
         if !is_pid(id) {
@@ -30,22 +39,31 @@ impl Library {
         let width = THUMB_WIDTHS.into_iter().find(|kept| *kept >= width)
             .unwrap_or(THUMB_WIDTHS[THUMB_WIDTHS.len() - 1]);
         let (length, modified) = source_signature(&source)?;
-        let name = thumb_name(id, width, &source, length, modified);
+        let source_bytes = fs::read(&source).map_err(|error| io(&source, error))?;
+        let name = thumb_name(id, width, &source, length, modified, &source_bytes);
+        after_snapshot();
+        let validate_source = || {
+            if source_signature(&source)? != (length, modified)
+                || fs::read(&source).map_err(|error| io(&source, error))? != source_bytes
+            {
+                return Err(io(&source, "source changed while making a thumbnail"));
+            }
+            Ok(())
+        };
         let dir = self.data.join("cache").join("thumbs");
         let path = dir.join(name);
-        if self.thumb_dir_exists(&dir)? && touch_thumb(&path)? {
+        if self.thumb_dir_exists(&dir)? && touch_thumb(&path, &validate_source)? {
             return Ok(path);
         }
 
-        let full = image::open(&source).map_err(|error| LibraryError::Image(format!("{}: {error}", source.display())))?;
+        let full = image::load_from_memory(&source_bytes)
+            .map_err(|error| LibraryError::Image(format!("{}: {error}", source.display())))?;
         let small = if full.width() > width { full.thumbnail(width, u32::MAX) } else { full };
         let mut bytes = Cursor::new(Vec::new());
         image::DynamicImage::ImageRgb8(small.into_rgb8())
             .write_to(&mut bytes, image::ImageFormat::WebP)
             .map_err(|error| LibraryError::Image(error.to_string()))?;
-        if source_signature(&source)? != (length, modified) {
-            return Err(io(&source, "source changed while making a thumbnail"));
-        }
+        validate_source()?;
         fs::create_dir_all(&dir).map_err(|error| io(&dir, error))?;
         crate::platform::fs::write_atomic(&path, bytes.get_ref()).map_err(LibraryError::Io)?;
         Ok(path)
@@ -116,7 +134,7 @@ fn source_signature(path: &Path) -> Result<(u64, SystemTime), LibraryError> {
     Ok((metadata.len(), modified))
 }
 
-fn thumb_name(id: &str, width: u32, source: &Path, length: u64, modified: SystemTime) -> String {
+fn thumb_name(id: &str, width: u32, source: &Path, length: u64, modified: SystemTime, bytes: &[u8]) -> String {
     let nanos = match modified.duration_since(UNIX_EPOCH) {
         Ok(after) => after.as_nanos() as i128,
         Err(before) => -(before.duration().as_nanos() as i128),
@@ -125,6 +143,7 @@ fn thumb_name(id: &str, width: u32, source: &Path, length: u64, modified: System
     digest.update(width.to_le_bytes());
     digest.update(length.to_le_bytes());
     digest.update(nanos.to_le_bytes());
+    digest.update(Sha256::digest(bytes));
     digest.update(id.as_bytes());
     digest.update([0]);
     digest.update(source.as_os_str().as_encoded_bytes());
@@ -169,7 +188,10 @@ fn is_link(metadata: &Metadata) -> bool {
     metadata.file_type().is_symlink()
 }
 
-fn touch_thumb(path: &Path) -> Result<bool, LibraryError> {
+fn touch_thumb(
+    path: &Path,
+    validate_source: impl FnOnce() -> Result<(), LibraryError>,
+) -> Result<bool, LibraryError> {
     let Some(metadata) = cache_metadata(path)? else { return Ok(false) };
     if !metadata.is_file() || is_link(&metadata) {
         return Err(io(path, "not a regular thumbnail cache file"));
@@ -192,6 +214,7 @@ fn touch_thumb(path: &Path) -> Result<bool, LibraryError> {
     if !metadata.is_file() || is_link(&metadata) {
         return Err(io(path, "not a regular thumbnail cache file"));
     }
+    validate_source()?;
     file.set_modified(SystemTime::now()).map_err(|error| io(path, error))?;
     Ok(true)
 }

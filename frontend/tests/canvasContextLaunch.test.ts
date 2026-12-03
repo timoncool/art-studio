@@ -11,6 +11,7 @@ import { regionApi } from "../src/components/canvas/region/regionApi";
 import { useRegion } from "../src/components/canvas/region/regionState";
 import Composer from "../src/components/create/Composer";
 import { useCreate } from "../src/components/create/createStore";
+import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
 import { restoreUpscaleRecipe } from "../src/components/upscale/upscaleState";
 import en from "../src/locales/en.json";
 
@@ -179,7 +180,38 @@ describe("Create canvas context", () => {
     expect(useRegion.getState().documents[regionKey]).toBeUndefined();
   });
 
-  it.each(["reopen", "cancel"] as const)("does not stage an old completion after %s", async (action) => {
+  it("stages the captured project and generation without editing Canvas after the project and pixel view switch", async () => {
+    const tab = open(outside, selection);
+    const previousProject = currentProjectId();
+    const waiting = deferred<void>();
+    const reply = deferred<unknown>();
+    vi.mocked(regionApi.watch).mockImplementationOnce(() => { waiting.resolve(); return reply.promise; });
+    const controller = new AbortController();
+    setCurrentProjectId(tab.doc.pid);
+    try {
+      const run = launchCanvasContext(tab, model, options, controller);
+      await waiting.promise;
+      const switched = { ...tab, pixelGeneration: tab.pixelGeneration + 1 };
+      setCurrentProjectId("other-project");
+      useCanvas.setState({ tabs: { [tab.key]: switched } });
+      reply.resolve({ work_id: "result", work: "result", status: "accepted", attempts: [] });
+      await run;
+
+      const request = vi.mocked(regionApi.launch).mock.calls[0][0];
+      const stamp = { incarnation: tab.incarnation, generation: tab.generation, ...size };
+      expect(request).toMatchObject({ pid: tab.doc.pid, bounds: selection.bounds, compositeStamp: stamp });
+      expect(request.composite).toBe(composite);
+      expect(Object.keys(useRegion.getState().documents)).toEqual([regionKey]);
+      expect(useRegion.getState().documents[regionKey].staged).toEqual([
+        expect.objectContaining({ id: "result", run: expect.objectContaining({ compositeStamp: stamp }) }),
+      ]);
+      expect(useCanvas.getState().tabs[tab.key]).toBe(switched);
+    } finally {
+      setCurrentProjectId(previousProject);
+    }
+  });
+
+  it.each(["reopen", "cancel", "selection change", "generation change"] as const)("does not stage an old completion after %s", async (action) => {
     const tab = open(interior, null);
     const waiting = deferred<void>();
     const reply = deferred<unknown>();
@@ -187,8 +219,12 @@ describe("Create canvas context", () => {
     const controller = new AbortController();
     const run = launchCanvasContext(tab, model, options, controller);
     await waiting.promise;
-    if (action === "reopen") useCanvas.setState({ tabs: { [tab.key]: { ...tab, incarnation: "second" } } });
-    else controller.abort();
+    if (action === "cancel") controller.abort();
+    else {
+      const patch = action === "reopen" ? { incarnation: "second" }
+        : action === "selection change" ? { selection } : { generation: tab.generation + 1 };
+      useCanvas.setState({ tabs: { [tab.key]: { ...tab, ...patch } } });
+    }
     reply.resolve({ work_id: "result", work: "result", status: "accepted", attempts: [] });
     await expect(run).rejects.toBe(controller.signal.reason);
     expect(regionApi.launch).toHaveBeenCalledOnce();

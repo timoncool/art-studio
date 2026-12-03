@@ -8,6 +8,7 @@ import { problemsOf, useSections } from "../sections";
 import { GROUPS, applyFrame, lightVariants, optionsOf, readFrame, type Group, type Option } from "./frame";
 import { stripComments } from "./syntax";
 import { nearestPalette } from "./palette";
+import FrameChoice, { type FramePreviewIndex } from "./FrameChoice";
 
 const SAMPLE = 48;
 
@@ -24,7 +25,11 @@ async function pixelsOf(file: File): Promise<Uint8ClampedArray> {
 }
 
 /** The camera card: one list per group, the palette as swatches; its words are written at the end of the prompt and read back from it. */
-export default function FrameCard({ value, onChange }: { value: string; onChange: (text: string) => void }) {
+export default function FrameCard({ value, onChange, previews }: {
+  value: string;
+  onChange: (text: string) => void;
+  previews?: FramePreviewIndex;
+}) {
   const { t } = useTranslation();
   const frame = readFrame(value);
   const photo = useRef<HTMLInputElement>(null);
@@ -64,17 +69,25 @@ export default function FrameCard({ value, onChange }: { value: string; onChange
 
   return (
     <div className="pf-frame" role="group" aria-label={t("create.frame.title")}>
-      {GROUPS.filter((group) => group !== "palette").map((group: Group) => (
-        <label key={group}>
-          {t(`create.frame.group.${group}`)}
-          <select value={frame[group] ?? ""} onChange={(event) => choose(group, event.target.value || null)}>
-            <option value="">{t("create.frame.none")}</option>
-            {optionsOf(group).map((option) => (
-              <option key={option.id} value={option.id}>{name(option)}</option>
-            ))}
-          </select>
-        </label>
-      ))}
+      {GROUPS.filter((group) => group !== "palette").map((group) => {
+        const options = optionsOf(group);
+        const label = t(`create.frame.group.${group}`);
+        const noneLabel = t("create.frame.none");
+        const groupPreviews = previews?.[group];
+        if (groupPreviews && options.some((option) => groupPreviews.has(option.id))) {
+          return <FrameChoice key={group} label={label} noneLabel={noneLabel} options={options} name={name}
+            value={frame[group]} previews={groupPreviews} onChoose={(id) => choose(group, id)} />;
+        }
+        return (
+          <label key={group}>
+            {label}
+            <select value={frame[group] ?? ""} onChange={(event) => choose(group, event.target.value || null)}>
+              <option value="">{noneLabel}</option>
+              {options.map((option) => <option key={option.id} value={option.id}>{name(option)}</option>)}
+            </select>
+          </label>
+        );
+      })}
       <div className="pf-palette" role="group" aria-label={t("create.frame.group.palette")}>
         <span className="pf-palette-title">{t("create.frame.group.palette")}</span>
         <div className="pf-palette-list">

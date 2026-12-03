@@ -1,9 +1,10 @@
+mod graph;
 mod store;
 
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::create::Recipe;
 
@@ -34,6 +35,47 @@ pub(crate) struct Pipeline {
     pub(crate) revision: u64,
     pub(crate) steps: Vec<Step>,
     pub(crate) pins: Vec<Pin>,
+}
+
+impl Pipeline {
+    fn bind_pin_answers(&self, answers: &Map<String, Value>) -> Result<Vec<Step>, PipelineError> {
+        validate_definition(&self.name, &self.steps, &self.pins)?;
+        if answers.len() != self.pins.len()
+            || self.pins.iter().any(|pin| !answers.contains_key(&pin.id))
+        {
+            return Err(PipelineError::Invalid("answers"));
+        }
+
+        let mut steps = self.steps.clone();
+        for pin in &self.pins {
+            let answer = &answers[&pin.id];
+            let valid = match pin.field.as_str() {
+                "prompt" | "negative" => answer.is_string(),
+                "seed" => answer.as_u64().is_some(),
+                "steps" | "width" | "height" => answer
+                    .as_u64()
+                    .is_some_and(|number| u32::try_from(number).is_ok()),
+                "guidance" => answer
+                    .as_f64()
+                    .is_some_and(|number| number.abs() <= f64::from(f32::MAX)),
+                _ => return Err(PipelineError::Invalid("pins.field")),
+            };
+            if !valid {
+                return Err(PipelineError::Invalid("answers"));
+            }
+            let step = steps
+                .iter_mut()
+                .find(|step| step.id == pin.step)
+                .ok_or(PipelineError::Invalid("pins.step"))?;
+            let recipe = step
+                .recipe
+                .as_object_mut()
+                .ok_or(PipelineError::Invalid("steps.recipe"))?;
+            recipe.insert(pin.field.clone(), answer.clone());
+        }
+        validate_definition(&self.name, &steps, &self.pins)?;
+        Ok(steps)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -98,12 +140,12 @@ fn picture_ref(work: Option<&str>, input: Option<&str>) -> bool {
     }
 }
 
-fn validate_recipe(value: &Value, first: bool) -> Result<(), PipelineError> {
+fn validate_recipe(value: &Value, first: bool) -> Result<bool, PipelineError> {
     let mut checked = value.clone();
-    if checked
+    let uses_previous = checked
         .get("source")
-        .is_some_and(|source| source == &json!({"previous": true}))
-    {
+        .is_some_and(|source| source == &json!({"previous": true}));
+    if uses_previous {
         if first {
             return Err(PipelineError::Invalid("steps.recipe.source"));
         }
@@ -148,7 +190,7 @@ fn validate_recipe(value: &Value, first: bool) -> Result<(), PipelineError> {
     if (recipe.operation.name() == "extend") != recipe.extend.is_some() {
         return Err(PipelineError::Invalid("steps.recipe.extend"));
     }
-    Ok(())
+    Ok(uses_previous)
 }
 
 fn validate_definition(name: &str, steps: &[Step], pins: &[Pin]) -> Result<(), PipelineError> {
@@ -162,6 +204,8 @@ fn validate_definition(name: &str, steps: &[Step], pins: &[Pin]) -> Result<(), P
         return Err(PipelineError::Invalid("pins"));
     }
     let mut step_ids = HashSet::new();
+    let mut ordered_ids = Vec::with_capacity(steps.len());
+    let mut edges = Vec::new();
     for (index, step) in steps.iter().enumerate() {
         if !item_id(&step.id) || !step_ids.insert(step.id.as_str()) {
             return Err(PipelineError::Invalid("steps.id"));
@@ -169,10 +213,16 @@ fn validate_definition(name: &str, steps: &[Step], pins: &[Pin]) -> Result<(), P
         if !label(&step.label) {
             return Err(PipelineError::Invalid("steps.label"));
         }
-        match step.kind {
+        let uses_previous = match step.kind {
             StepKind::Recipe => validate_recipe(&step.recipe, index == 0)?,
+        };
+        if uses_previous {
+            // Recipe validation rejects this marker on the first step.
+            edges.push((steps[index - 1].id.as_str(), step.id.as_str()));
         }
+        ordered_ids.push(step.id.as_str());
     }
+    graph::dependency_order(&ordered_ids, &edges)?;
     let mut pin_ids = HashSet::new();
     let mut targets = HashSet::new();
     for pin in pins {
@@ -192,4 +242,93 @@ fn validate_definition(name: &str, steps: &[Step], pins: &[Pin]) -> Result<(), P
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bind_pin_answers_materializes_only_valid_answers() {
+        let mut pipeline: Pipeline = serde_json::from_value(json!({
+            "id": "scenario",
+            "name": "Replay",
+            "revision": 7,
+            "steps": [
+                {"id": "draft", "label": "Draft", "kind": "recipe", "recipe": {
+                    "model": "mock", "prompt": "Old draft", "raw": {"prompt": "keep"}
+                }},
+                {"id": "edit", "label": "Edit", "kind": "recipe", "recipe": {
+                    "model": "mock", "operation": "edit", "source": {"previous": true},
+                    "prompt": "Keep edit prompt"
+                }}
+            ],
+            "pins": [
+                {"id": "subject", "label": "Subject", "step": "draft", "field": "prompt"},
+                {"id": "avoid", "label": "Avoid", "step": "draft", "field": "negative"},
+                {"id": "seed", "label": "Seed", "step": "draft", "field": "seed"},
+                {"id": "steps", "label": "Steps", "step": "edit", "field": "steps"},
+                {"id": "width", "label": "Width", "step": "edit", "field": "width"},
+                {"id": "height", "label": "Height", "step": "edit", "field": "height"},
+                {"id": "guidance", "label": "Guidance", "step": "edit", "field": "guidance"}
+            ]
+        }))
+        .unwrap();
+        let original = pipeline.clone();
+        let answers = json!({
+            "subject": "New draft", "avoid": "blur", "seed": u64::MAX,
+            "steps": 20, "width": 512, "height": 768, "guidance": 3.25
+        });
+        let answers = answers.as_object().unwrap();
+        let mut expected = original.steps.clone();
+        expected[0].recipe = json!({
+            "model": "mock", "prompt": "New draft", "negative": "blur", "seed": u64::MAX,
+            "raw": {"prompt": "keep"}
+        });
+        expected[1].recipe = json!({
+            "model": "mock", "operation": "edit", "source": {"previous": true},
+            "prompt": "Keep edit prompt", "steps": 20, "width": 512, "height": 768,
+            "guidance": 3.25
+        });
+        assert_eq!(pipeline.bind_pin_answers(answers).unwrap(), expected);
+
+        let mut invalid = answers.clone();
+        let subject = invalid.remove("subject").unwrap();
+        assert!(matches!(
+            pipeline.bind_pin_answers(&invalid),
+            Err(PipelineError::Invalid("answers"))
+        ));
+        invalid.insert("unknown".into(), subject);
+        assert!(matches!(
+            pipeline.bind_pin_answers(&invalid),
+            Err(PipelineError::Invalid("answers"))
+        ));
+
+        for (id, value) in [
+            ("subject", json!(7)),
+            ("avoid", Value::Null),
+            ("seed", json!(-1)),
+            ("steps", json!(20.5)),
+            ("width", json!(u64::from(u32::MAX) + 1)),
+            ("height", json!("768")),
+            ("guidance", json!(f64::MAX)),
+        ] {
+            let mut invalid = answers.clone();
+            invalid.insert(id.into(), value);
+            assert!(
+                matches!(
+                    pipeline.bind_pin_answers(&invalid),
+                    Err(PipelineError::Invalid("answers"))
+                ),
+                "accepted invalid answer for {id}"
+            );
+        }
+        assert_eq!(pipeline, original);
+
+        pipeline.pins.clear();
+        assert_eq!(
+            pipeline.bind_pin_answers(&Map::new()).unwrap(),
+            original.steps
+        );
+    }
 }

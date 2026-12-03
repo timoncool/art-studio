@@ -1,9 +1,11 @@
 use super::recipe::{recheck, Prepared, Recipe, Ways};
 use super::CreateError;
+use art_engine_api::EngineError;
 use crate::prompts::{cfg_ignores_negative, Ask, Launch, PromptError, Prompts};
 
 /// The settings of a recipe's styles fill what the recipe leaves out; what the recipe says is never changed.
 pub(super) fn with_style_params(mut asked: Recipe, prompts: &Prompts) -> Result<Recipe, CreateError> {
+    asked.negative = asked.negative.filter(|text| !text.trim().is_empty());
     if asked.template.is_some() || asked.styles.is_empty() {
         return Ok(asked);
     }
@@ -22,13 +24,15 @@ pub(super) fn with_style_params(mut asked: Recipe, prompts: &Prompts) -> Result<
 }
 
 /// The text of each picture, one per seed. Every text is written, and every refusal is raised, before the first
-/// picture is queued. A recipe with a `template` keeps its resolved text, subject to the model's guidance.
+/// picture is queued. A recipe with a `template` keeps its resolved text.
 pub(super) fn texts(prepared: &Prepared, prompts: &Prompts, seeds: &[u64]) -> Result<Vec<Launch>, CreateError> {
     let recipe = &prepared.recipe;
     let family = &prepared.model.family;
+    if cfg_ignores_negative(family, recipe.guidance) && recipe.negative.as_deref().is_some_and(|text| !text.trim().is_empty()) {
+        return Err(CreateError::Engine(EngineError::Unsupported { family: family.id.clone(), feature: "negative_prompt_at_cfg_one".into() }));
+    }
     let written: Vec<Launch> = if recipe.template.is_some() {
-        let negative = recipe.negative.clone().filter(|_| !cfg_ignores_negative(family, recipe.guidance));
-        vec![Launch { prompt: recipe.prompt.clone(), negative, template: recipe.template.clone(), negative_dropped: Vec::new() }; seeds.len()]
+        vec![Launch { prompt: recipe.prompt.clone(), negative: recipe.negative.clone(), template: recipe.template.clone(), negative_dropped: Vec::new() }; seeds.len()]
     } else {
         let ask = Ask { prompt: &recipe.prompt, negative: recipe.negative.as_deref(), styles: &recipe.styles, family: Some(family), guidance: recipe.guidance };
         match recipe.variants {
@@ -42,6 +46,12 @@ pub(super) fn texts(prepared: &Prepared, prompts: &Prompts, seeds: &[u64]) -> Re
         recheck(&one)?;
     }
     Ok(written)
+}
+
+pub(super) fn omit_ignored_negative(prepared: &mut Prepared) {
+    if cfg_ignores_negative(&prepared.model.family, prepared.recipe.guidance) {
+        prepared.recipe.negative = None;
+    }
 }
 
 /// Puts the text of a picture into its recipe.

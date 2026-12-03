@@ -1,8 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SlidersHorizontal } from "lucide-react";
 import type { WorkSummary } from "../../lib/art";
+import { areaAt } from "../../lib/keyArea";
+import { resolveKey } from "../../lib/keymap";
+import { currentOverrides, hasHandler, isPaletteOpen, isRecording } from "../../lib/keyStore";
 import { FAMILIES_CHANGED, GRIDS_CHANGED, QUEUE_CHANGED, useChanged, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
+import { modalOpen } from "../../lib/modal";
+import { comboOf, typingIn } from "../../lib/shortcuts";
 import { gridTasks, useGrids } from "./grid/gridsStore";
 import GridStage from "./grid/GridStage";
 import { useGrid } from "./sections/grid/store";
@@ -106,7 +111,8 @@ export default function CreateScreen() {
   }, [found, foundViewing, searching, viewing]);
   const set = useCreate((s) => s.set);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
-  const showCanvas = useCanvas((s) => s.active !== null || s.opening);
+  const canvasTab = useCanvas((s) => s.active ? s.tabs[s.active] : undefined);
+  const canvasOpening = useCanvas((s) => s.opening);
   const canDropWork = useCanvas((s) => canOpenCanvas(s.tools));
   const install = useModelInstall(modelsInstalled);
   useModeKeys();
@@ -144,6 +150,34 @@ export default function CreateScreen() {
   useChanged(FAMILIES_CHANGED, () => void load());
   usePlanAsk();
   const { task, unit } = shownOf({ tasks, activeTask, activeUnit });
+  const previewKey = canvasTab && !canvasOpening && !gridShown && task && unit?.status === "done" && unit.work
+    ? JSON.stringify([canvasTab.incarnation, task.id, unit.index, unit.work]) : null;
+  const [preview, setPreview] = useState<string | null>(null);
+  if (preview !== null && preview !== previewKey) setPreview(null);
+  const showResult = preview !== null && preview === previewKey;
+  const showCanvas = (canvasTab || canvasOpening) && !showResult;
+  useLayoutEffect(() => {
+    if (previewKey === null) return;
+    const toggle = (event: KeyboardEvent) => {
+      const combo = comboOf(event);
+      if (combo === null || event.defaultPrevented || event.repeat || event.isComposing
+        || isRecording() || isPaletteOpen() || modalOpen() || document.querySelector('[role="menu"]')) return;
+      const target = event.target;
+      const focus = document.activeElement;
+      if (typingIn(target) || typingIn(focus) || target instanceof HTMLSelectElement || focus instanceof HTMLSelectElement) return;
+      const area = areaAt(target instanceof Element ? target : null, "create");
+      if (area === "viewer") return;
+      const overrides = currentOverrides();
+      if (area !== "canvas" && resolveKey(combo, { area, typing: false }, overrides, hasHandler)) return;
+      const action = resolveKey(combo, { area: "canvas", typing: false }, overrides, (id) => id === "canvas-preview" || hasHandler(id));
+      if (action?.id !== "canvas-preview") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPreview((previous) => previous === previewKey ? null : previewKey);
+    };
+    document.addEventListener("keydown", toggle);
+    return () => document.removeEventListener("keydown", toggle);
+  }, [previewKey]);
   const units = tasks.flatMap((one) => one.units);
   const running = units.find((one) => one.status === "running");
   const busy = units.some((one) => one.status === "queued" || one.status === "running");
@@ -172,7 +206,9 @@ export default function CreateScreen() {
         <LayoutTabs />
         {loadError && <div className="cr-failure">{loadError}</div>}
         <BatchBar tasks={tasks} order={feedOrder} found={found} />
-        <CanvasWorkspace />
+        <div hidden={showResult} style={{ display: showResult ? "none" : "contents" }}>
+          <CanvasWorkspace />
+        </div>
         {!showCanvas && (gridShown ? <GridStage id={gridShown} /> : (
           <>
             <Stage task={task} unit={unit} />

@@ -23,6 +23,72 @@ pub struct HardwareSnapshot {
     pub total_ram: u64,
     pub used_ram: u64,
     pub message: String,
+    gpu_segments: Option<GpuSegmentSample>,
+}
+
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdapterIdentity {
+    pci_bus_id: Option<String>,
+    luid: Option<String>,
+}
+
+impl AdapterIdentity {
+    fn matches(&self, other: &Self) -> bool {
+        let pci = self.pci_bus_id.as_ref().zip(other.pci_bus_id.as_ref());
+        let luid = self.luid.as_ref().zip(other.luid.as_ref());
+        (pci.is_some() || luid.is_some())
+            && pci.is_none_or(|(left, right)| !left.is_empty() && left == right)
+            && luid.is_none_or(|(left, right)| !left.is_empty() && left == right)
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GpuSegmentSample {
+    adapter: AdapterIdentity,
+    timestamp_ms: u64,
+    source: &'static str,
+    scope: &'static str,
+    dedicated_used_bytes: Option<u64>,
+    dedicated_total_bytes: Option<u64>,
+    shared_used_bytes: Option<u64>,
+    shared_limit_bytes: Option<u64>,
+    processes: Option<Vec<GpuProcessSample>>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GpuProcessSample {
+    adapter: AdapterIdentity,
+    pid: u32,
+    basename: Option<String>,
+    dedicated_used_bytes: Option<u64>,
+    shared_used_bytes: Option<u64>,
+}
+
+fn map_gpu_segments(active: &AdapterIdentity, samples: &[GpuSegmentSample]) -> Option<GpuSegmentSample> {
+    let mut matches = samples.iter().filter(|sample| active.matches(&sample.adapter));
+    let mut sample = matches.next()?.clone();
+    if matches.next().is_some() {
+        return None;
+    }
+    if let Some(processes) = sample.processes.as_mut() {
+        processes.retain(|process| {
+            sample.adapter.matches(&process.adapter) && active.matches(&process.adapter)
+        });
+        for process in processes {
+            process.basename = process.basename.as_deref()
+                .and_then(|name| name.rsplit(['/', '\\']).next())
+                .map(|name| match name.as_bytes() {
+                    [drive, b':', ..] if drive.is_ascii_alphabetic() => &name[2..],
+                    _ => name,
+                })
+                .filter(|name| !name.is_empty() && *name != "." && *name != "..")
+                .map(str::to_owned);
+        }
+    }
+    Some(sample)
 }
 
 fn nvml() -> &'static Mutex<Option<Nvml>> {
@@ -40,6 +106,11 @@ pub fn snapshot() -> HardwareSnapshot {
 
     // GPU через NVML (ленивая инициализация на первом опросе); карта — та, что у CUDA.
     let pci = gpu_report().pci_bus_id;
+    // The legacy counters have no provider-validated segment classification.
+    snap.gpu_segments = map_gpu_segments(
+        &AdapterIdentity { pci_bus_id: pci.clone(), luid: None },
+        &[],
+    );
     let mut ng = nvml().lock().unwrap();
     if ng.is_none() {
         match Nvml::init() {
@@ -573,6 +644,125 @@ fn driver_api_probe(sym: impl Fn(&[u8]) -> *mut std::ffi::c_void) -> CudaProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn gpu_segment_fixture_mapping() {
+        const MIB: u64 = 1 << 20;
+        let active = AdapterIdentity {
+            pci_bus_id: Some("0000:01:00.0".into()),
+            luid: Some("00000000:00000001".into()),
+        };
+        let wddm_identity = AdapterIdentity { pci_bus_id: None, luid: active.luid.clone() };
+        let inactive = AdapterIdentity { pci_bus_id: Some("0000:03:00.0".into()), luid: None };
+        let process = GpuProcessSample {
+            adapter: wddm_identity.clone(),
+            pid: 1234,
+            basename: Some(r"C:\Users\fixture\studio.exe".into()),
+            dedicated_used_bytes: Some(4608 * MIB),
+            shared_used_bytes: Some(320 * MIB),
+        };
+        let wddm = GpuSegmentSample {
+            adapter: wddm_identity,
+            timestamp_ms: 1000,
+            source: "wddm",
+            scope: "adapter",
+            dedicated_used_bytes: Some(6144 * MIB),
+            dedicated_total_bytes: Some(12288 * MIB),
+            shared_used_bytes: Some(640 * MIB),
+            shared_limit_bytes: None,
+            processes: Some(vec![
+                GpuProcessSample { adapter: inactive.clone(), ..process.clone() },
+                process,
+            ]),
+        };
+        let linux = GpuSegmentSample {
+            adapter: inactive.clone(),
+            timestamp_ms: 1000,
+            source: "drm",
+            scope: "adapter",
+            dedicated_used_bytes: Some(3584 * MIB),
+            dedicated_total_bytes: Some(8192 * MIB),
+            shared_used_bytes: None,
+            shared_limit_bytes: None,
+            processes: None,
+        };
+        let larger = GpuSegmentSample { dedicated_total_bytes: Some(24576 * MIB), ..linux.clone() };
+        let snap = HardwareSnapshot {
+            gpu_segments: map_gpu_segments(&active, &[larger, wddm.clone()]),
+            used_ram: 4096 * MIB,
+            ..HardwareSnapshot::default()
+        };
+        let wire = serde_json::to_value(snap).unwrap();
+        assert_eq!(wire["usedRam"], json!(4096 * MIB));
+        assert_eq!(wire["gpuSegments"], json!({
+            "adapter": { "pciBusId": null, "luid": "00000000:00000001" },
+            "timestampMs": 1000,
+            "source": "wddm",
+            "scope": "adapter",
+            "dedicatedUsedBytes": 6144 * MIB,
+            "dedicatedTotalBytes": 12288 * MIB,
+            "sharedUsedBytes": 640 * MIB,
+            "sharedLimitBytes": null,
+            "processes": [{
+                "adapter": { "pciBusId": null, "luid": "00000000:00000001" },
+                "pid": 1234,
+                "basename": "studio.exe",
+                "dedicatedUsedBytes": 4608 * MIB,
+                "sharedUsedBytes": 320 * MIB
+            }]
+        }));
+
+        let wddm_without_process_source = GpuSegmentSample { processes: None, ..wddm.clone() };
+        let wire = serde_json::to_value(map_gpu_segments(&active, &[wddm_without_process_source])).unwrap();
+        assert_eq!(wire["processes"], json!(null));
+        assert!(map_gpu_segments(&active, &[wddm.clone(), wddm.clone()]).is_none());
+        let conflicting = AdapterIdentity { pci_bus_id: inactive.pci_bus_id.clone(), ..active.clone() };
+        let conflicting_sample = GpuSegmentSample { adapter: conflicting, ..wddm.clone() };
+        assert!(map_gpu_segments(&active, &[conflicting_sample]).is_none());
+        let pci_only = AdapterIdentity { luid: None, ..active };
+        assert!(map_gpu_segments(&pci_only, &[wddm]).is_none());
+
+        let wire = serde_json::to_value(map_gpu_segments(&inactive, &[linux])).unwrap();
+        assert_eq!(wire["dedicatedUsedBytes"], json!(3584 * MIB));
+        assert_eq!(wire["sharedUsedBytes"], json!(null));
+        assert_eq!(wire["processes"], json!(null));
+
+        let integrated = AdapterIdentity { pci_bus_id: Some("0000:00:02.0".into()), luid: None };
+        let igpu = GpuSegmentSample {
+            adapter: integrated.clone(),
+            timestamp_ms: 2000,
+            source: "wddm",
+            scope: "adapter",
+            dedicated_used_bytes: Some(96 * MIB),
+            dedicated_total_bytes: Some(128 * MIB),
+            shared_used_bytes: Some(1408 * MIB),
+            shared_limit_bytes: None,
+            processes: Some(vec![GpuProcessSample {
+                adapter: integrated.clone(),
+                pid: 1234,
+                basename: None,
+                dedicated_used_bytes: None,
+                shared_used_bytes: Some(768 * MIB),
+            }]),
+        };
+        let wire = serde_json::to_value(map_gpu_segments(&integrated, &[igpu.clone()])).unwrap();
+        assert_eq!(wire["sharedUsedBytes"], json!(1408 * MIB));
+        assert_eq!(wire["processes"][0]["sharedUsedBytes"], json!(768 * MIB));
+
+        let idle = GpuSegmentSample {
+            dedicated_used_bytes: Some(0),
+            shared_used_bytes: None,
+            processes: Some(vec![]),
+            ..igpu
+        };
+        let wire = serde_json::to_value(map_gpu_segments(&integrated, &[idle])).unwrap();
+        assert_eq!(wire["dedicatedUsedBytes"], json!(0));
+        assert_eq!(wire["sharedUsedBytes"], json!(null));
+        assert_eq!(wire["processes"], json!([]));
+        assert!(map_gpu_segments(&integrated, &[]).is_none());
+        assert_eq!(serde_json::to_value(HardwareSnapshot::default()).unwrap()["gpuSegments"], json!(null));
+    }
 
     #[test]
     fn the_adapter_with_the_most_memory_is_named_with_its_memory() {

@@ -1,4 +1,4 @@
-import { lazy, useEffect, useRef, useState, type RefObject } from "react";
+import { lazy, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleHelp, Dices, Eraser, Eye, History, Library, Palette, ScanSearch, Shuffle, Tag } from "lucide-react";
 import { art, type ModelCard } from "../../../lib/art";
@@ -76,6 +76,16 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
   const closeEye = () => setEyeOpen(false);
   const closeWildcards = () => useWildcards.getState().setOpen(false);
 
+  const diceRevision = useRef(0);
+  const modelId = model?.id;
+  useLayoutEffect(() => () => {
+    diceRevision.current += 1;
+  }, [value, modelId, mode, boxRef]);
+
+  const changePrompt = (text: string) => {
+    diceRevision.current += 1;
+    onChange(text);
+  };
   const replaceAll = (text: string) => replace(boxRef.current, text, { show: true, undoable: true });
   const fromCard = (text: string) => void replace(boxRef.current, text, { show: false, undoable: false });
   const back = () => takeBack(boxRef.current);
@@ -85,16 +95,18 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
     boxRef.current?.focus();
   };
   const roll = async () => {
+    const revision = ++diceRevision.current;
     setDiceError(null);
     const examples = EXAMPLES.map((id) => t(`create.examples.${id}`));
     const current = () => boxRef.current?.value ?? "";
     const words = (problem: unknown) => (problem instanceof EmptyPromptError ? t("create.prompt.diceEmpty") : problem instanceof Error ? problem.message : String(problem));
     try {
       const rolled = await rollWithBundled(serviceSource(art.randomPrompts, i18n.language.split("-")[0], current), bundledSource(examples, current));
+      if (revision !== diceRevision.current) return;
       replaceAll(rolled.text);
       if (rolled.serviceFailure !== null) setDiceError(words(rolled.serviceFailure), true);
     } catch (problem) {
-      setDiceError(words(problem));
+      if (revision === diceRevision.current) setDiceError(words(problem));
     }
   };
 
@@ -140,7 +152,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
     { id: "prompt.wildcards.new", label: t("prompts.cmd.wildcardsNew"), group, run: () => { useWildcards.getState().setOpen(true); useWildcards.getState().create(); } },
   ]);
 
-  if (mode) return <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} wildcards={wildcards.names} />;
+  if (mode) return <PromptField boxRef={boxRef} value={value} onChange={changePrompt} placeholder={placeholder} wildcards={wildcards.names} />;
   return (
     <>
       <div className="pf-bar">
@@ -176,7 +188,7 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
         <button type="button" className="cr-icon" title={t("create.prompt.clear")} aria-label={t("create.prompt.clear")} disabled={value === ""} onClick={clear}><Eraser size={16} /></button>
       </div>
       {view === "frame" && <FrameCard value={value} onChange={fromCard} />}
-      <PromptField boxRef={boxRef} value={value} onChange={onChange} placeholder={placeholder} wildcards={wildcards.names} fault={fault?.field === "prompt" ? fault : null} />
+      <PromptField boxRef={boxRef} value={value} onChange={changePrompt} placeholder={placeholder} wildcards={wildcards.names} fault={fault?.field === "prompt" ? fault : null} />
       {model && <PromptBudget model={model} value={value} />}
       {fault && <FaultNote fault={fault} action={{ label: t(syntaxFix(fault.field).words.key), run: syntaxFix(fault.field).run }} />}
       {failure && <FaultNote fault={failure} what={t("prompts.problem.unchecked", { detail: failure.detail })} why={t("prompts.fix.other")} action={{ label: t("prompts.fix.recheck"), run: () => useVariants.getState().retry() }} />}

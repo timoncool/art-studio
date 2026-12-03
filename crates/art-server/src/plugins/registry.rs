@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use super::manifest::{valid_id, validate_manifest, PermissionScopes, Platform, PluginManifest};
 use super::marketplace::{parse_index, valid_sha256, MarketplaceIndex};
-use super::PluginError;
+use super::{ContributionError, PluginError};
 
 const MAX_PACKAGE_BYTES: usize = 16 * 1024 * 1024;
 const SCHEMA: &str = "
@@ -237,6 +237,37 @@ impl PluginService {
         get(&self.open()?, id)?.ok_or(PluginError::NotFound)
     }
 
+    /// Check at point of use; any subsequent execution must stay pinned to this digest.
+    pub(crate) fn check_contribution(
+        &self,
+        id: &str,
+        expected_sha256: &str,
+        contribution: &str,
+    ) -> Result<(), ContributionError> {
+        let installed = self.get(id).map_err(ContributionError::Plugin)?;
+        if installed.blocked {
+            return Err(ContributionError::Plugin(PluginError::Blocked));
+        }
+        if !installed.enabled {
+            return Err(ContributionError::Disabled);
+        }
+        if installed.sha256 != expected_sha256 {
+            return Err(ContributionError::Plugin(PluginError::Changed));
+        }
+        if installed.approved_permissions.as_ref() != Some(&installed.manifest.permissions) {
+            return Err(ContributionError::Plugin(PluginError::Scope));
+        }
+        if !installed
+            .manifest
+            .contributions
+            .iter()
+            .any(|name| name.as_str() == contribution)
+        {
+            return Err(ContributionError::UndeclaredContribution);
+        }
+        Ok(())
+    }
+
     #[cfg(test)]
     pub(crate) fn install(&self, package: VerifiedPackage) -> Result<InstalledPlugin, PluginError> {
         self.mutate(|transaction| install_package(transaction, package))
@@ -286,6 +317,50 @@ impl PluginService {
                 .lookup(id, version, platform)
                 .ok_or(PluginError::IndexedReleaseNotFound)?;
             install_package(transaction, release.verify(bytes)?)
+        })
+    }
+
+    pub(crate) fn replace_indexed(
+        &self,
+        id: &str,
+        version: &str,
+        platform: Platform,
+        bytes: Vec<u8>,
+        expected_sha256: &str,
+    ) -> Result<InstalledPlugin, PluginError> {
+        check_id(id)?;
+        if !valid_sha256(expected_sha256) {
+            return Err(PluginError::InvalidManifest("expected_sha256"));
+        }
+        self.mutate(|transaction| {
+            let installed = get(transaction, id)?.ok_or(PluginError::NotFound)?;
+            if installed.blocked {
+                return Err(PluginError::Blocked);
+            }
+            if installed.sha256 != expected_sha256 {
+                return Err(PluginError::Changed);
+            }
+            if installed.enabled {
+                return Err(PluginError::Conflict);
+            }
+            let index = cached_index(transaction)?;
+            let release = index
+                .lookup(id, version, platform)
+                .ok_or(PluginError::IndexedReleaseNotFound)?;
+            let package = release.verify(bytes)?;
+            // A replacement must invalidate the source pin for competing writers.
+            if package.sha256 == installed.sha256 {
+                return Err(PluginError::Conflict);
+            }
+            let manifest = serde_json::to_string(&package.manifest).map_err(storage)?;
+            transaction
+                .execute(
+                    "UPDATE plugins SET manifest = ?2, sha256 = ?3, archive = ?4,
+                        approved_permissions = NULL, enabled = 0 WHERE id = ?1",
+                    params![id, manifest, package.sha256, package.archive],
+                )
+                .map_err(storage)?;
+            get(transaction, id)?.ok_or(PluginError::NotFound)
         })
     }
 
