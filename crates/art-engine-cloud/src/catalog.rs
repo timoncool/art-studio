@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use art_engine_api::{Capabilities, Defaults, EngineError, Family, Geometry, Operation, Request, SizeRule};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, value::RawValue, Map, Value};
 use vs_providers::http::Http;
 use vs_providers::schema_form::{fields_of_object, resolve, role_of, size_presets, Skip};
 use vs_providers::{fal, openrouter, price, runware, Field, FieldKind, MediaKind, ModelEntry, ModelForm, PriceRule, Rate, Role, Task};
@@ -571,8 +571,6 @@ pub(crate) struct FalTariff {
 /// Reads the pricing endpoint's original JSON bytes before any numeric conversion.
 /// Multiple rows are ambiguous even if their values currently agree.
 pub(crate) fn verified_fal_tariff(bytes: &[u8]) -> Option<FalTariff> {
-    use serde_json::value::RawValue;
-
     #[derive(Deserialize)]
     struct Pricing<'a> {
         #[serde(borrow)]
@@ -597,14 +595,153 @@ pub(crate) fn verified_fal_tariff(bytes: &[u8]) -> Option<FalTariff> {
         return None;
     }
 
-    let raw = row.unit_price.get();
-    let usd_per_output = if raw.starts_with('"') {
+    let (usd_per_output, _) = raw_decimal_rate(row.unit_price)?;
+    Some(FalTariff { usd_per_output })
+}
+
+fn raw_decimal_rate(raw: &RawValue) -> Option<(String, crate::spend::Decimal)> {
+    let raw = raw.get();
+    let lexeme = if raw.starts_with('"') {
         serde_json::from_str(raw).ok()?
     } else {
         raw.to_owned()
     };
-    crate::spend::Decimal::parse(&usd_per_output)?;
-    Some(FalTariff { usd_per_output })
+    let decimal = crate::spend::Decimal::parse(&lexeme)?;
+    Some((lexeme, decimal))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct OpenrouterTariff {
+    pub(crate) usd_per_output: String,
+    pub(crate) usd_per_input: Option<String>,
+}
+
+/// Accepts only unqualified, per-image pricing. Treats every listed endpoint as
+/// eligible because there is no verified routing filter for this response.
+pub(crate) fn verified_openrouter_tariff(
+    bytes: &[u8], billable_inputs: u64,
+) -> Option<OpenrouterTariff> {
+    #[derive(Deserialize)]
+    struct Pricing<'a> {
+        #[serde(borrow)]
+        endpoints: Vec<Endpoint<'a>>,
+        currency: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    struct Endpoint<'a> {
+        #[serde(borrow)]
+        pricing: Vec<Row<'a>>,
+        currency: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    struct Row<'a> {
+        #[serde(borrow)]
+        cost_usd: &'a RawValue,
+        billable: String,
+        unit: String,
+        variant: Option<String>,
+        currency: Option<String>,
+    }
+
+    let usd = |currency: Option<&str>| currency.is_none_or(|currency| currency == "USD");
+    let response: Pricing<'_> = serde_json::from_slice(bytes).ok()?;
+    if !usd(response.currency.as_deref()) {
+        return None;
+    }
+
+    let mut schedules = response.endpoints.into_iter().map(|endpoint| {
+        if !usd(endpoint.currency.as_deref()) {
+            return None;
+        }
+        let mut output = None;
+        let mut input = None;
+        for row in endpoint.pricing {
+            if row.unit != "image" || row.variant.is_some() || !usd(row.currency.as_deref()) {
+                return None;
+            }
+            let rate = raw_decimal_rate(row.cost_usd)?;
+            let target = match row.billable.as_str() {
+                "output_image" => &mut output,
+                "input_image" | "input_reference" => &mut input,
+                _ => return None,
+            };
+            if target.replace(rate).is_some() {
+                return None;
+            }
+        }
+        if billable_inputs > 0 && input.is_none() {
+            return None;
+        }
+        Some((output?, input))
+    });
+    let (output, input) = schedules.next()??;
+    let input_value = input.as_ref().map(|rate| rate.1);
+    if !schedules.all(|schedule| {
+        schedule.is_some_and(|(other_output, other_input)| {
+            output.1 == other_output.1 && input_value == other_input.map(|rate| rate.1)
+        })
+    }) {
+        return None;
+    }
+    Some(OpenrouterTariff {
+        usd_per_output: output.0,
+        usd_per_input: input.map(|rate| rate.0),
+    })
+}
+
+#[cfg(test)]
+mod openrouter_tariff_tests {
+    use super::verified_openrouter_tariff;
+    use crate::spend::quote_microusd;
+
+    #[test]
+    fn accepts_uniform_rates_independent_of_order_and_numeric_spelling() {
+        let body = br#"{"endpoints":[
+            {"pricing":[
+                {"billable":"output_image","unit":"image","cost_usd":0.0001231},
+                {"billable":"input_reference","unit":"image","cost_usd":"0.0000002"}
+            ]},
+            {"currency":"USD","pricing":[
+                {"billable":"input_image","unit":"image","cost_usd":2e-7},
+                {"billable":"output_image","unit":"image","cost_usd":"0.00012310"}
+            ]}
+        ]}"#;
+        let tariff = verified_openrouter_tariff(body, 2).unwrap();
+        assert_eq!(tariff.usd_per_output, "0.0001231");
+        assert_eq!(quote_microusd([
+            (tariff.usd_per_output.as_str(), 1),
+            (tariff.usd_per_input.as_deref().unwrap(), 2),
+        ]), Ok(Some(124)));
+    }
+
+    #[test]
+    fn rejects_missing_unknown_and_ambiguous_rates() {
+        let exact_output = r#"{"billable":"output_image","unit":"image","cost_usd":0.01}"#;
+        for other in [
+            r#"{"billable":"output_image","unit":"image","cost_usd":0.03}"#,
+            r#"{"billable":"output_image","unit":"image","cost_usd":0.01,"variant":"1024x1024"}"#,
+            r#"{"billable":"output_image","unit":"megapixel","cost_usd":0.01}"#,
+            r#"{"billable":"request_fee","unit":"image","cost_usd":0.01}"#,
+            r#"{"billable":"output_image","unit":"image","cost_usd":0.01,"currency":"EUR"}"#,
+            r#"{"billable":"output_image","unit":"image"}"#,
+            r#"{"billable":"input_reference","unit":"image","cost_usd":0.01}"#,
+            r#"{"billable":"output_image","unit":"image","cost_usd":null}"#,
+        ] {
+            let body = format!(
+                r#"{{"endpoints":[{{"pricing":[{exact_output}]}},{{"pricing":[{other}]}}]}}"#
+            );
+            assert_eq!(verified_openrouter_tariff(body.as_bytes(), 0), None, "{other}");
+        }
+
+        let body = format!(r#"{{"endpoints":[{{"pricing":[{exact_output}]}}]}}"#);
+        assert!(verified_openrouter_tariff(body.as_bytes(), 0).is_some());
+        assert_eq!(verified_openrouter_tariff(body.as_bytes(), 1), None);
+        let body = format!(r#"{{"endpoints":[{{"pricing":[{exact_output},{exact_output}]}}]}}"#);
+        assert_eq!(verified_openrouter_tariff(body.as_bytes(), 0), None);
+        assert_eq!(verified_openrouter_tariff(br#"{"endpoints":[]}"#, 0), None);
+    }
 }
 
 #[cfg(test)]
