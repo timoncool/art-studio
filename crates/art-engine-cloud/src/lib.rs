@@ -180,7 +180,7 @@ impl CloudEngine {
             Provider::Fal => {
                 let request = self.http.client.get("https://api.fal.ai/v1/account/billing?expand=credits")
                     .header(reqwest::header::AUTHORIZATION, format!("Key {key}"));
-                let remaining_usd = match bounded_json(request, MAX_SUBMISSION_JSON_BYTES, Provider::Fal).await {
+                let remaining_usd = match bounded_json(request, MAX_SUBMISSION_JSON_BYTES).await {
                     Ok(body) => match body.pointer("/credits/current_balance") {
                         Some(Value::Null) => None,
                         Some(value) if value.is_number() => value.as_f64(),
@@ -342,7 +342,7 @@ impl CloudEngine {
         // A paid submission is attempted once, including when the server returns 429.
         let request = self.http.client.post(url).header(reqwest::header::AUTHORIZATION, format!("{auth_scheme} {key}")).json(&body);
         let limit = if provider == Provider::Openrouter { MAX_INLINE_RESPONSE_BYTES } else { MAX_SUBMISSION_JSON_BYTES };
-        let mut answer = bounded_json(request, limit, provider).await?;
+        let mut answer = bounded_priced_json(request, limit, provider).await?;
         match provider {
             Provider::Openrouter => {
                 let cost = answer.pointer("/usage/cost").and_then(Value::as_str).and_then(spend::Decimal::parse);
@@ -643,7 +643,7 @@ async fn poll_json(
 ) -> Result<Value, SubmitError> {
     let mut backoff = POLL_INTERVAL;
     loop {
-        match bounded_json(request(), MAX_SUBMISSION_JSON_BYTES, provider).await.and_then(&check) {
+        match bounded_priced_json(request(), MAX_SUBMISSION_JSON_BYTES, provider).await.and_then(&check) {
             Ok(body) => return Ok(body),
             Err(error) => {
                 let delay = error.retry_delay(backoff).ok_or(error)?;
@@ -655,7 +655,19 @@ async fn poll_json(
     }
 }
 
-async fn bounded_json(request: RequestBuilder, limit: usize, provider: Provider) -> Result<Value, SubmitError> {
+async fn bounded_json(request: RequestBuilder, limit: usize) -> Result<Value, SubmitError> {
+    let bytes = bounded_json_bytes(request, limit).await?;
+    serde_json::from_slice(&bytes).map_err(|_| SubmitError::Malformed)
+}
+
+async fn bounded_priced_json(
+    request: RequestBuilder, limit: usize, provider: Provider,
+) -> Result<Value, SubmitError> {
+    let bytes = bounded_json_bytes(request, limit).await?;
+    parse_provider_response(&bytes, provider)
+}
+
+async fn bounded_json_bytes(request: RequestBuilder, limit: usize) -> Result<Vec<u8>, SubmitError> {
     let response = request.send().await.map_err(SubmitError::from_transport)?;
     if !response.status().is_success() {
         let delay = response.headers().get(reqwest::header::RETRY_AFTER)
@@ -663,8 +675,7 @@ async fn bounded_json(request: RequestBuilder, limit: usize, provider: Provider)
             .and_then(|value| retry_after(value, chrono::Utc::now()));
         return Err(SubmitError::Http(response.status(), delay));
     }
-    let bytes = bounded_body(response, limit).await?;
-    parse_provider_response(&bytes, provider)
+    bounded_body(response, limit).await
 }
 
 fn parse_provider_response(bytes: &[u8], provider: Provider) -> Result<Value, SubmitError> {
