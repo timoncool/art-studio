@@ -7,6 +7,8 @@
 use art_engine_api::{Capabilities, Defaults, Family, MaskSupport, Role, SizeRule};
 use serde::Deserialize;
 
+use crate::extras;
+
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Recipe {
     pub id: String,
@@ -211,32 +213,37 @@ pub(crate) struct Known {
 
 fn family_of(recipe: &Recipe, checked: &Verified) -> Family {
     let multiple = checked.size_multiple.or(recipe.size_multiple).unwrap_or(8);
+    let steps = recipe.defaults.steps.unwrap_or(20);
+    let mut caps = Capabilities {
+        create: true,
+        refine: checked.refine && !recipe.disabled("img2img"),
+        max_refine_strength: Some(crate::MAX_REFINE_STRENGTH),
+        mask: if checked.mask && !recipe.disabled("mask_image") { MaskSupport::Native } else { MaskSupport::None },
+        lora: checked.lora,
+        references: checked.references,
+        edit_by_words: checked.edit_by_words,
+        preview: !recipe.disabled("preview"),
+        cancel: true,
+        step_cache: checked.cache,
+        ..Default::default()
+    };
+    if caps.refine && checked.hires {
+        caps = caps.with_hires_profile(1.5, extras::DEFAULT_HIRES_DENOISE, steps.clamp(1, extras::MAX_HIRES_STEPS));
+    }
     Family {
         id: recipe.id.clone(),
         name: recipe.name.clone(),
-        caps: Capabilities {
-            create: true,
-            refine: checked.refine && !recipe.disabled("img2img"),
-            max_refine_strength: Some(crate::MAX_REFINE_STRENGTH),
-            mask: if checked.mask && !recipe.disabled("mask_image") { MaskSupport::Native } else { MaskSupport::None },
-            lora: checked.lora,
-            references: checked.references,
-            edit_by_words: checked.edit_by_words,
-            preview: !recipe.disabled("preview"),
-            cancel: true,
-            step_cache: checked.cache,
-            ..Default::default()
-        },
+        caps,
         defaults: Defaults {
             width: recipe.defaults.width.unwrap_or(1024),
             height: recipe.defaults.height.unwrap_or(1024),
-            steps: recipe.defaults.steps.unwrap_or(20),
+            steps,
             guidance: recipe.defaults.cfg_scale,
             sampler: recipe.defaults.sampling_method.clone(),
             scheduler: recipe.defaults.scheduler.clone(),
         },
         size: SizeRule { min_side: MIN_SIDE, max_side: MAX_SIDE, multiple, max_pixels: MAX_PIXELS },
-        params: crate::extras::params(checked.hires, checked.cache),
+        params: extras::params(checked.hires, checked.cache),
     }
 }
 
@@ -274,6 +281,8 @@ pub(crate) fn with_candidates() -> Vec<Known> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use art_engine_api::{Operation, Pixels, Request, Source};
+    use serde_json::json;
 
     #[test]
     fn every_checked_recipe_reads_and_every_slot_has_its_option_key() {
@@ -308,6 +317,59 @@ mod tests {
         }
         assert_eq!((family("krea2-turbo").caps.references, family("krea2-turbo").caps.edit_by_words), (0, false));
         assert_eq!((family("flux3-klein").caps.references, family("flux3-klein").caps.edit_by_words), (4, true));
+    }
+
+    #[test]
+    fn hires_profile_is_opt_in_for_checked_refine_families() {
+        let all = known();
+        for (id, steps) in [("krea2-turbo", 8), ("flux3-klein", 16)] {
+            let family = &all.iter().find(|known| known.family.id == id).unwrap().family;
+            let profile = family.caps.hires_profile.expect("checked Refine and Hi-res");
+            assert_eq!((profile.scale, profile.denoise, profile.steps), (1.5, 0.5, steps));
+
+            let mut request = Request::new(id, Operation::Refine, "a cabin", 768, 768, steps, 1);
+            request.source = Some(Source {
+                image: Pixels::new(768, 768, 3, vec![0; 768 * 768 * 3]).unwrap(),
+                strength: 0.5,
+            });
+            art_engine_api::validate(family, &request).unwrap();
+            assert_eq!(crate::second_pass(family, &request).unwrap(), None);
+
+            for (key, neutral) in [
+                (extras::HIRES_SCALE, json!(1.0)),
+                (extras::HIRES_DENOISE, json!(0.5)),
+                (extras::HIRES_STEPS, json!(0)),
+            ] {
+                let param = family.params.iter().find(|param| param.key == key).unwrap();
+                assert_eq!(param.default, neutral);
+                request.raw.insert(key.into(), param.default.clone());
+            }
+            assert_eq!(crate::second_pass(family, &request).unwrap(), None);
+
+            request.raw.insert(extras::HIRES_SCALE.into(), json!(profile.scale));
+            request.raw.insert(extras::HIRES_DENOISE.into(), json!(profile.denoise));
+            request.raw.insert(extras::HIRES_STEPS.into(), json!(profile.steps));
+            art_engine_api::validate(family, &request).unwrap();
+            let pass = crate::second_pass(family, &request).unwrap().expect("explicit Hi-res");
+            assert_eq!((pass.width, pass.height, pass.denoise, pass.steps), (1152, 1152, 0.5, steps));
+        }
+    }
+
+    #[test]
+    fn hires_profile_is_omitted_without_both_effective_capabilities() {
+        let spec = serde_json::from_str(CHECKED[0].recipe).unwrap();
+        let mut catalogue = CatalogueRecipe { spec, verified: Verified::default() };
+        for (refine, hires) in [(false, false), (true, false), (false, true)] {
+            catalogue.verified.refine = refine;
+            catalogue.verified.hires = hires;
+            let caps = known_of(&catalogue).unwrap().family.caps;
+            assert!(serde_json::to_value(caps).unwrap().get("hires_profile").is_none());
+        }
+
+        catalogue.verified.refine = true;
+        catalogue.spec["disabled_features"] = json!(["img2img"]);
+        let caps = known_of(&catalogue).unwrap().family.caps;
+        assert!(serde_json::to_value(caps).unwrap().get("hires_profile").is_none());
     }
 
     #[test]

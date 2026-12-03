@@ -14,7 +14,8 @@ pub(crate) const CACHE_MODE: &str = "cache_mode";
 pub(crate) const CACHE_THRESHOLD: &str = "cache_threshold";
 
 const MAX_HIRES_SCALE: f64 = 2.0;
-const DEFAULT_HIRES_DENOISE: f64 = 0.5;
+pub(crate) const DEFAULT_HIRES_DENOISE: f64 = 0.5;
+pub(crate) const MAX_HIRES_STEPS: u32 = 60;
 
 /// The settings of the second pass and of the step cache a family that was checked with them offers.
 pub(crate) fn params(hires: bool, cache: bool) -> Vec<ParamSpec> {
@@ -72,7 +73,7 @@ pub(crate) fn params(hires: bool, cache: bool) -> Vec<ParamSpec> {
                 ("pt", "Etapas da segunda passagem", "Define o número de etapas da segunda passagem. Use 0 para manter o mesmo número de etapas da primeira."),
             ]),
             min: Some(0.0),
-            max: Some(60.0),
+            max: Some(f64::from(MAX_HIRES_STEPS)),
             step: Some(1.0),
             default: json!(0),
             choices: Vec::new(),

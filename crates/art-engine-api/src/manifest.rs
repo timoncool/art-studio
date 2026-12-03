@@ -90,6 +90,9 @@ pub struct Capabilities {
     /// The strongest a refine may redraw its source, from 0 to 1; `None` lets it go to 1. A refine asked above it
     /// is refused, never run weaker than asked.
     pub max_refine_strength: Option<f32>,
+    /// An opt-in second pass for an existing image, not a default applied to requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hires_profile: Option<HiresProfile>,
     pub mask: MaskSupport,
     pub edit_by_words: bool,
     /// How many reference pictures a request may carry.
@@ -107,6 +110,20 @@ pub struct Capabilities {
     pub tiled_decode: bool,
     pub step_cache: bool,
     pub text_generation: bool,
+}
+
+impl Capabilities {
+    pub fn with_hires_profile(mut self, scale: f64, denoise: f64, steps: u32) -> Self {
+        self.hires_profile = Some(HiresProfile { scale, denoise, steps });
+        self
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct HiresProfile {
+    pub scale: f64,
+    pub denoise: f64,
+    pub steps: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -345,6 +362,19 @@ mod tests {
         assert_eq!(caps.mask, MaskSupport::None);
         assert_eq!(caps.references, 0);
         assert!(caps.control.is_empty());
+    }
+
+    #[test]
+    fn hires_profile_is_optional_on_the_wire() {
+        let caps = Capabilities::default();
+        let legacy = serde_json::to_value(&caps).unwrap();
+        assert!(legacy.get("hires_profile").is_none());
+        assert_eq!(serde_json::from_value::<Capabilities>(legacy).unwrap(), caps);
+
+        let caps = caps.with_hires_profile(1.5, 0.5, 8);
+        let published = serde_json::to_value(&caps).unwrap();
+        assert_eq!(published["hires_profile"], serde_json::json!({ "scale": 1.5, "denoise": 0.5, "steps": 8 }));
+        assert_eq!(serde_json::from_value::<Capabilities>(published).unwrap(), caps);
     }
 
     #[test]

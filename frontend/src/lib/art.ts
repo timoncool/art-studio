@@ -4,11 +4,15 @@ import type { TimingStep } from "./runPeak";
 import type { GridOrder, GridPlan, GridSummary, GridView } from "./grids";
 import type { Role } from "./families";
 
+export type HiresProfile = { scale: number; denoise: number; steps: number };
+
 /** What a model family can do through its engine: the zero value can do nothing. */
 export type Caps = {
   create: boolean; refine: boolean; mask: "none" | "native"; edit_by_words: boolean; references: number;
   /** The strongest a refine may be, from 0 to 1; null or absent lets it go to 1. The service refuses a refine above it. */
   max_refine_strength?: number | null;
+  /** Opt-in second pass for an existing image; ordinary requests do not apply it. */
+  hires_profile?: HiresProfile;
   required_reference?: string;
   required_mask?: string;
   lora: boolean; negative_prompt: boolean; preview: boolean; cancel: boolean; upscale: boolean;
