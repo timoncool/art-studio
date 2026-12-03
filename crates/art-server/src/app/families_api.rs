@@ -121,6 +121,34 @@ fn wanted(doc: &Doc, target: Target<'_>, quant: Option<&str>, root: &Path, vram:
     Ok(families::union(lists))
 }
 
+fn wanted_install_files(doc: &Doc, target: Target<'_>, quant: Option<&str>, root: &Path, vram: u64, chosen: &dyn Fn(&str) -> Option<String>, only: Option<&[String]>) -> Result<Vec<PartFile>, Failure> {
+    let files = wanted(doc, target, quant, root, vram, chosen)?;
+    if let Some(unknown) = only.into_iter().flatten().find(|id| !files.iter().any(|file| &file.id == *id)) {
+        return Err(refused(StatusCode::BAD_REQUEST, "unknown_file", t!("families-unknown-file", id = unknown.clone())));
+    }
+    Ok(files)
+}
+
+/// The bytes a fresh `{family, quant, only: [file]}` install would fetch for one missing catalogue
+/// file now. This is a read of the plan; the install still checks it again when the person starts it.
+pub(crate) fn exact_part_download_bytes(doc: &Doc, root: &Path, models_root: &Path, vram: u64, family: &str, quant: &str, file: &str) -> Option<u64> {
+    let entry = doc.file(file)?;
+    // These are the single-file catalogue entries used by the setup download manifest.
+    let listed = families::current().downloads.iter().any(|known| known.id == file && known.files.len() == 1);
+    if !listed || families::network(models_root).offline {
+        return None;
+    }
+    let only = [entry.id.clone()];
+    let files = wanted_install_files(doc, Target::Family(family), Some(quant), root, vram, &|_| None, Some(&only)).ok()?;
+    let plan = families::plan(&files, Some(&only), false);
+    if plan.ids.as_slice() != only.as_slice() {
+        return None;
+    }
+    // An occupied destination is not an available one-click download, even if it is not a regular file.
+    matches!(std::fs::symlink_metadata(root.join(&entry.dest)), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+        .then_some(plan.bytes)
+}
+
 /// The engine builds the models of `target` run on that are not on disk: a model is installed with what runs
 /// it.
 fn engine_builds(doc: &Doc, target: Target<'_>, root: &Path) -> Vec<String> {
@@ -162,10 +190,7 @@ fn install_now(doc: &Doc, root: &Path, models_root: &Path, downloads: &Downloads
     }
     let selection = crate::engines::selection::load_selection(models_root);
     let chosen = |family: &str| crate::models::chosen_quant(&selection, family);
-    let mut files = wanted(doc, target, text("quant"), root, card, &chosen)?;
-    if let Some(unknown) = only.iter().flatten().find(|id| !files.iter().any(|file| &file.id == *id)) {
-        return Err(refused(StatusCode::BAD_REQUEST, "unknown_file", t!("families-unknown-file", id = unknown.clone())));
-    }
+    let mut files = wanted_install_files(doc, target, text("quant"), root, card, &chosen, only.as_deref())?;
     // a model that installs and will not run is installed all the same, and the answer says so
     let wont_run: Vec<Value> = members(doc, target)
         .unwrap_or_default()
