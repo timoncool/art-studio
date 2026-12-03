@@ -9,6 +9,22 @@ pub(crate) const fn mib_to_bytes(mib: u64) -> Option<u64> {
     mib.checked_mul(1 << 20)
 }
 
+/// An arbiter budget is already capped and net of any reserve. This is a check of the supplied
+/// planning estimates; native workspace usage and weight placement are established at runtime.
+pub(crate) fn admit_budget(
+    budget_bytes: Option<u64>,
+    workspace_estimate_bytes: u64,
+    weights_estimate_bytes: u64,
+) -> Admission {
+    admit(
+        budget_bytes,
+        None,
+        0,
+        Some(workspace_estimate_bytes),
+        weights_estimate_bytes,
+    )
+}
+
 /// The available bytes and optional gross limit both precede reservation and workspace charges.
 /// Workspace includes any staging that overlaps the resident allocation.
 pub(crate) fn admit(
@@ -36,6 +52,16 @@ pub(crate) fn admit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_arbiter_budget_is_used_without_an_additional_reserve() {
+        assert_eq!(admit_budget(None, 3, 5), Admission::Unknown);
+        assert_eq!(admit_budget(Some(7), 3, 5), Admission::Insufficient);
+        assert_eq!(
+            admit_budget(Some(8), 3, 5),
+            Admission::Fits { remaining_bytes: 0 }
+        );
+    }
 
     #[test]
     fn a_missing_measurement_is_distinct_from_measured_zero() {

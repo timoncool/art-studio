@@ -8,6 +8,7 @@
 mod extras;
 mod library;
 mod lora_keys;
+mod memory_admission;
 mod recipes;
 
 use std::collections::BTreeMap;
@@ -23,6 +24,7 @@ use art_engine_api::{
     ModelSet, Operation, Output, Pixels, Place, Plan, Progress, Request, Role, Sink, Stage, Timings, Unavailable,
 };
 use library::{Library, Options, ProgressEvent, Tensor};
+use memory_admission::{admit_budget, Admission};
 use recipes::{Known, Recipe};
 pub use recipes::{CatalogueRecipe, Verified};
 use serde_json::{json, Map, Value};
@@ -49,7 +51,7 @@ const WORK_BYTES_PER_PIXEL: u64 = 1500;
 /// What the reference pictures of a run add to its work: the encoder's buffers once, and their tokens by pixel.
 /// Measured on the card (FLUX.3 Image Klein, 1024 x 1024, pictures of 1 MP): the peak grew by 0.56 GB with one,
 /// 1.05 GB with four and 1.70 GB with five (an edit's source and four).
-const REFERENCE_BASE_BYTES: u64 = 640 << 20;
+const REFERENCE_BASE_BYTES: u64 = memory_admission::mib_to_bytes(640).expect("reference base fits in bytes");
 const REFERENCE_BYTES_PER_PIXEL: u64 = 320;
 
 /// The work the reference pictures of a request add, the source of an edit being one of them.
@@ -616,14 +618,16 @@ impl Engine for SdcppEngine {
         let hires = second_pass(&known.family, request)?;
         let (width, height) = hires.map_or((request.width, request.height), |hires| (hires.width, hires.height));
         let work = WORK_BASE_BYTES + width as u64 * height as u64 * WORK_BYTES_PER_PIXEL + reference_bytes(request);
-        let (fit, vram, strategy) = match budget.vram_bytes {
-            Some(card) if weights + work <= card => (Fit::Fits, weights + work, "the whole model on the card"),
-            Some(card) if work <= card && weights <= budget.ram_bytes => (Fit::WithOffload, card, "weights in memory, fed to the card in parts"),
-            Some(card) => (Fit::DoesNotFit, card.max(work), "weights in memory, fed to the card in parts"),
-            None if weights + work <= budget.ram_bytes => (Fit::Fits, 0, "on the processor"),
-            None => (Fit::DoesNotFit, 0, "on the processor"),
+        let needed = weights.saturating_add(work);
+        let card_fit = admit_budget(budget.vram_bytes, work, weights);
+        let (fit, vram, strategy) = match (budget.vram_bytes, card_fit) {
+            (Some(card), Admission::Fits { remaining_bytes }) => (Fit::Fits, card - remaining_bytes, "the whole model on the card"),
+            (Some(card), _) if work <= card && weights <= budget.ram_bytes => (Fit::WithOffload, card, "weights in memory, fed to the card in parts"),
+            (Some(card), _) => (Fit::DoesNotFit, card.max(work), "weights in memory, fed to the card in parts"),
+            (None, _) if matches!(admit_budget(Some(budget.ram_bytes), work, weights), Admission::Fits { .. }) => (Fit::Fits, 0, "on the processor"),
+            (None, _) => (Fit::DoesNotFit, 0, "on the processor"),
         };
-        Ok(Plan { fit, vram_bytes: vram, ram_bytes: weights + work, seconds: None, strategy: strategy.into() })
+        Ok(Plan { fit, vram_bytes: vram, ram_bytes: needed, seconds: None, strategy: strategy.into() })
     }
 
     fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
@@ -1011,6 +1015,16 @@ mod tests {
         let plan = engine.plan(&whole, &request, &budget).unwrap();
         assert_eq!(plan.fit, Fit::Fits);
         assert!(!plan.strategy.is_empty());
+        let exact = MemoryBudget { vram_bytes: Some(plan.vram_bytes), ram_bytes: 0 };
+        assert_eq!(engine.plan(&whole, &request, &exact).unwrap().fit, Fit::Fits);
+        let short = MemoryBudget { vram_bytes: Some(plan.vram_bytes - 1), ..exact };
+        assert_eq!(engine.plan(&whole, &request, &short).unwrap().fit, Fit::DoesNotFit);
+        let offload = MemoryBudget { ram_bytes: budget.ram_bytes, ..short };
+        assert_eq!(engine.plan(&whole, &request, &offload).unwrap().fit, Fit::WithOffload);
+        let cpu = MemoryBudget { vram_bytes: None, ram_bytes: plan.ram_bytes };
+        assert_eq!(engine.plan(&whole, &request, &cpu).unwrap().fit, Fit::Fits);
+        let cpu_short = MemoryBudget { ram_bytes: plan.ram_bytes - 1, ..cpu };
+        assert_eq!(engine.plan(&whole, &request, &cpu_short).unwrap().fit, Fit::DoesNotFit);
         let small = MemoryBudget { vram_bytes: Some(GIB / 2), ram_bytes: 64 * GIB };
         assert_eq!(engine.plan(&whole, &request, &small).unwrap().fit, Fit::DoesNotFit);
 
