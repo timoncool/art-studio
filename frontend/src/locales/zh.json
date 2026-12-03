@@ -710,7 +710,7 @@
       "licence": {
         "flux3": "FLUX.3 Image Klein 的代码和提示词优化器采用 Apache-2.0，其代码仓库如此说明。商业使用前请在模型页面查看权重的许可。",
         "qwen": "Qwen Research License Agreement，模型卡如此说明。商业使用前请先阅读。",
-        "krea2": "Krea 2 的代码采用 Apache-2.0，其代码仓库如此说明。权重在 Hugging Face 上需申请访问：商业使用前请阅读其条款。",
+        "krea2": "Krea 2 的代码采用 Apache-2.0，详见其代码仓库。Krea 2 Turbo 的 Q4_K_M 量化版可在 Art Studio 中下载。原始权重需在 Hugging Face 上申请访问。商用前请阅读模型条款，使用量化权重时也一样。",
         "ideogram4": "代码采用 Apache-2.0；模型权重仅限非商业用途。",
         "fibo2": "权重采用 CC BY-NC：仅限非商业用途。",
         "minimaxH3": "MiniMax 社区许可。商业使用前请阅读其条款。"
