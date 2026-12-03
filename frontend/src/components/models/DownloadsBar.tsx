@@ -12,7 +12,7 @@ import { assetOf, downloadsSum, fileJobId, oldFiles, shownJob, wantsKey } from "
 import { MINE, useModels } from "./modelsStore";
 
 /** A removal that leaves a part of a file on the disk, while it is being confirmed. */
-type Dropping = { title: string; label: string; message: string; run: () => void; trigger: HTMLButtonElement };
+type Dropping = { title: string; label: string; message: string; run: () => void; trigger: HTMLButtonElement; queueJobId?: string | null };
 
 const PHASES = { waiting: "downloads.phaseWaiting", verify: "downloads.phaseVerify", download: "downloads.phaseDownload", extract: "downloads.phaseExtract", metadata: "downloads.phaseMetadata", "": "downloads.phaseStarting" } as const;
 
@@ -56,7 +56,13 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
   const batchCount = waiting.length - refused + (job ? 1 : 0);
   const cancelBatch = (trigger: HTMLButtonElement) => {
     const label = t("models.bar.cancelQueue", { count: batchCount });
-    setDropping({ title: label, label, message: t("models.bar.cancelQueueConfirm"), trigger, run: () => cancellingDownload(job, true) });
+    setDropping({ title: label, label, message: t("models.bar.cancelQueueConfirm"), trigger, queueJobId: job?.id ?? null, run: () => cancellingDownload(job, true) });
+  };
+  const canConfirm = (removal: Dropping) => {
+    if (!removal.trigger.isConnected || removal.trigger.disabled) return false;
+    if (removal.queueJobId === undefined) return true;
+    const { job: current, aside: currentAside } = useAssets.getState();
+    return removal.queueJobId === (shownJob(current, currentAside)?.id ?? null);
   };
   const toMine = (asset: string) => {
     useModels.getState().setTab(MINE);
@@ -183,7 +189,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
         <ConfirmDialog danger title={dropping.title} message={dropping.message}
           confirmLabel={dropping.label}
           onConfirm={() => {
-            if (dropping.trigger.isConnected && !dropping.trigger.disabled) dropping.run();
+            if (canConfirm(dropping)) dropping.run();
             else heading.current?.focus();
             setDropping(null);
           }}

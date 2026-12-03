@@ -4,6 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ModelInstall } from "../src/components/create/useModelInstall";
 import DownloadsBar from "../src/components/models/DownloadsBar";
 import { useAssets } from "../src/components/models/assetsStore";
+import type { DownloadJob } from "../src/lib/api";
+
+vi.hoisted(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ active: null })));
+});
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...await importOriginal<typeof import("react-i18next")>(),
@@ -108,4 +113,58 @@ it.each(["Cancel", "Confirm"])("focuses Downloads after %s when the only job fin
   expect(host.querySelector('[role="alertdialog"]')).toBeNull();
   expect(cancelDownloads).not.toHaveBeenCalled();
   expect(install.start).not.toHaveBeenCalled();
+});
+
+it.each(["row", "queue"] as const)("keeps the successor active after a stale %s confirmation", async (scope) => {
+  const target: DownloadJob = {
+    id: "target-download", ids: ["target-weights"], label: "Target weights",
+    status: "downloading", phase: "download", downloaded: 4, total: 10,
+    speedBps: 0, waitingS: 0, parts: [], startedAt: 0, updatedAt: 0,
+  };
+  const next: DownloadJob = {
+    ...target, id: "next-download", ids: ["next-weights"], label: "Next weights", downloaded: 2,
+  };
+  const waiting = [{
+    ask: { source: "hf", entry: "owner/model", version: "v1", file: "later.gguf", adult: false, accept_unverified: false },
+    name: "Later weights", bytes: 10, url: null, problem: null, ran: false, part: 0, old: [], then: "ask",
+  }] satisfies ReturnType<typeof useAssets.getState>["waiting"];
+  const requests: { path: string; method: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (path: string, options: RequestInit) => {
+    const body: unknown = typeof options.body === "string" ? JSON.parse(options.body) : null;
+    requests.push({ path: new URL(path).pathname, method: options.method ?? "GET", body });
+    return Response.json({ paused: true });
+  }));
+  useAssets.setState({ job: target, waiting, drive: vi.fn(async () => {}) });
+  act(() => root.render(createElement(DownloadsBar, { install })));
+
+  const buttons = () => Array.from(host.querySelectorAll("button"));
+  const remove = () => host.querySelector<HTMLButtonElement>('button[aria-label="models.bar.drop"]');
+  const dialog = () => host.querySelector('[role="alertdialog"]');
+  const confirm = () => dialog()!.querySelectorAll("button")[1];
+  const trigger = scope === "row" ? remove()! : buttons().find((button) => button.textContent === "models.bar.cancelQueue")!;
+  act(() => trigger.click());
+  expect(dialog()).not.toBeNull();
+
+  act(() => {
+    useAssets.setState({ job: { ...target, status: "completed", downloaded: target.total } });
+    useAssets.setState({ job: next });
+  });
+  const nextRow = host.querySelector(".md-bar-rows > li");
+  expect(nextRow?.textContent).toContain("Next weights");
+  expect(nextRow?.textContent).toContain("downloads.pause");
+  expect(nextRow?.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("20");
+
+  await act(async () => { confirm().click(); });
+  expect(dialog()).toBeNull();
+  expect(requests).toEqual([]);
+  expect(useAssets.getState().job).toEqual(next);
+  expect(useAssets.getState().waiting).toEqual(waiting);
+  expect(document.activeElement).toBe(host.querySelector(".md-kick"));
+
+  act(() => remove()!.click());
+  expect(dialog()?.textContent).toContain("models.bar.dropTitle");
+  await act(async () => { confirm().click(); });
+  expect(requests).toEqual([{
+    path: "/setup/cancel", method: "POST", body: { expectedJobId: next.id },
+  }]);
 });

@@ -44,7 +44,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Closing the studio window:** Art Studio waits for canvas changes to be saved. If the current stroke or a save needs attention, the window stays open.
 - **Generation progress:** See available time estimates in the viewer, launch control and queue. A failed or cancelled next result leaves the previous picture available.
 - **Interrupted downloads:** Open Network settings from a download stopped by offline mode and resume the same download.
-- **Model download queue:** Stop active and queued downloads as a group. Models keeps completed entries and shows when it is saving model information.
+- **Model download queue:** Stop active and queued downloads as a group. Models keeps completed entries and shows when it is saving model information. If the active download changes before you confirm, reopen the confirmation to stop the new queue.
 - **Style previews:** The picker shows a picture when its model matches the model selected in Create.
 - **Image sizing:** The size menu starts with published Krea 2 Turbo and FLUX.3 Klein presets. Whole-image edits without an explicit size keep source proportions within about 4 MP and the model limits.
 
