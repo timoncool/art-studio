@@ -3,9 +3,11 @@ import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULTS } from "../src/components/create/search/worksQuery";
 import LibraryPromptGroups from "../src/components/library/LibraryPromptGroups";
-import type { PromptGroup } from "../src/components/library/promptGroupsClient";
-import type { WorksQuery } from "../src/lib/art";
+import { libraryQuery } from "../src/components/library/librarySearch";
+import { serializePromptGroupsQuery, type PromptGroup } from "../src/components/library/promptGroupsClient";
+import { art, type WorksQuery } from "../src/lib/art";
 import en from "../src/locales/en.json";
 import ru from "../src/locales/ru.json";
 
@@ -127,6 +129,20 @@ describe("Library exact prompt groups", () => {
     const status = host.querySelector('[role="status"]');
     expect(status?.textContent).toBe(en.library.promptGroups.empty);
     expect(document.activeElement).toBe(status);
+    expect(rows()).toHaveLength(0);
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("does not turn an explicitly empty exact filter into an unfiltered request", async () => {
+    const unset = libraryQuery(DEFAULTS, null);
+    const empty = libraryQuery({ ...DEFAULTS, promptExact: "" }, null);
+    if ("issue" in unset || "issue" in empty) throw new Error("Expected typed work filters");
+    expect(new URLSearchParams(serializePromptGroupsQuery(unset)).get("prompt_exact")).toBeNull();
+    expect(new URLSearchParams(serializePromptGroupsQuery(empty)).get("prompt_exact")).toBe("");
+
+    fetchGroups.mockResolvedValueOnce(Response.json({ error: "bad_request" }, { status: 400 }));
+    await expect(art.works(empty)).rejects.toMatchObject({ code: "bad_request" });
+    expect(at(0).url.searchParams.get("prompt_exact")).toBe("");
   });
 
   it("retains loaded rows and the exact cursor when more fails, then restores keyboard focus on retry", async () => {
