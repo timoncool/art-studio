@@ -905,6 +905,7 @@
       "diagnosisOptional": "Optional components",
       "diagnosisOneOf": "One compatible component is required.",
       "diagnosisSummary": "Missing components",
+      "downloadPart": "Download {{name}} · {{size}}",
       "diagnosisReason": {
         "missing_file": "{{name}} is missing.",
         "unrecognised": "The file for {{name}} is unrecognised.",

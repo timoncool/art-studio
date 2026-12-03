@@ -902,6 +902,7 @@
       "diagnosisOptional": "可选组件",
       "diagnosisOneOf": "需要一个兼容的组件。",
       "diagnosisSummary": "缺少组件",
+      "downloadPart": "下载 {{name}} · {{size}}",
       "diagnosisReason": {
         "missing_file": "缺少 {{name}}。",
         "unrecognised": "无法识别 {{name}} 的文件。",

@@ -908,6 +908,7 @@
       "diagnosisOptional": "Componentes opcionais",
       "diagnosisOneOf": "É necessário um componente compatível.",
       "diagnosisSummary": "Componentes ausentes",
+      "downloadPart": "Baixar {{name}} · {{size}}",
       "diagnosisReason": {
         "missing_file": "Falta {{name}}.",
         "unrecognised": "O arquivo de {{name}} não foi reconhecido.",
