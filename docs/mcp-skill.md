@@ -45,6 +45,10 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   - `works_prompts_list` groups matching works by exact prompt. Blank prompts are omitted. Groups are
     ordered by count descending, then by exact prompt text. To continue, pass `next.count` as
     `after_count` and `next.prompt` as `after_prompt`. Keep the same work filters.
+  - `work_prompt_groups_similar` compares local prompt templates using Unicode trigram overlap.
+    Supply an exact `anchor` and optionally `min_score` from 0 to 10000 (default 8000). Results
+    carry the original `prompt`, filtered use `count` and `score`. Pass opaque `next` as `cursor`
+    with the same anchor and filters. On `prompt_groups_cursor_stale`, start a fresh search.
 - Model parts: `settings_set` accepts `part.<family>.<slot>`. Set it to `auto` or to a `selection_id` from
   that slot’s choices in `families_list`. If the selected file goes away, select an available part or reset to `auto`.
 - Local API inventory: `open_api_get` lists HTTP methods and paths for this build.

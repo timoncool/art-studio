@@ -139,6 +139,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/prompts/history", get(projects_api::prompt_history))
         .route("/works", get(create_api::works_list))
         .route("/works/prompts", get(super::prompt_groups_api::works_prompts_list))
+        .route("/works/prompts/similar", get(super::prompt_groups_api::similar))
         .route("/works/{id}", get(create_api::work_get).patch(create_api::work_mark).delete(create_api::work_delete))
         .route("/works/{id}/file", get(create_api::work_file))
         .route("/works/{id}/thumb", get(create_api::work_thumb))
