@@ -40,6 +40,14 @@ struct InstallBody {
 #[serde(deny_unknown_fields)]
 struct EnableBody {
     approved_permissions: PermissionScopes,
+    #[serde(default, deserialize_with = "present_digest")]
+    expected_sha256: Option<String>,
+}
+
+fn present_digest<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -69,6 +77,11 @@ fn failed(error: PluginError) -> Response {
             StatusCode::CONFLICT,
             "plugins_conflict",
             t!("plugins-conflict"),
+        ),
+        PluginError::Changed => (
+            StatusCode::CONFLICT,
+            "plugins_changed",
+            t!("plugins-changed"),
         ),
         PluginError::Scope => (StatusCode::FORBIDDEN, "plugins_scope", t!("plugins-scope")),
         PluginError::Integrity => (
@@ -263,7 +276,11 @@ pub(super) async fn enable(
     };
     answer(
         run(state, move |service| {
-            service.enable(&id, &body.approved_permissions)
+            service.enable(
+                &id,
+                &body.approved_permissions,
+                body.expected_sha256.as_deref(),
+            )
         })
         .await,
     )
@@ -305,6 +322,32 @@ pub(super) async fn uninstall(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn approval_pin_is_optional_but_rejects_null_and_duplicates() {
+        const REQUIRED: &str =
+            r#""approved_permissions":{"network":[],"folders":[],"processes":false}"#;
+        let legacy: EnableBody = serde_json::from_str(&format!("{{{REQUIRED}}}")).unwrap();
+        assert!(legacy.expected_sha256.is_none());
+        let pin = "a".repeat(64);
+        let pinned: EnableBody =
+            serde_json::from_str(&format!("{{{REQUIRED},\"expected_sha256\":\"{pin}\"}}")).unwrap();
+        assert_eq!(pinned.expected_sha256.as_deref(), Some(pin.as_str()));
+        for malformed in [
+            format!("{{{REQUIRED},\"expected_sha256\":null}}"),
+            format!("{{{REQUIRED},\"expected_sha256\":\"{pin}\",\"expected_sha256\":\"{pin}\"}}"),
+            r#"{"approved_permissions":{"network":["loopback","loopback"],"folders":[],"processes":false}}"#.into(),
+        ] {
+            assert!(serde_json::from_str::<EnableBody>(&malformed).is_err());
+        }
+        let response = failed(PluginError::Changed);
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let bytes = to_bytes(response.into_body(), SMALL_BODY).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["code"],
+            "plugins_changed"
+        );
+    }
 
     #[test]
     fn preserves_index_bytes_and_bounds_before_decoding() {
