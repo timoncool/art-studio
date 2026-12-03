@@ -344,7 +344,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::CONFLICT);
         let bytes = to_bytes(response.into_body(), SMALL_BODY).await.unwrap();
         assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["code"],
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["error"],
             "plugins_changed"
         );
     }
