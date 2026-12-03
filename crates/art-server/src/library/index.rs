@@ -362,12 +362,47 @@ pub(crate) struct Query {
     pub(crate) disliked: Option<bool>,
     pub(crate) since: Option<i64>,
     pub(crate) until: Option<i64>,
+    pub(crate) seed: Option<u64>,
+    pub(crate) size: Option<SizeFilter>,
     pub(crate) min_width: Option<u32>,
     pub(crate) min_height: Option<u32>,
     pub(crate) parent: Option<String>,
     pub(crate) purpose: Option<String>,
     /// Also the works the program made for its own sake (style previews).
     pub(crate) with_purposes: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SizeFilter {
+    Dimensions(u32, u32),
+    Ratio(u32, u32),
+    Landscape,
+    Portrait,
+    Square,
+}
+
+impl Query {
+    pub(crate) fn parse_size_filter(value: &str) -> Option<SizeFilter> {
+        fn side(text: &str) -> Option<u32> {
+            if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            text.parse::<u32>().ok().filter(|size| (1..=16_384).contains(size))
+        }
+        match value {
+            "landscape" => Some(SizeFilter::Landscape),
+            "portrait" => Some(SizeFilter::Portrait),
+            "square" => Some(SizeFilter::Square),
+            _ => {
+                if let Some((width, height)) = value.split_once('x') {
+                    Some(SizeFilter::Dimensions(side(width)?, side(height)?))
+                } else {
+                    let (width, height) = value.split_once(':')?;
+                    Some(SizeFilter::Ratio(side(width)?, side(height)?))
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -450,12 +485,30 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
         (None, "parent = ?", query.parent.clone().map(Value::from)),
         (None, "created_at >= ?", query.since.map(Value::from)),
         (None, "created_at <= ?", query.until.map(Value::from)),
+        // The index stores a seed's u64 bits in a signed SQLite INTEGER.
+        (None, "seed = ?", query.seed.map(|seed| Value::from(seed as i64))),
         (None, "width >= ?", query.min_width.map(Value::from)),
         (None, "height >= ?", query.min_height.map(Value::from)),
     ] {
         if let Some(value) = value.filter(|_| facet.is_none() || facet != except) {
             clauses.push(clause);
             values.push(value);
+        }
+    }
+    if let Some(size) = query.size {
+        match size {
+            SizeFilter::Dimensions(width, height) => {
+                clauses.push("width = ? AND height = ?");
+                values.extend([Value::from(width), Value::from(height)]);
+            }
+            SizeFilter::Ratio(width, height) => {
+                // Indexed dimensions are u32; the bounded factors keep both products INTEGER.
+                clauses.push("width > 0 AND height > 0 AND width * ? = height * ?");
+                values.extend([Value::from(height), Value::from(width)]);
+            }
+            SizeFilter::Landscape => clauses.push("width > height"),
+            SizeFilter::Portrait => clauses.push("width < height"),
+            SizeFilter::Square => clauses.push("width = height"),
         }
     }
     let where_clause = if clauses.is_empty() { String::new() } else { format!(" WHERE {}", clauses.join(" AND ")) };
@@ -548,6 +601,21 @@ mod tests {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(version(&conn).unwrap(), 1);
         assert_eq!(conn.query_row("SELECT id FROM works", [], |row| row.get::<_, String>(0)).unwrap(), sentinel);
+    }
+
+    #[test]
+    fn seed_and_size_filters_use_fields_already_present_in_old_works() {
+        let root = tempfile::tempdir().unwrap();
+        schema_one(&root.path().join(FILE));
+        let conn = open(root.path(), &root.path().join("works")).unwrap();
+        let query = Query {
+            limit: 60, seed: Some(5), size: Query::parse_size_filter("1:1"), ..Default::default()
+        };
+        let works = list(&conn, &query).unwrap().0;
+        assert_eq!(works.len(), 1);
+        assert_eq!(works[0].id, "first");
+        assert_eq!(facets(&conn, &query).unwrap().total, 1);
+        assert_eq!(version(&conn).unwrap(), SCHEMA);
     }
 
     #[test]
