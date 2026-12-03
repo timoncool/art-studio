@@ -632,6 +632,9 @@
       "guideOf": "Writing prompts for {{model}}",
       "useExample": "Use",
       "suggestions": "Suggestions",
+      "referenceMissing": "That layer is no longer available.",
+      "referenceAmbiguous": "More than one layer has this name.",
+      "referenceInvalid": "This layer reference is invalid.",
       "kindTag": "tag",
       "kindWildcard": "list",
       "avoid": "Avoid",
@@ -1134,6 +1137,7 @@
       "seedOtherSize": "Same seed, another size",
       "seedOtherSizeHint": "Locks the seed of the picture on screen and opens the size menu",
       "advanced": "Advanced",
+      "help": {"range": "Range {{min}}–{{max}}", "defaultValue": "Default {{value}}", "enabledWhen": "Available when {{name}} is {{value}}"},
       "changedN": "changed: {{n}}",
       "asModel": "as the model sets",
       "loop": "Until I stop",
@@ -2062,6 +2066,8 @@
     "redo": "Redo",
     "branches": "Alternate branches",
     "recovery": "Recovery points",
+    "historyState": {"ancestor": "Earlier step", "undone": "Undone step"},
+    "drop": {"mask": "Drop to add a mask", "layer": "Drop to add an image layer", "invalidImage": "This file could not be opened as an image."},
     "historyStep": "{{reason}} on {{date}}",
     "thumbnailFailed": "The history thumbnail could not be loaded.",
     "projectDocuments": "Canvas documents",
@@ -2474,6 +2480,7 @@
     "failed": "Could not read the agent's status"
   },
   "a11y": {
+    "fieldHelp": "Field help",
     "close": "Close"
   },
   "bridge": {

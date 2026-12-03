@@ -634,6 +634,9 @@
       "guideOf": "Écrire des prompts pour {{model}}",
       "useExample": "Utiliser",
       "suggestions": "Suggestions",
+      "referenceMissing": "Ce calque n’est plus disponible.",
+      "referenceAmbiguous": "Plusieurs calques portent ce nom.",
+      "referenceInvalid": "Cette référence de calque est invalide.",
       "kindTag": "tag",
       "kindWildcard": "liste",
       "avoid": "Éviter",
@@ -1141,6 +1144,7 @@
       "seedOtherSize": "Même graine, autre taille",
       "seedOtherSizeHint": "Verrouille la graine de l'image affichée et ouvre le menu de taille",
       "advanced": "Avancé",
+      "help": {"range": "Plage de {{min}} à {{max}}", "defaultValue": "Valeur par défaut {{value}}", "enabledWhen": "Disponible quand {{name}} vaut {{value}}"},
       "changedN": "modifiés : {{n}}",
       "asModel": "comme le fixe le modèle",
       "loop": "Jusqu'à ce que j'arrête",
@@ -2080,6 +2084,8 @@
     "redo": "Rétablir",
     "branches": "Branches",
     "recovery": "Points de récupération",
+    "historyState": {"ancestor": "Étape précédente", "undone": "Étape annulée"},
+    "drop": {"mask": "Déposez pour ajouter un masque", "layer": "Déposez pour ajouter un calque d’image", "invalidImage": "Impossible d’ouvrir ce fichier en tant qu’image."},
     "historyStep": "{{reason}} le {{date}}",
     "thumbnailFailed": "Impossible de charger la miniature de l’historique.",
     "projectDocuments": "Documents du canevas",
@@ -2493,6 +2499,7 @@
     "failed": "Impossible de lire l'état de l'agent"
   },
   "a11y": {
+    "fieldHelp": "Aide du champ",
     "close": "Fermer"
   },
   "bridge": {

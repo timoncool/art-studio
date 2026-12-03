@@ -36,10 +36,11 @@ function Row({ name, summary, changed, children }: { name: string; summary: stri
 }
 
 const SETTING_FIELDS: FieldId[] = ["steps", "guidance", "sampler", "scheduler"];
+const GUIDANCE_RANGE = { min: 1, max: 20 };
 
 /** Quality: the three presets with their numbers, then steps, prompt adherence, sampler and schedule. */
 export function QualityRow({ model }: { model: ModelCard | undefined }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const settings = useSettings();
   const budget = useCreate((s) => s.budget);
   const aspect = useCreate((s) => s.aspect);
@@ -60,6 +61,11 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
   const tuned = isTuned(kept);
   const ownSize = !!size && size.width === model.defaults.width && size.height === model.defaults.height;
   const nothing = t("create.form.nothingChanged");
+  const number = new Intl.NumberFormat(i18n.resolvedLanguage, { maximumSignificantDigits: 21 });
+  const guidanceHint = model.defaults.guidance == null ? undefined : [
+    t("create.form.hint.guidance", { value: number.format(model.defaults.guidance) }),
+    t("create.form.help.range", { min: number.format(GUIDANCE_RANGE.min), max: number.format(GUIDANCE_RANGE.max) }),
+  ].join(" ");
   return (
     <Row name={t("create.layer.quality")} summary={now ? `${t(`create.form.quality.${now}`)} · ${stepsText}` : stepsText} changed={changed.some((field) => SETTING_FIELDS.includes(field))}>
       <div>
@@ -74,7 +80,7 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
       <RangeField model={model} field="steps" label={t("create.steps")} hint={t("create.form.hint.steps", { value: model.defaults.steps })} min={1} max={Math.max(50, model.defaults.steps * 3)} step={1} />
       {fields.includes("guidance") && (
         <RangeField
-          model={model} field="guidance" min={1} max={20} step={0.5} hint={t("create.form.hint.guidance", { value: model.defaults.guidance ?? "" })}
+          model={model} field="guidance" {...GUIDANCE_RANGE} step={0.5} hint={guidanceHint}
           label={typeof guidance === "number" ? t("create.form.guidanceIs", { word: t(`create.form.guidanceWord.${guidanceWord(guidance)}`) }) : t("create.form.guidance")}
           marks={GUIDANCE_MARKS.map((mark) => ({ value: mark.value, label: t(`create.form.guidanceWord.${mark.word}`) }))}
         />
@@ -323,13 +329,35 @@ function Structured({ model, param, label }: { model: ModelCard; param: ParamSpe
 function Param({ model, param, state }: { model: ModelCard; param: ParamSpec; state: ReturnType<typeof paramAvailability> }) {
   const { t, i18n } = useTranslation();
   const field: FieldId = `raw.${param.key}`;
-  const { value } = useField(model, field);
+  const { value, follows } = useField(model, field);
   const language = i18n.resolvedLanguage ?? "en";
   const label = param.label?.[language] ?? param.label?.en ?? param.key;
-  const hint = param.hint?.[language] ?? param.hint?.en;
   const empty = value == null || (typeof value === "string" && value.trim() === "") || (Array.isArray(value) && value.length === 0);
   const missing = state === "active" && param.required && empty;
   if (state === "invalid") return <p className="cr-note warn" role="alert">{t("create.launch.problem.refused", { text: label })}</p>;
+  const number = new Intl.NumberFormat(language, { maximumSignificantDigits: 21 });
+  const format = (value: unknown): string => {
+    if (value == null) return t("create.form.engineOwn");
+    if (typeof value === "number") return number.format(value);
+    if (typeof value === "boolean") return t(value ? "privacy.on" : "privacy.off");
+    return typeof value === "string" ? value : JSON.stringify(value);
+  };
+  const help = [param.hint?.[language] ?? param.hint?.en];
+  if (param.kind === "int" || param.kind === "float") {
+    const { min, max } = param;
+    if (min != null && max != null) help.push(t("create.form.help.range", { min: format(min), max: format(max) }));
+    else if (min != null) help.push(`${t("grid.range.from")}: ${format(min)}`);
+    else if (max != null) help.push(`${t("grid.range.to")}: ${format(max)}`);
+  }
+  if (follows != null && follows !== "") help.push(t("create.form.help.defaultValue", { value: format(follows) }));
+  if (state === "disabled" && param.enabled_if) {
+    const condition = param.enabled_if;
+    const controller = model.params.find((other) => other.key === condition.key);
+    if (!controller) return <p className="cr-note warn" role="alert">{t("create.launch.problem.refused", { text: label })}</p>;
+    const name = controller.label?.[language] ?? controller.label?.en ?? controller.key;
+    help.push(t("create.form.help.enabledWhen", { name, value: format(condition.equals) }));
+  }
+  const hint = help.filter(Boolean).join(" ");
   let control: ReactNode;
   switch (param.kind) {
     case "bool":
@@ -359,7 +387,7 @@ function Param({ model, param, state }: { model: ModelCard; param: ParamSpec; st
   }
   return (
     <fieldset className="min-w-0" disabled={state === "disabled"} aria-invalid={missing || undefined}>
-      {hint && <Hint text={hint} />}
+      {hint && <legend><Hint label={label} text={hint} /></legend>}
       {control}
       {missing && <p className="cr-note warn" role="alert">{t("setup.required")}</p>}
     </fieldset>

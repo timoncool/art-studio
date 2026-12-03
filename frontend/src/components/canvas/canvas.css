@@ -292,6 +292,11 @@
   object-fit: contain;
 }
 
+.cv-step-state {
+  display: block;
+  color: var(--color-muted);
+}
+
 .cv-status, .cv-export {
   padding: 4px 8px;
 }

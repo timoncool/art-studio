@@ -12,12 +12,12 @@ import { useCreate } from "./createStore";
 import { ModelNeeds } from "./LaunchParts";
 import { followLaunches, setLoop } from "./form/actions";
 import { useFormCommands } from "./form/commands";
-import { useSize } from "./form/hooks";
+import { useSettings, useSize } from "./form/hooks";
 import { useKept } from "./form/kept";
 import { FormNotice, Presets, PresetsButton, UndoNote } from "./form/Presets";
 import { AdvancedRow, LoopRow, QualityRow, SeedRow } from "./form/Rows";
 import { canSwitchSection, sectionEnabled } from "./form/sectionSwitches";
-import { isTuned } from "./form/settings";
+import { changedFields, isTuned } from "./form/settings";
 import { megapixels } from "./form/size";
 import SizeMenu, { SizeLine } from "./form/SizeMenu";
 import { unavailableKey } from "./modelDownload";
@@ -118,8 +118,13 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const aspect = useCreate((s) => s.aspect);
   const exact = useCreate((s) => s.exactSize !== null);
   const count = useCreate((s) => s.count);
+  const mode = useCreate((s) => s.mode);
+  const plan = useCreate((s) => s.plan);
   const set = useCreate((s) => s.set);
-  const tuned = useKept((s) => !!model && isTuned(s.defaults[model.id]));
+  const kept = useKept((s) => model ? s.defaults[model.id] : undefined);
+  const settings = useSettings();
+  const changed = model ? changedFields(settings, model, kept).length : 0;
+  const tuned = isTuned(kept);
   const [listOpen, setListOpen] = useState(false);
   const [sizesOpen, setSizesOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
@@ -159,7 +164,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
         <FormNotice />
         {presetsOpen && <Presets onApplied={() => setPresetsOpen(false)} />}
         <div>
-          <div className="cr-label gr-label">{t("create.model")}{model && <> <Hint text={t("create.form.hint.model", { width: model.defaults.width, height: model.defaults.height, steps: model.defaults.steps })} /></>}{model && <CompareButton what="model" values={[model.id]} name={t("create.model")} label={t("grid.compareModels")} />}</div>
+          <div className="cr-label gr-label">{t("create.model")}{model && <> <Hint label={t("create.model")} text={t("create.form.hint.model", { width: model.defaults.width, height: model.defaults.height, steps: model.defaults.steps })} /></>}{model && <CompareButton what="model" values={[model.id]} name={t("create.model")} label={t("grid.compareModels")} />}</div>
           <button type="button" className="cr-chip cr-model-card" aria-label={t("create.chooseModel")} aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
             <span className="cr-model-who">
               <Cover model={model} />
@@ -172,19 +177,23 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
             </span>
             <ChevronDown size={16} />
           </button>
+          {model && !model.unavailable && !mode && plan.state === "refused" && !plan.refusal.asset && (
+            <p className="cr-note warn">{t("create.launch.problem.refused", { text: plan.text })}</p>
+          )}
+          {model && <div role="status">{changed > 0 && <p className="cr-note">{t("create.form.changedN", { n: changed })}</p>}</div>}
           <ModelFit model={model} install={install} />
           {listOpen && <ModelPicker models={models} current={model?.id} onPick={(id) => { set({ modelId: id }); setListOpen(false); }} />}
         </div>
         <div className="cr-size-block">
           <div className="cr-pair cr-size-count">
             <div>
-              <div className="cr-label gr-label">{t("create.size")}{model && <> <Hint text={t("create.form.hint.size", { width: model.defaults.width, height: model.defaults.height })} /></>}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
+              <div className="cr-label gr-label">{t("create.size")}{model && <> <Hint label={t("create.size")} text={t("create.form.hint.size", { width: model.defaults.width, height: model.defaults.height })} /></>}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
               <button type="button" className="cr-chip cr-wide" aria-label={t("create.chooseSize")} aria-expanded={sizesOpen} disabled={!model} title={size ? `${size.width} × ${size.height}` : t("create.noModel")} onClick={() => setSizesOpen(!sizesOpen)}>
                 <span className="mono">{exact && size ? `${size.width} × ${size.height}` : <>{aspect}{size && <> · {t("create.mp", { value: megapixels(size) })}</>}</>}</span><ChevronDown size={16} />
               </button>
             </div>
             <div>
-              <div className="cr-label">{t("create.count")} <Hint text={t("create.form.hint.count", { max: MAX_COUNT })} /></div>
+              <div className="cr-label">{t("create.count")} <Hint label={t("create.count")} text={t("create.form.hint.count", { max: MAX_COUNT })} /></div>
               <div className="cr-stepper mono">
                 <button type="button" aria-label={t("create.fewer")} disabled={count <= 1} onClick={() => set({ count: count - 1 })}><Minus size={15} /></button>
                 <span>{count}</span>
