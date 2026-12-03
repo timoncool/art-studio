@@ -892,6 +892,12 @@
       "unrecorded": "The last prompt was not added to the history: {{detail}}. The pictures are being made anyway."
     },
     "parts": {
+      "auto": "Auto",
+      "choiceMissing": "The selected component is unavailable. Choose Auto or another file.",
+      "choiceMissingOption": "Unavailable component",
+      "choiceFailed": "Could not save the component choice. Try again.",
+      "choiceReadFailed": "Could not read the saved component choices.",
+      "choiceSaving": "Saving…",
       "unlisted": "The catalogue lists no files for {{name}}.",
       "loading": "Reading the catalogue of files",
       "summaryDone_one": "{{count}} file on disk",
@@ -1772,6 +1778,9 @@
     "instances_one": "{{number}} matching object",
     "instances_other": "{{number}} matching objects",
     "area": {
+      "useLayerAlpha": "Mask from layer",
+      "clearLayerAlpha": "Clear layer mask",
+      "layerAlphaActive": "Mask source: {{name}}",
       "title": "Mask & Region",
       "changed": "Changed: {{expansion}} / {{blend}} / {{softness}} px · {{contextLabel}}",
       "useLayer": "Use layer as selection",

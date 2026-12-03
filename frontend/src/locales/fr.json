@@ -895,6 +895,12 @@
       "unrecorded": "Le dernier prompt n'a pas été ajouté à l'historique : {{detail}}. Les images sont créées quand même."
     },
     "parts": {
+      "auto": "Auto",
+      "choiceMissing": "Le composant choisi est indisponible. Sélectionnez Auto ou un autre fichier.",
+      "choiceMissingOption": "Composant indisponible",
+      "choiceFailed": "Impossible d’enregistrer le choix du composant. Réessayez.",
+      "choiceReadFailed": "Impossible de lire les choix de composants enregistrés.",
+      "choiceSaving": "Enregistrement…",
       "unlisted": "Le catalogue ne liste aucun fichier pour {{name}}.",
       "loading": "Lecture du catalogue de fichiers",
       "summaryDone_one": "{{count}} fichier sur le disque",
@@ -1789,6 +1795,9 @@
     "instances_many": "{{number}} objets correspondants",
     "instances_other": "{{number}} objets correspondants",
     "area": {
+      "useLayerAlpha": "Masque depuis le calque",
+      "clearLayerAlpha": "Retirer le masque du calque",
+      "layerAlphaActive": "Source du masque : {{name}}",
       "title": "Masque et zone",
       "changed": "Modifications : {{expansion}} / {{blend}} / {{softness}} px · {{contextLabel}}",
       "useLayer": "Utiliser le calque comme sélection",

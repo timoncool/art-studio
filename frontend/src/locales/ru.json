@@ -898,6 +898,12 @@
       "unrecorded": "Последний запрос не попал в историю: {{detail}}. Картинки всё равно создаются."
     },
     "parts": {
+      "auto": "Авто",
+      "choiceMissing": "Выбранный компонент недоступен. Включите «Авто» или выберите другой файл.",
+      "choiceMissingOption": "Недоступный компонент",
+      "choiceFailed": "Не удалось сохранить выбор компонента. Попробуйте ещё раз.",
+      "choiceReadFailed": "Не удалось прочитать сохранённый выбор компонентов.",
+      "choiceSaving": "Сохранение…",
       "unlisted": "В каталоге нет файлов для {{name}}.",
       "loading": "Читаю каталог файлов",
       "summaryDone_one": "На диске {{count}} файл",
@@ -1806,6 +1812,9 @@
     "instances_many": "{{number}} найденных объектов",
     "instances_other": "{{number}} найденного объекта",
     "area": {
+      "useLayerAlpha": "Маска по слою",
+      "clearLayerAlpha": "Убрать маску слоя",
+      "layerAlphaActive": "Источник маски: {{name}}",
       "title": "Маска и область",
       "changed": "Изменено: {{expansion}} / {{blend}} / {{softness}} пкс · {{contextLabel}}",
       "useLayer": "Использовать слой как выделение",
