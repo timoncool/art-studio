@@ -490,7 +490,11 @@ mod tests {
         let _turn = TURN.lock().await;
         let saved: Vec<u64> = std::mem::take(&mut *open_windows());
         let body = json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": "ui_click", "arguments": { "text": "Export" } } });
-        let response = crate::mcp::handle(HeaderMap::new(), axum::body::Bytes::from(body.to_string())).await;
+        let response = crate::mcp::handle(
+            axum::Extension(axum::Router::new()),
+            HeaderMap::new(),
+            axum::body::Bytes::from(body.to_string()),
+        ).await;
         let reply: Value = serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap();
         open_windows().extend(saved);
         assert_eq!(reply["result"]["isError"], true);
