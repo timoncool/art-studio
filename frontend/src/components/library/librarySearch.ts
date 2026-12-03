@@ -12,6 +12,8 @@ function libraryQuery(state: SearchState, projectId: string | null) {
   if ("error" in parsed) return { issue: { reason: parsed.error, span: { start: parsed.start, end: parsed.end } } };
   const query = worksQuery({ ...state, words: parsed.q }, projectId, { now });
   if (/[,|()"]/u.test(parsed.q)) query.syntax = "expression";
+  if (parsed.seed !== undefined) query.seed = parsed.seed;
+  if (parsed.size !== undefined) query.size = parsed.size;
   if (parsed.since !== undefined) query.since = Math.max(query.since ?? parsed.since, parsed.since);
   if (parsed.until !== undefined) query.until = parsed.until;
   if (query.since !== undefined && query.until !== undefined && query.since > query.until) {

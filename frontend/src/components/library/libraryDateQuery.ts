@@ -1,11 +1,27 @@
-type DateQuery = { q: string; since?: number; until?: number };
+type DateQuery = { q: string; since?: number; until?: number; seed?: string; size?: string };
 type Span = { start: number; end: number };
-type DateQueryError = Span & { error: "date" | "range" };
+type DateQueryError = Span & { error: "date" | "range" | "seed" | "size" };
 type SourceSegment = Span & { queryStart: number; queryEnd: number };
 type MappedDateQuery = DateQuery & { sourceMap: { sourceLength: number; segments: SourceSegment[] } };
 const invalid = (error: DateQueryError["error"], span: Span): DateQueryError => ({ error, ...span });
 
 const RELATIVE_DAYS = new Map([["7d", 7], ["2w", 14], ["1m", 30]]);
+const MAX_SEED = "18446744073709551615";
+const MAX_SIZE_SIDE = "16384";
+
+function decimalWithin(value: string, maximum: string, allowZero: boolean): boolean {
+  if (!/^[0-9]+$/u.test(value)) return false;
+  // Compare decimal strings so the 64-bit seed never passes through a JS number.
+  const digits = value.replace(/^0+/u, "") || "0";
+  return (allowZero || digits !== "0") &&
+    (digits.length < maximum.length || (digits.length === maximum.length && digits <= maximum));
+}
+
+function validSize(value: string): boolean {
+  if (value === "landscape" || value === "portrait" || value === "square") return true;
+  const sides = /^([0-9]+)[x:]([0-9]+)$/u.exec(value);
+  return sides !== null && decimalWithin(sides[1], MAX_SIZE_SIDE, false) && decimalWithin(sides[2], MAX_SIZE_SIDE, false);
+}
 
 function* tokens(text: string) {
   let start = 0;
@@ -56,8 +72,22 @@ function parseDateQuery(text: string, now: Date, segments?: SourceSegment[]): Da
   const words: string[] = [];
   let since: number | undefined;
   let until: number | undefined;
+  let seed: string | undefined;
+  let size: string | undefined;
   for (const span of tokens(text)) {
     const token = text.slice(span.start, span.end);
+    if (token.startsWith("seed:")) {
+      const value = token.slice("seed:".length);
+      if (seed !== undefined || !decimalWithin(value, MAX_SEED, true)) return invalid("seed", span);
+      seed = value;
+      continue;
+    }
+    if (token.startsWith("size:")) {
+      const value = token.slice("size:".length);
+      if (size !== undefined || !validSize(value)) return invalid("size", span);
+      size = value;
+      continue;
+    }
     const days = RELATIVE_DAYS.get(token);
     const match = /^(from|to|date):([\s\S]*)$/u.exec(token);
     if (!match && days === undefined) {
@@ -82,10 +112,16 @@ function parseDateQuery(text: string, now: Date, segments?: SourceSegment[]): Da
     if (kind !== "from") until = Math.min(until ?? last, last);
     if (since !== undefined && until !== undefined && since > until) return invalid("range", span);
   }
-  return { q: words.join(" "), ...(since === undefined ? {} : { since }), ...(until === undefined ? {} : { until }) };
+  return {
+    q: words.join(" "),
+    ...(since === undefined ? {} : { since }),
+    ...(until === undefined ? {} : { until }),
+    ...(seed === undefined ? {} : { seed }),
+    ...(size === undefined ? {} : { size }),
+  };
 }
 
-/** Returns inclusive Unix seconds and a half-open UTF-16 span for an invalid token. */
+/** Extracts Library filters and returns the half-open UTF-16 span of an invalid token. */
 export function parseLibraryDateQuery(text: string, now: Date): DateQuery | DateQueryError {
   return parseDateQuery(text, now);
 }
