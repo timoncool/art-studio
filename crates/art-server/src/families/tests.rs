@@ -975,7 +975,7 @@ fn a_local_encoder_must_match_the_slot_profile_and_width_before_it_can_replace_a
         sets::files_of(&doc, family, &pick.chosen, folder)
     };
     let folder = sets::Folder::new(root.path());
-    let choices = sets::slot_choices(&doc, slot, &folder);
+    let choices = sets::slot_choices(&doc, family, slot, &folder);
     assert_eq!(choices.len(), expected + 1);
     let compatible = &choices[expected];
     assert_eq!((compatible.name.as_str(), compatible.presence), ("encoder-b.safetensors", Presence::Installed));

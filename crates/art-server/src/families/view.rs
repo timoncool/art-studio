@@ -183,7 +183,7 @@ fn slots(doc: &Doc, family: &Family, disk: &dyn Disk) -> Vec<SlotView> {
             one_of: slot.one_of.clone(),
             default: slot.default,
             encoder: slot.encoder.clone(),
-            choices: sets::slot_choices(doc, slot, disk),
+            choices: sets::slot_choices(doc, family, slot, disk),
         })
         .collect()
 }

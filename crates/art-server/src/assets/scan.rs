@@ -101,13 +101,6 @@ fn header_of(path: &Path) -> (Option<Facts>, Option<String>, Option<String>) {
 }
 
 impl super::Assets {
-    pub(crate) fn encoder_fingerprint(path: &Path) -> Option<(&'static str, u64)> {
-        if !is_safetensors(path) {
-            return None;
-        }
-        encoder_profile(&safetensors::header_of(path).ok()?)
-    }
-
     pub(crate) fn encoder_stamp(file: &std::fs::File, path: &Path) -> Option<(&'static str, u64, u64, [u8; 32])> {
         if !is_safetensors(path) {
             return None;
