@@ -16,6 +16,10 @@ import { runMemoryExit } from "./useMemoryExit";
 import { useGrid } from "./sections/grid/store";
 import { gridCellsNow } from "./sections/grid/fields";
 import { compareKey } from "./sections/grid/entry";
+import { useVariants } from "./prompt/variantsStore";
+import { useCanvas } from "../canvas/canvasStore";
+import { activeContextTab, canvasContext, isCurrentContext, launchCanvasContext } from "../canvas/contextLaunch";
+import { regionError } from "../canvas/region/regionApi";
 
 const LABEL_KEYS = {
   go: "create.go", again: "create.again", enqueue: "create.enqueue", upscale: "create.upscale", extend: "create.extend",
@@ -54,11 +58,12 @@ export type Launch = {
 };
 
 /** The main button's state: what it is called now, what stops it, and the press itself. */
-export function useLaunch({ model, task, busy, focusPrompt, shake }: {
-  model: ModelCard | undefined; task: TaskView | null; busy: boolean; focusPrompt: () => void; shake: () => void;
+export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = false }: {
+  model: ModelCard | undefined; task: TaskView | null; busy: boolean; focusPrompt: () => void; shake: () => void; canvas?: boolean;
 }): Launch {
   const { t } = useTranslation();
   const mode = useCreate((s) => s.mode);
+  const upscaleRestore = useCreate((s) => s.upscaleRestore);
   const variation = useCreate((s) => s.variation);
   const prompt = stripComments(useCreate((s) => s.prompt));
   const modePrompt = stripComments(useCreate((s) => s.modePrompt));
@@ -73,9 +78,13 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   const pictureModel = useCreate((s) => shownOf(s).task?.model ?? null);
   const set = useCreate((s) => s.set);
   const press = useCreate((s) => s.press);
+  const gridOn = useGrid((s) => s.on) && !mode;
+  const allVariants = useVariants((s) => s.launch === "all");
+  const tab = useCanvas((s) => canvas ? activeContextTab(s) : undefined);
+  const context = canvasContext(!mode && !upscaleRestore && !start && !gridOn && !allVariants ? tab : undefined, model, prompt);
   useSections((s) => s.revision + s.shown);
   const [listOpen, setListOpen] = useState(false);
-  const problems = launchProblems(
+  const ordinaryProblems = launchProblems(
     {
       mode, variation, model, prompt, plan, sides, hasStart: !!start || hasPicture, sections: problemsOf(model),
       noWords: mode === "refine" && !!start && modePrompt.trim() === "" && prompt.trim() === "",
@@ -88,6 +97,9 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
       exit: (exit) => void runMemoryExit(exit), word: (words) => t(words.key, words.values ?? {}),
     },
   );
+  const contextReason = tab && context.kind !== "create" && !isCurrentContext(tab) ? "canvas.stale" : context.reason;
+  const problems: Problem[] = context.kind === "create" ? ordinaryProblems
+    : contextReason ? [{ id: "canvas-context", words: { key: contextReason }, blocks: true }] : [];
   const stops = blocking(problems);
   function atSize(size: Size) {
     useCreate.setState({ exactSize: size });
@@ -98,7 +110,6 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   }
   if (listOpen && stops.length === 0) setListOpen(false);
   const sent = model && prompt.trim() ? contributed({ model: model.id, prompt: prompt.trim() }, model).prompt ?? prompt : prompt;
-  const gridOn = !mode && useGrid.getState().on;
   const launching = useGrid((s) => s.launching);
   const cells = gridOn ? gridCellsNow(model) : null;
   const base = launching
@@ -109,10 +120,41 @@ export function useLaunch({ model, task, busy, focusPrompt, shake }: {
   const label = stops.length ? t("create.launch.problems", { label: base, count: stops.length }) : base;
   const reasons = stops.map((problem) => t(problem.words.key, problem.words.values ?? {})).join("; ");
   const go = (options: { ahead?: boolean } = {}) => {
-    if (submitting) return;
-    if (stops.length) {
+    const state = useCreate.getState();
+    if (state.submitting) return;
+    // The upscale dialog submits its current draft, not the legacy Create recipe.
+    if (canvas && (state.upscaleRestore || (state.mode === "upscale" && shownOf(state).unit?.work))) return;
+    if (canvas && !state.mode && !state.start && !useGrid.getState().on && useVariants.getState().launch !== "all") {
+      const active = activeContextTab(useCanvas.getState());
+      const selectedModel = state.models.find((card) => card.id === state.modelId);
+      const words = stripComments(state.prompt).trim();
+      const decision = canvasContext(active, selectedModel, words);
+      if (context.kind !== "create" || decision.kind !== "create") {
+        if (!tab || !isCurrentContext(tab)) {
+          useCreate.setState({ submitError: t("canvas.stale") });
+          return;
+        }
+        if (decision.reason || !selectedModel) {
+          const reason = decision.reason ?? "canvasRegion.reason.chooseModel";
+          if (contextReason !== reason) useCreate.setState({ submitError: t(reason) });
+          setListOpen(true);
+          return;
+        }
+        const maxStrength = decision.kind === "refine" ? selectedModel.caps.max_refine_strength ?? 1 : 1;
+        askToNotify();
+        useCreate.setState({ submitting: true, submitError: null });
+        void launchCanvasContext(tab, selectedModel, {
+          model: selectedModel.id, prompt: words, strength: Math.min(state.strength / 100, maxStrength),
+        }, new AbortController()).catch((error: unknown) => {
+          useCreate.setState({ submitError: regionError(error) });
+        }).finally(() => useCreate.setState({ submitting: false }));
+        return;
+      }
+    }
+    const ordinaryStops = blocking(ordinaryProblems);
+    if (ordinaryStops.length) {
       setListOpen(true);
-      if (stops.some((problem) => problem.id === "empty-prompt")) {
+      if (ordinaryStops.some((problem) => problem.id === "empty-prompt")) {
         shake();
         focusPrompt();
       }
