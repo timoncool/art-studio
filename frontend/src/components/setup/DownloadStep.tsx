@@ -4,7 +4,8 @@ import type { DownloadJob, FirstRunReport, SetupStatus } from "../../lib/api";
 import ModelsFolder from "../ModelsFolder";
 import { fmtBytes } from "../../lib/format";
 import DownloadProgress from "../DownloadProgress";
-import { downloadPlan } from "../../lib/firstRunPlan";
+import { downloadPlan, firstRunModelTerms } from "../../lib/firstRunPlan";
+import { DownloadModelTerms } from "../models/DownloadModelTerms";
 import { takenFromLabel } from "../../lib/programs";
 
 const CAN = ["create", "edit", "lora", "library"] as const;
@@ -26,6 +27,7 @@ export default function DownloadStep({ report, status, active, busy, onStart, on
   const { t } = useTranslation();
   const running = active?.status === "downloading";
   const { rows, missing, found } = downloadPlan(report, t("firstRun.engine"), status?.components ?? []);
+  const modelTerms = firstRunModelTerms(report.minimum);
   const noSpace = report.free_bytes != null && missing > report.free_bytes;
   return (
     <div className="mt-6 space-y-4">
@@ -42,6 +44,7 @@ export default function DownloadStep({ report, status, active, busy, onStart, on
           </li>
         ))}
       </ul>
+      {modelTerms && <DownloadModelTerms models={[modelTerms]} />}
       {status && <ModelsFolder status={status} need={missing} />}
       <div className="text-[13px] text-[var(--color-muted)] space-y-0.5">
         {missing > 0 ? <div className="font-semibold text-[var(--color-text)]">{t("firstRun.total", { size: fmtBytes(missing) })}</div> : <div>{t("firstRun.nothingToFetch")}</div>}

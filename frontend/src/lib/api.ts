@@ -1,5 +1,6 @@
 import i18n from "./i18n";
 import type en from "../locales/en.json";
+import type { ModelTerms } from "./families";
 // Art Studio API client. dev: Vite (5173) -> art-server (8798, ART_STUDIO_PORT). desktop/portable: the
 // server serves the SPA itself, so calls are same-origin (""). VITE_API overrides both.
 export const BASE = (import.meta.env.VITE_API as string | undefined) ?? (import.meta.env.DEV ? "http://127.0.0.1:8798" : "");
@@ -90,6 +91,7 @@ export type FirstRunReport = {
   recommended_set: string | null; free_bytes: number | null;
   minimum: null | {
     set: string; family: string; name: string; quant: string; fit: string; files: FirstRunFile[];
+    model_terms?: ModelTerms | null;
     builds: { id: string; name: string; bytes: number; installed: boolean }[]; missing_bytes: number; gated: boolean;
     models_ready: boolean; picture_family: string; picture_name: string;
   };

@@ -1,4 +1,5 @@
 import type { FirstRunHow, FirstRunReport } from "./api";
+import type { ModelTerms } from "./families";
 
 export type DownloadRow = { id: string; name: string; bytes: number; done: boolean; takenFrom: string | null };
 
@@ -21,6 +22,12 @@ export function downloadPlan(report: FirstRunReport, engineLabel: string, compon
   const files = least.files.map((file) => ({ id: file.id, name: file.name, bytes: file.bytes, done: file.presence !== "missing", takenFrom: from(file.id) }));
   const other = least.models_ready && least.picture_family !== least.family;
   return { rows: [...builds, ...files], missing: least.missing_bytes, family: least.picture_family, found: other ? least.picture_name : null };
+}
+
+/** Terms for the model the first-run download will actually fetch. An existing local model can still have missing default parts. */
+export function firstRunModelTerms(minimum: FirstRunReport["minimum"]): ModelTerms | undefined {
+  if (!minimum?.model_terms || minimum.model_terms.id !== minimum.picture_family || !minimum.files.some((file) => file.presence === "missing")) return undefined;
+  return minimum.model_terms;
 }
 
 /** How the first run is recorded when the person leaves it with a picture screen behind them. */

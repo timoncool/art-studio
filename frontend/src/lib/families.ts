@@ -36,6 +36,8 @@ export type FamilyView = {
   files: PartFile[]; files_total: number; files_on_disk: number; complete: boolean;
   missing: PartFile[]; missing_bytes: number; blocking: Blocking[];
 };
+export type ModelTerms = { id: string; name: string; licence: Licence; access: Access; original_access: Access | null };
+
 export type SetView = {
   id: string; name: string; role: string; role_text: string; families: string[]; for_gb: { from: number; with_swap_from: number };
   compat: Compat; wont_run: string[]; recommended: boolean; fit: Fit | null;

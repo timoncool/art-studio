@@ -111,20 +111,29 @@ fn gigabytes(bytes: u64) -> String {
 /// The `minimum` of the report: what the run installs, and what is still owed for it. When a model that works here
 /// is on disk (`models_ready`), `files` are the files of that model (what it lacks of its default parts is owed with
 /// the engine build, none of it holds the run back) and `picture_family` names it.
-fn minimum_view(chosen: &Chosen, family_name: &dyn Fn(&str) -> String, builds: Vec<Value>, build_bytes: u64, gated: bool) -> Value {
+fn minimum_view(doc: &Doc, chosen: &Chosen, builds: Vec<Value>, build_bytes: u64, gated: bool) -> Value {
     let least = &chosen.least;
+    let name = doc.family(&least.family).map_or(least.family.as_str(), |family| family.name.as_str());
+    let model_terms = doc.family(chosen.family()).map(|family| json!({
+        "id": family.id,
+        "name": family.name,
+        "licence": family.licence,
+        "access": family.access,
+        "original_access": family.original_access,
+    }));
     let models_owed: u64 = chosen.files().iter().filter(|file| file.presence == Presence::Missing).map(|file| file.bytes).sum();
     json!({
         "set": least.set,
         "family": least.family,
-        "name": family_name(&least.family),
+        "name": name,
+        "model_terms": model_terms,
         "quant": least.quant,
         "fit": least.fit,
         "files": chosen.files(),
         "builds": builds,
         "models_ready": chosen.own.is_some(),
         "picture_family": chosen.family(),
-        "picture_name": chosen.own.as_ref().map_or_else(|| family_name(&least.family), |own| own.name.clone()),
+        "picture_name": chosen.own.as_ref().map_or(name, |own| own.name.as_str()),
         "missing_bytes": models_owed + build_bytes,
         "gated": gated,
     })
@@ -174,7 +183,7 @@ pub(crate) fn report(doc: &Doc, machine: &Machine, runs: &dyn Runs, root: &Path,
         .collect();
     let build_bytes: u64 = builds.iter().filter(|build| build["installed"] == json!(false)).filter_map(|build| build["bytes"].as_u64()).sum();
     let gated = !gate_for(doc, machine.vram, runs, &disk, mode, kept.low_memory).is_empty();
-    let minimum = chosen.as_ref().map(|chosen| minimum_view(chosen, &family_name, builds, build_bytes, gated));
+    let minimum = chosen.as_ref().map(|chosen| minimum_view(doc, chosen, builds, build_bytes, gated));
     json!({
         "passed": kept.passed,
         "how": kept.how,

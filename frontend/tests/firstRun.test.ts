@@ -10,7 +10,7 @@ import { OPEN_SETTINGS_EVENT } from "../src/lib/settingsNav";
 import en from "../src/locales/en.json";
 import { stageOf } from "../src/lib/firstRunStage";
 import { setSizes } from "../src/lib/families";
-import { downloadPlan, howInstalled } from "../src/lib/firstRunPlan";
+import { downloadPlan, firstRunModelTerms, howInstalled } from "../src/lib/firstRunPlan";
 import { statsBoxValue, statsToRecord } from "../src/lib/studioHub";
 import type { DownloadJob, FirstRunReport } from "../src/lib/api";
 
@@ -96,6 +96,14 @@ describe("the download screen follows what is on disk", () => {
     expect(plan.rows.map((row) => [row.id, row.done, row.takenFrom])).toEqual([["engine", false, null], ["f1", true, "yue2"]]);
     expect(plan.found).toBeNull();
   });
+  it("uses terms for the actual model when it still has files to fetch", () => {
+    const terms = { id: "brought", name: "Brought", licence: { name: "Name", url: null }, access: "open", original_access: "on_request" } as const;
+    expect(firstRunModelTerms(report({ models_ready: true, picture_family: "brought", model_terms: terms }).minimum)).toEqual(terms);
+    expect(firstRunModelTerms(report({ model_terms: terms }).minimum)).toBeUndefined();
+    expect(firstRunModelTerms(report({ picture_family: "brought", model_terms: terms, files: [] }).minimum)).toBeUndefined();
+    expect(firstRunModelTerms(report({}).minimum)).toBeUndefined();
+  });
+
   it("records the models of the person when they were there at the start or were imported", () => {
     expect(howInstalled(false, false)).toBe("installed");
     expect(howInstalled(true, false)).toBe("own_models");

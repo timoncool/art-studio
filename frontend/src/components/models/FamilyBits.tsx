@@ -1,10 +1,11 @@
 import { useTranslation } from "react-i18next";
-import { Check, Download, ExternalLink, Loader2, RotateCw } from "lucide-react";
+import { Check, Download, Loader2, RotateCw } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { fmtBytes } from "../../lib/format";
 import type { PartFile } from "../../lib/families";
 import ConfirmDialog from "../ConfirmDialog";
 import Failure from "./Failure";
+import { DownloadModelTerms } from "./DownloadModelTerms";
 import { isEmpty, partLines, type Consent } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
 import { StatusIcon } from "./StatusLine";
@@ -44,24 +45,7 @@ function Question({ consent, busy, onStarted }: { consent: Consent; busy: boolea
   return (
     <ConfirmDialog title={t("models.families.consentTitle", { name: consent.name })} message={message}
       extra={!none && consent.modelTerms.length > 0 && (
-        <ul className="fm-consent-terms">
-          {consent.modelTerms.map(({ id, name, licence, access, original_access }) => (
-            <li key={id}>
-              <strong>{name}</strong>
-              <div className="md-quiet">
-                {licence.url
-                  ? <a className="md-link" href={licence.url} target="_blank" rel="noopener noreferrer">
-                      {licence.name ?? t("models.families.licenceOpen")} <ExternalLink size={12} />
-                    </a>
-                  : licence.name ?? t("models.families.licenceUnknown")}
-                <div>{t(access === "on_request" ? "models.families.onRequest" : "models.families.open")}</div>
-                {original_access && original_access !== access && (
-                  <div>{t(original_access === "on_request" ? "models.families.originalOnRequest" : "models.families.originalOpen")}</div>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+        <DownloadModelTerms models={consent.modelTerms} />
       )} confirmLabel={t("setup.downloadOne")} disabled={none || consent.fits === false || busy}
       onConfirm={async () => { if (await useFamilies.getState().start()) onStarted(); }} onCancel={() => useFamilies.getState().ask(null)} />
   );
