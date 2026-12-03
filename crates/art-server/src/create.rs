@@ -1655,7 +1655,12 @@ mod tests {
     #[test]
     fn the_shared_text_is_what_other_programs_read() {
         let asked = recipe(json!({ "model": "mock", "prompt": "a kite", "negative": "blur", "width": 64, "height": 48, "steps": 8, "seed": 5, "guidance": 3.5 }));
-        assert_eq!(shared_text(&asked, "Test, engine"), "a kite\nNegative prompt: blur\nSteps: 8, CFG scale: 3.5, Seed: 5, Size: 64x48, Model: \"Test, engine\", Version: Art Studio 0.1.0");
+        let expected = concat!(
+            "a kite\nNegative prompt: blur\nSteps: 8, CFG scale: 3.5, Seed: 5, Size: 64x48, ",
+            "Model: \"Test, engine\", Version: Art Studio ",
+            env!("CARGO_PKG_VERSION"),
+        );
+        assert_eq!(shared_text(&asked, "Test, engine"), expected);
     }
 
     fn animals(deps: &Deps) {
