@@ -6,14 +6,16 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 use super::{CompositeOp, Ora, OraError, OraLayer, OraNode, OraStack, masked, read, write};
 
 fn png(width: u32, height: u32, value: u8) -> Vec<u8> {
+    rgba_png(width, height, &vec![value; (width * height * 4) as usize])
+}
+
+fn rgba_png(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().unwrap();
-    writer
-        .write_image_data(&vec![value; (width * height * 4) as usize])
-        .unwrap();
+    writer.write_image_data(pixels).unwrap();
     writer.finish().unwrap();
     bytes
 }
@@ -151,6 +153,85 @@ fn ten_layers_round_trip_with_groups_masks_and_all_svg_ops() {
             end_of_previous_src += start + src.len();
         }
         assert!(!xml.contains("data/layer10.png"));
+    }
+}
+
+#[test]
+fn region_composite_group_round_trips_with_transparent_merged_image() {
+    let original_rgba = [250, 12, 70, 255, 10, 45, 120, 255, 35, 70, 25, 255];
+    let result_rgba = [90, 60, 30, 0, 21, 81, 102, 85, 200, 150, 11, 255];
+    let visible_rgba = [0, 0, 0, 0, 21, 81, 102, 85, 200, 150, 11, 255];
+    let original_png = rgba_png(3, 1, &original_rgba);
+    let result_png = rgba_png(3, 1, &result_rgba);
+    let visible_png = rgba_png(3, 1, &visible_rgba);
+    let knockout_png = png(3, 1, 255);
+    let full_layer = |name: &str, op, png: &[u8]| {
+        OraNode::Layer(OraLayer {
+            name: name.into(),
+            x: 0,
+            y: 0,
+            opacity: 1.0,
+            visible: true,
+            op,
+            png: png.to_vec(),
+        })
+    };
+
+    for visible in [true, false] {
+        // Canvas supplies its already composited raster. The fully opaque knockout clears the
+        // underlying original when the group is visible, exposing the replacement's exact alpha.
+        let (merged_png, merged_rgba) = if visible {
+            (&visible_png, &visible_rgba)
+        } else {
+            (&original_png, &original_rgba)
+        };
+        let document = Ora {
+            width: 3,
+            height: 1,
+            resolution: None,
+            stack: vec![
+                OraNode::Stack(OraStack {
+                    name: "Region result".into(),
+                    opacity: 1.0,
+                    visible,
+                    op: CompositeOp::SrcOver,
+                    isolated: false,
+                    children: vec![
+                        full_layer("Region result", CompositeOp::SrcOver, &result_png),
+                        full_layer(
+                            "Clear canvas for result",
+                            CompositeOp::DstOut,
+                            &knockout_png,
+                        ),
+                    ],
+                }),
+                full_layer("Original", CompositeOp::SrcOver, &original_png),
+            ],
+            merged_png: merged_png.clone(),
+        };
+        let bytes = write(&document).unwrap();
+        let xml = stack_xml(&bytes);
+        let visibility = if visible { "visible" } else { "hidden" };
+        assert!(xml.contains(&format!(
+            "<stack name=\"Region result\" opacity=\"1\" visibility=\"{visibility}\" composite-op=\"svg:src-over\" isolation=\"auto\">"
+        )));
+        assert!(xml.contains(
+            "name=\"Clear canvas for result\" opacity=\"1\" visibility=\"visible\" composite-op=\"svg:dst-out\""
+        ));
+        let mut archive = ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap();
+        assert_eq!(zip_entry(&mut archive, "data/layer0.png"), result_png);
+        assert_eq!(zip_entry(&mut archive, "data/layer1.png"), knockout_png);
+        assert_eq!(zip_entry(&mut archive, "data/layer2.png"), original_png);
+        let archived_merged = zip_entry(&mut archive, "mergedimage.png");
+        assert_eq!(&archived_merged, merged_png);
+        let decoded =
+            image::load_from_memory_with_format(&archived_merged, image::ImageFormat::Png)
+                .unwrap()
+                .into_rgba8();
+        assert_eq!(decoded.dimensions(), (3, 1));
+        assert_eq!(decoded.as_raw().as_slice(), merged_rgba);
+
+        assert_eq!(read(&bytes).unwrap(), document);
     }
 }
 
