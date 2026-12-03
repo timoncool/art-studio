@@ -188,6 +188,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/cloud/policy", get(cloud_policy_api::get).put(cloud_policy_api::put).layer(axum::extract::DefaultBodyLimit::max(cloud_policy::JSON_LIMIT)))
         .route("/pipelines", get(pipelines_api::list).post(pipelines_api::create))
         .route("/pipelines/{id}", get(pipelines_api::get).put(pipelines_api::update))
+        .route("/api/openapi.json", get(super::plugins_api::openapi))
         .route("/plugins", get(super::plugins_api::list))
         .route("/plugins/manifest/validate", post(super::plugins_api::validate))
         .route("/plugins/marketplace", get(super::plugins_api::marketplace))
