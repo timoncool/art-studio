@@ -1,0 +1,233 @@
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use art_plugin_animation::{sample, FrameSample, Schedule};
+use serde_json::{json, Value};
+
+const DEADLINE: Duration = Duration::from_secs(5);
+
+struct Peer {
+    child: Child,
+    input: Option<Sender<Vec<u8>>>,
+    output: Receiver<String>,
+}
+
+impl Peer {
+    fn start() -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_art-plugin-animation"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (input, writes) = mpsc::channel::<Vec<u8>>();
+        let (reads, output) = mpsc::channel();
+        thread::spawn(move || {
+            for bytes in writes {
+                if stdin
+                    .write_all(&bytes)
+                    .and_then(|()| stdin.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if reads.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            child,
+            input: Some(input),
+            output,
+        }
+    }
+
+    fn send(&self, message: Value) {
+        let mut line = serde_json::to_vec(&message).unwrap();
+        line.push(b'\n');
+        self.raw(line);
+    }
+
+    fn raw(&self, bytes: Vec<u8>) {
+        self.input.as_ref().unwrap().send(bytes).unwrap();
+    }
+
+    fn receive(&self) -> Value {
+        let line = self
+            .output
+            .recv_timeout(DEADLINE)
+            .expect("a JSON-RPC response before the deadline");
+        serde_json::from_str(&line).expect("protocol JSON on stdout")
+    }
+
+    fn request(&self, id: Value, method: &str, params: Value) -> Value {
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        let answer = self.receive();
+        assert_eq!(answer["id"], id);
+        assert_eq!(answer["jsonrpc"], "2.0");
+        answer
+    }
+
+    fn finish(mut self) {
+        self.input.take();
+        assert_eq!(
+            self.output.recv_timeout(DEADLINE),
+            Err(mpsc::RecvTimeoutError::Disconnected),
+            "no extra reply at EOF"
+        );
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                assert!(status.success());
+                return;
+            }
+            assert!(Instant::now() < deadline, "child exit deadline");
+            thread::yield_now();
+        }
+    }
+}
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn tool_result(answer: &Value) -> Value {
+    assert_eq!(answer["result"]["isError"], false, "{answer}");
+    let text = answer["result"]["content"][0]["text"].as_str().unwrap();
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn initialization_lists_exact_tools_and_samples_the_canonical_schedule() {
+    let peer = Peer::start();
+    let initialized = peer.request(
+        json!("initialize"),
+        "initialize",
+        json!({"protocolVersion": "2024-11-05"}),
+    );
+    assert_eq!(initialized["result"]["protocolVersion"], "2024-11-05");
+    assert_eq!(
+        initialized["result"]["serverInfo"]["name"],
+        "art-plugin-animation"
+    );
+    peer.send(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    peer.send(json!({"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "unknown"}}));
+    let listed = peer.request(json!(1), "tools/list", json!({}));
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), 2);
+    assert_eq!(tools[0]["name"], "animation_schedule_parse");
+    assert_eq!(
+        tools[0]["inputSchema"]["required"],
+        json!(["format", "document"])
+    );
+    assert_eq!(tools[1]["name"], "animation_schedule_sample");
+    assert_eq!(
+        tools[1]["inputSchema"]["required"],
+        json!(["schedule", "frame"])
+    );
+
+    let parsed = tool_result(&peer.request(json!(2), "tools/call", json!({
+        "name": "animation_schedule_parse",
+        "arguments": {
+            "format": "deforum",
+            "document": {
+                "max_frames": 60, "angle": "0:(0), 20:(40), 59:(60)", "rotation_3d_x": "0:(-10), 20:(5), 59:(9)",
+                "translation_y": "0:(2), 59:(3)", "zoom": "0:(1), 59:(2)", "animation_prompts": {"0": "early", "20": "late"}
+            }
+        }
+    })));
+    let schedule: Schedule = serde_json::from_value(parsed.clone()).unwrap();
+    for frame in 0..60 {
+        let returned = tool_result(&peer.request(json!(frame + 3), "tools/call", json!({
+            "name": "animation_schedule_sample", "arguments": {"schedule": parsed, "frame": frame}
+        })));
+        let returned: FrameSample = serde_json::from_value(returned).unwrap();
+        let direct = sample(&schedule, frame).unwrap();
+        assert_eq!(returned.frame, direct.frame);
+        assert_eq!(returned.prompt, direct.prompt);
+        // serde_json's default floating-point decoder can differ by a ULP after a wire round trip.
+        for (actual, expected) in returned
+            .camera
+            .into_iter()
+            .flatten()
+            .zip(direct.camera.into_iter().flatten())
+        {
+            assert!((actual - expected).abs() <= 1e-12);
+        }
+        for (actual, expected) in returned
+            .translation
+            .into_iter()
+            .chain(returned.rotation_degrees)
+            .chain([returned.angle_degrees, returned.zoom])
+            .zip(
+                direct
+                    .translation
+                    .into_iter()
+                    .chain(direct.rotation_degrees)
+                    .chain([direct.angle_degrees, direct.zoom]),
+            )
+        {
+            assert!((actual - expected).abs() <= 1e-12);
+        }
+        if frame == 20 {
+            assert_eq!(returned.angle_degrees, 40.0);
+            assert_eq!(returned.prompt.as_deref(), Some("late"));
+        }
+    }
+    peer.finish();
+}
+
+#[test]
+fn malformed_and_oversized_lines_resync_and_echo_valid_request_ids() {
+    let peer = Peer::start();
+    peer.raw(b"{malformed}\n".to_vec());
+    let mut overflow = vec![b' '; 1024 * 1024 + 1];
+    overflow.push(b'\n');
+    peer.raw(overflow);
+    for _ in 0..2 {
+        let response = peer.receive();
+        assert_eq!(response["error"]["code"], -32700);
+        assert_eq!(response["id"], Value::Null);
+    }
+    let ping = peer.request(json!(12), "ping", json!({}));
+    assert_eq!(ping["result"], json!({}));
+    peer.send(json!([{"jsonrpc": "2.0", "id": 99, "method": "ping"}]));
+    let batch = peer.receive();
+    assert_eq!(batch["error"]["code"], -32600);
+    assert_eq!(batch["id"], Value::Null);
+    peer.send(json!({"jsonrpc": "1.0", "id": "old", "method": "ping"}));
+    let old = peer.receive();
+    assert_eq!(old["error"]["code"], -32600);
+    assert_eq!(old["id"], "old");
+    let missing = peer.request(json!("missing"), "missing", json!({}));
+    assert_eq!(missing["error"]["code"], -32601);
+    let invalid = peer.request(
+        json!(13),
+        "tools/call",
+        json!({"name": "animation_schedule_sample", "arguments": {"frame": "1"}}),
+    );
+    assert_eq!(invalid["error"]["code"], -32602);
+    let domain = peer.request(json!("domain"), "tools/call", json!({
+        "name": "animation_schedule_parse",
+        "arguments": {"format": "parseq", "document": {"max_frames": 4, "rendered_frames": [{"frame": 0, "angle": "a*b"}]}}
+    }));
+    assert_eq!(domain["result"]["isError"], true);
+    assert!(domain["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Parseq"));
+    peer.finish();
+}

@@ -1,0 +1,261 @@
+use std::io::{self, BufRead, Write};
+
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+
+use crate::{parse_deforum, parse_parseq, sample, Schedule};
+
+const LINE_LIMIT: usize = 1024 * 1024;
+
+enum Line {
+    End,
+    Message,
+    Oversized,
+}
+
+fn read_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<Line> {
+    line.clear();
+    let mut oversized = false;
+    loop {
+        let chunk = input.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok(if oversized {
+                Line::Oversized
+            } else if line.is_empty() {
+                Line::End
+            } else {
+                Line::Message
+            });
+        }
+        let newline = chunk.iter().position(|byte| *byte == b'\n');
+        let length = newline.unwrap_or(chunk.len());
+        if !oversized {
+            oversized = length > LINE_LIMIT - line.len();
+            if !oversized {
+                line.extend_from_slice(&chunk[..length]);
+            }
+        }
+        input.consume(length + usize::from(newline.is_some()));
+        if newline.is_some() {
+            return Ok(if oversized {
+                Line::Oversized
+            } else {
+                Line::Message
+            });
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolCall {
+    name: String,
+    arguments: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Format {
+    Deforum,
+    Parseq,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParseArgs {
+    format: Format,
+    document: Map<String, Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SampleArgs {
+    schedule: Map<String, Value>,
+    frame: u32,
+}
+
+fn tools() -> Value {
+    let keyframe = json!({
+        "type": "object", "required": ["frame", "value"], "additionalProperties": false,
+        "properties": {
+            "frame": {"type": "integer", "minimum": 0, "maximum": 9999},
+            "value": {"type": "number", "minimum": -1000000, "maximum": 1000000},
+            "interpolation": {
+                "oneOf": [
+                    {"type": "object", "required": ["type"], "additionalProperties": false,
+                     "properties": {"type": {"enum": ["linear", "step"]}}},
+                    {"type": "object", "required": ["type", "x1", "y1", "x2", "y2"], "additionalProperties": false,
+                     "properties": {
+                        "type": {"const": "bezier"},
+                        "x1": {"type": "number", "minimum": 0, "maximum": 1},
+                        "y1": {"type": "number", "minimum": 0, "maximum": 1},
+                        "x2": {"type": "number", "minimum": 0, "maximum": 1},
+                        "y2": {"type": "number", "minimum": 0, "maximum": 1}
+                     }}
+                ]
+            }
+        }
+    });
+    json!({"tools": [
+        {
+            "name": "animation_schedule_parse",
+            "description": "Import the numeric Deforum or rendered-row Parseq interchange profile.",
+            "inputSchema": {
+                "type": "object", "required": ["format", "document"], "additionalProperties": false,
+                "properties": {
+                    "format": {"enum": ["deforum", "parseq"]},
+                    "document": {"type": "object"}
+                }
+            }
+        },
+        {
+            "name": "animation_schedule_sample",
+            "description": "Evaluate the camera and prompt for one zero-based frame of a canonical schedule.",
+            "inputSchema": {
+                "type": "object", "required": ["schedule", "frame"], "additionalProperties": false,
+                "properties": {
+                    "frame": {"type": "integer", "minimum": 0, "maximum": 9999},
+                    "schedule": {
+                        "type": "object", "required": ["max_frames", "tracks", "prompts"], "additionalProperties": false,
+                        "properties": {
+                            "max_frames": {"type": "integer", "minimum": 1, "maximum": 10000},
+                            "tracks": {
+                                "type": "object",
+                                "propertyNames": {"enum": [
+                                    "translation_x", "translation_y", "translation_z", "rotation_3d_x",
+                                    "rotation_3d_y", "rotation_3d_z", "angle", "zoom"
+                                ]},
+                                "additionalProperties": {"type": "array", "minItems": 1, "maxItems": 10000, "items": keyframe}
+                            },
+                            "prompts": {
+                                "type": "array", "maxItems": 10000,
+                                "items": {
+                                    "type": "object", "required": ["frame", "prompt"], "additionalProperties": false,
+                                    "properties": {
+                                        "frame": {"type": "integer", "minimum": 0, "maximum": 9999},
+                                        "prompt": {"type": "string", "minLength": 1, "maxLength": 4096}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ]})
+}
+
+fn content<T: serde::Serialize>(result: Result<T, impl std::fmt::Display>) -> Value {
+    match result
+        .map_err(|error| error.to_string())
+        .and_then(|value| serde_json::to_string(&value).map_err(|error| error.to_string()))
+    {
+        Ok(text) => json!({"content": [{"type": "text", "text": text}], "isError": false}),
+        Err(text) => json!({"content": [{"type": "text", "text": text}], "isError": true}),
+    }
+}
+
+fn rpc_error(id: Value, code: i32, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+fn dispatch(message: Value) -> Option<Value> {
+    let Value::Object(mut request) = message else {
+        return Some(rpc_error(Value::Null, -32600, "Invalid Request"));
+    };
+    let id = request.remove("id");
+    let valid_id = id
+        .as_ref()
+        .is_none_or(|value| value.is_string() || value.is_number());
+    let method = request.remove("method");
+    let protocol = request.remove("jsonrpc");
+    let params = request.remove("params");
+    if !valid_id
+        || protocol.as_ref().and_then(Value::as_str) != Some("2.0")
+        || !method.as_ref().is_some_and(Value::is_string)
+    {
+        let id = id.filter(|_| valid_id).unwrap_or(Value::Null);
+        return Some(rpc_error(id, -32600, "Invalid Request"));
+    }
+    let id = id?;
+    let params = params.unwrap_or_else(|| json!({}));
+    let invalid_params = || rpc_error(id.clone(), -32602, "Invalid params");
+    if !params.is_object() {
+        return Some(invalid_params());
+    }
+    let result = match method.as_ref().and_then(Value::as_str) {
+        Some("initialize") => {
+            if params
+                .get("protocolVersion")
+                .is_some_and(|value| !value.is_string())
+            {
+                return Some(invalid_params());
+            }
+            json!({
+                "protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
+                "serverInfo": {"name": "art-plugin-animation", "version": env!("CARGO_PKG_VERSION")}
+            })
+        }
+        Some("ping") => json!({}),
+        Some("tools/list") => tools(),
+        Some("tools/call") => {
+            let Ok(call) = serde_json::from_value::<ToolCall>(params) else {
+                return Some(invalid_params());
+            };
+            match call.name.as_str() {
+                "animation_schedule_parse" => {
+                    let Ok(args) =
+                        serde_json::from_value::<ParseArgs>(Value::Object(call.arguments))
+                    else {
+                        return Some(invalid_params());
+                    };
+                    let parse = match args.format {
+                        Format::Deforum => parse_deforum,
+                        Format::Parseq => parse_parseq,
+                    };
+                    content(parse(Value::Object(args.document)))
+                }
+                "animation_schedule_sample" => {
+                    let Ok(args) =
+                        serde_json::from_value::<SampleArgs>(Value::Object(call.arguments))
+                    else {
+                        return Some(invalid_params());
+                    };
+                    let result = serde_json::from_value::<Schedule>(Value::Object(args.schedule))
+                        .map_err(|error| error.to_string())
+                        .and_then(|schedule| {
+                            sample(&schedule, args.frame).map_err(|error| error.to_string())
+                        });
+                    content(result)
+                }
+                _ => return Some(invalid_params()),
+            }
+        }
+        _ => return Some(rpc_error(id, -32601, "Method not found")),
+    };
+    Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+}
+
+/// Serve single JSON-RPC messages over newline-delimited UTF-8 input and output.
+pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
+    let mut line = Vec::with_capacity(LINE_LIMIT);
+    loop {
+        let reply = match read_line(&mut input, &mut line)? {
+            Line::End => return Ok(()),
+            Line::Oversized => Some(rpc_error(
+                Value::Null,
+                -32700,
+                "Parse error: message exceeds 1 MiB",
+            )),
+            Line::Message => match serde_json::from_slice(&line) {
+                Ok(request) => dispatch(request),
+                Err(_) => Some(rpc_error(Value::Null, -32700, "Parse error")),
+            },
+        };
+        if let Some(reply) = reply {
+            serde_json::to_writer(&mut output, &reply)?;
+            output.write_all(b"\n")?;
+            output.flush()?;
+        }
+    }
+}
