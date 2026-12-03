@@ -12,7 +12,7 @@ import { assetOf, downloadsSum, fileJobId, oldFiles, shownJob, wantsKey } from "
 import { MINE, useModels } from "./modelsStore";
 
 /** A removal that leaves a part of a file on the disk, while it is being confirmed. */
-type Dropping = { title: string; label: string; message: string; run: () => void };
+type Dropping = { title: string; label: string; message: string; run: () => void; trigger: HTMLButtonElement };
 
 const PHASES = { waiting: "downloads.phaseWaiting", verify: "downloads.phaseVerify", download: "downloads.phaseDownload", extract: "downloads.phaseExtract", metadata: "downloads.phaseMetadata", "": "downloads.phaseStarting" } as const;
 
@@ -49,12 +49,12 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
     void useAssets.getState().cancelDownloads(one, batch).then(install.reload);
   };
   /** Runs a removal at once, or after a confirmation when it leaves `size` bytes of an unfinished file on the disk. */
-  const removing = (title: string, label: string, size: number, run: () => void) => (size > 0 ? setDropping({ title, label, message: t("models.bar.dropPart", { size: fmtBytes(size) }), run }) : run());
+  const removing = (trigger: HTMLButtonElement, title: string, label: string, size: number, run: () => void) => (size > 0 ? setDropping({ title, label, message: t("models.bar.dropPart", { size: fmtBytes(size) }), run, trigger }) : run());
   const dropTitle = (name: string) => t("models.bar.dropTitle", { name });
   const batchCount = waiting.length - refused + (job ? 1 : 0);
-  const cancelBatch = () => {
+  const cancelBatch = (trigger: HTMLButtonElement) => {
     const label = t("models.bar.cancelQueue", { count: batchCount });
-    setDropping({ title: label, label, message: t("models.bar.cancelQueueConfirm"), run: () => cancellingDownload(job, true) });
+    setDropping({ title: label, label, message: t("models.bar.cancelQueueConfirm"), trigger, run: () => cancellingDownload(job, true) });
   };
   const toMine = (asset: string) => {
     useModels.getState().setTab(MINE);
@@ -96,7 +96,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
         )}
         {refused > 0 && <button type="button" className="md-btn" onClick={() => useAssets.getState().retryFailed()}><RotateCw size={14} />{t("models.alert.retryFailed", { count: refused })}</button>}
         {finished.length > 0 && <button type="button" className="md-btn" onClick={() => useAssets.getState().clearFinished()}>{t("models.done.clear", { count: finished.length })}</button>}
-        {batchCount > 1 && <button type="button" className="md-btn" disabled={cancelling} onClick={cancelBatch}>{t("models.bar.cancelQueue", { count: batchCount })}</button>}
+        {batchCount > 1 && <button type="button" className="md-btn" disabled={cancelling} onClick={(event) => cancelBatch(event.currentTarget)}>{t("models.bar.cancelQueue", { count: batchCount })}</button>}
       </div>
       <ul className="md-bar-rows">
         {job && (
@@ -119,7 +119,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
               : <button type="button" className="md-btn" disabled={cancelling} onClick={() => { void install.start(job.ids); }}>
                   {job.status === "failed" ? <RotateCw size={14} /> : <Play size={14} />}{job.status === "failed" ? t("models.error.retry") : t("downloads.resume")}
                 </button>}
-            <button type="button" className="md-icon" {...named(t("models.bar.drop"))} disabled={cancelling} onClick={() => removing(dropTitle(job.label ?? t("models.bar.program")), t("models.bar.drop"), job.downloaded, () => cancellingDownload(job, false))}><X size={16} /></button>
+            <button type="button" className="md-icon" {...named(t("models.bar.drop"))} disabled={cancelling} onClick={(event) => removing(event.currentTarget, dropTitle(job.label ?? t("models.bar.program")), t("models.bar.drop"), job.downloaded, () => cancellingDownload(job, false))}><X size={16} /></button>
           </li>
         )}
         {waiting.map((one) => {
@@ -143,7 +143,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
               {problem && <button type="button" className="md-btn" onClick={() => { void useModels.getState().open({ source: one.ask.source, id: one.ask.entry }); }}><FileSearch size={14} />{t("models.own.page")}</button>}
               {link && <a className="md-btn" href={link} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
               {problem && <button type="button" className="md-btn" onClick={() => useAssets.getState().retry(one.ask)}><RotateCw size={14} />{t("models.error.retry")}</button>}
-              <button type="button" className="md-icon" {...named(t("models.bar.drop"))} onClick={() => removing(dropTitle(one.name), t("models.bar.drop"), one.part, () => useAssets.getState().drop(one.ask))}><X size={16} /></button>
+              <button type="button" className="md-icon" {...named(t("models.bar.drop"))} onClick={(event) => removing(event.currentTarget, dropTitle(one.name), t("models.bar.drop"), one.part, () => useAssets.getState().drop(one.ask))}><X size={16} /></button>
             </li>
           );
         })}
@@ -178,7 +178,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
       </ul>
       {dropping && (
         <ConfirmDialog danger title={dropping.title} message={dropping.message}
-          confirmLabel={dropping.label} onConfirm={() => { dropping.run(); setDropping(null); }} onCancel={() => setDropping(null)} />
+          confirmLabel={dropping.label} onConfirm={() => { dropping.run(); setDropping(null); }} onCancel={() => { setDropping(null); dropping.trigger.focus(); }} />
       )}
     </section>
   );

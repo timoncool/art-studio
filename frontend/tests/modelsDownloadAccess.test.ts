@@ -36,15 +36,15 @@ afterEach(() => {
 });
 
 describe("access failures in Models downloads", () => {
-  it.each([401, 403])("shows access guidance after an upstream %i and keeps the other file and Cancel available", (status) => {
-    const cause = "Upstream HTTP " + status;
+  it.each([[401, "Cancel"], [403, "Escape"], [0, "backdrop"]] as const)("handles upstream status %i and returns focus after %s", (status, dismiss) => {
+    const cause = status ? "Upstream HTTP " + status : "Connection unavailable";
     const cancelDownloads = vi.fn();
     useAssets.setState({
       cancelDownloads,
       job: {
         id: "original-weights", ids: ["original"], label: "Original weights",
         status: "failed", phase: "download", downloaded: 1, total: 10, speedBps: 0, waitingS: 0,
-        parts: [], errorCode: "http_status", error: cause, startedAt: 0, updatedAt: 0,
+        parts: [], errorCode: status ? "http_status" : "network", error: cause, startedAt: 0, updatedAt: 0,
       },
       waiting: [{
         ask: { source: "hf", entry: "owner/model", version: "v1", file: "q4.gguf", adult: false, accept_unverified: false },
@@ -55,19 +55,26 @@ describe("access failures in Models downloads", () => {
 
     const [failed, available] = host.querySelectorAll(".md-bar-rows > li");
     expect(failed.textContent).toContain(cause);
-    expect(failed.textContent).toContain("models.alert.terms");
+    expect(failed.textContent?.includes("models.alert.terms")).toBe(status !== 0);
     expect(available.textContent).toContain("Krea 2 Turbo Q4_K_M");
     expect(available.textContent).toContain("models.bar.waits");
     expect(available.textContent).not.toContain("models.alert.terms");
 
     const remove = failed.querySelector<HTMLButtonElement>('button[aria-label="models.bar.drop"]');
     expect(remove?.disabled).toBe(false);
+    remove?.focus();
     act(() => remove?.click());
     const dialog = host.querySelector('[role="alertdialog"]');
     const cancel = dialog?.querySelector<HTMLButtonElement>("button");
     expect(cancel?.textContent?.trim()).toBe("common.cancel");
     expect(cancel?.disabled).toBe(false);
-    act(() => cancel?.click());
+    expect(document.activeElement).toBe(dialog?.querySelectorAll("button")[1]);
+    act(() => {
+      if (dismiss === "Cancel") cancel?.click();
+      else if (dismiss === "Escape") window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      else (dialog?.parentElement as HTMLElement | null)?.click();
+    });
+    expect(document.activeElement).toBe(remove);
     expect(host.querySelector('[role="alertdialog"]')).toBeNull();
     expect(cancelDownloads).not.toHaveBeenCalled();
     expect(install.start).not.toHaveBeenCalled();
