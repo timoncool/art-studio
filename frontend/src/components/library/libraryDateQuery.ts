@@ -2,6 +2,8 @@ type DateQuery = { q: string; since?: number; until?: number };
 type DateQueryError = { error: "date" | "range"; start: number; end: number };
 const invalid = (error: DateQueryError["error"], span: Pick<DateQueryError, "start" | "end">): DateQueryError => ({ error, ...span });
 
+const RELATIVE_DAYS = new Map([["7d", 7], ["2w", 14], ["1m", 30]]);
+
 function* tokens(text: string) {
   let start = 0;
   let quoted = false;
@@ -54,17 +56,18 @@ export function parseLibraryDateQuery(text: string, now: Date): DateQuery | Date
   let until: number | undefined;
   for (const span of tokens(text)) {
     const token = text.slice(span.start, span.end);
+    const days = RELATIVE_DAYS.get(token);
     const match = /^(from|to|date):([\s\S]*)$/u.exec(token);
-    if (!match) {
+    if (!match && days === undefined) {
       words.push(token);
       continue;
     }
 
-    const [, kind, value] = match;
-    const day = parseDay(kind, value, now);
+    const [, kind, value] = match ?? [];
+    const day = days === undefined ? parseDay(kind, value, now) : dayOffset(now, 1 - days);
     if (day === null) return invalid("date", span);
     const first = day.getTime() / 1000;
-    const last = dayOffset(day, 1).getTime() / 1000 - 1;
+    const last = dayOffset(days === undefined ? day : now, 1).getTime() / 1000 - 1;
     if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last)
       || (kind !== "to" && first < 0) || (kind !== "from" && last < 0)) {
       return invalid("date", span);
