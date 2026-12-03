@@ -506,6 +506,9 @@ pub(super) fn tools() -> Vec<Tool> {
                 "until": { "type": "integer", "minimum": 0, "description": "created at or before these Unix seconds" },
                 "seed": { "type": ["string", "integer"], "minimum": 0, "pattern": "^[0-9]+$", "description": "exact unsigned 64-bit seed; use decimal text for values greater than 9007199254740991 to preserve precision" },
                 "size": { "type": "string", "description": "exact WIDTHxHEIGHT, ratio W:H (parts 1 to 16384), or landscape, portrait, square" },
+                "steps": { "type": "string", "description": "positive decimal integer for exact steps or an inclusive MIN-MAX range" },
+                "sampler": { "type": "string", "description": "exact sampler id (up to 128 UTF-8 bytes)" },
+                "cfg": { "type": ["string", "number"], "minimum": 0, "description": "exact recipe.guidance at engine f32 precision; 0.3 and its stored representation 0.30000001192092896 match the same setting" },
                 "min_width": { "type": "integer", "minimum": 0, "description": "minimum image width in pixels" },
                 "min_height": { "type": "integer", "minimum": 0, "description": "minimum image height in pixels" },
                 "parent": { "type": "string", "description": "only direct children of this work id" },
@@ -518,10 +521,15 @@ pub(super) fn tools() -> Vec<Tool> {
                 if args.get("seed").is_some_and(|value| !value.is_string() && value.as_u64().is_none()) {
                     return Err("seed: expected an unsigned integer or decimal text".into());
                 }
-                if args.get("size").is_some_and(|value| !value.is_string()) {
-                    return Err("size: expected text".into());
+                for name in ["size", "steps", "sampler"] {
+                    if args.get(name).is_some_and(|value| !value.is_string()) {
+                        return Err(format!("{name}: expected text"));
+                    }
                 }
-                let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "favorite", "disliked", "since", "until", "seed", "size", "min_width", "min_height", "parent"]
+                if args.get("cfg").is_some_and(|value| !value.is_string() && !value.is_number()) {
+                    return Err("cfg: expected a finite nonnegative decimal number or text".into());
+                }
+                let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent"]
                     .into_iter()
                     .map(|name| (name, given(args, name)))
                     .collect();
@@ -819,7 +827,7 @@ mod tests {
     fn works_list_advertises_and_forwards_search_filters() {
         let tool = tools().into_iter().find(|tool| tool.name == "works_list").unwrap();
         let schema = (tool.schema)();
-        for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "model", "operation", "favorite", "disliked", "since", "until", "seed", "size", "min_width", "min_height", "parent", "facets"] {
+        for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "model", "operation", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "facets"] {
             assert!(schema["properties"][name]["description"].is_string(), "{name}");
         }
         let call = (tool.call)(&json!({
@@ -838,5 +846,12 @@ mod tests {
         }
         assert!((tool.call)(&json!({ "seed": true })).is_err());
         assert!((tool.call)(&json!({ "size": ["square"] })).is_err());
+        for cfg in [json!(0.3), json!("0.3")] {
+            let call = (tool.call)(&json!({ "steps": "20-32", "sampler": "ehr's", "cfg": cfg })).unwrap();
+            assert_eq!(call.path, "/works?steps=20-32&sampler=ehr%27s&cfg=0.3");
+        }
+        assert!((tool.call)(&json!({ "steps": 20 })).is_err());
+        assert!((tool.call)(&json!({ "sampler": ["euler"] })).is_err());
+        assert!((tool.call)(&json!({ "cfg": true })).is_err());
     }
 }

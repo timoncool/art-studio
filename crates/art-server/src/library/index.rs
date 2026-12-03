@@ -14,7 +14,7 @@ use super::files;
 use super::work::{LibraryError, Summary, Work};
 use super::WorksExpression;
 
-const SCHEMA: i32 = 4;
+const SCHEMA: i32 = 5;
 pub(super) const FILE: &str = "library.db";
 const PENDING_BACKUP: &str = "library.db.backup-pending";
 
@@ -189,7 +189,15 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
         conn.execute_batch("ALTER TABLE works ADD COLUMN purpose TEXT;").map_err(failed)?;
     }
     if from < 4 {
-        add_text_index(conn, works)?;
+        create_text_index(conn)?;
+    }
+    if from < 5 {
+        conn.execute_batch(
+            "ALTER TABLE works ADD COLUMN recipe_steps INTEGER;
+             ALTER TABLE works ADD COLUMN recipe_sampler TEXT;
+             ALTER TABLE works ADD COLUMN recipe_cfg REAL;",
+        ).map_err(failed)?;
+        backfill_recipe_search(conn, works, from < 4)?;
         conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
     }
     Ok(())
@@ -197,7 +205,7 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
 
 /// The contentless index stores only search terms: the original text lives in the works row and recipe.
 /// Contentless-delete lets us replace or remove a document without loading its old recipe.
-fn add_text_index(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
+fn create_text_index(conn: &Connection) -> Result<(), LibraryError> {
     conn.execute_batch(
         "CREATE VIRTUAL TABLE works_text USING fts5(prompt, negative, content='', contentless_delete=1, prefix='2 3');
          CREATE INDEX works_model ON works(model);
@@ -209,9 +217,19 @@ fn add_text_index(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
          CREATE INDEX works_favorite ON works(favorite);
          CREATE INDEX works_disliked ON works(disliked);",
     )
-    .map_err(failed)?;
+    .map_err(failed)
+}
+
+fn backfill_recipe_search(conn: &Connection, works: &Path, rebuild_text: bool) -> Result<(), LibraryError> {
     let mut select = conn.prepare("SELECT n, file, prompt FROM works").map_err(failed)?;
-    let mut insert = conn.prepare("INSERT INTO works_text (rowid, prompt, negative) VALUES (?1, ?2, ?3)").map_err(failed)?;
+    let mut update = conn.prepare(
+        "UPDATE works SET recipe_steps = ?1, recipe_sampler = ?2, recipe_cfg = ?3 WHERE n = ?4",
+    ).map_err(failed)?;
+    let mut insert_text = if rebuild_text {
+        Some(conn.prepare("INSERT INTO works_text (rowid, prompt, negative) VALUES (?1, ?2, ?3)").map_err(failed)?)
+    } else {
+        None
+    };
     let mut rows = select.query([]).map_err(failed)?;
     while let Some(row) = rows.next().map_err(failed)? {
         let n: i64 = row.get(0).map_err(failed)?;
@@ -225,7 +243,13 @@ fn add_text_index(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
             None
         };
         let negative = work.as_ref().map(Work::negative_prompt).transpose()?.flatten();
-        insert.execute(params![n, prompt, negative]).map_err(failed)?;
+        if let Some(work) = &work {
+            let fields = work.recipe_search_fields();
+            update.execute(params![fields.steps, fields.sampler, fields.cfg, n]).map_err(failed)?;
+        }
+        if let Some(insert_text) = &mut insert_text {
+            insert_text.execute(params![n, prompt, negative]).map_err(failed)?;
+        }
     }
     Ok(())
 }
@@ -272,12 +296,15 @@ pub(super) fn open(data: &Path, works: &Path) -> Result<Connection, LibraryError
 /// Writes a work's row, keeping what the person marked on a row that is already there.
 pub(super) fn upsert(conn: &Connection, work: &Work) -> Result<(), LibraryError> {
     let negative = work.negative_prompt()?;
+    let fields = work.recipe_search_fields();
     let transaction = conn.unchecked_transaction().map_err(failed)?;
     let n: i64 = transaction.query_row(
-        "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, parent, task, project, purpose)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, parent, task, project, purpose,
+            recipe_steps, recipe_sampler, recipe_cfg)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
          ON CONFLICT(id) DO UPDATE SET created_at = ?2, file = ?3, width = ?4, height = ?5, prompt = ?6, operation = ?7,
-            model = ?8, seed = ?9, parent = ?10, task = ?11, project = ?12, purpose = ?13
+            model = ?8, seed = ?9, parent = ?10, task = ?11, project = ?12, purpose = ?13,
+            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16
          RETURNING n",
         params![
             work.id,
@@ -293,6 +320,9 @@ pub(super) fn upsert(conn: &Connection, work: &Work) -> Result<(), LibraryError>
             work.task,
             work.project,
             work.purpose,
+            fields.steps,
+            fields.sampler,
+            fields.cfg,
         ],
         |row| row.get(0),
     )
@@ -364,6 +394,9 @@ pub(crate) struct Query {
     pub(crate) until: Option<i64>,
     pub(crate) seed: Option<u64>,
     pub(crate) size: Option<SizeFilter>,
+    pub(crate) steps: Option<(u32, u32)>,
+    pub(crate) sampler: Option<String>,
+    pub(crate) cfg: Option<f64>,
     pub(crate) min_width: Option<u32>,
     pub(crate) min_height: Option<u32>,
     pub(crate) parent: Option<String>,
@@ -382,6 +415,39 @@ pub(crate) enum SizeFilter {
 }
 
 impl Query {
+    pub(crate) fn parse_steps_filter(value: &str) -> Option<(u32, u32)> {
+        fn positive(text: &str) -> Option<u32> {
+            if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            text.parse::<u32>().ok().filter(|&steps| steps > 0)
+        }
+        if let Some((min, max)) = value.split_once('-') {
+            let (min, max) = (positive(min)?, positive(max)?);
+            (min <= max).then_some((min, max))
+        } else {
+            let steps = positive(value)?;
+            Some((steps, steps))
+        }
+    }
+
+    pub(crate) fn parse_sampler_filter(value: &str) -> Option<String> {
+        super::work::valid_recipe_sampler(value).then(|| value.to_owned())
+    }
+
+    pub(crate) fn parse_cfg_filter(value: &str) -> Option<f64> {
+        // Parse the same decimal grammar as the JSON number in the sidecar, including its exponent.
+        if !value.as_bytes().first().is_some_and(u8::is_ascii_digit) || value.trim() != value {
+            return None;
+        }
+        let number = serde_json::from_str::<serde_json::Number>(value).ok()?.as_f64()?;
+        if !super::work::valid_recipe_cfg(number) {
+            return None;
+        }
+        // Parse into f32 directly so decimal input is rounded once, to Recipe.guidance precision.
+        value.parse::<f32>().ok().map(f64::from)
+    }
+
     pub(crate) fn parse_size_filter(value: &str) -> Option<SizeFilter> {
         fn side(text: &str) -> Option<u32> {
             if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -489,11 +555,17 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
         (None, "seed = ?", query.seed.map(|seed| Value::from(seed as i64))),
         (None, "width >= ?", query.min_width.map(Value::from)),
         (None, "height >= ?", query.min_height.map(Value::from)),
+        (None, "recipe_sampler = ?", query.sampler.clone().map(Value::from)),
+        (None, "recipe_cfg = ?", query.cfg.map(Value::from)),
     ] {
         if let Some(value) = value.filter(|_| facet.is_none() || facet != except) {
             clauses.push(clause);
             values.push(value);
         }
+    }
+    if let Some((min, max)) = query.steps {
+        clauses.push("recipe_steps BETWEEN ? AND ?");
+        values.extend([Value::from(min), Value::from(max)]);
     }
     if let Some(size) = query.size {
         match size {
@@ -616,6 +688,152 @@ mod tests {
         assert_eq!(works[0].id, "first");
         assert_eq!(facets(&conn, &query).unwrap().total, 1);
         assert_eq!(version(&conn).unwrap(), SCHEMA);
+    }
+
+    fn write_recipe_sidecar(works: &Path, id: &str, file: &str, recipe: serde_json::Value) {
+        let work = Work {
+            id: id.into(),
+            created_at: 1,
+            file: file.into(),
+            width: 8,
+            height: 8,
+            prompt: "kite".into(),
+            recipe,
+            operation: "create".into(),
+            origin: crate::library::tests::new_work("kite", 5).origin,
+            timings: Default::default(),
+            parent: None,
+            task: None,
+            project: None,
+            purpose: None,
+        };
+        let path = files::sidecar_of(&works.join(file));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, serde_json::to_vec(&work).unwrap()).unwrap();
+    }
+
+    fn schema_four(path: &Path) {
+        schema_one(path);
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE works ADD COLUMN disliked INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE works ADD COLUMN purpose TEXT;
+             INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed)
+                VALUES ('second', 2, 'day/0002-kite.png', 8, 8, 'kite', 'create', 'mock', 5),
+                       ('missing', 3, 'day/0003-kite.png', 8, 8, 'kite', 'create', 'mock', 5);
+             PRAGMA user_version = 4;",
+        ).unwrap();
+        create_text_index(&conn).unwrap();
+        conn.execute_batch("INSERT INTO works_text (rowid, prompt) SELECT n, 'old index token' FROM works").unwrap();
+    }
+
+    #[test]
+    fn recipe_filter_domains_preserve_engine_precision_and_utf8_byte_limits() {
+        assert_eq!(Query::parse_steps_filter("4294967295"), Some((u32::MAX, u32::MAX)));
+        assert_eq!(Query::parse_steps_filter("1-4294967295"), Some((1, u32::MAX)));
+        let sampler = "é".repeat(64);
+        assert_eq!(Query::parse_sampler_filter(&sampler), Some(sampler.clone()));
+        assert_eq!(Query::parse_sampler_filter(&(sampler + "x")), None);
+        assert_eq!(Query::parse_cfg_filter("0"), Some(0.0));
+        assert_eq!(Query::parse_cfg_filter("7.5"), Some(7.5));
+        assert_eq!(Query::parse_cfg_filter("0.3"), Some(f64::from(0.3_f32)));
+        assert_eq!(Query::parse_cfg_filter("3e-1"), Query::parse_cfg_filter("0.3"));
+        assert_eq!(Query::parse_cfg_filter("3.40282347e38"), None);
+    }
+
+    #[test]
+    fn schema_four_backfills_recipe_fields_without_replacing_fts_and_rescan_updates_them() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path();
+        let works = data.join("works");
+        schema_four(&data.join(FILE));
+        let neighbor = f32::from_bits(0.3_f32.to_bits() + 1);
+        write_recipe_sidecar(&works, "first", "day/0001-kite.png",
+            json!({"steps":20, "sampler":"ehr's", "guidance":0.3_f32}));
+        write_recipe_sidecar(&works, "second", "day/0002-kite.png",
+            json!({"steps":32, "sampler":"heun", "guidance":neighbor}));
+        let conn = open(data, &works).unwrap();
+        assert_eq!(version(&conn).unwrap(), 5);
+        let ids = |query: &Query| {
+            list(&conn, query).unwrap().0.into_iter().map(|work| work.id).collect::<Vec<_>>()
+        };
+        let base = Query { limit: 60, ..Default::default() };
+        assert_eq!(ids(&base), ["missing", "second", "first"]);
+        assert_eq!(ids(&Query { text: Some("old index token".into()), ..base.clone() }).len(), 3);
+        let first = Query {
+            steps: Query::parse_steps_filter("20-32"),
+            sampler: Query::parse_sampler_filter("ehr's"),
+            cfg: Query::parse_cfg_filter("0.3"),
+            ..base.clone()
+        };
+        assert_eq!(first.cfg, Some(f64::from(0.3_f32)));
+        assert_eq!(first.cfg, Query::parse_cfg_filter("0.30000001192092896"));
+        assert_eq!(ids(&first), ["first"]);
+        assert_eq!(ids(&Query { cfg: Query::parse_cfg_filter(&neighbor.to_string()), ..base.clone() }), ["second"]);
+        assert_eq!(facets(&conn, &first).unwrap().total, 1);
+
+        write_recipe_sidecar(&works, "first", "day/0001-kite.png",
+            json!({"steps":0, "sampler":"", "guidance":3.5e38_f64}));
+        write_recipe_sidecar(&works, "second", "day/0002-kite.png",
+            json!({"steps":40, "sampler":"heun", "guidance":7.5}));
+        assert_eq!(rescan(&conn, &works).unwrap(), 2);
+        assert_eq!(ids(&first), Vec::<String>::new());
+        let cleared: (Option<u32>, Option<String>, Option<f64>) = conn.query_row(
+            "SELECT recipe_steps, recipe_sampler, recipe_cfg FROM works WHERE id = 'first'",
+            [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).unwrap();
+        assert_eq!(cleared, (None, None, None));
+        assert_eq!(ids(&Query { steps: Some((40, 40)), cfg: Query::parse_cfg_filter("7.5"), ..base.clone() }), ["second"]);
+        assert_eq!(ids(&base).len(), 3);
+    }
+
+    #[test]
+    fn schema_four_recipe_backfill_rolls_back_and_preserves_backup_on_unreadable_sidecar() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path();
+        let db = data.join(FILE);
+        let works = data.join("works");
+        schema_four(&db);
+        write_recipe_sidecar(&works, "first", "day/0001-kite.png", json!({"steps":20}));
+        let broken = works.join("day/0002-kite.json");
+        fs::write(&broken, "{").unwrap();
+
+        assert!(open(data, &works).unwrap_err().detail().contains(&broken.display().to_string()));
+        for path in [db, data.join(format!("{FILE}.schema-4.bak"))] {
+            let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+            assert_eq!(version(&conn).unwrap(), 4);
+            assert!(conn.prepare("SELECT recipe_steps FROM works").is_err());
+            let count: i64 = conn.query_row(
+                "SELECT count(*) FROM works_text WHERE works_text MATCH 'old'", [], |row| row.get(0),
+            ).unwrap();
+            assert_eq!(count, 3);
+        }
+        fs::remove_file(&broken).unwrap();
+        let conn = open(data, &works).unwrap();
+        let ids = list(&conn, &Query { limit: 60, steps: Some((20, 20)), ..Default::default() }).unwrap().0;
+        assert_eq!(ids.len(), 1);
+        assert_eq!(ids[0].id, "first");
+        assert!(!data.join(format!("{FILE}.schema-4-2.bak")).exists());
+    }
+
+    #[test]
+    fn schema_one_builds_both_text_and_recipe_search_from_sidecar() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path();
+        let works = data.join("works");
+        schema_one(&data.join(FILE));
+        write_recipe_sidecar(&works, "first", "day/0001-kite.png",
+            json!({"steps":20, "sampler":"euler", "guidance":7.5, "negative":"glare"}));
+        let conn = open(data, &works).unwrap();
+        let query = Query {
+            limit: 60, text: Some("glare".into()), steps: Some((20, 20)), cfg: Query::parse_cfg_filter("7.5"),
+            sampler: Some("euler".into()), ..Default::default()
+        };
+        let works = list(&conn, &query).unwrap().0;
+        assert_eq!(version(&conn).unwrap(), 5);
+        assert_eq!(works.len(), 1);
+        assert_eq!(works[0].id, "first");
+        assert_schema_one(&data.join(format!("{FILE}.schema-1.bak")), "first");
     }
 
     #[test]

@@ -322,6 +322,18 @@ fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fai
             bad_works_parameter("size", "WIDTHxHEIGHT or W:H (each part 1 to 16384), landscape, portrait, or square")
         })
     }).transpose()?;
+    let steps = single("steps")?.map(|value| {
+        library::Query::parse_steps_filter(value)
+            .ok_or_else(|| bad_works_parameter("steps", "a positive integer or an inclusive MIN-MAX range"))
+    }).transpose()?;
+    let sampler = single("sampler")?.map(|value| {
+        library::Query::parse_sampler_filter(value)
+            .ok_or_else(|| bad_works_parameter("sampler", "one nonempty id, at most 128 UTF-8 bytes"))
+    }).transpose()?;
+    let cfg = single("cfg")?.map(|value| {
+        library::Query::parse_cfg_filter(value)
+            .ok_or_else(|| bad_works_parameter("cfg", "a finite nonnegative decimal number"))
+    }).transpose()?;
     Ok((library::Query {
         limit: number("limit")?.unwrap_or(60).clamp(1, 200) as u32,
         before: number("before")?,
@@ -337,6 +349,9 @@ fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fai
         until,
         seed,
         size,
+        steps,
+        sampler,
+        cfg,
         min_width: dimension("min_width")?,
         min_height: dimension("min_height")?,
         parent: id("parent")?,
@@ -538,12 +553,75 @@ mod library_tests {
             ("/works?size=4294967296%3A1", "size"),
             ("/works?size=9%3A16%3A9", "size"),
             ("/works?size=landscape&size=landscape", "size"),
+            ("/works?steps=0", "steps"),
+            ("/works?steps=20-0", "steps"),
+            ("/works?steps=20-19", "steps"),
+            ("/works?steps=1-2-3", "steps"),
+            ("/works?steps=4294967296", "steps"),
+            ("/works?steps=10&steps=10", "steps"),
+            ("/works?sampler=", "sampler"),
+            ("/works?sampler=%00", "sampler"),
+            ("/works?sampler=euler&sampler=heun", "sampler"),
+            ("/works?cfg=NaN", "cfg"),
+            ("/works?cfg=Infinity", "cfg"),
+            ("/works?cfg=1e400", "cfg"),
+            ("/works?cfg=3.5e38", "cfg"),
+            ("/works?cfg=-1", "cfg"),
+            ("/works?cfg=+7.5", "cfg"),
+            ("/works?cfg=7.5&cfg=7.5", "cfg"),
         ] {
             let (status, answer) = get(uri).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {answer}");
             assert_eq!(answer["error"], "bad_request");
             assert!(answer["detail"].as_str().unwrap().starts_with(&format!("{key}:")), "{answer}");
         }
+    }
+
+    #[tokio::test]
+    async fn works_route_filters_recipe_fields_across_pages_and_facets() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let add = |steps, sampler: &str, cfg, model: &str, seed, prompt| {
+            let mut work = library::tests::new_work(prompt, seed);
+            work.recipe = json!({ "steps": steps, "sampler": sampler, "guidance": cfg });
+            work.origin.model = model.into();
+            state.library.add(work).unwrap().id
+        };
+        let first = add(20, "ehr's", 0.3_f32, "mock", 5, "red fox");
+        let second = add(32, "ehr's", 0.3_f32, "other", 5, "red fox");
+        add(25, "ehr's", f32::from_bits(0.3_f32.to_bits() + 1), "mock", 5, "red fox");
+        add(33, "ehr's", 0.3_f32, "mock", 5, "red fox");
+        add(20, "ehr's", 7.5_f32, "mock", 5, "red fox");
+        add(20, "ehr's", 0.3_f32, "mock", 6, "red fox");
+        add(20, "ehr's", 0.3_f32, "mock", 5, "purple crow");
+        add(20, "ehr", 0.3_f32, "mock", 5, "red fox");
+        state.library.add(library::tests::new_work("red fox", 5)).unwrap();
+        let app = crate::build_router(state);
+        let get = |uri: &str| {
+            let request = Request::builder().uri(uri).header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap();
+            let app = app.clone();
+            async move {
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                assert_eq!(status, StatusCode::OK, "{body:?}");
+                serde_json::from_slice::<Value>(&body).unwrap()
+            }
+        };
+        assert_eq!(get("/works?facets=1").await["facets"]["total"], 9);
+        assert_eq!(get("/works?steps=20&cfg=7.5&facets=1").await["facets"]["total"], 1);
+        assert_eq!(get("/works?sampler=ehr%27s%27+OR+1%3D1&facets=1").await["facets"]["total"], 0);
+
+        let filters = "/works?steps=20-32&sampler=ehr%27s&seed=5&size=2%3A1&syntax=expression&q=%22red+fox%22&limit=1&facets=1";
+        let newest = get(&format!("{filters}&cfg=0.3")).await;
+        assert_eq!(newest["works"][0]["id"], second);
+        assert_eq!(newest["facets"]["total"], 2);
+        assert_eq!(newest["facets"]["model"], json!([{ "value": "mock", "count": 1 }, { "value": "other", "count": 1 }]));
+        let before = newest["next"].as_i64().unwrap();
+        let oldest = get(&format!("{filters}&cfg=0.30000001192092896&before={before}")).await;
+        assert_eq!(oldest["works"][0]["id"], first);
+        assert!(oldest["next"].is_null());
+        assert_eq!(oldest["facets"], newest["facets"]);
     }
 
     #[tokio::test]
