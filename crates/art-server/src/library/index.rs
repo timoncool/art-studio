@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::files;
 use super::work::{LibraryError, Summary, Work};
-use super::WorksExpression;
+use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
 
 const SCHEMA: i32 = 5;
 pub(super) const FILE: &str = "library.db";
@@ -616,11 +616,10 @@ pub(crate) fn facets(conn: &Connection, query: &Query) -> Result<Facets, Library
     })
 }
 
-pub(super) fn prompt_groups(
-    conn: &Connection,
-    query: &Query,
-    after: Option<&super::PromptGroup>,
-) -> Result<super::PromptGroupsPage, LibraryError> {
+const MAX_SIMILARITY_CANDIDATES: usize = 50_000;
+const MAX_SIMILARITY_PROMPT_BYTES: usize = 16 * 1024 * 1024;
+
+fn prompt_group_source(query: &Query) -> Result<(String, Vec<Value>), LibraryError> {
     // SQLite trims only ASCII space by default. Match Rust's Unicode White_Space rule.
     const WHITESPACE: &str = concat!(
         "\t\n\u{000B}\u{000C}\r \u{0085}\u{00A0}\u{1680}",
@@ -629,6 +628,15 @@ pub(super) fn prompt_groups(
     );
     let (conditions, mut values) = conditions(query, None, None)?;
     values.push(WHITESPACE.to_owned().into());
+    Ok((format!("FROM (SELECT prompt FROM works{conditions}) WHERE trim(prompt, ?) <> ''"), values))
+}
+
+pub(super) fn prompt_groups(
+    conn: &Connection,
+    query: &Query,
+    after: Option<&PromptGroup>,
+) -> Result<PromptGroupsPage, LibraryError> {
+    let (source, mut values) = prompt_group_source(query)?;
     let cursor = if let Some(after) = after {
         values.extend([
             Value::from(after.count),
@@ -643,21 +651,50 @@ pub(super) fn prompt_groups(
     values.push((i64::from(limit) + 1).into());
     let mut statement = conn.prepare_cached(&format!(
         "SELECT prompt, count(*) AS uses
-         FROM (SELECT prompt FROM works{conditions})
-         WHERE trim(prompt, ?) <> ''
+         {source}
          GROUP BY prompt COLLATE BINARY
          {cursor}
          ORDER BY uses DESC, prompt COLLATE BINARY ASC
          LIMIT ?"
     )).map_err(failed)?;
     let rows = statement.query_map(params_from_iter(values), |row| {
-        Ok(super::PromptGroup { prompt: row.get(0)?, count: row.get(1)? })
+        Ok(PromptGroup { prompt: row.get(0)?, count: row.get(1)? })
     }).map_err(failed)?;
     let mut prompts = rows.collect::<Result<Vec<_>, _>>().map_err(failed)?;
     let more = prompts.len() > limit as usize;
     prompts.truncate(limit as usize);
     let next = if more { prompts.last().cloned() } else { None };
-    Ok(super::PromptGroupsPage { prompts, next })
+    Ok(PromptGroupsPage { prompts, next })
+}
+
+pub(super) fn prompt_similarity_candidates(
+    conn: &Connection,
+    query: &Query,
+    anchor: &str,
+) -> Result<Vec<PromptGroup>, PromptSimilarityError> {
+    let (source, mut values) = prompt_group_source(query)?;
+    values.push(anchor.to_owned().into());
+    values.push((MAX_SIMILARITY_CANDIDATES as i64 + 1).into());
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT prompt, count(*) {source}
+         AND prompt COLLATE BINARY <> ?
+         GROUP BY prompt COLLATE BINARY
+         LIMIT ?"
+    )).map_err(failed)?;
+    let mut rows = statement.query(params_from_iter(values)).map_err(failed)?;
+    let mut candidates = Vec::new();
+    let mut remaining_bytes = MAX_SIMILARITY_PROMPT_BYTES;
+    while let Some(row) = rows.next().map_err(failed)? {
+        if candidates.len() == MAX_SIMILARITY_CANDIDATES {
+            return Err(PromptSimilarityError::TooBroad);
+        }
+        // Check the borrowed SQLite text before copying a potentially oversized prompt.
+        let prompt = row.get_ref(0).map_err(failed)?.as_str()
+            .map_err(|error| LibraryError::Index(error.to_string()))?;
+        remaining_bytes = remaining_bytes.checked_sub(prompt.len()).ok_or(PromptSimilarityError::TooBroad)?;
+        candidates.push(PromptGroup { prompt: prompt.to_owned(), count: row.get(1).map_err(failed)? });
+    }
+    Ok(candidates)
 }
 
 pub(super) fn list(conn: &Connection, query: &Query) -> Result<(Vec<Summary>, Option<i64>), LibraryError> {
@@ -742,6 +779,50 @@ mod tests {
         let last = prompt_groups(&conn, &query, Some(&next)).unwrap();
         assert_eq!(last.prompts, [super::super::PromptGroup { prompt: "prompt 101".into(), count: 1 }]);
         assert!(last.next.is_none());
+    }
+
+    #[test]
+    fn prompt_similarity_scan_refuses_more_than_fifty_thousand_filtered_groups() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE works(prompt TEXT, purpose TEXT);
+             WITH RECURSIVE sequence(n) AS (
+                 VALUES (1) UNION ALL SELECT n + 1 FROM sequence WHERE n < 50000
+             )
+             INSERT INTO works (prompt) SELECT printf('prompt %05d', n) FROM sequence;
+             INSERT INTO works (prompt, purpose) VALUES
+                 ('prompt 00001', NULL), ('excluded preview', 'style_preview'),
+                 ('anchor', NULL), ('   ', NULL);",
+        ).unwrap();
+        let query = Query::default();
+        let accepted = prompt_similarity_candidates(&conn, &query, "anchor").unwrap();
+        assert_eq!(accepted.len(), 50_000);
+        assert_eq!(accepted.iter().find(|group| group.prompt == "prompt 00001").unwrap().count, 2);
+
+        conn.execute("INSERT INTO works (prompt) VALUES ('extra group')", []).unwrap();
+        assert!(matches!(
+            prompt_similarity_candidates(&conn, &query, "anchor"),
+            Err(PromptSimilarityError::TooBroad)
+        ));
+    }
+
+    #[test]
+    fn prompt_similarity_scan_counts_utf8_bytes_before_copying_prompt_text() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE works(prompt TEXT, purpose TEXT)").unwrap();
+        let prompt = "é".repeat(MAX_SIMILARITY_PROMPT_BYTES / 2);
+        conn.execute("INSERT INTO works (prompt) VALUES (?)", [&prompt]).unwrap();
+        let query = Query::default();
+        let accepted = prompt_similarity_candidates(&conn, &query, "anchor").unwrap();
+        assert_eq!(accepted.len(), 1);
+        assert_eq!(accepted[0].prompt.len(), MAX_SIMILARITY_PROMPT_BYTES);
+        drop(accepted);
+
+        conn.execute("INSERT INTO works (prompt) VALUES ('x')", []).unwrap();
+        assert!(matches!(
+            prompt_similarity_candidates(&conn, &query, "anchor"),
+            Err(PromptSimilarityError::TooBroad)
+        ));
     }
 
     #[test]

@@ -6,6 +6,7 @@ mod files;
 mod foreign;
 mod index;
 mod inputs;
+mod prompt_similarity;
 mod search_expression;
 mod work;
 
@@ -20,6 +21,7 @@ use serde::Serialize;
 pub(crate) use files::read_pixels;
 pub(crate) use index::{Facets, Query};
 pub(crate) use inputs::Input;
+pub(crate) use prompt_similarity::MAX_PROMPT_SIMILARITY_SCORE;
 pub(crate) use search_expression::{SearchExpressionError, SearchExpressionErrorKind};
 pub(crate) use work::{LibraryError, NewWork, Origin, Parent, Summary, Work};
 
@@ -70,6 +72,26 @@ pub(crate) struct PromptGroupsPage {
     pub(crate) prompts: Vec<PromptGroup>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) next: Option<PromptGroup>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct SimilarPromptGroup {
+    pub(crate) prompt: String,
+    pub(crate) count: i64,
+    pub(crate) score: u16,
+}
+
+#[derive(Debug)]
+pub(crate) enum PromptSimilarityError {
+    TooBroad,
+    InvalidThreshold,
+    Library(LibraryError),
+}
+
+impl From<LibraryError> for PromptSimilarityError {
+    fn from(error: LibraryError) -> Self {
+        Self::Library(error)
+    }
 }
 
 fn io(path: &Path, error: impl std::fmt::Display) -> LibraryError {
@@ -205,6 +227,37 @@ impl Library {
         index::prompt_groups(guard.as_ref().expect("opened above"), query, after)
     }
 
+    pub(crate) fn similar_prompt_groups(
+        &self,
+        query: &Query,
+        anchor: &str,
+        min_score: u16,
+    ) -> Result<Vec<SimilarPromptGroup>, PromptSimilarityError> {
+        if min_score > MAX_PROMPT_SIMILARITY_SCORE {
+            return Err(PromptSimilarityError::InvalidThreshold);
+        }
+        let candidates = {
+            let guard = self.index()?;
+            index::prompt_similarity_candidates(guard.as_ref().expect("opened above"), query, anchor)?
+        };
+        // Scoring releases the library index lock before doing CPU work.
+        let similarity = prompt_similarity::PromptSimilarity::new(anchor);
+        let mut ranked: Vec<_> = candidates.into_iter().filter_map(|group| {
+            let score = similarity.score(&group.prompt);
+            (score >= min_score).then_some(SimilarPromptGroup {
+                prompt: group.prompt,
+                count: group.count,
+                score,
+            })
+        }).collect();
+        ranked.sort_unstable_by(|a, b| {
+            b.score.cmp(&a.score)
+                .then_with(|| b.count.cmp(&a.count))
+                .then_with(|| a.prompt.as_bytes().cmp(b.prompt.as_bytes()))
+        });
+        Ok(ranked)
+    }
+
     pub(crate) fn facets(&self, query: &Query) -> Result<Facets, LibraryError> {
         let guard = self.index()?;
         index::facets(guard.as_ref().expect("opened above"), query)
@@ -288,6 +341,63 @@ pub(crate) mod tests {
             project: None,
             purpose: None,
         }
+    }
+
+    #[test]
+    fn prompt_similarity_snapshot_filters_before_grouping_and_preserves_exact_ties() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let add = |prompt, project: &str, seed, steps, purpose: Option<&str>| {
+            let mut work = new_work(prompt, seed);
+            work.project = Some(project.into());
+            work.purpose = purpose.map(str::to_owned);
+            work.recipe["steps"] = json!(steps);
+            library.add(work).unwrap();
+        };
+        let anchor = "soft golden light over red fox in snow";
+        let upper = "SOFT golden light over red fox in snow";
+        let initial_upper = "Soft golden light over red fox in snow";
+        let spaced = "soft golden light over red fox in snow ";
+        let blue = "soft golden light over blue fox in snow";
+        let outlier = "a cartoon of a blue fox";
+        for prompt in [anchor, anchor, upper, initial_upper, spaced, spaced, blue, outlier] {
+            add(prompt, "p1", 4, 20, None);
+        }
+        add(blue, "p2", 4, 20, None);
+        add(blue, "p1", 5, 20, None);
+        add(blue, "p1", 4, 30, None);
+        add(blue, "p1", 4, 20, Some("style_preview"));
+        add("industrial harbor", "p1", 4, 20, None);
+
+        let query = Query {
+            project: Some("p1".into()),
+            expression: WorksExpression::parse(r#""red fox"|"blue fox""#).unwrap(),
+            seed: Some(4),
+            steps: Some((20, 20)),
+            before: Some(1),
+            limit: 1,
+            ..Default::default()
+        };
+        let at = |threshold| library.similar_prompt_groups(&query, anchor, threshold).unwrap();
+        let groups = at(8_571);
+        let result: Vec<_> = groups.iter()
+            .map(|group| (group.prompt.as_str(), group.count, group.score))
+            .collect();
+        assert_eq!(result, [
+            (spaced, 2, 10_000),
+            (upper, 1, 10_000),
+            (initial_upper, 1, 10_000),
+            (blue, 1, 8_571),
+        ]);
+        assert_eq!(at(8_572), groups[..3]);
+        assert_eq!(at(MAX_PROMPT_SIMILARITY_SCORE), groups[..3]);
+        let all = at(0);
+        assert_eq!(all.len(), 5);
+        assert_eq!(all.last().unwrap().prompt, outlier);
+        assert!(matches!(
+            library.similar_prompt_groups(&query, anchor, MAX_PROMPT_SIMILARITY_SCORE + 1),
+            Err(PromptSimilarityError::InvalidThreshold)
+        ));
     }
 
     #[test]
