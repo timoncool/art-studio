@@ -15,6 +15,20 @@ fn raster(value: Value) -> Result<Mask, TextMaskError> {
 }
 
 #[test]
+fn installed_family_catalog_lists_the_bundled_rasterizable_font() {
+    assert_eq!(installed_families(), vec![String::from("Onest")]);
+    assert!(raster(spec()).is_ok());
+}
+
+#[test]
+fn family_names_are_sorted_and_deduplicated_with_stable_spelling() {
+    let names = ["zeta", "", "Alpha", "alpha", "Жук", "жук", "  ", "ONEST", "Onest"];
+    let expected = ["Alpha", "Onest", "zeta", "Жук"].map(String::from).to_vec();
+    assert_eq!(render::canonical_families(names), expected);
+    assert_eq!(render::canonical_families(names.into_iter().rev()), expected);
+}
+
+#[test]
 fn shaping_aligns_both_lines_and_clips_to_the_canvas() {
     let mut text = spec();
     let left = raster(text.clone()).unwrap();

@@ -1,4 +1,4 @@
-use std::{fs, io::Read, path::Path, sync::{Arc, OnceLock}};
+use std::{collections::BTreeMap, fs, io::Read, path::Path, sync::{Arc, OnceLock}};
 
 use cosmic_text::{fontdb, skrifa::{FontRef, MetadataProvider, Tag}, Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, Wrap};
 
@@ -49,6 +49,27 @@ fn installed_fonts() -> &'static fontdb::Database {
         }
         db
     })
+}
+
+pub(crate) fn installed_families() -> Vec<String> {
+    canonical_families(
+        installed_fonts()
+            .faces()
+            .flat_map(|face| face.families.iter().map(|(name, _)| name.as_str())),
+    )
+}
+
+pub(super) fn canonical_families<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut families = BTreeMap::<String, &str>::new();
+    for name in names.into_iter().filter(|name| !name.trim().is_empty()) {
+        // Use the same spelling found in the font metadata so the rasterizer can select it.
+        // Keep the bundled name when another face advertises a differently cased spelling.
+        let canonical = families.entry(name.to_lowercase()).or_insert(name);
+        if name == "Onest" || (*canonical != "Onest" && name < *canonical) {
+            *canonical = name;
+        }
+    }
+    families.into_values().map(str::to_owned).collect()
 }
 
 fn file_fonts(path: &Path) -> Result<fontdb::Database, TextMaskError> {
