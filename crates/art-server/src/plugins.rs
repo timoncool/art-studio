@@ -16,6 +16,7 @@ pub(crate) enum PluginError {
     IndexedReleaseNotFound,
     NotFound,
     Conflict,
+    Changed,
     Scope,
     Integrity,
     Blocked,
@@ -40,6 +41,9 @@ impl fmt::Display for PluginError {
             Self::NotFound => output.write_str("plugin is not installed"),
             Self::Conflict => {
                 output.write_str("a different package is installed under this plugin id")
+            }
+            Self::Changed => {
+                output.write_str("the installed plugin package changed before approval")
             }
             Self::Scope => output.write_str("approved permissions must match the declared scopes"),
             Self::Integrity => output.write_str("plugin archive size or digest does not match"),

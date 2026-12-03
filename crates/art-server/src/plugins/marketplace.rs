@@ -117,7 +117,7 @@ fn valid_asset_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
-fn valid_sha256(digest: &str) -> bool {
+pub(super) fn valid_sha256(digest: &str) -> bool {
     digest.len() == 64
         && digest
             .bytes()

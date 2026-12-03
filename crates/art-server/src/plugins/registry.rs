@@ -8,7 +8,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::manifest::{valid_id, validate_manifest, PermissionScopes, Platform, PluginManifest};
-use super::marketplace::{parse_index, MarketplaceIndex};
+use super::marketplace::{parse_index, valid_sha256, MarketplaceIndex};
 use super::PluginError;
 
 const MAX_PACKAGE_BYTES: usize = 16 * 1024 * 1024;
@@ -292,12 +292,21 @@ impl PluginService {
         &self,
         id: &str,
         approved: &PermissionScopes,
+        expected_sha256: Option<&str>,
     ) -> Result<InstalledPlugin, PluginError> {
         check_id(id)?;
         self.mutate(|transaction| {
             let mut installed = get(transaction, id)?.ok_or(PluginError::NotFound)?;
             if installed.blocked {
                 return Err(PluginError::Blocked);
+            }
+            if let Some(expected_sha256) = expected_sha256 {
+                if !valid_sha256(expected_sha256) {
+                    return Err(PluginError::InvalidManifest("expected_sha256"));
+                }
+                if expected_sha256 != installed.sha256 {
+                    return Err(PluginError::Changed);
+                }
             }
             if &installed.manifest.permissions != approved {
                 return Err(PluginError::Scope);

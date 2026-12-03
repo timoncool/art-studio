@@ -5,6 +5,72 @@ use serde_json::json;
 const ANIMATION: &str = include_str!("../../../art-plugin-animation/plugin.json");
 const PACKAGE: &[u8] = b"opaque synthetic archive";
 
+#[test]
+fn approval_pin_matches_the_current_package_even_after_same_version_reinstall() {
+    let root = tempfile::tempdir().unwrap();
+    let service = PluginService::new(root.path().to_path_buf());
+    let permissions = manifest().permissions;
+    let previous = service.install(package(manifest(), PACKAGE)).unwrap();
+    service.uninstall("animation").unwrap();
+    let current = service
+        .install(package(manifest(), b"replacement archive"))
+        .unwrap();
+    assert_eq!(current.manifest.version, previous.manifest.version);
+    assert_eq!(current.manifest.permissions, previous.manifest.permissions);
+    assert_ne!(current.sha256, previous.sha256);
+
+    for (pin, error) in [
+        (previous.sha256.as_str(), PluginError::Changed),
+        ("ABC", PluginError::InvalidManifest("expected_sha256")),
+    ] {
+        assert_eq!(
+            service
+                .enable("animation", &permissions, Some(pin))
+                .unwrap_err(),
+            error
+        );
+        let unchanged = service.get("animation").unwrap();
+        assert!(!unchanged.enabled);
+        assert!(unchanged.approved_permissions.is_none());
+    }
+
+    let mut wrong_scope = permissions.clone();
+    wrong_scope.processes = !wrong_scope.processes;
+    assert_eq!(
+        service
+            .enable("animation", &wrong_scope, Some(&current.sha256))
+            .unwrap_err(),
+        PluginError::Scope
+    );
+    let enabled = service
+        .enable("animation", &permissions, Some(&current.sha256))
+        .unwrap();
+    assert!(enabled.enabled);
+    assert_eq!(enabled.approved_permissions.as_ref(), Some(&permissions));
+
+    service.disable("animation").unwrap();
+    assert!(
+        service
+            .enable("animation", &permissions, None)
+            .unwrap()
+            .enabled
+    );
+    service
+        .apply_blocklist(&BTreeSet::from(["animation".into()]))
+        .unwrap();
+    for pin in [
+        None,
+        Some(previous.sha256.as_str()),
+        Some(current.sha256.as_str()),
+    ] {
+        assert_eq!(
+            service.enable("animation", &permissions, pin).unwrap_err(),
+            PluginError::Blocked
+        );
+    }
+    assert!(!service.get("animation").unwrap().enabled);
+}
+
 fn manifest() -> PluginManifest {
     let mut manifest: PluginManifest = serde_json::from_str(ANIMATION).unwrap();
     manifest.permissions.network.insert(NetworkScope::Loopback);
@@ -69,7 +135,7 @@ fn indexed_install_requires_cached_exact_verified_release_and_preserves_existing
     assert!(service.list().unwrap().is_empty());
     assert!(!install("0.1.0", linux, PACKAGE).unwrap().enabled);
     service
-        .enable("animation", &manifest().permissions)
+        .enable("animation", &manifest().permissions, None)
         .unwrap();
     assert!(install("0.1.0", linux, PACKAGE).unwrap().enabled);
 
@@ -96,7 +162,7 @@ fn refresh_replaces_cache_and_blocklist_together_and_survives_reopen() {
     service
         .install_indexed("animation", "0.1.0", linux, PACKAGE.to_vec())
         .unwrap();
-    service.enable("animation", &approvals).unwrap();
+    service.enable("animation", &approvals, None).unwrap();
     service
         .refresh_index(&index("0.1.0", PACKAGE, &["animation"]))
         .unwrap();
@@ -114,7 +180,7 @@ fn refresh_replaces_cache_and_blocklist_together_and_survives_reopen() {
     assert!(installed.blocked);
     assert!(!installed.enabled);
     assert!(matches!(
-        reopened.enable("animation", &approvals),
+        reopened.enable("animation", &approvals, None),
         Err(PluginError::Blocked)
     ));
     assert!(matches!(
@@ -143,7 +209,7 @@ fn refresh_rolls_back_new_cache_and_blocks_when_disabling_fails() {
         )
         .unwrap();
     service
-        .enable("animation", &manifest().permissions)
+        .enable("animation", &manifest().permissions, None)
         .unwrap();
     service
         .open()
@@ -221,7 +287,7 @@ fn install_is_disabled_and_duplicate_is_idempotent_across_reopen() {
         .get("archive")
         .is_none());
     service
-        .enable("animation", &manifest().permissions)
+        .enable("animation", &manifest().permissions, None)
         .unwrap();
     drop(service);
 
@@ -256,21 +322,31 @@ fn requires_exact_permissions_and_reopens_disabled_blocked_records() {
     service.install(package(manifest(), PACKAGE)).unwrap();
     approvals.network.insert(NetworkScope::Internet);
     assert!(matches!(
-        service.enable("animation", &approvals),
+        service.enable("animation", &approvals, None),
         Err(PluginError::Scope)
     ));
     assert!(!service.get("animation").unwrap().enabled);
     approvals.network.remove(&NetworkScope::Internet);
     approvals.folders.clear();
     assert!(matches!(
-        service.enable("animation", &approvals),
+        service.enable("animation", &approvals, None),
         Err(PluginError::Scope)
     ));
 
     let approvals = manifest().permissions;
-    assert!(service.enable("animation", &approvals).unwrap().enabled);
+    assert!(
+        service
+            .enable("animation", &approvals, None)
+            .unwrap()
+            .enabled
+    );
     assert!(!service.disable("animation").unwrap().enabled);
-    assert!(service.enable("animation", &approvals).unwrap().enabled);
+    assert!(
+        service
+            .enable("animation", &approvals, None)
+            .unwrap()
+            .enabled
+    );
     service
         .apply_blocklist(&BTreeSet::from([
             "animation".into(),
@@ -281,7 +357,7 @@ fn requires_exact_permissions_and_reopens_disabled_blocked_records() {
 
     let reopened = PluginService::new(root.path().to_path_buf());
     assert!(matches!(
-        reopened.enable("animation", &approvals),
+        reopened.enable("animation", &approvals, None),
         Err(PluginError::Blocked)
     ));
     let blocked = reopened.get("animation").unwrap();
@@ -297,7 +373,12 @@ fn requires_exact_permissions_and_reopens_disabled_blocked_records() {
     assert!(reopened.get("animation").unwrap().blocked);
     reopened.apply_blocklist(&BTreeSet::new()).unwrap();
     assert!(!reopened.get("animation").unwrap().enabled);
-    assert!(reopened.enable("animation", &approvals).unwrap().enabled);
+    assert!(
+        reopened
+            .enable("animation", &approvals, None)
+            .unwrap()
+            .enabled
+    );
 }
 
 #[test]
