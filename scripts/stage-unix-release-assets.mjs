@@ -1,11 +1,11 @@
-import { copyFile, link, lstat, mkdtemp, rmdir, unlink } from 'node:fs/promises';
+import { copyFile, link, lstat, mkdtemp, readdir, rmdir, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const versionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const usage = [
   'Usage: node scripts/stage-unix-release-assets.mjs --staging <existing-dir> --version <version>',
-  '       (--deb <file> --appimage <file> | --dmg <file>)',
+  '       (--deb <file> --appimage <file> | --dmg <file> | --linux-bundle <dir> | --macos-bundle <dir>)',
   'Supply the built Linux x86-64 pair or the macOS Apple Silicon DMG. Existing files are never replaced.',
 ].join('\n');
 
@@ -21,6 +21,15 @@ async function removeIfSame(destination, temporary) {
   const original = await lstat(temporary, { bigint: true });
   const current = await lstatIfPresent(destination, { bigint: true });
   if (current?.dev === original.dev && current.ino === original.ino) await unlink(destination);
+}
+
+async function selectBundlePackage(bundle, format, suffix) {
+  const directory = join(bundle, format);
+  const matches = (await readdir(directory)).filter((name) => name.endsWith(suffix));
+  if (matches.length !== 1) {
+    throw new Error(directory + ': expected one package ending in ' + suffix + ', found ' + matches.length);
+  }
+  return join(directory, matches[0]);
 }
 
 async function stage(directory, assets) {
@@ -77,19 +86,32 @@ async function main() {
       deb: { type: 'string' },
       appimage: { type: 'string' },
       dmg: { type: 'string' },
+      'linux-bundle': { type: 'string' },
+      'macos-bundle': { type: 'string' },
       help: { type: 'boolean' },
     },
   });
-  const { staging, version, deb, appimage, dmg, help } = values;
+  const { staging, version, help, 'linux-bundle': linuxBundle, 'macos-bundle': macBundle } = values;
+  let { deb, appimage, dmg } = values;
   if (help) {
     console.log(usage);
     return;
   }
   const linux = !!deb && !!appimage && dmg === undefined;
   const mac = !!dmg && deb === undefined && appimage === undefined;
-  if (!staging || !version || version !== version.trim() || !versionPattern.test(version) || !(linux || mac)) throw new Error(usage);
+  const hasBundleOption = linuxBundle !== undefined || macBundle !== undefined;
+  const bundle = (linuxBundle === undefined && !!macBundle) || (macBundle === undefined && !!linuxBundle);
+  const validSource = hasBundleOption
+    ? bundle && deb === undefined && appimage === undefined && dmg === undefined
+    : linux || mac;
+  if (!staging || !version || version !== version.trim() || !versionPattern.test(version) || !validSource) throw new Error(usage);
 
-  const assets = linux
+  if (linuxBundle) {
+    deb = await selectBundlePackage(linuxBundle, 'deb', `_${version}_amd64.deb`);
+    appimage = await selectBundlePackage(linuxBundle, 'appimage', `_${version}_amd64.AppImage`);
+  }
+  if (macBundle) dmg = await selectBundlePackage(macBundle, 'dmg', `_${version}_aarch64.dmg`);
+  const assets = deb
     ? [[deb, `Art-Studio-${version}-linux-amd64-experimental.deb`],
       [appimage, `Art-Studio-${version}-linux-x86_64-experimental.AppImage`]]
     : [[dmg, `Art-Studio_${version}_aarch64.dmg`]];
