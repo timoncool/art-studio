@@ -232,3 +232,64 @@ describe("seed and size terms in Library search", () => {
     expect(originalSpan(parsed, { start: 6, end: 7 })).toEqual({ start: text.indexOf("|"), end: text.length });
   });
 });
+
+describe("recipe settings in Library search", () => {
+  it("combines exact recipe settings with the existing metadata, dates, and text expression", () => {
+    const text = 'steps:20-32 seed:0 sampler:"dpm plus" from:2026-07-10 cfg:75e-1 size:16:9 comet | "night city"';
+    const parsed = parseLibraryDateQueryWithSourceMap(text, now);
+    if ("error" in parsed) throw new Error(`Unexpected ${parsed.error} issue`);
+    const { sourceMap, ...query } = parsed;
+    expect(query).toEqual({
+      q: 'comet | "night city"', since: seconds(new Date(2026, 6, 10)), seed: "0", size: "16:9",
+      steps: "20-32", sampler: "dpm plus", cfg: "75e-1",
+    });
+    expect(sourceMap.segments).toHaveLength(3);
+    const pipe = text.indexOf("|");
+    expect(originalSpan(parsed, { start: 6, end: 7 })).toEqual({ start: pipe, end: pipe + 1 });
+  });
+
+  it.each([
+    ["1", "0"], ["4294967295", "0.3"], ["1-4294967295", "3e-1"], ["00020-00020", "1E+2"],
+    ["3-8", "3.4028234e38"], ["42", "1e-47"],
+  ])("preserves accepted steps %s and cfg %s spellings", (steps, cfg) => {
+    expect(parseLibraryDateQuery(`steps:${steps} cfg:${cfg}`, now)).toEqual({ q: "", steps, cfg });
+  });
+
+  it("decodes a complete sampler ID in double quotes and preserves exact UTF-8 IDs", () => {
+    const longest = "🦊".repeat(32);
+    for (const [typed, sampler] of [
+      ["euler", "euler"], ["ehr's", "ehr's"], [longest, longest],
+      ['"  dpm plus  "', "  dpm plus  "],
+      [JSON.stringify('a "quoted" \\ sampler'), 'a "quoted" \\ sampler'],
+    ]) {
+      expect(parseLibraryDateQuery(`sampler:${typed}`, now)).toEqual({ q: "", sampler });
+    }
+    const phrase = '"steps:20 sampler:euler cfg:7.5"';
+    expect(parseLibraryDateQuery(phrase, now)).toEqual({ q: phrase });
+  });
+
+  it.each([
+    ["steps", "steps:"], ["steps", "steps:0"], ["steps", "steps:4294967296"], ["steps", "steps:1-4294967296"],
+    ["steps", "steps:20-19"], ["steps", "steps:20-0"], ["steps", "steps:+20"], ["steps", "steps:1-2-3"],
+    ["cfg", "cfg:"], ["cfg", "cfg:-0"], ["cfg", "cfg:+1"], ["cfg", "cfg:.5"], ["cfg", "cfg:1."],
+    ["cfg", "cfg:01"], ["cfg", "cfg:1e-"], ["cfg", "cfg:NaN"], ["cfg", "cfg:Infinity"], ["cfg", "cfg:1e400"],
+    ["cfg", "cfg:3.40282347e38"], ["sampler", "sampler:"], ["sampler", 'sampler:" "'],
+    ["sampler", 'sampler:"dpm plus'], ["sampler", 'sampler:"euler"extra'],
+    ["sampler", 'sampler:"\\u0000"'], ["sampler", 'sampler:"\\ud800"'], ["sampler", `sampler:${"🦊".repeat(33)}`],
+  ])("rejects invalid %s settings at the full token (%s)", (error, token) => {
+    const before = "📷 comet ";
+    expect(parseLibraryDateQueryWithSourceMap(`${before}${token}`, now)).toEqual({
+      error, start: before.length, end: before.length + token.length,
+    });
+  });
+
+  it.each([
+    ["steps", "steps:20", "steps:20-32"], ["sampler", "sampler:euler", 'sampler:"dpm plus"'],
+    ["cfg", "cfg:7.5", "cfg:75e-1"],
+  ])("marks only the duplicate %s term", (error, first, second) => {
+    const before = `${first} 📷 `;
+    expect(parseLibraryDateQuery(`${before}${second} comet`, now)).toEqual({
+      error, start: before.length, end: before.length + second.length,
+    });
+  });
+});

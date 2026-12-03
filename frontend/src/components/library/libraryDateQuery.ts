@@ -1,6 +1,8 @@
-type DateQuery = { q: string; since?: number; until?: number; seed?: string; size?: string };
+type MetadataKey = "seed" | "size" | "steps" | "sampler" | "cfg";
+type QueryMetadata = Partial<Record<MetadataKey, string>>;
+type DateQuery = { q: string; since?: number; until?: number } & QueryMetadata;
 type Span = { start: number; end: number };
-type DateQueryError = Span & { error: "date" | "range" | "seed" | "size" };
+type DateQueryError = Span & { error: "date" | "range" | MetadataKey };
 type SourceSegment = Span & { queryStart: number; queryEnd: number };
 type MappedDateQuery = DateQuery & { sourceMap: { sourceLength: number; segments: SourceSegment[] } };
 const invalid = (error: DateQueryError["error"], span: Span): DateQueryError => ({ error, ...span });
@@ -8,6 +10,9 @@ const invalid = (error: DateQueryError["error"], span: Span): DateQueryError => 
 const RELATIVE_DAYS = new Map([["7d", 7], ["2w", 14], ["1m", 30]]);
 const MAX_SEED = "18446744073709551615";
 const MAX_SIZE_SIDE = "16384";
+const MAX_STEPS = "4294967295";
+const MAX_CFG = 3.4028234663852886e38;
+const utf8 = new TextEncoder();
 
 function decimalWithin(value: string, maximum: string, allowZero: boolean): boolean {
   if (!/^[0-9]+$/u.test(value)) return false;
@@ -21,6 +26,42 @@ function validSize(value: string): boolean {
   if (value === "landscape" || value === "portrait" || value === "square") return true;
   const sides = /^([0-9]+)[x:]([0-9]+)$/u.exec(value);
   return sides !== null && decimalWithin(sides[1], MAX_SIZE_SIDE, false) && decimalWithin(sides[2], MAX_SIZE_SIDE, false);
+}
+
+function validSteps(value: string): boolean {
+  const [min, max = min] = value.split("-", 2);
+  return /^[0-9]+(?:-[0-9]+)?$/u.test(value)
+    && decimalWithin(min, MAX_STEPS, false) && decimalWithin(max, MAX_STEPS, false)
+    && Number(min) <= Number(max);
+}
+
+function samplerId(raw: string): string | null {
+  let value: unknown = raw;
+  if (raw.startsWith('"')) {
+    try { value = JSON.parse(raw); } catch { return null; }
+  } else if (/["\s]/u.test(raw)) {
+    return null;
+  }
+  // Preserve the exact ID and reject values that URLSearchParams would replace.
+  if (typeof value !== "string" || !/[^\p{White_Space}]/u.test(value) || value.includes("\0")
+    || /[\uD800-\uDFFF]/u.test(value) || utf8.encode(value).length > 128) return null;
+  return value;
+}
+
+function validCfg(value: string): boolean {
+  if (!/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/u.test(value)) return false;
+  const cfg = Number(value);
+  return Number.isFinite(Math.fround(cfg)) && cfg <= MAX_CFG;
+}
+
+function metadataValue(key: MetadataKey, value: string): string | null {
+  switch (key) {
+    case "seed": return decimalWithin(value, MAX_SEED, true) ? value : null;
+    case "size": return validSize(value) ? value : null;
+    case "steps": return validSteps(value) ? value : null;
+    case "sampler": return samplerId(value);
+    case "cfg": return validCfg(value) ? value : null;
+  }
 }
 
 function* tokens(text: string) {
@@ -72,20 +113,15 @@ function parseDateQuery(text: string, now: Date, segments?: SourceSegment[]): Da
   const words: string[] = [];
   let since: number | undefined;
   let until: number | undefined;
-  let seed: string | undefined;
-  let size: string | undefined;
+  const metadata: QueryMetadata = {};
   for (const span of tokens(text)) {
     const token = text.slice(span.start, span.end);
-    if (token.startsWith("seed:")) {
-      const value = token.slice("seed:".length);
-      if (seed !== undefined || !decimalWithin(value, MAX_SEED, true)) return invalid("seed", span);
-      seed = value;
-      continue;
-    }
-    if (token.startsWith("size:")) {
-      const value = token.slice("size:".length);
-      if (size !== undefined || !validSize(value)) return invalid("size", span);
-      size = value;
+    const setting = /^(seed|size|steps|sampler|cfg):([\s\S]*)$/u.exec(token);
+    if (setting) {
+      const key = setting[1] as MetadataKey;
+      const value = metadataValue(key, setting[2]);
+      if (metadata[key] !== undefined || value === null) return invalid(key, span);
+      metadata[key] = value;
       continue;
     }
     const days = RELATIVE_DAYS.get(token);
@@ -116,8 +152,7 @@ function parseDateQuery(text: string, now: Date, segments?: SourceSegment[]): Da
     q: words.join(" "),
     ...(since === undefined ? {} : { since }),
     ...(until === undefined ? {} : { until }),
-    ...(seed === undefined ? {} : { seed }),
-    ...(size === undefined ? {} : { size }),
+    ...metadata,
   };
 }
 

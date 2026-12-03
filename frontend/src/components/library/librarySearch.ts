@@ -14,6 +14,9 @@ function libraryQuery(state: SearchState, projectId: string | null) {
   if (/[,|()"]/u.test(parsed.q)) query.syntax = "expression";
   if (parsed.seed !== undefined) query.seed = parsed.seed;
   if (parsed.size !== undefined) query.size = parsed.size;
+  if (parsed.steps !== undefined) query.steps = parsed.steps;
+  if (parsed.sampler !== undefined) query.sampler = parsed.sampler;
+  if (parsed.cfg !== undefined) query.cfg = parsed.cfg;
   if (parsed.since !== undefined) query.since = Math.max(query.since ?? parsed.since, parsed.since);
   if (parsed.until !== undefined) query.until = parsed.until;
   if (query.since !== undefined && query.until !== undefined && query.since > query.until) {
