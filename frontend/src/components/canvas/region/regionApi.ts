@@ -58,10 +58,12 @@ export type RegionOptions = {
   guidance?: number; sampler?: string; scheduler?: string; loras?: LoraRef[]; raw?: Record<string, unknown>;
 };
 type Edit = {
-  source_work: string; mask_input: string; pid: string; operation: Operation; options: RegionOptions;
+  source_work: string; source_input?: string; mask_input: string; pid: string; operation: Operation; options: RegionOptions;
   area: Area; point?: [number, number];
 };
-export type RegionRun = Omit<Edit, "mask_input"> & { kind: "region"; mask: Blob; size: Size; bounds: Bounds };
+export type RegionRun = Omit<Edit, "mask_input" | "source_input"> & {
+  kind: "region"; mask: Blob; composite?: Blob; size: Size; bounds: Bounds;
+};
 export type ExtendRun = {
   kind: "extend"; source_work: string; pid: string; recipe: Recipe; bounds: Bounds; size: Size; resize: Resize;
 };
@@ -71,7 +73,8 @@ type Check = { name: string; passed: boolean; value: number; limit: number };
 type Attempt = { step: string; checks: Check[] };
 export type Review = { step: string; check: string; value: number; limit: number };
 export type ReviewWork = Work & {
-  recipe: Work["recipe"] & { review?: Review; attempts?: Attempt[]; options?: RegionOptions; area?: Area; mask_input?: string; point?: [number, number] };
+  recipe: Work["recipe"] & { review?: Review; attempts?: Attempt[]; options?: RegionOptions; area?: Area;
+    mask_input?: string; source_input?: string; point?: [number, number] };
 };
 export type Outcome = { work: string; status: "accepted" | "to_check"; attempts: Attempt[] };
 export type Ticket = { jobs: string[]; task: string | null };
@@ -135,14 +138,21 @@ export const regionApi = {
       if (!task.units.length) throw new ApiError("result_invalid", "");
       return { task: task.id, jobs: task.units.map((unit) => unit.job_id) };
     }
-    const { source_work, pid, operation, options, area, point } = run;
-    const input = await art.addInput(run.mask);
-    requireSize(input, run.size);
+    const { source_work, composite, pid, operation, options, area, point } = run;
+    const upload = async (png: Blob): Promise<string> => {
+      signal.throwIfAborted();
+      const input = await art.addInput(png);
+      signal.throwIfAborted();
+      requireSize(input, run.size);
+      if (typeof input.id !== "string" || !input.id.trim()) throw new ApiError("result_invalid", "");
+      return input.id;
+    };
+    const mask_input = await upload(run.mask);
+    const edit: Edit = { source_work, mask_input, pid, operation, options, area, point };
+    if (composite !== undefined) edit.source_input = await upload(composite);
     signal.throwIfAborted();
     // Once submitted, read the answer even if the watcher closes so the job id is not lost.
-    const answer = await json<{ job_id: string }>("/region/edit", undefined, {
-      source_work, mask_input: input.id, pid, operation, options, area, point,
-    } satisfies Edit);
+    const answer = await json<{ job_id: string }>("/region/edit", undefined, edit);
     return { task: null, jobs: [answer.job_id] };
   },
   watch: (job: string, update: (event: Progress) => void, signal: AbortSignal) => api.watchJob(job, update, signal),
