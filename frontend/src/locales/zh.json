@@ -2933,7 +2933,15 @@
       "copies": "此文件的其他副本：{{count}}",
       "page": "目录中的页面",
       "show": "在“我的”中显示",
-      "noExamples": "此文件没有保存示例。"
+      "noExamples": "此文件没有保存示例。",
+      "sourceLink": {
+        "find": "查找说明",
+        "confirm": "确认版本",
+        "disconnect": "解除与来源的关联",
+        "option": "{{name}}（版本：{{version}}）",
+        "resultMissing": "未找到与此文件匹配的版本。",
+        "resultFailed": "无法完成搜索：{{why}}"
+      }
     },
     "delete": {
       "title": "删除 {{name}}？",

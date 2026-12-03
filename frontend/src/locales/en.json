@@ -2958,7 +2958,15 @@
       "copies": "More copies of this file: {{count}}",
       "page": "Page in the catalogue",
       "show": "Show in Mine",
-      "noExamples": "No examples are kept with this file."
+      "noExamples": "No examples are kept with this file.",
+      "sourceLink": {
+        "find": "Find description",
+        "confirm": "Confirm version",
+        "disconnect": "Disconnect from source",
+        "option": "{{name}} — version {{version}}",
+        "resultMissing": "No matching version was found for this file.",
+        "resultFailed": "Could not complete the search: {{why}}"
+      }
     },
     "delete": {
       "title": "Delete {{name}}?",

@@ -2983,7 +2983,15 @@
       "copies": "Autres copies de ce fichier : {{count}}",
       "page": "Page dans le catalogue",
       "show": "Afficher dans Mes modèles",
-      "noExamples": "Aucun exemple n'est conservé avec ce fichier."
+      "noExamples": "Aucun exemple n'est conservé avec ce fichier.",
+      "sourceLink": {
+        "find": "Chercher la description",
+        "confirm": "Confirmer la version",
+        "disconnect": "Dissocier du site d'origine",
+        "option": "{{name}} · Version {{version}}",
+        "resultMissing": "Aucune correspondance trouvée pour ce fichier.",
+        "resultFailed": "La recherche n'a pas pu aboutir : {{why}}"
+      }
     },
     "delete": {
       "title": "Supprimer {{name}} ?",

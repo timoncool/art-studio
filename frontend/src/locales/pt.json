@@ -2983,7 +2983,15 @@
       "copies": "Outras cópias deste arquivo: {{count}}",
       "page": "Página no catálogo",
       "show": "Mostrar em Meus",
-      "noExamples": "Nenhum exemplo foi guardado com este arquivo."
+      "noExamples": "Nenhum exemplo foi guardado com este arquivo.",
+      "sourceLink": {
+        "find": "Buscar descrição",
+        "confirm": "Confirmar versão",
+        "disconnect": "Desvincular do site de origem",
+        "option": "{{name}} · Versão {{version}}",
+        "resultMissing": "Nenhuma correspondência encontrada para este arquivo.",
+        "resultFailed": "Não foi possível concluir a busca: {{why}}"
+      }
     },
     "delete": {
       "title": "Excluir {{name}}?",
