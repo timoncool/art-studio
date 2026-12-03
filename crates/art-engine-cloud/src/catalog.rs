@@ -68,6 +68,11 @@ struct ExactTariff {
     usd_per_input_image: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ConfirmedRequestQuote {
+    pub(crate) amount_microusd: u64,
+}
+
 impl ExactTariff {
     fn new(
         provider: Provider, model: &str, usd_per_output: String, usd_per_input_image: Option<String>,
@@ -495,6 +500,65 @@ mod exact_tariff_snapshot_tests {
         let restored = CloudCatalog::from_snapshot(&catalog.to_snapshot().unwrap()).unwrap();
         assert_eq!(restored.model(FAMILY).unwrap().snapshot.exact_tariff, Some(tariff));
         assert_eq!(approximate(&restored), approximate(&read(&document(1))));
+    }
+
+    #[test]
+    fn confirmed_v2_quote_rounds_the_same_as_the_settlement_decimal() {
+        for (rate, expected) in [("0.000123", 123), ("0.0001231", 124)] {
+            let mut v2 = document(2);
+            v2["models"][0]["exact_tariff"] = json!({
+                "provider":"openrouter","model":"fixture/paint","usd_per_output":rate
+            });
+            let catalog = read(&v2);
+            let model = catalog.model(FAMILY).unwrap();
+            let request = Request::new(FAMILY, Operation::Create, "fixture", 64, 64, 1, 1);
+            model.validate(&request).unwrap();
+            let values = model.values(&request).unwrap();
+            let quote = model.confirmed_request_quote(&values, &request).unwrap();
+            assert_eq!(quote.amount_microusd, expected);
+            assert_eq!(crate::spend::Decimal::parse(rate).unwrap().microusd(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn confirmed_v2_quote_charges_for_sent_image_inputs_and_keeps_legacy_fallback() {
+        let mut v2 = document(2);
+        v2["models"][0]["operations"] = json!(["edit"]);
+        v2["models"][0]["form"]["fields"].as_array_mut().unwrap().push(json!({
+            "key":"input_references","label":"References","type":"media","media":"image",
+            "min":0,"max":1,"list":true,"role":"reference"
+        }));
+        v2["models"][0]["exact_tariff"] = json!({
+            "provider":"openrouter","model":"fixture/paint","usd_per_output":"0.000123",
+            "usd_per_input_image":"0.0000005"
+        });
+        let mut request = Request::new(FAMILY, Operation::Edit, "fixture", 64, 64, 1, 1);
+        request.source = Some(art_engine_api::Source {
+            image: art_engine_api::Pixels::filled(64, 64, 3, 0),
+            strength: 1.0,
+        });
+        let catalog = read(&v2);
+        let model = catalog.model(FAMILY).unwrap();
+        let mut values = model.values(&request).unwrap();
+        assert_eq!(
+            model.confirmed_request_quote(&values, &request),
+            Some(ConfirmedRequestQuote { amount_microusd: 124 }),
+        );
+        values.remove("input_references");
+        assert_eq!(model.confirmed_request_quote(&values, &request), None);
+
+        v2["models"][0]["exact_tariff"].as_object_mut().unwrap().remove("usd_per_input_image");
+        let missing = read(&v2);
+        let missing = missing.model(FAMILY).unwrap();
+        let values = missing.values(&request).unwrap();
+        assert_eq!(missing.confirmed_request_quote(&values, &request), None);
+        let old_estimate = missing.quote(&values, &request).unwrap();
+        assert_eq!(old_estimate.estimated_microusd, Some(10_000));
+        v2["version"] = json!(1);
+        let legacy = read(&v2);
+        let legacy = legacy.model(FAMILY).unwrap();
+        assert_eq!(legacy.confirmed_request_quote(&values, &request), None);
+        assert_eq!(legacy.quote(&values, &request).unwrap(), old_estimate);
     }
 
     #[test]
@@ -1974,6 +2038,85 @@ impl Model {
         Ok(values)
     }
 
+    /// Prices one validated request from the original decimal schedule.
+    /// This is separate from the historical estimate used by the ledger cap.
+    pub(crate) fn confirmed_request_quote(
+        &self, values: &Map<String, Value>, request: &Request,
+    ) -> Option<ConfirmedRequestQuote> {
+        let rate = self.snapshot.exact_tariff.as_ref()?;
+        if request.family != self.family_id() || !self.supports(request.operation) {
+            return None;
+        }
+        let payload = match self.provider() {
+            Provider::Openrouter => openrouter::build(self.form(), values),
+            Provider::Fal => fal::build_input(values),
+            Provider::Runware => runware_task(self, values, VALIDATION_TASK_ID).ok()?,
+            Provider::Local => return None,
+        };
+        let one = json!(1);
+        if self.provider() == Provider::Openrouter && payload.get("n").is_some_and(|n| n != &one) {
+            return None;
+        }
+        for (key, expected) in self.output_counts.as_ref()? {
+            if expected != &one || values.get(key) != Some(&one)
+                || payload_field(&payload, key) != Some(&one)
+            {
+                return None;
+            }
+        }
+        if let Some(field) = self.field(Binding::Count) {
+            let mapped = values.get(&field.key);
+            if mapped.is_some_and(|count| count != &one)
+                || payload_field(&payload, &field.key) != mapped
+            {
+                return None;
+            }
+        }
+
+        let mut actual_inputs = 0_u64;
+        for binding in [Binding::Source, Binding::Reference] {
+            let Some(field) = self.field(binding) else { continue };
+            let sent = payload_field(&payload, &field.key);
+            let mapped = values.get(&field.key);
+            match (self.provider(), mapped, sent) {
+                (_, None, None) => {}
+                (Provider::Openrouter, Some(Value::Array(inputs)), Some(Value::Array(sent)))
+                    if inputs.len() == sent.len()
+                        && inputs.iter().zip(sent).all(|(input, send)| {
+                            input.is_string() && send.pointer("/image_url/url") == Some(input)
+                        }) =>
+                {
+                    actual_inputs = actual_inputs.checked_add(u64::try_from(inputs.len()).ok()?)?;
+                }
+                (Provider::Fal | Provider::Runware, Some(mapped), Some(sent)) if mapped == sent => {
+                    let count = match mapped {
+                        Value::String(_) => 1,
+                        Value::Array(inputs) if inputs.iter().all(Value::is_string) => {
+                            u64::try_from(inputs.len()).ok()?
+                        }
+                        _ => return None,
+                    };
+                    actual_inputs = actual_inputs.checked_add(count)?;
+                }
+                _ => return None,
+            }
+        }
+        let expected_inputs = u64::try_from(request.references.len()).ok()?
+            .checked_add(u64::from(request.source.is_some()))?;
+        if actual_inputs != expected_inputs {
+            return None;
+        }
+
+        let input = match rate.usd_per_input_image.as_deref() {
+            Some(price) => Some((price, actual_inputs)),
+            None if actual_inputs == 0 || self.provider() == Provider::Fal => None,
+            None => return None,
+        };
+        let charges = std::iter::once((rate.usd_per_output.as_str(), 1)).chain(input);
+        let amount_microusd = crate::spend::quote_microusd(charges).ok()??;
+        Some(ConfirmedRequestQuote { amount_microusd })
+    }
+
     pub(crate) fn quote(&self, values: &Map<String, Value>, request: &Request) -> Result<Quote, CloudError> {
         let mut form = self.form().clone();
         let mut values = values.clone();
@@ -2017,6 +2160,15 @@ impl Model {
         let route_is_quoted = self.provider() != Provider::Openrouter || self.snapshot.openrouter_uniform_price;
         Ok(Quote { estimated_microusd: Some(estimated_microusd), exact: estimate.exact && known_units && route_is_quoted && form.price.note.is_none() })
     }
+}
+
+fn payload_field<'a>(payload: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
+    if let Some(value) = payload.get(key) {
+        return Some(value);
+    }
+    let mut path = key.split('.');
+    let first = payload.get(path.next()?)?;
+    path.try_fold(first, |value, segment| value.get(segment))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
