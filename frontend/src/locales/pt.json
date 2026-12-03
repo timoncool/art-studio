@@ -895,7 +895,7 @@
       "unrecorded": "O último prompt não entrou no histórico: {{detail}}. As imagens são criadas mesmo assim."
     },
     "parts": {
-      "auto": "Auto",
+      "auto": "Automático",
       "choiceMissing": "O componente selecionado não está disponível. Escolha Auto ou outro arquivo.",
       "choiceMissingOption": "Componente indisponível",
       "choiceFailed": "Não foi possível salvar o componente selecionado. Tente novamente.",
