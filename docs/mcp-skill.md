@@ -61,7 +61,15 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Local plugins: `plugins_list`, `plugin_get`, `plugin_manifest_validate`, `plugin_marketplace_list`,
   `plugin_marketplace_refresh`, `plugin_install`, `plugin_enable`, `plugin_disable` and `plugin_uninstall`.
   Refresh accepts a local index. Installs require bytes that match the indexed size and SHA-256. Newly installed
-  entries are disabled until the exact declared permissions are approved. These tools do not launch plugins.
+  entries are disabled until the exact declared permissions are approved. Before replacement or rollback, read
+  the installed `sha256` with `plugin_get` (REST: `GET /plugins/{id}`) and obtain explicit approval for the
+  operation. For rollback, show the user the saved `previous_package` version and SHA-256 before asking.
+  Use `plugin_install` (REST: `POST /plugins/install`) with `id`, `expected_sha256` set to the installed
+  digest, and `operation: "replace"` or `operation: "rollback"`. Replacement requires `version`, `platform`
+  and `archive_base64`, and clears approvals for the new package. Rollback requires `expected_snapshot_id`
+  from the same read's `previous_package.snapshot_id`. If either pin changed, read again and ask for new
+  approval. A successful rollback consumes the snapshot and restores its approvals. Both operations refuse
+  enabled or blocked plugins and leave the resulting package disabled. These tools do not launch plugins.
 - Saved scenarios: `pipelines_list`, `pipeline_get`, `pipeline_create` and `pipeline_update`. Updates require the current
   revision. Definitions store steps and pins and have no execution command.
 - Profile policy: `cloud_policy_get` and `cloud_policy_set` store the chosen routes for Create, Edit and Upscale.

@@ -243,3 +243,238 @@ async fn plugin_rest_and_mcp_share_the_local_registry() {
         StatusCode::NO_CONTENT
     );
 }
+
+#[tokio::test]
+async fn an_explicit_replacement_and_rollback_preserve_the_pinned_package_on_failure() {
+    const A: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    const B: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+    const C: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    const INSTALL: &str = "/plugins/install";
+    const REFRESH: &str = "/plugins/marketplace/refresh";
+    const PLUGIN: &str = "/plugins/animation";
+
+    let root = tempfile::tempdir().unwrap();
+    let api = build_router(AppState::new(root.path()));
+    let manifest: Value = serde_json::from_str(ANIMATION).unwrap();
+    let original_index = local_index(&manifest);
+    let replacement_permissions = json!({"network":["loopback"], "folders":[], "processes":false});
+    let package_index = |version: &str, digest: &str, size: usize| {
+        let mut index = original_index.clone();
+        index["entries"][0]["manifest"]["version"] = json!(version);
+        index["entries"][0]["manifest"]["permissions"] = replacement_permissions.clone();
+        for release in index["entries"][0]["releases"].as_array_mut().unwrap() {
+            release["size"] = json!(size);
+            release["sha256"] = json!(digest);
+        }
+        index
+    };
+    let replacement_index = package_index("0.1.1", B, 5);
+    let third_index = package_index("0.1.2", C, 4);
+    let mut blocked_index = replacement_index.clone();
+    blocked_index["blocked_ids"] = json!(["animation"]);
+    let refresh = async |index: &Value| {
+        payload(post(&api, REFRESH, json!({"index":index})).await, StatusCode::OK).await;
+    };
+    let replace = |version: &str, encoded: &str, current: &str| {
+        json!({
+            "operation":"replace", "id":"animation", "version":version, "platform":"linux-x86_64",
+            "archive_base64":encoded, "expected_sha256":current
+        })
+    };
+    let rollback = |current: &str, snapshot: &Value| {
+        json!({"operation":"rollback", "id":"animation",
+            "expected_sha256":current, "expected_snapshot_id":snapshot})
+    };
+    let enable = async |sha256: &str, permissions: &Value| {
+        payload(
+            post(&api, "/plugins/animation/enable", json!({
+                "approved_permissions":permissions, "expected_sha256":sha256
+            })).await,
+            StatusCode::OK,
+        )
+        .await
+    };
+    let get_plugin = || async {
+        payload(send(&api, Method::GET, PLUGIN, Body::empty(), None).await, StatusCode::OK).await
+    };
+    let mcp = async |name: &str, arguments: Value| {
+        let response = payload(
+            post(&api, "/mcp", json!({
+                "jsonrpc":"2.0", "id":1, "method":"tools/call",
+                "params":{"name":name, "arguments":arguments}
+            }))
+            .await,
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(response["result"]["isError"], false, "{response}");
+        response["result"]["structuredContent"].clone()
+    };
+
+    refresh(&original_index).await;
+    payload(
+        post(&api, INSTALL, json!({
+            "id":"animation", "version":"0.1.0", "platform":"linux-x86_64", "archive_base64":"YWJj"
+        })).await,
+        StatusCode::OK,
+    ).await;
+    let enabled = enable(A, &manifest["permissions"]).await;
+    let replacement = replace("0.1.1", "aGVsbG8=", A);
+    refresh(&replacement_index).await;
+    let conflict = payload(post(&api, INSTALL, replacement.clone()).await, StatusCode::CONFLICT).await;
+    assert_eq!(conflict["error"], "plugins_conflict");
+    assert_eq!(get_plugin().await, enabled);
+    let original = payload(
+        post(&api, "/plugins/animation/disable", json!({})).await,
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(original["approved_permissions"], manifest["permissions"]);
+
+    let database = rusqlite::Connection::open(root.path().join("data/plugins.sqlite3")).unwrap();
+    let archive = || {
+        database
+            .query_row("SELECT archive FROM plugins WHERE id = ?1", ["animation"], |row| {
+                row.get::<_, Vec<u8>>(0)
+            })
+            .unwrap()
+    };
+    let mut implicit = replacement.clone();
+    implicit.as_object_mut().unwrap().remove("operation");
+    for (request, status, error) in [
+        (implicit, StatusCode::BAD_REQUEST, "plugins_invalid"),
+        (replace("0.1.1", "aGVsbG8=", B), StatusCode::CONFLICT, "plugins_changed"),
+        (replace("0.1.1", "YWJj", A), StatusCode::BAD_REQUEST, "plugins_integrity"),
+    ] {
+        assert_eq!(payload(post(&api, INSTALL, request).await, status).await["error"], error);
+        assert_eq!(get_plugin().await, original);
+        assert_eq!(archive().as_slice(), b"abc");
+    }
+
+    refresh(&blocked_index).await;
+    let blocked = get_plugin().await;
+    let denied = payload(post(&api, INSTALL, replacement.clone()).await, StatusCode::FORBIDDEN).await;
+    assert_eq!(denied["error"], "plugins_blocked");
+    assert_eq!(get_plugin().await, blocked);
+    assert_eq!(archive().as_slice(), b"abc");
+    refresh(&replacement_index).await;
+    assert_eq!(get_plugin().await, original);
+
+    let reject_write = "CREATE TRIGGER reject_write BEFORE UPDATE OF archive ON plugins
+                        BEGIN SELECT RAISE(ABORT, 'fixture'); END;";
+    database.execute_batch(reject_write).unwrap();
+    let failed = payload(
+        post(&api, INSTALL, replacement.clone()).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+    )
+    .await;
+    assert_eq!(failed["error"], "plugins_storage");
+    database.execute_batch("DROP TRIGGER reject_write").unwrap();
+    let absent = payload(
+        post(&api, INSTALL, rollback(A, &json!("absent"))).await,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    assert_eq!(absent["error"], "plugins_not_found");
+    assert_eq!(get_plugin().await, original);
+    assert_eq!(archive().as_slice(), b"abc");
+
+    let updated = mcp("plugin_install", replacement.clone()).await;
+    assert_eq!(updated["sha256"], B);
+    assert_eq!(updated["enabled"], false);
+    assert_eq!(updated["approved_permissions"], Value::Null);
+    assert_eq!(archive().as_slice(), b"hello");
+    let reviewed = mcp("plugin_get", json!({"id":"animation"})).await;
+    assert_eq!(reviewed, get_plugin().await);
+    assert_eq!(reviewed, updated);
+    let previous = &reviewed["previous_package"];
+    assert_eq!(previous["sha256"], A);
+    assert_eq!(previous["version"], "0.1.0");
+    let snapshot = &previous["snapshot_id"];
+    assert!(snapshot.is_string());
+    let approved_rollback = rollback(B, snapshot);
+    let denied = payload(post(&api, INSTALL, rollback(A, snapshot)).await, StatusCode::CONFLICT).await;
+    assert_eq!(denied["error"], "plugins_changed");
+    let missing_pin = json!({"operation":"rollback", "id":"animation", "expected_sha256":B});
+    let denied = payload(post(&api, INSTALL, missing_pin).await, StatusCode::BAD_REQUEST).await;
+    assert_eq!(denied["error"], "plugins_invalid");
+    assert_eq!(get_plugin().await, updated);
+
+    let enabled = enable(B, &replacement_permissions).await;
+    let denied = payload(post(&api, INSTALL, approved_rollback.clone()).await, StatusCode::CONFLICT).await;
+    assert_eq!(denied["error"], "plugins_conflict");
+    assert_eq!(get_plugin().await, enabled);
+    refresh(&blocked_index).await;
+    let blocked = get_plugin().await;
+    assert_eq!(blocked["blocked"], true);
+    let denied = payload(post(&api, INSTALL, approved_rollback.clone()).await, StatusCode::FORBIDDEN).await;
+    assert_eq!(denied["error"], "plugins_blocked");
+    assert_eq!(get_plugin().await, blocked);
+    refresh(&replacement_index).await;
+    let before_rollback = get_plugin().await;
+    assert_eq!(before_rollback["approved_permissions"], replacement_permissions);
+    assert_eq!(before_rollback["enabled"], false);
+
+    for (trigger, drop_trigger) in [
+        (reject_write, "DROP TRIGGER reject_write"),
+        ("CREATE TRIGGER reject_consume BEFORE DELETE ON previous_plugin_packages
+          BEGIN SELECT RAISE(ABORT, 'fixture'); END;", "DROP TRIGGER reject_consume"),
+    ] {
+        database.execute_batch(trigger).unwrap();
+        let failed = payload(
+            post(&api, INSTALL, approved_rollback.clone()).await,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        )
+        .await;
+        assert_eq!(failed["error"], "plugins_storage");
+        assert_eq!(get_plugin().await, before_rollback);
+        assert_eq!(archive().as_slice(), b"hello");
+        database.execute_batch(drop_trigger).unwrap();
+    }
+
+    assert_eq!(mcp("plugin_install", approved_rollback).await, original);
+    assert_eq!(get_plugin().await, original);
+    assert_eq!(archive().as_slice(), b"abc");
+    let consumed = payload(post(&api, INSTALL, rollback(A, snapshot)).await, StatusCode::NOT_FOUND).await;
+    assert_eq!(consumed["error"], "plugins_not_found");
+
+    payload(post(&api, INSTALL, replacement).await, StatusCode::OK).await;
+    let reviewed = get_plugin().await;
+    assert_eq!(reviewed["sha256"], B);
+    assert_eq!(reviewed["previous_package"]["sha256"], A);
+    let snapshot = &reviewed["previous_package"]["snapshot_id"];
+    assert!(snapshot.is_string());
+    let approved_rollback = rollback(B, snapshot);
+    refresh(&third_index).await;
+    let replace_with_third = replace("0.1.2", "dGVzdA==", B);
+    database.execute_batch(reject_write).unwrap();
+    let failed = payload(
+        post(&api, INSTALL, replace_with_third.clone()).await,
+        StatusCode::INTERNAL_SERVER_ERROR,
+    )
+    .await;
+    assert_eq!(failed["error"], "plugins_storage");
+    assert_eq!(get_plugin().await, reviewed);
+    assert_eq!(archive().as_slice(), b"hello");
+    database.execute_batch("DROP TRIGGER reject_write").unwrap();
+    payload(post(&api, INSTALL, replace_with_third).await, StatusCode::OK).await;
+    refresh(&replacement_index).await;
+    let after_cycle = payload(
+        post(&api, INSTALL, replace("0.1.1", "aGVsbG8=", C)).await,
+        StatusCode::OK,
+    ).await;
+    assert_eq!(after_cycle["sha256"], B);
+    assert_eq!(after_cycle["previous_package"]["sha256"], C);
+    assert_ne!(&after_cycle["previous_package"]["snapshot_id"], snapshot);
+    let stale = payload(post(&api, INSTALL, approved_rollback).await, StatusCode::CONFLICT).await;
+    assert_eq!(stale["error"], "plugins_changed");
+    assert_eq!(get_plugin().await, after_cycle);
+    assert_eq!(archive().as_slice(), b"hello");
+
+    let fresh = rollback(B, &after_cycle["previous_package"]["snapshot_id"]);
+    let restored = payload(post(&api, INSTALL, fresh).await, StatusCode::OK).await;
+    assert_eq!(restored["sha256"], C);
+    assert_eq!(restored["enabled"], false);
+    assert!(restored.get("previous_package").is_none());
+    assert_eq!(archive().as_slice(), b"test");
+}

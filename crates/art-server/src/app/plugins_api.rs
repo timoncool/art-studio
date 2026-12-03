@@ -38,6 +38,39 @@ struct InstallBody {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ReplaceBody {
+    id: String,
+    version: String,
+    platform: Platform,
+    archive_base64: String,
+    expected_sha256: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RollbackBody {
+    id: String,
+    expected_sha256: String,
+    expected_snapshot_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "operation", rename_all = "snake_case")]
+enum InstallOperation {
+    Install(InstallBody),
+    Replace(ReplaceBody),
+    Rollback(RollbackBody),
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum InstallRequest {
+    Explicit(InstallOperation),
+    Install(InstallBody),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct EnableBody {
     approved_permissions: PermissionScopes,
     #[serde(default, deserialize_with = "present_digest")]
@@ -243,23 +276,52 @@ pub(super) async fn install(State(state): State<AppState>, request: Request) -> 
     if !guard::local_origin(request.headers()) {
         return guard::foreign_origin();
     }
-    let body: InstallBody = match json_body(request.into_body(), MAX_BASE64_BYTES + 4096).await {
+    let request: InstallRequest = match json_body(request.into_body(), MAX_BASE64_BYTES + 4096).await {
         Ok(body) => body,
         Err(response) => return response,
     };
-    let Some(encoded) = body.archive_base64 else {
-        return failed(PluginError::MarketplaceUnavailable);
+    let operation = match request {
+        InstallRequest::Explicit(operation) => operation,
+        InstallRequest::Install(body) => InstallOperation::Install(body),
     };
-    let bytes = match archive_bytes(&encoded) {
-        Ok(bytes) => bytes,
-        Err(response) => return response,
+    let result = match operation {
+        InstallOperation::Install(body) => {
+            let Some(encoded) = body.archive_base64 else {
+                return failed(PluginError::MarketplaceUnavailable);
+            };
+            let bytes = match archive_bytes(&encoded) {
+                Ok(bytes) => bytes,
+                Err(response) => return response,
+            };
+            run(state, move |service| {
+                service.install_indexed(&body.id, &body.version, body.platform, bytes)
+            })
+            .await
+        }
+        InstallOperation::Replace(body) => {
+            let bytes = match archive_bytes(&body.archive_base64) {
+                Ok(bytes) => bytes,
+                Err(response) => return response,
+            };
+            run(state, move |service| {
+                service.replace_indexed(
+                    &body.id,
+                    &body.version,
+                    body.platform,
+                    bytes,
+                    &body.expected_sha256,
+                )
+            })
+            .await
+        }
+        InstallOperation::Rollback(body) => {
+            run(state, move |service| {
+                service.rollback(&body.id, &body.expected_sha256, &body.expected_snapshot_id)
+            })
+            .await
+        }
     };
-    answer(
-        run(state, move |service| {
-            service.install_indexed(&body.id, &body.version, body.platform, bytes)
-        })
-        .await,
-    )
+    answer(result)
 }
 
 pub(super) async fn enable(

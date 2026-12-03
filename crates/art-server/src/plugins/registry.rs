@@ -21,6 +21,14 @@ const SCHEMA: &str = "
         approved_permissions TEXT,
         enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1))
     );
+    CREATE TABLE IF NOT EXISTS previous_plugin_packages (
+        id TEXT PRIMARY KEY,
+        snapshot_id TEXT NOT NULL,
+        manifest TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        archive BLOB NOT NULL,
+        approved_permissions TEXT
+    );
     CREATE TABLE IF NOT EXISTS blocked_plugins (id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS marketplace_cache (
         singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -28,9 +36,10 @@ const SCHEMA: &str = "
     );
 ";
 const METADATA_QUERY: &str = "
-    SELECT manifest, sha256, length(archive), approved_permissions, enabled,
-        EXISTS(SELECT 1 FROM blocked_plugins b WHERE b.id = p.id)
-    FROM plugins p
+    SELECT p.manifest, p.sha256, length(p.archive), p.approved_permissions, p.enabled,
+        EXISTS(SELECT 1 FROM blocked_plugins b WHERE b.id = p.id),
+        previous.snapshot_id, previous.sha256, json_extract(previous.manifest, '$.version')
+    FROM plugins p LEFT JOIN previous_plugin_packages previous ON previous.id = p.id
 ";
 
 /// An opaque archive whose length and digest were matched to its expected values.
@@ -67,6 +76,13 @@ impl VerifiedPackage {
 }
 
 #[derive(Debug, Serialize)]
+struct PreviousPackage {
+    snapshot_id: String,
+    sha256: String,
+    version: String,
+}
+
+#[derive(Debug, Serialize)]
 pub(crate) struct InstalledPlugin {
     pub(crate) manifest: PluginManifest,
     pub(crate) sha256: String,
@@ -74,6 +90,8 @@ pub(crate) struct InstalledPlugin {
     pub(crate) approved_permissions: Option<PermissionScopes>,
     pub(crate) enabled: bool,
     pub(crate) blocked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous_package: Option<PreviousPackage>,
 }
 
 pub(crate) struct PluginService {
@@ -112,6 +130,14 @@ fn decode<T: serde::de::DeserializeOwned>(index: usize, value: &str) -> rusqlite
 fn metadata(row: &Row<'_>) -> rusqlite::Result<InstalledPlugin> {
     let manifest: String = row.get(0)?;
     let grants: Option<String> = row.get(3)?;
+    let previous_package = match row.get::<_, Option<String>>(6)? {
+        Some(snapshot_id) => Some(PreviousPackage {
+            snapshot_id,
+            sha256: row.get(7)?,
+            version: row.get(8)?,
+        }),
+        None => None,
+    };
     Ok(InstalledPlugin {
         manifest: decode(0, &manifest)?,
         sha256: row.get(1)?,
@@ -122,6 +148,7 @@ fn metadata(row: &Row<'_>) -> rusqlite::Result<InstalledPlugin> {
             .transpose()?,
         enabled: row.get(4)?,
         blocked: row.get(5)?,
+        previous_package,
     })
 }
 
@@ -130,6 +157,24 @@ fn get(connection: &Connection, id: &str) -> Result<Option<InstalledPlugin>, Plu
         .query_row(&format!("{METADATA_QUERY} WHERE p.id = ?1"), [id], metadata)
         .optional()
         .map_err(storage)
+}
+
+fn require_disabled_package(
+    transaction: &Transaction<'_>,
+    id: &str,
+    expected_sha256: &str,
+) -> Result<InstalledPlugin, PluginError> {
+    let installed = get(transaction, id)?.ok_or(PluginError::NotFound)?;
+    if installed.blocked {
+        return Err(PluginError::Blocked);
+    }
+    if installed.sha256 != expected_sha256 {
+        return Err(PluginError::Changed);
+    }
+    if installed.enabled {
+        return Err(PluginError::Conflict);
+    }
+    Ok(installed)
 }
 
 fn cached_index(connection: &Connection) -> Result<MarketplaceIndex, PluginError> {
@@ -333,16 +378,7 @@ impl PluginService {
             return Err(PluginError::InvalidManifest("expected_sha256"));
         }
         self.mutate(|transaction| {
-            let installed = get(transaction, id)?.ok_or(PluginError::NotFound)?;
-            if installed.blocked {
-                return Err(PluginError::Blocked);
-            }
-            if installed.sha256 != expected_sha256 {
-                return Err(PluginError::Changed);
-            }
-            if installed.enabled {
-                return Err(PluginError::Conflict);
-            }
+            let installed = require_disabled_package(transaction, id, expected_sha256)?;
             let index = cached_index(transaction)?;
             let release = index
                 .lookup(id, version, platform)
@@ -353,13 +389,70 @@ impl PluginService {
                 return Err(PluginError::Conflict);
             }
             let manifest = serde_json::to_string(&package.manifest).map_err(storage)?;
-            transaction
+            let snapshot_id = uuid::Uuid::new_v4().simple().to_string();
+            let saved = transaction
+                .execute(
+                    "INSERT INTO previous_plugin_packages
+                        (id, snapshot_id, manifest, sha256, archive, approved_permissions)
+                     SELECT id, ?2, manifest, sha256, archive, approved_permissions FROM plugins
+                     WHERE id = ?1
+                     ON CONFLICT(id) DO UPDATE SET snapshot_id = excluded.snapshot_id,
+                        manifest = excluded.manifest, sha256 = excluded.sha256,
+                        archive = excluded.archive, approved_permissions = excluded.approved_permissions",
+                    params![id, snapshot_id],
+                )
+                .map_err(storage)?;
+            if saved != 1 {
+                return Err(storage("plugin rollback snapshot was not saved"));
+            }
+            let replaced = transaction
                 .execute(
                     "UPDATE plugins SET manifest = ?2, sha256 = ?3, archive = ?4,
                         approved_permissions = NULL, enabled = 0 WHERE id = ?1",
                     params![id, manifest, package.sha256, package.archive],
                 )
                 .map_err(storage)?;
+            if replaced != 1 {
+                return Err(storage("plugin package was not replaced"));
+            }
+            get(transaction, id)?.ok_or(PluginError::NotFound)
+        })
+    }
+
+    pub(crate) fn rollback(
+        &self,
+        id: &str,
+        expected_sha256: &str,
+        expected_snapshot_id: &str,
+    ) -> Result<InstalledPlugin, PluginError> {
+        check_id(id)?;
+        if !valid_sha256(expected_sha256) {
+            return Err(PluginError::InvalidManifest("expected_sha256"));
+        }
+        self.mutate(|transaction| {
+            let installed = require_disabled_package(transaction, id, expected_sha256)?;
+            let previous = installed.previous_package.ok_or(PluginError::NotFound)?;
+            if previous.snapshot_id != expected_snapshot_id {
+                return Err(PluginError::Changed);
+            }
+            let restored = transaction
+                .execute(
+                    "UPDATE plugins SET (manifest, sha256, archive, approved_permissions) =
+                        (SELECT manifest, sha256, archive, approved_permissions
+                         FROM previous_plugin_packages WHERE id = ?1),
+                        enabled = 0 WHERE id = ?1",
+                    [id],
+                )
+                .map_err(storage)?;
+            if restored != 1 {
+                return Err(storage("previous plugin package was not restored"));
+            }
+            let consumed = transaction
+                .execute("DELETE FROM previous_plugin_packages WHERE id = ?1", [id])
+                .map_err(storage)?;
+            if consumed != 1 {
+                return Err(storage("plugin rollback snapshot was not removed"));
+            }
             get(transaction, id)?.ok_or(PluginError::NotFound)
         })
     }
@@ -421,6 +514,9 @@ impl PluginService {
             if removed == 0 {
                 return Err(PluginError::NotFound);
             }
+            transaction
+                .execute("DELETE FROM previous_plugin_packages WHERE id = ?1", [id])
+                .map_err(storage)?;
             Ok(())
         })
     }

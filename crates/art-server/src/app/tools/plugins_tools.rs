@@ -42,17 +42,47 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "plugin_install",
-            description: "Store the explicitly requested plugin as disabled after matching the supplied base64 archive to the cached release's size and SHA-256.",
-            schema: || strict(object(json!({
-                "id": {"type": "string"}, "version": {"type": "string"},
-                "platform": {"enum": ["windows-x86_64", "linux-x86_64", "macos-aarch64"]},
-                "archive_base64": {"type": "string"},
-            }), &["id", "version", "platform"])),
+            description: "Install a verified indexed archive, explicitly replace a disabled plugin, or roll back to its saved previous package. Before replacing or rolling back, read the current SHA-256 with plugin_get and obtain explicit user approval for the operation. For rollback, show the previous_package version and SHA-256 and pass its snapshot_id from the same read. Neither operation enables the plugin.",
+            schema: || {
+                let mut schema = strict(object(json!({
+                    "id": {"type": "string"},
+                    "operation": {"enum": ["install", "replace", "rollback"]},
+                    "version": {"type": "string"},
+                    "platform": {"enum": ["windows-x86_64", "linux-x86_64", "macos-aarch64"]},
+                    "archive_base64": {"type": "string"},
+                    "expected_sha256": {
+                        "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$",
+                        "description": "SHA-256 of the currently installed package."
+                    },
+                    "expected_snapshot_id": {
+                        "type": "string",
+                        "description": "The previous_package.snapshot_id reviewed for rollback."
+                    },
+                }), &["id"]));
+                schema["oneOf"] = json!([
+                    {
+                        "properties": {"operation": {"const": "install"}, "expected_sha256": false, "expected_snapshot_id": false},
+                        "required": ["version", "platform"],
+                    },
+                    {
+                        "properties": {"operation": {"const": "replace"}, "expected_snapshot_id": false},
+                        "required": ["operation", "version", "platform", "archive_base64", "expected_sha256"],
+                    },
+                    {
+                        "properties": {
+                            "operation": {"const": "rollback"},
+                            "version": false, "platform": false, "archive_base64": false,
+                        },
+                        "required": ["operation", "expected_sha256", "expected_snapshot_id"],
+                    },
+                ]);
+                schema
+            },
             call: |args| post("/plugins/install".into(), body_without(args, &[])),
         },
         Tool {
             name: "plugin_get",
-            description: "Read installed plugin metadata and permission state.",
+            description: "Read installed plugin metadata, permission state, and the saved previous package when rollback is available.",
             schema: || strict(id_only("id", "Installed plugin id")),
             call: |args| get(format!("/plugins/{}", segment(&text(args, "id")?))),
         },
