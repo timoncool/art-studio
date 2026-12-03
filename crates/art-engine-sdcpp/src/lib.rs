@@ -1015,6 +1015,24 @@ mod tests {
         let plan = engine.plan(&whole, &request, &budget).unwrap();
         assert_eq!(plan.fit, Fit::Fits);
         assert!(!plan.strategy.is_empty());
+        // The arbiter selects the physical card and passes only its net allowance.
+        let cards = [(24 * GIB, 16 * GIB, 12 * GIB), (12 * GIB, 3 * GIB, GIB / 2)];
+        let selected_index = 1;
+        let (total, free, limit) = cards[selected_index];
+        let selected = MemoryBudget { vram_bytes: Some(total.min(free).min(limit)), ram_bytes: budget.ram_bytes };
+        let limited = engine.plan(&whole, &request, &selected).unwrap();
+        assert_eq!(limited.fit, Fit::DoesNotFit);
+        assert!(limited.vram_bytes > limit);
+        for wrongly_applied_budget in [total, free, cards[0].2] {
+            let roomy = MemoryBudget { vram_bytes: Some(wrongly_applied_budget), ..selected };
+            assert_eq!(engine.plan(&whole, &request, &roomy).unwrap().fit, Fit::Fits);
+        }
+        let low_free = GIB / 2;
+        let within_limit = 3 * GIB;
+        let busy = MemoryBudget { vram_bytes: Some(total.min(low_free).min(within_limit)), ..selected };
+        assert_eq!(engine.plan(&whole, &request, &busy).unwrap().fit, Fit::DoesNotFit);
+        let ignoring_free = MemoryBudget { vram_bytes: Some(total.min(within_limit)), ..busy };
+        assert_eq!(engine.plan(&whole, &request, &ignoring_free).unwrap().fit, Fit::Fits);
         let exact = MemoryBudget { vram_bytes: Some(plan.vram_bytes), ram_bytes: 0 };
         assert_eq!(engine.plan(&whole, &request, &exact).unwrap().fit, Fit::Fits);
         let short = MemoryBudget { vram_bytes: Some(plan.vram_bytes - 1), ..exact };

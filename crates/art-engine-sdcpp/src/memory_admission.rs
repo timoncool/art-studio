@@ -121,5 +121,20 @@ mod tests {
         assert_eq!(mib_to_bytes(1), Some(1_048_576));
         assert_eq!(mib_to_bytes(largest_mib), Some(largest_mib << 20));
         assert_eq!(mib_to_bytes(largest_mib + 1), None);
+        assert_eq!(
+            admit_budget(mib_to_bytes(largest_mib + 1), 1, 1),
+            Admission::Unknown
+        );
+    }
+
+    #[test]
+    fn a_saturated_total_cannot_admit_an_unrepresentable_requirement() {
+        let workspace = u64::MAX;
+        let weights = 1;
+        let displayed_total = workspace.saturating_add(weights);
+        assert_eq!(
+            admit_budget(Some(displayed_total), workspace, weights),
+            Admission::Insufficient
+        );
     }
 }
