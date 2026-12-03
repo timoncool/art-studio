@@ -1391,6 +1391,15 @@
     }
   },
   "scenarios": {
+    "rename": "重命名",
+    "renameSave": "保存名称",
+    "renameSaving": "正在保存名称…",
+    "renameFailed": "无法确认名称是否已更改。请重试或重新打开场景查看名称。",
+    "renameConflict": "场景在打开后已发生变化。请刷新后再试。",
+    "renameRefresh": "刷新场景",
+    "renameRefreshing": "正在刷新场景…",
+    "renameRefreshFailed": "无法加载最新版本。请重新刷新。",
+    "renameRefreshed": "已加载最新版本。",
     "newDraft": "新建场景",
     "draftName": "场景名称",
     "draftNameInvalid": "请输入更短的名称。",

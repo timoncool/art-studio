@@ -1405,6 +1405,15 @@
     }
   },
   "scenarios": {
+    "rename": "Rename",
+    "renameSave": "Save name",
+    "renameSaving": "Saving name…",
+    "renameFailed": "Could not confirm the name change. Try again or reopen the scenario to check its name.",
+    "renameConflict": "This scenario changed since you opened it. Refresh it before trying again.",
+    "renameRefresh": "Refresh scenario",
+    "renameRefreshing": "Refreshing scenario…",
+    "renameRefreshFailed": "Could not load the latest scenario. Try refreshing again.",
+    "renameRefreshed": "Latest version loaded.",
     "newDraft": "New scenario",
     "draftName": "Scenario name",
     "draftNameInvalid": "Enter a shorter name.",

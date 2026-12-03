@@ -1419,6 +1419,15 @@
     }
   },
   "scenarios": {
+    "rename": "Renommer",
+    "renameSave": "Enregistrer le nom",
+    "renameSaving": "Enregistrement du nom…",
+    "renameFailed": "Impossible de confirmer le changement de nom. Réessayez ou rouvrez le scénario pour vérifier son nom.",
+    "renameConflict": "Le scénario a changé depuis son ouverture. Actualisez-le avant de réessayer.",
+    "renameRefresh": "Actualiser le scénario",
+    "renameRefreshing": "Actualisation du scénario…",
+    "renameRefreshFailed": "Impossible de charger la dernière version. Actualisez de nouveau.",
+    "renameRefreshed": "Dernière version chargée.",
     "newDraft": "Nouveau scénario",
     "draftName": "Nom du scénario",
     "draftNameInvalid": "Choisissez un nom plus court.",

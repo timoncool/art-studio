@@ -1419,6 +1419,15 @@
     }
   },
   "scenarios": {
+    "rename": "Renomear",
+    "renameSave": "Salvar nome",
+    "renameSaving": "Salvando nome…",
+    "renameFailed": "Não foi possível confirmar a alteração. Tente novamente ou reabra o cenário para verificar o nome.",
+    "renameConflict": "O cenário mudou depois que você o abriu. Atualize antes de tentar novamente.",
+    "renameRefresh": "Atualizar cenário",
+    "renameRefreshing": "Atualizando cenário…",
+    "renameRefreshFailed": "Não foi possível carregar a versão mais recente. Tente atualizar de novo.",
+    "renameRefreshed": "Versão mais recente carregada.",
     "newDraft": "Novo cenário",
     "draftName": "Nome do cenário",
     "draftNameInvalid": "Digite um nome mais curto.",
