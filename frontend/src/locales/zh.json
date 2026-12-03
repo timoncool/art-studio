@@ -630,6 +630,9 @@
       "guideOf": "为 {{model}} 撰写提示词",
       "useExample": "使用",
       "suggestions": "建议",
+      "referenceMissing": "该图层已不可用。",
+      "referenceAmbiguous": "多个图层使用此名称。",
+      "referenceInvalid": "这条图层引用无效。",
       "kindTag": "标签",
       "kindWildcard": "列表",
       "avoid": "避免",
@@ -1127,6 +1130,7 @@
       "seedOtherSize": "同一种子，换个尺寸",
       "seedOtherSizeHint": "锁定当前图片的种子并打开尺寸菜单",
       "advanced": "高级",
+      "help": {"range": "范围 {{min}}–{{max}}", "defaultValue": "默认值 {{value}}", "enabledWhen": "当 {{name}} 为 {{value}} 时可用"},
       "changedN": "已更改：{{n}}",
       "asModel": "按模型设定",
       "loop": "直到我停止",
@@ -2044,6 +2048,8 @@
     "redo": "重做",
     "branches": "分支",
     "recovery": "恢复点",
+    "historyState": {"ancestor": "较早的步骤", "undone": "已撤销的步骤"},
+    "drop": {"mask": "松开以添加蒙版", "layer": "松开以添加图像图层", "invalidImage": "无法将此文件作为图像打开。"},
     "historyStep": "{{date}}：{{reason}}",
     "thumbnailFailed": "无法加载历史记录的缩略图。",
     "projectDocuments": "画布文档",
@@ -2455,6 +2461,7 @@
     "failed": "无法读取智能体状态"
   },
   "a11y": {
+    "fieldHelp": "字段帮助",
     "close": "关闭"
   },
   "bridge": {

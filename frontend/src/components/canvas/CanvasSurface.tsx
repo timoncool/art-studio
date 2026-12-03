@@ -1,6 +1,7 @@
-import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, type PointerEvent, type Ref } from "react";
+import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { canvasError, documentApi } from "./canvasApi";
+import { canvasDrop, type CanvasDropTextKey } from "./canvasDrop";
 import {
   centeredView, compositeOps, coversBounds, drawBrush, drawing, inBounds, isAttachedFilter, maskCoverage, renderDocument, toDocument,
   toViewport, visibleStageWidth, zoomAt, type CanvasView,
@@ -29,6 +30,7 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
   tab: CanvasTab; viewport: HTMLElement; inspector?: Element | null; onZoom?: (scale: number) => void; ref: Ref<SurfaceApi>;
 }) {
   const { t } = useTranslation();
+  const [dropTarget, setDropTarget] = useState<"raster" | "mask" | null>(null);
   const pixels = useRef<HTMLCanvasElement>(null);
   const outline = useRef<HTMLCanvasElement>(null);
   const latest = useRef(tab);
@@ -110,6 +112,7 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
   }
   const resized = useEffectEvent(() => { if (fitted.current) center(false); else schedule(); });
   const refresh = useEffectEvent(() => schedule());
+  const dropText = useEffectEvent((key: CanvasDropTextKey) => t(key));
   const wheel = useEffectEvent((event: WheelEvent) => {
     if (event.ctrlKey || gesture.current) return;
     event.preventDefault();
@@ -144,6 +147,30 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
   }));
 
   useLayoutEffect(() => { latest.current = tab; }, [tab]);
+  useLayoutEffect(() => {
+    const element = pixels.current;
+    if (!element) return;
+    const drop = canvasDrop({ key, pid, incarnation: tab.incarnation }, useCanvas.getState, (message) => dropText(message),
+      setDropTarget, (x, y) => toDocument(view.current, cssPoint(viewport, x, y), { left: 0, top: 0 }));
+    const unsubscribe = useCanvas.subscribe((next, previous) => {
+      if (next.active !== previous.active || next.tabs[key]?.incarnation !== previous.tabs[key]?.incarnation
+        || next.tabs[key]?.doc.pid !== previous.tabs[key]?.doc.pid) drop.abort();
+    });
+    element.addEventListener("dragover", drop.dragover);
+    element.addEventListener("dragleave", drop.clear);
+    element.addEventListener("drop", drop.drop);
+    window.addEventListener("dragend", drop.clear, true);
+    viewport.addEventListener("paste", drop.paste);
+    return () => {
+      unsubscribe();
+      drop.abort();
+      element.removeEventListener("dragover", drop.dragover);
+      element.removeEventListener("dragleave", drop.clear);
+      element.removeEventListener("drop", drop.drop);
+      window.removeEventListener("dragend", drop.clear, true);
+      viewport.removeEventListener("paste", drop.paste);
+    };
+  }, [key, pid, tab.incarnation, viewport]);
   useLayoutEffect(() => {
     const element = pixels.current;
     const images = cache.current;
@@ -327,6 +354,8 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
         onPointerDown={start} onPointerMove={move} onPointerUp={(event) => finish(event, true)}
         onPointerCancel={(event) => finish(event, false)} onLostPointerCapture={(event) => finish(event, false)} />
       <canvas ref={outline} className="cv-guides" aria-hidden="true" />
+      {dropTarget && <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-md bg-surface px-3 py-1 text-accent"
+        role="status">{t(dropTarget === "mask" ? "canvas.drop.mask" : "canvas.drop.layer")}</div>}
     </>
   );
 }

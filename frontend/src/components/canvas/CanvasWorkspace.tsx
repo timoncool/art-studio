@@ -3,13 +3,14 @@ import { useTranslation } from "react-i18next";
 import { Download, FolderOpen, Loader2, PanelRight, Scan, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { isPaletteOpen, isRecording, pressed, withKey } from "../../lib/keyStore";
-import { typingIn } from "../../lib/shortcuts";
+import { comboOf, typingIn } from "../../lib/shortcuts";
 import { currentProjectId } from "../projects/current";
 import CanvasLayers from "./CanvasLayers";
 import CanvasSurface, { type SurfaceApi } from "./CanvasSurface";
 import { canvasError } from "./canvasApi";
 import { drawing, encodePng } from "./canvasPixels";
 import { isCanvasConflict, useCanvas, useCanvasAvailability, type CanvasTab } from "./canvasStore";
+import { checkoutHistory } from "./historyRows";
 import type { CanvasAddonProps, CanvasHost } from "./canvasTypes";
 import "./canvas.css";
 
@@ -239,8 +240,17 @@ export default function CanvasWorkspace() {
     button?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
   const keys = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.defaultPrevented || event.repeat || typingIn(event.target) || event.target instanceof HTMLSelectElement || isPaletteOpen() || isRecording()) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || typingIn(event.target) || event.target instanceof HTMLSelectElement || isPaletteOpen() || isRecording()) return;
     if (!tab) return;
+    const combo = comboOf(event);
+    if (combo === "Ctrl+Z" || combo === "Ctrl+Shift+Z") {
+      if (event.target instanceof Element && event.target.closest("[data-key-area]") === event.currentTarget) {
+        event.stopPropagation();
+        if (!event.repeat && checkoutHistory(tab, { direction: event.shiftKey ? "redo" : "undo" })) event.preventDefault();
+      }
+      return;
+    }
+    if (event.repeat) return;
     const fit = pressed(event, "canvas-fit");
     if (fit || pressed(event, "canvas-actual")) {
       event.preventDefault();

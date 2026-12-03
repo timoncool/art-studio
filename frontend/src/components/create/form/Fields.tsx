@@ -67,7 +67,7 @@ export function RangeField({ model, field, label, hint, min, max, step, marks }:
     <div className="cr-field" onContextMenu={(event) => openFieldMenu(event, items)}>
       <div className="cr-field-head">
         <span className="cr-label">{label}</span>
-        {hint && <Hint text={hint} />}
+        {hint && <Hint label={label} text={hint} />}
         <FieldDot model={model} field={field} />
         <CompareButton field={field} values={[value, recommended]} name={label} />
         <span className="cr-grow" />
@@ -106,7 +106,7 @@ export function ChoiceField({ model, field, label, hint, names, own }: { model: 
     <div className="cr-field" onContextMenu={(event) => openFieldMenu(event, items)}>
       <div className="cr-field-head">
         <span className="cr-label">{label}</span>
-        {hint && <Hint text={hint} />}
+        {hint && <Hint label={label} text={hint} />}
         <FieldDot model={model} field={field} />
         <CompareButton field={field} values={[value, recommended]} name={label} />
       </div>

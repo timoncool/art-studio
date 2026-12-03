@@ -6,6 +6,7 @@ import { documentApi } from "./canvasApi";
 import { compositeOps, isAttachedFilter } from "./canvasPixels";
 import { canMoveLayer, useCanvas, type CanvasTab, type LayerInsertion } from "./canvasStore";
 import type { HistoryStep } from "./canvasTypes";
+import { canCheckoutHistory, checkoutHistory, historyRows, historyTarget } from "./historyRows";
 import CanvasAdjustment from "./adjustments/CanvasAdjustment";
 import TextLayers from "./adjust/TextLayers";
 
@@ -39,24 +40,26 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
     setDropTarget(null);
   };
   const patch = (id: string, change: Parameters<typeof store.patchLayer>[2]) => run(() => store.patchLayer(tab.key, id, change));
-  const choose = (step: string) => void store.checkout(tab.key, step).catch((error: unknown) => store.report(tab.key, error));
-  const parent = tab.history.steps.find((step) => step.id === tab.head)?.parent;
-  const children = tab.history.steps.filter((step) => step.parent === tab.head);
-  const chronological = (steps: HistoryStep[]) => [...steps].sort((a, b) => b.timestamp - a.timestamp);
+  const history = historyRows(tab);
+  const historyBlocked = !canCheckoutHistory(tab);
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "short", timeStyle: "medium" });
-  const historyItem = (step: HistoryStep) => {
+  const historyItem = (step: HistoryStep, state?: "current" | "ancestor" | "undone") => {
     const reason = REASONS.find((one) => one === step.reason);
     return (
-      <li key={step.id}>
-        <button type="button" className="cv-step" aria-current={tab.head === step.id ? "step" : undefined} disabled={editingLocked}
-          onClick={() => choose(step.id)}>
+      <li key={step.id} data-step-id={step.id} data-history-state={state}>
+        <button type="button" className="cv-step" aria-current={tab.head === step.id ? "step" : undefined} disabled={historyBlocked}
+          onClick={() => checkoutHistory(tab, { step: step.id })}>
           {step.thumbnail && <img key={step.thumbnail.hash} src={documentApi.mediaUrl(tab.doc.pid, tab.doc.id, step.thumbnail.hash)}
             alt="" loading="lazy" onError={() => {
               const live = useCanvas.getState();
               if (live.active === tab.key && live.tabs[tab.key]?.incarnation === tab.incarnation) store.report(tab.key, new Error(t("canvas.thumbnailFailed")));
             }} />}
-          <span>{t("canvas.historyStep", { reason: reason ? t(`canvas.reason.${reason}`) : step.reason,
-            date: date.format(new Date(step.timestamp * 1000)) })}</span>
+          <span>
+            {t("canvas.historyStep", { reason: reason ? t(`canvas.reason.${reason}`) : step.reason,
+              date: date.format(new Date(step.timestamp * 1000)) })}
+            {(state === "ancestor" || state === "undone") &&
+              <small className="cv-step-state">{t(`canvas.historyState.${state}`)}</small>}
+          </span>
         </button>
       </li>
     );
@@ -194,14 +197,14 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
       <section className="cv-pane" aria-label={t("canvas.history")}>
         <div className="cv-pane-heading">
           <h2>{t("canvas.history")}</h2>
-          <button type="button" className="cr-chip cr-small" {...named(t("canvas.undo"))} disabled={!parent || editingLocked || tab.generation !== tab.saved}
-            onClick={() => { if (parent) choose(parent); }}><Undo2 size={14} /></button>
-          <button type="button" className="cr-chip cr-small" {...named(t("canvas.redo"))} disabled={children.length !== 1 || editingLocked || tab.generation !== tab.saved}
-            onClick={() => choose(children[0].id)}><Redo2 size={14} /></button>
+          <button type="button" className="cr-chip cr-small" {...named(t("canvas.undo"))} disabled={historyBlocked || !historyTarget(tab, "undo")}
+            onClick={() => checkoutHistory(tab, { direction: "undo" })}><Undo2 size={14} /></button>
+          <button type="button" className="cr-chip cr-small" {...named(t("canvas.redo"))} disabled={historyBlocked || !historyTarget(tab, "redo")}
+            onClick={() => checkoutHistory(tab, { direction: "redo" })}><Redo2 size={14} /></button>
         </div>
-        {children.length > 1 && <div className="cv-history-subset"><b>{t("canvas.branches")}</b><ul>{chronological(children).map(historyItem)}</ul></div>}
-        {tab.history.points.length > 0 && <div className="cv-history-subset"><b>{t("canvas.recovery")}</b><ul>{chronological(tab.history.points).map(historyItem)}</ul></div>}
-        <ul>{chronological(tab.history.steps).map(historyItem)}</ul>
+        {history.children.length > 1 && <div className="cv-history-subset"><b>{t("canvas.branches")}</b><ul>{history.children.map((step) => historyItem(step, "undone"))}</ul></div>}
+        {history.points.length > 0 && <div className="cv-history-subset"><b>{t("canvas.recovery")}</b><ul>{history.points.map((step) => historyItem(step))}</ul></div>}
+        <ul>{history.steps.map(({ step, state }) => historyItem(step, state))}</ul>
       </section>
     </aside>
   );

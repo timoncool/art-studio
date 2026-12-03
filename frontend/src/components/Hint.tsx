@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { HelpCircle } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useEscapeLayer } from "../lib/escape";
 
 const WIDTH = 280;
@@ -55,8 +56,9 @@ function useTip(text: string) {
       window.removeEventListener("scroll", measure, true);
     };
   }, [open]);
-  const popup = open && place && createPortal(
-    <span id={id} role="tooltip" style={place}
+  const visible = open && place !== null;
+  const popup = createPortal(
+    <span id={id} role={visible ? "tooltip" : undefined} hidden={!visible} style={place ?? undefined}
       className="fixed z-[90] pointer-events-none box-border wrap-anywhere rounded-lg border border-[var(--color-border)] bg-[var(--color-overlay)] px-2.5 py-1.5 text-[12px] leading-snug text-[var(--color-text)] normal-case tracking-normal font-normal shadow-xl anim-pop">
       {text}
     </span>,
@@ -81,20 +83,22 @@ function useTip(text: string) {
 
 /** A faint «?» beside a label, a toggle or a list, which have no hover of their own: hover, focus or a tap opens what
  * the control does and how it works. */
-export default function Hint({ text }: { text: string }) {
+export default function Hint({ text, label }: { text: string; label?: string }) {
+  const { t } = useTranslation();
   const { open, activate, anchor, id, popup, events } = useTip(text);
+  const name = t("a11y.fieldHelp");
   return (
     <>
-      <span ref={anchor} tabIndex={0} role="button" aria-label={text} aria-describedby={open ? id : undefined} {...events}
-        onClick={(event) => { event.preventDefault(); event.stopPropagation(); activate(); }}
+      <span ref={anchor} tabIndex={0} role="button" aria-label={label ? `${name}: ${label}` : text} aria-describedby={label || open ? id : undefined} {...events}
+        onClickCapture={(event) => { event.preventDefault(); event.stopPropagation(); activate(); }}
         onKeyDown={(event) => {
           if (event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();
           event.stopPropagation();
           if (!event.repeat) activate();
         }}
-        className={`hint-mark cursor-help inline-flex align-middle rounded-full transition hover:opacity-100 hover:text-[var(--color-accent-2)] focus-visible:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--color-accent)] ${open ? "opacity-100 text-[var(--color-accent-2)]" : "opacity-40 text-[var(--color-muted)]"}`}>
-        <HelpCircle size={12} />
+        className={`hint-mark cursor-help inline-flex align-middle rounded-full p-1.5 transition hover:opacity-100 hover:text-[var(--color-accent-2)] focus-visible:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--color-accent)] ${open ? "opacity-100 text-[var(--color-accent-2)]" : "opacity-40 text-[var(--color-muted)]"}`}>
+        <HelpCircle size={12} aria-hidden="true" />
       </span>
       {popup}
     </>

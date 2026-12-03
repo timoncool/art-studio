@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { art, type ModelCard, type PromptAsk } from "../../../lib/art";
 import { PROMPTS_CHANGED, useChanged } from "../../../lib/mcpBridge";
 import { accept, suggest, wordAt, type Suggestion, type Tag } from "./autocomplete";
-import { errorRange, slices, type Fault } from "./faults";
+import { errorRange, marked, slices, type Fault } from "./faults";
 import { editText, isShownEdit } from "./edit";
+import { resolvePromptReferences, type PromptReferenceScope, type ReferenceDiagnostic, type ReferenceSuggestion } from "./layerTokens";
 import { usePromptUi } from "./promptUi";
 import { loadTags } from "./tagDictionary";
 import { useEffectivePromptRequest } from "./usePromptTools";
@@ -14,6 +15,11 @@ import "./prompt.css";
 const NO_NAMES: string[] = [];
 const SAMPLE_DELAY_MS = 350;
 const graphemes = new Intl.Segmenter();
+const referenceMessages = {
+  missing: "create.prompt.referenceMissing",
+  ambiguous: "create.prompt.referenceAmbiguous",
+  invalid: "create.prompt.referenceInvalid",
+} as const satisfies Record<ReferenceDiagnostic["code"], string>;
 
 export function PromptBudget({ model, value }: { model: ModelCard; value: string }) {
   const { t, i18n } = useTranslation();
@@ -60,8 +66,24 @@ export function PromptBudget({ model, value }: { model: ModelCard; value: string
   );
 }
 
-function Highlighted({ text, range }: { text: string; range: [number, number] | null }) {
-  const parts = useMemo(() => slices(text, range), [text, range]);
+function Highlighted({ text, range, diagnostics }: { text: string; range: [number, number] | null; diagnostics: ReferenceDiagnostic[] }) {
+  const parts = useMemo(() => {
+    const plain = slices(text, range);
+    if (diagnostics.length === 0) return plain;
+    const combined: typeof plain = [];
+    let start = 0;
+    for (const part of plain) {
+      const end = start + part.text.length;
+      if (part.marked) combined.push(part);
+      else {
+        const ranges = diagnostics.flatMap(({ range: [left, right] }): [number, number][] =>
+          right > start && left < end ? [[Math.max(left - start, 0), Math.min(right, end) - start]] : []);
+        for (const piece of marked(part.text, ranges)) combined.push({ text: piece.text, kind: part.kind, marked: piece.style });
+      }
+      start = end;
+    }
+    return combined;
+  }, [text, range, diagnostics]);
   return (
     <>
       {parts.map((part, at) => (part.kind === "text" && !part.marked ? part.text : <span key={at} className={`pf-${part.marked ? "error" : part.kind}`}>{part.text}</span>))}
@@ -71,7 +93,7 @@ function Highlighted({ text, range }: { text: string; range: [number, number] | 
 }
 
 /** The prompt box: a transparent textarea over a mirror that colours the syntax, so typing, undo, IME and selection stay the browser's own. */
-export default function PromptField({ boxRef, value, onChange, placeholder, wildcards = NO_NAMES, fault = null }: {
+export default function PromptField({ boxRef, value, onChange, placeholder, wildcards = NO_NAMES, fault = null, referenceScope }: {
   boxRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (text: string) => void;
@@ -80,8 +102,11 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
   wildcards?: string[];
   /** A refusal of the text the service found; its position is marked in the text. */
   fault?: Fault | null;
+  referenceScope?: PromptReferenceScope;
 }) {
   const { t } = useTranslation();
+  const translateReference = t as (key: typeof referenceMessages[ReferenceDiagnostic["code"]], options: { reference: string }) => string;
+  const diagnosticId = useId();
   const [tags, setTags] = useState<Tag[]>([]);
   const [tagsFailed, setTagsFailed] = useState<string | null>(null);
   const [caret, setCaret] = useState(0);
@@ -114,18 +139,29 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
     return () => window.clearTimeout(timer);
   }, [value]);
 
-  const word = useMemo(() => (focused && !dismissed ? wordAt(value, Math.min(caret, value.length)) : null), [focused, dismissed, value, caret]);
-  const options = useMemo(() => (word ? suggest(word, tags, wildcards) : []), [word, tags, wildcards]);
+  const references = useMemo(() => referenceScope ? resolvePromptReferences(value, referenceScope) : null, [value, referenceScope]);
+  const diagnostics = useMemo(() => references ? references.references.flatMap(({ diagnostic }) => diagnostic ? [diagnostic] : []) : [], [references]);
+  const end = Math.min(caret, value.length);
+  const completing = focused && !dismissed;
+  const reference = completing ? references?.completeAt(end) : null;
+  const word = useMemo(() => (completing && !reference ? wordAt(value, end) : null), [completing, reference, value, end]);
+  const options = useMemo(() => reference ? reference.options : word ? suggest(word, tags, wildcards) : [], [reference, word, tags, wildcards]);
   const range = useMemo(() => errorRange(value, fault?.position ?? null), [value, fault]);
   const open = options.length > 0;
   const at = Math.min(active, Math.max(0, options.length - 1));
 
-  const pick = (picked: Suggestion) => {
-    if (!word) return;
-    const end = Math.min(caret, value.length);
-    const made = accept(value, end, word, picked);
-    usePromptUi.getState().setEditRefused(!editText(boxRef.current, word.from, end, made.text.slice(word.from, made.caret)));
-    setCaret(made.caret);
+  const pick = (picked: Suggestion | ReferenceSuggestion) => {
+    if (picked.kind === "tag" || picked.kind === "wildcard") {
+      if (!word) return;
+      const made = accept(value, end, word, picked);
+      usePromptUi.getState().setEditRefused(!editText(boxRef.current, word.from, end, made.text.slice(word.from, made.caret)));
+      setCaret(made.caret);
+    } else if (reference) {
+      const [from, to] = reference.range;
+      const applied = editText(boxRef.current, from, to, picked.insert);
+      usePromptUi.getState().setEditRefused(!applied);
+      if (applied) setCaret(from + picked.insert.length);
+    }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -150,7 +186,7 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
   return (
     <div className={`pf${lit ? " lit" : ""}`} ref={wrap}>
       <div className="pf-back" aria-hidden="true">
-        <div style={{ transform: `translateY(${-scroll}px)` }}><Highlighted text={value} range={range} /></div>
+        <div style={{ transform: `translateY(${-scroll}px)` }}><Highlighted text={value} range={range} diagnostics={diagnostics} /></div>
       </div>
       <textarea
         ref={boxRef}
@@ -164,6 +200,8 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
         aria-expanded={open}
         aria-controls={open ? "pf-suggestions" : undefined}
         aria-activedescendant={open ? `pf-option-${at}` : undefined}
+        aria-invalid={diagnostics.length ? true : undefined}
+        aria-describedby={diagnostics.length ? diagnosticId : undefined}
         spellCheck={false}
         onChange={(event) => {
           if (!isShownEdit()) {
@@ -184,12 +222,20 @@ export default function PromptField({ boxRef, value, onChange, placeholder, wild
         onBlur={() => setFocused(false)}
       />
       {tagsFailed && <div className="pf-fail" role="alert">{t("create.prompt.tagsFailed", { detail: tagsFailed })}</div>}
+      {diagnostics.length > 0 && (
+        <div id={diagnosticId} className="pf-fail">
+          {diagnostics.map(({ code, range: [from, to] }) => (
+            <div key={from}>{translateReference(referenceMessages[code], { reference: value.slice(from, to) })}</div>
+          ))}
+        </div>
+      )}
       {open && (
         <Popover anchor={wrap} className="pf-list" role="listbox" id="pf-suggestions" label={t("create.prompt.suggestions")}>
           {options.map((option, index) => (
             <div key={option.insert} id={`pf-option-${index}`} role="option" aria-selected={index === at} onMouseDown={(event) => { event.preventDefault(); pick(option); }}>
               <span>{option.label}</span>
-              <span className="pf-kind">{option.kind === "wildcard" ? t("create.prompt.kindWildcard") : t("create.prompt.kindTag")}</span>
+              {option.kind === "wildcard" && <span className="pf-kind">{t("create.prompt.kindWildcard")}</span>}
+              {option.kind === "tag" && <span className="pf-kind">{t("create.prompt.kindTag")}</span>}
             </div>
           ))}
         </Popover>
