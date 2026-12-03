@@ -352,6 +352,49 @@ mod tests {
     }
 
     #[test]
+    fn rebuilt_index_resumes_partial_backfill_without_reopening_applied_image() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let library = Library::new(data.clone());
+        let mut works = [
+            library.add(new_work("first", 1)).unwrap(),
+            library.add(new_work("second", 2)).unwrap(),
+        ];
+        works.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        let (applied, _, first_digest) = mark_legacy(&library, &works[0]);
+        let (_, _, second_digest) = mark_legacy(&library, &works[1]);
+
+        let limit = NonZeroU16::MIN;
+        let first_page = library.backfill_legacy_fingerprints(limit, None).unwrap();
+        assert_eq!(first_page.updated, 1);
+        assert_eq!(first_page.next.as_ref(), Some(&works[0].id));
+        let updated_sidecar = fs::read(files::sidecar_of(&applied)).unwrap();
+        drop(library);
+
+        fs::remove_file(&applied).unwrap();
+        fs::remove_file(data.join(index::FILE)).unwrap();
+        let restarted = Library::new(data);
+        // Normal index recovery reconstructs the digest from the sidecar alone.
+        assert_eq!(digest(&restarted, &works[0].id), Some(first_digest));
+        assert_eq!(digest(&restarted, &works[1].id), None);
+        let remaining = restarted.backfill_legacy_fingerprints(limit, None).unwrap();
+        assert_eq!(
+            (
+                remaining.examined,
+                remaining.updated,
+                remaining.skipped,
+                remaining.next
+            ),
+            (1, 1, 0, None)
+        );
+        assert_eq!(digest(&restarted, &works[1].id), Some(second_digest));
+        assert_eq!(
+            fs::read(files::sidecar_of(&applied)).unwrap(),
+            updated_sidecar
+        );
+    }
+
+    #[test]
     fn maintenance_requires_an_existing_index() {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join("data");
