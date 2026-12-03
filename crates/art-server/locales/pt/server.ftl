@@ -221,6 +221,7 @@ library-work-not-found = A obra { $id } não está na biblioteca.
 library-work-file-missing = O arquivo da obra não está no disco: { $file }
 library-failed = A biblioteca não conseguiu fazer isto: { $detail }
 library-not-picture = Isto não é uma imagem que o estúdio aceita. Ele aceita PNG, JPEG e WebP.
+works-expression-invalid = Verifique a expressão de busca.
 catalog-rate-limited = { $host } pediu que as solicitações sejam menos frequentes. O estúdio não envia nada para lá por { $seconds } s.
 catalog-unreachable = Não foi possível conectar a { $host }: a conexão falhou ou o site não respondeu. Verifique a rede ou o proxy e tente de novo.
 catalog-not-found = { $site } não tem o modelo { $id }, ou ele é privado: uma chave com acesso a ele abre um modelo privado.
