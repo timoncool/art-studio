@@ -56,17 +56,19 @@ export function appliedSettings(settings: RunLine["settings"], locale?: string):
 }
 
 export type ActivitySource = JournalLine["source"] | "any";
-export type ActivityLevel = JournalLine["tone"] | "any";
-export type ActivityLine = JournalLine | (Omit<JournalLine, "source" | "tone"> & { source: "agent"; tone?: string });
+type NormalizedActivityLevel = JournalLine["tone"] | "neutral";
+export type ActivityLevel = NormalizedActivityLevel | "any";
+export type ActivityLine = Omit<JournalLine, "tone"> & { tone?: string };
 
-export function activityLevel(line: ActivityLine): JournalLine["tone"] {
+export function activityLevel(line: ActivityLine): NormalizedActivityLevel {
   switch (line.tone) {
     case "work":
     case "done":
     case "error":
+    case "agent":
       return line.tone;
     default:
-      return "agent";
+      return line.source === "agent" ? "agent" : "neutral";
   }
 }
 

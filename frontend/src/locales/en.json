@@ -2705,7 +2705,7 @@
       "source": "Source",
       "level": "Level",
       "sources": { "any": "All sources", "studio": "Studio", "agent": "Agent" },
-      "levels": { "any": "All levels", "work": "In progress", "done": "Completed", "error": "Error", "agent": "Agent action" },
+      "levels": { "any": "All levels", "work": "In progress", "done": "Completed", "error": "Error", "agent": "Agent action", "neutral": "Event" },
       "empty": "No activity matches these filters.",
       "problem": "The activity journal could not be read: {{detail}}. Press Refresh to try again."
     },
