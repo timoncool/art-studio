@@ -1,6 +1,9 @@
+use serde::{Deserialize, Serialize};
+
 use crate::{RunSchedule, TrainerError};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum JobPhase {
     Queued,
     Running,
@@ -21,7 +24,8 @@ pub enum JobEvent {
     Failed,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct JobSnapshot {
     pub schedule_version: u32,
     pub generation: u64,
@@ -68,6 +72,25 @@ impl<'a> JobState<'a> {
             last_checkpoint: None,
         };
         Self { schedule, snapshot }
+    }
+
+    pub(crate) fn schedule(&self) -> &RunSchedule<'a> {
+        &self.schedule
+    }
+
+    pub(crate) fn resume_interrupted(
+        schedule: RunSchedule<'a>,
+        snapshot: JobSnapshot,
+    ) -> Result<Self, JobStateError> {
+        let mut state = Self {
+            schedule,
+            snapshot: JobSnapshot {
+                phase: JobPhase::Canceled,
+                ..snapshot
+            },
+        };
+        state.resume(snapshot.generation)?;
+        Ok(state)
     }
 
     pub fn snapshot(&self) -> JobSnapshot {

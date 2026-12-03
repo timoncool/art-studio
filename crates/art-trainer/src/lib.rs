@@ -1,6 +1,7 @@
 mod checkpoint;
 mod checkpoint_events;
 mod dataset;
+mod job_snapshot;
 mod job_state;
 mod native_events;
 mod profile;
@@ -10,6 +11,10 @@ mod run_plan;
 pub use checkpoint::{read_checkpoint_metadata, CheckpointMetadata};
 pub use checkpoint_events::{apply_checkpoint_event, CheckpointEventError, OpenedCheckpoint};
 pub use dataset::{scan_dataset, validate_caption, write_caption, Dataset, Sample};
+pub use job_snapshot::{
+    encode_job_snapshot, resume_job_snapshot, JobSnapshotError, ResumeCheckpoint,
+    JOB_SNAPSHOT_VERSION, MAX_JOB_SNAPSHOT_BYTES,
+};
 pub use job_state::{JobEvent, JobPhase, JobSnapshot, JobState, JobStateError};
 pub use native_events::{
     NativeCheckpointClaim, NativeCheckpointConfirmation, NativeEvent, NativeEventError,

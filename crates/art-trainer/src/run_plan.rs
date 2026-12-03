@@ -32,6 +32,10 @@ impl<'a> RunSchedule<'a> {
         Ok(Self { plan })
     }
 
+    pub(crate) fn plan(&self) -> &TrainingPlan {
+        self.plan
+    }
+
     pub fn version(&self) -> u32 {
         RUN_SCHEDULE_VERSION
     }
