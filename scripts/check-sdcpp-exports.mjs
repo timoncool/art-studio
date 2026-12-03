@@ -10,8 +10,7 @@ function checkPlatform(platform) {
     if (!supportedPlatforms.has(platform)) throw new Error('Unsupported platform: ' + platform + '\n' + usage);
 }
 
-function readReport(path) {
-    const bytes = readFileSync(path);
+export function decodeExportReport(bytes) {
     if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString('utf16le');
     return bytes.toString('utf8').replace(/^\uFEFF/, '');
 }
@@ -86,7 +85,8 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
         const [platform, engine, ggml, ...extra] = process.argv.slice(2);
         if (!platform || !engine || extra.length) throw new Error(usage);
         checkPlatform(platform);
-        const errors = checkSdcppExports(platform, readReport(engine), ggml === undefined ? undefined : readReport(ggml));
+        const errors = checkSdcppExports(platform, decodeExportReport(readFileSync(engine)),
+            ggml === undefined ? undefined : decodeExportReport(readFileSync(ggml)));
         if (errors.length) {
             console.error(errors.join('\n'));
             process.exitCode = 1;
