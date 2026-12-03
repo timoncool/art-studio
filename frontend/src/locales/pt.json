@@ -1603,6 +1603,8 @@
     "previous": "Imagem anterior",
     "next": "Próxima imagem",
     "download": "Baixar a imagem",
+    "includeParameters": "Incluir parâmetros de geração",
+    "downloadPng": "Baixar PNG",
     "zoomOut": "Reduzir",
     "zoomIn": "Ampliar",
     "toggleZoom": "Ajustar à janela ou tamanho real",

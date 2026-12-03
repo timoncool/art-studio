@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutE
 import { createPortal } from "react-dom";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Columns2, Copy, Download, Expand, Film, Maximize, Maximize2, Minimize, PanelRight, Pause, Play, Repeat2, Sparkles, SquareDashedMousePointer, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns2, Copy, Expand, Film, Maximize, Maximize2, Minimize, PanelRight, Pause, Play, Repeat2, Sparkles, SquareDashedMousePointer, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from "react-zoom-pan-pinch";
 import { art, type Work } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
@@ -13,6 +13,7 @@ import { openCanvasWork, useCanvasAvailability } from "../canvas/canvasStore";
 import { currentProjectId } from "../projects/current";
 import Compare, { type CompareOption } from "./Compare";
 import Details from "./Details";
+import WorkDownload from "./WorkDownload";
 import { nextSlideId, SLIDE_INTERVAL_MS } from "./slideshow";
 import { useWork } from "./useWork";
 import {
@@ -596,7 +597,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           )}
           {(steps?.replayUpscale || announcement) && <p className={announcement ? "lx-say" : "sr-only"} role="status">{announcement}</p>}
           <div className="lx-toolbar">
-            {!item.remote && <a className="lx-btn" href={art.fileUrl(item.id)} download={`${item.id}.png`} title={t("viewer.download")} aria-label={t("viewer.download")}><Download size={18} /></a>}
+            {!item.remote && <WorkDownload key={item.id} id={item.id} />}
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomOut"), "viewer-zoom-out")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>
             <button type="button" className="lx-btn lx-pct" title={withKey(scaleLabel, scaleAction)} aria-label={scaleLabel} onClick={() => scale.zoomed ? picture.current?.fit() : picture.current?.actual()}>{`${Math.round(scale.value * 100)}%`}</button>
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomIn"), "viewer-zoom-in")} aria-label={t("viewer.zoomIn")} onClick={() => picture.current?.zoomIn()}><ZoomIn size={18} /></button>

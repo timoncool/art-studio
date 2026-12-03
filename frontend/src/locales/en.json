@@ -1588,6 +1588,8 @@
     "previous": "Previous picture",
     "next": "Next picture",
     "download": "Download the picture",
+    "includeParameters": "Include generation parameters",
+    "downloadPng": "Download PNG",
     "zoomOut": "Zoom out",
     "zoomIn": "Zoom in",
     "toggleZoom": "Fit to window or actual size",
