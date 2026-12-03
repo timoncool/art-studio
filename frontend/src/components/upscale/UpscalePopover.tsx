@@ -10,6 +10,7 @@ type Props = {
   workId: string;
   models: ReadonlyArray<{ id: string; name: string; maxStrength?: number }>;
   initialModel?: string;
+  initialFactor?: 2 | 4;
   onSubmit: (request: UpscaleRequest, size: UpscaleSize, ahead: boolean) => Promise<boolean>;
   onClose: () => void;
 };
@@ -22,7 +23,7 @@ const FACTORS = { "1.5": 1.5, "2": 2, "4": 4 } as const;
 type Scale = keyof typeof FACTORS | "width" | "size";
 const numberOf = (words: string) => words.trim() ? Number(words) : NaN;
 
-export default function UpscalePopover({ workId, models, initialModel, onSubmit, onClose }: Props) {
+export default function UpscalePopover({ workId, models, initialModel, initialFactor = 2, onSubmit, onClose }: Props) {
   const { t, i18n } = useTranslation();
   const title = useId();
   const dialog = useRef<HTMLFormElement>(null);
@@ -31,7 +32,7 @@ export default function UpscalePopover({ workId, models, initialModel, onSubmit,
   const [submission, setSubmission] = useState<Submission | null>(null);
   const ticket = useRef<object | null>(null);
   const [mode, setMode] = useState<UpscaleDraft["mode"]>("fast");
-  const [scale, setScale] = useState<Scale>("2");
+  const [scale, setScale] = useState<Scale>(initialFactor === 4 ? "4" : "2");
   const [width, setWidth] = useState("");
   const [height, setHeight] = useState("");
   const [selectedModel, setSelectedModel] = useState(initialModel ?? "");

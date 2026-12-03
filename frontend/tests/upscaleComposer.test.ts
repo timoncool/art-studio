@@ -129,6 +129,26 @@ describe("Upscale from the Composer", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it("opens the compact Fast panel from the result action with the restored multiplier", async () => {
+    vi.spyOn(art, "work").mockResolvedValue(sourceWork);
+    const queue = vi.spyOn(art, "createUpscale").mockResolvedValue({
+      id: "restored-upscale", units: [{ job_id: "upscale-job", index: 0, seed: 7 }],
+    });
+    await act(async () => useCreate.setState({ mode: "upscale", factor: 4 }));
+
+    const openDialog = dialog()!;
+    expect(openDialog.querySelector("textarea")).toBeNull();
+    expect(host.querySelector(".cr-composer")).toBeNull();
+    expect(openDialog.querySelector('[role="status"]')?.textContent).toContain("2,048");
+    await act(async () => button(en.upscale.enqueue, openDialog).click());
+
+    expect(queue).toHaveBeenCalledExactlyOnceWith({
+      kind: "image_upscale", source_work: sourceWork.id, mode: "fast", scale: { kind: "factor", factor: 4 },
+    }, { ahead: false, project: firstProject });
+    expect(useCreate.getState().mode).toBeNull();
+    expect(host.querySelector("textarea")?.value).toBe(prompt);
+  });
+
   it("keeps the main launch on the ordinary Create endpoint", async () => {
     const read = vi.spyOn(art, "work");
     const upscale = vi.spyOn(art, "createUpscale");

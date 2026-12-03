@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, ChevronDown, Maximize2, Mic, WandSparkles, X } from "lucide-react";
+import { Box, Maximize2, Mic, WandSparkles, X } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { EXTEND_ASPECTS, type Mode } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
@@ -22,31 +22,12 @@ const PLACEHOLDER_KEYS = {
 function ModeRow() {
   const { t } = useTranslation();
   const mode = useCreate((s) => s.mode);
-  const factor = useCreate((s) => s.factor);
   const extendAspect = useCreate((s) => s.extendAspect);
-  const set = useCreate((s) => s.set);
   const setMode = useCreate((s) => s.setMode);
   const setExtendAspect = useCreate((s) => s.setExtendAspect);
   const leave = <button type="button" className="cr-icon" title={t("create.leave")} aria-label={t("create.leave")} onClick={() => setMode(null)}><X size={16} /></button>;
   return (
     <div className={`cr-ctx${mode ? " on" : ""}`} inert={!mode}>
-      {mode === "upscale" && (
-        <div className="cr-cx">
-          <b>{t("create.operation.upscale")}</b>
-          <span className="cr-seg">
-            <button type="button" className="on" aria-pressed="true">{t("create.fast")}</button>
-            <button type="button" disabled title={t("create.soon")}>{t("create.redraw")}</button>
-          </span>
-          <span className="cr-seg">
-            {([2, 4] as const).map((value) => (
-              <button key={value} type="button" className={factor === value ? "on" : ""} aria-pressed={factor === value} onClick={() => set({ factor: value })}>×{value}</button>
-            ))}
-          </span>
-          <button type="button" className="cr-chip cr-small" disabled title={t("create.soon")}>{t("create.upscaler")}<ChevronDown size={14} /></button>
-          <span className="cr-grow" />
-          {leave}
-        </div>
-      )}
       {mode === "extend" && (
         <div className="cr-cx">
           <b>{t("create.operation.extend")}</b>
@@ -66,11 +47,20 @@ function ModeRow() {
   );
 }
 
+type ResultUpscaleProps = Omit<ComponentProps<typeof UpscalePopover>, "onSubmit">;
+
+function ResultUpscale(props: ResultUpscaleProps) {
+  const [project] = useState(currentProjectId);
+  return <UpscalePopover {...props}
+    onSubmit={(request, size, ahead) => useCreate.getState().queueUpscale(request, size, project, ahead)} />;
+}
+
 export default function Composer({ model, task, busy, busyPct }: { model: ModelCard | undefined; task: TaskView | null; busy: boolean; busyPct: number | null }) {
   const { t } = useTranslation();
   const prompt = useCreate((s) => s.prompt);
   const modePrompt = useCreate((s) => s.modePrompt);
   const mode = useCreate((s) => s.mode);
+  const factor = useCreate((s) => s.factor);
   const aspect = useCreate((s) => s.aspect);
   const exactSize = useCreate((s) => s.exactSize);
   const count = useCreate((s) => s.count);
@@ -99,7 +89,7 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
     if (takePromptFocus()) box.current?.focus();
   }, []);
   useEffect(() => {
-    if (mode) box.current?.focus();
+    if (mode && mode !== "upscale") box.current?.focus();
   }, [mode]);
   const launch = useLaunch({ model, task, busy, focusPrompt: () => box.current?.focus(), shake: () => setShaking(true) });
   useLaunchCommands(launch);
@@ -130,6 +120,13 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [setMode]);
+  if (mode === "upscale" && shown) {
+    return <ResultUpscale key={shown} workId={shown} models={refiners} initialModel={model?.id} initialFactor={factor}
+      onClose={() => {
+        setMode(null);
+        requestAnimationFrame(() => (upscaleButton.current ?? box.current)?.focus());
+      }} />;
+  }
   const placeholder = t(mode ? PLACEHOLDER_KEYS[mode] : "create.placeholder");
   return (
     <div className={`cr-composer${shaking ? " shake" : ""}${mode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
