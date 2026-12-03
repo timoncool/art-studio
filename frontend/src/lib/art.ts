@@ -122,6 +122,7 @@ export type WorksQuery = {
   limit?: number; before?: number; task?: string; project?: string; q?: string; model?: string[];
   operation?: string[]; favorite?: boolean; disliked?: boolean; since?: number; until?: number; facets?: true;
   syntax?: "expression";
+  prompt_exact?: string;
   seed?: string; size?: string;
   steps?: string; sampler?: string; cfg?: string;
 };

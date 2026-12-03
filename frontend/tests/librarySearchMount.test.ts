@@ -8,6 +8,7 @@ import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch } from "../src/components/library/librarySearch";
 import { SAVED_VIEWS_KEY, saveLibraryView } from "../src/components/library/savedViewsStorage";
 import { createWorksSearch } from "../src/components/create/search/searchStore";
+import type { SearchState } from "../src/components/create/search/worksQuery";
 import { useProjects } from "../src/components/projects/projectStore";
 import type { LightboxProps } from "../src/components/viewer/Lightbox";
 import { art, ArtError, type IndexedWork, type WorksPage } from "../src/lib/art";
@@ -104,6 +105,109 @@ describe("work search mounted in Library", () => {
     expect(viewer()?.dataset.viewing).toBe(match.id);
     await click(action("Close viewer"));
     expect(document.activeElement).toBe(tile);
+  });
+
+  it("opens prompt groups from the current search and keeps exact text on work pages", async () => {
+    useProjects.setState({ current: { id: "project-a", name: "Alpha", revision: 1, pinned: false, boards: [] } });
+    const first = work("gallery", 7);
+    const exact = " Red cat +\n ";
+    const matched = { ...work("matched", 6), prompt: exact };
+    const older = { ...work("older", 5), prompt: exact };
+    const requests: URL[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(String(input), "http://test.invalid");
+      requests.push(url);
+      if (url.pathname === "/works/prompts") {
+        return Response.json({ prompts: [{ prompt: exact, count: 2 }, { prompt: exact.trim(), count: 1 }] });
+      }
+      if (url.pathname !== "/works") throw new Error("Unexpected Library request");
+      if (!url.searchParams.has("prompt_exact")) return Response.json(page([first]));
+      return Response.json(url.searchParams.has("before")
+        ? { works: [older], next: null }
+        : page([matched], matched.n));
+    });
+
+    await mount();
+    const groupRequests = () => requests.filter(({ pathname }) => pathname === "/works/prompts");
+    const workRequests = () => requests.filter(({ pathname }) => pathname === "/works");
+    const groupsButton = () => action(en.library.promptGroups.prompts)!;
+    const worksButton = () => action(en.library.promptGroups.works)!;
+    expect(groupRequests()).toHaveLength(0);
+    expect(worksButton().getAttribute("aria-pressed")).toBe("true");
+    expect(tiles().map((tile) => tile.dataset.workId)).toEqual([first.id]);
+
+    await act(async () => useLibrarySearch.getState().setFilters({ rating: "liked" }));
+    typeWords('"red cat"|dog seed:4');
+    await keys(input(), "Enter");
+    const expectedBase = { favorite: "1", limit: "60", project: "project-a", q: '"red cat"|dog', seed: "4", syntax: "expression" };
+    expect(workRequests()).toHaveLength(3);
+    await click(groupsButton());
+    expect(groupsButton().getAttribute("aria-pressed")).toBe("true");
+    expect(tiles()).toHaveLength(0);
+    expect(workRequests()).toHaveLength(3);
+    expect(groupRequests()).toHaveLength(1);
+    expect(Object.fromEntries(groupRequests()[0].searchParams)).toEqual(expectedBase);
+
+    const firstGroup = host.querySelector<HTMLButtonElement>(".lb-prompt-groups li button")!;
+    await click(firstGroup);
+    expect(worksButton().getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(worksButton());
+    expect(workRequests()).toHaveLength(4);
+    expect(Object.fromEntries(workRequests()[3].searchParams)).toEqual({ ...expectedBase, prompt_exact: exact, facets: "1" });
+    expect(input().value).toBe('"red cat"|dog seed:4');
+    expect(tiles().map((tile) => tile.dataset.workId)).toEqual([matched.id]);
+    const clear = () => host.querySelector<HTMLButtonElement>(`[aria-label="${en.library.promptGroups.clearExact}"]`)!;
+    expect(clear().querySelector("bdi")?.textContent).toBe(exact);
+
+    await click(action(en.create.search.showMore));
+    expect(Object.fromEntries(workRequests()[4].searchParams)).toEqual({ ...expectedBase, prompt_exact: exact, before: String(matched.n) });
+    expect(tiles().map((tile) => tile.dataset.workId)).toEqual([matched.id, older.id]);
+
+    await click(groupsButton());
+    expect(groupRequests()).toHaveLength(2);
+    expect(Object.fromEntries(groupRequests()[1].searchParams)).toEqual(expectedBase);
+    await click(worksButton());
+    expect(workRequests()).toHaveLength(5);
+    expect(tiles().map((tile) => tile.dataset.workId)).toEqual([matched.id, older.id]);
+
+    await click(clear());
+    expect(document.activeElement).toBe(groupsButton());
+    expect(workRequests()).toHaveLength(6);
+    expect(Object.fromEntries(workRequests()[5].searchParams)).toEqual({ ...expectedBase, facets: "1" });
+    expect(clear()).toBeNull();
+    expect(input().value).toBe('"red cat"|dog seed:4');
+    expect(tiles().map((tile) => tile.dataset.workId)).toEqual([first.id]);
+  });
+
+  it("does not fetch prompt groups for a known invalid Library query", async () => {
+    const read = vi.spyOn(art, "works").mockResolvedValue(page([]));
+    const fetchGroups = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ prompts: [] }));
+    await mount();
+    typeWords("fox from:2026-02-31");
+    await keys(input(), "Enter");
+    await click(action(en.library.promptGroups.prompts));
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    expect(host.querySelector(".lb-prompt-groups")).toBeNull();
+    expect(fetchGroups).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores a saved exact prompt unchanged and clears it with the other filters", async () => {
+    const exact = " Saved fox ";
+    const search: SearchState = { words: "fox", rating: "liked", models: [], operations: [], when: "all", scope: "project" };
+    const saved = saveLibraryView("Exact fox", { ...search, promptExact: exact });
+    expect(saved).toHaveProperty("views");
+    const oversized = saveLibraryView("Oversized", { ...search, promptExact: "+".repeat(22_000) });
+    expect(oversized).toEqual({ error: "writeFailed" });
+    const read = vi.spyOn(art, "works").mockResolvedValue(page([{ ...work("saved", 1), prompt: exact }]));
+    await mount();
+    const summary = [...host.querySelectorAll("summary")].find((item) => item.textContent === en.library.savedViews.label);
+    await click(summary);
+    await click(host.querySelector('[aria-label="Apply Exact fox"]')!);
+    expect(read).toHaveBeenLastCalledWith({ limit: 60, q: "fox", prompt_exact: exact, favorite: true, facets: true }, false);
+    await click(action(en.create.search.reset));
+    expect(read).toHaveBeenLastCalledWith({ limit: 60, q: "fox", facets: true }, false);
+    expect(useLibrarySearch.getState().state.promptExact).toBeUndefined();
   });
 
   it("restores a saved search and every filter in one request", async () => {
