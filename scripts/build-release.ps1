@@ -46,6 +46,52 @@ function Copy-Required([string]$from, [string]$to) {
     Copy-Item -LiteralPath $from -Destination $to -Force
 }
 
+function Initialize-NsisBundle([string]$bundlePath) {
+    $bundleDirectory = (Get-Item -LiteralPath $bundlePath).FullName
+    $nsisPath = Join-Path $bundleDirectory 'nsis'
+    if (Test-Path -LiteralPath $nsisPath) {
+        $previous = Get-Item -LiteralPath $nsisPath
+        if (-not $previous.PSIsContainer -or ($previous.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            Fail "the previous NSIS output is not a normal directory: $nsisPath"
+        }
+        $history = Join-Path (Split-Path -Parent $bundleDirectory) "nsis-previous-$([Guid]::NewGuid().ToString('N'))"
+        # Move the old output intact within the Cargo target. The new directory is empty
+        # regardless of package timestamps, and Rust compilation products stay in place.
+        Move-Item -LiteralPath $previous.FullName -Destination $history
+    }
+    [void][IO.Directory]::CreateDirectory($nsisPath)
+    return $nsisPath
+}
+
+function Get-ReleaseNsisPair([string]$nsisPath, [string]$version) {
+    $suffix = "_${version}_x64-setup.exe"
+    $candidates = @(Get-ChildItem -LiteralPath $nsisPath -Recurse -File -Force | Where-Object {
+        $_.Name.EndsWith($suffix, [StringComparison]::OrdinalIgnoreCase)
+    })
+    if ($candidates.Count -ne 1) {
+        Fail "expected exactly one NSIS installer for $version in $nsisPath, found $($candidates.Count)"
+    }
+    $installer = $candidates[0]
+    if ($installer.Length -eq 0 -or ($installer.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Fail "the NSIS installer is not a nonempty regular file: $($installer.FullName)"
+    }
+    $signaturePath = "$($installer.FullName).sig"
+    if (-not (Test-Path -LiteralPath $signaturePath -PathType Leaf)) {
+        Fail "the updater signature is missing: $signaturePath"
+    }
+    $signatureFile = Get-Item -LiteralPath $signaturePath
+    if ($signatureFile.Length -eq 0 -or ($signatureFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Fail "the updater signature is not a nonempty regular file: $signaturePath"
+    }
+    $signature = Get-Content -LiteralPath $signaturePath -Raw
+    if ([string]::IsNullOrWhiteSpace($signature)) { Fail "the updater signature is empty: $signaturePath" }
+    return [pscustomobject]@{
+        Installer = $installer
+        SignaturePath = $signaturePath
+        Signature = $signature.Trim()
+    }
+}
+
 $tauriConf = Get-Content -Raw -Encoding UTF8 (Join-Path $tauriRoot 'tauri.conf.json') | ConvertFrom-Json
 $Version = $tauriConf.version
 if ($Version -notmatch '^\d+\.\d+\.\d+([\-+][0-9A-Za-z.-]+)?$') { Fail "version in tauri.conf.json is not semver: '$Version'" }
@@ -131,6 +177,7 @@ foreach ($name in $binaryName, 'art-studio-desktop') {
     if ($running) { Fail "$name.exe is running from $targetRoot and would keep the linker from replacing it; close it first." }
 }
 
+$bundleLock = $null
 Push-Location $repoRoot
 try {
     # The frontend comes first: the desktop shell embeds frontend/dist at compile time (tauri-codegen
@@ -168,6 +215,16 @@ try {
     if (-not (Test-Path (Join-Path $desktopRoot 'node_modules'))) {
         Invoke-Step 'desktop npm ci' { npm.cmd --prefix $desktopRoot ci }
     }
+    $absoluteBundleRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($bundleRoot)
+    $bundleDirectory = [IO.Directory]::CreateDirectory($absoluteBundleRoot).FullName
+    $lockPath = Join-Path $bundleDirectory 'nsis-build.lock'
+    try {
+        $bundleLock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    }
+    catch {
+        Fail "cannot take the NSIS build lock for ${bundleDirectory}: $($_.Exception.Message)"
+    }
+    $nsisPath = Initialize-NsisBundle $bundleDirectory
     Push-Location $desktopRoot
     try {
         Invoke-Step 'tauri build' { npm.cmd exec -- tauri build --config $bundleConfigPath -- --locked }
@@ -176,24 +233,20 @@ try {
         Pop-Location
     }
 
+    $nsisPair = Get-ReleaseNsisPair $nsisPath $Version
+    $builtExe = Join-Path $targetRoot "release\$binaryName.exe"
+    if (-not (Test-Path -LiteralPath $builtExe -PathType Leaf)) { Fail "the built executable is missing: $builtExe" }
+
     if (Test-Path $releaseDir) { Get-ChildItem -LiteralPath $releaseDir -File | Remove-Item -Force }
     New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 
-    # Exact version in the filter: a bundle folder keeps installers of earlier builds.
-    $nsisInstaller = Get-ChildItem -Recurse -File (Join-Path $bundleRoot 'nsis') -Filter "*_$($Version)_x64-setup.exe" | Select-Object -First 1
-    if (-not $nsisInstaller) { Fail "the NSIS installer for $Version is missing in $bundleRoot" }
-
     # GitHub replaces spaces in asset names with dots; the manifest must name the asset as it is served.
-    $signaturePath = "$($nsisInstaller.FullName).sig"
-    if (-not (Test-Path $signaturePath)) { Fail "the updater signature is missing: $signaturePath" }
-    $installerName = $nsisInstaller.Name -replace ' ', '.'
-    Copy-Item $nsisInstaller.FullName (Join-Path $releaseDir $installerName) -Force
-    Copy-Item $signaturePath (Join-Path $releaseDir "$installerName.sig") -Force
-    $installerSignature = (Get-Content -Raw $signaturePath).Trim()
+    $installerName = $nsisPair.Installer.Name -replace ' ', '.'
+    Copy-Item -LiteralPath $nsisPair.Installer.FullName -Destination (Join-Path $releaseDir $installerName) -Force
+    Copy-Item -LiteralPath $nsisPair.SignaturePath -Destination (Join-Path $releaseDir "$installerName.sig") -Force
+    $installerSignature = $nsisPair.Signature
 
     # Portable: the executable, the bundle beside it, and the marker that makes the copy portable.
-    $builtExe = Join-Path $targetRoot "release\$binaryName.exe"
-    if (-not (Test-Path $builtExe)) { Fail "the built executable is missing: $builtExe" }
     $portableRoot = Join-Path $releaseDir "Art-Studio-$Version-portable"
     if (Test-Path $portableRoot) { Remove-Item -LiteralPath $portableRoot -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $portableRoot | Out-Null
@@ -247,5 +300,6 @@ try {
     Write-Host "[OK] release $Version is in $releaseDir; upload the files to GitHub release v$Version (not a pre-release)"
 }
 finally {
+    if ($bundleLock) { $bundleLock.Dispose() }
     Pop-Location
 }
