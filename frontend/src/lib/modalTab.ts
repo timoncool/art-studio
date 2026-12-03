@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import { useLayoutEffect, type RefObject } from "react";
 
 const MODAL = '[aria-modal="true"]:is([role="dialog"], [role="alertdialog"])';
 const CONTROLS = 'a[href], button, input, select, textarea, summary, [contenteditable="true"], [tabindex]';
@@ -17,10 +17,9 @@ function isTabStop(control: HTMLElement): boolean {
   return true;
 }
 
-export function containModalTab(event: KeyboardEvent<HTMLDivElement>): void {
+function containModalTab(modal: HTMLDivElement, event: KeyboardEvent): void {
   if (event.key !== "Tab" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
 
-  const modal = event.currentTarget;
   const target = event.target;
   if (!(target instanceof Element) || target.closest(MODAL) !== modal) return;
 
@@ -35,4 +34,15 @@ export function containModalTab(event: KeyboardEvent<HTMLDivElement>): void {
 
   event.preventDefault();
   (event.shiftKey ? last ?? modal : first ?? modal).focus();
+}
+
+export function useModalTab(ref: RefObject<HTMLDivElement | null>, enabled = true): void {
+  useLayoutEffect(() => {
+    const modal = ref.current;
+    if (!enabled || !modal) return;
+    // Portaled controls can belong to a different React subtree.
+    const keydown = (event: KeyboardEvent) => containModalTab(modal, event);
+    modal.addEventListener("keydown", keydown);
+    return () => modal.removeEventListener("keydown", keydown);
+  }, [ref, enabled]);
 }

@@ -1,4 +1,5 @@
 import { act } from "react";
+import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ConfirmDialog from "../src/components/ConfirmDialog";
@@ -106,6 +107,25 @@ function DirtyPane() {
   useUnsaved("modal-keyboard", true);
   return null;
 }
+
+it("wraps Tab from a control portaled into settings by a sibling", () => {
+  const onClose = vi.fn();
+  const render = (slot?: Element) => act(() => root.render(<>
+    <SettingsModal target="models" request={1} panes={{ models: null, cloud: null, network: null }}
+      onClose={onClose} />
+    {slot && createPortal(<button>Resources</button>, slot)}
+  </>));
+  render();
+  const settings = host.querySelector('[role="dialog"]')!;
+  const first = settings.querySelector("button")!;
+  render(settings.querySelector("[data-resource-monitor-slot]")!);
+  const resources = button("Resources", settings);
+  resources.focus();
+  expect(press("Tab")).toBe(true);
+  expect(document.activeElement).toBe(first);
+  expect(press("Tab", true)).toBe(true);
+  expect(document.activeElement).toBe(resources);
+});
 
 it("wraps settings and gives its guarded confirmation its own focus boundary", () => {
   const onClose = vi.fn();

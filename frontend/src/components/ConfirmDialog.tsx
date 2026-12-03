@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next";
 import { Loader2, TriangleAlert } from "lucide-react";
 import { useEscapeLayer } from "../lib/escape";
-import { containModalTab } from "../lib/modalTab";
+import { useModalTab } from "../lib/modalTab";
 
 export default function ConfirmDialog({ title, message, extra, confirmLabel, danger = false, disabled = false, onConfirm, onCancel }: {
   title: string;
@@ -25,6 +25,7 @@ export default function ConfirmDialog({ title, message, extra, confirmLabel, dan
   const initialDanger = useRef(danger);
   const titleId = useId();
   const messageId = useId();
+  useModalTab(dialogRef);
 
   const runConfirm = async () => {
     if (busy) return;
@@ -64,7 +65,7 @@ export default function ConfirmDialog({ title, message, extra, confirmLabel, dan
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center glass-scrim anim-fade" onClick={() => { if (!busy) onCancel(); }}>
       <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={messageId}
-        tabIndex={-1} onKeyDown={containModalTab}
+        tabIndex={-1}
         className="w-[min(92vw,420px)] rounded-xl glass-panel anim-pop p-5" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start gap-3">
           {danger && <TriangleAlert size={18} className="shrink-0 mt-0.5 text-[var(--color-warn)]" />}
