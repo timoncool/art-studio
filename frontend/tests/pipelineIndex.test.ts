@@ -3,12 +3,14 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useProjects } from "../src/components/projects/projectStore";
 import PipelineIndex from "../src/components/scenarios/PipelineIndex";
 import type { Pipeline } from "../src/components/scenarios/pipelineClient";
 import { WINDOW_ID } from "../src/lib/api";
 import en from "../src/locales/en.json";
 
 const text = en.scenarios;
+const project = (id: string) => ({ id, name: id, revision: 1, pinned: false, boards: [] });
 
 function pipeline(id: string, name: string, ...labels: string[]): Pipeline {
   return {
@@ -38,6 +40,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
+  useProjects.setState({ current: null });
   host.remove();
   vi.unstubAllGlobals();
 });
@@ -285,6 +288,51 @@ describe("creating a scenario draft", () => {
     expect(request.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "POST", "GET", "GET", "GET"]);
     expect(paths()[4]).toBe("/pipelines/recovered");
     expect(heading()).toBe(recovered.name);
+  });
+
+  it("recovers a closed draft in the current project and clears it on project switch", async () => {
+    useProjects.setState({ current: project("A") });
+    request.mockResolvedValueOnce(answer({ pipelines: [first] }));
+    await mount();
+    await keyboardClick(button(text.newDraft));
+    typeName("Unfinished name");
+    await keyboardClick(button(en.common.cancel));
+    expect(document.activeElement).toBe(button(text.newDraft));
+
+    await keyboardClick(button(text.newDraft));
+    expect(nameField().value).toBe("Unfinished name");
+    expect(document.activeElement).toBe(nameField());
+
+    act(() => useProjects.setState({ current: project("B") }));
+    expect(form()).toBeNull();
+    expect(document.activeElement).toBe(button(text.newDraft));
+    await keyboardClick(button(text.newDraft));
+    expect(nameField().value).toBe("");
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a late create reply in a new project while its own draft is open", async () => {
+    useProjects.setState({ current: project("A") });
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    request.mockResolvedValueOnce(answer({ pipelines: [first] })).mockReturnValueOnce(pending);
+    await mount();
+    await keyboardClick(button(text.newDraft));
+    typeName("Project A name");
+    await keyboardClick(button(text.draftCreate));
+    const firstSignal = request.mock.calls[1][1].signal!;
+
+    act(() => useProjects.setState({ current: project("B") }));
+    expect(firstSignal.aborted).toBe(true);
+    await keyboardClick(button(text.newDraft));
+    typeName("Project B name");
+    await act(async () => finish(answer(pipeline("late", "Project A name"), 201)));
+
+    expect(heading()).toBe(en.rail.scenarios);
+    expect(nameField().value).toBe("Project B name");
+    expect(document.activeElement).toBe(nameField());
+    expect(host.textContent).not.toContain("Project A name");
+    expect(request.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "POST"]);
   });
 
   it("aborts a pending draft POST when leaving the screen", async () => {
