@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, ExternalLink, FileSearch, FolderOpen, KeyRound, Loader2, Pause, Play, RotateCw, Trash2, TriangleAlert, X } from "lucide-react";
 import ConfirmDialog from "../ConfirmDialog";
@@ -35,13 +35,15 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
   const cancelProblem = useAssets((s) => s.cancelProblem);
   const sources = useModels((s) => s.sources);
   const [dropping, setDropping] = useState<Dropping | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [headingFocused, setHeadingFocused] = useState(false);
   const job = shownJob(observed, aside);
   const free = install.status ? install.status.freeBytes : null;
   const sum = downloadsSum(job, waiting, free);
   const unread = install.statusError ?? driveProblem;
   const refused = waiting.filter((one) => one.problem).length;
   const actionProblem = cancelProblem ?? install.error;
-  if (sum.count === 0 && refused === 0 && finished.length === 0 && !actionProblem && !unread) return null;
+  if (sum.count === 0 && refused === 0 && finished.length === 0 && !actionProblem && !unread && !dropping && !headingFocused) return null;
 
   const running = job?.status === "downloading";
   const place = job ? placed[job.ids[0]] : undefined;
@@ -84,7 +86,8 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
         </div>
       )}
       <div className="md-bar-sum" aria-live="polite">
-        <span className="md-kick">{t("models.bar.title")}</span>
+        <h2 ref={heading} tabIndex={-1} className="md-kick"
+          onFocus={() => setHeadingFocused(true)} onBlur={() => setHeadingFocused(false)}>{t("models.bar.title")}</h2>
         {sum.count > 0 && <span className="mono">{t("models.bar.sum", { count: sum.count, done: fmtBytes(sum.done), total: fmtBytes(sum.total) })}</span>}
         {sum.speed > 0 && <span className="mono">{t("downloads.speed", { speed: fmtBytes(sum.speed) })}</span>}
         {(finished.length > 0 || refused > 0) && <span className={refused > 0 ? "bad" : "good"}>{t("models.done.sum", { done: finished.length, failed: refused })}</span>}
@@ -100,7 +103,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
       </div>
       <ul className="md-bar-rows">
         {job && (
-          <li className="md-bar-row">
+          <li key={job.id} className="md-bar-row">
             {running && <Loader2 size={14} className="animate-spin" />}
             <span className="md-bar-text">
               <b title={job.label ?? undefined}>{job.label ?? t("models.bar.program")}</b>
@@ -178,7 +181,17 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
       </ul>
       {dropping && (
         <ConfirmDialog danger title={dropping.title} message={dropping.message}
-          confirmLabel={dropping.label} onConfirm={() => { dropping.run(); setDropping(null); }} onCancel={() => { setDropping(null); dropping.trigger.focus(); }} />
+          confirmLabel={dropping.label}
+          onConfirm={() => {
+            if (dropping.trigger.isConnected && !dropping.trigger.disabled) dropping.run();
+            else heading.current?.focus();
+            setDropping(null);
+          }}
+          onCancel={() => {
+            if (dropping.trigger.isConnected && !dropping.trigger.disabled) dropping.trigger.focus();
+            else heading.current?.focus();
+            setDropping(null);
+          }} />
       )}
     </section>
   );

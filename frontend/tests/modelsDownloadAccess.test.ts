@@ -80,3 +80,32 @@ describe("access failures in Models downloads", () => {
     expect(install.start).not.toHaveBeenCalled();
   });
 });
+
+it.each(["Cancel", "Confirm"])("focuses Downloads after %s when the only job finishes", (action) => {
+  const cancelDownloads = vi.fn();
+  const job = {
+    id: "quantized-weights", ids: ["image-krea2-turbo"],
+    status: "downloading", phase: "download", downloaded: 1, total: 10, speedBps: 0, waitingS: 0,
+    parts: [], startedAt: 0, updatedAt: 0,
+  } as const;
+  useAssets.setState({ job: { ...job, ids: [...job.ids], parts: [] }, cancelDownloads });
+  act(() => root.render(createElement(DownloadsBar, { install })));
+
+  const remove = host.querySelector<HTMLButtonElement>('button[aria-label="models.bar.drop"]');
+  act(() => remove?.click());
+  expect(host.querySelector('[role="alertdialog"]')).not.toBeNull();
+
+  act(() => useAssets.setState({ job: { ...job, ids: [...job.ids], parts: [], downloaded: 10, status: "completed" } }));
+  expect(remove?.isConnected).toBe(false);
+  const dialog = host.querySelector('[role="alertdialog"]');
+  expect(dialog).not.toBeNull();
+  const button = dialog?.querySelectorAll("button")[action === "Cancel" ? 0 : 1];
+  act(() => button?.click());
+
+  const heading = host.querySelector(".md-kick");
+  expect(heading?.textContent).toBe("models.bar.title");
+  expect(document.activeElement).toBe(heading);
+  expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(cancelDownloads).not.toHaveBeenCalled();
+  expect(install.start).not.toHaveBeenCalled();
+});
