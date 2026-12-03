@@ -8,7 +8,7 @@ import { documentApi, documentTools, canvasError } from "../src/components/canva
 import {
   centeredView, coverageAlpha, coversBounds, deviceTransform, drawBrush, inBounds, renderDocument, toDocument, toViewport, zoomAt,
 } from "../src/components/canvas/canvasPixels";
-import { createCanvasStore, mergeCanvas, openProjectCanvas, useCanvas } from "../src/components/canvas/canvasStore";
+import { createCanvasStore, mergeCanvas, openProjectCanvas, useCanvas, type CompositeResultDraft } from "../src/components/canvas/canvasStore";
 import type { CanvasNode, Descriptor, EditorMetadata, HashRef, MediaRef, StoredDocument } from "../src/components/canvas/canvasTypes";
 import { feedKey } from "../src/components/create/feedLogic";
 import { runMenuItem } from "../src/components/create/pictureActions";
@@ -521,6 +521,131 @@ describe("revisioned canvas documents", () => {
     expect(() => state.patchLayer(key, filter.id, { png: png() }))
       .toThrow(expect.objectContaining({ code: "canvas_invalid_layer" }));
     expect(await state.flush(key)).toBe(true);
+  });
+
+  it("accepts a full composite at the root and undoes both its clear and result in one checkout", async () => {
+    const { port, store } = service("one");
+    const state = store.getState();
+    await state.openProject("project", "one");
+    const key = store.getState().active!;
+    const originalLayer = store.getState().tabs[key].layers[1];
+    state.changeView(key, { activeLayerId: originalLayer.id });
+    const before = store.getState().tabs[key];
+    const resultPng = new Blob(["result pixels"], { type: "image/png" });
+    const knockoutPng = new Blob(["opaque clear"], { type: "image/png" });
+    const receipt = state.addCompositeResult(key, {
+      name: "Region result", png: resultPng, knockoutName: "Clear canvas for result", workId: "result",
+      meta: { regionWork: "result", sourceWork: "one" },
+      incarnation: before.incarnation, generation: before.generation, width: before.doc.width, height: before.doc.height,
+    }, knockoutPng);
+    const current = store.getState().tabs[key];
+
+    expect(receipt.generation).toBe(before.generation + 1);
+    expect(current.activeLayerId).toBe(receipt.id);
+    expect(current.descriptor.work_ids).toEqual(["one", "result"]);
+    expect(current.descriptor.stack[1]).toBe(before.descriptor.stack[0]);
+    expect(current.tags.layers[1]).toBe(before.tags.layers[0]);
+    expect(current.descriptor.stack[0]).toEqual({
+      kind: "stack", isolated: false, opacity: 1, visible: true, op: "svg:src-over", name: "Region result",
+      children: [
+        { kind: "layer", x: 0, y: 0, visible: true, opacity: 1, op: "svg:src-over", name: "Region result", png: resultPng },
+        { kind: "layer", x: 0, y: 0, visible: true, opacity: 1, op: "svg:dst-out", name: "Clear canvas for result", png: knockoutPng },
+      ],
+    });
+    const tag = current.tags.layers[0];
+    expect(tag).toMatchObject({
+      id: receipt.id, kind: "group", meta: { regionWork: "result", sourceWork: "one", compositeResult: true },
+      children: [{ kind: "region", locked: false }, { kind: "mask", locked: true }],
+    });
+
+    let alpha = 0;
+    const drawOrder: string[] = [];
+    const opacities: Record<string, number> = {
+      [originalLayer.id]: 0.75, [tag.children![0].id]: 0.5, [tag.children![1].id]: 1,
+    };
+    const context = {
+      canvas: before.doc, save: vi.fn(), restore: vi.fn(), resetTransform: vi.fn(), setTransform: vi.fn(),
+      clearRect: () => { alpha = 0; }, beginPath: vi.fn(), clip: vi.fn(), rect: vi.fn(),
+      globalAlpha: 1, globalCompositeOperation: "",
+      drawImage(id: string) {
+        const amount = opacities[id] * this.globalAlpha;
+        alpha = this.globalCompositeOperation === "destination-out" ? alpha * (1 - amount) : amount + alpha * (1 - amount);
+        drawOrder.push(id);
+      },
+    };
+    renderDocument(context as unknown as CanvasRenderingContext2D, current.descriptor, current.tags,
+      (_ref, id) => id as unknown as ImageBitmap, { scale: 1, x: 0, y: 0 });
+    expect(drawOrder).toEqual([originalLayer.id, tag.children![1].id, tag.children![0].id]);
+    expect(alpha).toBe(0.5);
+
+    expect(await state.flush(key)).toBe(true);
+    const saved = store.getState().tabs[key];
+    expect(saved.revision).toBe(before.revision + 1);
+    expect(port.save).toHaveBeenCalledTimes(1);
+    expect(saved.history.steps).toHaveLength(before.history.steps.length + 1);
+    await state.undoEdit(key, receipt.generation);
+    expect(port.checkout).toHaveBeenCalledExactlyOnceWith("project", "one", before.head, saved.revision);
+    expect(store.getState().tabs[key].descriptor).toEqual(before.descriptor);
+    expect(store.getState().tabs[key].tags).toEqual(before.tags);
+  });
+
+  it("keeps the original visible for a hidden composite and toggles only the group", async () => {
+    const { store } = service("one");
+    const state = store.getState();
+    await state.openProject("project", "one");
+    const key = store.getState().active!;
+    const before = store.getState().tabs[key];
+    const { id } = state.addCompositeResult(key, {
+      name: "Hidden result", knockoutName: "Clear", png: png(), visible: false,
+      incarnation: before.incarnation, generation: before.generation, width: before.doc.width, height: before.doc.height,
+    }, png());
+    const childIds = store.getState().tabs[key].tags.layers[0].children!.map(child => child.id);
+    const view = () => store.getState().tabs[key].layers;
+    expect(view()[0]).toMatchObject({ id, visible: false });
+    expect(view().filter(layer => childIds.includes(layer.id)).map(layer => [layer.visible, layer.rendered]))
+      .toEqual([[true, false], [true, false]]);
+    expect(view().find(layer => layer.id === before.layers[1].id)).toMatchObject({ visible: true, rendered: true });
+    expect(await state.flush(key)).toBe(true);
+
+    state.patchLayer(key, id, { visible: true });
+    expect(view().filter(layer => childIds.includes(layer.id)).map(layer => [layer.visible, layer.rendered]))
+      .toEqual([[true, true], [true, true]]);
+    expect(await state.flush(key)).toBe(true);
+    state.patchLayer(key, id, { visible: false });
+    expect(view().filter(layer => childIds.includes(layer.id)).map(layer => [layer.visible, layer.rendered]))
+      .toEqual([[true, false], [true, false]]);
+    expect(view().find(layer => layer.id === before.layers[1].id)).toMatchObject({ visible: true, rendered: true });
+    expect(store.getState().tabs[key].descriptor.stack[1]).toStrictEqual(before.descriptor.stack[0]);
+    expect(await state.flush(key)).toBe(true);
+  });
+
+  it("refuses invalid composite media and stale geometry without changing the tab", async () => {
+    const { port, store } = service("one");
+    const state = store.getState();
+    await state.openProject("project", "one");
+    const key = store.getState().active!;
+    const tab = store.getState().tabs[key];
+    const draft: CompositeResultDraft = {
+      name: "Region result", knockoutName: "Clear", png: png(), incarnation: tab.incarnation,
+      generation: tab.generation, width: tab.doc.width, height: tab.doc.height,
+    };
+    expect(() => state.addCompositeResult(key, { ...draft, width: draft.width + 1 }, png()))
+      .toThrow(expect.objectContaining({ code: "canvas_stale_action" }));
+    expect(() => state.addCompositeResult(key, { ...draft, incarnation: "closed-document" }, png()))
+      .toThrow(expect.objectContaining({ code: "canvas_stale_action" }));
+    expect(() => state.addCompositeResult(key, { ...draft, generation: draft.generation - 1 }, png()))
+      .toThrow(expect.objectContaining({ code: "canvas_stale_action" }));
+    expect(() => state.addCompositeResult(key, { ...draft, png: new Blob(["bad"], { type: "image/jpeg" }) }, png()))
+      .toThrow(expect.objectContaining({ code: "canvas_invalid_png" }));
+    expect(() => state.addCompositeResult(key, draft, new Blob([], { type: "image/png" })))
+      .toThrow(expect.objectContaining({ code: "canvas_invalid_png" }));
+    expect(store.getState().tabs[key]).toBe(tab);
+    const unsaved = { ...tab, generation: tab.generation + 1 };
+    store.setState({ tabs: { [key]: unsaved } });
+    expect(() => state.addCompositeResult(key, { ...draft, generation: unsaved.generation }, png()))
+      .toThrow(expect.objectContaining({ code: "canvas_unsaved" }));
+    expect(store.getState().tabs[key]).toBe(unsaved);
+    expect(port.save).not.toHaveBeenCalled();
   });
 
   it("reopens the retained branch with grouped offsets and unknown metadata, and makes resize/hide/insert one step", async () => {
