@@ -2,7 +2,9 @@
 
 <img src="frontend/public/favicon.png" alt="" width="96" height="96" />
 
-# Art Studio
+# Art Studio — WIP (WORK IN PROGRESS)
+
+**DO NOT INSTALL ART STUDIO UNLESS YOU KNOW WHAT YOU’RE DOING.**
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
 
@@ -15,10 +17,6 @@
 [![Status](https://img.shields.io/badge/status-work_in_progress-f59e0b?style=flat-square)](#status)
 
 </div>
-
-## WIP — WORK IN PROGRESS
-
-**DO NOT INSTALL ART STUDIO UNLESS YOU KNOW WHAT YOU’RE DOING.**
 
 > Art Studio is not finished: it is being built in the open, nothing is released yet, and the
 > code changes every day. Do not use it for real work until the first release. The screenshots are of the
