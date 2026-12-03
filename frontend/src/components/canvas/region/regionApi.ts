@@ -28,7 +28,7 @@ export type Host = {
   activeLayerId: string | null; temporaryPan: boolean;
   layerPixels(id: string): Promise<Blob>;
   captureComposite?(): Promise<{ png: Blob; stamp: CompositeStamp }>;
-  acceptComposite?(stamp: CompositeStamp, draft: CompositeResultDraft, signal?: AbortSignal): Promise<string>;
+  acceptComposite?(stamp: CompositeStamp, draft: CompositeResultDraft, signal?: AbortSignal, options?: { resize?: Resize }): Promise<string>;
   setTool(id: string): void;
   setSelection(value: Selection | null): void;
   toDocument(clientX: number, clientY: number): Point;
@@ -72,6 +72,7 @@ export type RegionRun = Omit<Edit, "mask_input" | "source_input"> & {
 };
 export type ExtendRun = {
   kind: "extend"; source_work: string; pid: string; recipe: Recipe; bounds: Bounds; size: Size; resize: Resize;
+  composite?: Blob; compositeStamp?: CompositeStamp;
 };
 export type Run = RegionRun | ExtendRun;
 export type Progress = JobEvent & { step?: number; steps?: number; eta_s?: number; region_step?: string; details?: { code?: string } };
@@ -140,13 +141,7 @@ export const regionApi = {
   work: (id: string): Promise<ReviewWork> => art.work(id),
   async launch(run: Run, signal: AbortSignal): Promise<Ticket> {
     signal.throwIfAborted();
-    if (run.kind === "extend") {
-      const task = await art.create(run.recipe, { project: run.pid });
-      if (!task.units.length) throw new ApiError("result_invalid", "");
-      return { task: task.id, jobs: task.units.map((unit) => unit.job_id) };
-    }
-    const { source_work, composite, pid, operation, options, area, point } = run;
-    if (run.compositeStamp && !composite) throw new ApiError("source_changed", "");
+    if (run.compositeStamp && !run.composite) throw new ApiError("source_changed", "");
     const upload = async (png: Blob): Promise<string> => {
       signal.throwIfAborted();
       const input = await art.addInput(png);
@@ -155,6 +150,18 @@ export const regionApi = {
       if (typeof input.id !== "string" || !input.id.trim()) throw new ApiError("result_invalid", "");
       return input.id;
     };
+    if (run.kind === "extend") {
+      const { recipe, composite, compositeStamp, source_work, resize, pid } = run;
+      if (composite && !compositeStamp) throw new ApiError("source_changed", "");
+      const source = composite
+        ? { input: await upload(composite), of: source_work, preserve_alpha: true }
+        : recipe.source;
+      const request = composite ? { ...recipe, width: resize.width, height: resize.height, source } : recipe;
+      const task = await art.create(request, { project: pid });
+      if (!task.units.length) throw new ApiError("result_invalid", "");
+      return { task: task.id, jobs: task.units.map((unit) => unit.job_id) };
+    }
+    const { source_work, composite, pid, operation, options, area, point } = run;
     const mask_input = await upload(run.mask);
     const edit: Edit = { source_work, mask_input, pid, operation, options, area, point };
     if (composite !== undefined) edit.source_input = await upload(composite);
