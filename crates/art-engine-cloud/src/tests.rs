@@ -1759,3 +1759,57 @@ fn edit_maps_source_pixels_only_into_the_provider_media_field() {
     request.source.as_mut().unwrap().strength = 0.5;
     assert_eq!(model.values(&request), Err(CloudError::Invalid));
 }
+
+
+#[test]
+fn decimal_microdollars_round_once_and_reject_invalid_inputs() {
+    use spend::Decimal;
+
+    for (input, expected) in [
+        ("0.000123", Some(123)),
+        ("0.0001231", Some(124)),
+        ("1.23E-4", Some(123)),
+        ("123e-7", Some(13)),
+        ("0e+12", Some(0)),
+        ("18446744073709.551615", Some(u64::MAX)),
+        ("18446744073709.5516151", None),
+        ("-0.01", None),
+        ("null", None),
+        ("1e-999", None),
+        ("12.", None),
+        ("340282366920938463463374607431768211456", None),
+    ] {
+        assert_eq!(Decimal::parse(input).and_then(Decimal::microusd), expected, "{input}");
+    }
+
+    let base = Decimal::parse("0.000123").unwrap();
+    let area_charge = Decimal::parse("0.0000002").unwrap().checked_mul(25, 1).unwrap();
+    let offset = Decimal::parse("0.0000005").unwrap();
+    assert_eq!(base.checked_add(area_charge).unwrap().checked_add(offset).unwrap().microusd(), Some(124));
+}
+
+#[test]
+fn provider_response_keeps_wire_cost_and_sums_only_matching_rows() {
+    let openrouter = parse_provider_response(
+        br#"{"usage":{"cost":0.000123}}"#,
+        Provider::Openrouter,
+    ).unwrap();
+    let cost = openrouter.pointer("/usage/cost").and_then(Value::as_str);
+    assert_eq!(cost, Some("0.000123"));
+    assert_eq!(cost.and_then(spend::Decimal::parse).and_then(spend::Decimal::microusd), Some(123));
+
+    let runware = parse_provider_response(
+        br#"{"data":[{"taskUUID":"fixture","cost":5e-7},{"taskUUID":"fixture","cost":"0.0000005"},{"taskUUID":"other","cost":30}]}"#,
+        Provider::Runware,
+    ).unwrap();
+    assert_eq!(runware["data"][0]["cost"], "5e-7");
+    let (_, amount) = runware_result(runware_items(&runware, &json!("fixture")));
+    assert_eq!(amount.and_then(spend::Decimal::microusd), Some(1));
+
+    for cost in ["null", "-0.01", "\"unknown\"", "1e-99", "18446744073709.5516151"] {
+        let wire = format!(r#"{{"data":[{{"taskUUID":"fixture","cost":{cost}}}]}}"#);
+        let runware = parse_provider_response(wire.as_bytes(), Provider::Runware).unwrap();
+        let (_, amount) = runware_result(runware_items(&runware, &json!("fixture")));
+        assert_eq!(amount.and_then(spend::Decimal::microusd), None);
+    }
+}
