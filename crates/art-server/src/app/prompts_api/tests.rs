@@ -343,22 +343,91 @@ async fn the_composed_length_sample_uses_the_text_that_is_sent_for_a_picture() {
     assert_eq!(kept["recipe"]["prompt"], composed["prompt"]);
 }
 
+fn recipe_from_image_and_sidecar(library: &crate::library::Library, work: &str) -> Value {
+    let image = library.image(work).unwrap();
+    let sidecar = std::fs::read(image.with_extension("json")).unwrap();
+    let kept: Value = serde_json::from_slice(&sidecar).unwrap();
+
+    let file = std::io::BufReader::new(std::fs::File::open(image).unwrap());
+    let reader = png::Decoder::new(file).read_info().unwrap();
+    let chunk = reader.info().utf8_text.iter().find(|chunk| chunk.keyword == "art-studio").unwrap();
+    let embedded: Value = serde_json::from_str(&chunk.get_text().unwrap()).unwrap();
+    assert_eq!(embedded["recipe"], kept["recipe"]);
+    kept["recipe"].clone()
+}
+
+#[tokio::test]
+async fn loopback_prompt_comments_are_absent_from_saved_and_replayed_recipes() {
+    let root = tempfile::tempdir().unwrap();
+    let mut state = AppState::new(root.path());
+    state.set_engines(std::sync::Arc::new(crate::engines::Engines::bare()));
+    let source = state.library.add(crate::library::tests::new_work("source", 7)).unwrap().id;
+    let app = crate::build_router(state.clone());
+    let (status, task) = call(&app, local("POST", "/tasks", Some(json!({
+        "model": "mock", "operation": "refine", "source": { "work": source, "strength": 0.5 },
+        "prompt": "a red kite # private inline note\n// private line note",
+        "width": 64, "height": 64, "steps": 1, "seed": 41, "loopback_count": 2
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+
+    let task_id = task["id"].as_str().unwrap();
+    let (status, repeated) = call(&app, local("POST", &format!("/tasks/{task_id}/repeat"), None)).await;
+    assert_eq!(status, StatusCode::OK, "{repeated}");
+    assert_ne!(task["id"], repeated["id"]);
+    for task in [task, repeated] {
+        let units = task["units"].as_array().unwrap();
+        assert_eq!(units.len(), 2);
+        for unit in units {
+            let work = work_of_job(&app, unit["job_id"].as_str().unwrap()).await;
+            let recipe = recipe_from_image_and_sidecar(&state.library, &work);
+            assert_eq!(recipe["template"], "a red kite");
+            assert_eq!(recipe["prompt"], "a red kite");
+        }
+    }
+}
+
 #[tokio::test]
 async fn replaying_a_resolved_recipe_refuses_its_negative_at_cfg_one_without_changing_the_source() {
     let root = tempfile::tempdir().unwrap();
-    let app = app(root.path());
+    let mut state = AppState::new(root.path());
+    state.set_engines(std::sync::Arc::new(crate::engines::Engines::bare()));
+    let app = crate::build_router(state.clone());
+    let clean_template = r"a {red|blue} bird \#1 in C# at https://example.org/a#b";
     let recipe = json!({
-        "model": "mock", "prompt": "a red bird", "template": "a {red|blue} bird",
-        "negative": "motion blur", "guidance": 2, "seed": 1, "width": 64, "height": 64, "steps": 1
+        "model": "mock", "prompt": "a red bird #1 in C# at https://example.org/a#b",
+        "template": format!("{clean_template} // private note"),
+        "negative": "motion blur // literal", "guidance": 2, "seed": 1, "width": 64, "height": 64, "steps": 1
     });
     let (status, task) = call(&app, local("POST", "/tasks", Some(recipe.clone()))).await;
     assert_eq!(status, StatusCode::OK, "{task}");
+    assert_eq!(task["recipe"]["template"], clean_template);
+    assert_eq!(task["recipe"]["prompt"], recipe["prompt"]);
+    assert_eq!(task["recipe"]["negative"], recipe["negative"]);
+
+    let task_id = task["id"].as_str().unwrap();
+    let task_url = format!("/tasks/{task_id}");
+    let (status, saved) = call(&app, local("GET", &task_url, None)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["recipe"], task["recipe"]);
+    let batch_path = root.path().join("data").join("tasks").join(task_id).join("batch.json");
+    let batch: Value = serde_json::from_slice(&std::fs::read(batch_path).unwrap()).unwrap();
+    assert_eq!(batch["recipe"], task["recipe"]);
+
     let source = work_of_job(&app, task["units"][0]["job_id"].as_str().unwrap()).await;
     let source_url = format!("/works/{source}");
     let (status, original) = call(&app, local("GET", &source_url, None)).await;
     assert_eq!(status, StatusCode::OK, "{original}");
+    assert_eq!(original["recipe"]["prompt"], recipe["prompt"]);
     assert_eq!(original["recipe"]["negative"], recipe["negative"]);
-    assert_eq!(original["recipe"]["template"], recipe["template"]);
+    assert_eq!(original["recipe"]["template"], clean_template);
+    assert_eq!(recipe_from_image_and_sidecar(&state.library, &source), original["recipe"]);
+
+    let (status, repeated) = call(&app, local("POST", &format!("{task_url}/repeat"), None)).await;
+    assert_eq!(status, StatusCode::OK, "{repeated}");
+    assert_ne!(task["id"], repeated["id"]);
+    assert_eq!(repeated["recipe"], task["recipe"]);
+    let work = work_of_job(&app, repeated["units"][0]["job_id"].as_str().unwrap()).await;
+    assert_eq!(recipe_from_image_and_sidecar(&state.library, &work), original["recipe"]);
 
     let mut replay = original["recipe"].clone();
     replay["guidance"] = json!(1.0);

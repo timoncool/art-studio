@@ -19,11 +19,12 @@ use serde::Serialize;
 
 use compose::compose;
 use expand::{check, enumerate, random, random_with_origins, tidy_lines, Env};
-use syntax::{parse, strip_comments, Template};
+use syntax::{parse, Template};
 
 pub(crate) use error::PromptError;
 pub(crate) use examples::subject as preview_subject;
 pub(crate) use styles::{CoverNote, ExportFormat, NewStyle, PreviewFailure, StylePatch, Styles};
+pub(crate) use syntax::strip_comments;
 pub(crate) use wildcards::{Conflict, Wildcards};
 
 #[cfg(test)]

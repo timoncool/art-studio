@@ -29,7 +29,7 @@ use crate::engines::{Advised, Engines, Exit};
 use crate::jobs::{self, JobKind, JobQueue, ProgressFn};
 use crate::library::{Library, LibraryError, NewWork, Origin, Parent};
 use crate::models;
-use crate::prompts::{PromptError, Prompts};
+use crate::prompts::{strip_comments, PromptError, Prompts};
 use crate::runs::Run;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -318,10 +318,12 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
         let negative_dropped = written.first().map(|launch| launch.negative_dropped.clone()).unwrap_or_default();
         if prepared.recipe.loopback_count > 1 {
             let launch = written.first_mut().ok_or_else(|| CreateError::Queue("the loopback prompt was not prepared".into()))?;
-            launch.template.get_or_insert_with(|| prepared.recipe.prompt.clone());
+            launch.template.get_or_insert_with(|| strip_comments(&prepared.recipe.prompt));
             let launch = launch.clone();
             prompting::apply(&mut prepared, launch.clone());
             written.resize(prepared.recipe.unit_count() as usize, launch);
+        } else if let Some(template) = &mut prepared.recipe.template {
+            *template = strip_comments(template);
         }
         Ok::<_, CreateError>((prepared, written, negative_dropped))
     })

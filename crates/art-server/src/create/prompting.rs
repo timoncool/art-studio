@@ -1,7 +1,7 @@
 use super::recipe::{recheck, Prepared, Recipe, Ways};
 use super::CreateError;
 use art_engine_api::EngineError;
-use crate::prompts::{cfg_ignores_negative, Ask, Launch, PromptError, Prompts};
+use crate::prompts::{cfg_ignores_negative, strip_comments, Ask, Launch, PromptError, Prompts};
 
 /// The settings of a recipe's styles fill what the recipe leaves out; what the recipe says is never changed.
 pub(super) fn with_style_params(mut asked: Recipe, prompts: &Prompts) -> Result<Recipe, CreateError> {
@@ -31,8 +31,14 @@ pub(super) fn texts(prepared: &Prepared, prompts: &Prompts, seeds: &[u64]) -> Re
     if cfg_ignores_negative(family, recipe.guidance) && recipe.negative.as_deref().is_some_and(|text| !text.trim().is_empty()) {
         return Err(CreateError::Engine(EngineError::Unsupported { family: family.id.clone(), feature: "negative_prompt_at_cfg_one".into() }));
     }
-    let written: Vec<Launch> = if recipe.template.is_some() {
-        vec![Launch { prompt: recipe.prompt.clone(), negative: recipe.negative.clone(), template: recipe.template.clone(), negative_dropped: Vec::new() }; seeds.len()]
+    let written: Vec<Launch> = if let Some(template) = &recipe.template {
+        let launch = Launch {
+            prompt: recipe.prompt.clone(),
+            negative: recipe.negative.clone(),
+            template: Some(strip_comments(template)),
+            negative_dropped: Vec::new(),
+        };
+        vec![launch; seeds.len()]
     } else {
         let ask = Ask { prompt: &recipe.prompt, negative: recipe.negative.as_deref(), styles: &recipe.styles, family: Some(family), guidance: recipe.guidance };
         match recipe.variants {
