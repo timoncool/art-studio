@@ -1,7 +1,8 @@
 import { useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Bookmark, EyeOff, SlidersHorizontal, X } from "lucide-react";
+import { Bookmark, EyeOff, ListFilter, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { named } from "../../lib/a11y";
+import { filterCount, HIDES } from "./filterCount";
 import type { Family } from "./modelsLogic";
 import { useModels } from "./modelsStore";
 
@@ -24,6 +25,36 @@ function Pop({ label, icon, children }: { label: string; icon: ReactNode; childr
   );
 }
 
+export function FiltersMenu({ source }: { source: string }) {
+  const { t, i18n } = useTranslation();
+  const hide = useModels((s) => s.hide);
+  const favouritesOnly = useModels((s) => s.favouritesOnly);
+  const bannedCount = useModels((s) => s.banned.filter((author) => author.startsWith(`${source}:`)).length);
+  const count = filterCount(hide, favouritesOnly, bannedCount);
+  const label = count === 0
+    ? t("models.filters.more", { defaultValue: "Filters" })
+    : t("models.filters.moreCount", {
+      count,
+      defaultValue: "Filters ({{count}})",
+      replace: { count: new Intl.NumberFormat(i18n.language).format(count) },
+    });
+  const act = useModels.getState();
+  return (
+    <Pop label={label} icon={<ListFilter size={14} aria-hidden="true" />}>
+      <label className="md-pop-check" title={t("models.fav.onlyHint")}>
+        <input type="checkbox" checked={favouritesOnly} onChange={(event) => act.setFavouritesOnly(event.target.checked)} />
+        <span>{t("models.fav.only")}</span>
+      </label>
+      {HIDES.map((what) => (
+        <label key={what} className="md-pop-check">
+          <input type="checkbox" checked={hide[what]} onChange={(event) => act.setHide({ [what]: event.target.checked })} />
+          <span>{t(`models.hide.${what}`)}</span>
+        </label>
+      ))}
+    </Pop>
+  );
+}
+
 /** The filters of the tab kept under names: one click brings a set of filters back. */
 export function PresetsMenu({ source }: { source: string }) {
   const { t } = useTranslation();
@@ -40,7 +71,7 @@ export function PresetsMenu({ source }: { source: string }) {
           <button type="button" className="md-icon" {...named(t("models.presets.drop", { name: preset.name }))} onClick={() => act.dropPreset(preset.name)}><X size={14} /></button>
         </div>
       ))}
-      {problem && <p className="md-note bad" role="alert">{t("models.presets.stale", { name: problem })}</p>}
+      {problem && <p className="md-note md-status-text" role="status"><TriangleAlert size={14} className="tone-warn" aria-hidden="true" />{t("models.presets.stale", { name: problem })}</p>}
       <form className="md-pop-row" onSubmit={(event) => { event.preventDefault(); act.savePreset(name); setName(""); }}>
         <input className="md-input" value={name} placeholder={t("models.presets.name")} aria-label={t("models.presets.name")} onChange={(event) => setName(event.target.value)} />
         <button type="submit" className="md-btn" disabled={!name.trim()}>{t("models.presets.save")}</button>

@@ -7,7 +7,7 @@ import { Problem } from "../shell/Problem";
 import { fmtBytes } from "../../lib/format";
 import { networkReport, shellChanged, useShell } from "../../lib/shell";
 import { useUnsaved } from "../../lib/unsaved";
-import Hint from "../Hint";
+import { Tip } from "../Hint";
 import SettingSwitch from "./SettingSwitch";
 
 /** The mode without the network and the speed limit of downloads: in the mode nothing is asked of any address, and
@@ -44,8 +44,9 @@ export default function NetworkMode() {
       <div className="flex flex-wrap items-center gap-2">
         <Gauge size={15} className="shrink-0 text-[var(--color-accent-2)]" />
         <label htmlFor="download-limit" className="text-[13px] font-medium">{t("shell.offline.limitTitle")}</label>
-        <Hint text={t("shell.offline.limitHint")} />
-        <input id="download-limit" aria-describedby="download-limit-hint" inputMode="numeric" className={input} value={limit} onChange={(e) => setLimit(e.target.value)} disabled={!data || busy} />
+        <Tip text={t("shell.offline.limitHint")}>
+          <input id="download-limit" aria-describedby="download-limit-hint" inputMode="numeric" className={input} value={limit} onChange={(e) => setLimit(e.target.value)} disabled={!data || busy} />
+        </Tip>
         <span className="text-[12px] text-[var(--color-muted)]">{t("shell.offline.limitUnit")}</span>
         <button type="button" disabled={!dirty || !valid || busy} onClick={() => apply("download_limit_kbps", String(Number(limit)))}
           className="px-3 py-1 rounded-md bg-[var(--color-surface)] border border-[var(--color-border)] text-[12px] hover:border-[var(--color-accent)] disabled:opacity-40">{t("shell.offline.limitApply")}</button>

@@ -2728,6 +2728,10 @@
     }
   },
   "models": {
+    "filters": {
+      "more": "Filtres",
+      "moreCount": "Filtres ({{count}})"
+    },
     "fit": { "fits": "Tient sur cette carte", "swap": "Tient, l'encodeur laisse la place", "offload": "Tient avec déchargement vers la mémoire de l'ordinateur", "noCard": "Pas de carte : tourne sur le processeur", "no": "Ne tient pas sur cette carte" },
     "compat": { "works": "Fonctionne", "wontRun": "S'installe, mais ne démarrera pas", "notSupported": "Non pris en charge" },
     "fitShort": { "fits": "tient en mémoire", "swap": "tient en mémoire, l’encodeur libère de la place", "offload": "tient en déchargeant une partie dans la mémoire système", "noCard": "sans carte graphique : fonctionne sur le processeur", "no": "ne tient pas sur cette carte" },
@@ -3045,6 +3049,7 @@
       "nothing": "Le site ne propose aucun fichier à télécharger"
     },
     "links": {
+      "review": "Vérifier les liens",
       "open": "Par liens",
       "title": "Ajouter des modèles par liens",
       "hint": "Un lien par ligne : pages de modèles de Civitai ou Hugging Face, ou un identifiant propriétaire/nom. Chaque modèle rejoint la sélection avec son fichier principal ; rien n'est téléchargé tant que vous n'appuyez pas sur « Télécharger la sélection ».",
