@@ -1405,6 +1405,7 @@
       "placeholderVary": "Optional: what to change. Empty takes the picture's prompt.",
       "placeholderRefine": "What should the picture become? Empty takes its prompt.",
       "startPicture": "Start picture",
+      "firstPreview": "Waiting for the first preview",
       "otherPicture": "Another picture…",
       "strength": "Strength",
       "needsPicture": "needs your picture",

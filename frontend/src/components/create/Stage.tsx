@@ -153,10 +153,12 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   const finished = unit?.status === "done" ? unit.work : null;
   const decimal = (value: number) => value.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const runningTask = replacement ?? task;
+  const previewCapable = useCreate((s) => s.models.find((card) => card.id === runningTask?.model)?.caps?.preview === true);
+  const waitingForPreview = activity?.status === "running" && activity.frame === 0 && previewCapable;
   const loadingBps = useQueue((s) => s.live?.jobId === activity?.jobId ? s.live?.loadingBps : undefined);
   const phase = runningTask && activity && busy ? progressLine(runningTask, activity, now, decimal, false).map((words) => t(words.key, words.values ?? {})) : [];
   const rate = activity?.stage === "loading" ? loadingSpeed(loadingBps, i18n.language) : null;
-  const line = [...phase, rate].filter(Boolean).join(" · ");
+  const line = [...phase, rate, waitingForPreview ? t("create.launch.firstPreview") : null].filter(Boolean).join(" · ");
   const left = activity?.status === "running" ? countdown(activity.eta, activity.etaAt, now) : null;
   const estimate = left === null ? null : remaining(left, true);
   const time = estimate ? t(estimate.key, estimate.values ?? {}) : null;

@@ -1418,6 +1418,7 @@
       "placeholderVary": "Opcional: qué cambiar. Vacío toma la petición de la imagen.",
       "placeholderRefine": "¿En qué debe convertirse la imagen? Vacío toma su petición.",
       "startPicture": "Imagen de partida",
+      "firstPreview": "Esperando la primera vista previa",
       "otherPicture": "Otra imagen…",
       "strength": "Fuerza",
       "needsPicture": "necesita tu imagen",
