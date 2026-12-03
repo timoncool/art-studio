@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { ApiError, JobCancelledError } from "../../../lib/api";
 import { art, type ModelCard, type Sides, type Size, type SizeRule } from "../../../lib/art";
+import { useCanvas } from "../canvasStore";
+import { layerCoverage } from "./layerCoverage";
 import {
   coverage, maskPng, outcome, pixels, png, regionApi, requireSize, surface,
   type Area, type Bounds, type ExtendRun, type Host, type Operation, type Point, type Progress,
@@ -211,12 +213,86 @@ export async function verifySource(host: Host, signal: AbortSignal): Promise<str
   return doc.sourceWork;
 }
 
+export type LayerMaskSource = { layerId: string; incarnation: string };
+type LayerMaskRun = Omit<RegionRun, "mask"> & { layerMask: LayerMaskSource };
+export type RepeatableRun = Run | LayerMaskRun;
+
+function activeCanvasTab(host: Host) {
+  const { active, tabs } = useCanvas.getState();
+  const tab = active ? tabs[active] : undefined;
+  return tab && tab.doc.id === host.doc.id && tab.doc.pid === host.doc.pid && tab.doc.sourceWork === host.doc.sourceWork
+    && !tab.transitioning && !tab.painting && !tab.pendingStroke ? tab : undefined;
+}
+
+function eligibleLayer(tab: ReturnType<typeof activeCanvasTab>, id: string | null) {
+  return tab?.layers.find(layer => layer.id === id && layer.editable && layer.node.kind === "layer"
+    && (layer.kind === "raster" || layer.kind === "text"));
+}
+
+export function activeLayerMaskSource(host: Host): LayerMaskSource | null {
+  const tab = activeCanvasTab(host);
+  const layer = eligibleLayer(tab, host.activeLayerId);
+  return tab && layer ? { layerId: layer.id, incarnation: tab.incarnation } : null;
+}
+
+export function layerMaskName(host: Host, source: LayerMaskSource): string | undefined {
+  const tab = activeCanvasTab(host);
+  return tab?.incarnation === source.incarnation ? eligibleLayer(tab, source.layerId)?.name : undefined;
+}
+
+export function watchLayerMask(host: Host, source: LayerMaskSource, controller: AbortController) {
+  const tab = activeCanvasTab(host);
+  const layer = eligibleLayer(tab, source.layerId);
+  const changed = () => new ApiError("source_changed", "");
+  if (!tab || !layer || tab.incarnation !== source.incarnation) throw changed();
+  const { signal } = controller;
+  const { doc } = tab;
+  const { id, x, y } = layer;
+  const current = () => {
+    const live = activeCanvasTab(host);
+    return live?.incarnation === tab.incarnation && live.generation === tab.generation
+      && live.doc === tab.doc && eligibleLayer(live, source.layerId) === layer;
+  };
+  const check = () => {
+    signal.throwIfAborted();
+    if (!current()) throw changed();
+  };
+  const dispose = useCanvas.subscribe(() => { if (!current()) controller.abort(changed()); });
+  async function read(): Promise<Uint8Array> {
+    check();
+    const png = await host.layerPixels(id);
+    check();
+    const bitmap = await createImageBitmap(png);
+    try {
+      check();
+      const { width, height } = bitmap;
+      // Guard the decode-to-RGBA allocation before drawing an oversized layer.
+      if (width < 1 || height < 1 || width > 32768 || height > 32768 || width * height > 32 * 1024 * 1024) {
+        throw new ApiError("area_limits", "");
+      }
+      const canvas = surface(bitmap);
+      canvas.drawImage(bitmap, 0, 0);
+      const rgba = canvas.getImageData(0, 0, width, height).data;
+      return layerCoverage({ x, y, width, height, rgba }, doc);
+    } finally {
+      bitmap.close();
+    }
+  }
+  return { host: { ...host, doc, selection: null }, source, read, dispose };
+}
+
+export function rememberRun(run: Run, layerMask?: LayerMaskSource): RepeatableRun {
+  if (!layerMask || run.kind !== "region") return run;
+  const { kind, source_work, pid, operation, options, area, size, bounds } = run;
+  return { kind, source_work, pid, operation, options, area, size, bounds, layerMask };
+}
+
 export async function prepareRun(
   host: Host, operation: Operation, options: RegionRun["options"], area: Area,
-  frame: Bounds | null, useWholeImage: boolean, signal: AbortSignal,
+  frame: Bounds | null, useWholeImage: boolean, signal: AbortSignal, readLayerMask?: () => Promise<Uint8Array>,
 ): Promise<Run> {
   const { doc, selection } = host;
-  if (!frame && !selection && !useWholeImage) throw new ApiError("region_empty_selection", "");
+  if (!frame && !selection && !useWholeImage && !readLayerMask) throw new ApiError("region_empty_selection", "");
   const source_work = await verifySource(host, signal);
   const size = { width: doc.width, height: doc.height };
   if (frame) {
@@ -229,7 +305,8 @@ export async function prepareRun(
   if (band(area) > MAX_BAND || size.width > MAX_FRAME_SIDE || size.height > MAX_FRAME_SIDE || size.width * size.height > MAX_FRAME_PIXELS) {
     throw new ApiError("area_limits", "");
   }
-  const mask = selection ? coverage(await pixels(selection.mask, size)) : new Uint8Array(size.width * size.height).fill(255);
+  const mask = readLayerMask ? await readLayerMask()
+    : selection ? coverage(await pixels(selection.mask, size)) : new Uint8Array(size.width * size.height).fill(255);
   const summary = summarizeMask(mask, size);
   if (!summary) throw new ApiError("region_empty_selection", "");
   const each_area = area.each_area && summary.areas >= 2;
@@ -237,7 +314,7 @@ export async function prepareRun(
   const point = operation === "remove" ? mask.findIndex((pixel) => pixel > 0) : -1;
   return {
     kind: "region", source_work, pid: doc.pid, operation, options, area: { ...area, each_area }, size,
-    bounds: selection?.bounds ?? fullBounds(size), mask: await maskPng(size, mask),
+    bounds: readLayerMask ? summary.bounds : selection?.bounds ?? fullBounds(size), mask: await maskPng(size, mask),
     ...(point >= 0 ? { point: [point % size.width, Math.floor(point / size.width)] } : {}),
   };
 }
@@ -248,12 +325,12 @@ export type Draft = {
 };
 export type Staged = {
   id: string; source: string; status: "accepted" | "to_check"; bounds: Bounds;
-  size: Size; run: Run | null; review: Review | null;
+  size: Size; run: RepeatableRun | null; review: Review | null;
 };
-type Pending = { run: Run; ticket: Ticket; remaining: string[] };
+type Pending = { run: RepeatableRun; ticket: Ticket; remaining: string[] };
 type DocState = {
   draft: Draft; staged: Staged[]; waiting: Pending | null; progress: Progress | null; preparing: boolean;
-  error: unknown; last: Run | null; cancelled: boolean; stopping: boolean;
+  error: unknown; last: RepeatableRun | null; cancelled: boolean; stopping: boolean;
   discarding: Record<string, () => boolean>; requireSelection: boolean;
 };
 export const initialState: DocState = {
