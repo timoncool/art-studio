@@ -416,6 +416,66 @@ describe("the orders of the window", () => {
     expect(useQueue.getState().asked).toEqual({});
   });
 
+  it.each([
+    ["queuePause", true],
+    ["queueResume", false],
+  ] as const)("reconciles a late %s across projects without clearing the newer retry refusal", async (api, paused) => {
+    const old = { ...task("a", "running", [unit(0, "running", { job_id: "old-job" })]), project: "p1" };
+    const next = { ...task("b", "running", [unit(0, "running", { job_id: "new-job" })]), project: "p2" };
+    const failed = { ...task("f", "failed", [unit(0, "error")]), project: "p2" };
+    const snapshot = (tasks: QueueTask[], isPaused: boolean) => {
+      const response = answer(tasks);
+      return { ...response, queue: { ...response.queue, paused: isPaused } };
+    };
+    const before = snapshot([old, failed], !paused);
+    const switched = snapshot([next, failed], !paused);
+    const after = snapshot([next, failed], paused);
+    const read = vi.spyOn(art, "queueTasks").mockResolvedValue(before);
+    const controlResponse = Promise.withResolvers<typeof after.queue>();
+    const controlApi = vi.spyOn(art, api).mockReturnValue(controlResponse.promise);
+    const retryResponse = Promise.withResolvers<QueueTask>();
+    const retryApi = vi.spyOn(art, "taskRetry").mockReturnValue(retryResponse.promise);
+
+    setCurrentProjectId("p1");
+    try {
+      const queue = useQueue.getState();
+      await queue.load();
+      await queue.stop("a", "after_current");
+      expect(useQueue.getState().asked).toEqual({ a: "after_current" });
+
+      const control = paused ? queue.pause() : queue.resume();
+      expect(controlApi.mock.calls).toEqual([[]]);
+      expect(read).toHaveBeenCalledTimes(2);
+
+      setCurrentProjectId("p2");
+      read.mockResolvedValue(switched);
+      await queue.load();
+      await queue.stop("b", "after_current");
+      const retry = queue.retry("f");
+      expect(retryApi).toHaveBeenCalledExactlyOnceWith("f");
+      expect(useQueue.getState().asked).toEqual({ b: "after_current" });
+
+      retryResponse.reject(new ArtError("retry_refused", "The retry was refused.", {}));
+      await retry;
+      expect(useQueue.getState().problem).toMatchObject({ code: "retry_refused" });
+      expect(useQueue.getState().queue?.paused).toBe(!paused);
+
+      read.mockResolvedValue(after);
+      controlResponse.resolve(snapshot([old], paused).queue);
+      await control;
+      expect(read).toHaveBeenCalledTimes(6);
+      expect(useQueue.getState()).toMatchObject({
+        tasks: [next, failed],
+        queue: { paused },
+        problem: { code: "retry_refused" },
+      });
+      expect(useQueue.getState().asked).toEqual({ b: "after_current" });
+    } finally {
+      stopFollowing();
+      setCurrentProjectId(null);
+    }
+  });
+
   it.each(["another task", "the same task"])("keeps the next job in %s free of a late stop indicator", async (target) => {
     const { createElement, act } = await import("react");
     const { createRoot } = await import("react-dom/client");
