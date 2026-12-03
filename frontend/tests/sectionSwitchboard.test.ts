@@ -60,7 +60,11 @@ describe("section rows", () => {
   const noop = () => {};
   const install: ModelInstall = {
     status: null, downloading: false, asking: null, error: null, statusError: null, clearError: noop,
-    reload: noop, ask: noop, start: async () => {}, pause: noop, view: () => null,
+    reload: noop, ask: noop, start: async () => {}, pause: noop,
+    view: () => ({
+      need: { ids: [], bytes: 0 }, job: null, running: false, paused: false, failed: false, pct: 0,
+      line: i18n.t("create.notInstalled"), cause: undefined,
+    }),
   };
 
   beforeEach(() => {

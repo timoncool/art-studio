@@ -6,7 +6,7 @@ import { layerCoverage } from "./layerCoverage";
 import {
   coverage, maskPng, outcome, pixels, png, regionApi, requireSize, surface,
   type Area, type Bounds, type CompositeStamp, type ExtendRun, type Host, type Operation, type Point, type Progress,
-  type RegionRun, type Review, type Run, type Selection, type Ticket, type VisionAsk, type VisionPoint,
+  type RegionRun, type Review, type Run, type Ticket, type VisionAsk, type VisionPoint,
   type VisionPort, type VisionResult,
 } from "./regionApi";
 

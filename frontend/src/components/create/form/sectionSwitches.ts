@@ -7,7 +7,7 @@ export type SectionSwitches = Partial<Record<SectionId, { enabled: boolean }>>;
 const fixedSections = new Set<SectionId>(["parts", "style", "grid"]);
 
 export const canSwitchSection = (id: SectionId, model: ModelCard | undefined): boolean =>
-  !fixedSections.has(id) && !(id === "references" && model?.caps.required_reference);
+  !fixedSections.has(id) && !(id === "references" && model?.caps?.required_reference);
 
 export const sectionEnabled = (switches: SectionSwitches, id: SectionId, model: ModelCard | undefined): boolean =>
   !canSwitchSection(id, model) || switches[id]?.enabled !== false;
