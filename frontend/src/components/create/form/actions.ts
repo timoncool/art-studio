@@ -6,7 +6,7 @@ import { recallSections, type Words } from "../sections";
 import { shownOf } from "../taskViews";
 import { formFrom, presetOf, useKept, type Preset } from "./kept";
 import { modeOf, randomSeed, seedAfter, seedNumber, type SeedMode } from "./seed";
-import { changedFields, NO_SETTINGS, qualityOf, valueOf, withField, type FieldId, type Quality, type Settings } from "./settings";
+import { NO_SETTINGS, qualityOf, valueOf, withField, type FieldId, type Quality, type Settings } from "./settings";
 import { accepts, nearest, reduced, reproportioned, size2k, swapped, swappedSize, type Budget } from "./size";
 
 const modelNow = (): ModelCard | undefined => {
@@ -36,8 +36,9 @@ const keptNow = (model: ModelCard) => useKept.getState().defaults[model.id];
 export function makeDefault(field: FieldId): void {
   const model = modelNow();
   if (!model) return;
-  useKept.getState().keepDefault(model, field, valueOf(settingsNow(), model, keptNow(model), field));
-  setField(field, undefined);
+  if (useKept.getState().keepDefault(model, field, valueOf(settingsNow(), model, keptNow(model), field))) {
+    setField(field, undefined);
+  }
 }
 
 /** Drops the person's default of a field: it follows the model's own value again. */
@@ -50,16 +51,15 @@ export function followDefault(field: FieldId): void {
 export function makeAllDefault(): void {
   const model = modelNow();
   if (!model) return;
-  const settings = settingsNow();
-  for (const field of changedFields(settings, model, keptNow(model))) useKept.getState().keepDefault(model, field, valueOf(settings, model, keptNow(model), field));
-  useCreate.getState().setForm(NO_SETTINGS);
+  if (useKept.getState().keepAllDefaults(model, settingsNow())) {
+    useCreate.getState().setForm(NO_SETTINGS);
+  }
 }
 
 /** Drops every default the person keeps for the model. */
 export function followAllDefault(): void {
   const model = modelNow();
-  if (!model) return;
-  for (const field of Object.keys(keptNow(model) ?? {}) as FieldId[]) useKept.getState().followDefault(model, field);
+  if (model) useKept.getState().followAllDefaults(model);
 }
 
 export function toggleSizeLock(): void {

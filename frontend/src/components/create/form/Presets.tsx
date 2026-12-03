@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bookmark, Trash2, Undo2, X } from "lucide-react";
 import Hint from "../../Hint";
+import { useCreate } from "../createStore";
 import { applyPreset, savePreset } from "./actions";
-import { useKept } from "./kept";
+import { DEFAULTS_READ_FAILED, useKept } from "./kept";
 
 /** What was just done, with the button that takes it back; gone after a few seconds. */
 export function UndoNote() {
@@ -26,6 +27,9 @@ export function FormNotice() {
   const notice = useKept((s) => s.notice);
   const say = useKept((s) => s.say);
   const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (notice?.key === DEFAULTS_READ_FAILED) useCreate.setState({ panelOpen: true });
+  }, [notice]);
   // the panel scrolls and the control that was refused may be at its far end
   useEffect(() => { if (notice) box.current?.scrollIntoView({ block: "nearest" }); }, [notice]);
   if (!notice) return null;

@@ -4,7 +4,7 @@ import { useCreate } from "../createStore";
 import { touchSections, type Words } from "../sections";
 import { useStyle } from "../sections/style/store";
 import type { SeedMode } from "./seed";
-import { dropDefault, isTuned, keepDefault, PENDING_STYLE_GUIDANCE, settingsFrom, type FieldId, type Kept, type Settings } from "./settings";
+import { changedFields, dropDefault, isTuned, keepDefault, PENDING_STYLE_GUIDANCE, settingsFrom, valueOf, type FieldId, type Kept, type Settings } from "./settings";
 import { choiceOf, reduced, withOwnAspect, type Budget, type OwnAspect, type OwnAspectProblem } from "./size";
 
 /** A named state of the form: its recipe, with the prompt only when the person asked to keep it. */
@@ -14,6 +14,47 @@ export type Preset = { id: string; name: string; recipe: Recipe; withPrompt: boo
 export type Undo = { words: Words; run: () => void };
 
 export const UNDO_MS = 8000;
+
+const DEFAULTS_KEY = "art-studio:model-defaults";
+const DEFAULTS_VERSION = 1;
+export const DEFAULTS_READ_FAILED = "secrets.loadFailed";
+type Defaults = Record<string, Kept>;
+
+const defaultsReadNotice: Words = { key: DEFAULTS_READ_FAILED, values: { detail: "[model_defaults_unreadable]" } };
+const defaultsWriteNotice: Words = { key: "library.savedViews.writeFailed" };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype;
+
+function isJsonValue(value: unknown): boolean {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  return isRecord(value) && Object.values(value).every(isJsonValue);
+}
+
+function isStoredField([field, value]: [string, unknown]): boolean {
+  if (field === "steps" || field === "guidance") return typeof value === "number" && Number.isFinite(value);
+  if (field === "sampler" || field === "scheduler") return typeof value === "string" && value.length > 0;
+  return field.startsWith("raw.") && field.length > 4 && value !== null && isJsonValue(value);
+}
+
+function readDefaults(): Defaults {
+  const defaults: Defaults = Object.create(null);
+  const raw = localStorage.getItem(DEFAULTS_KEY);
+  if (raw === null) return defaults;
+  const record: unknown = JSON.parse(raw);
+  if (!isRecord(record) || record.version !== DEFAULTS_VERSION || !isRecord(record.defaults) || Object.keys(record).length !== 2) {
+    throw new Error("invalid_model_defaults_record");
+  }
+  for (const [id, kept] of Object.entries(record.defaults)) {
+    if (!id || !isRecord(kept) || !isTuned(kept) || !Object.entries(kept).every(isStoredField)) {
+      throw new Error("invalid_saved_model_defaults");
+    }
+    defaults[id] = kept;
+  }
+  return defaults;
+}
 
 /** A preset of the form's recipe; without the prompt it keeps the settings alone. */
 export function presetOf(id: string, name: string, recipe: Recipe, withPrompt: boolean, seedMode: SeedMode): Preset {
@@ -34,7 +75,7 @@ const putBack = <T>(list: T[], item: T, at: number): T[] => [...list.slice(0, at
 
 type KeptState = {
   /** The person's defaults by model id; a model with nothing kept has no entry. */
-  defaults: Record<string, Kept>;
+  defaults: Defaults;
   /** What was typed for a model the form has moved away from, by model id: it returns when the model is chosen again. */
   typed: Record<string, Settings>;
   /** Keeps what was typed for a model; nothing typed leaves no entry. */
@@ -45,8 +86,10 @@ type KeptState = {
   /** Why something the person asked for was not done and what to do; stays until dismissed or the next try. */
   notice: Words | null;
   say: (notice: Words | null) => void;
-  keepDefault: (model: ModelCard, field: FieldId, value: unknown) => void;
-  followDefault: (model: ModelCard, field: FieldId) => void;
+  keepDefault: (model: ModelCard, field: FieldId, value: unknown) => boolean;
+  followDefault: (model: ModelCard, field: FieldId) => boolean;
+  keepAllDefaults: (model: ModelCard, settings: Settings) => boolean;
+  followAllDefaults: (model: ModelCard) => boolean;
   savePreset: (preset: Preset) => void;
   deletePreset: (id: string) => void;
   addAspect: (name: string, ratio: string) => OwnAspectProblem | null;
@@ -61,20 +104,44 @@ export const isTyped = (typed: Settings): boolean =>
 
 let undoTimer: ReturnType<typeof setTimeout> | undefined;
 
-/**
- * What the form keeps beside its fields: the person's defaults per model, the named presets and proportions.
- * It lives for the session: the service has no place for it yet.
- */
 export const useKept = create<KeptState>((set, get) => {
-  const putDefaults = (model: ModelCard, kept: Kept) => {
-    const defaults = { ...get().defaults };
-    if (isTuned(kept)) defaults[model.id] = kept;
-    else delete defaults[model.id];
-    set({ defaults });
+  const putDefaults = (model: ModelCard, update: (kept: Kept | undefined) => Kept): boolean => {
+    let defaults: Defaults;
+    try {
+      defaults = readDefaults();
+    } catch (error) {
+      console.error("[ERROR] the model defaults could not be read:", error);
+      set({ notice: defaultsReadNotice });
+      useCreate.setState({ panelOpen: true });
+      return false;
+    }
+    try {
+      const kept = update(defaults[model.id]);
+      if (!model.id || !Object.entries(kept).every(isStoredField)) throw new Error("invalid_model_default_value");
+      if (isTuned(kept)) defaults[model.id] = kept;
+      else delete defaults[model.id];
+      if (Object.keys(defaults).length === 0) localStorage.removeItem(DEFAULTS_KEY);
+      else localStorage.setItem(DEFAULTS_KEY, JSON.stringify({ version: DEFAULTS_VERSION, defaults }));
+    } catch (error) {
+      console.error("[ERROR] the model defaults could not be saved:", error);
+      set({ notice: defaultsWriteNotice });
+      useCreate.setState({ panelOpen: true });
+      return false;
+    }
+    const { notice } = get();
+    set({ defaults, notice: notice === defaultsReadNotice || notice === defaultsWriteNotice ? null : notice });
     touchSections();
+    return true;
   };
+  let initial: Pick<KeptState, "defaults" | "notice">;
+  try {
+    initial = { defaults: readDefaults(), notice: null };
+  } catch (error) {
+    console.error("[ERROR] the model defaults could not be read:", error);
+    initial = { defaults: Object.create(null), notice: defaultsReadNotice };
+  }
   return {
-    defaults: {}, typed: {}, presets: [], aspects: [], undo: null, notice: null,
+    ...initial, typed: {}, presets: [], aspects: [], undo: null,
     say: (notice) => set({ notice }),
     keepTyped: (modelId, typed) => {
       const all = { ...get().typed };
@@ -83,8 +150,16 @@ export const useKept = create<KeptState>((set, get) => {
       else delete all[modelId];
       set({ typed: all });
     },
-    keepDefault: (model, field, value) => putDefaults(model, keepDefault(get().defaults[model.id], model, field, value)),
-    followDefault: (model, field) => putDefaults(model, dropDefault(get().defaults[model.id], field)),
+    keepDefault: (model, field, value) => putDefaults(model, (kept) => keepDefault(kept, model, field, value)),
+    followDefault: (model, field) => putDefaults(model, (kept) => dropDefault(kept, field)),
+    keepAllDefaults: (model, settings) => putDefaults(model, (kept) => {
+      let next = { ...kept };
+      for (const field of changedFields(settings, model, kept)) {
+        next = keepDefault(next, model, field, valueOf(settings, model, kept, field));
+      }
+      return next;
+    }),
+    followAllDefaults: (model) => putDefaults(model, () => ({})),
     savePreset: (preset) => set({ presets: withPreset(get().presets, preset) }),
     deletePreset: (id) => {
       const before = get().presets;

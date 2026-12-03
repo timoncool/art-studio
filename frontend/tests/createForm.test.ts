@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/lib/i18n";
@@ -12,6 +12,7 @@ import {
 import { examplesOf, MAX_EXAMPLES, useModelPick, viewOf } from "../src/components/create/modelPick";
 import { formFrom, presetOf, useKept, withPreset } from "../src/components/create/form/kept";
 import { fitting, SAMPLERS, SCHEDULERS } from "../src/components/create/form/sampling";
+import type { ModelInstall } from "../src/components/create/useModelInstall";
 import { MAX_SEED, modeOf, nextSeeds, recentSeeds, seedAfter, seedPlus, SEED_SPACE, seedTyped } from "../src/components/create/form/seed";
 import {
   changedFields, dropDefault, fieldsOf, guidanceWord, isChanged, isTuned, keepDefault, NO_SETTINGS, QUALITIES, qualityNow, qualityOf, qualitySteps, settingsFrom, settingsPart, typedNumber, valueOf, withField,
@@ -31,6 +32,7 @@ const card = (id: string, change: Partial<ModelCard> = {}): ModelCard => ({
 const model = card("m");
 const small = card("small", { size: { min_side: 256, max_side: 1536, multiple: 64, max_pixels: 1024 * 1024 } });
 const plain = card("plain", { defaults: { width: 1024, height: 1024, steps: 8, guidance: null, sampler: null, scheduler: null }, params: [] });
+const defaultsKey = "art-studio:model-defaults";
 
 describe("the manifest-driven Advanced form", () => {
   const rect = { x: 0, y: 0, w: 1, h: 1 };
@@ -374,12 +376,14 @@ const form = () => {
 
 describe("the form in the store", () => {
   beforeEach(() => {
+    localStorage.removeItem(defaultsKey);
     useCreate.setState({
       models: [model, small, plain], modelId: "m", prompt: "a cat", negative: "", aspect: "1:1", budget: null, exactSize: null, count: 1,
       steps: "", guidance: "", sampler: "", scheduler: "", raw: {}, seed: "", seedMode: "random", loop: false, tasks: [], submitting: false, submitError: null, mode: null, panelOpen: false,
     });
     useKept.setState({ defaults: {}, presets: [], aspects: [], undo: null, notice: null });
   });
+  afterEach(() => localStorage.removeItem(defaultsKey));
 
   it("builds the recipe from the size choice and the differences of the settings", () => {
     chooseAspect("16:9");
@@ -462,6 +466,55 @@ describe("the form in the store", () => {
     expect(useKept.getState().defaults.m).toEqual({ guidance: 9 });
     followAllDefault();
     expect(useKept.getState().defaults.m).toBeUndefined();
+  });
+
+  it("saves and resets groups in one write, retaining the old record and drafts on refusal", () => {
+    useKept.getState().keepDefault(model, "steps", 12);
+    useKept.getState().keepDefault(small, "steps", 14);
+    const before = localStorage.getItem(defaultsKey);
+    setField("steps", 18);
+    setField("guidance", 9);
+
+    const setItem = localStorage.setItem.bind(localStorage);
+    const write = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    });
+    try {
+      makeAllDefault();
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem(defaultsKey)).toBe(before);
+      expect(useKept.getState().defaults.m).toEqual({ steps: 12 });
+      expect(useKept.getState().notice?.key).toBe("library.savedViews.writeFailed");
+      expect(form()).toMatchObject({ steps: "18", guidance: "9" });
+
+      write.mockClear().mockImplementationOnce(setItem);
+      makeAllDefault();
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(useKept.getState().defaults.m).toEqual({ steps: 18, guidance: 9 });
+      expect(useKept.getState().notice).toBeNull();
+      expect(form()).toMatchObject({ steps: "", guidance: "" });
+      const saved = localStorage.getItem(defaultsKey);
+      expect(JSON.parse(saved!)).toEqual({ version: 1, defaults: { m: { steps: 18, guidance: 9 }, small: { steps: 14 } } });
+
+      setField("guidance", 10);
+      write.mockClear();
+      followAllDefault();
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem(defaultsKey)).toBe(saved);
+      expect(useKept.getState().defaults.m).toEqual({ steps: 18, guidance: 9 });
+      expect(useKept.getState().notice?.key).toBe("library.savedViews.writeFailed");
+      expect(form().guidance).toBe("10");
+
+      write.mockClear().mockImplementationOnce(setItem);
+      followAllDefault();
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(localStorage.getItem(defaultsKey)!)).toEqual({ version: 1, defaults: { small: { steps: 14 } } });
+      expect(useKept.getState().defaults.m).toBeUndefined();
+      expect(useKept.getState().notice).toBeNull();
+      expect(form().guidance).toBe("10");
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it("locks and unlocks the proportion, and fixes an exact size the model does not take", () => {
@@ -711,6 +764,147 @@ describe("the form in the store", () => {
     expect(form()).toMatchObject({ aspect: "9:1", budget: null });
     expect(form().exactSize).not.toBeNull();
     expect(useKept.getState().notice).toBeNull();
+  });
+});
+
+describe("saved model defaults", () => {
+  beforeEach(() => {
+    localStorage.removeItem(defaultsKey);
+    vi.resetModules();
+  });
+  afterEach(() => localStorage.removeItem(defaultsKey));
+
+  it("reloads only differences by model id and keeps the removal of the last difference", async () => {
+    const { useKept: first } = await import("../src/components/create/form/kept");
+    first.getState().keepTyped(model.id, { ...NO_SETTINGS, guidance: "4" });
+    first.getState().savePreset(presetOf("1", "Look", { model: model.id }, false, "random"));
+    first.getState().addAspect("Cinema", "21:9");
+    expect(first.getState().keepDefault(model, "steps", 12)).toBe(true);
+    first.getState().keepDefault(model, "guidance", model.defaults.guidance);
+    expect(JSON.parse(localStorage.getItem(defaultsKey)!)).toEqual({ version: 1, defaults: { m: { steps: 12 } } });
+
+    vi.resetModules();
+    const { useKept: reopened } = await import("../src/components/create/form/kept");
+    const { formRecipe: recipe, useCreate: create } = await import("../src/components/create/createStore");
+    expect(reopened.getState()).toMatchObject({ typed: {}, presets: [], aspects: [], undo: null, notice: null });
+    expect(isTuned(reopened.getState().defaults[model.id])).toBe(true);
+    expect(isTuned(reopened.getState().defaults[small.id])).toBe(false);
+    expect(recipe(create.getState(), model).steps).toBe(12);
+    expect(recipe(create.getState(), small).steps).toBeUndefined();
+    reopened.getState().keepDefault(model, "steps", model.defaults.steps);
+    expect(localStorage.getItem(defaultsKey)).toBeNull();
+
+    vi.resetModules();
+    const { useKept: afterRemoval } = await import("../src/components/create/form/kept");
+    expect(afterRemoval.getState().defaults[model.id]).toBeUndefined();
+  });
+
+  it.each([
+    "{",
+    JSON.stringify({ version: 2, defaults: { m: { steps: 12 } } }),
+    JSON.stringify({ version: 1, defaults: { m: { steps: "12" } } }),
+  ])("reports unreadable defaults without replacing the stored record (%s)", async (raw) => {
+    localStorage.setItem(defaultsKey, raw);
+    const { useKept: reopened } = await import("../src/components/create/form/kept");
+    const { useCreate: create } = await import("../src/components/create/createStore");
+    const { makeDefault: keepField, setField: typeField } = await import("../src/components/create/form/actions");
+    expect(reopened.getState().notice?.key).toBe("secrets.loadFailed");
+    expect(reopened.getState().defaults).toEqual({});
+    create.setState({ models: [small], modelId: small.id });
+    typeField("steps", 12);
+    keepField("steps");
+    expect(reopened.getState().notice?.key).toBe("secrets.loadFailed");
+    expect(reopened.getState().defaults).toEqual({});
+    expect(create.getState().steps).toBe("12");
+    expect(localStorage.getItem(defaultsKey)).toBe(raw);
+  });
+
+  it("opens the normal panel on startup failure and lets a denied field save be retried without retyping", async () => {
+    localStorage.setItem(defaultsKey, JSON.stringify({ version: 1, defaults: { m: { steps: 12 } } }));
+    const getItem = localStorage.getItem.bind(localStorage);
+    const read = vi.spyOn(localStorage, "getItem").mockImplementation((key) => {
+      if (key === defaultsKey) throw new DOMException("Storage refused", "SecurityError");
+      return getItem(key);
+    });
+    const setItem = localStorage.setItem.bind(localStorage);
+    const write = vi.spyOn(localStorage, "setItem");
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const reactGlobals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previousAct = reactGlobals.IS_REACT_ACT_ENVIRONMENT;
+    reactGlobals.IS_REACT_ACT_ENVIRONMENT = true;
+    try {
+      const { useKept: reopened } = await import("../src/components/create/form/kept");
+      const { useCreate: create } = await import("../src/components/create/createStore");
+      const { default: Panel } = await import("../src/components/create/Panel");
+      const { useFamilies } = await import("../src/components/models/familiesStore");
+      const { makeDefault: keepField, setField: typeField } = await import("../src/components/create/form/actions");
+      useFamilies.setState({ phase: "ready" });
+      const install: ModelInstall = {
+        status: null, downloading: false, asking: null, error: null, statusError: null,
+        clearError: vi.fn(), reload: vi.fn(), ask: vi.fn(), start: vi.fn(), pause: vi.fn(),
+        view: () => ({
+          need: { ids: [], bytes: 0 }, job: null, running: false, paused: false, failed: false, pct: 0, line: "", cause: undefined,
+        }),
+      };
+      function SettingsPanel() {
+        const open = create((state) => state.panelOpen);
+        return createElement(Panel, { model, open, install });
+      }
+
+      create.setState({ models: [model], modelId: model.id });
+      expect(reopened.getState().defaults[model.id]).toBeUndefined();
+      expect(create.getState().panelOpen).toBe(false);
+      act(() => root.render(createElement(SettingsPanel)));
+      expect(host.querySelector("aside")?.getAttribute("aria-hidden")).toBe("false");
+      expect(host.querySelector('[role="alert"]')?.textContent).toBe("Could not load settings: [model_defaults_unreadable]");
+
+      read.mockRestore();
+      act(() => {
+        typeField("guidance", 9);
+        keepField("guidance");
+      });
+      expect(reopened.getState().defaults[model.id]).toEqual({ steps: 12, guidance: 9 });
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      const stored = localStorage.getItem(defaultsKey);
+      write.mockImplementation((key, value) => {
+        if (key === defaultsKey) throw new DOMException("Storage full", "QuotaExceededError");
+        setItem(key, value);
+      });
+      act(() => typeField("steps", 18));
+      const quality = [...host.querySelectorAll<HTMLButtonElement>("button.cr-layer")]
+        .find((button) => button.querySelector(".cr-l")?.textContent === "Quality");
+      expect(quality).toBeDefined();
+      act(() => quality!.click());
+      const steps = host.querySelector<HTMLInputElement>('input[type="number"][aria-label="Steps"]');
+      expect(steps?.value).toBe("18");
+      const dot = steps!.closest(".cr-field")!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+      const saveSteps = () => {
+        act(() => dot!.click());
+        const save = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+          .find((button) => button.textContent === "Make my default");
+        expect(save).toBeDefined();
+        act(() => save!.click());
+      };
+      saveSteps();
+      expect(host.querySelector('[role="alert"]')?.textContent).toBe("The change could not be saved.");
+      expect(steps?.value).toBe("18");
+      expect(create.getState().steps).toBe("18");
+      expect(reopened.getState().defaults[model.id]).toEqual({ steps: 12, guidance: 9 });
+      expect(localStorage.getItem(defaultsKey)).toBe(stored);
+
+      write.mockRestore();
+      saveSteps();
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      expect(create.getState().steps).toBe("");
+      expect(steps?.value).toBe("18");
+      expect(JSON.parse(localStorage.getItem(defaultsKey)!)).toEqual({ version: 1, defaults: { m: { steps: 18, guidance: 9 } } });
+    } finally {
+      act(() => root.unmount());
+      reactGlobals.IS_REACT_ACT_ENVIRONMENT = previousAct;
+      read.mockRestore();
+      write.mockRestore();
+    }
   });
 });
 
