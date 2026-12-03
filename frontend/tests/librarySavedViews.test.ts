@@ -1,0 +1,167 @@
+import { createInstance } from "i18next";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULTS, type SearchState } from "../src/components/create/search/worksQuery";
+import LibrarySavedViews from "../src/components/library/LibrarySavedViews";
+import {
+  readLibrarySavedViews, removeLibraryView, saveLibraryView, SAVED_VIEWS_KEY, SAVED_VIEW_LIMIT, SAVED_VIEW_NAME_LIMIT,
+} from "../src/components/library/savedViewsStorage";
+import en from "../src/locales/en.json";
+
+const search: SearchState = {
+  words: 'night  "city lights" date:today', rating: "liked", models: ["test-model"],
+  operations: ["create", "upscale"], when: "month", scope: "all",
+};
+const wordsOnly = { ...DEFAULTS, words: "Other search" };
+
+function put(views: unknown[]) {
+  localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify({ version: 1, views }));
+}
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.removeItem(SAVED_VIEWS_KEY);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.removeItem(SAVED_VIEWS_KEY);
+});
+
+describe("saved Library search storage", () => {
+  it("keeps the exact supported fields, normalizes identifiers and validates old entries", () => {
+    put([
+      { id: "missing-terms", name: "Broken", state: { words: "old" } },
+      { id: "bad-rating", name: "Unknown", state: { ...search, rating: "all" } },
+      { id: "bad-array", name: "Partial", state: { ...search, models: [5] } },
+      { id: "bad-name", name: " ", state: search },
+      { id: "", name: "No ID", state: search },
+      {
+        id: "first", name: "  My  search  ", sort: "popular",
+        state: { ...search, words: ` ${search.words} `, models: [" test-model ", "test-model", ""], boardId: "old-board" },
+      },
+      { id: "first", name: "Duplicate ID", state: wordsOnly },
+      { id: "second", name: "My search", state: wordsOnly },
+    ]);
+
+    expect(readLibrarySavedViews()).toEqual({
+      views: [
+        { id: "first", name: "My search", state: search }, { id: "second", name: "My search", state: wordsOnly },
+      ],
+    });
+    expect(removeLibraryView("second")).toMatchObject({ changed: { id: "second" } });
+    expect(readLibrarySavedViews()).toEqual({ views: [{ id: "first", name: "My search", state: search }] });
+  });
+
+  it("keeps its bounded index intact at capacity, with no implicit replacement", () => {
+    const entries = Array.from({ length: SAVED_VIEW_LIMIT }, (_, i) => ({ id: String(i), name: `View ${i}`, state: search }));
+    put(entries);
+    const before = localStorage.getItem(SAVED_VIEWS_KEY);
+    expect(saveLibraryView("Spare", search)).toEqual({ error: "limit" });
+    expect(removeLibraryView("unlisted")).toEqual({ views: entries, changed: undefined });
+    expect(localStorage.getItem(SAVED_VIEWS_KEY)).toBe(before);
+    removeLibraryView("0");
+    expect(saveLibraryView("x".repeat(SAVED_VIEW_NAME_LIMIT + 1), search)).toEqual({ error: "writeFailed" });
+    expect(saveLibraryView("Spare", search)).toMatchObject({ changed: { name: "Spare" } });
+  });
+
+  it.each(["{", '{"version":2,"views":[]}'])("preserves unreadable storage (%s)", (raw) => {
+    localStorage.setItem(SAVED_VIEWS_KEY, raw);
+    expect(readLibrarySavedViews()).toEqual({ error: "readFailed" });
+    expect(saveLibraryView("New", search)).toEqual({ error: "readFailed" });
+    expect(removeLibraryView("a")).toEqual({ error: "readFailed" });
+    expect(localStorage.getItem(SAVED_VIEWS_KEY)).toBe(raw);
+  });
+});
+
+describe("the Library saved searches controls", () => {
+  let host: HTMLDivElement;
+  let root: Root;
+  const onApply = vi.fn<(state: SearchState) => void>();
+  let i18n: ReturnType<typeof createInstance>;
+
+  beforeEach(async () => {
+    onApply.mockReset();
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    i18n = createInstance();
+    await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+
+  const mount = async (state = search) => {
+    await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(LibrarySavedViews, { state, onApply }))));
+    host.querySelector("details")!.open = true;
+  };
+  const nameField = () => host.querySelector("input")!;
+  const label = (input: string) => [...host.querySelectorAll("button")]
+    .find((button) => (button.getAttribute("aria-label") ?? button.textContent) === input)!;
+  const setName = (name: string) => act(() => {
+    const input = nameField();
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    set.call(input, name);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("saves only on submit, restores later, applies independent copies, and removes the named row", async () => {
+    await mount();
+    expect(nameField().labels?.[0].textContent).toBe(en.library.savedViews.name);
+    expect(nameField().maxLength).toBe(SAVED_VIEW_NAME_LIMIT);
+    const form = host.querySelector("form")!;
+    expect(form.querySelector("button")?.disabled).toBe(true);
+    setName("  City lights  ");
+    expect(localStorage.getItem(SAVED_VIEWS_KEY)).toBeNull();
+    act(() => form.requestSubmit());
+    expect(nameField().value).toBe("");
+    expect(document.activeElement).toBe(nameField());
+
+    act(() => root.unmount());
+    root = createRoot(host);
+    await mount(wordsOnly);
+    const apply = label("Apply City lights");
+    act(() => apply.click());
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(search);
+    onApply.mock.calls[0][0].models.push("modified-by-caller");
+    act(() => apply.click());
+    expect(onApply.mock.calls[1][0]).toEqual(search);
+    const remove = label("Remove City lights");
+    remove.focus();
+    act(() => remove.click());
+    expect(document.activeElement).toBe(nameField());
+    expect(host.textContent).toContain(en.library.savedViews.empty);
+    expect(readLibrarySavedViews()).toEqual({ views: [] });
+  });
+
+  it("preserves the name draft and existing list after a failed write and permits retry", async () => {
+    const old = { id: "kept", name: "Existing", state: search };
+    put([old]);
+    await mount(wordsOnly);
+    const storage = localStorage;
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.getItem(key),
+      setItem() { throw new Error("quota exceeded"); },
+    });
+
+    setName("New search");
+    act(() => host.querySelector("form")!.requestSubmit());
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(en.library.savedViews.writeFailed);
+    expect(nameField().value).toBe("New search");
+    act(() => label("Remove Existing").click());
+    expect(label("Apply Existing")).toBeDefined();
+    expect(readLibrarySavedViews()).toEqual({ views: [old] });
+
+    vi.stubGlobal("localStorage", storage);
+    act(() => host.querySelector("form")!.requestSubmit());
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(label("Apply Existing")).toBeDefined();
+    expect(label("Apply New search")).toBeDefined();
+  });
+});

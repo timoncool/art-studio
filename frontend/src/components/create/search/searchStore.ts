@@ -22,6 +22,7 @@ type SearchStore = {
   closeSearch: () => void;
   setProject: (id: string | null) => void;
   setWords: (words: string) => void;
+  applyState: (state: SearchState) => void;
   setFilters: (patch: Partial<SearchFilters>) => void;
   resetFilters: () => void;
   search: () => Promise<void>;
@@ -299,13 +300,13 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery 
       await read("search", built);
     };
 
-    const setFilters = (patch: Partial<SearchFilters>) => {
-      const state = { ...get().state, ...patch };
+    const applyState = (state: SearchState) => {
       const ids = new Set(chipsOf(state).map(({ id }) => id));
       const chipOrder = get().chipOrder.filter((id) => ids.delete(id));
-      changeQuery({ state, chipOrder: [...chipOrder, ...ids] });
-      void search();
+      if (changeQuery({ state, chipOrder: [...chipOrder, ...ids] })) void search();
     };
+
+    const setFilters = (patch: Partial<SearchFilters>) => applyState({ ...get().state, ...patch });
 
     const reread = () => {
       if (!enabled(get())) return;
@@ -342,6 +343,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery 
         if (!changeQuery({ state: { ...get().state, words } })) return;
         typing = setTimeout(() => { typing = undefined; void search(); }, 250);
       },
+      applyState,
       setFilters,
       resetFilters: () => setFilters(defaultFilters()),
       search,

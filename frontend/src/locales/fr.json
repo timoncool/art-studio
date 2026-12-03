@@ -1413,6 +1413,20 @@
     }
   },
   "library": {
+    "savedViews": {
+      "label": "Recherches enregistrées",
+      "name": "Nom de la recherche",
+      "save": "Enregistrer la recherche",
+      "empty": "Aucune recherche enregistrée.",
+      "apply": "Appliquer {{name}}",
+      "remove": "Supprimer {{name}}",
+      "saved": "Recherche « {{name}} » enregistrée.",
+      "applied": "Recherche « {{name}} » appliquée.",
+      "removed": "Recherche « {{name}} » supprimée.",
+      "limit": "Vous pouvez enregistrer jusqu’à {{count}} recherches.",
+      "readFailed": "Impossible de lire les recherches enregistrées.",
+      "writeFailed": "Impossible d’enregistrer les modifications."
+    },
     "searchDateInvalid": "Saisissez une date valide au format AAAA-MM-JJ ou utilisez date:today ou to:yesterday.",
     "searchDateRange": "Les plages ne se recoupent pas. Vérifiez la recherche et le filtre de date.",
     "markFailed": "Impossible d’enregistrer l’évaluation.",

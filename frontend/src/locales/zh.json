@@ -1385,6 +1385,20 @@
     }
   },
   "library": {
+    "savedViews": {
+      "label": "已保存的搜索",
+      "name": "搜索名称",
+      "save": "保存搜索",
+      "empty": "还没有已保存的搜索。",
+      "apply": "应用 {{name}}",
+      "remove": "移除 {{name}}",
+      "saved": "已保存“{{name}}”。",
+      "applied": "已应用“{{name}}”。",
+      "removed": "已移除“{{name}}”。",
+      "limit": "最多可保存 {{count}} 个搜索。",
+      "readFailed": "无法读取已保存的搜索。",
+      "writeFailed": "无法保存更改。"
+    },
     "searchDateInvalid": "请输入有效的 YYYY-MM-DD 日期，或使用 date:today 或 to:yesterday。",
     "searchDateRange": "日期范围没有交集。请检查搜索词和日期筛选。",
     "markFailed": "无法保存评价。",
