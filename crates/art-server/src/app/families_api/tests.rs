@@ -296,3 +296,81 @@ fn on_integrated_graphics_an_install_takes_the_quantization_the_catalogue_picks(
     }
     assert!(differs > 0, "a rule that drops the shared card picks another quantization for some model of the catalogue");
 }
+
+#[test]
+fn exact_part_download_proof_keeps_the_family_quant_and_file_exact() {
+    let root = tempfile::tempdir().unwrap();
+    let models_root = root.path().join("models");
+    let mut doc = crate::families::doc().clone();
+    let id = "image-flux3-klein";
+    let quant = "Q4_K_M";
+    let family = "flux3-klein";
+    let bytes = doc.file(id).unwrap().bytes;
+    let proof = |doc: &crate::families::Doc, family: &str, quant: &str, file: &str| {
+        super::exact_part_download_bytes(doc, root.path(), &models_root, 0, family, quant, file)
+    };
+
+    assert_eq!(proof(&doc, family, quant, id), Some(bytes));
+    assert_eq!(proof(&doc, "flux3-klein-base", quant, id), None);
+    assert_eq!(proof(&doc, family, "Q8_0", id), None);
+    assert_eq!(proof(&doc, family, "auto", id), None);
+    assert_eq!(proof(&doc, "unknown-family", quant, id), None);
+    assert_eq!(proof(&doc, family, quant, "sd-engine"), None);
+    assert_eq!(proof(&doc, family, quant, "local:models/image/encoder.safetensors"), None);
+    assert_eq!(proof(&doc, family, quant, &format!("{id},{id}")), None);
+
+    // The same catalogue ID may occur twice in the resolved set; it is still a single download.
+    let flux = doc.families.iter_mut().find(|one| one.id == family).unwrap();
+    flux.extras[0].file = id.to_string();
+    assert_eq!(proof(&doc, family, quant, id), Some(bytes));
+    let only = [id.to_string(), id.to_string()];
+    let files = super::wanted_install_files(&doc, super::Target::Family(family), Some(quant), root.path(), 0, &|_| None, Some(&only))
+        .unwrap_or_else(|_| panic!("the installer must continue to accept a repeated valid id"));
+    let plan = crate::families::plan(&files, Some(&only), false);
+    assert_eq!(plan.ids, vec![id.to_string()]);
+    assert_eq!(plan.bytes, bytes);
+
+    // A document entry by itself is insufficient if that file is not in the active download manifest.
+    let mut unknown = doc.file(id).unwrap().clone();
+    unknown.id = "unsupported-test-file".to_string();
+    let flux = doc.families.iter_mut().find(|one| one.id == family).unwrap();
+    let variant = flux.variants.iter_mut().find(|one| one.quant == quant).unwrap();
+    variant.files.insert("diffusion_model".to_string(), unknown.id.clone());
+    doc.files.push(unknown);
+    assert_eq!(proof(&doc, family, quant, "unsupported-test-file"), None);
+}
+
+#[test]
+fn exact_part_download_proof_requires_a_missing_destination_and_online_install() {
+    let root = tempfile::tempdir().unwrap();
+    let models_root = root.path().join("models");
+    let mut doc = crate::families::doc().clone();
+    let id = "image-flux3-klein";
+    let entry = doc.files.iter_mut().find(|one| one.id == id).unwrap();
+    let dest = root.path().join(&entry.dest);
+    let original = b"current weights";
+    let earlier = b"old";
+    entry.bytes = original.len() as u64;
+    entry.replaces.push(crate::families::Earlier { bytes: earlier.len() as u64, sha256: "1".repeat(64) });
+    let proof = || super::exact_part_download_bytes(&doc, root.path(), &models_root, 0, "flux3-klein", "Q4_K_M", id);
+
+    assert_eq!(proof(), Some(original.len() as u64));
+    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    use crate::families::Presence;
+    for (contents, presence) in [(original.as_slice(), Presence::Installed), (earlier.as_slice(), Presence::Outdated), (b"unknown file".as_slice(), Presence::Unrecognised)] {
+        std::fs::write(&dest, contents).unwrap();
+        assert_eq!(crate::families::presence(doc.file(id).unwrap(), &crate::families::Folder::new(root.path())), presence);
+        assert_eq!(proof(), None);
+        assert_eq!(std::fs::read(&dest).unwrap(), contents);
+    }
+    std::fs::remove_file(&dest).unwrap();
+    std::fs::create_dir(&dest).unwrap();
+    assert_eq!(proof(), None, "a directory at the download destination is occupied");
+    std::fs::remove_dir(&dest).unwrap();
+
+    set_selection(&models_root, "offline", "on").unwrap();
+    assert_eq!(proof(), None);
+    set_selection(&models_root, "offline", "off").unwrap();
+    assert_eq!(proof(), Some(original.len() as u64));
+    assert!(!dest.exists());
+}
