@@ -6,6 +6,7 @@ mod files;
 mod foreign;
 mod index;
 mod inputs;
+mod search_expression;
 mod work;
 
 use std::path::{Path, PathBuf};
@@ -19,7 +20,18 @@ use serde::Serialize;
 pub(crate) use files::read_pixels;
 pub(crate) use index::{Facets, Query};
 pub(crate) use inputs::Input;
+pub(crate) use search_expression::{SearchExpressionError, SearchExpressionErrorKind};
 pub(crate) use work::{LibraryError, NewWork, Origin, Parent, Summary, Work};
+
+/// A checked expression for a bound FTS5 MATCH parameter.
+#[derive(Clone, Debug)]
+pub(crate) struct WorksExpression(String);
+
+impl WorksExpression {
+    pub(crate) fn parse(text: &str) -> Result<Option<Self>, SearchExpressionError> {
+        search_expression::parse_search_expression(text).map(|compiled| compiled.map(Self))
+    }
+}
 
 /// The widths a thumbnail is kept at; a request gets the first that is not smaller than it asked for.
 const THUMB_WIDTHS: [u32; 4] = [192, 384, 768, 1536];
