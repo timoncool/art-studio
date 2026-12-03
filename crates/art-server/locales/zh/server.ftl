@@ -229,6 +229,7 @@ plugins-conflict = 已安装此插件的其他版本。
 plugins-scope = 启用插件前请批准它声明的权限。
 plugins-integrity = 插件包的大小或校验和与索引不一致。
 plugins-blocked = 此插件已被阻止。
+plugins-changed = 已安装的插件已更改。请重新检查其权限。
 plugins-storage = 无法读取或保存插件注册表。
 plugins-marketplace-unavailable = 本地插件索引不可用。
 plugins-local-only = 插件工具仅接受本地工作室的请求。

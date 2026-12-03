@@ -238,6 +238,7 @@ plugins-conflict = Outra versão deste plugin já está instalada.
 plugins-scope = Aprove as permissões declaradas antes de ativar o plugin.
 plugins-integrity = O tamanho ou a soma de verificação do pacote não corresponde ao índice.
 plugins-blocked = Este plugin está bloqueado.
+plugins-changed = O plugin instalado mudou. Revise as permissões novamente.
 plugins-storage = Não foi possível ler ou salvar o registro de plugins.
 plugins-marketplace-unavailable = O índice local de plugins não está disponível.
 plugins-local-only = As ferramentas de plugins aceitam apenas solicitações do estúdio local.

@@ -238,6 +238,7 @@ plugins-conflict = Une autre version de cette extension est déjà installée.
 plugins-scope = Approuvez les autorisations déclarées avant d’activer l’extension.
 plugins-integrity = La taille ou la somme de contrôle du paquet ne correspond pas à l’index.
 plugins-blocked = Cette extension est bloquée.
+plugins-changed = L’extension installée a changé. Vérifiez à nouveau ses autorisations.
 plugins-storage = Impossible de lire ou d’enregistrer le registre des extensions.
 plugins-marketplace-unavailable = L’index local des extensions est indisponible.
 plugins-local-only = Les outils des extensions acceptent uniquement les requêtes du studio local.
