@@ -552,6 +552,11 @@ mod tests {
         conn.execute_batch(
             "DROP INDEX works_pending_fingerprint_id;
              DROP INDEX works_pending_fingerprint_project_id;
+             DROP INDEX works_sort_rating;
+             DROP INDEX works_sort_name;
+             DROP INDEX works_sort_size;
+             DROP INDEX works_sort_last_viewed;
+             ALTER TABLE works DROP COLUMN last_viewed_at;
              PRAGMA user_version = 6;
              WITH RECURSIVE numbers(n) AS (
                  VALUES (1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 3000
@@ -572,10 +577,13 @@ mod tests {
 
         let library = Library::new(data.to_path_buf());
         let limit = NonZeroU16::MIN;
+        let backup = data.join(format!("{}.schema-6.bak", index::FILE));
         assert!(library.legacy_fingerprint_readiness(None, limit).is_err());
-        assert!(!data.join("library.db.schema-6.bak").exists());
+        assert!(!backup.exists());
         let conn = index::open(data, &works).unwrap();
-        assert!(data.join("library.db.schema-6.bak").is_file());
+        let backup = Connection::open_with_flags(backup, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        assert_eq!(backup.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 6);
+        assert_eq!(conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 8);
 
         for (project, ids) in [
             (None, &["B", "a", "c"][..]),

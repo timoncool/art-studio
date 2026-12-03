@@ -30,7 +30,7 @@ pub(crate) use exact_duplicates::{ExactDuplicateCursor, ExactDuplicateGroupsPage
 #[cfg_attr(not(test), allow(unused_imports, reason = "wired by art-r26-work-format-extensions"))]
 pub(crate) use export_name::{render as render_export_name, ExportFormat, ExportNameError};
 pub(crate) use files::read_pixels;
-pub(crate) use index::{Facets, Query, RandomOrder, RandomPagingError};
+pub(crate) use index::{Facets, Query, RandomOrder, RandomPagingError, SortOrder};
 pub(crate) use inputs::Input;
 pub(crate) use legacy_fingerprints::{LegacyFingerprintPage, LegacyFingerprintReadiness};
 #[cfg_attr(not(test), allow(unused_imports, reason = "wired by art-library-svc"))]
@@ -95,7 +95,7 @@ pub(crate) struct Page {
 }
 
 #[derive(Debug)]
-#[allow(dead_code, reason = "the date paging error is internal until the route is wired")]
+#[allow(dead_code, reason = "sorted paging is internal until the route is wired")]
 pub(crate) enum DatePagingError {
     InvalidCursor,
     Mismatch,
@@ -275,6 +275,13 @@ impl Library {
         self.get(id)
     }
 
+    #[cfg_attr(not(test), expect(dead_code, reason = "view tracking is not wired to a route"))]
+    pub(crate) fn mark_viewed(&self, id: &str) -> Result<(), LibraryError> {
+        let guard = self.index()?;
+        let viewed_at = crate::platform::time::unix_seconds() as i64;
+        index::mark_viewed(guard.as_ref().expect("opened above"), id, viewed_at)
+    }
+
     pub(crate) fn list(&self, query: &Query) -> Result<Page, LibraryError> {
         let guard = self.index()?;
         let (works, next) = index::list(guard.as_ref().expect("opened above"), query)?;
@@ -289,9 +296,29 @@ impl Library {
 
     #[cfg_attr(not(test), expect(dead_code, reason = "internal date paging is not wired to a route"))]
     pub(crate) fn list_date(&self, query: &Query, cursor: Option<&str>) -> Result<Page, DatePagingError> {
+        self.list_ordered(query, SortOrder::Date, cursor, true)
+    }
+
+    #[cfg_attr(not(test), expect(dead_code, reason = "sorted paging is not wired to a route"))]
+    pub(crate) fn list_sorted(
+        &self,
+        query: &Query,
+        order: SortOrder,
+        cursor: Option<&str>,
+    ) -> Result<Page, DatePagingError> {
+        self.list_ordered(query, order, cursor, false)
+    }
+
+    fn list_ordered(
+        &self,
+        query: &Query,
+        order: SortOrder,
+        cursor: Option<&str>,
+        date_cursor_only: bool,
+    ) -> Result<Page, DatePagingError> {
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
-        let (works, next_cursor) = index::list_date(conn, query, cursor)?;
+        let (works, next_cursor) = index::list_sorted(conn, query, order, cursor, date_cursor_only)?;
         let facets = index::facets(conn, query)?;
         Ok(Page { works, next: None, next_cursor: Some(next_cursor), facets: Some(facets) })
     }
@@ -658,6 +685,97 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn sorted_pages_keep_the_filtered_order_after_each_boundary_is_deleted() {
+        let root = tempfile::tempdir().unwrap();
+        let filters = Query {
+            limit: 1,
+            project: Some("p1".into()),
+            model: vec!["mock".into(), "other".into(), "mock".into()],
+            ..Default::default()
+        };
+        let equivalent = Query { model: vec!["other".into(), "mock".into()], ..filters.clone() };
+        let different = Query { project: Some("p2".into()), ..filters.clone() };
+        for (order, expected) in [
+            (SortOrder::Date, ["c", "a", "b", "d", "e"]),
+            (SortOrder::Rating, ["c", "a", "e", "b", "d"]),
+            (SortOrder::Name, ["c", "b", "e", "d", "a"]),
+            (SortOrder::Size, ["a", "c", "b", "e", "d"]),
+            (SortOrder::LastViewed, ["c", "a", "d", "e", "b"]),
+        ] {
+            let data = tempfile::tempdir_in(root.path()).unwrap();
+            let library = Library::new(data.path().to_owned());
+            {
+                let guard = library.index().unwrap();
+                guard.as_ref().unwrap().execute_batch(
+                    r#"INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed,
+                                          project, favorite, disliked, last_viewed_at)
+                       VALUES ('a', 20, 'z/é.png', 4294967294, 4294967294, '', 'create', 'mock', 0, 'p1', 1, 0, 100),
+                              ('b', 10, 'm/a".png', 4294967295, 4294967293, '', 'create', 'mock', 0, 'p1', 0, 0, NULL),
+                              ('c', 20, 'z/a".png', 4294967293, 4294967295, '', 'create', 'mock', 0, 'p1', 1, 0, 100),
+                              ('d',  5, 'b/é.png', 1, 1, '', 'create', 'mock', 0, 'p1', 0, 1, 90),
+                              ('e',  3, 'a/z.png', 2, 3, '', 'create', 'mock', 0, 'p1', 0, 0, NULL),
+                              ('excluded', 30, 'a/0.png', 4294967295, 4294967295, '', 'create', 'mock', 0, 'p2', 1, 0, 300);"#,
+                ).unwrap();
+            }
+            let random = RandomOrder::for_query(&filters, 3, None).ok().unwrap();
+            let random_token = library.list_random(&filters, &random).unwrap().next_cursor.unwrap().unwrap();
+            assert!(matches!(
+                library.list_date(&filters, Some(&random_token)), Err(DatePagingError::InvalidCursor)
+            ));
+            assert!(matches!(
+                RandomOrder::for_query(&filters, 4, Some(&random_token)), Err(RandomPagingError::Mismatch)
+            ));
+            assert!(matches!(
+                library.list_sorted(&filters, order, Some(&random_token)), Err(DatePagingError::Mismatch)
+            ));
+            assert!(matches!(
+                library.list_sorted(&filters, order, Some("!")), Err(DatePagingError::InvalidCursor)
+            ));
+
+            let mut cursor = None;
+            for (position, id) in expected.into_iter().enumerate() {
+                let query = if position == 0 { &filters } else { &equivalent };
+                let page = library.list_sorted(query, order, cursor.as_deref()).unwrap();
+                assert_eq!(page.works.iter().map(|work| work.id.as_str()).collect::<Vec<_>>(), [id], "{order:?}");
+                assert_eq!(page.facets.unwrap().total, 5 - position as u64);
+                assert_eq!(page.next, None);
+                cursor = page.next_cursor.unwrap();
+                assert_eq!(cursor.is_some(), position < 4);
+                if let Some(token) = cursor.as_deref() {
+                    let other_order = if order == SortOrder::Date { SortOrder::Rating } else { SortOrder::Date };
+                    assert!(matches!(
+                        library.list_sorted(query, other_order, Some(token)), Err(DatePagingError::Mismatch)
+                    ));
+                    assert!(matches!(
+                        library.list_sorted(&different, order, Some(token)), Err(DatePagingError::Mismatch)
+                    ));
+                    assert!(matches!(
+                        RandomOrder::for_query(query, 3, Some(token)), Err(RandomPagingError::InvalidCursor)
+                    ));
+                }
+                let guard = library.index().unwrap();
+                index::remove(guard.as_ref().unwrap(), id).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn mark_viewed_uses_service_time_and_refuses_unknown_work() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let work = library.add(new_work("kite", 1)).unwrap();
+        let before = crate::platform::time::unix_seconds() as i64;
+        library.mark_viewed(&work.id).unwrap();
+        let after = crate::platform::time::unix_seconds() as i64;
+        assert_eq!(library.mark_viewed("missing"), Err(LibraryError::NotFound("missing".into())));
+        let guard = library.index().unwrap();
+        let stored: i64 = guard.as_ref().unwrap().query_row(
+            "SELECT last_viewed_at FROM works WHERE id = ?", [&work.id], |row| row.get(0),
+        ).unwrap();
+        assert!((before..=after).contains(&stored));
+    }
+
+    #[test]
     fn a_lost_index_is_rebuilt_from_the_sidecars() {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join("data");
@@ -839,7 +957,7 @@ pub(crate) mod tests {
         let backup = Connection::open_with_flags(data.join(format!("{}.schema-3.bak", index::FILE)), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(backup.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 3);
         assert_eq!(backup.query_row("SELECT COUNT(*) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 2);
-        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 7);
+        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 8);
         let legacy_digests: i64 = old.query_row("SELECT COUNT(exact_pixel_digest) FROM works", [], |row| row.get(0)).unwrap();
         assert_eq!(legacy_digests, 0);
     }

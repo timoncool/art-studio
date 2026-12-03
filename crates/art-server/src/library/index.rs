@@ -20,7 +20,7 @@ use super::search_expression::MATCH_MEMBERSHIP;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
 
-const SCHEMA: i32 = 7;
+const SCHEMA: i32 = 8;
 pub(super) const FILE: &str = "library.db";
 const PENDING_BACKUP: &str = "library.db.backup-pending";
 
@@ -215,8 +215,22 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
              CREATE INDEX works_pending_fingerprint_project_id ON works(project, id COLLATE BINARY)
                  WHERE exact_pixel_digest IS NULL AND purpose IS NULL;",
         ).map_err(failed)?;
-        conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
     }
+    if from < 8 {
+        conn.execute_batch("ALTER TABLE works ADD COLUMN last_viewed_at INTEGER;").map_err(failed)?;
+        for (name, order) in [
+            ("rating", SortOrder::Rating),
+            ("name", SortOrder::Name),
+            ("size", SortOrder::Size),
+            ("last_viewed", SortOrder::LastViewed),
+        ] {
+            conn.execute_batch(&format!(
+                "CREATE INDEX works_sort_{name} ON works({} {}, n DESC);",
+                order.key(), order.direction(),
+            )).map_err(failed)?;
+        }
+    }
+    conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
     Ok(())
 }
 
@@ -397,6 +411,17 @@ pub(super) fn set_marks(conn: &Connection, id: &str, favorite: Option<bool>, dis
     Ok(())
 }
 
+pub(super) fn mark_viewed(conn: &Connection, id: &str, viewed_at: i64) -> Result<(), LibraryError> {
+    let updated = conn.execute(
+        "UPDATE works SET last_viewed_at = max(coalesce(last_viewed_at, ?2), ?2) WHERE id = ?1",
+        params![id, viewed_at],
+    ).map_err(failed)?;
+    if updated == 0 {
+        return Err(LibraryError::NotFound(id.to_owned()));
+    }
+    Ok(())
+}
+
 pub(super) fn remove(conn: &Connection, id: &str) -> Result<(), LibraryError> {
     let transaction = conn.unchecked_transaction().map_err(failed)?;
     transaction.execute("DELETE FROM works_text WHERE rowid = (SELECT n FROM works WHERE id = ?1)", [id]).map_err(failed)?;
@@ -459,23 +484,100 @@ pub(crate) struct RandomOrder {
     after: Option<RandomKey>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[repr(u8)]
+pub(crate) enum SortOrder {
+    Date = 2,
+    Rating = 3,
+    Name = 4,
+    Size = 5,
+    LastViewed = 6,
+}
+
+impl SortOrder {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Date => "created_at",
+            Self::Rating => "CASE WHEN favorite THEN 2 WHEN disliked THEN 0 ELSE 1 END",
+            // Paths use '/'; JSON quoting keeps filename characters inside the string.
+            Self::Name => r#"json_extract('[' || replace(json_quote(file), '/', '","') || ']', '$[#-1]') COLLATE BINARY"#,
+            // Shift the unsigned area into signed order without overflowing an intermediate.
+            Self::Size => "((width * (height >> 1) + ((width * (height & 1)) >> 1)) - 4611686018427387904) * 2 + (width & height & 1)",
+            Self::LastViewed => "coalesce(last_viewed_at, -1)",
+        }
+    }
+
+    fn direction(self) -> &'static str {
+        match self {
+            Self::Name => "ASC",
+            _ => "DESC",
+        }
+    }
+}
+
 const RANDOM_CURSOR_VERSION: u8 = 1;
-const RANDOM_CURSOR_BYTES: usize = 49;
+const FIXED_CURSOR_BYTES: usize = 49;
+
+enum CursorKey {
+    Random(u64),
+    Sorted(SortOrder, Value),
+}
+
+struct Cursor {
+    scope: [u8; 32],
+    key: CursorKey,
+    n: i64,
+}
+
+impl Cursor {
+    fn decode(token: &str, fixed_version: Option<u8>) -> Option<Self> {
+        if fixed_version.is_some() && token.len() != (FIXED_CURSOR_BYTES * 4).div_ceil(3) {
+            return None;
+        }
+        let bytes = URL_SAFE_NO_PAD.decode(token).ok()?;
+        let (&version, body) = bytes.split_first()?;
+        if fixed_version.is_some_and(|expected| version != expected) {
+            return None;
+        }
+        let (scope, boundary) = body.split_first_chunk::<32>()?;
+        let (key, n) = boundary.split_last_chunk::<8>()?;
+        let integer = || Some(i64::from_be_bytes(key.try_into().ok()?));
+        let key = match version {
+            RANDOM_CURSOR_VERSION => CursorKey::Random(u64::from_be_bytes(key.try_into().ok()?)),
+            2 => CursorKey::Sorted(SortOrder::Date, integer()?.into()),
+            3 => CursorKey::Sorted(SortOrder::Rating, match integer()? {
+                rating @ 0..=2 => rating.into(),
+                _ => return None,
+            }),
+            4 => CursorKey::Sorted(SortOrder::Name, std::str::from_utf8(key).ok()?.to_owned().into()),
+            5 => CursorKey::Sorted(SortOrder::Size, integer()?.into()),
+            6 => CursorKey::Sorted(SortOrder::LastViewed, match integer()? {
+                viewed_at @ -1..=i64::MAX => viewed_at.into(),
+                _ => return None,
+            }),
+            _ => return None,
+        };
+        Some(Self { scope: *scope, key, n: i64::from_be_bytes(*n) })
+    }
+
+    fn encode(version: u8, scope: [u8; 32], key: &[u8], n: i64) -> String {
+        let mut bytes = Vec::with_capacity(41 + key.len());
+        bytes.push(version);
+        bytes.extend(scope);
+        bytes.extend_from_slice(key);
+        bytes.extend(n.to_be_bytes());
+        URL_SAFE_NO_PAD.encode(bytes)
+    }
+}
 
 impl RandomOrder {
     pub(crate) fn for_query(query: &Query, seed: u32, cursor: Option<&str>) -> Result<Self, RandomPagingError> {
         let decoded = cursor.map(|token| {
-            if token.len() != (RANDOM_CURSOR_BYTES * 4).div_ceil(3) {
+            let Some(Cursor { scope, key: CursorKey::Random(rank), n }) =
+                Cursor::decode(token, Some(RANDOM_CURSOR_VERSION))
+            else {
                 return Err(RandomPagingError::InvalidCursor);
-            }
-            let bytes = URL_SAFE_NO_PAD.decode(token).map_err(|_| RandomPagingError::InvalidCursor)?;
-            let bytes: [u8; RANDOM_CURSOR_BYTES] = bytes.try_into().map_err(|_| RandomPagingError::InvalidCursor)?;
-            if bytes[0] != RANDOM_CURSOR_VERSION {
-                return Err(RandomPagingError::InvalidCursor);
-            }
-            let scope: [u8; 32] = bytes[1..33].try_into().expect("32-byte cursor scope");
-            let rank = u64::from_be_bytes(bytes[33..41].try_into().expect("8-byte cursor rank"));
-            let n = i64::from_be_bytes(bytes[41..49].try_into().expect("8-byte cursor row number"));
+            };
             Ok((scope, (rank, Reverse(n))))
         }).transpose()?;
         let scope = query.paging_scope(Some(seed)).map_err(RandomPagingError::Library)?;
@@ -486,17 +588,12 @@ impl RandomOrder {
     }
 
     fn cursor(&self, (rank, Reverse(n)): RandomKey) -> String {
-        let mut bytes = Vec::with_capacity(RANDOM_CURSOR_BYTES);
-        bytes.push(RANDOM_CURSOR_VERSION);
-        bytes.extend(self.scope);
-        bytes.extend(rank.to_be_bytes());
-        bytes.extend(n.to_be_bytes());
-        URL_SAFE_NO_PAD.encode(bytes)
+        Cursor::encode(RANDOM_CURSOR_VERSION, self.scope, &rank.to_be_bytes(), n)
     }
 }
 
 impl Query {
-    fn paging_scope(&self, random_seed: Option<u32>) -> Result<[u8; 32], LibraryError> {
+    fn paging_scope(&self, mode: impl Serialize) -> Result<[u8; 32], LibraryError> {
         let mut normalized = self.clone();
         normalized.model.sort_unstable();
         normalized.model.dedup();
@@ -518,7 +615,7 @@ impl Query {
             Value::Text(value) => value.into(),
             _ => unreachable!("work filters bind only integers, reals and text"),
         }).collect();
-        let binding = serde_json::to_vec(&(random_seed, clause, bindings))
+        let binding = serde_json::to_vec(&(mode, clause, bindings))
             .map_err(|error| LibraryError::Index(error.to_string()))?;
         Ok(Sha256::digest(binding).into())
     }
@@ -924,57 +1021,68 @@ pub(super) fn list_random(
     Ok((works, next_cursor))
 }
 
-const DATE_CURSOR_VERSION: u8 = 2;
-const DATE_CURSOR_BYTES: usize = 49;
-
-pub(super) fn list_date(
+pub(super) fn list_sorted(
     conn: &Connection,
     query: &Query,
+    order: SortOrder,
     cursor: Option<&str>,
+    date_cursor_only: bool,
 ) -> Result<(Vec<Summary>, Option<String>), super::DatePagingError> {
     use super::DatePagingError;
 
     if query.before.is_some() {
         return Err(DatePagingError::Mismatch);
     }
-    let scope = query.paging_scope(None)?;
+    // The existing date scope encodes its mode as null.
+    let scope = match order {
+        SortOrder::Date => query.paging_scope(None::<u32>)?,
+        _ => query.paging_scope(order)?,
+    };
     let (mut clause, mut values) = conditions(query, None, None)?;
+    let key = order.key();
+    let direction = order.direction();
     if let Some(token) = cursor {
-        if token.len() != (DATE_CURSOR_BYTES * 4).div_ceil(3) {
-            return Err(DatePagingError::InvalidCursor);
-        }
-        let bytes = URL_SAFE_NO_PAD.decode(token).map_err(|_| DatePagingError::InvalidCursor)?;
-        let bytes: [u8; DATE_CURSOR_BYTES] = bytes.try_into().map_err(|_| DatePagingError::InvalidCursor)?;
-        if bytes[0] != DATE_CURSOR_VERSION {
-            return Err(DatePagingError::InvalidCursor);
-        }
-        if bytes[1..33] != scope {
+        let fixed_version = date_cursor_only.then_some(SortOrder::Date as u8);
+        let cursor = Cursor::decode(token, fixed_version).ok_or(DatePagingError::InvalidCursor)?;
+        let CursorKey::Sorted(prior_order, boundary) = cursor.key else {
+            return Err(DatePagingError::Mismatch);
+        };
+        if prior_order != order || cursor.scope != scope {
             return Err(DatePagingError::Mismatch);
         }
-        let created_at = i64::from_be_bytes(bytes[33..41].try_into().expect("8-byte cursor timestamp"));
-        let n = i64::from_be_bytes(bytes[41..49].try_into().expect("8-byte cursor row number"));
         clause.push_str(if clause.is_empty() { " WHERE " } else { " AND " });
-        clause.push_str("(created_at, n) < (?, ?)");
-        values.extend([created_at.into(), n.into()]);
+        if order == SortOrder::Name {
+            clause.push_str(&format!("({key} > ? OR ({key} = ? AND n < ?))"));
+            values.push(boundary.clone());
+        } else {
+            clause.push_str(&format!("({key}, n) < (?, ?)"));
+        }
+        values.extend([boundary, cursor.n.into()]);
     }
     values.push((i64::from(query.limit) + 1).into());
     let mut statement = conn
         .prepare_cached(&format!(
-            "SELECT {SUMMARY_COLUMNS} FROM works{clause} ORDER BY created_at DESC, n DESC LIMIT ?"
+            "SELECT {SUMMARY_COLUMNS}, {key} AS sort_key FROM works{clause}
+             ORDER BY sort_key {direction}, n DESC LIMIT ?"
         ))
         .map_err(failed)?;
-    let rows = statement.query_map(params_from_iter(values), summary).map_err(failed)?;
-    let mut works = rows.collect::<Result<Vec<_>, _>>().map_err(failed)?;
-    let more = works.len() > query.limit as usize;
-    works.truncate(query.limit as usize);
-    let next = works.last().filter(|_| more).map(|work| {
-        let mut bytes = Vec::with_capacity(DATE_CURSOR_BYTES);
-        bytes.push(DATE_CURSOR_VERSION);
-        bytes.extend(scope);
-        bytes.extend((work.created_at as i64).to_be_bytes());
-        bytes.extend(work.n.to_be_bytes());
-        URL_SAFE_NO_PAD.encode(bytes)
-    });
+    let rows = statement.query_map(params_from_iter(values), |row| {
+        Ok((summary(row)?, row.get::<_, Value>("sort_key")?))
+    }).map_err(failed)?;
+    let mut rows = rows.collect::<Result<Vec<_>, _>>().map_err(failed)?;
+    let more = rows.len() > query.limit as usize;
+    rows.truncate(query.limit as usize);
+    let next = if let Some((work, key)) = rows.last().filter(|_| more) {
+        let token = match key {
+            Value::Integer(key) => Cursor::encode(order as u8, scope, &key.to_be_bytes(), work.n),
+            Value::Text(key) => Cursor::encode(order as u8, scope, key.as_bytes(), work.n),
+            _ => return Err(LibraryError::Index("invalid work sort key".into()).into()),
+        };
+        Some(token)
+    } else {
+        None
+    };
+    let works = rows.into_iter().map(|(work, _)| work).collect();
     Ok((works, next))
 }
 
@@ -1226,6 +1334,31 @@ mod tests {
         assert_eq!(ids.len(), 1);
         assert_eq!(ids[0].id, "first");
         assert!(!data.join(format!("{FILE}.schema-4-2.bak")).exists());
+    }
+
+    #[test]
+    fn migration_and_rescan_preserve_monotonic_view_marks() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path();
+        let works = data.join("works");
+        schema_one(&data.join(FILE));
+        write_recipe_sidecar(&works, "first", "day/0001-kite.png", json!({}));
+        let conn = open(data, &works).unwrap();
+        assert_eq!(version(&conn).unwrap(), SCHEMA);
+        assert_schema_one(&data.join(format!("{FILE}.schema-1.bak")), "first");
+        let viewed_at = |id: &str| conn.query_row(
+            "SELECT last_viewed_at FROM works WHERE id = ?", [id], |row| row.get::<_, Option<i64>>(0),
+        ).unwrap();
+        assert_eq!(viewed_at("first"), None);
+        mark_viewed(&conn, "first", 10).unwrap();
+        mark_viewed(&conn, "first", 20).unwrap();
+        mark_viewed(&conn, "first", 15).unwrap();
+        assert_eq!(viewed_at("first"), Some(20));
+
+        write_recipe_sidecar(&works, "second", "day/0002-kite.png", json!({}));
+        assert_eq!(rescan(&conn, &works).unwrap(), 2);
+        assert_eq!(viewed_at("first"), Some(20));
+        assert_eq!(viewed_at("second"), None);
     }
 
     #[test]
