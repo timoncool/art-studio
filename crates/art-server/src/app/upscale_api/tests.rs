@@ -329,3 +329,167 @@ async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
     assert_eq!(work.task.as_deref(), Some(task_id));
     assert_eq!(work.project.as_deref(), request_body["project"].as_str());
 }
+
+#[tokio::test]
+async fn replay_saved_upscale_keeps_the_recipe_and_destination() {
+    const CHILD: &str = "ART_TEST_UPSCALE_REPLAY_WORK_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "app::upscale_api::tests::replay_saved_upscale_keeps_the_recipe_and_destination",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let mut state = AppState::new(root.path());
+    state.set_engines(std::sync::Arc::new(Engines::bare()));
+    let router = crate::build_router(state.clone());
+    let original = state.projects.create(Some("Original")).unwrap().id;
+    let destination = state.projects.create(Some("Destination")).unwrap().id;
+    let mut picture = library::tests::new_work("source", 7);
+    picture.image = Pixels::filled(64, 64, 4, 80);
+    picture.task = None;
+    picture.project = Some(original.clone());
+    let source = state.library.add(picture).unwrap().id;
+
+    let (status, first_render) = request(
+        &router,
+        Method::POST,
+        "/upscale",
+        Some(json!({
+            "source_work": source, "pid": original, "mode": "huge",
+            "scale": {"kind": "factor", "factor": 4}, "tile": 64, "overlap": 0,
+            "options": {"model": "mock", "strength": 0.75, "steps": 1, "seed": u64::MAX, "prompt": "detail"}
+        })),
+    ).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{first_render}");
+    let rendered = state
+        .jobs
+        .wait(first_render["job_id"].as_str().unwrap(), 30)
+        .await
+        .unwrap();
+    assert_eq!(rendered["status"], "done", "{rendered}");
+    let saved_id = rendered["result"]["work"].as_str().unwrap();
+    let saved = state.library.get(saved_id).unwrap().work;
+    assert_eq!(saved.project.as_deref(), Some(original.as_str()));
+    assert_eq!(saved.origin.seed, u64::MAX);
+    assert_eq!(saved.recipe["options"]["seed"].as_u64(), Some(u64::MAX));
+
+    state.jobs.set_paused(true).await;
+    let waiting = state
+        .jobs
+        .enqueue(
+            JobMeta::new(JobKind::Image, None),
+            Box::new(|_| Ok(json!({}))),
+        )
+        .await
+        .unwrap();
+    let body = json!({
+        "kind": "image_upscale_replay", "work_id": saved_id, "project": destination, "first": true
+    });
+    let (status, replayed) = request(&router, Method::POST, "/tasks", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{replayed}");
+    assert_eq!(replayed["units"].as_array().unwrap().len(), 1);
+    assert_eq!(replayed["units"][0]["seed"].as_u64(), Some(u64::MAX));
+    assert_eq!(replayed["recipe"]["source_work"], source);
+    assert_eq!(replayed["recipe"]["source"]["work"], source);
+    for field in ["mode", "scale", "tile", "overlap", "options"] {
+        assert_eq!(replayed["recipe"][field], saved.recipe[field], "{field}");
+    }
+    let job = replayed["units"][0]["job_id"].as_str().unwrap();
+    assert_eq!(state.jobs.snapshot(job).await.unwrap()["position"], 0);
+    assert_eq!(state.jobs.snapshot(&waiting).await.unwrap()["position"], 1);
+
+    let add_saved = |recipe: Value, parent: &str| {
+        let mut entry = library::tests::new_work("imported result", 4);
+        entry.recipe = recipe;
+        entry.operation = "upscale".into();
+        entry.parent = Some(library::Parent {
+            work: parent.into(),
+            relation: "upscale".into(),
+        });
+        state.library.add(entry).unwrap().id
+    };
+    let missing = uuid::Uuid::new_v4().simple().to_string();
+    let forged = add_saved(saved.recipe.clone(), saved_id);
+    let mut no_seed = saved.recipe.clone();
+    no_seed["options"]["seed"] = Value::Null;
+    let no_seed = add_saved(no_seed, &source);
+    let mut no_steps = saved.recipe.clone();
+    no_steps["options"]["steps"] = Value::Null;
+    let no_steps = add_saved(no_steps, &source);
+    let mut missing_source = saved.recipe.clone();
+    missing_source["source_work"] = json!(missing);
+    let missing_source = add_saved(missing_source, &missing);
+    for (work_id, expected_status, code) in [
+        (&source, StatusCode::BAD_REQUEST, "upscale_request_invalid"),
+        (&forged, StatusCode::BAD_REQUEST, "upscale_request_invalid"),
+        (&no_seed, StatusCode::BAD_REQUEST, "upscale_request_invalid"),
+        (
+            &no_steps,
+            StatusCode::BAD_REQUEST,
+            "upscale_request_invalid",
+        ),
+        (&missing, StatusCode::NOT_FOUND, "work_not_found"),
+        (&missing_source, StatusCode::NOT_FOUND, "work_not_found"),
+    ] {
+        let mut invalid = body.clone();
+        invalid["work_id"] = json!(work_id);
+        let (status, response) = request(&router, Method::POST, "/tasks", Some(invalid)).await;
+        assert_eq!(status, expected_status, "{work_id}: {response}");
+        assert_eq!(response["error"], code);
+    }
+
+    let mut unknown_project = body.clone();
+    unknown_project["project"] = json!(missing);
+    let (status, response) = request(&router, Method::POST, "/tasks", Some(unknown_project)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{response}");
+    assert_eq!(response["error"], "project_not_found");
+    for field in ["source_work", "scale", "seed", "options", "recipe"] {
+        let mut override_body = body.clone();
+        override_body[field] = json!(1);
+        let (status, response) =
+            request(&router, Method::POST, "/tasks", Some(override_body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{field}: {response}");
+        assert_eq!(response["error"], "upscale_request_invalid");
+    }
+    let (status, listed) = request(&router, Method::GET, "/tasks", None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["tasks"].as_array().unwrap().len(), 1);
+
+    state.jobs.set_paused(false).await;
+    let result = state.jobs.wait(job, 30).await.unwrap();
+    assert_eq!(result["status"], "done", "{result}");
+    let repeated = state
+        .library
+        .get(result["result"]["work"].as_str().unwrap())
+        .unwrap()
+        .work;
+    assert_ne!(repeated.id, saved.id);
+    assert_eq!(repeated.parent.unwrap().work, source);
+    assert_eq!(repeated.project.as_deref(), Some(destination.as_str()));
+    assert_eq!(repeated.origin.model, saved.origin.model);
+    assert_eq!(repeated.origin.seed, u64::MAX);
+    assert_eq!(repeated.recipe["options"], saved.recipe["options"]);
+    assert_eq!(
+        (repeated.width, repeated.height),
+        (saved.width, saved.height)
+    );
+    assert_eq!(
+        state.library.pixels(&repeated.id).unwrap(),
+        state.library.pixels(saved_id).unwrap()
+    );
+    state.jobs.wait(&waiting, 30).await.unwrap();
+}
