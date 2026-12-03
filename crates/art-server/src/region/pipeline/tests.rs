@@ -75,10 +75,11 @@ impl Engine for LadderEngine {
             assert!(request.mask.is_none());
             assert_eq!(request.references.len(), 1);
             let marked = &request.references[0].image;
+            let graded = request.prompt.contains("Fainter magenta");
             let (picture_pixels, _) = picture.data.as_chunks_mut::<3>();
             let (marked_pixels, _) = marked.data.as_chunks::<3>();
             for (pixel, note) in picture_pixels.iter_mut().zip(marked_pixels) {
-                if *note == MARK {
+                if *note == MARK || (graded && *pixel != *note) {
                     assert_ne!(*pixel, MARK, "mark must never be painted onto the canonical source");
                     pixel.copy_from_slice(&[64; 3]);
                 } else {
@@ -316,6 +317,82 @@ async fn native_then_c26_use_the_same_crop_and_really_measure_the_stitch_at_each
         assert_eq!((measured.name, measured.value, measured.passed), ("untouched_outside", 1.0, false));
     }
     assert_eq!(*engine.calls.lock().unwrap(), [Operation::Fill, Operation::Edit].repeat(3));
+}
+
+#[tokio::test]
+async fn marked_reference_preserves_pressure_in_expansion_and_stitch() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, engine) = deps(root.path(), false, true);
+    let mut fill = spec(RegionOperation::Fill, 0);
+    fill.settings.context = RegionContext::Whole;
+    fill.settings.expansion = 4;
+    fill.settings.blend = 0;
+    let model = models::resolve(&deps.engines, MODEL).unwrap();
+    let mut source = Pixels::filled(NATIVE_SIDE, NATIVE_SIDE, 4, 255);
+    let side = NATIVE_SIDE as usize;
+    let (left, right, row) = (100_usize, 103_usize, 100_usize);
+    let (source_pixels, _) = source.data.as_chunks_mut::<4>();
+    for (index, pixel) in source_pixels.iter_mut().enumerate() {
+        let picked = index / side == row && (left..=right).contains(&(index % side));
+        pixel[..3].fill(if picked { 124 } else { 64 });
+    }
+    let expected_rgb: Vec<_> = source_pixels.iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect();
+
+    let legacy_prompt = "Fill the marked region, continuing the surrounding image. The reference marks the region in magenta; do not reproduce the mark. ";
+    for (pressures, inner_marks, belt_marks, stitched) in [
+        (
+            [64, 128, 192, 255],
+            [[157, 93, 157], [190, 62, 190], [223, 31, 223], MARK],
+            [[112, 48, 112], [160, 32, 160], [208, 16, 208], MARK],
+            [109, 94, 79, 64],
+        ),
+        ([255; 4], [MARK; 4], [MARK; 4], [64; 4]),
+    ] {
+        let mut data = vec![0; side * side];
+        data[row * side + left..=row * side + right].copy_from_slice(&pressures);
+        let selection = Mask::new(NATIVE_SIDE, NATIVE_SIDE, data).unwrap();
+        let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
+        assert!(run.accepted, "{:?}", run.attempts);
+
+        let mut expected_marked = expected_rgb.clone();
+        let mut expected_stitched = source.clone();
+        let mut expected_native = vec![0; side * side];
+        for y in row - 4..=row + 4 {
+            for x in left - 4..=right + 4 {
+                let nearest_x = x.clamp(left, right);
+                let distance = x.abs_diff(nearest_x).pow(2) + y.abs_diff(row).pow(2);
+                let offset = nearest_x - left;
+                let index = y * side + x;
+                let mark = if distance == 0 {
+                    expected_native[index] = pressures[offset];
+                    expected_stitched.data[index * 4..index * 4 + 3].fill(stitched[offset]);
+                    inner_marks[offset]
+                } else if distance <= 16 {
+                    expected_native[index] = 255;
+                    belt_marks[offset]
+                } else {
+                    continue;
+                };
+                expected_marked[index * 3..index * 3 + 3].copy_from_slice(&mark);
+            }
+        }
+
+        let requests = engine.requests.lock().unwrap();
+        let request = requests.last().unwrap();
+        assert_eq!(request.source.as_ref().unwrap().image.data, expected_rgb);
+        assert_eq!(request.references[0].image.data, expected_marked);
+        assert_eq!(run.image, expected_stitched);
+        if pressures == [255; 4] {
+            assert_eq!(request.prompt, legacy_prompt);
+        } else {
+            assert!(request.prompt.contains("Fainter magenta indicates a weaker edit"));
+        }
+
+        let patches = plan_areas(&source, &selection, &fill, &model, &|| Ok(())).unwrap();
+        let native = region_request(&source, &patches[0], &fill, &model, Step::NativeMask, 7).unwrap();
+        assert!(native.references.is_empty());
+        assert_eq!(native.mask.unwrap().image.data, expected_native);
+    }
 }
 
 #[tokio::test]

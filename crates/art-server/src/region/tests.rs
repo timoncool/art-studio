@@ -133,6 +133,38 @@ fn weights_ramp_outward_and_partial_strength_falls_inward_from_zero() {
 }
 
 #[test]
+fn pressure_scales_only_selected_blend_weights() {
+    let binary = mask(100, 100, |x, y| (40..60).contains(&x) && (40..60).contains(&y));
+    let settings = AreaSettings { softness: 2, ..Default::default() };
+    let redraw = area(&binary, &settings);
+    let interior = 50 * 100 + 45;
+
+    for (strength, expected_interior) in [(1.0, 1.0), (0.5, 5.0 / 32.0)] {
+        let baseline = blend_weights(&binary, &settings, strength);
+        assert_eq!(baseline.data[interior], expected_interior);
+        let mut previous = 0.0;
+        for pressure in [64, 128, 192, 255] {
+            let data = binary.data().iter().map(|&value| if value == 0 { 0 } else { pressure }).collect();
+            let selection = Mask::new(100, 100, data).unwrap();
+            assert_eq!(area(&selection, &settings), redraw);
+            let weights = blend_weights(&selection, &settings, strength);
+            assert!(weights.data[interior] > previous);
+            previous = weights.data[interior];
+            for (index, &weight) in weights.data.iter().enumerate() {
+                let expected = if redraw.data()[index] == 0 {
+                    0.0
+                } else if binary.data()[index] == 0 {
+                    baseline.data[index]
+                } else {
+                    baseline.data[index] * (f32::from(pressure) / 255.0)
+                };
+                assert_eq!(weight, expected, "pixel {index} at pressure {pressure}");
+            }
+        }
+    }
+}
+
+#[test]
 fn cut_plans_context_and_keeps_model_aspect_within_a_step() {
     let canvas = (4096, 2048);
     let selection = mask(canvas.0, canvas.1, |x, y| (1000..1100).contains(&x) && (800..900).contains(&y));

@@ -12,6 +12,7 @@ use super::{
     stitch, uncrop, untouched_outside, AreaSettings, Cut, Mask, RegionAttempt, RegionError, RegionOperation, RegionRun,
     RegionSpec, Weights,
 };
+use super::area::dilated_data;
 use crate::app::Localize;
 use crate::create::{self, CreateError, Deps};
 use crate::jobs::{self, JobKind, JobMeta, ProgressFn};
@@ -243,13 +244,18 @@ fn plan_areas(
     }).collect()
 }
 
-fn coverage(selection: &Mask, cut: &Cut, expansion: u32) -> Result<Pixels, RegionError> {
-    let grown = grow(selection, expansion);
+fn coverage(selection: &Mask, cut: &Cut, expansion: u32, step: Step) -> Result<Pixels, RegionError> {
+    let picked = selection.data();
+    let data = match step {
+        Step::NativeMask => {
+            let grown = grow(selection, expansion);
+            picked.iter().zip(grown.data()).map(|(&picked, &expanded)| {
+                if picked != 0 { picked } else { expanded }
+            }).collect()
+        }
+        Step::MarkedReference => dilated_data(selection, expansion, |nearest| picked[nearest]),
+    };
     let (width, height) = selection.size();
-    let mut data = Vec::with_capacity(grown.data().len());
-    data.extend(selection.data().iter().zip(grown.data()).map(|(&picked, &expanded)| {
-        if picked != 0 { picked } else { expanded }
-    }));
     let mask = ImageBuffer::<Luma<u8>, _>::from_raw(width, height, data).expect("validated mask buffer");
     let (x, y, width, height) = cut.rect;
     let fragment = imageops::crop_imm(&mask, x, y, width, height);
@@ -261,7 +267,7 @@ fn coverage(selection: &Mask, cut: &Cut, expansion: u32) -> Result<Pixels, Regio
     Ok(Pixels { width, height, channels: 1, data })
 }
 
-fn marked_prompt(spec: &RegionSpec) -> String {
+fn marked_prompt(spec: &RegionSpec, graded: bool) -> String {
     let instruction = match spec.operation {
         RegionOperation::Remove => "Remove the object in the marked region and reconstruct its background.",
         RegionOperation::Fill | RegionOperation::Extend => "Fill the marked region, continuing the surrounding image.",
@@ -270,7 +276,12 @@ fn marked_prompt(spec: &RegionSpec) -> String {
         RegionOperation::Edit => "Apply the requested edit in the marked region.",
         RegionOperation::Refine => "Refine the existing content in the marked region.",
     };
-    format!("{instruction} The reference marks the region in magenta; do not reproduce the mark. {}", spec.options.prompt)
+    let gradations = if graded {
+        " Fainter magenta indicates a weaker edit; solid magenta indicates full coverage."
+    } else {
+        ""
+    };
+    format!("{instruction} The reference marks the region in magenta; do not reproduce the mark.{gradations} {}", spec.options.prompt)
 }
 
 fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: &Resolved, step: Step, seed: u64) -> Result<Request, RegionError> {
@@ -282,11 +293,16 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
     let data = rgba_pixels.iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect();
     let canonical = Pixels { width, height, channels: 3, data };
     let native = matches!(step, Step::NativeMask);
-    let (operation, prompt) = if native { (Operation::Fill, options.prompt.clone()) } else { (Operation::Edit, marked_prompt(spec)) };
+    let mask = coverage(&patch.selection, cut, spec.settings.expansion, step)?;
+    let (operation, prompt) = if native {
+        (Operation::Fill, options.prompt.clone())
+    } else {
+        let graded = mask.data.iter().any(|&covered| (1..255).contains(&covered));
+        (Operation::Edit, marked_prompt(spec, graded))
+    };
     let mut request = Request::new(
         &model.family.id, operation, prompt, width, height, options.steps.unwrap_or(model.family.defaults.steps), seed,
     );
-    let mask = coverage(&patch.selection, cut, spec.settings.expansion)?;
     if native {
         request.mask = Some(EngineMask { image: mask });
     } else {
@@ -294,7 +310,11 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
         let (marked_pixels, _) = marked.data.as_chunks_mut::<3>();
         for (pixel, covered) in marked_pixels.iter_mut().zip(mask.data) {
             if covered != 0 {
-                pixel.copy_from_slice(&MARK);
+                let covered = u32::from(covered);
+                for (channel, mark) in pixel.iter_mut().zip(MARK) {
+                    let mixed = u32::from(*channel) * (255 - covered) + u32::from(mark) * covered;
+                    *channel = ((mixed + 127) / 255) as u8;
+                }
             }
         }
         request.references.push(Reference { image: marked, weight: 1.0 });

@@ -65,22 +65,28 @@ pub(crate) fn extent(settings: &AreaSettings) -> u32 {
 }
 
 pub(crate) fn grow(mask: &Mask, px: u32) -> Mask {
+    let data = dilated_data(mask, px, |_| 255);
+    Mask { width: mask.width, height: mask.height, data }
+}
+
+pub(super) fn dilated_data(mask: &Mask, px: u32, coverage: impl Fn(usize) -> u8) -> Vec<u8> {
     let width = mask.width as usize;
     let limit = u64::from(px).pow(2);
-    let data = nearest_pixels(mask, true)
+    nearest_pixels(mask, true)
         .into_iter()
         .enumerate()
-        .map(|(index, nearest)| if squared_distance(index, nearest, width) <= limit { 255 } else { 0 })
-        .collect();
-    Mask { width: mask.width, height: mask.height, data }
+        .map(|(index, nearest)| {
+            if squared_distance(index, nearest, width) <= limit { coverage(nearest) } else { 0 }
+        })
+        .collect()
 }
 
 pub(crate) fn area(mask: &Mask, settings: &AreaSettings) -> Mask {
     grow(mask, extent(settings))
 }
 
-/// After outward blending and blur, full strength forces the selection to weight 1.
-/// Otherwise its weight is min(1, d/f), where edge pixels have depth d = 0 and
+/// Selection coverage scales the inner weight after outward blending and blur:
+/// 1 at full strength, otherwise min(1, d/f), where edge pixels have depth d = 0 and
 /// f = max(32, round(0.10 × the longer selection side × strength)).
 pub(crate) fn blend_weights(mask: &Mask, settings: &AreaSettings, strength: f32) -> Weights {
     assert!(strength > 0.0 && strength <= 1.0, "strength must be in (0, 1]");
@@ -112,18 +118,19 @@ pub(crate) fn blend_weights(mask: &Mask, settings: &AreaSettings, strength: f32)
     if strength == 1.0 {
         for (weight, &coverage) in data.iter_mut().zip(&mask.data) {
             if coverage != 0 {
-                *weight = 1.0;
+                *weight = f32::from(coverage) / 255.0;
             }
         }
     } else if let Some((_, _, selection_width, selection_height)) = mask.bounds() {
         let falloff = (0.10 * selection_width.max(selection_height) as f64 * f64::from(strength)).round().max(32.0);
         let nearest_outside = nearest_pixels(mask, false);
-        for (index, weight) in data.iter_mut().enumerate() {
-            if mask.data[index] != 0 {
+        for (index, (weight, &coverage)) in data.iter_mut().zip(&mask.data).enumerate() {
+            if coverage != 0 {
                 let (x, y) = (index % width, index / width);
                 let canvas_depth = x.min(width - 1 - x).min(y.min(height - 1 - y)) as f64;
                 let selection_depth = (squared_distance(index, nearest_outside[index], width) as f64).sqrt() - 1.0;
-                *weight = (canvas_depth.min(selection_depth) / falloff).min(1.0) as f32;
+                let depth_weight = (canvas_depth.min(selection_depth) / falloff).min(1.0) as f32;
+                *weight = depth_weight * (f32::from(coverage) / 255.0);
             }
         }
     }
