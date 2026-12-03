@@ -614,6 +614,50 @@ pub(crate) fn facets(conn: &Connection, query: &Query) -> Result<Facets, Library
     })
 }
 
+pub(super) fn prompt_groups(
+    conn: &Connection,
+    query: &Query,
+    after: Option<&super::PromptGroup>,
+) -> Result<super::PromptGroupsPage, LibraryError> {
+    // SQLite trims only ASCII space by default. Match Rust's Unicode White_Space rule.
+    const WHITESPACE: &str = concat!(
+        "\t\n\u{000B}\u{000C}\r \u{0085}\u{00A0}\u{1680}",
+        "\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}",
+        "\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}",
+    );
+    let (conditions, mut values) = conditions(query, None, None)?;
+    values.push(WHITESPACE.to_owned().into());
+    let cursor = if let Some(after) = after {
+        values.extend([
+            Value::from(after.count),
+            Value::from(after.count),
+            Value::from(after.prompt.clone()),
+        ]);
+        "HAVING uses < ? OR (uses = ? AND prompt COLLATE BINARY > ?)"
+    } else {
+        ""
+    };
+    let limit = query.limit.clamp(1, 100);
+    values.push((i64::from(limit) + 1).into());
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT prompt, count(*) AS uses
+         FROM (SELECT prompt FROM works{conditions})
+         WHERE trim(prompt, ?) <> ''
+         GROUP BY prompt COLLATE BINARY
+         {cursor}
+         ORDER BY uses DESC, prompt COLLATE BINARY ASC
+         LIMIT ?"
+    )).map_err(failed)?;
+    let rows = statement.query_map(params_from_iter(values), |row| {
+        Ok(super::PromptGroup { prompt: row.get(0)?, count: row.get(1)? })
+    }).map_err(failed)?;
+    let mut prompts = rows.collect::<Result<Vec<_>, _>>().map_err(failed)?;
+    let more = prompts.len() > limit as usize;
+    prompts.truncate(limit as usize);
+    let next = if more { prompts.last().cloned() } else { None };
+    Ok(super::PromptGroupsPage { prompts, next })
+}
+
 pub(super) fn list(conn: &Connection, query: &Query) -> Result<(Vec<Summary>, Option<i64>), LibraryError> {
     let (conditions, mut values) = conditions(query, None, query.before)?;
     values.push((i64::from(query.limit) + 1).into());
@@ -673,6 +717,29 @@ mod tests {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(version(&conn).unwrap(), 1);
         assert_eq!(conn.query_row("SELECT id FROM works", [], |row| row.get::<_, String>(0)).unwrap(), sentinel);
+    }
+
+    #[test]
+    fn prompt_group_limit_caps_at_one_hundred_without_losing_the_last_boundary() {
+        let root = tempfile::tempdir().unwrap();
+        let conn = open(root.path(), &root.path().join("works")).unwrap();
+        conn.execute_batch(
+            "WITH RECURSIVE sequence(n) AS (
+                VALUES (1) UNION ALL SELECT n + 1 FROM sequence WHERE n < 101
+             )
+             INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed)
+             SELECT printf('%03d', n), 1, 'file.png', 8, 8, printf('prompt %03d', n), 'create', 'mock', 1
+             FROM sequence",
+        ).unwrap();
+        let query = Query { limit: 200, ..Default::default() };
+        let first = prompt_groups(&conn, &query, None).unwrap();
+        assert_eq!(first.prompts.len(), 100);
+        let next = first.next.unwrap();
+        assert_eq!(next.prompt, "prompt 100");
+        assert_eq!(next.count, 1);
+        let last = prompt_groups(&conn, &query, Some(&next)).unwrap();
+        assert_eq!(last.prompts, [super::super::PromptGroup { prompt: "prompt 101".into(), count: 1 }]);
+        assert!(last.next.is_none());
     }
 
     #[test]

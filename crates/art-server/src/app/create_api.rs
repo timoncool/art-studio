@@ -38,7 +38,7 @@ pub(super) fn refused(error: &CreateError) -> Response {
     (status, Json(body)).into_response()
 }
 
-fn lost(error: LibraryError) -> Response {
+pub(super) fn lost(error: LibraryError) -> Response {
     refused(&CreateError::Library(error))
 }
 
@@ -213,7 +213,7 @@ pub(super) async fn input_file(State(state): State<AppState>, AxPath(id): AxPath
     }
 }
 
-fn bad_works_parameter(key: &str, expected: &str) -> Fail {
+pub(super) fn bad_works_parameter(key: &str, expected: &str) -> Fail {
     Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: {expected}")))
 }
 
@@ -241,7 +241,7 @@ fn invalid_works_expression(error: library::SearchExpressionError) -> Fail {
     }))).into_response())
 }
 
-fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fail> {
+pub(super) fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fail> {
     let single = |key: &str| {
         let mut values = asked.iter().filter(|(name, _)| name == key).map(|(_, value)| value.as_str());
         let value = values.next();

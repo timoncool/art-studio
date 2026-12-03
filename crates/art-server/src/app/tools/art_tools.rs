@@ -235,6 +235,78 @@ pub(super) fn catalog_install_body(args: &Value) -> Result<Value, String> {
     Ok(body)
 }
 
+pub(super) fn works_list_tool() -> Tool {
+    Tool {
+        name: "works_list",
+        description: "Search or filter library works, newest first. Pass next as before for another page. With facets, each value is counted without its own filter, and total keeps all filters. Counts ignore pagination.",
+        schema: || object(json!({
+            "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "page size, 60 by default" },
+            "before": { "type": "integer", "description": "next cursor from the previous page" },
+            "task": { "type": "string", "description": "works of this task id" },
+            "project": { "type": "string", "description": "works in this project id" },
+            "purpose": { "type": "string", "enum": ["all"], "description": "also include pictures made for previews" },
+            "q": { "type": "string", "description": "search text in the prompt or negative prompt; by default all words must match and the last can be a prefix" },
+            "syntax": { "type": "string", "enum": ["expression"], "description": "interpret q as a text expression: whitespace or comma for AND, | for OR, parentheses for grouping, double quotes for an exact phrase" },
+            "model": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these model ids; an array or a comma-separated string" },
+            "operation": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these operations; an array or a comma-separated string" },
+            "favorite": { "type": "boolean", "description": "true for favorites, false for works not marked favorite" },
+            "disliked": { "type": "boolean", "description": "true for dislikes, false for works not marked disliked" },
+            "since": { "type": "integer", "minimum": 0, "description": "created at or after these Unix seconds" },
+            "until": { "type": "integer", "minimum": 0, "description": "created at or before these Unix seconds" },
+            "seed": { "type": ["string", "integer"], "minimum": 0, "pattern": "^[0-9]+$", "description": "exact unsigned 64-bit seed; use decimal text for values greater than 9007199254740991 to preserve precision" },
+            "size": { "type": "string", "description": "exact WIDTHxHEIGHT, ratio W:H (parts 1 to 16384), or landscape, portrait, square" },
+            "steps": { "type": "string", "description": "positive decimal integer for exact steps or an inclusive MIN-MAX range" },
+            "sampler": { "type": "string", "description": "exact sampler id (up to 128 UTF-8 bytes)" },
+            "cfg": { "type": ["string", "number"], "minimum": 0, "description": "exact recipe.guidance at engine f32 precision; 0.3 and its stored representation 0.30000001192092896 match the same setting" },
+            "min_width": { "type": "integer", "minimum": 0, "description": "minimum image width in pixels" },
+            "min_height": { "type": "integer", "minimum": 0, "description": "minimum image height in pixels" },
+            "parent": { "type": "string", "description": "only direct children of this work id" },
+            "facets": { "type": "boolean", "description": "include the total and counts by model, operation, project, favorite and disliked" },
+        }), &[]),
+        call: |args| get(format!("/works{}", query(&works_list_query_pairs(args)?))),
+    }
+}
+
+pub(super) fn works_list_query_pairs(args: &Value) -> Result<Vec<(&'static str, Option<String>)>, String> {
+    if args.get("syntax").is_some_and(|value| !value.is_string()) {
+        return Err("syntax: expected text".into());
+    }
+    if args.get("seed").is_some_and(|value| !value.is_string() && value.as_u64().is_none()) {
+        return Err("seed: expected an unsigned integer or decimal text".into());
+    }
+    for name in ["size", "steps", "sampler"] {
+        if args.get(name).is_some_and(|value| !value.is_string()) {
+            return Err(format!("{name}: expected text"));
+        }
+    }
+    if args.get("cfg").is_some_and(|value| !value.is_string() && !value.is_number()) {
+        return Err("cfg: expected a finite nonnegative decimal number or text".into());
+    }
+    let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent"]
+        .into_iter()
+        .map(|name| (name, given(args, name)))
+        .collect();
+    for name in ["model", "operation"] {
+        match args.get(name) {
+            None => {}
+            Some(Value::String(value)) => pairs.push((name, Some(value.clone()))),
+            Some(Value::Array(values)) if !values.is_empty() => {
+                for value in values {
+                    let value = value.as_str().ok_or_else(|| format!("{name}: expected text values"))?;
+                    pairs.push((name, Some(value.to_owned())));
+                }
+            }
+            Some(_) => return Err(format!("{name}: expected text or a nonempty array of text")),
+        }
+    }
+    match args.get("facets").map(Value::as_bool) {
+        None | Some(Some(false)) => {}
+        Some(Some(true)) => pairs.push(("facets", Some("1".into()))),
+        Some(None) => return Err("facets: expected true or false".into()),
+    }
+    Ok(pairs)
+}
+
 pub(super) fn tools() -> Vec<Tool> {
     vec![
         // ---------------------------------------------------------------- engines and models
@@ -487,73 +559,7 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |args| get(format!("/inputs/{}", segment(&text(args, "id")?))),
         },
         // ---------------------------------------------------------------- the library
-        Tool {
-            name: "works_list",
-            description: "Search or filter library works, newest first. Pass next as before for another page. With facets, each value is counted without its own filter, and total keeps all filters. Counts ignore pagination.",
-            schema: || object(json!({
-                "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "page size, 60 by default" },
-                "before": { "type": "integer", "description": "next cursor from the previous page" },
-                "task": { "type": "string", "description": "works of this task id" },
-                "project": { "type": "string", "description": "works in this project id" },
-                "purpose": { "type": "string", "enum": ["all"], "description": "also include pictures made for previews" },
-                "q": { "type": "string", "description": "search text in the prompt or negative prompt; by default all words must match and the last can be a prefix" },
-                "syntax": { "type": "string", "enum": ["expression"], "description": "interpret q as a text expression: whitespace or comma for AND, | for OR, parentheses for grouping, double quotes for an exact phrase" },
-                "model": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these model ids; an array or a comma-separated string" },
-                "operation": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these operations; an array or a comma-separated string" },
-                "favorite": { "type": "boolean", "description": "true for favorites, false for works not marked favorite" },
-                "disliked": { "type": "boolean", "description": "true for dislikes, false for works not marked disliked" },
-                "since": { "type": "integer", "minimum": 0, "description": "created at or after these Unix seconds" },
-                "until": { "type": "integer", "minimum": 0, "description": "created at or before these Unix seconds" },
-                "seed": { "type": ["string", "integer"], "minimum": 0, "pattern": "^[0-9]+$", "description": "exact unsigned 64-bit seed; use decimal text for values greater than 9007199254740991 to preserve precision" },
-                "size": { "type": "string", "description": "exact WIDTHxHEIGHT, ratio W:H (parts 1 to 16384), or landscape, portrait, square" },
-                "steps": { "type": "string", "description": "positive decimal integer for exact steps or an inclusive MIN-MAX range" },
-                "sampler": { "type": "string", "description": "exact sampler id (up to 128 UTF-8 bytes)" },
-                "cfg": { "type": ["string", "number"], "minimum": 0, "description": "exact recipe.guidance at engine f32 precision; 0.3 and its stored representation 0.30000001192092896 match the same setting" },
-                "min_width": { "type": "integer", "minimum": 0, "description": "minimum image width in pixels" },
-                "min_height": { "type": "integer", "minimum": 0, "description": "minimum image height in pixels" },
-                "parent": { "type": "string", "description": "only direct children of this work id" },
-                "facets": { "type": "boolean", "description": "include the total and counts by model, operation, project, favorite and disliked" },
-            }), &[]),
-            call: |args| {
-                if args.get("syntax").is_some_and(|value| !value.is_string()) {
-                    return Err("syntax: expected text".into());
-                }
-                if args.get("seed").is_some_and(|value| !value.is_string() && value.as_u64().is_none()) {
-                    return Err("seed: expected an unsigned integer or decimal text".into());
-                }
-                for name in ["size", "steps", "sampler"] {
-                    if args.get(name).is_some_and(|value| !value.is_string()) {
-                        return Err(format!("{name}: expected text"));
-                    }
-                }
-                if args.get("cfg").is_some_and(|value| !value.is_string() && !value.is_number()) {
-                    return Err("cfg: expected a finite nonnegative decimal number or text".into());
-                }
-                let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent"]
-                    .into_iter()
-                    .map(|name| (name, given(args, name)))
-                    .collect();
-                for name in ["model", "operation"] {
-                    match args.get(name) {
-                        None => {}
-                        Some(Value::String(value)) => pairs.push((name, Some(value.clone()))),
-                        Some(Value::Array(values)) if !values.is_empty() => {
-                            for value in values {
-                                let value = value.as_str().ok_or_else(|| format!("{name}: expected text values"))?;
-                                pairs.push((name, Some(value.to_owned())));
-                            }
-                        }
-                        Some(_) => return Err(format!("{name}: expected text or a nonempty array of text")),
-                    }
-                }
-                match args.get("facets").map(Value::as_bool) {
-                    None | Some(Some(false)) => {}
-                    Some(Some(true)) => pairs.push(("facets", Some("1".into()))),
-                    Some(None) => return Err("facets: expected true or false".into()),
-                }
-                get(format!("/works{}", query(&pairs)))
-            },
-        },
+        works_list_tool(),
         Tool {
             name: "work_get",
             description: "One work in full: its recipe (enough to repeat it with image_create), where and on what it was made, the seed and settings the engine used, timings, and the work it was made from.",
