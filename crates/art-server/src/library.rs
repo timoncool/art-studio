@@ -1,6 +1,7 @@
 //! The library: every picture the program made is a work - an image file with its recipe inside, a sidecar
 //! beside it and a row of the index. Nothing here is overwritten: a new result is a new work.
 
+mod exact_duplicate_fingerprint;
 mod files;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by art-library-svc"))]
 mod foreign;
@@ -141,8 +142,8 @@ impl Library {
             purpose: new.purpose,
         };
         work.negative_prompt()?;
-        files::write_work(&self.works(), &work, &new.image, &new.shared_text)?;
-        index::upsert(conn, &work)?;
+        let digest = files::write_work(&self.works(), &work, &new.image, &new.shared_text)?;
+        index::upsert(conn, &work, digest.as_deref())?;
         Ok(work)
     }
 
@@ -167,8 +168,8 @@ impl Library {
         work.width = image.width;
         work.height = image.height;
         work.negative_prompt()?;
-        files::write_work(&self.works(), &work, &image, &shared_text)?;
-        index::upsert(conn, &work)?;
+        let digest = files::write_work(&self.works(), &work, &image, &shared_text)?;
+        index::upsert(conn, &work, digest.as_deref())?;
         Ok(work)
     }
 
@@ -401,6 +402,52 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn exact_pixel_digest_survives_generated_work_import_reopen_and_rebuild() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let library = Library::new(data.clone());
+        let mut gray = new_work("one caption", 0);
+        gray.image = Pixels::new(2, 1, 1, vec![64, 255]).unwrap();
+        let gray = library.add(gray).unwrap();
+
+        let mut rgba = new_work("a different caption", 0);
+        let pixels = [64, 64, 64, 255, 255, 255, 255, 255];
+        rgba.image = Pixels::new(2, 1, 4, pixels.to_vec()).unwrap();
+        let rgba = library.add(rgba).unwrap();
+        let png = |work: &Work| std::fs::read(library.image(&work.id).unwrap()).unwrap();
+        assert_ne!(png(&gray), png(&rgba));
+
+        let mut copy = rgba.clone();
+        copy.id = uuid::Uuid::new_v4().simple().to_string();
+        copy.prompt = "imported copy".into();
+        let copy = library.import(copy, &png(&rgba)).unwrap();
+        let shown = serde_json::to_value(library.get(&copy.id).unwrap()).unwrap();
+        assert!(shown.get("exact_pixel_digest").is_none());
+
+        let expected = exact_duplicate_fingerprint::exact_duplicate_fingerprint(2, 1, &pixels);
+        assert!(expected.is_some());
+        let assert_index = |library: &Library| {
+            let index = library.index().unwrap();
+            for id in [&gray.id, &rgba.id, &copy.id] {
+                let digest: Option<String> = index.as_ref().unwrap().query_row(
+                    "SELECT exact_pixel_digest FROM works WHERE id = ?1",
+                    [id],
+                    |row| row.get(0),
+                ).unwrap();
+                assert_eq!(digest, expected);
+            }
+        };
+        assert_index(&library);
+        drop(library);
+
+        let reopened = Library::new(data.clone());
+        assert_index(&reopened);
+        drop(reopened);
+        std::fs::remove_file(data.join(index::FILE)).unwrap();
+        assert_index(&Library::new(data));
+    }
+
+    #[test]
     fn a_work_is_an_image_with_its_recipe_inside_a_sidecar_and_a_row() {
         let root = tempfile::tempdir().unwrap();
         let library = Library::new(root.path().join("data"));
@@ -616,7 +663,9 @@ pub(crate) mod tests {
         let backup = Connection::open_with_flags(data.join(format!("{}.schema-3.bak", index::FILE)), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(backup.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 3);
         assert_eq!(backup.query_row("SELECT COUNT(*) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 2);
-        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 5);
+        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 6);
+        let legacy_digests: i64 = old.query_row("SELECT COUNT(exact_pixel_digest) FROM works", [], |row| row.get(0)).unwrap();
+        assert_eq!(legacy_digests, 0);
     }
 
     #[test]
@@ -633,7 +682,7 @@ pub(crate) mod tests {
         work.recipe["negative"] = json!("rabbit");
         {
             let guard = library.index().unwrap();
-            index::upsert(guard.as_ref().unwrap(), &work).unwrap();
+            index::upsert(guard.as_ref().unwrap(), &work, None).unwrap();
         }
         assert!(library.list(&query("cat")).unwrap().works.is_empty());
         assert!(library.list(&query("kit")).unwrap().works.is_empty());

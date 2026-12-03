@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use art_engine_api::Pixels;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::work::{LibraryError, Work};
@@ -86,18 +87,45 @@ pub(super) fn sidecar_of(image: &Path) -> PathBuf {
     image.with_extension("json")
 }
 
-pub(super) fn write_work(works: &Path, work: &Work, image: &Pixels, shared_text: &str) -> Result<(), LibraryError> {
+#[derive(Serialize, Deserialize)]
+struct WorkSidecar<T, D> {
+    #[serde(flatten)]
+    work: T,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exact_pixel_digest: Option<D>,
+}
+
+pub(super) fn write_work(works: &Path, work: &Work, image: &Pixels, shared_text: &str) -> Result<Option<String>, LibraryError> {
+    use super::exact_duplicate_fingerprint::{exact_duplicate_fingerprint, fingerprint_samples};
+    let digest = match image.channels {
+        4 => exact_duplicate_fingerprint(image.width, image.height, &image.data),
+        channels => fingerprint_samples(image.width, image.height, channels, &image.data),
+    };
     let path = works.join(&work.file);
     let dir = path.parent().ok_or_else(|| LibraryError::Io(format!("{}: no folder", path.display())))?;
     std::fs::create_dir_all(dir).map_err(|error| io(dir, error))?;
     write_atomic(&path, &encode_png(image, shared_text, &embedded(work))?).map_err(LibraryError::Io)?;
-    let sidecar = serde_json::to_vec_pretty(work).map_err(|error| LibraryError::Io(error.to_string()))?;
-    write_atomic(&sidecar_of(&path), &sidecar).map_err(LibraryError::Io)
+    let sidecar = WorkSidecar { work, exact_pixel_digest: digest.as_deref() };
+    let sidecar = serde_json::to_vec_pretty(&sidecar).map_err(|error| LibraryError::Io(error.to_string()))?;
+    write_atomic(&sidecar_of(&path), &sidecar).map_err(LibraryError::Io)?;
+    Ok(digest)
 }
 
 pub(super) fn read_sidecar(path: &Path) -> Result<Work, LibraryError> {
     let bytes = std::fs::read(path).map_err(|error| io(path, error))?;
     serde_json::from_slice(&bytes).map_err(|error| io(path, error))
+}
+
+pub(super) fn read_indexable_sidecar(path: &Path) -> Result<(Work, Option<String>), LibraryError> {
+    let bytes = std::fs::read(path).map_err(|error| io(path, error))?;
+    let sidecar: WorkSidecar<Work, serde_json::Value> =
+        serde_json::from_slice(&bytes).map_err(|error| io(path, error))?;
+    let digest = sidecar.exact_pixel_digest
+        .and_then(|value| match value {
+            Value::String(digest) if super::exact_duplicate_fingerprint::valid_digest(&digest) => Some(digest),
+            _ => None,
+        });
+    Ok((sidecar.work, digest))
 }
 
 /// Every sidecar under the works folder, oldest folder first.

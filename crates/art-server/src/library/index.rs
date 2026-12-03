@@ -14,7 +14,7 @@ use super::files;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
 
-const SCHEMA: i32 = 5;
+const SCHEMA: i32 = 6;
 pub(super) const FILE: &str = "library.db";
 const PENDING_BACKUP: &str = "library.db.backup-pending";
 
@@ -198,6 +198,9 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
              ALTER TABLE works ADD COLUMN recipe_cfg REAL;",
         ).map_err(failed)?;
         backfill_recipe_search(conn, works, from < 4)?;
+    }
+    if from < 6 {
+        conn.execute_batch("ALTER TABLE works ADD COLUMN exact_pixel_digest TEXT;").map_err(failed)?;
         conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
     }
     Ok(())
@@ -294,17 +297,17 @@ pub(super) fn open(data: &Path, works: &Path) -> Result<Connection, LibraryError
 }
 
 /// Writes a work's row, keeping what the person marked on a row that is already there.
-pub(super) fn upsert(conn: &Connection, work: &Work) -> Result<(), LibraryError> {
+pub(super) fn upsert(conn: &Connection, work: &Work, exact_pixel_digest: Option<&str>) -> Result<(), LibraryError> {
     let negative = work.negative_prompt()?;
     let fields = work.recipe_search_fields();
     let transaction = conn.unchecked_transaction().map_err(failed)?;
     let n: i64 = transaction.query_row(
         "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, parent, task, project, purpose,
-            recipe_steps, recipe_sampler, recipe_cfg)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+            recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
          ON CONFLICT(id) DO UPDATE SET created_at = ?2, file = ?3, width = ?4, height = ?5, prompt = ?6, operation = ?7,
             model = ?8, seed = ?9, parent = ?10, task = ?11, project = ?12, purpose = ?13,
-            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16
+            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16, exact_pixel_digest = ?17
          RETURNING n",
         params![
             work.id,
@@ -323,6 +326,7 @@ pub(super) fn upsert(conn: &Connection, work: &Work) -> Result<(), LibraryError>
             fields.steps,
             fields.sampler,
             fields.cfg,
+            exact_pixel_digest,
         ],
         |row| row.get(0),
     )
@@ -336,14 +340,14 @@ pub(super) fn upsert(conn: &Connection, work: &Work) -> Result<(), LibraryError>
 pub(super) fn rescan(conn: &Connection, works: &Path) -> Result<usize, LibraryError> {
     let mut read = Vec::new();
     for path in files::sidecars(works)? {
-        match files::read_sidecar(&path) {
+        match files::read_indexable_sidecar(&path) {
             Ok(work) => read.push(work),
             Err(error) => tracing::warn!("[ERROR] a work is not in the index: {error}"),
         }
     }
-    read.sort_by(|a, b| (a.created_at, &a.file).cmp(&(b.created_at, &b.file)));
-    for work in &read {
-        upsert(conn, work)?;
+    read.sort_by(|(a, _), (b, _)| (a.created_at, &a.file).cmp(&(b.created_at, &b.file)));
+    for (work, digest) in &read {
+        upsert(conn, work, digest.as_deref())?;
     }
     Ok(read.len())
 }
@@ -903,7 +907,7 @@ mod tests {
         write_recipe_sidecar(&works, "second", "day/0002-kite.png",
             json!({"steps":32, "sampler":"heun", "guidance":neighbor}));
         let conn = open(data, &works).unwrap();
-        assert_eq!(version(&conn).unwrap(), 5);
+        assert_eq!(version(&conn).unwrap(), SCHEMA);
         let ids = |query: &Query| {
             list(&conn, query).unwrap().0.into_iter().map(|work| work.id).collect::<Vec<_>>()
         };
@@ -980,7 +984,7 @@ mod tests {
             sampler: Some("euler".into()), ..Default::default()
         };
         let works = list(&conn, &query).unwrap().0;
-        assert_eq!(version(&conn).unwrap(), 5);
+        assert_eq!(version(&conn).unwrap(), SCHEMA);
         assert_eq!(works.len(), 1);
         assert_eq!(works[0].id, "first");
         assert_schema_one(&data.join(format!("{FILE}.schema-1.bak")), "first");
