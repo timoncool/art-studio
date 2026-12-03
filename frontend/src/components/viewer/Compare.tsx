@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Columns2, Contrast, Pause, Play, SplitSquareHorizontal, X } from "lucide-react";
 import { compareFileOf, fitScale, ROOM, type CompareItem, type LightboxItem, type PreviewItem } from "./lightboxLogic";
@@ -239,14 +238,14 @@ export default function Compare({ base, other, options, onOther, mode, onMode, o
   const failed = isLive && [base, other].find((item) => item && "jobId" in item &&
     (failedFrames.has(item.id) || options.some((one) => one.id === item.id && one.unavailable)));
   const unavailable = live?.unavailable || (failed && "jobId" in failed
-    ? t("viewer.compare.unavailableStep" as ParseKeys, { step: failed.frame.toLocaleString(i18n.language) })
+    ? t("viewer.compare.unavailableStep", { step: failed.frame.toLocaleString(i18n.language) })
     : null);
   const canCompare = base && other && !unavailable;
   const option = (one: CompareOption, selectedOpposite?: string) => (
     <option key={one.id} value={one.id} disabled={one.unavailable || failedFrames.has(one.id) || one.id === selectedOpposite}>{one.label}</option>
   );
   return (
-    <div className="lx-cmp" ref={area} role={isLive ? "dialog" : undefined} aria-label={isLive ? t("viewer.compare.steps" as ParseKeys) : undefined}
+    <div className="lx-cmp" ref={area} role={isLive ? "dialog" : undefined} aria-label={isLive ? t("viewer.compare.steps") : undefined}
       onKeyDown={isLive ? (event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
@@ -266,7 +265,7 @@ export default function Compare({ base, other, options, onOther, mode, onMode, o
         </div>
         {live && (
           <label className="lx-cmp-pick">
-            <span>{t("viewer.compare.firstStep" as ParseKeys)}</span>
+            <span>{t("viewer.compare.firstStep")}</span>
             <select value={baseId ?? ""} onChange={(event) => live.onBase(event.target.value)} disabled={!!live.unavailable || options.length === 0}>
               {!base && <option value="">{t("viewer.compare.choose")}</option>}
               {options.map((one) => option(one, otherId))}
@@ -274,7 +273,7 @@ export default function Compare({ base, other, options, onOther, mode, onMode, o
           </label>
         )}
         <label className="lx-cmp-pick">
-          <span>{isLive ? t("viewer.compare.secondStep" as ParseKeys) : t("viewer.compare.with")}</span>
+          <span>{isLive ? t("viewer.compare.secondStep") : t("viewer.compare.with")}</span>
           <select value={otherId ?? ""} onChange={(event) => onOther(event.target.value)} disabled={!!live?.unavailable || options.length === 0}>
             {!other && <option value="">{t("viewer.compare.choose")}</option>}
             {options.map((one) => option(one, isLive ? baseId : undefined))}

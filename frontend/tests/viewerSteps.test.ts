@@ -207,10 +207,6 @@ describe("comparing intermediate frames on Stage", () => {
   beforeEach(async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     await i18n.init({ lng: "en", resources: { en: { translation: en } } });
-    i18n.addResourceBundle("en", "translation", { viewer: { compare: {
-      steps: "Compare preview frames", step: "Frame {{step}}", unavailableStep: "Frame {{step}} is unavailable",
-      firstStep: "First frame", secondStep: "Second frame",
-    } } }, true, true);
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -243,6 +239,28 @@ describe("comparing intermediate frames on Stage", () => {
     host.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("shows live frame comparison after the user selects the running job in the feed", async () => {
+    act(() => emit({ type: "done", result: { work: "final", seed: 7, width: 2, height: 1 } }));
+    job = "next-run";
+    await act(async () => {
+      expect(await useCreate.getState().enqueue({ model: plain.id, steps: 50 })).toBe(true);
+      list = present(1, 2);
+      emit({ type: "progress", stage: "sampling", step: 3, steps: 50, preview: 2 });
+    });
+    expect(host.querySelector(".cr-picture-open img")?.getAttribute("src")).toBe(art.fileUrl("final"));
+    expect(trigger()).toBeNull();
+
+    act(() => {
+      useCreate.getState().select(job);
+      render();
+    });
+    expect(trigger()?.textContent).toBe("Compare preview frames");
+    await act(async () => trigger().click());
+    choose(picks()[0], 1);
+    choose(picks()[1], 2);
+    expect(images()).toEqual([art.previewUrl(job, 1), art.previewUrl(job, 2)]);
   });
 
   it("keeps the exact pair and difference as new frames arrive, then returns to the final work with normal viewer zoom", async () => {

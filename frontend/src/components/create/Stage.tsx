@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
-import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Brush, Download, Eraser, Heart, Image as ImageIcon, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
 import { art, type MemoryExit, type Refusal, type Size } from "../../lib/art";
@@ -178,12 +177,12 @@ function PreviewComparison({ jobId, frame, onClose }: { jobId: string; frame: nu
 
   const available = list && "items" in list ? list.items : [];
   const options: CompareOption[] = available.map((item) => ({
-    id: item.id, label: t("viewer.compare.step" as ParseKeys, { step: item.frame.toLocaleString(i18n.language) }),
+    id: item.id, label: t("viewer.compare.step", { step: item.frame.toLocaleString(i18n.language) }),
   }));
   for (const selected of [base, other]) {
     if (selected && !available.some((item) => item.id === selected.id)) {
       options.push({
-        id: selected.id, label: t("viewer.compare.unavailableStep" as ParseKeys, { step: selected.frame.toLocaleString(i18n.language) }), unavailable: true,
+        id: selected.id, label: t("viewer.compare.unavailableStep", { step: selected.frame.toLocaleString(i18n.language) }), unavailable: true,
       });
     }
   }
@@ -192,7 +191,7 @@ function PreviewComparison({ jobId, frame, onClose }: { jobId: string; frame: nu
     if (item) select(item);
   };
   const unavailable = list && "error" in list ? reasonOf(list.error, t)
-    : list && options.length === 0 ? t("viewer.compare.unavailableStep" as ParseKeys, { step: frame.toLocaleString(i18n.language) })
+    : list && options.length === 0 ? t("viewer.compare.unavailableStep", { step: frame.toLocaleString(i18n.language) })
       : null;
   return <Compare base={base} other={other} options={options} mode={mode} onMode={setMode} onClose={onClose}
     live={{ onBase: (id) => choose(id, setBase), unavailable }} onOther={(id) => choose(id, setOther)} />;
@@ -206,7 +205,7 @@ function RunningPreview({ jobId, frame }: { jobId: string; frame: number }) {
     <>
       <img className="cr-frame" src={art.previewUrl(jobId, frame)} alt="" />
       <button ref={trigger} type="button" className="cr-chip absolute right-4 top-4" aria-haspopup="dialog" aria-expanded={comparing}
-        tabIndex={comparing ? -1 : undefined} onClick={() => setComparing(true)}>{t("viewer.compare.steps" as ParseKeys)}</button>
+        tabIndex={comparing ? -1 : undefined} onClick={() => setComparing(true)}>{t("viewer.compare.steps")}</button>
       {comparing && <PreviewComparison jobId={jobId} frame={frame} onClose={() => {
         setComparing(false);
         trigger.current?.focus();
