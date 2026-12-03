@@ -59,12 +59,12 @@ function mockBitmaps() {
   });
 }
 
-async function fixture(targetOpacity = 0) {
+async function fixture(targetOpacity = 0, targetKind: "text" | "stroke" = "text") {
   const base: CanvasNode = { kind: "layer", name: "Base", x: 0, y: 0, visible: true,
     opacity: 1, op: "svg:src-over", png: { hash: "base" } };
   const target: CanvasNode = { ...base, name: "Layer for mask", x: 1, y: 1, opacity: targetOpacity, png: { hash: "target" } };
   const tags: EditorMetadata = { version: 1, source_work: "source", layers: [
-    { id: "target", kind: "text", locked: false }, { id: "base", kind: "raster", locked: false },
+    { id: "target", kind: targetKind, locked: false }, { id: "base", kind: "raster", locked: false },
   ] };
   const store = createCanvasStore({
     ...documentApi, discover: async () => new Set(documentTools),
@@ -207,11 +207,41 @@ describe("live mask from a Canvas layer", () => {
     });
   });
 
-  it.each(["deleted", "transparent", "incarnation"] as const)("refuses %s before uploading or submitting a mask", async change => {
-    const canvas = await fixture();
+  it("uploads exact stroke alpha and rereads edited pixels and position on staged Retry", async () => {
+    const canvas = await fixture(0, "stroke");
+    await withRegion(canvas, async ({ click, refresh, run }) => {
+      await click(layerLabel());
+      canvas.move(layer => ({ ...layer, x: 0, y: 0 }), targetRaster([0, 64, 192, 255]));
+      await refresh();
+      await run();
+      expect(canvas.selected()?.staged[0]?.run).toMatchObject({
+        layerMask: { layerId: "target", incarnation: canvas.tab().incarnation },
+      });
+      canvas.move(layer => ({ ...layer, x: 2, y: 1 }), targetRaster([255, 128, 32, 0]));
+      await refresh();
+      await click(retryLabel(), "results");
+      expect(canvas.captured).toEqual([
+        [
+          0, 64, 0, 0,
+          192, 255, 0, 0,
+          0, 0, 0, 0,
+        ],
+        [
+          0, 0, 0, 0,
+          0, 0, 255, 128,
+          0, 0, 32, 0,
+        ],
+      ]);
+      expect(editPosts(canvas.fetch)).toHaveLength(2);
+    });
+  });
+
+  it.each(["deleted", "locked", "transparent", "incarnation"] as const)("refuses a %s stroke before uploading or submitting a mask", async change => {
+    const canvas = await fixture(0, "stroke");
     await withRegion(canvas, async ({ click, refresh, run }) => {
       await click(layerLabel());
       if (change === "deleted") canvas.move(() => null);
+      if (change === "locked") canvas.move(layer => ({ ...layer, locked: true, editable: false }));
       if (change === "transparent") canvas.move(layer => layer, targetRaster([0, 0, 0, 0]));
       if (change === "incarnation") canvas.patch({ incarnation: "new-incarnation" });
       await refresh();
@@ -232,15 +262,16 @@ describe("live mask from a Canvas layer", () => {
     });
   });
 
-  it("does not submit the region when the layer changes during the mask upload", async () => {
-    const canvas = await fixture();
+  it.each(["deleted", "edited"] as const)("does not submit the region when the stroke is %s during the mask upload", async change => {
+    const canvas = await fixture(0, "stroke");
     const pending = deferred<Response>();
     canvas.handleInput.mockReturnValueOnce(pending.promise);
     await withRegion(canvas, async ({ click, refresh, run }) => {
       await click(layerLabel());
       await run();
       expect(canvas.handleInput).toHaveBeenCalledTimes(1);
-      canvas.move(() => null);
+      if (change === "deleted") canvas.move(() => null);
+      else canvas.move(layer => ({ ...layer, x: 0 }), targetRaster([0, 64, 192, 255]));
       await refresh();
       await act(async () => pending.resolve(Response.json({ ...size, id: "input" })));
       expect(canvas.selected()?.error).toMatchObject({ code: "source_changed" });

@@ -247,7 +247,7 @@ function activeCanvasTab(host: Host) {
 
 function eligibleLayer(tab: ReturnType<typeof activeCanvasTab>, id: string | null) {
   return tab?.layers.find(layer => layer.id === id && layer.editable && layer.node.kind === "layer"
-    && (layer.kind === "raster" || layer.kind === "text"));
+    && (layer.kind === "raster" || layer.kind === "text" || layer.kind === "stroke"));
 }
 
 export function activeLayerMaskSource(host: Host): LayerMaskSource | null {
