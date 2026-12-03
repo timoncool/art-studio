@@ -11,6 +11,12 @@ fn strict(mut schema: Value) -> Value {
 pub(super) fn tools() -> Vec<Tool> {
     vec![
         Tool {
+            name: "open_api_get",
+            description: "Read the OpenAPI method and path inventory of the local studio router.",
+            schema: nothing,
+            call: |_| get("/api/openapi.json".into()),
+        },
+        Tool {
             name: "plugins_list",
             description: "List installed plugin metadata, approved scopes, enabled state, and block status.",
             schema: nothing,
