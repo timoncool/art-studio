@@ -1,6 +1,7 @@
 //! Local plugin contracts.
 
 pub(crate) mod manifest;
+pub(crate) mod marketplace;
 pub(crate) mod registry;
 
 pub(crate) use registry::PluginService;
@@ -10,6 +11,7 @@ use std::fmt;
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PluginError {
     InvalidManifest(&'static str),
+    InvalidIndex(String),
     NotFound,
     Conflict,
     Scope,
@@ -23,6 +25,9 @@ impl fmt::Display for PluginError {
         match self {
             Self::InvalidManifest(field) => {
                 write!(output, "invalid plugin manifest field: {field}")
+            }
+            Self::InvalidIndex(detail) => {
+                write!(output, "invalid plugin marketplace index: {detail}")
             }
             Self::NotFound => output.write_str("plugin is not installed"),
             Self::Conflict => {
