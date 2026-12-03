@@ -224,13 +224,15 @@ const invalidCases = [
   ['wrong detached signature', async ({ path }) => writeFile(path(installer + '.sig'), 'different signature'), /signature differs/],
 ];
 
-test('accepts ZIP64 metadata, deflate, a populated marker and UTF-8 filenames', async (t) => {
-  const { directory, path } = await fixture(t);
-  const entries = [...portableEntries.slice(0, 2), ['portable.flag', 'portable'], ['assets/頁.js', 'fixture']];
-  await writeFile(path(portable), portableZip(entries, { zip64: true, deflate: true }));
-  verifySuccess(run(directory, '--write-checksums'));
-  verifySuccess(run(directory, '--check'));
-});
+for (const marker of ['', 'portable']) {
+  test('accepts ZIP64 metadata, deflate and UTF-8 filenames with a ' + (marker ? 'populated' : 'zero-byte') + ' marker', async (t) => {
+    const { directory, path } = await fixture(t);
+    const entries = [...portableEntries.slice(0, 2), ['portable.flag', marker], ['assets/頁.js', 'fixture']];
+    await writeFile(path(portable), portableZip(entries, { zip64: true, deflate: true }));
+    verifySuccess(run(directory, '--write-checksums'));
+    verifySuccess(run(directory, '--check'));
+  });
+}
 
 test('write mode refuses an invalid portable ZIP before creating checksums', async (t) => {
   const { directory, path } = await fixture(t);
@@ -256,4 +258,15 @@ for (const [description, modify, diagnostic] of invalidCases) {
       assert.deepEqual(await readFile(path(sumsName)), previous);
     }
   });
+
+  if (description === 'nonmatching local member name') {
+    test(description + ' is rejected before writing the first checksum file', async (t) => {
+      const staged = await fixture(t);
+      await modify(staged);
+      const result = run(staged.directory, '--write-checksums');
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, diagnostic);
+      await assert.rejects(stat(staged.path(sumsName)), { code: 'ENOENT' });
+    });
+  }
 }
