@@ -5,6 +5,7 @@ import { api, SELECTION_CHANGED, SetupError, type FirstRunReport } from "../../l
 import { art } from "../../lib/art";
 import { startExample } from "../../lib/example";
 import { useStore } from "../../store";
+import { firstRunModelTerms } from "../../lib/firstRunPlan";
 import { fmtBytes } from "../../lib/format";
 import { useDownloadErrorText } from "../../lib/setupText";
 import FirstRunAsk from "../setup/FirstRunAsk";
@@ -96,7 +97,8 @@ export default function GettingStarted() {
         </button>
       )}
       {asking && (
-        <FirstRunAsk name={least.name} sizeText={t("firstRun.total", { size: fmtBytes(least.missing_bytes) })} need={least.missing_bytes} free={report.free_bytes}
+        <FirstRunAsk name={least.picture_name} sizeText={t("firstRun.total", { size: fmtBytes(least.missing_bytes) })} need={least.missing_bytes} free={report.free_bytes}
+          modelTerms={firstRunModelTerms(least)}
           onConfirm={() => { setAsking(false); run(async () => { await api.firstRunStart(); setMark((n) => n + 1); }); }} onCancel={() => setAsking(false)} />
       )}
       {error && <span role="alert" className="text-[var(--color-warn)] break-words">{t("strip.failed", { error })}</span>}

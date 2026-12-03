@@ -53,14 +53,19 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   downloaded over, it is named in `unrecognised` and alone refuses the call with `unrecognised_file`; `wont_run` names the models that are downloaded and will not run in this
   build), `families_refresh` (fetch the catalogue now; nothing is asked in the
   mode without the network, setting `offline`).
-- The first run: `first_run_status` (the card and its memory, the set offered, the least model to start with with
-  its files, engine builds and `missing_bytes` (only the engine when `models_ready`: a model that works here is
-  on disk whole and `picture_family` names it), `verdict` ready / slow / cannot with the reason in words and the
+- The first run: `first_run_status` (the card and its memory, the set offered, `models_ready`, and the minimum
+  download with its files, engine builds and `missing_bytes`). `picture_family` names the target model, which may
+  be a model the person already has even when its default parts are missing. `minimum.model_terms` is `null` or
+  `{id, name, licence: {name, url}, access, original_access}` for that target. `access` describes download
+  availability (`open` or `on_request`). `original_access` is a separate, nullable field for access to the
+  original model. Read the licence for permissions. Status also gives `verdict` ready / slow / cannot with the reason in words and the
   `exits` of a computer that cannot run it, the run mode, `low_memory`, `passed` and `how`, and every set with its
-  marks), `first_run_recheck` (look at the card and driver again), `first_run_set_mode` (local, cloud or mixed;
+  marks. `first_run_recheck` looks at the card and driver again. `first_run_set_mode` (local, cloud or mixed;
   cloud and mixed leave the first run and need a key: `openrouter_set_key`), `first_run_set_low_memory` (the first
-  model is the smallest quantization), `first_run_download` (the least model with its engine build as one
-  download; the engine build alone when a model that works here is on disk), `first_run_download_set` (the whole set offered for the card), `first_run_finish` (`how`: installed,
+  model is the smallest quantization). Before calling `first_run_download` for the target's missing parts and
+  engine build, read `picture_family` and `minimum.model_terms`. Before calling `first_run_download_set`, find
+  `recommended_set` in `families_list` and read `licence`, `access` and `original_access` for each family in the
+  set. `first_run_finish` (`how`: installed,
   look_around, cloud, mixed, own_models). `privacy_status` says what leaves the computer, where to, whether it is on
   and how to turn it off, which consents were given, and why the studios' hub cannot be reached now (`hub`:
   `{code, detail}`, `offline` or `statistics_off`; null when it can); `consent_set` gives the `download` consent or takes

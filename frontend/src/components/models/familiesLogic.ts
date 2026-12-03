@@ -1,7 +1,7 @@
 import type { ParseKeys } from "i18next";
 import type { SetupComponent } from "../../lib/api";
 import type { ModelCard } from "../../lib/art";
-import type { Compat, CompatState, FamilyView, Fit, InstallAsk, Overview, PartFile, SetView, Variant } from "../../lib/families";
+import type { Compat, CompatState, FamilyView, Fit, InstallAsk, ModelTerms, Overview, PartFile, SetView, Variant } from "../../lib/families";
 import { isNotInstalled } from "../create/modelDownload";
 
 const GIB = 1024 ** 3;
@@ -189,7 +189,6 @@ export function mergeEngines(needs: EngineNeed[]): EngineNeed {
 }
 
 /** `exact` is false when the service still chooses some files (a quantization other than the program's pick): `bytes` and `files` are then a lower bound. */
-export type ModelTerms = Pick<FamilyView, "id" | "name" | "licence" | "access" | "original_access">;
 export type Consent = { modelTerms: ModelTerms[]; ask: InstallAsk; name: string; bytes: number; free: number | null; fits: boolean | null; files: string[]; exact: boolean };
 
 export const isEmpty = (consent: Pick<Consent, "files">): boolean => consent.files.length === 0;

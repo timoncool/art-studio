@@ -68,6 +68,9 @@ fn the_report_says_whether_it_runs_and_where_to_go_when_it_does_not() {
     assert!(ready["reason"].as_str().is_some_and(|words| words.contains("Test card") && words.contains("12") && !words.starts_with("first-run-")), "{}", ready["reason"]);
     assert_eq!(ready["minimum"]["gated"], true);
     assert!(ready["minimum"]["missing_bytes"].as_u64().unwrap() > 0);
+    assert!(ready["minimum"]["family"].is_string());
+    assert_eq!(ready["minimum"]["model_terms"]["id"], ready["minimum"]["family"]);
+    assert_eq!(ready["minimum"]["model_terms"]["id"], ready["minimum"]["picture_family"]);
     let slow = say(0);
     assert_eq!(slow["verdict"], "slow");
     let cannot = say(2);
@@ -126,16 +129,54 @@ fn a_computer_that_cannot_run_the_least_model_waits_for_an_exit_whatever_is_on_d
 #[test]
 fn the_minimum_view_counts_only_the_engine_when_a_model_is_on_disk() {
     let doc = families::doc();
-    let name = |id: &str| id.to_string();
     let owed = |disk: &dyn Disk| {
         let chosen = Chosen::of(doc, 24 * GIB, &Every, disk, false).unwrap();
-        minimum_view(&chosen, &name, Vec::new(), 7, true)
+        minimum_view(doc, &chosen, Vec::new(), 7, true)
     };
     let brought = owed(&Brought("flux3-klein"));
     assert_eq!((brought["models_ready"].clone(), brought["missing_bytes"].clone(), brought["picture_family"].clone()), (json!(true), json!(7), json!("flux3-klein")));
     let empty = owed(&Brought("nothing-here"));
     assert_eq!((empty["models_ready"].clone(), empty["picture_family"].clone()), (json!(false), json!("qwen-image-21-turbo")));
     assert!(empty["missing_bytes"].as_u64().unwrap() > 7);
+}
+
+#[test]
+fn the_model_terms_describe_the_install_target() {
+    let mut doc = families::doc().clone();
+    let disk = Brought("flux3-klein");
+    let chosen = Chosen::of(&doc, 24 * GIB, &Every, &disk, false).unwrap();
+    let view = minimum_view(&doc, &chosen, Vec::new(), 0, false);
+    assert_eq!(view["picture_family"], "flux3-klein");
+    assert_eq!(view["family"], "qwen-image-21-turbo");
+    assert_eq!(view["name"], "Qwen-Image 2.1 Turbo");
+    assert_eq!(view["model_terms"], json!({
+        "id": "flux3-klein",
+        "name": "FLUX.3 Image Klein",
+        "licence": {
+            "name": null,
+            "url": "https://huggingface.co/black-forest-labs/flux-3-image-klein",
+        },
+        "access": "open",
+        "original_access": "on_request",
+    }));
+    assert_eq!(view["model_terms"]["id"], install_target(&doc, 24 * GIB, &Every, &disk, false).unwrap()["family"]);
+
+    let empty = Chosen::of(&doc, 24 * GIB, &Every, &Brought("nothing-here"), false).unwrap();
+    let view = minimum_view(&doc, &empty, Vec::new(), 0, true);
+    assert_eq!(view["model_terms"], json!({
+        "id": "qwen-image-21-turbo",
+        "name": "Qwen-Image 2.1 Turbo",
+        "licence": {
+            "name": "qwen-research",
+            "url": "https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo",
+        },
+        "access": "open",
+        "original_access": "open",
+    }));
+
+    doc.families.retain(|family| family.id != chosen.family());
+    let without_family = minimum_view(&doc, &chosen, Vec::new(), 0, false);
+    assert_eq!(without_family.get("model_terms"), Some(&Value::Null));
 }
 
 #[test]
