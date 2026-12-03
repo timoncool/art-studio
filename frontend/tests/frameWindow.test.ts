@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryStatus } from "../src/lib/art";
+import type { PanelGeometry } from "../src/lib/layouts";
 import en from "../src/locales/en.json";
 
 vi.stubGlobal("fetch", () => new Promise(() => {}));
@@ -143,12 +144,19 @@ describe("the layouts in the header", () => {
   const open: Record<string, boolean> = { "create.tasks": false, "create.settings": false, help: false };
   const listeners = new Set<() => void>();
   const set = (id: string, value: boolean) => act(async () => { open[id] = value; listeners.forEach((tell) => tell()); });
+  let geometry: PanelGeometry;
+  const writeGeometry = (value: PanelGeometry) => {
+    geometry = value;
+    listeners.forEach((tell) => tell());
+  };
   let stops: (() => void)[] = [];
   beforeEach(() => {
     Object.assign(open, { "create.tasks": false, "create.settings": false, help: false });
+    geometry = { dockWidth: 320 };
     stops = Object.keys(open).map((id) => registerPanel({
       id, read: () => open[id], write: (value) => { open[id] = value; listeners.forEach((tell) => tell()); },
       subscribe: (changed) => { listeners.add(changed); return () => { listeners.delete(changed); }; },
+      ...(id === "create.settings" ? { readGeometry: () => geometry, writeGeometry } : {}),
     }));
   });
   afterEach(() => stops.forEach((stop) => stop()));
@@ -200,6 +208,62 @@ describe("the layouts in the header", () => {
 
   const tabs = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-layout-tabs] [role="tab"]'));
 
+  it("marks a width-only change, offers Save and Revert in the palette, and reverts with Undo from the menu", async () => {
+    const { default: Hotkeys } = await import("../src/components/shell/Hotkeys");
+    useLayouts.getState().saveAs("Wide");
+    await mount(Menu, LayoutTabs, UndoHost, Hotkeys);
+    const saveLabel = en.frame.layout.save.replace("{{name}}", "Wide");
+    const revertLabel = en.frame.layout.revert;
+    const togglePalette = () => act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    const paletteOption = (label: string) => byText('[data-command-palette] [role="option"]', label);
+
+    await togglePalette();
+    expect(document.querySelector("[data-command-palette]")).not.toBeNull();
+    expect(paletteOption(saveLabel)).toBeUndefined();
+    expect(paletteOption(revertLabel)).toBeUndefined();
+    await togglePalette();
+    expect(document.querySelector("[data-command-palette]")).toBeNull();
+
+    await act(async () => writeGeometry({ dockWidth: 420 }));
+    expect(document.querySelector("[data-layout-changed]")).not.toBeNull();
+    expect(tabs()[1].querySelector("[data-tab-changed]")).not.toBeNull();
+    await togglePalette();
+    expect(paletteOption(saveLabel)).toBeDefined();
+    expect(paletteOption(revertLabel)).toBeDefined();
+    await togglePalette();
+
+    await click(button());
+    const save = byText('[role="menuitem"]', saveLabel);
+    const revert = byText('[role="menuitem"]', revertLabel);
+    expect(save).toHaveProperty("disabled", false);
+    expect(revert).toHaveProperty("disabled", false);
+    await click(revert);
+    expect(geometry.dockWidth).toBe(320);
+    expect(document.querySelector("[data-layout-changed]")).toBeNull();
+    expect(tabs()[1].querySelector("[data-tab-changed]")).toBeNull();
+    expect(document.querySelector("[data-undo-notice]")?.textContent).toContain(en.frame.layout.reverted);
+    await click(byText("[data-undo-notice] button", "Undo"));
+    expect(geometry.dockWidth).toBe(420);
+    expect(document.querySelector("[data-layout-changed]")).not.toBeNull();
+    expect(tabs()[1].querySelector("[data-tab-changed]")).not.toBeNull();
+  });
+
+  it.each([
+    { id: "wide", name: "Wide", panels: { "create.settings": false } },
+    { id: "wide", name: "Wide", panels: { "create.settings": false }, geometry: { "create.settings": { dockWidth: 320 } } },
+  ])("ignores a position change outside the saved geometry: %j", async (saved) => {
+    useLayouts.setState({ kept: { custom: [saved], active: saved.id } });
+    await mount(Menu, LayoutTabs);
+    await act(async () => writeGeometry({ dockWidth: 320, x: 200 }));
+    expect(document.querySelector("[data-layout-changed]")).toBeNull();
+    expect(tabs()[1].querySelector("[data-tab-changed]")).toBeNull();
+    await click(button());
+    expect(byText('[role="menuitem"]', en.frame.layout.save.replace("{{name}}", "Wide"))).toHaveProperty("disabled", true);
+    expect(byText('[role="menuitem"]', en.frame.layout.revert)).toHaveProperty("disabled", true);
+  });
+
   it("shows the layouts as tabs at the top of the section, switches by a click and offers Undo", async () => {
     await mount(LayoutTabs, UndoHost);
     expect(document.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Layouts");
@@ -233,10 +297,11 @@ describe("the layouts in the header", () => {
   });
 });
 
-it("restores Settings geometry on its existing mounted host", async () => {
+it("loads saved Settings geometry and saves and restores it from the menu on the same host", async () => {
   localStorage.setItem("fl:create.settings:on", "1");
   localStorage.setItem("fl:create.settings:pos", JSON.stringify({ x: 900, y: 580 }));
   const { useFramePanels, useSettingsGeometry } = await import("../src/components/shell/framePanels");
+  expect(useSettingsGeometry.getState().geometry).toEqual({ placement: "floating", x: 900, y: 580 });
   const { default: Panel } = await import("../src/components/create/Panel");
   const { useCreate } = await import("../src/components/create/createStore");
   const { useModelInstall } = await import("../src/components/create/useModelInstall");
@@ -251,14 +316,15 @@ it("restores Settings geometry on its existing mounted host", async () => {
   };
   try {
     useCreate.getState().set({ panelOpen: true, prompt: "Keep this Create draft" });
-    await mount(Settings, UndoHost, () => createElement("button", { id: "outside-settings" }));
+    await mount(Settings, () => createElement(LayoutMenu, { words: true }), UndoHost, () => createElement("button", { id: "outside-settings" }));
     const host = document.querySelector<HTMLElement>(".cr-panel")!;
     const position = () => [host.style.left, host.style.top];
     const raw = () => useLayouts.getState().nowGeometry?.["create.settings"];
+    const saved = () => useLayouts.getState().kept.custom[0].geometry?.["create.settings"];
     expect(host.classList.contains("cr-float")).toBe(true);
     expect(position()).toEqual(["440px", "360px"]);
     await act(async () => { useLayouts.getState().saveAs("Floating Settings"); });
-    expect(useLayouts.getState().kept.custom[0].geometry?.["create.settings"]).toEqual({
+    expect(saved()).toEqual({
       placement: "floating", x: 900, y: 580,
     });
     expect(localStorage.getItem("fl:create.settings:pos")).toBe('{"x":900,"y":580}');
@@ -274,10 +340,22 @@ it("restores Settings geometry on its existing mounted host", async () => {
     await pointer(window, "pointermove", 220, 160);
     await pointer(window, "pointerup", 220, 160);
     expect(position()).toEqual(["200px", "150px"]);
+
+    const changedMenuLabel = `Layout: Floating Settings, ${en.frame.layout.changed}`;
+    await click(named(changedMenuLabel));
+    await click(byText('[role="menuitem"]', en.frame.layout.save.replace("{{name}}", "Floating Settings")));
+    expect(saved()).toEqual({ placement: "floating", x: 200, y: 150 });
+    expect(document.querySelector("[data-layout-changed]")).toBeNull();
+    expect(document.querySelector("[data-undo-notice]")?.textContent).toContain(en.frame.layout.saved.replace("{{name}}", "Floating Settings"));
+    await click(byText("[data-undo-notice] button", "Undo"));
+    expect(saved()).toEqual({ placement: "floating", x: 900, y: 580 });
+    expect(position()).toEqual(["200px", "150px"]);
+
     await click(named(en.frame.panel.dock));
     expect(raw()).toEqual({ placement: "dock", x: 200, y: 150 });
 
-    await act(async () => { useLayouts.getState().revert(); });
+    await click(named(changedMenuLabel));
+    await click(byText('[role="menuitem"]', en.frame.layout.revert));
     expect(position()).toEqual(["900px", "580px"]);
     await click(byText("[data-undo-notice] button", "Undo"));
     expect(host.classList.contains("cr-float")).toBe(false);

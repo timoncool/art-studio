@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { SLOTS, differs, layoutList, panelsOf, slotKeys, useLayouts } from "../../lib/layouts";
+import { SLOTS, differs, layoutList, slotKeys, snapshotOf, useLayouts } from "../../lib/layouts";
 
 /** The layouts as tabs at the top of the section: the studio's own and the person's, the one in force selected, with a
  * dot when the panels differ from it. Saving, putting back and deleting stay in the Layout menu of the header. */
@@ -8,10 +8,11 @@ export default function LayoutTabs() {
   const { t } = useTranslation();
   const kept = useLayouts((s) => s.kept);
   const now = useLayouts((s) => s.now);
+  const nowGeometry = useLayouts((s) => s.nowGeometry);
   const all = layoutList(kept, t("frame.layout.own"));
   const active = all.find((layout) => layout.id === kept.active) ?? all[0];
-  const saved = panelsOf(kept, active.id);
-  const changed = saved !== null && differs(saved, now);
+  const saved = snapshotOf(kept, active.id);
+  const changed = saved !== null && differs(saved.panels, now, saved.geometry, nowGeometry);
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (!step) return;

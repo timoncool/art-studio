@@ -4,7 +4,7 @@ import { Check, LayoutPanelLeft, Plus, RotateCcw, Save, Trash2, TriangleAlert } 
 import { useStore } from "../../store";
 import { useCommands, type Command } from "../../lib/commands";
 import { useEscapeLayer } from "../../lib/escape";
-import { BUILT_IN_ID, NAME_MAX, SLOTS, applyLayoutSlot, differs, layoutList, nameProblem, panelsOf, slotKeys, useLayouts } from "../../lib/layouts";
+import { BUILT_IN_ID, NAME_MAX, SLOTS, applyLayoutSlot, differs, layoutList, nameProblem, slotKeys, snapshotOf, useLayouts } from "../../lib/layouts";
 
 const UNREADABLE_CODE = "layouts.unreadable";
 const NOT_KEPT_CODE = "layouts.not_kept";
@@ -15,6 +15,7 @@ export default function LayoutMenu({ words }: { words: boolean }) {
   const { t } = useTranslation();
   const kept = useLayouts((s) => s.kept);
   const now = useLayouts((s) => s.now);
+  const nowGeometry = useLayouts((s) => s.nowGeometry);
   const unreadable = useLayouts((s) => s.unreadable !== null);
   const notKept = useLayouts((s) => s.notKept);
   const { apply, saveAs, save, revert, remove, startOver, keepAgain } = useLayouts.getState();
@@ -45,8 +46,8 @@ export default function LayoutMenu({ words }: { words: boolean }) {
 
   const all = layoutList(kept, t("frame.layout.own"));
   const active = all.find((layout) => layout.id === kept.active) ?? all[0];
-  const saved = panelsOf(kept, active.id);
-  const changed = saved !== null && differs(saved, now);
+  const saved = snapshotOf(kept, active.id);
+  const changed = saved !== null && differs(saved.panels, now, saved.geometry, nowGeometry);
   const own = active.id !== BUILT_IN_ID;
   const problem = nameProblem(kept, name);
   const add = () => {
