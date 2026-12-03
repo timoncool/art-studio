@@ -1,0 +1,26 @@
+[package]
+name = "art-engine-cloud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cloud image engines for Art Studio"
+
+[dependencies]
+art-engine-api = { path = "../art-engine-api" }
+vs-providers = { git = "https://github.com/timoncool/videosos", rev = "03eabb3d4dbcaa345d81ce196e9c8b7ec7264c8a" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+chrono = { version = "0.4", default-features = false, features = ["serde", "clock", "std"] }
+tempfile = "3"
+uuid = { version = "1", features = ["v4", "serde"] }
+base64 = "0.23"
+jsonschema = { version = "0.58", default-features = false }
+
+[dev-dependencies]
+art-engine-testkit = { path = "../art-engine-testkit" }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws-lc-rs"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }
