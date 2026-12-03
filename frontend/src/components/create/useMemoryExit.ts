@@ -19,7 +19,7 @@ export function againOf(task: TaskView | null, unit: UnitView | null): Again | n
  * already failed: a size or an engine value goes into that picture's own recipe (the form stays as it is),
  * and the picture is sent again once the exit is applied.
  */
-export function runMemoryExit(exit: MemoryExit, again: Again | null = null): Promise<void> {
+export function runMemoryExit(exit: MemoryExit, again: Again | null = null, signal?: AbortSignal): Promise<void> {
   let resend = again;
   return applyExit(exit, {
     setSetting: (key, value) => api.setSelection(key, value),
@@ -36,11 +36,14 @@ export function runMemoryExit(exit: MemoryExit, again: Again | null = null): Pro
       useCreate.setState({ notice: { key: "create.memory.quantStarted", values: { quant } } });
     },
     replan: () => {
+      if (signal?.aborted) return;
       const state = useCreate.getState();
       const downloading = exit.kind === "smaller_quant" && !exit.quant.installed;
       if (resend && !downloading) void state.enqueue(resend.recipe, resend.size);
       else void state.askPlan();
     },
-    failed: (problem) => useCreate.setState({ submitError: message(problem) }),
+    failed: (problem) => {
+      if (!signal?.aborted) useCreate.setState({ submitError: message(problem) });
+    },
   });
 }

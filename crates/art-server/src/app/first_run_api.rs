@@ -190,7 +190,14 @@ pub(super) async fn finish(State(state): State<AppState>, Json(body): Json<Value
 
 fn privacy_now(state: &AppState) -> Result<Value, DlError> {
     let given = first_run::consents(&state.repo_root)?;
-    let consents: Vec<Value> = first_run::consent_ids().iter().map(|id| json!({ "id": id, "given": given.get(*id).copied().unwrap_or(false), "text": t_consent() })).collect();
+    let consents: Vec<Value> = first_run::consent_ids().map(|id| {
+        let text = match id {
+            "download" => t!("consent-download"),
+            first_run::MEMORY_CONSENT => t!("memory-exit-ram"),
+            _ => unreachable!("missing label for consent {id}"),
+        };
+        json!({ "id": id, "given": given.get(id).copied().unwrap_or(false), "text": text })
+    }).collect();
     let statistics = super::hub::statistics_on();
     let offline = crate::families::network(&state.models_root).offline;
     let rows = first_run::privacy_table(&PrivacyInputs {
@@ -203,12 +210,8 @@ fn privacy_now(state: &AppState) -> Result<Value, DlError> {
     Ok(json!({ "rows": rows, "consents": consents, "hub": hub }))
 }
 
-fn t_consent() -> String {
-    t!("consent-download")
-}
-
 /// GET /privacy — what leaves the computer, where to, whether it is on now and how to turn it off (`rows`), and
-/// the consents the person gave with "do not ask again" (`consents`: download), and why the studios' hub cannot be
+/// the consents the person gave with "do not ask again" (`consents`), and why the studios' hub cannot be
 /// reached now (`hub`: `{code, detail}` with code `offline` or `statistics_off`, null when it can).
 pub(super) async fn privacy(State(state): State<AppState>) -> Response {
     match blocking(move || privacy_now(&state)).await {
@@ -221,7 +224,7 @@ pub(super) async fn privacy(State(state): State<AppState>) -> Response {
 /// once it is taken back. Answers as `GET /privacy`.
 pub(super) async fn set_consent(State(state): State<AppState>, Path(id): Path<String>, Json(body): Json<Value>) -> Response {
     let outcome = blocking(move || {
-        if !first_run::consent_ids().contains(&id.as_str()) {
+        if !first_run::consent_ids().any(|known| known == id.as_str()) {
             return Err(DlError::new("unknown_consent", t!("consent-unknown", id = id.clone())));
         }
         let given = body.get("given").and_then(Value::as_bool).ok_or_else(|| wrong("given", "true or false"))?;

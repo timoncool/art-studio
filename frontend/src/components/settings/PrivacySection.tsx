@@ -3,8 +3,7 @@ import { useTranslation } from "react-i18next";
 import { hubChanged, refreshHub, resetInstall, setTelemetry, useHubState } from "../../lib/studioHub";
 import HubTelemetryPreview from "../HubTelemetryPreview";
 import Hint from "../Hint";
-import { setConsent, usePrivacy } from "../../lib/consents";
-import type { Privacy } from "../../lib/api";
+import { MEMORY_CONSENT, setConsent, usePrivacy, type Privacy } from "../../lib/consents";
 
 // What leaves the computer, where to and how to turn it off, and the questions the person stopped being asked.
 function LeavingTable({ privacy, error }: { privacy: Privacy | null; error: string | null }) {
@@ -40,6 +39,7 @@ function LeavingTable({ privacy, error }: { privacy: Privacy | null; error: stri
         {privacy.consents.map((consent) => (
           <label key={consent.id} className="flex items-center gap-2.5 cursor-pointer">
             <input type="checkbox" className="h-4 w-4 accent-[var(--color-accent)]" checked={consent.given}
+              disabled={consent.id === MEMORY_CONSENT && !consent.given}
               onChange={(e) => { setProblem(null); setConsent(consent.id, e.target.checked).catch((err: Error) => setProblem(t("privacy.failed", { error: err.message }))); }} />
             <span>{consent.text}</span>
           </label>
