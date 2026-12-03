@@ -16,6 +16,13 @@ const KEPT: usize = 2000;
 /// Runs a measured step time is the median of.
 const MEASURED_FROM: usize = 20;
 
+#[derive(Clone, Copy)]
+pub(crate) struct TimingBuild<'a> {
+    pub(crate) engine: &'a str,
+    pub(crate) id: &'a str,
+    pub(crate) backend: &'a str,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub(crate) struct Run {
@@ -62,10 +69,14 @@ impl Run {
         (self.steps > 0).then(|| steps_ms as f64 / self.steps as f64)
     }
 
-    fn measured_as(&self, family: &str, backend: &str, width: u32, height: u32, references: u32) -> bool {
+    fn measured_as(
+        &self, build: TimingBuild<'_>, family: &str, size: (u32, u32), references: u32,
+    ) -> bool {
         self.family == family
-            && self.backend.as_deref() == Some(backend)
-            && (self.width, self.height) == (width, height)
+            && self.engine == build.engine
+            && self.build_id.as_deref() == Some(build.id)
+            && self.backend.as_deref() == Some(build.backend)
+            && (self.width, self.height) == size
             && self.references == references
             && !self.tuned
             && self.steps_ms.is_some_and(|ms| ms > 0)
@@ -160,10 +171,12 @@ impl Runs {
     /// The seconds a request takes once its model is loaded, from what runs of the same family, size, build and
     /// number of reference pictures took on this computer (each picture lengthens every step); `None` before any
     /// was measured.
-    pub(crate) fn seconds(&self, family: &str, backend: &str, width: u32, height: u32, references: u32, steps: u32) -> Option<f32> {
+    pub(crate) fn seconds(
+        &self, build: TimingBuild<'_>, family: &str, size: (u32, u32), references: u32, steps: u32,
+    ) -> Option<f32> {
         let lines = self.held();
         let (step_samples, decode_samples) = lines.iter().rev()
-            .filter(|run| run.measured_as(family, backend, width, height, references))
+            .filter(|run| run.measured_as(build, family, size, references))
             .filter_map(|run| Some((run.step_ms()?, run.decode_ms? as f64)))
             .take(MEASURED_FROM)
             .unzip();
@@ -227,6 +240,8 @@ impl Runs {
 mod tests {
     use super::*;
 
+    const BUILD: TimingBuild<'_> = TimingBuild { engine: "test-adapter", id: "build-a", backend: "cuda12" };
+
     fn run(steps_ms: u64, steps: u32) -> Run {
         Run {
             family: "f".into(),
@@ -241,24 +256,32 @@ mod tests {
         }
     }
 
+    fn timed_run(steps_ms: u64, steps: u32) -> Run {
+        Run {
+            engine: BUILD.engine.into(),
+            build_id: Some(BUILD.id.into()),
+            ..run(steps_ms, steps)
+        }
+    }
+
     #[test]
     fn a_time_is_unknown_until_a_run_of_the_same_family_size_and_build_was_measured() {
         let runs = Runs::memory();
-        assert_eq!(runs.seconds("f", "cuda12", 768, 768, 0, 8), None);
-        runs.record(run(3000, 8)).unwrap();
-        assert_eq!(runs.seconds("f", "vulkan", 768, 768, 0, 8), None, "another build");
-        assert_eq!(runs.seconds("f", "cuda12", 1024, 768, 0, 8), None, "another size");
-        assert_eq!(runs.seconds("f", "cuda12", 768, 768, 1, 8), None, "references cost more");
-        let mut one = run(4000, 8);
+        assert_eq!(runs.seconds(BUILD, "f", (768, 768), 0, 8), None);
+        runs.record(timed_run(3000, 8)).unwrap();
+        assert_eq!(runs.seconds(TimingBuild { backend: "vulkan", ..BUILD }, "f", (768, 768), 0, 8), None, "another backend");
+        assert_eq!(runs.seconds(BUILD, "f", (1024, 768), 0, 8), None, "another size");
+        assert_eq!(runs.seconds(BUILD, "f", (768, 768), 1, 8), None, "references cost more");
+        let mut one = timed_run(4000, 8);
         one.references = 1;
         runs.record(one).unwrap();
-        assert!(runs.seconds("f", "cuda12", 768, 768, 1, 8).is_some(), "a run with one reference times another with one");
-        assert_eq!(runs.seconds("f", "cuda12", 768, 768, 4, 8), None, "four references take longer than one: measured on the card, 3.0 s against 10 s");
-        assert_eq!(runs.seconds("g", "cuda12", 768, 768, 0, 8), None, "another family");
-        let mut tuned = run(30000, 8);
+        assert!(runs.seconds(BUILD, "f", (768, 768), 1, 8).is_some(), "a run with one reference times another with one");
+        assert_eq!(runs.seconds(BUILD, "f", (768, 768), 4, 8), None, "four references take longer than one: measured on the card, 3.0 s against 10 s");
+        assert_eq!(runs.seconds(BUILD, "g", (768, 768), 0, 8), None, "another family");
+        let mut tuned = timed_run(30000, 8);
         tuned.tuned = true;
         runs.record(tuned).unwrap();
-        let seconds = runs.seconds("f", "cuda12", 768, 768, 0, 16).unwrap();
+        let seconds = runs.seconds(BUILD, "f", (768, 768), 0, 16).unwrap();
         assert!((seconds - 6.3).abs() < 1e-3, "16 steps of 375 ms and a decode of 300 ms: {seconds}");
     }
 
@@ -266,21 +289,34 @@ mod tests {
     fn the_median_of_the_latest_runs_answers_and_one_slow_run_does_not_move_it() {
         let runs = Runs::memory();
         for ms in [800, 800, 800, 800, 9000] {
-            runs.record(run(ms, 8)).unwrap();
+            runs.record(timed_run(ms, 8)).unwrap();
         }
-        let seconds = runs.seconds("f", "cuda12", 768, 768, 0, 10).unwrap();
+        let seconds = runs.seconds(BUILD, "f", (768, 768), 0, 10).unwrap();
         assert!((seconds - 1.3).abs() < 1e-3, "{seconds}");
     }
 
     #[test]
     fn incomplete_runs_do_not_displace_complete_eta_samples() {
         let runs = Runs::memory();
-        runs.record(Run { decode_ms: Some(0), ..run(1000, 10) }).unwrap();
+        runs.record(Run { decode_ms: Some(0), ..timed_run(1000, 10) }).unwrap();
         for _ in 0..MEASURED_FROM {
-            runs.record(Run { decode_ms: None, ..run(9000, 10) }).unwrap();
-            runs.record(run(9000, 0)).unwrap();
+            runs.record(Run { decode_ms: None, ..timed_run(9000, 10) }).unwrap();
+            runs.record(timed_run(9000, 0)).unwrap();
         }
-        assert_eq!(runs.seconds("f", "cuda12", 768, 768, 0, 10), Some(1.0));
+        assert_eq!(runs.seconds(BUILD, "f", (768, 768), 0, 10), Some(1.0));
+    }
+
+    #[test]
+    fn only_the_same_engine_and_build_supply_timing_samples() {
+        let runs = Runs::memory();
+        runs.record(Run { build_id: None, engine_version: BUILD.id.into(), ..timed_run(9000, 10) }).unwrap();
+        assert_eq!(runs.seconds(BUILD, "f", (768, 768), 0, 10), None);
+        assert!(runs.read(None, 1)["runs"][0]["build_id"].is_null());
+
+        runs.record(timed_run(1000, 10)).unwrap();
+        assert_eq!(runs.seconds(TimingBuild { engine: "other-adapter", ..BUILD }, "f", (768, 768), 0, 10), None);
+        assert_eq!(runs.seconds(TimingBuild { id: "build-b", ..BUILD }, "f", (768, 768), 0, 10), None);
+        assert_eq!(runs.seconds(BUILD, "f", (768, 768), 0, 10), Some(1.3));
     }
 
     #[test]
