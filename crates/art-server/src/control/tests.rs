@@ -350,11 +350,21 @@ async fn http_and_mcp_share_maps_and_reference_edits() {
     assert_eq!(status, StatusCode::OK, "{plan}");
     let via_mcp = call(&api, "control_plan", &ask).await;
     assert_eq!(via_mcp["isError"], false, "{via_mcp}");
-    assert_eq!(via_mcp["structuredContent"], plan);
+    let mut stable_rest_plan = plan.clone();
+    let mut stable_mcp_plan = via_mcp["structuredContent"].clone();
+    // Each request samples available system RAM independently.
+    for (transport, payload) in [("REST", &mut stable_rest_plan), ("MCP", &mut stable_mcp_plan)] {
+        assert!(
+            payload["memory"]["ram_budget_bytes"].is_u64(),
+            "{transport} plan must report an unsigned RAM budget: {payload}"
+        );
+        payload["memory"].as_object_mut().unwrap().remove("ram_budget_bytes");
+    }
+    assert_eq!(stable_mcp_plan, stable_rest_plan);
     assert_eq!(plan["mode"], "reference");
     assert_eq!(plan["disabled"], json!(["strength","start","end","native"]));
     assert_eq!(plan["recipe"]["references"], json!([{"work":prior_work},{"input":prior_input},{"input":map["input"]["id"]}]));
-    assert_eq!(plan["recipe"]["source"], ask["recipe"]["source"]);
+    assert_eq!(plan["recipe"]["source"], json!({"work": source, "strength": 0.6}));
     assert_eq!(plan["recipe"]["raw"], ask["recipe"]["raw"]);
     assert!(plan["recipe"]["prompt"].as_str().unwrap().starts_with("Recolor the coat.\n\n"));
     assert!(state.jobs.list(None).await.is_empty());
