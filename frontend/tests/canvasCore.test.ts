@@ -3,9 +3,10 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import CanvasLayers from "../src/components/canvas/CanvasLayers";
+import CanvasWorkspace from "../src/components/canvas/CanvasWorkspace";
 import CanvasSurface from "../src/components/canvas/CanvasSurface";
 import { documentApi, documentTools, canvasError } from "../src/components/canvas/canvasApi";
+import { vision } from "../src/components/canvas/region/regionApi";
 import {
   centeredView, coverageAlpha, coversBounds, deviceTransform, drawBrush, inBounds, renderDocument, toDocument, toViewport, zoomAt,
 } from "../src/components/canvas/canvasPixels";
@@ -14,7 +15,9 @@ import type { CanvasNode, Descriptor, EditorMetadata, HashRef, MediaRef, StoredD
 import { feedKey } from "../src/components/create/feedLogic";
 import { runMenuItem } from "../src/components/create/pictureActions";
 import { useProjects } from "../src/components/projects/projectStore";
+import Hotkeys from "../src/components/shell/Hotkeys";
 import { keyAction } from "../src/components/viewer/lightboxLogic";
+import { art } from "../src/lib/art";
 import { projectsApi } from "../src/lib/projectsApi";
 import { useStore } from "../src/store";
 
@@ -638,7 +641,7 @@ describe("revisioned canvas documents", () => {
     expect(await state.flush(key)).toBe(true);
   });
 
-  it("keeps the saved result and knockout together in the store and layer controls", async () => {
+  it("keeps the saved result and knockout together through the Canvas workspace", async () => {
     const { store, port, merge } = service("one");
     await store.getState().openProject("project", "one");
     const key = store.getState().active!;
@@ -675,39 +678,98 @@ describe("revisioned canvas documents", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: {
-      canvas: { hide: "Hide {{name}}", unlock: "Unlock {{name}}", down: "Down" },
+      canvas: {
+        hide: "Hide {{name}}", show: "Show {{name}}", unlock: "Unlock {{name}}", up: "Up", down: "Down",
+        reloadSaved: "Reload saved", reloadConfirm: "Reload this document?",
+      },
     } } } });
-    const container = document.createElement("div");
+    // Keep image decoding out of the inspector interaction test.
+    const media = deferred<Blob>();
+    vi.spyOn(documentApi, "media").mockReturnValue(media.promise);
+    vi.spyOn(art, "models").mockResolvedValue([]);
+    vi.spyOn(vision, "status").mockResolvedValue({
+      backend: "unavailable", points: false, text: false, background: false, depth: false,
+    });
+    const container = document.body.appendChild(document.createElement("div"));
     const root = createRoot(container);
     const previous = useCanvas.getState();
     useCanvas.setState(editor, true);
+    const stop = reopened.subscribe(next => useCanvas.setState(next, true));
+    const buttons = (selector = "button") => [...container.querySelectorAll<HTMLButtonElement>(selector)];
+    const namedButton = (name: string) => buttons().find(button => button.getAttribute("aria-label") === name)!;
+    const layerButton = (name: string) => buttons(".cv-layer-name").find(button => button.textContent === name)!;
+    const activate = async (button: HTMLButtonElement) => {
+      expect(button.disabled).toBe(false);
+      button.focus();
+      expect(document.activeElement).toBe(button);
+      // Happy DOM does not synthesize the native button click from Enter or Space.
+      await act(async () => button.click());
+    };
     try {
-      editor.changeView(key, { activeLayerId: result.id });
       await act(async () => root.render(createElement(I18nextProvider, { i18n },
-        createElement(CanvasLayers, { tab: tab(), properties: () => {} }))));
-      const row = container.querySelector<HTMLLIElement>(".cv-layer[data-current=true]")!;
-      const eye = (name: string, parent = container as HTMLElement) =>
-        parent.querySelector<HTMLButtonElement>(`button[aria-label="Hide ${name}"]`)!;
-      expect(container.querySelector<HTMLButtonElement>('button[aria-label="Down"]')?.disabled).toBe(true);
+        createElement(CanvasWorkspace), createElement(Hotkeys))));
+      const resultButton = buttons(".cv-layer-name").filter(button => button.textContent === "Region result")[1];
+      await activate(resultButton);
+      expect(tab().activeLayerId).toBe(result.id);
+      const row = resultButton.closest(".cv-layer")!;
+      expect(resultButton.getAttribute("aria-pressed")).toBe("true");
+      expect(namedButton("Up").disabled).toBe(true);
+      expect(namedButton("Down").disabled).toBe(true);
       expect(row.getAttribute("draggable")).toBe("false");
-      expect(eye("Region result", row).disabled).toBe(true);
-      expect(eye("Clear").disabled).toBe(true);
-      expect(container.querySelector<HTMLButtonElement>('button[aria-label="Unlock Clear"]')?.disabled).toBe(true);
+      expect(row.querySelector<HTMLButtonElement>('button[aria-label="Hide Region result"]')?.disabled).toBe(true);
+      expect(namedButton("Hide Clear").disabled).toBe(true);
+      expect(namedButton("Unlock Clear").disabled).toBe(true);
       expect(container.querySelector<HTMLInputElement>('.cv-property-fields input[type="number"]')?.disabled).toBe(true);
       expect(container.querySelector<HTMLSelectElement>(".cv-property-fields select")?.disabled).toBe(true);
-      expect(eye("Region result").disabled).toBe(false);
-      eye("Region result").click();
+
+      // Another editor saves a replacement raster to the same selected layer.
+      const outside = createCanvasStore(port, merge).getState();
+      await outside.openProject("project", "one");
+      outside.patchLayer(key, result.id, { png: png() });
+      expect(await outside.flush(key)).toBe(true);
+      const changed = await port.get("project", "one");
+      await act(async () => {
+        editor.patchLayer(key, before.layers[0].id, { name: "Stale edit" });
+        expect(await editor.flush(key)).toBe(false);
+      });
+      const reload = () => buttons().find(button => button.textContent === "Reload saved")!;
+      await activate(reload());
+      await activate(reload());
+      expect(tab().activeLayerId).toBe(result.id);
+      expect(tab().descriptor).toEqual(changed.document);
+      expect(container.querySelector('.cv-layer[data-current="true"] .cv-layer-name')?.textContent).toBe("Region result");
+
+      const viewport = container.querySelector<HTMLElement>(".cv-viewport")!;
+      viewport.focus();
+      const hand = new KeyboardEvent("keydown", { key: "h", code: "KeyH", bubbles: true, cancelable: true });
+      await act(async () => { viewport.dispatchEvent(hand); });
+      expect(hand.defaultPrevented).toBe(true);
+      expect(tab()).toMatchObject({ tool: "hand", activeLayerId: result.id });
+
+      await activate(namedButton("Hide Region result"));
+      expect(tab().layers.find(layer => layer.id === id)?.visible).toBe(false);
+      expect(tab().layers.find(layer => layer.id === result.id)).toMatchObject({ visible: true, rendered: false });
+      expect(tab().layers.find(layer => layer.id === before.layers[1].id)?.rendered).toBe(true);
+      await activate(namedButton("Show Region result"));
+
+      await activate(layerButton("Group"));
+      const originalId = before.layers[0].id;
+      const rootOrder = () => tab().tags.layers.map(layer => layer.id);
+      await activate(namedButton("Up"));
+      expect(rootOrder()).toEqual([originalId, id]);
+      expect(tab().activeLayerId).toBe(originalId);
+      await activate(namedButton("Down"));
+      expect(rootOrder()).toEqual([id, originalId]);
+      expect(tab().activeLayerId).toBe(originalId);
+      await act(async () => { expect(await editor.flush(key)).toBe(true); });
+      expect(tab().notice).toBeNull();
     } finally {
       await act(async () => root.unmount());
+      stop();
       useCanvas.setState(previous, true);
+      container.remove();
     }
 
-    expect(tab().layers.find(layer => layer.id === id)?.visible).toBe(false);
-    expect(tab().layers.find(layer => layer.id === result.id)).toMatchObject({ visible: true, rendered: false });
-    editor.patchLayer(key, id, { visible: true });
-    const edited = png();
-    editor.patchLayer(key, result.id, { png: edited });
-    expect(tab().layers.find(layer => layer.id === result.id)?.node).toMatchObject({ png: edited });
     const ordinaryLayerId = before.layers[1].id;
     const ordinary = editor.addLayer(key, added, { above: ordinaryLayerId }).id;
     editor.moveLayer(key, ordinary, ordinaryLayerId, "after");
