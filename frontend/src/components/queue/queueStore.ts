@@ -69,7 +69,7 @@ type State = {
 };
 
 let ask = 0;
-let readFailed = false;
+let readProblem: QueueProblem | null = null;
 let madeSeen = -1;
 let followed: { job: string; stop: () => void } | null = null;
 let seen: Map<string, QueueTaskStatus> | null = null;
@@ -224,12 +224,12 @@ export const useQueue = create<State>((set, get) => {
       try {
         const { tasks, queue } = await art.queueTasks();
         if (mine !== ask) return;
-        const wasFailed = readFailed;
+        const recovered = readProblem;
         const { tasks: previous, loaded } = get();
-        readFailed = false;
+        readProblem = null;
         const settled = new Set(tasks.filter((task) => task.status !== "running" && task.status !== "queued").map((task) => task.id));
         set((state) => ({
-          tasks, queue, loaded: true, problem: wasFailed ? null : state.problem,
+          tasks, queue, loaded: true, problem: state.problem === recovered ? null : state.problem,
           asked: Object.fromEntries(Object.entries(state.asked).filter(([id]) => !settled.has(id))),
           selected: state.selected && tasks.some((task) => task.id === state.selected) ? state.selected : null,
           undo: livingUndo(state.undo, Date.now()),
@@ -247,9 +247,9 @@ export const useQueue = create<State>((set, get) => {
         });
       } catch (problem) {
         if (mine !== ask) return;
-        readFailed = true;
+        readProblem = problemFrom(problem);
         madeSeen = -1;
-        set({ loaded: true, problem: problemFrom(problem) });
+        set({ loaded: true, problem: readProblem });
       }
     },
     setPanel: (panelOpen) => set({ panelOpen }),
@@ -313,7 +313,7 @@ export const useQueue = create<State>((set, get) => {
       }
       unmeasured.clear();
       await get().load();
-      if (!readFailed) set({ problem: null });
+      if (!readProblem) set({ problem: null });
     },
     duplicate: async (id) => {
       const mine = ++recallRequest;
