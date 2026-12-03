@@ -29,6 +29,8 @@ export type CanvasTab = {
 };
 
 type EditPatch = LayerPatch & { locked?: boolean; op?: string };
+export type CompositeResultDraft = Pick<NewCanvasLayer, "name" | "png" | "visible" | "workId" | "meta">
+  & Pick<CanvasTab, "incarnation" | "generation"> & Pick<CanvasDoc, "width" | "height"> & { knockoutName: string };
 export type LayerInsertion = "before" | "after";
 type State = {
   tabs: Record<string, CanvasTab>; order: string[]; active: string | null;
@@ -52,6 +54,7 @@ type State = {
   layerPixels(key: string, id: string): Promise<Blob>;
   compositePixels(key: string): Promise<Blob>;
   addLayer(key: string, draft: NewCanvasLayer, placement?: LayerPlacement): { id: string; generation: number };
+  addCompositeResult(key: string, draft: CompositeResultDraft, knockoutPng: Blob): { id: string; generation: number };
   patchLayer(key: string, id: string, patch: EditPatch): number;
   moveLayer(key: string, id: string, target: string, insertion?: LayerInsertion): void;
   flush(key: string, retry?: boolean): Promise<boolean>;
@@ -614,6 +617,41 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         });
         const workIds = draft.workId && !descriptor.work_ids.includes(draft.workId) ? [...descriptor.work_ids, draft.workId] : descriptor.work_ids;
         const generation = applyEdit(tab, { ...descriptor, stack, work_ids: workIds }, { ...tab.tags, layers }, id, true);
+        return { id, generation };
+      },
+      addCompositeResult: (key, draft, knockoutPng) => {
+        const tab = writable(key);
+        const descriptor = tab.descriptor;
+        if (get().active !== key || tab.incarnation !== draft.incarnation || tab.generation !== draft.generation
+          || descriptor.width !== draft.width || descriptor.height !== draft.height) {
+          throw canvasError("canvas_stale_action");
+        }
+        if (tab.painting) throw canvasError("canvas_busy");
+        if (tab.problem || tab.generation !== tab.saved || tab.pendingHistory || tab.saving) {
+          throw canvasError("canvas_unsaved");
+        }
+        validatePng(draft.png);
+        validatePng(knockoutPng);
+
+        const id = crypto.randomUUID();
+        const { name, visible = true, workId } = draft;
+        const style = { opacity: 1, op: ordinaryBlend };
+        // ORA stacks are top-first. The pass-through group clears the old backdrop before drawing the full result.
+        const group: CanvasNode<HashRef | Blob> = {
+          ...style, kind: "stack", name, visible, isolated: false, children: [
+            { ...style, kind: "layer", name, visible: true, x: 0, y: 0, png: draft.png },
+            { ...style, kind: "layer", name: draft.knockoutName, visible: true, x: 0, y: 0, op: "svg:dst-out", png: knockoutPng },
+          ],
+        };
+        const tag: LayerTag = {
+          id, kind: "group", locked: false, meta: { ...draft.meta, compositeResult: true }, children: [
+            { id: crypto.randomUUID(), kind: "region", locked: false },
+            { id: crypto.randomUUID(), kind: "mask", locked: true },
+          ],
+        };
+        const workIds = workId && !descriptor.work_ids.includes(workId) ? [...descriptor.work_ids, workId] : descriptor.work_ids;
+        const generation = applyEdit(tab, { ...descriptor, stack: [group, ...descriptor.stack], work_ids: workIds },
+          { ...tab.tags, layers: [tag, ...tab.tags.layers] }, id, true);
         return { id, generation };
       },
       patchLayer: (key, id, patch, stroke?: ReleasedStroke) => {
