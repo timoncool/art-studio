@@ -224,6 +224,7 @@ library-work-not-found = Работы { $id } нет в библиотеке.
 library-work-file-missing = Файла работы нет на диске: { $file }
 library-failed = Библиотека не справилась: { $detail }
 library-not-picture = Это не картинка, которую берёт студия. Она берёт PNG, JPEG и WebP.
+works-expression-invalid = Проверьте выражение поиска.
 catalog-rate-limited = { $host } просит обращаться реже. Студия не шлёт туда запросов ещё { $seconds } с.
 catalog-unreachable = Не удалось связаться с { $host }: соединение оборвалось или сайт не ответил. Проверьте сеть или прокси и повторите.
 catalog-not-found = На { $site } нет модели { $id }, или она закрытая: закрытую открывает ключ с доступом к ней.

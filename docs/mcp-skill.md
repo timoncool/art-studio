@@ -28,6 +28,10 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
     be a prefix. Filter with `model` or `operation` (each accepts an array or comma-separated values and matches
     any of them), `favorite` and `disliked` (booleans), `since` and `until` (inclusive Unix seconds),
     `min_width` and `min_height` (pixels), `project`, `task` or `parent` (direct children of a work).
+  - With `syntax: "expression"`, commas and spaces join terms with AND, `|` joins alternatives, quotes match a
+    phrase and parentheses group terms. AND binds more tightly than OR. The same expression applies to results
+    and facets. Invalid expressions return `works_expression_invalid` with `reason` and half-open UTF-16 offsets
+    `start_utf16` and `end_utf16` in the supplied `q`. Omit `syntax` to keep prefix search.
   - Results are newest first; use the same filters and pass `next` as `before` to get the next page.
     `facets: true` includes the total and counts by model, operation, project and both marks, independently of
     the page. Each facet excludes its own filter but keeps the rest. Counts are lists of `{value, count}`; a

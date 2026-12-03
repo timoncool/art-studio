@@ -221,6 +221,7 @@ library-work-not-found = The work { $id } is not in the library.
 library-work-file-missing = The file of the work is not on the disk: { $file }
 library-failed = The library could not do it: { $detail }
 library-not-picture = This is not a picture the studio takes. It takes PNG, JPEG and WebP.
+works-expression-invalid = Check the search expression.
 catalog-rate-limited = { $host } asked to send requests less often. The studio sends nothing there for { $seconds } s.
 catalog-unreachable = { $host } could not be reached: the connection failed or the site did not answer. Check the network or the proxy and try again.
 catalog-not-found = { $site } has no model { $id }, or it is private: a key with access to it opens a private one.

@@ -212,6 +212,7 @@ library-work-not-found = 作品库中没有作品 { $id }。
 library-work-file-missing = 磁盘上找不到作品文件：{ $file }
 library-failed = 作品库操作失败：{ $detail }
 library-not-picture = 这不是工作室能接受的图片。支持 PNG、JPEG 和 WebP。
+works-expression-invalid = 请检查搜索式。
 catalog-rate-limited = { $host } 要求降低请求频率。工作室在 { $seconds } 秒内不会再向它发送请求。
 catalog-unreachable = 无法连接 { $host }：连接失败或网站没有响应。请检查网络或代理后重试。
 catalog-not-found = { $site } 上没有模型 { $id }，或者它是私有的：有访问权限的密钥才能打开私有模型。
