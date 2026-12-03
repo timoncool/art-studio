@@ -212,3 +212,72 @@ pub(crate) fn microusd(scaled: f64) -> Option<u64> {
     (scaled.is_finite() && scaled >= 0.0 && scaled.ceil() < u64::MAX as f64)
         .then(|| scaled.ceil() as u64)
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Decimal {
+    coefficient: u128,
+    scale: u32,
+}
+
+impl Decimal {
+    pub(crate) const ZERO: Self = Self { coefficient: 0, scale: 0 };
+
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        if text.len() > 80 {
+            return None;
+        }
+        let (mantissa, exponent) = match text.split_once(['e', 'E']) {
+            Some((mantissa, exponent)) => (mantissa, exponent.parse::<i32>().ok()?),
+            None => (text, 0),
+        };
+        let (whole, fraction) = match mantissa.split_once('.') {
+            Some((whole, fraction)) if !fraction.is_empty() => (whole, fraction),
+            Some(_) => return None,
+            None => (mantissa, ""),
+        };
+        if whole.is_empty() || !(-38..=38).contains(&exponent) {
+            return None;
+        }
+        let coefficient = whole.bytes().chain(fraction.bytes()).try_fold(0_u128, |total, digit| {
+            if !digit.is_ascii_digit() {
+                return None;
+            }
+            total.checked_mul(10)?.checked_add(u128::from(digit - b'0'))
+        })?;
+        let scale = fraction.len() as i32 - exponent;
+        if scale < 0 {
+            return Some(Self {
+                coefficient: coefficient.checked_mul(10_u128.checked_pow(scale.unsigned_abs())?)?,
+                scale: 0,
+            });
+        }
+        Self::normalized(coefficient, scale as u32)
+    }
+
+    fn normalized(mut coefficient: u128, mut scale: u32) -> Option<Self> {
+        while scale > 0 && coefficient % 10 == 0 {
+            coefficient /= 10;
+            scale -= 1;
+        }
+        (scale <= 38).then_some(Self { coefficient, scale })
+    }
+
+    pub(crate) fn checked_add(self, other: Self) -> Option<Self> {
+        let scale = self.scale.max(other.scale);
+        let align = |value: Self| value.coefficient.checked_mul(10_u128.checked_pow(scale - value.scale)?);
+        Self::normalized(align(self)?.checked_add(align(other)?)?, scale)
+    }
+
+    pub(crate) fn checked_mul(self, quantity: u64, quantity_scale: u32) -> Option<Self> {
+        let quantity = Self::normalized(u128::from(quantity), quantity_scale)?;
+        Self::normalized(self.coefficient.checked_mul(quantity.coefficient)?, self.scale + quantity.scale)
+    }
+
+    pub(crate) fn microusd(self) -> Option<u64> {
+        let units = if self.scale <= 6 {
+            self.coefficient.checked_mul(10_u128.pow(6 - self.scale))?
+        } else {
+            self.coefficient.div_ceil(10_u128.pow(self.scale - 6))
+        };
+        u64::try_from(units).ok()
+    }
+}

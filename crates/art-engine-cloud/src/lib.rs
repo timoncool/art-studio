@@ -20,10 +20,10 @@ use base64::Engine as _;
 use chrono::NaiveDate;
 use image::ImageEncoder;
 use reqwest::{RequestBuilder, Response, StatusCode, Url};
-use serde_json::{json, Map, Value};
+use serde_json::{json, value::RawValue, Map, Value};
 use uuid::Uuid;
 use vs_providers::http::Http;
-use vs_providers::{fal, openrouter, runware, Field, FieldKind, MediaPayload, ProviderError, Submitted};
+use vs_providers::{fal, openrouter, runware, Field, FieldKind, MediaPayload, ProviderError};
 
 pub use art_engine_api::Operation;
 pub use catalog::{Balance, CloudCatalog, CloudForm};
@@ -180,7 +180,7 @@ impl CloudEngine {
             Provider::Fal => {
                 let request = self.http.client.get("https://api.fal.ai/v1/account/billing?expand=credits")
                     .header(reqwest::header::AUTHORIZATION, format!("Key {key}"));
-                let remaining_usd = match bounded_json(request, MAX_SUBMISSION_JSON_BYTES).await {
+                let remaining_usd = match bounded_json(request, MAX_SUBMISSION_JSON_BYTES, Provider::Fal).await {
                     Ok(body) => match body.pointer("/credits/current_balance") {
                         Some(Value::Null) => None,
                         Some(value) if value.is_number() => value.as_f64(),
@@ -291,8 +291,7 @@ impl CloudEngine {
                 }
             }
         };
-        let actual = cost.filter(|cost| cost.is_finite() && *cost >= 0.0)
-            .and_then(|cost| spend::microusd(cost * 1_000_000.0));
+        let actual = cost.and_then(spend::Decimal::microusd);
         let status = if actual.is_some() { SpendStatus::Settled } else { SpendStatus::Pending };
         self.ledger.record(reservation, status, actual, observed_id)?;
         if cancel.abandoned() {
@@ -343,10 +342,10 @@ impl CloudEngine {
         // A paid submission is attempted once, including when the server returns 429.
         let request = self.http.client.post(url).header(reqwest::header::AUTHORIZATION, format!("{auth_scheme} {key}")).json(&body);
         let limit = if provider == Provider::Openrouter { MAX_INLINE_RESPONSE_BYTES } else { MAX_SUBMISSION_JSON_BYTES };
-        let mut answer = bounded_json(request, limit).await?;
+        let mut answer = bounded_json(request, limit, provider).await?;
         match provider {
             Provider::Openrouter => {
-                let cost = answer.pointer("/usage/cost").and_then(Value::as_f64);
+                let cost = answer.pointer("/usage/cost").and_then(Value::as_str).and_then(spend::Decimal::parse);
                 let mut outputs = Vec::new();
                 if let Some(Value::Array(images)) = answer.get_mut("data").map(Value::take) {
                     for mut image in images {
@@ -375,7 +374,7 @@ impl CloudEngine {
 
     async fn poll(
         &self, provider: Provider, key: &str, handle: &Value, cancel: &CancelFlag,
-    ) -> Result<(Vec<vs_providers::Output>, Option<f64>), EngineError> {
+    ) -> Result<RemoteImage, EngineError> {
         if provider == Provider::Fal && !["status_url", "response_url", "cancel_url"].iter().all(|name| {
             (handle[name].is_null() && *name == "cancel_url") || fal_queue_url(&handle[name]).is_some()
         }) {
@@ -405,7 +404,7 @@ impl CloudEngine {
             Provider::Fal => {
                 let auth = format!("Key {key}");
                 let status_url = fal_queue_url(&handle["status_url"]).ok_or(SubmitError::Malformed)?;
-                let status = poll_json(|| {
+                let status = poll_json(provider, || {
                     self.http.client.get(status_url.clone()).header(reqwest::header::AUTHORIZATION, &auth)
                 }, Ok).await?;
                 match status["status"].as_str() {
@@ -415,14 +414,14 @@ impl CloudEngine {
                     _ => return Err(SubmitError::Malformed),
                 }
                 let result_url = fal_queue_url(&handle["response_url"]).ok_or(SubmitError::Malformed)?;
-                let body = poll_json(|| {
+                let body = poll_json(provider, || {
                     self.http.client.get(result_url.clone()).header(reqwest::header::AUTHORIZATION, &auth)
                 }, Ok).await?;
                 Ok(Some((fal::outputs_of(&body), None)))
             }
             Provider::Runware => {
                 let body = json!([{ "taskType": "getResponse", "taskUUID": handle["taskUUID"] }]);
-                let answer = poll_json(|| {
+                let answer = poll_json(provider, || {
                     self.http.client.post("https://api.runware.ai/v1").bearer_auth(key).json(&body)
                 }, |answer| runware_poll_reply(answer, &handle["taskUUID"])).await?;
                 let items: Vec<_> = runware_items(&answer, &handle["taskUUID"]).collect();
@@ -638,12 +637,13 @@ impl SubmitError {
 }
 
 async fn poll_json(
+    provider: Provider,
     request: impl Fn() -> RequestBuilder,
     check: impl Fn(Value) -> Result<Value, SubmitError>,
 ) -> Result<Value, SubmitError> {
     let mut backoff = POLL_INTERVAL;
     loop {
-        match bounded_json(request(), MAX_SUBMISSION_JSON_BYTES).await.and_then(&check) {
+        match bounded_json(request(), MAX_SUBMISSION_JSON_BYTES, provider).await.and_then(&check) {
             Ok(body) => return Ok(body),
             Err(error) => {
                 let delay = error.retry_delay(backoff).ok_or(error)?;
@@ -655,7 +655,7 @@ async fn poll_json(
     }
 }
 
-async fn bounded_json(request: RequestBuilder, limit: usize) -> Result<Value, SubmitError> {
+async fn bounded_json(request: RequestBuilder, limit: usize, provider: Provider) -> Result<Value, SubmitError> {
     let response = request.send().await.map_err(SubmitError::from_transport)?;
     if !response.status().is_success() {
         let delay = response.headers().get(reqwest::header::RETRY_AFTER)
@@ -664,7 +664,38 @@ async fn bounded_json(request: RequestBuilder, limit: usize) -> Result<Value, Su
         return Err(SubmitError::Http(response.status(), delay));
     }
     let bytes = bounded_body(response, limit).await?;
-    serde_json::from_slice(&bytes).map_err(|_| SubmitError::Malformed)
+    parse_provider_response(&bytes, provider)
+}
+
+fn parse_provider_response(bytes: &[u8], provider: Provider) -> Result<Value, SubmitError> {
+    use std::collections::HashMap;
+
+    let mut answer: Value = serde_json::from_slice(bytes).map_err(|_| SubmitError::Malformed)?;
+    type RawObject<'a> = HashMap<String, &'a RawValue>;
+    let preserve = |object: &mut Value, raw: RawObject<'_>| {
+        if let Some(cost) = raw.get("cost").filter(|_| object["cost"].is_number()) {
+            object["cost"] = Value::String(cost.get().to_owned());
+        }
+    };
+    match provider {
+        Provider::Openrouter if answer["usage"]["cost"].is_number() => {
+            let root: RawObject<'_> = serde_json::from_slice(bytes).map_err(|_| SubmitError::Malformed)?;
+            let usage = serde_json::from_str(root.get("usage").ok_or(SubmitError::Malformed)?.get()).map_err(|_| SubmitError::Malformed)?;
+            preserve(&mut answer["usage"], usage);
+        }
+        Provider::Runware if answer["data"].is_array() => {
+            let root: RawObject<'_> = serde_json::from_slice(bytes).map_err(|_| SubmitError::Malformed)?;
+            let raw_rows: Vec<&RawValue> = serde_json::from_str(root.get("data").ok_or(SubmitError::Malformed)?.get()).map_err(|_| SubmitError::Malformed)?;
+            for (row, raw_row) in answer["data"].as_array_mut().into_iter().flatten().zip(raw_rows) {
+                if row["cost"].is_number() {
+                    let raw = serde_json::from_str(raw_row.get()).map_err(|_| SubmitError::Malformed)?;
+                    preserve(row, raw);
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(answer)
 }
 
 fn retry_after(value: &str, now: chrono::DateTime<chrono::Utc>) -> Option<Duration> {
@@ -690,7 +721,12 @@ async fn bounded_body(mut response: Response, limit: usize) -> Result<Vec<u8>, S
     Ok(bytes)
 }
 
-type RemoteImage = (Vec<vs_providers::Output>, Option<f64>);
+type RemoteImage = (Vec<vs_providers::Output>, Option<spend::Decimal>);
+
+enum Submitted {
+    Done { outputs: Vec<vs_providers::Output>, cost: Option<spend::Decimal> },
+    Pending { handle: Value },
+}
 
 fn runware_items<'a>(answer: &'a Value, task_uuid: &'a Value) -> impl Iterator<Item = &'a Value> {
     answer["data"].as_array().into_iter().flatten().filter(move |item| &item["taskUUID"] == task_uuid)
@@ -751,12 +787,12 @@ fn runware_submission(task: &Value, answer: &Value) -> Result<Submitted, SubmitE
 
 fn runware_result<'a>(items: impl Iterator<Item = &'a Value>) -> RemoteImage {
     let mut outputs = Vec::new();
-    let mut cost = Some(0.0_f64);
+    let mut cost = Some(spend::Decimal::ZERO);
     let mut has_rows = false;
     for item in items {
         has_rows = true;
-        let component = item["cost"].as_f64().filter(|amount| amount.is_finite() && *amount >= 0.0);
-        cost = cost.zip(component).map(|(total, amount)| total + amount).filter(|total| total.is_finite());
+        let component = item["cost"].as_str().and_then(spend::Decimal::parse);
+        cost = cost.zip(component).and_then(|(total, amount)| total.checked_add(amount));
         for key in ["imageURL", "mediaURL"] {
             if let Some(url) = item[key].as_str() {
                 outputs.push(vs_providers::Output::Url { url: url.to_owned(), mime: None });
