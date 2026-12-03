@@ -322,7 +322,10 @@ export default function LibraryScreen() {
       <LibrarySavedViews state={searchState} onApply={applySearchState} canSave={!queryIssue} />
       {queryIssue && (
         <p id={searchIssueId} role="alert" className="cr-note warn wrap-anywhere">
-          {t(queryIssue.reason === "seed" ? "library.searchSeedInvalid"
+          {t(queryIssue.reason === "steps" ? "library.searchStepsInvalid"
+            : queryIssue.reason === "sampler" ? "library.searchSamplerInvalid"
+            : queryIssue.reason === "cfg" ? "library.searchCfgInvalid"
+            : queryIssue.reason === "seed" ? "library.searchSeedInvalid"
             : queryIssue.reason === "size" ? "library.searchSizeInvalid"
             : queryIssue.reason === "expression" ? "library.searchExpressionInvalid"
             : queryIssue.reason === "date" ? "library.searchDateInvalid" : "library.searchDateRange")}

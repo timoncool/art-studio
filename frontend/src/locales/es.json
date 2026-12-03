@@ -1442,6 +1442,9 @@
     "searchExpressionInvalid": "Revisa las comas, el signo |, las comillas y los paréntesis de la búsqueda.",
     "searchSeedInvalid": "Usa seed: una sola vez con un entero de 0 a 18446744073709551615.",
     "searchSizeInvalid": "Usa size: una sola vez con ANCHOxALTO, A:A, landscape, portrait o square. Cada número debe estar entre 1 y 16384.",
+    "searchStepsInvalid": "Usa steps: una vez con un entero positivo o un intervalo inclusivo, como steps:20-32.",
+    "searchSamplerInvalid": "Usa sampler: una vez con un identificador de hasta 128 bytes. Si contiene espacios, ponlo entre comillas dobles.",
+    "searchCfgInvalid": "Usa cfg: una vez con un número no negativo, como cfg:7.5.",
     "searchDateRange": "No hay días en común. Comprueba la búsqueda y el filtro de fecha.",
     "searchHelp": {
       "label": "Cómo buscar obras",
@@ -1449,6 +1452,7 @@
       "expressionHint": "La coma exige ambos términos, | acepta cualquiera de las alternativas y las comillas mantienen la frase unida.",
       "dateHint": "Busca desde una fecha o en un período reciente, como los últimos 7 días.",
       "seedHint": "Encuentra obras con esta semilla.",
+      "settingsHint": "Busca por pasos, muestreador o CFG. Pon entre comillas dobles los identificadores con espacios.",
       "sizeHint": "Busca por proporción o tamaño exacto. También puedes usar landscape, portrait o square."
     },
     "markFailed": "No se pudo guardar la valoración.",

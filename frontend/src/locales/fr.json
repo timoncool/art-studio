@@ -1442,6 +1442,9 @@
     "searchExpressionInvalid": "Vérifiez les virgules, le signe |, les guillemets et les parenthèses de la recherche.",
     "searchSeedInvalid": "Utilisez seed: une seule fois avec un entier de 0 à 18446744073709551615.",
     "searchSizeInvalid": "Utilisez size: une seule fois avec LARGEURxHAUTEUR, L:H, landscape, portrait ou square. Chaque nombre doit être compris entre 1 et 16384.",
+    "searchStepsInvalid": "Utilisez steps: une fois avec un entier positif ou une plage inclusive, comme steps:20-32.",
+    "searchSamplerInvalid": "Utilisez sampler: une fois avec un identifiant de 128 octets maximum. Placez les identifiants avec des espaces entre guillemets doubles.",
+    "searchCfgInvalid": "Utilisez cfg: une fois avec un nombre positif ou nul, comme cfg:7.5.",
     "searchDateRange": "Les plages ne se recoupent pas. Vérifiez la recherche et le filtre de date.",
     "searchHelp": {
       "label": "Comment rechercher des œuvres",
@@ -1449,6 +1452,7 @@
       "expressionHint": "La virgule exige les deux termes, | accepte l’une des possibilités et les guillemets regroupent les mots d’une expression.",
       "dateHint": "Recherchez à partir d’une date ou sur une période récente, par exemple les 7 derniers jours.",
       "seedHint": "Retrouvez les œuvres générées avec cette graine.",
+      "settingsHint": "Recherchez par nombre d’étapes, échantillonneur ou CFG. Placez les identifiants avec des espaces entre guillemets doubles.",
       "sizeHint": "Recherchez par proportions ou dimensions exactes. Vous pouvez aussi utiliser landscape, portrait ou square."
     },
     "markFailed": "Impossible d’enregistrer l’évaluation.",
