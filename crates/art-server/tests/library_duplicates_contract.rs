@@ -91,21 +91,47 @@ async fn duplicate_pages_match_mcp_and_keep_identical_works_in_their_project() {
     ]);
     make_work(&router, left, 32).await;
 
-    let first = get(&router, "/works/duplicates?limit=1").await;
+    let first = get(&router, "/works/duplicates?limit=1&q=river").await;
     let cursor = first["next_cursor"].as_str().expect("next page cursor");
     assert!(!cursor.is_empty());
-    let mcp_first = mcp(&router, json!({ "limit": 1 })).await;
+    let mcp_first = mcp(&router, json!({ "limit": 1, "q": "river" })).await;
     assert_eq!(mcp_first["isError"], false, "{mcp_first}");
     assert_eq!(mcp_first["structuredContent"], first);
 
     let encoded = utf8_percent_encode(cursor, NON_ALPHANUMERIC);
+    for (query, args) in [
+        (
+            format!("limit=1&cursor={encoded}&q=forest"),
+            json!({ "limit": 1, "cursor": cursor, "q": "forest" }),
+        ),
+        (
+            format!("limit=1&cursor={encoded}&q=river&project={left}"),
+            json!({ "limit": 1, "cursor": cursor, "q": "river", "project": left }),
+        ),
+    ] {
+        request(
+            &router,
+            Method::GET,
+            &format!("/works/duplicates?{query}"),
+            None,
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+        let refusal = mcp(&router, args).await;
+        assert_eq!(refusal["isError"], true, "{refusal}");
+    }
+
     let second = get(
         &router,
-        &format!("/works/duplicates?limit=1&cursor={encoded}"),
+        &format!("/works/duplicates?limit=1&q=river&cursor={encoded}"),
     )
     .await;
     assert!(second["next_cursor"].is_null(), "{second}");
-    let mcp_second = mcp(&router, json!({ "limit": 1, "cursor": cursor })).await;
+    let mcp_second = mcp(
+        &router,
+        json!({ "limit": 1, "cursor": cursor, "q": "river" }),
+    )
+    .await;
     assert_eq!(mcp_second["isError"], false, "{mcp_second}");
     assert_eq!(mcp_second["structuredContent"], second);
 
