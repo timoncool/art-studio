@@ -27,7 +27,7 @@ use vs_providers::http::Http;
 use vs_providers::{fal, openrouter, runware, Field, FieldKind, MediaPayload, ProviderError};
 
 pub use art_engine_api::Operation;
-pub use catalog::{Balance, CloudCatalog, CloudForm};
+pub use catalog::{Balance, CloudCatalog, CloudForm, ConfirmedRequestQuote, PricingRevision};
 pub use payload_identity::provider_payload_digest;
 pub use spend::{Quote, SpendEntry, SpendLedger, SpendStatus};
 pub use vs_providers::Provider;
@@ -160,6 +160,15 @@ impl CloudEngine {
         let model = self.catalog.model(&request.family)?;
         model.validate(request).map_err(|_| CloudError::Invalid)?;
         Self::estimate_validated(model, request)
+    }
+
+    /// Prepare a quote for a materialized request, including its resolved inputs and seed.
+    /// The provider payload used for the digest is also used to verify the price.
+    pub fn prepare_quote(&self, request: &Request) -> Result<ConfirmedRequestQuote, CloudError> {
+        let model = self.catalog.model(&request.family)?;
+        model.validate(request).map_err(|_| CloudError::Invalid)?;
+        let values = model.values(request)?;
+        model.confirmed_request_quote(&values, request).ok_or(CloudError::PriceUnknown)
     }
 
     fn estimate_validated(model: &Model, request: &Request) -> Result<Quote, CloudError> {
