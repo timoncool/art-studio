@@ -1,0 +1,37 @@
+use axum::http::Method;
+use serde_json::json;
+
+use super::{get, nothing, send, Tool};
+
+pub(super) fn tools() -> Vec<Tool> {
+    vec![
+        Tool {
+            name: "cloud_policy_get",
+            description: "Read this profile's execution policy for Create, Edit and Upscale. An unset policy defaults to local for every stage.",
+            schema: nothing,
+            call: |_| get("/cloud/policy".into()),
+        },
+        Tool {
+            name: "cloud_policy_set",
+            description: "Replace this profile's execution policy. Send Create, Edit and Upscale routes together. Local and cloud mode require all three to match the mode. Mixed mode accepts separate choices. This setting carries no approval to pay.",
+            schema: || {
+                let route = json!({ "type": "string", "enum": ["local", "cloud"] });
+                json!({
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["mode", "stages"],
+                    "properties": {
+                        "mode": { "type": "string", "enum": ["local", "cloud", "mixed"] },
+                        "stages": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["create", "edit", "upscale"],
+                            "properties": { "create": route, "edit": route, "upscale": route },
+                        },
+                    },
+                })
+            },
+            call: |args| send(Method::PUT, "/cloud/policy".into(), args.clone()),
+        },
+    ]
+}
