@@ -1464,6 +1464,21 @@
     "retry": "Повторить"
   },
   "library": {
+    "promptGroups": {
+      "viewLabel": "Вид библиотеки",
+      "works": "Работы",
+      "prompts": "Запросы",
+      "exact": "Точный запрос",
+      "clearExact": "Снять точный запрос",
+      "loading": "Загружаем запросы…",
+      "empty": "По текущим фильтрам запросов нет.",
+      "failed": "Не удалось загрузить запросы.",
+      "moreFailed": "Не удалось загрузить ещё запросы.",
+      "uses_one": "{{formatted}} работа",
+      "uses_few": "{{formatted}} работы",
+      "uses_many": "{{formatted}} работ",
+      "uses_other": "{{formatted}} работы"
+    },
     "savedViews": {
       "label": "Сохранённые поиски",
       "name": "Название поиска",
