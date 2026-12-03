@@ -356,6 +356,24 @@ describe("revisioned canvas documents", () => {
       await act(frame);
       expect(getMedia).toHaveBeenCalledWith("project", "one", "different-remote-image");
       expect(contexts.get(picture)?.drawImage).toHaveBeenCalledWith(remoteBitmap, 0, 0);
+
+      let resultGroupId = "";
+      await act(async () => {
+        media.resolve(png());
+        const live = store.getState().tabs[key];
+        resultGroupId = state.addCompositeResult(key, {
+          name: "Region result", knockoutName: "Clear", png: png(),
+          incarnation: live.incarnation, generation: live.generation, width: live.doc.width, height: live.doc.height,
+        }, png()).id;
+        expect(await state.flush(key)).toBe(true);
+        const knockout = store.getState().tabs[key].tags.layers[0].children![1];
+        state.changeView(key, { activeLayerId: knockout.id });
+      });
+      await act(frame);
+      await act(async () => { pointer("pointerdown", 49); pointer("pointerup", 49); await state.flush(key); });
+      const painted = store.getState().tabs[key];
+      expect(painted.tags.layers[0]).toMatchObject({ kind: "stroke" });
+      expect(painted.tags.layers[1]).toMatchObject({ id: resultGroupId, children: [{ kind: "region" }, { kind: "mask" }] });
     } finally {
       await act(async () => root.unmount());
       stop();
@@ -643,14 +661,21 @@ describe("revisioned canvas documents", () => {
     for (const child of [result, knockout]) {
       expect.soft(() => editor.patchLayer(key, child.id, { visible: false })).toThrow(invalidLayer);
     }
-    expect(() => editor.addLayer(key, { name: "Replacement", kind: "edit", png: png() },
-      { above: result.id, hideOnAccept: true })).toThrow(invalidLayer);
+    const added = { name: "Replacement", kind: "edit" as const, png: png() };
+    expect.soft(() => editor.addLayer(key, added, { above: result.id, hideOnAccept: true })).toThrow(invalidLayer);
+    expect.soft(() => editor.addLayer(key, added, { above: knockout.id })).toThrow(invalidLayer);
+    expect.soft(() => editor.addLayer(key, { ...added, parentId: result.id })).toThrow(invalidLayer);
+    expect.soft(() => editor.patchLayer(key, result.id, { opacity: 0 })).toThrow(invalidLayer);
+    expect.soft(() => editor.patchLayer(key, result.id, { op: "svg:dst-out" })).toThrow(invalidLayer);
+    expect.soft(() => editor.patchLayer(key, knockout.id, { locked: false })).toThrow(invalidLayer);
+    expect.soft(() => editor.patchLayer(key, id, { op: "svg:multiply" })).toThrow(invalidLayer);
+    expect.soft(() => editor.patchLayer(key, id, { meta: { compositeResult: false } })).toThrow(invalidLayer);
     expect(tab()).toBe(saved);
 
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: {
-      canvas: { hide: "Hide {{name}}", down: "Down" },
+      canvas: { hide: "Hide {{name}}", unlock: "Unlock {{name}}", down: "Down" },
     } } } });
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -667,6 +692,9 @@ describe("revisioned canvas documents", () => {
       expect(row.getAttribute("draggable")).toBe("false");
       expect(eye("Region result", row).disabled).toBe(true);
       expect(eye("Clear").disabled).toBe(true);
+      expect(container.querySelector<HTMLButtonElement>('button[aria-label="Unlock Clear"]')?.disabled).toBe(true);
+      expect(container.querySelector<HTMLInputElement>('.cv-property-fields input[type="number"]')?.disabled).toBe(true);
+      expect(container.querySelector<HTMLSelectElement>(".cv-property-fields select")?.disabled).toBe(true);
       expect(eye("Region result").disabled).toBe(false);
       eye("Region result").click();
     } finally {
@@ -680,6 +708,11 @@ describe("revisioned canvas documents", () => {
     const edited = png();
     editor.patchLayer(key, result.id, { png: edited });
     expect(tab().layers.find(layer => layer.id === result.id)?.node).toMatchObject({ png: edited });
+    const ordinaryLayerId = before.layers[1].id;
+    const ordinary = editor.addLayer(key, added, { above: ordinaryLayerId }).id;
+    editor.moveLayer(key, ordinary, ordinaryLayerId, "after");
+    editor.patchLayer(key, ordinary, { opacity: 0.5, op: "svg:multiply", visible: false });
+    expect(tab().layers.find(layer => layer.id === ordinary)).toMatchObject({ opacity: 0.5, visible: false, node: { op: "svg:multiply" } });
     expect(await editor.flush(key)).toBe(true);
   });
 

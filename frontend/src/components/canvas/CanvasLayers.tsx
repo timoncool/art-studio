@@ -27,7 +27,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
   const active = tab.layers.find((one) => one.id === tab.activeLayerId);
   const siblings = active?.siblings;
   const position = active && siblings ? siblings.indexOf(active.id) : -1;
-  const moveBlocked = !active || active.locked || active.inheritedLock || active.compositeChild || editingLocked;
+  const moveBlocked = !active || active.locked || active.inheritedLock || !!active.compositeParentId || editingLocked;
   const run = (edit: () => void) => {
     try { edit(); store.clearNotice(tab.key); }
     catch (error) { store.report(tab.key, error); }
@@ -98,7 +98,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
           {rows.map((layer, index) => (
             <li key={layer.id} className="cv-layer" data-current={tab.activeLayerId === layer.id}
               style={{ paddingInlineStart: `${layer.depth * 12}px` }}
-              draggable={!layer.locked && !layer.inheritedLock && !layer.compositeChild && !editingLocked}
+              draggable={!layer.locked && !layer.inheritedLock && !layer.compositeParentId && !editingLocked}
               onDragStart={(event) => {
                 setDragged({ id: layer.id, incarnation: tab.incarnation });
                 setDropTarget(null);
@@ -132,11 +132,12 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
               {index === markerIndex && dropTarget && <span aria-hidden="true" className="cv-layer-insertion"
                 data-edge={dropTarget.insertion} style={{ insetInlineStart: `${markerDepth * 12}px` }} />}
               <button type="button" className="cv-icon" {...named(t(layer.visible ? "canvas.hide" : "canvas.show", { name: layer.name }))}
-                disabled={layer.inheritedLock || layer.compositeChild || editingLocked} onClick={() => patch(layer.id, { visible: !layer.visible })}>
+                disabled={layer.inheritedLock || !!layer.compositeParentId || editingLocked} onClick={() => patch(layer.id, { visible: !layer.visible })}>
                 {layer.visible ? <Eye size={14} /> : <EyeOff size={14} />}
               </button>
               <button type="button" className="cv-icon" {...named(t(layer.locked ? "canvas.unlock" : "canvas.lock", { name: layer.name }))}
-                disabled={layer.inheritedLock || editingLocked} onClick={() => patch(layer.id, { locked: !layer.locked })}>
+                disabled={layer.inheritedLock || (layer.kind === "mask" && !!layer.compositeParentId) || editingLocked}
+                onClick={() => patch(layer.id, { locked: !layer.locked })}>
                 {layer.locked ? <Lock size={14} /> : <Unlock size={14} />}
               </button>
               <button type="button" className="cv-layer-name" aria-pressed={tab.activeLayerId === layer.id}
@@ -170,7 +171,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
             {isAttachedFilter(active) ? <small>{t("canvas.filterCompositing")}</small> : <>
               <label>{t("canvas.opacity")}
                 <input key={active.opacity} className="cr-input" type="number" min={0} max={100} step={1} defaultValue={Math.round(100 * active.opacity)}
-                  disabled={active.locked || active.inheritedLock || editingLocked} onBlur={(event) => {
+                  disabled={active.locked || active.inheritedLock || !!active.compositeParentId || editingLocked} onBlur={(event) => {
                     const field = event.currentTarget;
                     const value = field.valueAsNumber;
                     if (field.validity.valid && Number.isFinite(value) && value !== Math.round(active.opacity * 100)) patch(active.id, { opacity: value / 100 });
@@ -178,7 +179,8 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
                   }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
               </label>
               <label>{t("canvas.blend")}
-                <select className="cr-input" value={active.node.op} disabled={active.locked || active.inheritedLock || editingLocked}
+                <select className="cr-input" value={active.node.op}
+                  disabled={active.locked || active.inheritedLock || !!active.compositeParentId || active.meta.compositeResult === true || editingLocked}
                   onChange={(event) => patch(active.id, { op: event.target.value })}>
                   {!compositeOps.has(active.node.op) && <option value={active.node.op}>{active.node.op}</option>}
                   {[...compositeOps].map(([op, name]) => <option key={op} value={op}>{t(`canvas.blends.${name}`)}</option>)}
