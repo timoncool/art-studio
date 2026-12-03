@@ -117,10 +117,10 @@ $frontendHasTests = $null -ne $frontendScripts.PSObject.Properties['test']
 
 if ($DryRun) {
     Write-Host ('[PLAN] frontend: npm ci (if node_modules is missing)' + $(if ($frontendHasTests) { ', npm run test' } else { ' (no test script)' }) + ', npm run build')
-    Write-Host '[PLAN] cargo test --workspace'
-    Write-Host '[PLAN] cargo test --manifest-path desktop/src-tauri/Cargo.toml'
+    Write-Host '[PLAN] cargo test --workspace --locked'
+    Write-Host '[PLAN] cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked'
     Write-Host "[PLAN] stage into $stagingRoot"
-    Write-Host "[PLAN] tauri build --config $bundleConfigPath (NSIS, signed)"
+    Write-Host "[PLAN] tauri build --config $bundleConfigPath -- --locked (NSIS, signed)"
     Write-Host "[PLAN] release\${Version}: setup.exe (+.sig), portable zip, latest.json, SHA256SUMS.txt"
     Write-Host '[OK] dry run finished, nothing was built'
     return
@@ -136,14 +136,14 @@ try {
     # The frontend comes first: the desktop shell embeds frontend/dist at compile time (tauri-codegen
     # refuses to build without it), and dist is not in git.
     if (-not (Test-Path (Join-Path $frontendRoot 'node_modules'))) {
-        Invoke-Step 'frontend npm ci' { npm --prefix $frontendRoot ci }
+        Invoke-Step 'frontend npm ci' { npm.cmd --prefix $frontendRoot ci }
     }
     if ($frontendHasTests) {
-        Invoke-Step 'frontend tests' { npm --prefix $frontendRoot run test }
+        Invoke-Step 'frontend tests' { npm.cmd --prefix $frontendRoot run test }
     }
-    Invoke-Step 'frontend build' { npm --prefix $frontendRoot run build }
-    Invoke-Step 'cargo test --workspace' { cargo test --workspace }
-    Invoke-Step 'cargo test (desktop shell)' { cargo test --manifest-path (Join-Path $tauriRoot 'Cargo.toml') }
+    Invoke-Step 'frontend build' { npm.cmd --prefix $frontendRoot run build }
+    Invoke-Step 'cargo test --workspace' { cargo test --workspace --locked }
+    Invoke-Step 'cargo test (desktop shell)' { cargo test --manifest-path (Join-Path $tauriRoot 'Cargo.toml') --locked }
 
     if (Test-Path $stagingRoot) { Remove-Item -LiteralPath $stagingRoot -Recurse -Force }
     $stagedEngine = Join-Path $stagingRoot 'models\engine'
@@ -154,7 +154,7 @@ try {
     Write-Host "[OK] bundle staged in $stagingRoot"
     $env:ART_RELEASE_STAGING = $stagingRoot
     try {
-        Invoke-Step 'bundle check against the manifest' { cargo test -p art-server --lib setup::tests::the_release_staging_carries_every_bundled_file -- --ignored }
+        Invoke-Step 'bundle check against the manifest' { cargo test -p art-server --locked --lib setup::tests::the_release_staging_carries_every_bundled_file -- --ignored }
     }
     finally {
         Remove-Item Env:ART_RELEASE_STAGING
@@ -166,11 +166,11 @@ try {
     }
 
     if (-not (Test-Path (Join-Path $desktopRoot 'node_modules'))) {
-        Invoke-Step 'desktop npm ci' { npm --prefix $desktopRoot ci }
+        Invoke-Step 'desktop npm ci' { npm.cmd --prefix $desktopRoot ci }
     }
     Push-Location $desktopRoot
     try {
-        Invoke-Step 'tauri build' { npm exec tauri build -- --config $bundleConfigPath }
+        Invoke-Step 'tauri build' { npm.cmd exec -- tauri build --config $bundleConfigPath -- --locked }
     }
     finally {
         Pop-Location
