@@ -23,8 +23,10 @@ const sameGroupCursor = (a: PromptGroup, b: PromptGroup) => a.count === b.count 
 const sameOpaqueCursor = (a: string, b: string) => a === b;
 
 export default function LibraryPromptGroups({ query, onSelect }: Props) {
+  const { t } = useTranslation();
   const [view, setView] = useState<{ anchor: string; exactFilter: string } | null>(null);
-  const exactHolder = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const headingId = useId();
   const returnFocus = useRef<HTMLButtonElement | null>(null);
   const exactFilter = view?.exactFilter ?? serializePromptGroupsQuery(query);
   const readExact = useCallback((after: PromptGroup | undefined, signal: AbortSignal) =>
@@ -34,17 +36,22 @@ export default function LibraryPromptGroups({ query, onSelect }: Props) {
     if (view || !returnFocus.current) return;
     const target = returnFocus.current;
     returnFocus.current = null;
-    (target.isConnected ? target : exactHolder.current)?.focus();
+    const { activeElement, body } = target.ownerDocument;
+    if (activeElement?.isConnected && activeElement !== body) return;
+    (target.isConnected ? target : heading.current)?.focus();
   }, [view]);
 
   return <>
-    <div hidden={view !== null} ref={exactHolder} tabIndex={-1}>
+    <section hidden={view !== null} aria-labelledby={headingId}>
+      <h2 id={headingId} ref={heading} tabIndex={-1} className="sr-only focus:not-sr-only">
+        {t("library.promptGroups.prompts")}
+      </h2>
       <PromptGroupsResults key={exactFilter} readPage={readExact} sameCursor={sameGroupCursor} onSelect={onSelect}
         onSimilar={(anchor, trigger) => {
           returnFocus.current = trigger;
           setView({ anchor, exactFilter });
         }} />
-    </div>
+    </section>
     {view && <SimilarPrompts key={view.anchor} anchor={view.anchor} filter={serializeSimilarPromptGroupsQuery(query)}
       onBack={() => setView(null)} onSelect={onSelect} />}
   </>;
@@ -64,7 +71,12 @@ function SimilarPrompts({ anchor, filter, onBack, onSelect }: Omit<Props, "query
   const percent = useMemo(() => new Intl.NumberFormat(language, { style: "percent" }), [language]).format(threshold / 100);
   useLayoutEffect(() => { back.current?.focus(); }, []);
 
-  return <section className="lb-similar-prompts grid min-w-0 gap-3">
+  return <section className="lb-similar-prompts grid min-w-0 gap-3" onKeyDown={(event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onBack();
+  }}>
     <button ref={back} type="button" className="cr-chip min-h-11! justify-self-start" onClick={onBack}>
       {t("library.promptGroups.similarBack")}
     </button>
