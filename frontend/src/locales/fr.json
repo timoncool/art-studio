@@ -602,6 +602,7 @@
     "refused": "Impossible de mettre l’agrandissement en file."
   },
   "create": {
+    "previewWaiting": "En attente du premier aperçu",
     "install": {
       "expectedBytes": "Total {{total}}. Téléchargement {{download}}. Espace disque requis {{disk}}.",
       "unknownPart": "Le fichier requis {{id}} manque dans la liste des composants.",
@@ -1432,7 +1433,6 @@
       "placeholderVary": "Facultatif : quoi changer. Vide reprend la demande de l'image.",
       "placeholderRefine": "Que doit devenir l'image ? Vide reprend sa demande.",
       "startPicture": "Image de départ",
-      "firstPreview": "En attente du premier aperçu",
       "otherPicture": "Une autre image…",
       "strength": "Force",
       "needsPicture": "a besoin de votre image",
