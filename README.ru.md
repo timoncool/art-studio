@@ -14,13 +14,17 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
 [![В разработке](https://img.shields.io/badge/status-work_in_progress-f59e0b?style=flat-square)](#состояние-проекта)
 
-![Art Studio — создание изображения](docs/screenshots/wip-create.jpg)
-
 </div>
 
-> **В разработке.** Art Studio ещё не готова: разработка идёт открыто, код меняется каждый день, релизов пока не было.
+## WIP — ПРОЕКТ В РАЗРАБОТКЕ
+
+**НЕ УСТАНАВЛИВАЙТЕ ART STUDIO, ЕСЛИ НЕ ПОНИМАЕТЕ, ЧТО ДЕЛАЕТЕ.**
+
+> Art Studio ещё не готова: разработка идёт открыто, код меняется каждый день, релизов пока не было.
 > Не используйте студию для рабочих задач до первого релиза. На скриншоте — сборка для разработки с русским интерфейсом.
 > Скриншоты релизной сборки появятся вместе с первым релизом.
+
+![Art Studio — создание изображения](docs/screenshots/wip-create.jpg)
 
 ## Что такое Art Studio
 
