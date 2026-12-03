@@ -740,11 +740,39 @@ describe("revisioned canvas documents", () => {
       expect(container.querySelector('.cv-layer[data-current="true"] .cv-layer-name')?.textContent).toBe("Region result");
 
       const viewport = container.querySelector<HTMLElement>(".cv-viewport")!;
+      const rail = container.querySelector(".cv-rail .canvas-manual-rail")!;
+      expect(container.querySelectorAll(".canvas-manual-rail")).toHaveLength(1);
       viewport.focus();
       const hand = new KeyboardEvent("keydown", { key: "h", code: "KeyH", bubbles: true, cancelable: true });
       await act(async () => { viewport.dispatchEvent(hand); });
       expect(hand.defaultPrevented).toBe(true);
       expect(tab()).toMatchObject({ tool: "hand", activeLayerId: result.id });
+      await activate(namedButton("canvas.tool.rect"));
+      expect(tab()).toMatchObject({ tool: "rect", activeLayerId: result.id });
+      expect(container.querySelector(".canvas-manual-rail")).toBe(rail);
+
+      Object.defineProperties(viewport, { clientWidth: { value: 20 }, clientHeight: { value: 18 } });
+      vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 20, 18));
+      const capture = vi.fn();
+      const release = vi.fn();
+      Object.assign(viewport, { setPointerCapture: capture, hasPointerCapture: () => true, releasePointerCapture: release });
+      const touch = (target: Element, type: string) => target.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerType: "touch", isPrimary: true, pointerId: 7, clientX: 2, clientY: 3,
+      }));
+      const picture = viewport.querySelector(".cv-picture")!;
+      await act(async () => {
+        expect(touch(rail, "pointerdown")).toBe(true);
+        expect(touch(picture, "pointerdown")).toBe(false);
+      });
+      expect(capture).toHaveBeenCalledExactlyOnceWith(7);
+      expect(viewport.querySelector(".canvas-manual-preview")).not.toBeNull();
+      await act(async () => {
+        touch(viewport, "pointercancel");
+        touch(viewport, "pointerup");
+      });
+      expect(release).toHaveBeenCalledExactlyOnceWith(7);
+      expect(viewport.querySelector(".canvas-manual-preview")).toBeNull();
+      expect(tab().selection).toBeNull();
 
       await activate(namedButton("Hide Region result"));
       expect(tab().layers.find(layer => layer.id === id)?.visible).toBe(false);

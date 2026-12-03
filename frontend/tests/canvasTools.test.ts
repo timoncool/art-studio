@@ -274,6 +274,51 @@ describe("manual tools with a focused mock canvas host", () => {
     expect(setters.selection).not.toHaveBeenCalled();
   });
 
+  it.each(["unchanged", "deselect", "replace", "tab", "incarnation"])("orders queued Inverts with the selection scope %s", async (scope) => {
+    const { viewport, setters, host, change } = await mount("rect");
+    const initial = (await rectSelection({ x: 1, y: 1 }, { x: 3, y: 3 }, 6, 4))!;
+    const replacement = await rectSelection({ x: 3, y: 2 }, { x: 5, y: 4 }, 6, 4);
+    await act(async () => {
+      change({ selection: initial });
+      viewport.focus();
+    });
+
+    const toBlob = vi.mocked(HTMLCanvasElement.prototype.toBlob);
+    const encode = toBlob.getMockImplementation()!;
+    const encodesBefore = toBlob.mock.calls.length;
+    let finishEncoding!: () => void;
+    toBlob.mockImplementationOnce(function (this: HTMLCanvasElement, callback, type, quality) {
+      finishEncoding = () => encode.call(this, callback, type, quality);
+    });
+    await act(async () => {
+      key(viewport, "KeyI", "I", { ctrlKey: true, shiftKey: true });
+      key(viewport, "KeyI", "I", { ctrlKey: true, shiftKey: true });
+    });
+    expect(toBlob.mock.calls).toHaveLength(encodesBefore + 1);
+    expect(setters.selection).not.toHaveBeenCalled();
+
+    await act(async () => {
+      if (scope === "deselect") key(viewport, "KeyD", "d", { ctrlKey: true });
+      if (scope === "replace") change({ selection: replacement });
+      if (scope === "tab") change({ doc: { ...host().doc, id: "another tab" }, selection: null });
+      if (scope === "incarnation") change({ setSelection: vi.fn(), selection: null });
+    });
+    await act(async () => finishEncoding());
+
+    if (scope === "unchanged") {
+      expect(setters.selection).toHaveBeenCalledTimes(2);
+      const [inverted, restored] = setters.selection.mock.calls.map(([selection]) => coverage(selection!.mask));
+      expect(inverted).toEqual(coverage(initial.mask).map((row) => row.map((pixel) => 255 - pixel)));
+      expect(restored).toEqual(coverage(initial.mask));
+      expect(toBlob.mock.calls).toHaveLength(encodesBefore + 2);
+    } else {
+      expect(toBlob.mock.calls).toHaveLength(encodesBefore + 1);
+      expect(setters.selection.mock.calls).toEqual(scope === "deselect" ? [[null]] : []);
+      expect(host().selection).toBe(scope === "replace" ? replacement : null);
+      if (scope === "incarnation") expect(host().setSelection).not.toHaveBeenCalled();
+    }
+  });
+
   it.each(["brush", "pan", "tab"])("handles a switch to %s during selection encoding", async (destination) => {
     const { viewport, setters, host, change } = await mount("rect");
     const encode = vi.mocked(HTMLCanvasElement.prototype.toBlob).getMockImplementation()!;
@@ -303,6 +348,9 @@ describe("manual tools with a focused mock canvas host", () => {
   });
 
   it("discards superseded and cross-tab eyedropper results and reports transparent or failed samples", async () => {
+    const supports = vi.fn((property: string, value: string) =>
+      property === "color" && (value === "transparent" || /^#[\da-f]{6}$/i.test(value)));
+    vi.stubGlobal("CSS", { supports });
     const { viewport, options, sample, setters, host, change } = await mount("eyedropper");
     let resolveFirst!: (color: string) => void;
     const first = new Promise<string>((resolve) => { resolveFirst = resolve; });
@@ -325,11 +373,21 @@ describe("manual tools with a focused mock canvas host", () => {
     await act(async () => resolveStale("#00ff00"));
     expect(setters.brush).toHaveBeenCalledTimes(1);
 
-    sample.mockResolvedValueOnce("transparent").mockRejectedValueOnce(new Error("sample unavailable"));
+    sample.mockResolvedValueOnce("transparent").mockRejectedValueOnce(new Error("sample unavailable"))
+      .mockResolvedValueOnce("not-a-css-color");
+    const status = options.querySelector('[role="status"]');
     await act(async () => click(22));
-    expect(options.querySelector('[role="status"]')?.textContent).toContain("transparent");
+    expect(status?.textContent).toBe(en.canvas.tool.sampleTransparent);
+    await act(async () => click(18));
+    expect(status?.textContent).toBe(en.canvas.tool.sampleUnavailable);
+    expect(sample).toHaveBeenCalledTimes(4);
     await act(async () => click(22));
-    expect(options.querySelector('[role="status"]')?.textContent).toContain("No color");
+    expect(status?.textContent).toBe("The canvas operation failed: sample unavailable (canvas_operation_failed).");
+    await act(async () => click(22));
+    expect(supports).toHaveBeenCalledWith("color", "not-a-css-color");
+    expect(status?.textContent).toBe("The canvas operation failed: canvas_sample_color_invalid (canvas_operation_failed).");
+    expect(setters.brush).toHaveBeenCalledTimes(1);
+    expect(host().settings).toMatchObject({ foreground: "#ff0000", background: "#aabbcc" });
   });
 
   it("keeps typing and other areas independent, and returns from held Space on release, blur and tab switch", async () => {

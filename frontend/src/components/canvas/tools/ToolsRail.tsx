@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ArrowLeftRight, Brush, Eraser, Hand, Lasso, Move, Pipette, RotateCcw, SquareDashed } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Tip } from "../../Hint";
+import { ArtError } from "../../../lib/art";
 import { resolveKey } from "../../../lib/keymap";
 import { currentOverrides, hasHandler, isPaletteOpen, isRecording, useKeyAction, useKeymap, withKey } from "../../../lib/keyStore";
 import { modalOpen } from "../../../lib/modal";
@@ -50,7 +51,8 @@ const STATUS = {
   sampleTransparent: "canvas.tool.sampleTransparent",
   sampleUnavailable: "canvas.tool.sampleUnavailable",
 } as const;
-type Status = (typeof STATUS)[keyof typeof STATUS] | { selectionError: unknown };
+type Status = (typeof STATUS)[keyof typeof STATUS] | { selectionError: unknown } | { sampleError: unknown };
+type SelectionWork = { coverage: CanvasSelection | null; invertTail: Promise<void> | null };
 type BrushField = keyof typeof brushRange;
 const BRUSH_FIELDS: readonly BrushField[] = ["size", "hardness", "opacity"];
 const COLORS = ["foreground", "background"] as const;
@@ -84,18 +86,41 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
   const { t } = useTranslation();
   useKeymap();
   const latest = useRef(host);
-  const versions = useRef({ selection: 0, sample: 0 });
+  const versions = useRef({ sample: 0 });
+  const selectionWork = useRef<SelectionWork>({ coverage: host.selection, invertTail: null });
   const cancelGesture = useRef<(() => void) | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const { width, height } = host.doc;
   const { tool, temporaryPan, viewport } = host;
   const { rail, options } = slots;
-  useLayoutEffect(() => { latest.current = host; });
   useLayoutEffect(() => {
-    const requests = versions.current;
-    return () => { requests.selection++; };
-  }, [width, height]);
+    if (host.selection !== latest.current.selection && host.selection !== selectionWork.current.coverage) {
+      selectionWork.current = { coverage: host.selection, invertTail: null };
+    }
+    latest.current = host;
+  });
+  useLayoutEffect(() => {
+    return () => { selectionWork.current = { coverage: latest.current.selection, invertTail: null }; };
+  }, [viewport, width, height, host.setSelection]);
+
+  function replaceSelectionWork() {
+    const work: SelectionWork = { coverage: selectionWork.current.coverage, invertTail: null };
+    selectionWork.current = work;
+    return work;
+  }
+
+  function publishSelection(work: SelectionWork, result: CanvasSelection | null) {
+    const previous = work.coverage;
+    // The next Invert can run before the host renders this commit.
+    work.coverage = result;
+    try {
+      latest.current.setSelection(result);
+    } catch (error) {
+      work.coverage = previous;
+      throw error;
+    }
+  }
 
   function updateBrush(field: BrushField, value: number) {
     const clamped = brushValue(field, value);
@@ -115,20 +140,31 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
     latest.current.setBrush({ foreground: "#000000", background: "#ffffff" });
   }
 
-  async function selectCoverage(invert: boolean) {
-    cancelGesture.current?.();
-    const request = ++versions.current.selection;
-    const { selection, doc } = latest.current;
-    const matches = () => request === versions.current.selection && latest.current.selection?.mask === selection?.mask;
-    setStatus(null);
+  async function selectCoverage(work: SelectionWork, invert: boolean) {
+    if (selectionWork.current !== work) return;
+    const { doc } = latest.current;
+    const { coverage } = work;
     try {
-      const result = invert && selection
-        ? await selectionMask(selection.mask, doc.width, doc.height, true)
+      const result = invert && coverage
+        ? await selectionMask(coverage.mask, doc.width, doc.height, true)
         : await rectSelection({ x: 0, y: 0 }, { x: doc.width, y: doc.height }, doc.width, doc.height);
-      if (matches()) latest.current.setSelection(result);
+      if (selectionWork.current === work) publishSelection(work, result);
     } catch (error) {
-      if (matches()) setStatus(selectionFailure(error));
+      if (selectionWork.current === work) setStatus(selectionFailure(error));
     }
+  }
+
+  function invertSelection() {
+    cancelGesture.current?.();
+    setStatus(null);
+    const work = selectionWork.current.invertTail ? selectionWork.current : replaceSelectionWork();
+    const next = work.invertTail
+      ? work.invertTail.then(() => selectCoverage(work, true))
+      : selectCoverage(work, true);
+    work.invertTail = next;
+    void next.then(() => {
+      if (work.invertTail === next) work.invertTail = null;
+    });
   }
 
   useKeyAction("canvas-brush-smaller", () => updateBrush("size", latest.current.settings.size - 1));
@@ -137,13 +173,16 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
   useKeyAction("canvas-reset-colors", resetColors);
   useKeyAction("canvas-fit", () => latest.current.fit());
   useKeyAction("canvas-actual", () => latest.current.actual());
-  useKeyAction("canvas-select-all", () => { void selectCoverage(false); });
-  useKeyAction("canvas-select-invert", () => { void selectCoverage(true); });
+  useKeyAction("canvas-select-all", () => {
+    cancelGesture.current?.();
+    setStatus(null);
+    void selectCoverage(replaceSelectionWork(), false);
+  });
+  useKeyAction("canvas-select-invert", invertSelection);
   useKeyAction("canvas-select-none", () => {
     cancelGesture.current?.();
-    versions.current.selection++;
     setStatus(null);
-    latest.current.setSelection(null);
+    publishSelection(replaceSelectionWork(), null);
   });
 
   useLayoutEffect(() => {
@@ -246,21 +285,20 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
           if (!matches()) return;
           if (sampleTransparency(color)) setStatus(STATUS.sampleTransparent);
           else latest.current.setBrush({ foreground: color });
-        } catch {
-          if (matches()) setStatus(STATUS.sampleUnavailable);
+        } catch (error) {
+          if (matches()) setStatus({ sampleError: error });
         }
         return;
       }
 
-      const request = ++requests.selection;
-      const matches = () => request === requests.selection && latest.current.selection?.mask === current.selection?.mask;
+      const work = replaceSelectionWork();
       try {
         const result = gesture.tool === "rect"
           ? await rectSelection(gesture.points[0], point, width, height)
           : await lassoSelection([...gesture.points, point], width, height);
-        if (matches() && result) latest.current.setSelection(result);
+        if (selectionWork.current === work && result) publishSelection(work, result);
       } catch (error) {
-        if (matches()) setStatus(selectionFailure(error));
+        if (selectionWork.current === work) setStatus(selectionFailure(error));
       }
     }
 
@@ -292,8 +330,14 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
     else if (!visible || !["raster", "edit", "stroke"].includes(kind)) message = t("canvas.brush.unsupported", { name });
   } else if (tool === "eraser") message = t("canvas.brush.chooseLayer");
   if (status && typeof status !== "string") {
-    const { selectionError } = status;
-    if (selectionError instanceof SelectionMaskSizeError) {
+    if ("sampleError" in status) {
+      const { sampleError } = status;
+      message = t("canvas.error", {
+        code: sampleError instanceof ArtError ? sampleError.code : "canvas_operation_failed",
+        detail: sampleError instanceof Error ? sampleError.message : String(sampleError),
+      });
+    } else if (status.selectionError instanceof SelectionMaskSizeError) {
+      const { selectionError } = status;
       const { actual, expected } = selectionError;
       message = t("canvas.tool.selectionSizeMismatch", {
         actualWidth: actual.width, actualHeight: actual.height,
