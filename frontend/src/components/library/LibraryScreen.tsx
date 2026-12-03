@@ -29,7 +29,7 @@ import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGaller
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
 import { itemOfWork } from "../viewer/lightboxLogic";
-import { repeatSettings } from "../viewer/repeat";
+import { repeatSavedUpscale, repeatSettings } from "../viewer/repeat";
 import "./library.css";
 
 // Only the latest "use its prompt" press of any row may fill the form.
@@ -473,7 +473,14 @@ export default function LibraryScreen() {
             <LibraryTrashNotice store={useLibraryTrash}
               beforeAction={() => document.activeElement?.closest<HTMLElement>('[role="dialog"]')?.focus()} />
           </div>}
-          steps={{ repeat: async (work, part) => { const reason = await repeatSettings(work, part); if (reason === null) { close(); setSection("create"); } return reason; } }}
+          steps={{
+            replayUpscale: repeatSavedUpscale,
+            repeat: async (work, part) => {
+              const reason = await repeatSettings(work, part);
+              if (reason === null) { close(); setSection("create"); }
+              return reason;
+            },
+          }}
           actions={(item) => {
             const work = viewing.works.find((one) => one.id === item.id);
             return work ? <LibraryActions key={work.id} work={work} /> : null;

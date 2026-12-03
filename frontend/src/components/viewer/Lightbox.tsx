@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutE
 import { createPortal } from "react-dom";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Columns2, Download, Expand, Film, Maximize, Maximize2, Minimize, PanelRight, Pause, Play, Repeat2, Sparkles, SquareDashedMousePointer, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns2, Copy, Download, Expand, Film, Maximize, Maximize2, Minimize, PanelRight, Pause, Play, Repeat2, Sparkles, SquareDashedMousePointer, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from "react-zoom-pan-pinch";
 import { art, type Work } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
@@ -19,6 +19,7 @@ import {
   type KeyAction, type LightboxItem,
 } from "./lightboxLogic";
 import type { RecallPart } from "../create/createLogic";
+import { isAdvancedUpscaleRecipe } from "../upscale/upscaleState";
 import type { CompareMode } from "./viewerLogic";
 import "./lightbox.css";
 import "./slideshow.css";
@@ -248,6 +249,7 @@ export type ViewerSteps = {
   upscaleWhy?: (item: LightboxItem) => ParseKeys | null;
   /** Repeats the settings; the key of the reason when it cannot, null when done. */
   repeat?: (work: Work, part: RecallPart) => Promise<ParseKeys | null>;
+  replayUpscale?: (id: string, work: Work) => Promise<boolean>;
 };
 
 export type LightboxProps = {
@@ -296,6 +298,8 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const [strip, setStrip] = useState(true);
   const [holding, setHolding] = useState(false);
   const [say, setSay] = useState<string | null>(null);
+  const replaying = useRef(false);
+  const [replayPending, setReplayPending] = useState(false);
   const [menu, setMenu] = useState(false);
   const [playingFrom, setPlayingFrom] = useState<string | null>(null);
   const menuBox = useRef<HTMLDivElement>(null);
@@ -441,6 +445,20 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     const reason = await steps.repeat(info.work, part);
     setSay(t(reason ?? "viewer.steps.repeated"));
   };
+  const replayWork = local && info.work?.id === currentId && isAdvancedUpscaleRecipe(info.work.recipe) ? info.work : null;
+  const replay = async () => {
+    if (!steps?.replayUpscale || !replayWork || replaying.current) return;
+    replaying.current = true;
+    setSay(null);
+    setReplayPending(true);
+    try {
+      const queued = await steps.replayUpscale(currentId, replayWork);
+      setSay(t(queued ? "viewer.steps.replayUpscaleQueued" : "viewer.steps.replayUpscaleFailed"));
+    } finally {
+      replaying.current = false;
+      setReplayPending(false);
+    }
+  };
   const upscaleWhy = item && steps?.upscaleWhy ? steps.upscaleWhy(item) : null;
   const editCanvas = () => {
     if (!item || !local) return;
@@ -512,6 +530,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const scaleAction = scale.zoomed ? "viewer-fit" : "viewer-actual";
   const scaleLabel = t(`keys.action.${scaleAction}`);
   const slideshowLabel = t(playing ? "viewer.slideshow.pause" : "viewer.slideshow.start");
+  const announcement = replayPending ? t("viewer.steps.replayUpscalePending") : say;
   const refuse = (reason: string) => (event: { preventDefault: () => void }) => { event.preventDefault(); setSay(reason); };
   return createPortal(
     <div ref={root} className={`lx-overlay${panel ? " with-panel" : ""}`} role="dialog" aria-modal="true" aria-label={item.prompt || t("viewer.title")} tabIndex={-1}>
@@ -534,6 +553,13 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
                 <button type="button" className="lx-step" aria-label={t("create.upscale")} aria-disabled={!steps.upscale || !!upscaleWhy} title={upscaleWhy ? t(upscaleWhy) : steps.upscale ? withKey(t("create.upscale"), "viewer-upscale") : t("viewer.steps.openInCreate")} onClick={upscale}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
                 <button type="button" className="lx-step" aria-label={t("viewer.steps.asReference")} aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
                 <button type="button" className="lx-step" aria-label={t("viewer.steps.asControl")} aria-disabled="true" title={t("viewer.steps.stage6")} onClick={refuse(t("viewer.steps.stage6"))}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>
+                {steps.replayUpscale && replayWork && (
+                  <button type="button" className="lx-step" aria-label={t("create.launch.repeatExactly")} aria-disabled={replayPending}
+                    title={t("create.launch.repeatExactly")} onClick={() => void replay()}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+                    }}><Copy size={16} aria-hidden="true" /><span>{t("create.launch.repeatExactly")}</span></button>
+                )}
                 <div className="lx-menu-wrap" ref={menuBox}>
                   <button type="button" className="lx-step" aria-label={t("viewer.steps.repeat")} aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? t("viewer.steps.repeat") : repeatWhy} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(repeatWhy)}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
                   {menu && (
@@ -547,7 +573,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
               </>}
             </div>
           )}
-          {say && <p className="lx-say" role="status">{say}</p>}
+          {(steps?.replayUpscale || announcement) && <p className={announcement ? "lx-say" : "sr-only"} role="status">{announcement}</p>}
           <div className="lx-toolbar">
             {!item.remote && <a className="lx-btn" href={art.fileUrl(item.id)} download={`${item.id}.png`} title={t("viewer.download")} aria-label={t("viewer.download")}><Download size={18} /></a>}
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomOut"), "viewer-zoom-out")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>

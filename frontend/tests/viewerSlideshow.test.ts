@@ -6,11 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Lightbox, { type ViewerSteps } from "../src/components/viewer/Lightbox";
 import type { LightboxItem } from "../src/components/viewer/lightboxLogic";
 import { nextSlideId } from "../src/components/viewer/slideshow";
+import type { Work } from "../src/lib/art";
 import en from "../src/locales/en.json";
 
+const workState = vi.hoisted(() => ({ work: { recipe: {} } as Work | null }));
 vi.mock("../src/components/viewer/Details", () => ({ default: () => null }));
 vi.mock("../src/components/viewer/useWork", () => ({
-  useWork: () => ({ work: { recipe: {} }, error: null, reload: () => undefined }),
+  useWork: () => ({ work: workState.work, error: null, reload: () => undefined }),
 }));
 
 const local = ["a", "b", "c"].map((id) => ({ id, prompt: id, width: 64, height: 64 }));
@@ -20,6 +22,7 @@ let root: Root | undefined;
 let host: HTMLDivElement;
 
 beforeEach(() => {
+  workState.work = { recipe: {} } as Work;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("fetch", () => new Promise(() => {}));
@@ -80,6 +83,55 @@ const tick = (milliseconds: number) => act(async () => vi.advanceTimersByTimeAsy
 const key = (key: string, code = key) => act(async () => window.dispatchEvent(new KeyboardEvent("keydown", {
   key, code, bubbles: true, cancelable: true,
 })));
+
+describe("exact replay of a saved Upscale in the Library viewer", () => {
+  const exact = () => named(en.create.launch.repeatExactly);
+  const tagged = { id: local[0].id, recipe: { kind: "image_upscale" } } as unknown as Work;
+  const status = () => document.querySelector(".lx-say[role=status]")?.textContent;
+
+  it.each([true, false])("announces the queue result %s and guards a pending submission", async (queued) => {
+    workState.work = tagged;
+    let answer!: (queued: boolean) => void;
+    const replayUpscale = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+    const repeat = vi.fn(async () => null);
+    const { changed, closed } = await mount(local, { replayUpscale, repeat });
+
+    const button = exact()!;
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    for (const [keyboardKey, code] of [["Enter", "Enter"], [" ", "Space"]]) {
+      const event = new KeyboardEvent("keydown", { key: keyboardKey, code, bubbles: true, cancelable: true });
+      button.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    await act(async () => { button.click(); button.click(); });
+    expect(replayUpscale).toHaveBeenCalledExactlyOnceWith(tagged.id, tagged);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(status()).toBe(en.viewer.steps.replayUpscalePending);
+
+    await act(async () => answer(queued));
+    expect(button.getAttribute("aria-disabled")).toBe("false");
+    expect(status()).toBe(queued ? en.viewer.steps.replayUpscaleQueued : en.viewer.steps.replayUpscaleFailed);
+    expect(document.activeElement).toBe(button);
+    expect(repeat).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["loading", local, null, true],
+    ["untagged", local, { ...tagged, recipe: { model: "legacy" } }, true],
+    ["mismatched ID", local, { ...tagged, id: "other" }, true],
+    ["remote", [{ ...remote, id: tagged.id }], tagged, true],
+    ["without Library opt-in", local, tagged, false],
+  ] as const)("hides the exact action for %s", async (_case, items, work, enabled) => {
+    workState.work = work;
+    const replayUpscale = vi.fn(async () => true);
+    await mount([...items], { replayUpscale: enabled ? replayUpscale : undefined, repeat: async () => null });
+    expect(exact()).toBeNull();
+    expect(replayUpscale).not.toHaveBeenCalled();
+  });
+});
 
 describe("Upscale from the viewer", () => {
   it.each(["button", "shortcut"])("closes the viewer and restores focus after a successful %s", async (entry) => {
