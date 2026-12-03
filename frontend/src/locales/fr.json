@@ -1486,6 +1486,11 @@
     "retry": "Réessayer"
   },
   "library": {
+    "stacks": {
+      "toggle": "Regrouper par description",
+      "expand": "Développer la pile · {{number}}",
+      "disband": "Dissocier la pile"
+    },
     "sort": {
       "label": "Ordre",
       "recent": "Plus récentes d’abord",

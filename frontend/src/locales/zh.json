@@ -1458,6 +1458,11 @@
     "retry": "重试"
   },
   "library": {
+    "stacks": {
+      "toggle": "按提示词分组",
+      "expand": "展开堆叠 · {{number}}",
+      "disband": "取消堆叠"
+    },
     "sort": {
       "label": "排序",
       "recent": "最新优先",

@@ -1472,6 +1472,11 @@
     "retry": "Try again"
   },
   "library": {
+    "stacks": {
+      "toggle": "Group by prompt",
+      "expand": "Expand stack · {{number}}",
+      "disband": "Disband stack"
+    },
     "sort": {
       "label": "Order",
       "recent": "Newest first",
