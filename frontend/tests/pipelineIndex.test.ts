@@ -232,11 +232,11 @@ describe("creating a scenario draft", () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
-  it("retains the typed name and previous list when the server rejects the draft, then retries the same POST", async () => {
+  it("retains the typed name and previous list when the server rejects the draft, then submits the corrected name explicitly", async () => {
     const name = "New draft";
     request.mockResolvedValueOnce(answer({ pipelines: [first] }))
-      .mockResolvedValueOnce(answer({ error: "pipeline_invalid", detail: "Internal detail" }, 400))
-      .mockResolvedValueOnce(answer(pipeline("new-draft", name), 201));
+      .mockResolvedValueOnce(answer({ error: "pipeline_invalid", detail: "Invalid pipeline definition: name" }, 400))
+      .mockResolvedValueOnce(answer(pipeline("new-draft", "Corrected draft"), 201));
     await mount();
     await keyboardClick(button(text.newDraft));
     typeName(name);
@@ -244,12 +244,19 @@ describe("creating a scenario draft", () => {
     expect(alert()).toBe(text.draftRejected);
     expect(nameField().value).toBe(name);
     expect(document.activeElement).toBe(nameField());
+    expect(nameField().getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(nameField().getAttribute("aria-describedby")!)?.textContent).toBe(text.draftRejected);
     expect(button(first.name)).toBeDefined();
 
+    typeName("Corrected draft");
+    expect(alert()).toBeUndefined();
+    expect(nameField().hasAttribute("aria-invalid")).toBe(false);
+    expect(nameField().hasAttribute("aria-describedby")).toBe(false);
+    expect(request).toHaveBeenCalledTimes(2);
     await keyboardClick(button(text.draftCreate));
     expect(request.mock.calls.map(([, init]) => init.method)).toEqual(["GET", "POST", "POST"]);
-    expect(request.mock.calls[2][1].body).toBe(request.mock.calls[1][1].body);
-    expect(heading()).toBe(name);
+    expect(JSON.parse(String(request.mock.calls[2][1].body))).toEqual({ name: "Corrected draft", steps: [], pins: [] });
+    expect(heading()).toBe("Corrected draft");
   });
 
   it("refreshes after a lost POST response without sending an accidental second POST", async () => {

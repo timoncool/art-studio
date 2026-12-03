@@ -52,6 +52,7 @@ export default function PipelineIndex() {
   const renameNameId = useId();
   const renameIssueId = useId();
   const draftOpen = draft !== null;
+  const draftRejected = draft?.phase === "rejected";
   const waiting = draft?.phase === "saving" || draft?.phase === "refreshing";
   const needsRefresh = draft?.phase === "uncertain" || draft?.phase === "refreshFailed";
   const name = draft?.name.trim() ?? "";
@@ -109,6 +110,10 @@ export default function PipelineIndex() {
       draftButton.current?.focus();
     }
   }, [draftOpen]);
+
+  useLayoutEffect(() => {
+    if (draftRejected) draftInput.current?.focus();
+  }, [draftRejected]);
 
   useLayoutEffect(() => {
     if (renameOpen) renameInput.current?.focus();
@@ -212,7 +217,7 @@ export default function PipelineIndex() {
       if (request.signal.aborted) return;
       const rejected = error instanceof ApiError && error.code === "pipeline_invalid";
       setDraft({ ...draft, phase: rejected ? "rejected" : "uncertain" });
-      draftInput.current?.focus();
+      if (!rejected) draftInput.current?.focus();
     } finally {
       if (draftRequest.current === request) draftRequest.current = null;
     }
@@ -237,7 +242,8 @@ export default function PipelineIndex() {
   }
 
   const panel = "rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]";
-  const draftMessage = draft?.phase === "rejected" ? t("scenarios.draftRejected")
+  const draftNameInvalid = nameTooLong || draftRejected;
+  const draftMessage = draftRejected ? t("scenarios.draftRejected")
     : draft?.phase === "uncertain" ? t("scenarios.draftUnconfirmed")
     : draft?.phase === "refreshFailed" ? t("scenarios.draftRefreshFailed")
     : null;
@@ -357,14 +363,18 @@ export default function PipelineIndex() {
                   {t("scenarios.draftName")}
                   <input
                     id={draftNameId} ref={draftInput} type="text" className="cr-input" value={draft.name} required readOnly={waiting}
-                    aria-invalid={nameTooLong || undefined} aria-describedby={nameTooLong ? draftIssueId : undefined}
+                    aria-invalid={draftNameInvalid || undefined} aria-describedby={draftNameInvalid ? draftIssueId : undefined}
                     onChange={(event) => setDraft({
                       name: event.currentTarget.value, phase: draft.phase === "rejected" ? "editing" : draft.phase,
                     })}
                   />
                 </label>
                 {nameTooLong && <p id={draftIssueId} className="cr-note warn">{t("scenarios.draftNameInvalid")}</p>}
-                {draftMessage && <p role="alert" className="cr-note warn">{draftMessage}</p>}
+                {draftMessage && (
+                  <p id={draftRejected && !nameTooLong ? draftIssueId : undefined} role="alert" className="cr-note warn">
+                    {draftMessage}
+                  </p>
+                )}
                 <div role="status" className={draft.phase === "review" ? "cr-note" : "sr-only"}>
                   {draft.phase === "review" ? t("scenarios.draftReview")
                     : draft.phase === "saving" ? t("scenarios.draftCreating")
