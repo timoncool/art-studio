@@ -126,8 +126,8 @@ pub async fn select_model(State(st): State<AppState>, Json(body): Json<Value>) -
             }).await;
             return match result {
                 Ok(Ok(settings)) => Json(settings).into_response(),
-                Ok(Err(PartSelectionError::Slot)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid_part_slot", "code": "invalid_part_slot" }))).into_response(),
-                Ok(Err(PartSelectionError::Candidate)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid_part_candidate", "code": "invalid_part_candidate" }))).into_response(),
+                Ok(Err(PartSelectionError::Slot)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid_part_slot", "code": "invalid_part_slot", "detail": t!("engine-part-slot-invalid") }))).into_response(),
+                Ok(Err(PartSelectionError::Candidate)) => (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid_part_candidate", "code": "invalid_part_candidate", "detail": t!("engine-part-candidate-invalid") }))).into_response(),
                 Ok(Err(PartSelectionError::Write(error))) => super::setup_api::internal_error(error.to_string()),
                 Err(error) => super::setup_api::internal_error(error.to_string()),
             };

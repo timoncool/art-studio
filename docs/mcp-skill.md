@@ -45,6 +45,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   - `works_prompts_list` groups matching works by exact prompt. Blank prompts are omitted. Groups are
     ordered by count descending, then by exact prompt text. To continue, pass `next.count` as
     `after_count` and `next.prompt` as `after_prompt`. Keep the same work filters.
+- Model parts: `settings_set` accepts `part.<family>.<slot>`. Set it to `auto` or to a `selection_id` from
+  that slot’s choices in `families_list`. If the selected file goes away, select an available part or reset to `auto`.
 - Saved scenarios: `pipelines_list`, `pipeline_get`, `pipeline_create` and `pipeline_update`. Updates require the current
   revision. Definitions store steps and pins and have no execution command.
 - Profile policy: `cloud_policy_get` and `cloud_policy_set` store the chosen routes for Create, Edit and Upscale.
