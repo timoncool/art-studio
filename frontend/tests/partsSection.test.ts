@@ -4,6 +4,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MissingModelPart, ModelCard } from "../src/lib/art";
+import { SELECTION_CHANGED } from "../src/lib/api";
 import type { FamilyView, Overview, PartFile } from "../src/lib/families";
 import { launchProblems, type Fixes, type LaunchState } from "../src/components/create/launch";
 import { problemsOf, useSections } from "../src/components/create/sections";
@@ -11,6 +12,7 @@ import { section } from "../src/components/create/sections/parts";
 import Body from "../src/components/create/sections/parts/Body";
 import en from "../src/locales/en.json";
 import { useFamilies } from "../src/components/models/familiesStore";
+import { ConsentDialog } from "../src/components/models/FamilyBits";
 import { useCreate } from "../src/components/create/createStore";
 import { useReplanOnSettings } from "../src/components/create/useReplan";
 
@@ -155,7 +157,7 @@ describe("saved component choices", () => {
       return null;
     }
     const render = (model: ModelCard) => root.render(createElement(I18nextProvider, { i18n },
-      createElement(Body, { model }), createElement(Replan)));
+      createElement(Body, { model }), createElement(Replan), createElement(ConsentDialog, { onStarted: () => undefined })));
     try {
       await act(async () => { render(affected); });
       await run(host, render);
@@ -169,11 +171,19 @@ describe("saved component choices", () => {
   function mockService(fail = false, waitForSave?: Promise<void>) {
     const selection: Record<string, string> = { [previewKey]: absentPreviewId, [encoderKey]: savedEncoderId, [quantKey]: "Q4" };
     const posts: unknown[] = [];
+    const installPosts: unknown[] = [];
     const settings = vi.fn(() => Response.json({ selection }));
     const models = vi.fn(() => Response.json({ models: [healthy] }));
+    const catalogue = { ...overview, offline: false, families: [selectable, { ...selectable, id: "other" }] };
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       if (url.endsWith("/engine/settings")) return settings();
       if (url.endsWith("/models")) return models();
+      if (url.endsWith("/families")) return Response.json(catalogue);
+      if (url.endsWith("/setup/status")) return Response.json({ components: [] });
+      if (url.endsWith("/families/install") && init?.method === "POST") {
+        installPosts.push(JSON.parse(String(init.body)));
+        return Response.json({ installed: true, outdated: { files: [], text: null }, wont_run: [] });
+      }
       if (url.endsWith("/engine/select") && init?.method === "POST") {
         const body: { key: string; value: string } = JSON.parse(String(init.body));
         posts.push(body);
@@ -185,8 +195,8 @@ describe("saved component choices", () => {
       }
       throw new Error(`Unexpected request ${url}`);
     }));
-    useFamilies.setState({ overview: { ...overview, families: [selectable, { ...selectable, id: "other" }] } });
-    return { selection, posts, settings, models };
+    useFamilies.setState({ overview: catalogue });
+    return { selection, posts, settings, models, installPosts };
   }
 
   it("shows a missing optional saved choice, and Auto recovers only that slot and rereads settings and the plan", async () => {
@@ -340,6 +350,120 @@ describe("saved component choices", () => {
       expect(host.querySelector("section[aria-labelledby]")).toBeNull();
       expect(problemsOf(engineOnly, [section])).toEqual([]);
       expect(section.summary?.(engineOnly)).toBeNull();
+    });
+  });
+
+  const action = { family: "fam", quant: "Q8_EFFECTIVE", only: ["published-decoder-q8"] as [string], bytes: 512 };
+  const missingWithAction: MissingModelPart = { ...savedPreview, reason: "missing_file", download: action };
+  const withAction: ModelCard = { ...affected, model_parts: { quant: action.quant, missing: [missingWithAction] } };
+  const offerButton = (host: HTMLDivElement) => host.querySelector<HTMLButtonElement>("section[aria-labelledby] li button");
+  const confirmButton = (host: HTMLDivElement) => Array.from(host.querySelectorAll<HTMLButtonElement>("[role='alertdialog'] button"))
+    .find((button) => button.textContent === en.setup.downloadOne);
+
+  it("opens the standard confirmation and posts only the offered family, effective quant and file upon consent", async () => {
+    const service = mockService();
+    await mount(async (host, render) => {
+      await act(async () => { render(withAction); });
+      expect(service.installPosts).toEqual([]);
+      expect(useFamilies.getState().asking).toBeNull();
+      const button = offerButton(host);
+      expect(button?.getAttribute("aria-label")).toContain(missingWithAction.label);
+      await act(async () => { button!.click(); });
+      expect(confirmButton(host)?.disabled).toBe(false);
+      expect(service.installPosts).toEqual([]);
+      expect(useFamilies.getState().asking).toMatchObject({
+        ask: { family: "fam", quant: "Q8_EFFECTIVE", only: ["published-decoder-q8"] },
+        bytes: 512, exact: true, files: [missingWithAction.label], modelTerms: [{ id: "fam" }],
+      });
+
+      await act(async () => { confirmButton(host)!.click(); });
+
+      expect(service.installPosts).toEqual([{ family: "fam", quant: "Q8_EFFECTIVE", only: ["published-decoder-q8"] }]);
+      expect(useFamilies.getState().asking).toBeNull();
+    });
+  });
+
+  it("keeps missing, malformed, blocked and offline actions unavailable without a whole-family fallback", async () => {
+    const service = mockService();
+    await mount(async (host, render) => {
+      const invalid: Array<MissingModelPart["download"] | { only: string[] }> = [
+        null, { ...action, family: "other" }, { ...action, quant: "Q4" }, { ...action, only: [] },
+        { ...action, only: [action.only[0], "second-file"] }, { ...action, only: ["models/private-file"] }, { ...action, bytes: -1 },
+      ];
+      for (const offer of invalid) {
+        const part = { ...missingWithAction, download: offer as MissingModelPart["download"] };
+        await act(async () => { render({ ...withAction, model_parts: { quant: action.quant, missing: [part] } }); });
+        expect(offerButton(host)).toBeNull();
+      }
+      const blocked: MissingModelPart = { ...missingWithAction, reason: "unrecognised" };
+      await act(async () => { render({ ...withAction, model_parts: { quant: action.quant, missing: [blocked] } }); });
+      expect(offerButton(host)).toBeNull();
+      await act(async () => {
+        useFamilies.setState(({ overview }) => ({ overview: { ...overview!, offline: true } }));
+        render(withAction);
+      });
+      expect(offerButton(host)).toBeNull();
+      expect(host.querySelector("select option[value='auto']")).not.toBeNull();
+      expect(useFamilies.getState().asking).toBeNull();
+      expect(service.installPosts).toEqual([]);
+    });
+  });
+
+  it("discards an open download question if the selected model or effective quant changes before consent", async () => {
+    const service = mockService();
+    const original = useCreate.getState();
+    const other = { ...healthy, id: "other-model", family: "other" };
+    const changed = { ...withAction, model_parts: { quant: "Q4", missing: [missingWithAction] } };
+    useCreate.setState({ modelId: withAction.id, models: [withAction, other] });
+    try {
+      await mount(async (host, render) => {
+        await act(async () => { render(withAction); });
+        await act(async () => { offerButton(host)!.click(); });
+        const first = confirmButton(host)!;
+        await act(async () => {
+          useCreate.setState({ models: [changed, other] });
+          first.click();
+          render(changed);
+        });
+        expect(confirmButton(host)).toBeUndefined();
+        expect(offerButton(host)).toBeNull();
+
+        await act(async () => {
+          useCreate.setState({ models: [withAction, other] });
+          render(withAction);
+        });
+        await act(async () => { offerButton(host)!.click(); });
+        const second = confirmButton(host)!;
+        await act(async () => {
+          useCreate.setState({ modelId: other.id });
+          second.click();
+          render(other);
+        });
+        expect(confirmButton(host)).toBeUndefined();
+        expect(useFamilies.getState().asking).toBeNull();
+        expect(service.installPosts).toEqual([]);
+      });
+    } finally {
+      useCreate.setState(original);
+    }
+  });
+
+  it("withdraws old offers as soon as settings change, before updated model cards arrive", async () => {
+    const service = mockService();
+    await mount(async (host, render) => {
+      await act(async () => { render(withAction); });
+      await act(async () => { offerButton(host)!.click(); });
+      const oldConfirm = confirmButton(host)!;
+      await act(async () => {
+        window.dispatchEvent(new Event(SELECTION_CHANGED));
+        oldConfirm.click();
+      });
+      expect(confirmButton(host)).toBeUndefined();
+      expect(offerButton(host)).toBeNull();
+      expect(service.installPosts).toEqual([]);
+      const refreshed = { ...withAction, model_parts: { quant: action.quant, missing: [missingWithAction] } };
+      await act(async () => { render(refreshed); });
+      expect(offerButton(host)).not.toBeNull();
     });
   });
 

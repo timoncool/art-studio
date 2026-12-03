@@ -1,11 +1,12 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download } from "lucide-react";
 import { api, SELECTION_CHANGED, slot, type Selection } from "../../../../lib/api";
 import { art, type MissingModelPart, type ModelCard } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
 import type { FamilyView, PartFile } from "../../../../lib/families";
-import { absent, engineBytes, engineNeed, familyOf, fitOf, leastGb, slotChoices, sumBytes, wantedOf } from "../../../models/familiesLogic";
+import { SETTINGS_CHANGED } from "../../../../lib/mcpBridge";
+import { absent, engineBytes, engineNeed, familyOf, fitOf, leastGb, slotChoices, sumBytes, wantedOf, type Consent } from "../../../models/familiesLogic";
 import { useFamilies } from "../../../models/familiesStore";
 import { CatalogueState, PartsList } from "../../../models/FamilyBits";
 import StatusLine from "../../../models/StatusLine";
@@ -34,9 +35,95 @@ async function refreshModelCards() {
   if (request === modelRead) useCreate.setState({ models });
 }
 
-function MissingParts({ parts }: { parts: NonNullable<ModelCard["model_parts"]> }) {
+type PartDownload = NonNullable<MissingModelPart["download"]>;
+type DownloadQuestion = { consent: Consent; modelId: string; slot: string; download: PartDownload };
+
+function exactDownload(model: ModelCard, part: MissingModelPart): PartDownload | null {
+  const offer = part.download;
+  const quant = model.model_parts?.quant;
+  if (model.place !== "local" || part.reason !== "missing_file" || !offer || typeof quant !== "string" || !quant || quant !== quant.trim() || quant === "auto") return null;
+  if (model.unavailable && model.unavailable.code !== "not_installed") return null;
+  if (offer.family !== model.family || offer.quant !== quant || !Array.isArray(offer.only) || offer.only.length !== 1) return null;
+  const [file] = offer.only;
+  if (typeof file !== "string" || file.length === 0 || file.length > 96 || /[^a-z0-9_.-]/.test(file)) return null;
+  if (!Number.isSafeInteger(offer.bytes) || offer.bytes <= 0) return null;
+  return { family: offer.family, quant, only: [file], bytes: offer.bytes };
+}
+
+function stillOffered(model: ModelCard | undefined, request: DownloadQuestion) {
+  if (!model || model.id !== request.modelId) return false;
+  const part = model.model_parts?.missing.find((item) => item.slot === request.slot);
+  const download = part && exactDownload(model, part);
+  return !!download && download.family === request.download.family && download.quant === request.download.quant
+    && download.only[0] === request.download.only[0] && download.bytes === request.download.bytes;
+}
+
+function clearQuestion(pending: { current: DownloadQuestion | null }) {
+  const question = pending.current;
+  pending.current = null;
+  const state = useFamilies.getState();
+  if (question && state.asking === question.consent && !state.starting) state.ask(null);
+}
+
+function MissingParts({ model, parts }: { model: ModelCard; parts: NonNullable<ModelCard["model_parts"]> }) {
   const { t } = useTranslation();
   const id = useId();
+  const overview = useFamilies((state) => state.overview);
+  const [staleParts, setStaleParts] = useState<ModelCard["model_parts"]>();
+  const invalidated = useRef<ModelCard["model_parts"]>(undefined);
+  const online = !!overview && !overview.offline && !!familyOf(overview, model.family) && staleParts !== parts;
+  const pending = useRef<DownloadQuestion | null>(null);
+  useLayoutEffect(() => {
+    const checkModel = useCreate.subscribe((next, before) => {
+      if ((next.modelId !== before.modelId || next.models !== before.models) && pending.current
+        && !stillOffered(next.models.find((card) => card.id === next.modelId), pending.current)) clearQuestion(pending);
+    });
+    const checkCatalogue = useFamilies.subscribe(({ overview, asking, starting }) => {
+      const question = pending.current;
+      if (!question) return;
+      if (asking !== question.consent || starting) pending.current = null;
+      else if (overview?.offline || !familyOf(overview, question.download.family)) clearQuestion(pending);
+    });
+    return () => { checkModel(); checkCatalogue(); clearQuestion(pending); };
+  }, []);
+  useLayoutEffect(() => {
+    if (pending.current && !stillOffered(model, pending.current)) clearQuestion(pending);
+  }, [model]);
+  useLayoutEffect(() => {
+    const invalidate = () => {
+      invalidated.current = parts;
+      setStaleParts(parts);
+      clearQuestion(pending);
+      void refreshModelCards().catch(() => undefined);
+    };
+    window.addEventListener(SELECTION_CHANGED, invalidate);
+    window.addEventListener(SETTINGS_CHANGED, invalidate);
+    return () => {
+      window.removeEventListener(SELECTION_CHANGED, invalidate);
+      window.removeEventListener(SETTINGS_CHANGED, invalidate);
+    };
+  }, [parts]);
+
+  const askForPart = (part: MissingModelPart) => {
+    if (invalidated.current === parts) return;
+    const download = exactDownload(model, part);
+    const catalogue = useFamilies.getState();
+    const family = download && familyOf(catalogue.overview, download.family);
+    if (!download || !family || !catalogue.overview || catalogue.overview.offline || catalogue.starting) return;
+    const { id, name, licence, access, original_access } = family;
+    const { bytes, ...ask } = download;
+    const free = catalogue.overview.free_bytes;
+    const consent: Consent = {
+      ask, bytes, free, name: part.label, fits: free === null ? null : bytes <= free,
+      files: [part.label], exact: true, modelTerms: [{ id, name, licence, access, original_access }],
+    };
+    const question = { consent, modelId: model.id, slot: part.slot, download };
+    const current = useCreate.getState();
+    if (current.modelId && !stillOffered(current.models.find((card) => card.id === current.modelId), question)) return;
+    pending.current = question;
+    catalogue.ask(consent);
+  };
+
   const required = parts.missing.filter((part) => part.requirement !== "optional");
   const optional = parts.missing.filter((part) => part.requirement === "optional");
   const rows = (items: MissingModelPart[], heading: "diagnosisRequired" | "diagnosisOptional") => items.length > 0 && (
@@ -44,9 +131,21 @@ function MissingParts({ parts }: { parts: NonNullable<ModelCard["model_parts"]> 
       <h4 className="cr-note" id={`${id}-${heading}`}>{t(`create.parts.${heading}`)}</h4>
       {items.some((part) => part.requirement === "one_of") && <p className="cr-note">{t("create.parts.diagnosisOneOf")}</p>}
       <ul className="fm-parts">
-        {items.map((part) => (
-          <li key={part.slot} className="absent">{t(`create.parts.diagnosisReason.${part.reason}`, { name: part.label })}</li>
-        ))}
+        {items.map((part) => {
+          const download = online && exactDownload(model, part);
+          const size = download ? fmtBytes(download.bytes) : "";
+          return (
+            <li key={part.slot} className="absent flex-wrap">
+              {t(`create.parts.diagnosisReason.${part.reason}`, { name: part.label })}
+              {download && (
+                <button type="button" className="cr-chip" aria-label={t("create.parts.downloadPart", { name: part.label, size })}
+                  onClick={() => askForPart(part)}>
+                  <Download size={14} />{t("create.parts.fix", { size })}
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -102,7 +201,7 @@ function PartPickers({ family, catalogue, diagnostics }: {
         setSelection((before) => ({ ...before, [key]: slot(saved, key) }));
         setChanges((before) => ({ ...before, [key]: { value, previousDiagnostics: diagnostics } }));
       }
-      void refreshModelCards().catch(() => undefined);
+      if (!diagnostics) void refreshModelCards().catch(() => undefined);
     } catch {
       if (mounted.current) setChanges((before) => ({ ...before, [key]: "failed" }));
     }
@@ -203,7 +302,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         </div>
       )}
       {engineReason && <p className="cr-note bad">{t(engineReason)}</p>}
-      {diagnostics && <MissingParts parts={diagnostics} />}
+      {diagnostics && <MissingParts model={model} parts={diagnostics} />}
       {family && <PartPickers key={family.id} family={family} diagnostics={diagnostics} catalogue={wanted ? { files: wanted.files, engine } : undefined} />}
     </div>
   );
