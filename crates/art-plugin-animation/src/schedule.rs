@@ -24,7 +24,7 @@ pub enum Channel {
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(tag = "type", rename_all = "snake_case", from = "InterpolationWire")]
 pub enum Interpolation {
     #[default]
     Linear,
@@ -35,6 +35,25 @@ pub enum Interpolation {
         x2: f64,
         y2: f64,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+enum InterpolationWire {
+    // Serde ignores extra tagged fields on unit variants. Empty struct variants reject them.
+    Linear {},
+    Step {},
+    Bezier { x1: f64, y1: f64, x2: f64, y2: f64 },
+}
+
+impl From<InterpolationWire> for Interpolation {
+    fn from(wire: InterpolationWire) -> Self {
+        match wire {
+            InterpolationWire::Linear {} => Self::Linear,
+            InterpolationWire::Step {} => Self::Step,
+            InterpolationWire::Bezier { x1, y1, x2, y2 } => Self::Bezier { x1, y1, x2, y2 },
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
