@@ -4,15 +4,18 @@ import { keyLabel } from "./keyStore";
 
 /** Which panels of the workplace are open, by panel id. */
 export type Panels = Record<string, boolean>;
+export type PanelGeometry = { placement?: "dock" | "floating"; dockWidth?: number; x?: number; y?: number };
+export type Geometry = Record<string, PanelGeometry>;
+type Snapshot = { panels: Panels; geometry?: Geometry };
 /** A layout a person saved under a name. */
-export type Layout = { id: string; name: string; panels: Panels };
+export type Layout = { id: string; name: string } & Snapshot;
 /** What the window keeps: the person's layouts and the layout in force. */
 export type Kept = { custom: Layout[]; active: string };
 
 /** The layout the studio comes with: the picture in the centre, the panels closed, as Create opens on a first start.
  * It does not name the task strip, which Create keeps by itself. */
 export const BUILT_IN_ID = "create";
-export const BUILT_IN_PANELS: Panels = { "create.settings": false, help: false };
+export const BUILT_IN_PANELS: Panels = Object.freeze({ "create.settings": false, help: false });
 /** Layouts reachable by Alt+1…4, the studio's own first. */
 export const SLOTS = 4;
 export const NAME_MAX = 40;
@@ -23,15 +26,33 @@ export const UNREADABLE_KEY = "art-studio:layouts.unreadable";
 const EMPTY: Kept = { custom: [], active: BUILT_IN_ID };
 
 /** A panel of the window a layout opens and closes. The panel stays mounted when closed, so its content is kept. */
-export type PanelPort = { id: string; read: () => boolean; write: (open: boolean) => void; subscribe: (changed: () => void) => () => void };
+export type PanelPort = {
+  id: string;
+  read: () => boolean;
+  write: (open: boolean) => void;
+  subscribe: (changed: () => void) => () => void;
+  /** Implement both hooks and notify through subscribe. Read saved values, not viewport-clamped display values. */
+  readGeometry?: () => PanelGeometry;
+  /** Replaces raw geometry, including clearing fields absent from the replacement. */
+  writeGeometry?: (geometry: PanelGeometry) => void;
+};
+
+const geometryFields = ["placement", "dockWidth", "x", "y"] as const;
+const geometryDiffers = (saved: PanelGeometry, now: PanelGeometry): boolean =>
+  geometryFields.some((field) => saved[field] !== undefined && saved[field] !== now[field]);
 
 /** Whether the panels now differ from a layout. A panel the layout does not name is not compared. */
-export function differs(saved: Panels, now: Panels): boolean {
-  return Object.keys(saved).some((id) => id in now && saved[id] !== now[id]);
+export function differs(saved: Panels, now: Panels, savedGeometry?: Geometry, nowGeometry?: Geometry): boolean {
+  if (Object.keys(saved).some((id) => id in now && saved[id] !== now[id])) return true;
+  return savedGeometry !== undefined && nowGeometry !== undefined &&
+    Object.entries(savedGeometry).some(([id, geometry]) => Object.hasOwn(nowGeometry, id) && geometryDiffers(geometry, nowGeometry[id]));
 }
 
+export const snapshotOf = (kept: Kept, id: string): Snapshot | null =>
+  id === BUILT_IN_ID ? { panels: BUILT_IN_PANELS } : kept.custom.find((layout) => layout.id === id) ?? null;
+
 export const panelsOf = (kept: Kept, id: string): Panels | null =>
-  id === BUILT_IN_ID ? BUILT_IN_PANELS : kept.custom.find((layout) => layout.id === id)?.panels ?? null;
+  snapshotOf(kept, id)?.panels ?? null;
 
 /** The layout of a slot, counted from 1: the studio's own, then the person's in the order they were saved. */
 export function slotId(kept: Kept, slot: number): string | null {
@@ -63,13 +84,26 @@ export function withPanels(kept: Kept, id: string, panels: Panels): Kept {
   return { ...kept, custom: kept.custom.map((layout) => (layout.id === id ? { ...layout, panels } : layout)) };
 }
 
+function withSaved(kept: Kept, saved: Layout): Kept {
+  return { ...kept, custom: kept.custom.map((layout) => (layout.id === saved.id ? saved : layout)) };
+}
+
 /** Without a layout; the studio's own takes over when the removed one was in force. */
 export function without(kept: Kept, id: string): Kept {
   return { custom: kept.custom.filter((layout) => layout.id !== id), active: kept.active === id ? BUILT_IN_ID : kept.active };
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 const isPanels = (value: unknown): value is Panels =>
-  typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every((open) => typeof open === "boolean");
+  isRecord(value) && Object.values(value).every((open) => typeof open === "boolean");
+
+const isPanelGeometry = (value: unknown): value is PanelGeometry =>
+  isRecord(value) && Object.entries(value).every(([field, entry]) => {
+    if (field === "placement") return entry === undefined || entry === "dock" || entry === "floating";
+    return (field === "dockWidth" || field === "x" || field === "y") && (entry === undefined || Number.isFinite(entry));
+  });
 
 /** Reads what the window kept. Text that is not a list of layouts is an error, never a quiet empty list. */
 export function parseKept(text: string): Kept {
@@ -78,7 +112,10 @@ export function parseKept(text: string): Kept {
   const custom = value.custom.map((one: unknown): Layout => {
     const layout = one as Partial<Layout> | null;
     if (!layout || typeof layout.id !== "string" || typeof layout.name !== "string" || !isPanels(layout.panels)) throw new Error("a layout without an id, a name or panels");
-    return { id: layout.id, name: layout.name, panels: layout.panels };
+    const { id, name, panels, geometry } = layout;
+    if (geometry === undefined) return { id, name, panels };
+    if (!isRecord(geometry) || !Object.values(geometry).every(isPanelGeometry)) throw new Error("a layout with invalid panel geometry");
+    return { id, name, panels, geometry };
   });
   const active = value.active === BUILT_IN_ID || custom.some((layout) => layout.id === value.active) ? value.active : BUILT_IN_ID;
   return { custom, active };
@@ -115,6 +152,7 @@ type State = {
   kept: Kept;
   /** The panels as they are now. */
   now: Panels;
+  nowGeometry?: Geometry;
   /** Opens and closes the panels as a layout says, and offers "Undo" when that changed anything. */
   apply: (id: string) => void;
   /** On a start: opens the panels as the person's layout in force was saved, since the panels do not keep themselves.
@@ -139,17 +177,54 @@ type State = {
 };
 
 const ports = new Map<string, PanelPort>();
-const readAll = (): Panels => Object.fromEntries([...ports.values()].map((port) => [port.id, port.read()]));
-const writeAll = (panels: Panels) => {
-  for (const [id, open] of Object.entries(panels)) {
-    const port = ports.get(id);
-    if (port && port.read() !== open) port.write(open);
+let writing = false;
+
+function readAll(): Snapshot {
+  const panels: [string, boolean][] = [];
+  const geometry: [string, PanelGeometry][] = [];
+  for (const port of ports.values()) {
+    panels.push([port.id, port.read()]);
+    if (!port.readGeometry || !port.writeGeometry) continue;
+    const raw = port.readGeometry();
+    if (!isPanelGeometry(raw)) throw new Error(`invalid geometry from panel ${port.id}`);
+    geometry.push([port.id, { ...raw }]);
   }
-};
+  return geometry.length > 0
+    ? { panels: Object.fromEntries(panels), geometry: Object.fromEntries(geometry) }
+    : { panels: Object.fromEntries(panels) };
+}
+
+function current() {
+  const { panels, geometry } = readAll();
+  return { now: panels, nowGeometry: geometry };
+}
+
+function writeAll({ panels, geometry }: Snapshot, replaceGeometry = false) {
+  writing = true;
+  try {
+    for (const port of ports.values()) {
+      const { id } = port;
+      if (geometry && Object.hasOwn(geometry, id) && port.readGeometry && port.writeGeometry) {
+        const before = port.readGeometry();
+        const saved = geometry[id];
+        if (replaceGeometry) {
+          if (geometryDiffers(saved, before) || geometryDiffers(before, saved)) port.writeGeometry({ ...saved });
+        } else if (geometryDiffers(saved, before)) {
+          const fields = Object.fromEntries(Object.entries(saved).filter(([, value]) => value !== undefined));
+          port.writeGeometry({ ...before, ...fields });
+        }
+      }
+      if (Object.hasOwn(panels, id) && port.read() !== panels[id]) port.write(panels[id]);
+    }
+  } finally {
+    writing = false;
+  }
+  return current();
+}
 
 export const useLayouts = create<State>((set, get) => {
-  const put = (kept: Kept) => {
-    set({ kept });
+  const put = (kept: Kept, presentation?: ReturnType<typeof current>) => {
+    set({ kept, ...presentation });
     if (get().unreadable !== null) return;
     set({ notKept: !keep(kept) });
   };
@@ -178,46 +253,45 @@ export const useLayouts = create<State>((set, get) => {
     now: {},
     apply: (id) => {
       const { kept } = get();
-      const panels = panelsOf(kept, id);
-      if (!panels) return;
-      const before = { panels: readAll(), active: kept.active };
-      const changes = differs(panels, before.panels);
-      writeAll(panels);
-      put({ ...kept, active: id });
+      const saved = snapshotOf(kept, id);
+      if (!saved) return;
+      const before = readAll();
+      const changes = differs(saved.panels, before.panels, saved.geometry, before.geometry);
+      put({ ...kept, active: id }, writeAll(saved));
       if (!changes) return;
       offerUndo({
         words: { key: "frame.layout.applied" },
         undo: () => {
-          writeAll(before.panels);
-          put({ ...get().kept, active: panelsOf(get().kept, before.active) ? before.active : BUILT_IN_ID });
+          const now = get().kept;
+          put({ ...now, active: snapshotOf(now, kept.active) ? kept.active : BUILT_IN_ID }, writeAll(before, true));
         },
       });
     },
     restore: () => {
       const { kept } = get();
       const saved = kept.custom.find((layout) => layout.id === kept.active);
-      if (saved) writeAll(saved.panels);
+      if (saved) set(writeAll(saved));
     },
     saveAs: (name) => {
       const { kept } = get();
       if (nameProblem(kept, name)) return;
-      put(withAdded(kept, { id: crypto.randomUUID(), name: cleanName(name), panels: readAll() }));
+      put(withAdded(kept, { id: crypto.randomUUID(), name: cleanName(name), ...readAll() }));
     },
     save: () => {
       const { kept } = get();
       const before = kept.custom.find((layout) => layout.id === kept.active);
       if (!before) return;
-      put(withPanels(kept, before.id, readAll()));
-      offerUndo({ words: { key: "frame.layout.saved", values: { name: before.name } }, undo: () => put(withPanels(get().kept, before.id, before.panels)) });
+      put(withSaved(kept, { id: before.id, name: before.name, ...readAll() }));
+      offerUndo({ words: { key: "frame.layout.saved", values: { name: before.name } }, undo: () => put(withSaved(get().kept, before)) });
     },
     revert: () => {
       const { kept } = get();
-      const panels = panelsOf(kept, kept.active);
-      if (!panels) return;
+      const saved = snapshotOf(kept, kept.active);
+      if (!saved) return;
       const before = readAll();
-      if (!differs(panels, before)) return;
-      writeAll(panels);
-      offerUndo({ words: { key: "frame.layout.reverted" }, undo: () => writeAll(before) });
+      if (!differs(saved.panels, before.panels, saved.geometry, before.geometry)) return;
+      set(writeAll(saved));
+      offerUndo({ words: { key: "frame.layout.reverted" }, undo: () => set(writeAll(before, true)) });
     },
     remove: (id) => {
       const { kept } = get();
@@ -241,7 +315,9 @@ export const useLayouts = create<State>((set, get) => {
 /** Gives the layouts a panel to open and close. Returns the function that takes it away again. */
 export function registerPanel(port: PanelPort): () => void {
   ports.set(port.id, port);
-  const tell = () => useLayouts.setState({ now: readAll() });
+  const tell = () => {
+    if (!writing) useLayouts.setState(current());
+  };
   const stop = port.subscribe(tell);
   tell();
   return () => {
