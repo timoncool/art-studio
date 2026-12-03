@@ -165,7 +165,7 @@ export type Work = {
 };
 export type Size = { width: number; height: number };
 export type PreviewFrame = Size & { frame: number };
-export type PreviewFrames = { job_id: string; frames: PreviewFrame[] };
+export type PreviewFrames = { frames: (Size & { number: number })[] };
 /** What a refusal carries beside its words: the size a model would take instead, the LoRA (an installed asset's id) a refusal is about. */
 export type Refusal = { code?: string; requested?: Size; alternative?: Size; asset?: string; problems?: MemoryProblem[]; symptoms?: Symptom[]; cell?: number };
 export type ArtJobEvent =
