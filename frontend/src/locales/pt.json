@@ -1440,6 +1440,8 @@
     },
     "searchDateInvalid": "Informe uma data válida no formato AAAA-MM-DD ou use date:today ou to:yesterday.",
     "searchExpressionInvalid": "Verifique as vírgulas, o sinal |, as aspas e os parênteses da busca.",
+    "searchSeedInvalid": "Use seed: uma vez com um número inteiro de 0 a 18446744073709551615.",
+    "searchSizeInvalid": "Use size: uma vez com LARGURAxALTURA, L:A, landscape, portrait ou square. Cada número deve estar entre 1 e 16384.",
     "searchDateRange": "As datas não coincidem. Verifique a pesquisa e o filtro de data.",
     "markFailed": "Não foi possível salvar a avaliação.",
     "marking": "Salvando avaliações…",

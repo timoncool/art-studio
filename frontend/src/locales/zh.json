@@ -1412,6 +1412,8 @@
     },
     "searchDateInvalid": "请输入有效的 YYYY-MM-DD 日期，或使用 date:today 或 to:yesterday。",
     "searchExpressionInvalid": "请检查搜索式中的逗号、|、引号和括号。",
+    "searchSeedInvalid": "seed: 只能使用一次，值必须是 0 到 18446744073709551615 之间的整数。",
+    "searchSizeInvalid": "size: 只能使用一次。可填写宽x高、宽:高、landscape、portrait 或 square。每个数字必须在 1 到 16384 之间。",
     "searchDateRange": "日期范围没有交集。请检查搜索词和日期筛选。",
     "markFailed": "无法保存评价。",
     "marking": "正在保存评价…",

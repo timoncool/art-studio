@@ -28,6 +28,9 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
     be a prefix. Filter with `model` or `operation` (each accepts an array or comma-separated values and matches
     any of them), `favorite` and `disliked` (booleans), `since` and `until` (inclusive Unix seconds),
     `min_width` and `min_height` (pixels), `project`, `task` or `parent` (direct children of a work).
+  - Use `seed` for an exact seed. Send the decimal value as a string to preserve values above the safe
+    JavaScript integer range. `size` accepts `WIDTHxHEIGHT`, an exact `WIDTH:HEIGHT` ratio,
+    `landscape`, `portrait`, or `square`. Each numeric size part is 1 through 16384.
   - With `syntax: "expression"`, commas and spaces join terms with AND, `|` joins alternatives, quotes match a
     phrase and parentheses group terms. AND binds more tightly than OR. The same expression applies to results
     and facets. Invalid expressions return `works_expression_invalid` with `reason` and half-open UTF-16 offsets

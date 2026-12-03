@@ -320,7 +320,9 @@ export default function LibraryScreen() {
       <LibrarySavedViews state={searchState} onApply={applySearchState} canSave={!queryIssue} />
       {queryIssue && (
         <p id={searchIssueId} role="alert" className="cr-note warn wrap-anywhere">
-          {t(queryIssue.reason === "expression" ? "library.searchExpressionInvalid"
+          {t(queryIssue.reason === "seed" ? "library.searchSeedInvalid"
+            : queryIssue.reason === "size" ? "library.searchSizeInvalid"
+            : queryIssue.reason === "expression" ? "library.searchExpressionInvalid"
             : queryIssue.reason === "date" ? "library.searchDateInvalid" : "library.searchDateRange")}
           {queryIssue.span && queryIssue.span.start < queryIssue.span.end && <>{" "}<mark className="bg-transparent font-semibold text-[var(--color-bad)]">
             <bdi>{invalidWords.slice(queryIssue.span.start, queryIssue.span.end)}</bdi>
