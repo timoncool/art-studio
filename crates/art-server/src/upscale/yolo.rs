@@ -14,6 +14,7 @@ fn axes(shape: &[i64]) -> Option<(usize, usize)> {
     Some((usize::try_from(rows).ok()?, usize::try_from(columns).ok()?))
 }
 
+#[cfg(test)]
 pub(crate) fn layout(shape: &[i64], classes: Option<usize>) -> Result<Layout, UpscaleError> {
     if let Some((rows, columns)) = axes(shape) {
         if let Some(classes) = classes {

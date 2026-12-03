@@ -237,6 +237,7 @@ impl PluginService {
         get(&self.open()?, id)?.ok_or(PluginError::NotFound)
     }
 
+    #[cfg(test)]
     pub(crate) fn install(&self, package: VerifiedPackage) -> Result<InstalledPlugin, PluginError> {
         self.mutate(|transaction| install_package(transaction, package))
     }
@@ -350,6 +351,7 @@ impl PluginService {
     }
 
     /// Replace the blocklist and disable blocked plugins in the same transaction.
+    #[cfg(test)]
     pub(crate) fn apply_blocklist(
         &self,
         blocked_ids: &BTreeSet<String>,

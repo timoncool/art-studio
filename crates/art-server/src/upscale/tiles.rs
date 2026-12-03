@@ -98,6 +98,7 @@ fn axis_weights(start: u32, length: u32, edge: u32, overlap: u32) -> Vec<f32> {
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) fn seam_weights(tile: &Tile, size: (u32, u32), overlap: u32) -> Vec<f32> {
     assert!(tile.fits(size), "Tile must be contained in the picture");
     let horizontal = axis_weights(tile.x, tile.w, size.0, overlap);

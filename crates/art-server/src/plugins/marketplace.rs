@@ -58,6 +58,7 @@ pub(crate) struct IndexedRelease<'a> {
 }
 
 impl<'a> IndexedRelease<'a> {
+    #[cfg(test)]
     pub(crate) fn metadata(&self) -> &'a MarketplaceRelease {
         self.release
     }
@@ -73,6 +74,7 @@ impl<'a> IndexedRelease<'a> {
 }
 
 impl MarketplaceIndex {
+    #[cfg(test)]
     pub(crate) fn entries(&self) -> &[MarketplaceEntry] {
         &self.entries
     }
