@@ -6,6 +6,7 @@ import {
 } from "../src/components/queue/queueLogic";
 import { stopFollowing, useQueue } from "../src/components/queue/queueStore";
 import { useCreate } from "../src/components/create/createStore";
+import { setCurrentProjectId } from "../src/components/projects/current";
 
 const model = {
   id: "m1", name: "m1", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
@@ -404,13 +405,114 @@ describe("the orders of the window", () => {
     expect(calls).toEqual([["continue", "cut"], ["discard", "cut"]]);
   });
 
-  it("remembers a stop after the current picture until the task is over", async () => {
+  it.each(["the task ends", "another job starts for the task"])("remembers a stop after the current picture until %s", async (until) => {
     await given([task("r", "running", [unit(0, "running")])]);
     await useQueue.getState().stop("r", "after_current");
     expect(calls).toEqual([["stop", "r", "after_current"]]);
     expect(useQueue.getState().asked).toEqual({ r: "after_current" });
-    await given([task("r", "done", [unit(0, "done")])]);
+    await given([until === "the task ends"
+      ? task("r", "done", [unit(0, "done")])
+      : task("r", "running", [unit(0, "running", { job_id: "next-job" })])]);
     expect(useQueue.getState().asked).toEqual({});
+  });
+
+  it.each(["another task", "the same task"])("keeps the next job in %s free of a late stop indicator", async (target) => {
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { default: QueueView } = await import("../src/components/queue/QueueView");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const sameTask = target === "the same task";
+    const old = { ...task("a", "running", [unit(0, "running", { job_id: "old-job" })]), project: "p1" };
+    const next = { ...task(sameTask ? "a" : "b", "running", [unit(0, "running", { job_id: "new-job" })]), project: sameTask ? "p1" : "p2" };
+    const cancelled = { ...task("a", "cancelled", [unit(0, "cancelled")]), project: "p1" };
+    const snapshot = answer(sameTask ? [next] : [cancelled, next]);
+    const read = vi.spyOn(art, "queueTasks").mockResolvedValue(answer([old]));
+    let releaseStop = () => {};
+    const stopPending = new Promise<void>((resolve) => { releaseStop = resolve; });
+    vi.spyOn(art, "taskStop").mockImplementation(async () => { await stopPending; return old; });
+    vi.spyOn(art, "queueResume").mockResolvedValue(snapshot.queue);
+    vi.spyOn(art, "taskRetry").mockResolvedValue(next);
+    useStore.setState({ section: "queue" });
+    setCurrentProjectId("p1");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        await useQueue.getState().load();
+        root.render(createElement(QueueView));
+      });
+      const stop = useQueue.getState().stop("a", "after_current");
+      read.mockResolvedValue(snapshot);
+      await act(async () => {
+        const resume = sameTask ? useQueue.getState().retry("a") : useQueue.getState().resume();
+        setCurrentProjectId("p2");
+        await resume;
+      });
+      const row = () => host.querySelector(`[data-row="${next.id}"]`);
+      expect(row()?.getAttribute("data-state")).toBe("running");
+      expect(row()?.textContent).not.toContain("Stopping after this picture");
+
+      await act(async () => {
+        releaseStop();
+        await stop;
+      });
+      expect(read).toHaveBeenCalledTimes(3);
+      expect(row()?.getAttribute("data-state")).toBe("running");
+      expect(row()?.textContent).not.toContain("Stopping after this picture");
+    } finally {
+      act(() => root.unmount());
+      stopFollowing();
+      setCurrentProjectId(null);
+      host.remove();
+    }
+  });
+
+  it.each([
+    ["taskStop", () => useQueue.getState().stop("a", "now")],
+    ["queueResume", () => useQueue.getState().resume()],
+    ["taskRetry", () => useQueue.getState().retry("a")],
+    ["taskRemove", () => useQueue.getState().remove("a")],
+    ["queueClearFinished", () => useQueue.getState().clearFinished()],
+  ] as const)("reconciles the global queue and shows the %s refusal after switching projects", async (api, actOnQueue) => {
+    const { createElement, act } = await import("react");
+    const { createRoot } = await import("react-dom/client");
+    const { default: QueueView } = await import("../src/components/queue/QueueView");
+    const original = { ...waiting("a", [1]), project: "p1" };
+    const added = { ...waiting("b", [2]), project: "p2" };
+    const read = vi.spyOn(art, "queueTasks").mockResolvedValueOnce(answer([original]))
+      .mockResolvedValueOnce(answer([original, added]));
+    let releaseOrder = () => {};
+    const pending = new Promise<void>((resolve) => { releaseOrder = resolve; });
+    vi.spyOn(art, api).mockImplementation(async () => {
+      await pending;
+      throw new ArtError("queue_refused", "The queue order was refused.", {});
+    });
+    useStore.setState({ section: "queue" });
+    setCurrentProjectId("p1");
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => {
+        await useQueue.getState().load();
+        root.render(createElement(QueueView));
+      });
+      await act(async () => {
+        const order = actOnQueue();
+        setCurrentProjectId("p2");
+        releaseOrder();
+        await order;
+      });
+      expect(read).toHaveBeenCalledTimes(2);
+      expect([...host.querySelectorAll("[data-row]")].map((row) => row.getAttribute("data-row"))).toEqual(["a", "b"]);
+      expect(host.querySelector('[role="alert"]')?.textContent).toContain("The queue order was refused. [queue_refused]");
+    } finally {
+      act(() => root.unmount());
+      stopFollowing();
+      setCurrentProjectId(null);
+      host.remove();
+    }
   });
 
   it("tells a refusal of the service from a service that was not reached", async () => {
