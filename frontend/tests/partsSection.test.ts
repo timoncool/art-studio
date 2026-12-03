@@ -12,7 +12,7 @@ import { section } from "../src/components/create/sections/parts";
 import Body from "../src/components/create/sections/parts/Body";
 import en from "../src/locales/en.json";
 import { useFamilies } from "../src/components/models/familiesStore";
-import { ConsentDialog } from "../src/components/models/FamilyBits";
+import { ConsentDialog, InstallTrouble } from "../src/components/models/FamilyBits";
 import { useCreate } from "../src/components/create/createStore";
 import { useReplanOnSettings } from "../src/components/create/useReplan";
 
@@ -41,7 +41,9 @@ const state = (model: ModelCard, mode: LaunchState["mode"] = null): LaunchState 
   hasStart: true, sections: problemsOf(model, [section]),
 });
 
-beforeEach(() => { useFamilies.setState({ overview, phase: "ready", quants: {}, asking: null, cards: [], components: [] }); });
+beforeEach(() => {
+  useFamilies.setState({ overview, phase: "ready", quants: {}, asking: null, failed: null, installProblem: null, last: null, cards: [], components: [] });
+});
 
 describe("a model that is not installed because a required part is missing", () => {
   it("is stopped by the problem that names the slot, with its one-click fix, not by the generic one", () => {
@@ -144,7 +146,7 @@ describe("saved component choices", () => {
   const affected = { ...card({ code: "not_installed", detail: previewKey }), model_parts: { quant: "Q8", missing: [savedPreview] } };
   const healthy = card(null);
 
-  async function mount(run: (host: HTMLDivElement, render: (model: ModelCard) => void) => Promise<void>) {
+  async function mount(run: (host: HTMLDivElement, render: (model: ModelCard | undefined) => void) => Promise<void>) {
     const i18n = createInstance();
     await i18n.init({ resources: { en: { translation: en } }, lng: "en", fallbackLng: false });
     const host = document.createElement("div");
@@ -156,8 +158,9 @@ describe("saved component choices", () => {
       useReplanOnSettings();
       return null;
     }
-    const render = (model: ModelCard) => root.render(createElement(I18nextProvider, { i18n },
-      createElement(Body, { model }), createElement(Replan), createElement(ConsentDialog, { onStarted: () => undefined })));
+    const render = (model: ModelCard | undefined) => root.render(createElement(I18nextProvider, { i18n },
+      model && createElement(Body, { model }), createElement(Replan), createElement(ConsentDialog, { onStarted: () => undefined }),
+      createElement(InstallTrouble)));
     try {
       await act(async () => { render(affected); });
       await run(host, render);
@@ -168,7 +171,7 @@ describe("saved component choices", () => {
     }
   }
 
-  function mockService(fail = false, waitForSave?: Promise<void>) {
+  function mockService(fail = false, waitForSave?: Promise<void>, install: { failFirst?: boolean; outdated?: string } = {}) {
     const selection: Record<string, string> = { [previewKey]: absentPreviewId, [encoderKey]: savedEncoderId, [quantKey]: "Q4" };
     const posts: unknown[] = [];
     const installPosts: unknown[] = [];
@@ -182,7 +185,8 @@ describe("saved component choices", () => {
       if (url.endsWith("/setup/status")) return Response.json({ components: [] });
       if (url.endsWith("/families/install") && init?.method === "POST") {
         installPosts.push(JSON.parse(String(init.body)));
-        return Response.json({ installed: true, outdated: { files: [], text: null }, wont_run: [] });
+        if (install.failFirst && installPosts.length === 1) return Response.json({ code: "busy", detail: "Fixture busy" }, { status: 409 });
+        return Response.json({ installed: true, outdated: { files: install.outdated ? [install.outdated] : [], text: null }, wont_run: [] });
       }
       if (url.endsWith("/engine/select") && init?.method === "POST") {
         const body: { key: string; value: string } = JSON.parse(String(init.body));
@@ -359,6 +363,9 @@ describe("saved component choices", () => {
   const offerButton = (host: HTMLDivElement) => host.querySelector<HTMLButtonElement>("section[aria-labelledby] li button");
   const confirmButton = (host: HTMLDivElement) => Array.from(host.querySelectorAll<HTMLButtonElement>("[role='alertdialog'] button"))
     .find((button) => button.textContent === en.setup.downloadOne);
+  const retryButton = (host: HTMLDivElement) => Array.from(host.querySelectorAll<HTMLButtonElement>("[role='alert'] button"))
+    .find((button) => button.textContent === en.models.error.retry);
+  const exactAsk = { family: "fam", quant: "Q8_EFFECTIVE", only: ["published-decoder-q8"] };
 
   it("opens the standard confirmation and posts only the offered family, effective quant and file upon consent", async () => {
     const service = mockService();
@@ -464,6 +471,131 @@ describe("saved component choices", () => {
       const refreshed = { ...withAction, model_parts: { quant: action.quant, missing: [missingWithAction] } };
       await act(async () => { render(refreshed); });
       expect(offerButton(host)).not.toBeNull();
+    });
+  });
+
+  it("does not reopen a failed exact plan after a model switch, even if the original model is selected again", async () => {
+    const service = mockService(false, undefined, { failFirst: true });
+    const before = useCreate.getState();
+    const other = { ...healthy, id: "other-model", family: "other" };
+    useCreate.setState({ modelId: withAction.id, models: [withAction, other] });
+    try {
+      await mount(async (host, render) => {
+        await act(async () => { render(withAction); });
+        await act(async () => { offerButton(host)!.click(); });
+        await act(async () => { confirmButton(host)!.click(); });
+        expect(service.installPosts).toEqual([exactAsk]);
+        expect(retryButton(host)).toBeDefined();
+
+        await act(async () => {
+          useCreate.setState({ modelId: other.id });
+          render(other);
+        });
+        await act(async () => {
+          useCreate.setState({ modelId: withAction.id });
+          render(withAction);
+          retryButton(host)!.click();
+        });
+
+        expect(confirmButton(host)).toBeUndefined();
+        expect(useFamilies.getState()).toMatchObject({ asking: null, failed: null });
+        expect(host.textContent).toContain(en.create.parts.downloadPlanChanged);
+        expect(service.installPosts).toEqual([exactAsk]);
+      });
+    } finally {
+      useCreate.setState(before);
+    }
+  });
+
+  it("allows an explicit retry and confirmation after a transient failure on the same card", async () => {
+    const service = mockService(false, undefined, { failFirst: true });
+    await mount(async (host, render) => {
+      await act(async () => { render(withAction); });
+      await act(async () => { offerButton(host)!.click(); });
+      await act(async () => { confirmButton(host)!.click(); });
+      await act(async () => { retryButton(host)!.click(); });
+      expect(confirmButton(host)?.disabled).toBe(false);
+      expect(service.installPosts).toEqual([exactAsk]);
+
+      let duplicate: Promise<boolean> | undefined;
+      await act(async () => {
+        confirmButton(host)!.click();
+        duplicate = useFamilies.getState().start();
+      });
+      expect(await duplicate).toBe(false);
+      expect(service.installPosts).toEqual([exactAsk, exactAsk]);
+    });
+  });
+
+  it("invalidates a failed exact plan when its terms change, settings change, or the parts pane closes", async () => {
+    for (const reason of ["terms", "settings", "closed", "offline"]) {
+      const service = mockService(false, undefined, { failFirst: true });
+      await mount(async (host, render) => {
+        await act(async () => { render(withAction); });
+        await act(async () => { offerButton(host)!.click(); });
+        await act(async () => { confirmButton(host)!.click(); });
+        await act(async () => {
+          if (reason === "closed") render(undefined);
+          else if (reason === "settings") window.dispatchEvent(new Event(SELECTION_CHANGED));
+          else if (reason === "offline") {
+            useFamilies.setState(({ overview }) => ({ overview: { ...overview!, offline: true } }));
+          } else {
+            useFamilies.setState(({ overview }) => ({
+              overview: { ...overview!, families: [{ ...selectable, access: "on_request" }, overview!.families[1]] },
+            }));
+          }
+        });
+        await act(async () => { retryButton(host)!.click(); });
+        expect(confirmButton(host)).toBeUndefined();
+        expect(host.textContent).toContain(en.create.parts.downloadPlanChanged);
+        expect(service.installPosts).toEqual([exactAsk]);
+      });
+    }
+  });
+
+  it("rechecks the singleton payload immediately before submitting the first confirmation", async () => {
+    const service = mockService();
+    await mount(async (host, render) => {
+      await act(async () => { render(withAction); });
+      await act(async () => { offerButton(host)!.click(); });
+      // Tamper with the stored payload without replacing the displayed question.
+      useFamilies.getState().asking!.ask.only!.push("another-file");
+      await act(async () => { confirmButton(host)!.click(); });
+      expect(confirmButton(host)).toBeUndefined();
+      expect(host.textContent).toContain(en.create.parts.downloadPlanChanged);
+      expect(service.installPosts).toEqual([]);
+    });
+  });
+
+  it("preserves explicit retry for a legacy family download without a part guard", async () => {
+    const service = mockService(false, undefined, { failFirst: true });
+    useFamilies.setState({ overview });
+    await mount(async (host, render) => {
+      await act(async () => {
+        render(notInstalled);
+        useFamilies.getState().askFamily("fam", undefined, true);
+      });
+      expect(useFamilies.getState().asking?.canConfirm).toBeUndefined();
+      await act(async () => { confirmButton(host)!.click(); });
+      await act(async () => { retryButton(host)!.click(); });
+      expect(service.installPosts).toEqual([{ family: "fam" }]);
+      await act(async () => { confirmButton(host)!.click(); });
+      expect(service.installPosts).toEqual([{ family: "fam" }, { family: "fam" }]);
+    });
+  });
+
+  it("does not turn an exact missing file into a catalogue update if that file becomes outdated", async () => {
+    const service = mockService(false, undefined, { outdated: "decoder.safetensors" });
+    await mount(async (host, render) => {
+      await act(async () => { render(withAction); });
+      await act(async () => { offerButton(host)!.click(); });
+      await act(async () => { confirmButton(host)!.click(); });
+      const update = Array.from(host.querySelectorAll<HTMLButtonElement>("button"))
+        .find((button) => button.textContent === en.models.families.update);
+      await act(async () => { update!.click(); });
+      expect(confirmButton(host)).toBeUndefined();
+      expect(host.textContent).toContain(en.create.parts.downloadPlanChanged);
+      expect(service.installPosts).toEqual([exactAsk]);
     });
   });
 

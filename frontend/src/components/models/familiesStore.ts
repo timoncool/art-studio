@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api, SetupError, type SetupComponent } from "../../lib/api";
 import { art, ArtError, type ModelCard } from "../../lib/art";
 import { familiesApi, type Installed, type Overview } from "../../lib/families";
+import i18n from "../../lib/i18n";
 import { consentOfFamily, consentOfSet, consentOfUpdate, engineNeed, engineOf, familyOf, isEmpty, type Consent, type Refreshed } from "./familiesLogic";
 import { failureView, type FailureView } from "./modelsLogic";
 
@@ -12,6 +13,8 @@ export function troubleOf(problem: unknown): Trouble {
   if (problem instanceof SetupError) return { ...failureView(null), code: problem.code, text: problem.detail.trim() || null };
   return failureView(problem);
 }
+
+const planChanged = () => ({ asking: null, failed: null, installProblem: { ...failureView(null), text: i18n.t("create.parts.downloadPlanChanged") } });
 
 export type Last = { answer: Installed; consent: Consent };
 
@@ -109,14 +112,24 @@ export const useFamilies = create<State>((set, get) => ({
   askUpdate: () => {
     const { overview, last, cards, components } = get();
     if (!overview || !last) return;
+    // A one-file question only confirms a missing file. An outdated-file reply needs a new review.
+    if (last.consent.canConfirm) {
+      set({ ...planChanged(), last: null });
+      return;
+    }
     const consent = consentOfUpdate(overview, last.consent, engineOf(overview, last.consent.ask, cards, components));
     if (consent) get().ask(consent);
   },
   start: async () => {
-    const consent = get().asking;
-    if (!consent || isEmpty(consent)) return false;
+    const { asking: consent, starting } = get();
+    if (starting || !consent || isEmpty(consent)) return false;
     set({ starting: true, installProblem: null });
     try {
+      if (get().asking !== consent) return false;
+      if (consent.canConfirm && !consent.canConfirm(consent.ask)) {
+        set(planChanged());
+        return false;
+      }
       const answer = await familiesApi.install(consent.ask);
       set({ last: { answer, consent }, asking: null });
       await get().load();
@@ -136,8 +149,10 @@ export const useFamilies = create<State>((set, get) => ({
   }),
   clearInstallProblem: () => set({ installProblem: null, failed: null }),
   retryInstall: () => {
-    const { failed } = get();
-    if (failed) get().ask(failed);
+    const { failed, starting } = get();
+    if (starting) return;
+    if (failed?.canConfirm && !failed.canConfirm(failed.ask)) set(planChanged());
+    else if (failed) get().ask(failed);
     else void get().refresh();
   },
   clearLast: () => set({ last: null }),

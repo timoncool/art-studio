@@ -4,7 +4,7 @@ import { Download } from "lucide-react";
 import { api, SELECTION_CHANGED, slot, type Selection } from "../../../../lib/api";
 import { art, type MissingModelPart, type ModelCard } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
-import type { FamilyView, PartFile } from "../../../../lib/families";
+import type { FamilyView, ModelTerms, PartFile } from "../../../../lib/families";
 import { SETTINGS_CHANGED } from "../../../../lib/mcpBridge";
 import { absent, engineBytes, engineNeed, familyOf, fitOf, leastGb, slotChoices, sumBytes, wantedOf, type Consent } from "../../../models/familiesLogic";
 import { useFamilies } from "../../../models/familiesStore";
@@ -36,7 +36,8 @@ async function refreshModelCards() {
 }
 
 type PartDownload = NonNullable<MissingModelPart["download"]>;
-type DownloadQuestion = { consent: Consent; modelId: string; slot: string; download: PartDownload };
+type PartOffer = { modelId: string; slot: string; label: string; role: MissingModelPart["role"]; download: PartDownload };
+type DownloadQuestion = { consent: Consent; invalidate: () => void };
 
 function exactDownload(model: ModelCard, part: MissingModelPart): PartDownload | null {
   const offer = part.download;
@@ -50,17 +51,23 @@ function exactDownload(model: ModelCard, part: MissingModelPart): PartDownload |
   return { family: offer.family, quant, only: [file], bytes: offer.bytes };
 }
 
-function stillOffered(model: ModelCard | undefined, request: DownloadQuestion) {
+function stillOffered(model: ModelCard | undefined, request: PartOffer) {
   if (!model || model.id !== request.modelId) return false;
   const part = model.model_parts?.missing.find((item) => item.slot === request.slot);
-  const download = part && exactDownload(model, part);
+  const download = part && part.label === request.label && part.role === request.role && exactDownload(model, part);
   return !!download && download.family === request.download.family && download.quant === request.download.quant
     && download.only[0] === request.download.only[0] && download.bytes === request.download.bytes;
+}
+
+function sameTerms(family: FamilyView | null, terms: ModelTerms) {
+  return family?.id === terms.id && family.name === terms.name && family.access === terms.access
+    && family.original_access === terms.original_access && family.licence.name === terms.licence.name && family.licence.url === terms.licence.url;
 }
 
 function clearQuestion(pending: { current: DownloadQuestion | null }) {
   const question = pending.current;
   pending.current = null;
+  question?.invalidate();
   const state = useFamilies.getState();
   if (question && state.asking === question.consent && !state.starting) state.ask(null);
 }
@@ -73,21 +80,26 @@ function MissingParts({ model, parts }: { model: ModelCard; parts: NonNullable<M
   const invalidated = useRef<ModelCard["model_parts"]>(undefined);
   const online = !!overview && !overview.offline && !!familyOf(overview, model.family) && staleParts !== parts;
   const pending = useRef<DownloadQuestion | null>(null);
+  const currentCard = useRef(model);
   useLayoutEffect(() => {
     const checkModel = useCreate.subscribe((next, before) => {
-      if ((next.modelId !== before.modelId || next.models !== before.models) && pending.current
-        && !stillOffered(next.models.find((card) => card.id === next.modelId), pending.current)) clearQuestion(pending);
+      const question = pending.current;
+      if (question && (next.modelId !== before.modelId
+        || (next.models !== before.models && !question.consent.canConfirm?.(question.consent.ask)))) clearQuestion(pending);
     });
-    const checkCatalogue = useFamilies.subscribe(({ overview, asking, starting }) => {
+    const checkCatalogue = useFamilies.subscribe(({ asking, failed, starting }) => {
       const question = pending.current;
       if (!question) return;
-      if (asking !== question.consent || starting) pending.current = null;
-      else if (overview?.offline || !familyOf(overview, question.download.family)) clearQuestion(pending);
+      if ((!starting && asking !== question.consent && failed !== question.consent)
+        || !question.consent.canConfirm?.(question.consent.ask)) clearQuestion(pending);
     });
     return () => { checkModel(); checkCatalogue(); clearQuestion(pending); };
   }, []);
   useLayoutEffect(() => {
-    if (pending.current && !stillOffered(model, pending.current)) clearQuestion(pending);
+    const previous = currentCard.current;
+    currentCard.current = model;
+    const question = pending.current;
+    if (question && (model.id !== previous.id || !question.consent.canConfirm?.(question.consent.ask))) clearQuestion(pending);
   }, [model]);
   useLayoutEffect(() => {
     const invalidate = () => {
@@ -111,16 +123,28 @@ function MissingParts({ model, parts }: { model: ModelCard; parts: NonNullable<M
     const family = download && familyOf(catalogue.overview, download.family);
     if (!download || !family || !catalogue.overview || catalogue.overview.offline || catalogue.starting) return;
     const { id, name, licence, access, original_access } = family;
-    const { bytes, ...ask } = download;
+    const { bytes } = download;
+    const ask = { family: download.family, quant: download.quant, only: [download.only[0]] };
     const free = catalogue.overview.free_bytes;
+    const terms = { id, name, licence: { ...licence }, access, original_access };
+    const offer = { modelId: model.id, slot: part.slot, label: part.label, role: part.role, download };
+    let valid = true;
     const consent: Consent = {
       ask, bytes, free, name: part.label, fits: free === null ? null : bytes <= free,
-      files: [part.label], exact: true, modelTerms: [{ id, name, licence, access, original_access }],
+      files: [part.label], exact: true, modelTerms: [terms],
+      canConfirm: (request) => {
+        if (!valid || request.family !== download.family || request.quant !== download.quant
+          || request.only?.length !== 1 || request.only[0] !== download.only[0]
+          || request.update !== undefined || request.set !== undefined) return false;
+        const { modelId, models } = useCreate.getState();
+        const active = modelId ? models.find((card) => card.id === modelId) : currentCard.current;
+        const { overview } = useFamilies.getState();
+        return !!overview && !overview.offline && stillOffered(active, offer) && sameTerms(familyOf(overview, download.family), terms);
+      },
     };
-    const question = { consent, modelId: model.id, slot: part.slot, download };
-    const current = useCreate.getState();
-    if (current.modelId && !stillOffered(current.models.find((card) => card.id === current.modelId), question)) return;
-    pending.current = question;
+    if (!consent.canConfirm?.(ask)) return;
+    pending.current?.invalidate();
+    pending.current = { consent, invalidate: () => { valid = false; } };
     catalogue.ask(consent);
   };
 
