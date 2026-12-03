@@ -10,7 +10,7 @@ use rusqlite::types::{FromSql, Value};
 use rusqlite::{ffi, params, params_from_iter, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
-use super::exact_duplicates::{ExactDuplicateGroup, ExactDuplicateGroupsPage};
+use super::exact_duplicates::{ExactDuplicateCursor, ExactDuplicateGroup, ExactDuplicateGroupsPage};
 use super::files;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
@@ -639,8 +639,21 @@ fn prompt_group_source(query: &Query) -> Result<(String, Vec<Value>), LibraryErr
 pub(super) fn exact_duplicate_groups(
     conn: &Connection,
     query: &Query,
+    after: Option<&ExactDuplicateCursor>,
 ) -> Result<ExactDuplicateGroupsPage, LibraryError> {
     let (conditions, mut values) = conditions(query, None, None)?;
+    // Seek past the tuple even if its group has since disappeared. SQLite sorts NULL first.
+    let seek = match after {
+        Some(ExactDuplicateCursor { project: Some(project), digest }) => {
+            values.extend([project.clone().into(), project.clone().into(), digest.clone().into()]);
+            "AND (project COLLATE BINARY > ? OR (project COLLATE BINARY = ? AND exact_pixel_digest COLLATE BINARY > ?))"
+        }
+        Some(ExactDuplicateCursor { project: None, digest }) => {
+            values.push(digest.clone().into());
+            "AND (project IS NOT NULL OR exact_pixel_digest COLLATE BINARY > ?)"
+        }
+        None => "",
+    };
     let limit = query.limit.clamp(1, 100) as usize;
     values.push((limit as i64 + 1).into());
     // A works row is unique by ID. Count only eligible rows inside each project and digest.
@@ -650,7 +663,7 @@ pub(super) fn exact_duplicate_groups(
          )
          SELECT project, exact_pixel_digest, json_group_array(id ORDER BY id COLLATE BINARY)
          FROM filtered
-         WHERE purpose IS NULL AND exact_pixel_digest IS NOT NULL
+         WHERE purpose IS NULL AND exact_pixel_digest IS NOT NULL {seek}
          GROUP BY project COLLATE BINARY, exact_pixel_digest COLLATE BINARY
          HAVING count(*) > 1
          ORDER BY project COLLATE BINARY, exact_pixel_digest COLLATE BINARY

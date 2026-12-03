@@ -20,7 +20,7 @@ use art_engine_api::Pixels;
 use rusqlite::Connection;
 use serde::Serialize;
 
-pub(crate) use exact_duplicates::ExactDuplicateGroupsPage;
+pub(crate) use exact_duplicates::{ExactDuplicateCursor, ExactDuplicateGroupsPage};
 pub(crate) use files::read_pixels;
 pub(crate) use index::{Facets, Query};
 pub(crate) use inputs::Input;
@@ -230,9 +230,13 @@ impl Library {
         index::prompt_groups(guard.as_ref().expect("opened above"), query, after)
     }
 
-    pub(crate) fn exact_duplicate_groups(&self, query: &Query) -> Result<ExactDuplicateGroupsPage, LibraryError> {
+    pub(crate) fn exact_duplicate_groups(
+        &self,
+        query: &Query,
+        after: Option<&ExactDuplicateCursor>,
+    ) -> Result<ExactDuplicateGroupsPage, LibraryError> {
         let guard = self.index()?;
-        index::exact_duplicate_groups(guard.as_ref().expect("opened above"), query)
+        index::exact_duplicate_groups(guard.as_ref().expect("opened above"), query, after)
     }
 
     pub(crate) fn similar_prompt_groups(

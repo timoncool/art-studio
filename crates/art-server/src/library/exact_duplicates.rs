@@ -2,6 +2,12 @@
 
 use serde::Serialize;
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ExactDuplicateCursor {
+    pub(crate) project: Option<String>,
+    pub(crate) digest: String,
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct ExactDuplicateGroup {
     pub(crate) project: Option<String>,
@@ -21,6 +27,7 @@ mod tests {
     use rusqlite::params;
 
     use super::super::{index, tests::new_work, Library, NewWork, Query};
+    use super::ExactDuplicateCursor;
 
     fn work(project: Option<&str>, seed: u64, width: u32, height: u32, color: u8) -> NewWork {
         let mut new = new_work("a fox in the forest", seed);
@@ -42,10 +49,13 @@ mod tests {
         library.add(work(Some("c"), 10, 2, 1, 7)).unwrap();
 
         let all = library
-            .exact_duplicate_groups(&Query {
-                limit: 100,
-                ..Default::default()
-            })
+            .exact_duplicate_groups(
+                &Query {
+                    limit: 100,
+                    ..Default::default()
+                },
+                None,
+            )
             .unwrap();
         assert!(!all.has_more);
         assert_eq!(
@@ -63,23 +73,94 @@ mod tests {
             .all(|group| { group.work_ids.len() == 2 && group.work_ids[0] < group.work_ids[1] }));
 
         let limited = library
-            .exact_duplicate_groups(&Query {
-                limit: 1,
-                ..Default::default()
-            })
+            .exact_duplicate_groups(
+                &Query {
+                    limit: 1,
+                    ..Default::default()
+                },
+                None,
+            )
             .unwrap();
         assert_eq!(limited.groups, all.groups[..1]);
         assert!(limited.has_more);
 
         let project = library
-            .exact_duplicate_groups(&Query {
-                project: Some("a".into()),
-                limit: 2,
-                ..Default::default()
-            })
+            .exact_duplicate_groups(
+                &Query {
+                    project: Some("a".into()),
+                    limit: 2,
+                    ..Default::default()
+                },
+                None,
+            )
             .unwrap();
         assert_eq!(project.groups, all.groups[1..3]);
         assert!(!project.has_more);
+    }
+
+    #[test]
+    fn cursor_seeks_across_null_and_binary_project_buckets_even_after_removal() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        for _ in 0..2 {
+            for (project, color) in [(None, 7), (None, 8), (Some("a"), 7), (Some("A"), 7)] {
+                library.add(work(project, 10, 2, 1, color)).unwrap();
+            }
+            library.add(work(Some("A"), 11, 2, 1, 9)).unwrap();
+            library.add(work(Some("a"), 10, 1, 2, 7)).unwrap();
+        }
+        let mut query = Query {
+            limit: 100,
+            seed: Some(10),
+            size: Query::parse_size_filter("2x1"),
+            ..Default::default()
+        };
+        let expected = library.exact_duplicate_groups(&query, None).unwrap().groups;
+        assert_eq!(
+            expected
+                .iter()
+                .map(|group| group.project.as_deref())
+                .collect::<Vec<_>>(),
+            [None, None, Some("A"), Some("a")]
+        );
+        assert_eq!(expected[2].digest, expected[3].digest);
+
+        query.limit = 1;
+        let mut after = None;
+        for (position, group) in expected.iter().enumerate() {
+            let page = library
+                .exact_duplicate_groups(&query, after.as_ref())
+                .unwrap();
+            assert_eq!(page.groups, std::slice::from_ref(group));
+            assert_eq!(page.has_more, position + 1 < expected.len());
+            after = Some(ExactDuplicateCursor {
+                project: group.project.clone(),
+                digest: group.digest.clone(),
+            });
+        }
+        let end = library
+            .exact_duplicate_groups(&query, after.as_ref())
+            .unwrap();
+        assert!(end.groups.is_empty());
+        assert!(!end.has_more);
+
+        let origin = &expected[2];
+        {
+            let guard = library.index().unwrap();
+            let conn = guard.as_ref().unwrap();
+            for id in &origin.work_ids {
+                index::remove(conn, id).unwrap();
+            }
+        }
+        let deleted_cursor = ExactDuplicateCursor {
+            project: origin.project.clone(),
+            digest: origin.digest.clone(),
+        };
+        let page = library
+            .exact_duplicate_groups(&query, Some(&deleted_cursor))
+            .unwrap();
+        assert_eq!(page.groups, expected[3..]);
+        assert!(!page.has_more);
     }
 
     #[test]
@@ -115,10 +196,13 @@ mod tests {
         }
 
         let unfiltered = library
-            .exact_duplicate_groups(&Query {
-                limit: 20,
-                ..Default::default()
-            })
+            .exact_duplicate_groups(
+                &Query {
+                    limit: 20,
+                    ..Default::default()
+                },
+                None,
+            )
             .unwrap();
         assert_eq!(unfiltered.groups.len(), 2);
         let group_with_seed_variant = unfiltered
@@ -134,15 +218,18 @@ mod tests {
         let mut expected = [a.id, b.id];
         expected.sort();
         let filtered = library
-            .exact_duplicate_groups(&Query {
-                project: Some("a".into()),
-                seed: Some(10),
-                text: Some("fox".into()),
-                size: Query::parse_size_filter("2x1"),
-                with_purposes: true,
-                limit: 10,
-                ..Default::default()
-            })
+            .exact_duplicate_groups(
+                &Query {
+                    project: Some("a".into()),
+                    seed: Some(10),
+                    text: Some("fox".into()),
+                    size: Query::parse_size_filter("2x1"),
+                    with_purposes: true,
+                    limit: 10,
+                    ..Default::default()
+                },
+                None,
+            )
             .unwrap();
         assert_eq!(filtered.groups.len(), 1);
         assert_eq!(filtered.groups[0].work_ids, expected);
