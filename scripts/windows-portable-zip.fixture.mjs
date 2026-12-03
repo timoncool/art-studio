@@ -10,7 +10,7 @@ export function portableZip(entries = portableEntries, { zip64 = false, deflate 
   const local = [];
   const central = [];
   let offset = 0;
-  for (const [name, text, attributes = 0] of entries) {
+  for (const [name, text, attributes = 0, zip64CompressedSize] of entries) {
     const nameBytes = Buffer.from(name);
     const data = Buffer.from(text);
     const compressed = deflate && data.length ? deflateRawSync(data) : data;
@@ -41,7 +41,7 @@ export function portableZip(entries = portableEntries, { zip64 = false, deflate 
       extra.writeUInt16LE(1);
       extra.writeUInt16LE(24, 2);
       extra.writeBigUInt64LE(BigInt(data.length), 4);
-      extra.writeBigUInt64LE(BigInt(compressed.length), 12);
+      extra.writeBigUInt64LE(zip64CompressedSize ?? BigInt(compressed.length), 12);
       extra.writeBigUInt64LE(BigInt(offset), 20);
       entry.writeUInt16LE(extra.length, 30);
       central.push(extra);
