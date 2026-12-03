@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { canvasError, documentApi } from "./canvasApi";
 import { canvasDrop, type CanvasDropTextKey } from "./canvasDrop";
 import {
-  centeredView, compositeOps, coversBounds, drawBrush, drawing, inBounds, isAttachedFilter, maskCoverage, renderDocument, toDocument,
+  brushPressure, centeredView, compositeOps, coversBounds, drawBrush, drawing, inBounds, isAttachedFilter, maskCoverage, renderDocument, toDocument,
   toViewport, visibleStageWidth, zoomAt, type CanvasView,
 } from "./canvasPixels";
 import { useCanvas, type CanvasTab } from "./canvasStore";
@@ -16,6 +16,7 @@ export type SurfaceApi = {
 type InkGesture = {
   kind: "ink"; pointer: number; id: string | null; above?: string; x: number; y: number;
   brush: BrushSettings; eraser: boolean; generation: number; raster: HTMLCanvasElement; point: Point;
+  pressure: number;
 };
 type PanGesture = { kind: "pan"; pointer: number; start: Point; view: CanvasView };
 type Pixels = { bitmap: ImageBitmap; coverage?: HTMLCanvasElement };
@@ -297,9 +298,10 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
           ? undefined : selected?.compositeParentId ?? selected?.id;
         const ink: InkGesture = { kind: "ink", pointer: event.pointerId, id: target?.id ?? null,
           brush: tab.settings, generation: tab.generation, above, raster: context.canvas,
-          x: target?.x ?? 0, y: target?.y ?? 0, eraser, point };
+          x: target?.x ?? 0, y: target?.y ?? 0, eraser, point,
+          pressure: brushPressure(event.pointerType, event.pressure) };
         const local = pointInRaster(point, ink);
-        drawBrush(context, local, local, ink.brush, eraser, { ...bounds, x: -ink.x, y: -ink.y });
+        drawBrush(context, local, local, ink.brush, eraser, { ...bounds, x: -ink.x, y: -ink.y }, ink.pressure);
         gesture.current = ink;
         useCanvas.getState().changeView(tab.key, { painting: true });
       } catch (error) {
@@ -325,10 +327,13 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
       const points = event.nativeEvent.getCoalescedEvents?.();
       for (const sample of points?.length ? points : [event]) {
         const next = pointAt(sample.clientX, sample.clientY);
-        if (next.x === active.point.x && next.y === active.point.y) continue;
-        drawBrush(context, pointInRaster(active.point, active), pointInRaster(next, active), active.brush, active.eraser,
-          { ...bounds, x: -active.x, y: -active.y });
+        const pressure = brushPressure(event.pointerType, sample.pressure);
+        if (next.x !== active.point.x || next.y !== active.point.y) {
+          drawBrush(context, pointInRaster(active.point, active), pointInRaster(next, active), active.brush, active.eraser,
+            { ...bounds, x: -active.x, y: -active.y }, active.pressure, pressure);
+        }
         active.point = next;
+        active.pressure = pressure;
       }
     }
     schedule();
