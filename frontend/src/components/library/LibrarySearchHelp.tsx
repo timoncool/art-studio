@@ -17,7 +17,7 @@ export default function LibrarySearchHelp() {
   ];
 
   return (
-    <div className="min-w-0" onKeyDown={(event) => {
+    <div className="contents" onKeyDown={(event) => {
       if (!open || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
@@ -30,7 +30,7 @@ export default function LibrarySearchHelp() {
       >
         <CircleHelp size={16} aria-hidden="true" />
       </button>
-      <div id={panelId} role="region" aria-labelledby={triggerId} tabIndex={-1} hidden={!open}>
+      <div id={panelId} className="col-span-full min-w-0" role="region" aria-labelledby={triggerId} tabIndex={-1} hidden={!open}>
         <ul className="mt-2 grid max-w-3xl gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-sm">
           {examples.map(({ key, words, hint }) => (
             <li key={key} className="min-w-0">
