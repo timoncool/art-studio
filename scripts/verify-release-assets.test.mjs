@@ -150,6 +150,39 @@ test('a UTF-8 BOM in latest.json cannot promote Windows-only checksums', async (
   assert.ok((await readFile(path(sumsName), 'utf8')).includes(await line(path, 'latest.json')));
 });
 
+test('expands checksums after an independent portable edit only when the NSIS signatures agree', async (t) => {
+  const { directory, path, updates, writeUpdater } = await fixture(t);
+  verifySuccess(run(directory, '--write-checksums'));
+  verifySuccess(run(directory, '--check'));
+  const full = await readFile(path(sumsName), 'utf8');
+  const previousPortable = await line(path, portable);
+  const signature = await readFile(path(installer + '.sig'));
+
+  await writeFile(path(portable), portableZip(portableEntries, { comment: 'Repacked portable archive' }));
+  const updatedPortable = await line(path, portable);
+  assert.notEqual(updatedPortable, previousPortable);
+  const legacy = await line(path, installer) + updatedPortable;
+  await writeFile(path(sumsName), legacy);
+
+  const nsis = updates.platforms['windows-x86_64-nsis'];
+  const originalSignature = nsis.signature;
+  nsis.signature = 'different-fixture-signature';
+  await writeUpdater();
+  for (const mode of ['--check', '--write-checksums']) {
+    const result = run(directory, mode);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /windows-x86_64-nsis signature differs/);
+    assert.equal(await readFile(path(sumsName), 'utf8'), legacy);
+  }
+
+  nsis.signature = originalSignature;
+  await writeUpdater();
+  verifySuccess(run(directory, '--write-checksums'));
+  verifySuccess(run(directory, '--check'));
+  assert.equal(await readFile(path(sumsName), 'utf8'), full.replace(previousPortable, updatedPortable));
+  assert.deepEqual(await readFile(path(installer + '.sig')), signature);
+});
+
 const invalidCases = [
   ['plain text portable ZIP', async ({ path }) => writeFile(path(portable), 'text instead of ZIP'), /missing ZIP end/],
   ['missing portable marker', async ({ path }) =>
