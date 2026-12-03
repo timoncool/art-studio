@@ -23,6 +23,7 @@ import { libraryQuery, subscribeLibraryTrash, useLibraryBatch, useLibrarySearch,
 import LibrarySavedViews from "./LibrarySavedViews";
 import LibraryPromptGroups from "./LibraryPromptGroups";
 import LibraryDuplicates from "./LibraryDuplicates";
+import LibraryDuplicateMaintenance from "./LibraryDuplicateMaintenance";
 import LibrarySearchHelp from "./LibrarySearchHelp";
 import LibraryTrashNotice from "./LibraryTrashNotice";
 import LibraryGrid from "./LibraryGrid";
@@ -124,6 +125,7 @@ export default function LibraryScreen() {
   const models = useCreate((state) => state.models);
   const modelName = (id: string) => models.find((model) => model.id === id)?.name ?? id;
   const [viewing, setViewing] = useState<Viewing | null>(null);
+  const [duplicateRevision, setDuplicateRevision] = useState(0);
   const [added, setAdded] = useState<{ id: string } | null>(null);
   const screen = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
@@ -272,6 +274,13 @@ export default function LibraryScreen() {
     ? libraryQuery({ ...searchState, promptExact: undefined }, projectId)
     : null;
   const duplicateQuery = mode === "duplicates" && !queryIssue ? libraryQuery(searchState, projectId) : null;
+  const backfillDuplicatePage = useCallback(async (
+    request: Parameters<typeof art.backfillDuplicates>[0], signal: AbortSignal,
+  ) => {
+    const response = await art.backfillDuplicates(request, signal);
+    if (!signal.aborted && response.updated > 0) setDuplicateRevision((current) => current + 1);
+    return response;
+  }, []);
   const changeExactPrompt = (prompt: string | undefined) => {
     const search = useLibrarySearch.getState();
     if (search.state.promptExact !== prompt) search.applyState({ ...search.state, promptExact: prompt });
@@ -401,7 +410,29 @@ export default function LibraryScreen() {
           )}
           {duplicateQuery && !("issue" in duplicateQuery) && (
             <div hidden={viewing !== null}>
-              <LibraryDuplicates query={duplicateQuery} load={art.workDuplicates} onOpen={(id) => {
+              <LibraryDuplicateMaintenance project={duplicateQuery.project ?? null}
+                readiness={art.duplicateReadiness}
+                backfill={backfillDuplicatePage}
+                labels={{
+                  pending: ({ remaining, has_more }) => t("library.duplicateMaintenance.pending", {
+                    count: remaining, more: has_more ? "+" : "",
+                  }),
+                  result: ({ examined, updated, skipped }) => t("library.duplicateMaintenance.result", {
+                    examined, updated, skipped,
+                  }),
+                  loading: t("library.duplicateMaintenance.loading"),
+                  readinessFailed: t("library.duplicateMaintenance.readinessFailed"),
+                  retryReadiness: t("create.search.retry"),
+                  run: t("library.duplicateMaintenance.run"),
+                  disclosure: t("library.duplicateMaintenance.disclosure"),
+                  confirm: t("library.duplicateMaintenance.confirm"),
+                  decline: t("common.cancel"),
+                  running: t("library.duplicateMaintenance.running"),
+                  runFailed: t("library.duplicateMaintenance.runFailed"),
+                  retryRun: t("create.search.retry"),
+                  continue: t("library.duplicateMaintenance.continue"),
+                }} />
+              <LibraryDuplicates key={duplicateRevision} query={duplicateQuery} load={art.workDuplicates} onOpen={(id) => {
               opener.current = Array.from(screen.current?.querySelectorAll<HTMLButtonElement>("[data-work-id]") ?? [])
                 .find((button) => button.dataset.workId === id) ?? null;
               readWork(id, true);

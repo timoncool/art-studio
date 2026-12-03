@@ -1452,6 +1452,18 @@
     "retry": "Try again"
   },
   "library": {
+    "duplicateMaintenance": {
+      "run": "Check older works",
+      "disclosure": "Art Studio reads up to 32 images at a time to find exact matches. Image files stay unchanged.",
+      "pending": "Still to check: {{count}}{{more}}",
+      "result": "Checked: {{examined}} · Added: {{updated}} · Skipped: {{skipped}}",
+      "loading": "Checking the duplicate index…",
+      "readinessFailed": "Couldn’t check the duplicate index.",
+      "running": "Checking images…",
+      "runFailed": "Couldn’t check this batch.",
+      "confirm": "Check this batch",
+      "continue": "Check next batch"
+    },
     "duplicates": {
       "heading": "Duplicates",
       "loading": "Looking for duplicates…",

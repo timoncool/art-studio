@@ -1466,6 +1466,18 @@
     "retry": "Tentar novamente"
   },
   "library": {
+    "duplicateMaintenance": {
+      "run": "Verificar trabalhos antigos",
+      "disclosure": "O Art Studio lê até 32 imagens por lote para encontrar correspondências exatas. Os ficheiros de imagem permanecem intactos.",
+      "pending": "Por verificar: {{count}}{{more}}",
+      "result": "Verificados: {{examined}} · Adicionados: {{updated}} · Ignorados: {{skipped}}",
+      "loading": "A verificar o índice de duplicados…",
+      "readinessFailed": "Não foi possível verificar o índice de duplicados.",
+      "running": "A verificar imagens…",
+      "runFailed": "Não foi possível verificar este lote.",
+      "confirm": "Verificar este lote",
+      "continue": "Verificar próximo lote"
+    },
     "duplicates": {
       "heading": "Duplicados",
       "loading": "A procurar duplicados…",

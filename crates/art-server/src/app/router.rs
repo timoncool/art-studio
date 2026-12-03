@@ -140,7 +140,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/works", get(create_api::works_list))
         .route("/works/duplicates", get(super::library_duplicates_api::list))
         .route("/works/duplicates/readiness", get(super::library_duplicate_maintenance::readiness))
-        .route("/works/duplicates/backfill", post(super::library_duplicate_maintenance::backfill))
+        .route("/works/duplicates/backfill", post(super::library_duplicate_maintenance::backfill).layer(axum::extract::DefaultBodyLimit::max(4096)))
         .route("/works/prompts", get(super::prompt_groups_api::works_prompts_list))
         .route("/works/prompts/similar", get(super::prompt_groups_api::similar))
         .route("/works/{id}", get(create_api::work_get).patch(create_api::work_mark).delete(create_api::work_delete))
