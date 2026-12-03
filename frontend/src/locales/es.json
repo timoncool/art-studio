@@ -1465,6 +1465,14 @@
   },
   "library": {
     "promptGroups": {
+      "similarAction": "Peticiones similares",
+      "similarBack": "Volver a las peticiones",
+      "similarSource": "Petición de referencia",
+      "similarThreshold": "Similitud mínima del texto",
+      "similarEmpty": "No hay peticiones similares con este umbral.",
+      "similarStale": "Esta página ha caducado. Vuelve a iniciar la búsqueda para ver los resultados actuales.",
+      "similarRestart": "Volver a iniciar",
+      "similarTooBroad": "Acota los filtros de la biblioteca para buscar peticiones similares.",
       "viewLabel": "Vista de la biblioteca",
       "works": "Obras",
       "prompts": "Peticiones",

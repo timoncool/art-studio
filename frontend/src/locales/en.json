@@ -1451,6 +1451,14 @@
   },
   "library": {
     "promptGroups": {
+      "similarAction": "Similar prompts",
+      "similarBack": "Back to prompts",
+      "similarSource": "Reference prompt",
+      "similarThreshold": "Minimum text similarity",
+      "similarEmpty": "No similar prompts at this threshold.",
+      "similarStale": "This page expired. Start again to see the current results.",
+      "similarRestart": "Start again",
+      "similarTooBroad": "Narrow the Library filters to search for similar prompts.",
       "viewLabel": "Library view",
       "works": "Works",
       "prompts": "Prompts",

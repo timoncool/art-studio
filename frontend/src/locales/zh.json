@@ -1437,6 +1437,14 @@
   },
   "library": {
     "promptGroups": {
+      "similarAction": "相似提示词",
+      "similarBack": "返回提示词列表",
+      "similarSource": "参考提示词",
+      "similarThreshold": "最低文本相似度",
+      "similarEmpty": "此阈值下没有相似提示词。",
+      "similarStale": "此页已过期。请重新搜索以查看当前结果。",
+      "similarRestart": "重新搜索",
+      "similarTooBroad": "请缩小作品库筛选范围，再搜索相似提示词。",
       "viewLabel": "作品库视图",
       "works": "作品",
       "prompts": "提示词",

@@ -1465,6 +1465,14 @@
   },
   "library": {
     "promptGroups": {
+      "similarAction": "Prompts similaires",
+      "similarBack": "Retour aux prompts",
+      "similarSource": "Prompt de référence",
+      "similarThreshold": "Similarité minimale du texte",
+      "similarEmpty": "Aucun prompt similaire à ce seuil.",
+      "similarStale": "Cette page a expiré. Relancez la recherche pour voir les résultats actuels.",
+      "similarRestart": "Relancer la recherche",
+      "similarTooBroad": "Affinez les filtres de la bibliothèque pour rechercher des prompts similaires.",
       "viewLabel": "Affichage de la bibliothèque",
       "works": "Œuvres",
       "prompts": "Prompts utilisés",
