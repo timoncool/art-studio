@@ -8,6 +8,10 @@ Use one fresh local staging directory for the candidate. Record the version, sou
 - [ ] **Linux x86-64.** Run `bash scripts/build-release-linux.sh` on Linux x86-64. The [builder](../scripts/build-release-linux.sh) prints the paths to its experimental `.deb` and AppImage under `desktop/src-tauri/target/release/bundle/`. Record the two files produced by this build.
 - [ ] **macOS Apple Silicon.** Run `bash scripts/build-release-macos.sh` on Apple Silicon. The [builder](../scripts/build-release-macos.sh) targets `aarch64-apple-darwin` and prints the ad hoc signed DMG under `desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/`. Record the file produced by this build.
 
+The Unix builders use the host Rust stable toolchain through `RUSTUP_TOOLCHAIN` unless a
+toolchain is supplied explicitly. Install it for the build host first. Both the workspace
+tests and the Tauri build require their checked-in Cargo lockfiles.
+
 ## 2. Stage the Unix artifacts and component inventory
 
 - [ ] Create the staging directory before invoking [`stage-unix-release-assets.mjs`](../scripts/stage-unix-release-assets.mjs). Use a filesystem that supports hard links. Supply the exact build paths. These commands use the synthetic fixture version and example paths. Substitute the recorded version and actual paths for the candidate.
