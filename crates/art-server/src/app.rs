@@ -28,6 +28,7 @@ mod pose_api;
 mod projects_api;
 mod prompts_api;
 mod prompt_group_pages;
+mod library_duplicates_api;
 mod prompt_groups_api;
 mod queue_api;
 mod region_api;
