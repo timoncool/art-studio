@@ -2534,6 +2534,8 @@
       "licenceOpen": "Open the licence",
       "open": "Open access",
       "onRequest": "The terms are accepted on the site before the download",
+      "originalOpen": "Original weights are available directly",
+      "originalOnRequest": "Accept the terms on the site to download the original weights",
       "consentTitle": "Download {{name}}",
       "consentSize_one": "{{count}} file, {{size}} to download.",
       "consentSize_other": "{{count}} files, {{size}} to download.",

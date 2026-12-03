@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FamilyView, Overview, PartFile, SetView, Variant } from "../src/lib/families";
-import { absent, chosenVariant, compatMark, consentFor, consentOfFamily, consentOfUpdate, countOf, criteriaOf, engineNeed, familyOf, fitMark, isEmpty, leastGb, mergeEngines, quantAsk, OWN_SETTINGS, quantMark, recommendedIn, slotChoices, stopsOf, usableCard, wantedOf } from "../src/components/models/familiesLogic";
+import { absent, chosenVariant, compatMark, consentFor, consentOfFamily, consentOfSet, consentOfUpdate, countOf, criteriaOf, engineNeed, familyOf, fitMark, isEmpty, leastGb, mergeEngines, quantAsk, OWN_SETTINGS, quantMark, recommendedIn, slotChoices, stopsOf, usableCard, wantedOf } from "../src/components/models/familiesLogic";
 import i18next from "i18next";
 import en from "../src/locales/en.json";
 import ru from "../src/locales/ru.json";
@@ -122,6 +122,19 @@ describe("the question before a download", () => {
     expect(small).toMatchObject({ bytes: 500, free: 400, fits: false, files: ["a", "c"] });
     expect(consentFor({ free_bytes: 500 }, { family: "fam" }, "Fam", [file("a", "missing", 500)]).fits).toBe(true);
     expect(consentFor({ free_bytes: null }, { family: "fam" }, "Fam", [file("a", "missing", 500)])).toMatchObject({ free: null, fits: null });
+  });
+
+  it("reports terms for the families whose files are selected for download", () => {
+    const starter = family({ original_access: "on_request" });
+    const installed = family({ id: "installed", files: [vae] });
+    const noDownload = family({ id: "other", files: [file("elsewhere", "missing")] });
+    const set = { id: "s", name: "Set", families: [starter.id, installed.id, noDownload.id], missing: [encoder] } as SetView;
+    const catalogue = overview([starter, installed, noDownload], [set]);
+    expect(consentOfSet(catalogue, set).modelTerms).toEqual([
+      { id: starter.id, name: starter.name, licence: starter.licence, access: "open", original_access: "on_request" },
+    ]);
+    expect(consentOfFamily(catalogue, starter, null, [encoder.id]).modelTerms.map(({ id }) => id)).toEqual([starter.id]);
+    expect(consentOfFamily(catalogue, starter, null, [vae.id]).modelTerms).toEqual([]);
   });
 
   it("words one file in the singular in English and Russian, from the real locale files", async () => {

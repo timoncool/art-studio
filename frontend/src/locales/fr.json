@@ -2556,6 +2556,8 @@
       "licenceOpen": "Ouvrir la licence",
       "open": "Accès libre",
       "onRequest": "Il faut accepter les conditions sur le site avant le téléchargement",
+      "originalOpen": "Les poids d’origine sont disponibles en téléchargement direct",
+      "originalOnRequest": "Acceptez les conditions sur le site pour télécharger les poids d’origine",
       "consentTitle": "Télécharger {{name}}",
       "consentSize_one": "{{count}} fichier, {{size}} à télécharger.",
       "consentSize_many": "{{count}} de fichiers, {{size}} à télécharger.",

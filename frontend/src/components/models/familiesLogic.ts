@@ -189,7 +189,8 @@ export function mergeEngines(needs: EngineNeed[]): EngineNeed {
 }
 
 /** `exact` is false when the service still chooses some files (a quantization other than the program's pick): `bytes` and `files` are then a lower bound. */
-export type Consent = { ask: InstallAsk; name: string; bytes: number; free: number | null; fits: boolean | null; files: string[]; exact: boolean };
+export type ModelTerms = Pick<FamilyView, "id" | "name" | "licence" | "access" | "original_access">;
+export type Consent = { modelTerms: ModelTerms[]; ask: InstallAsk; name: string; bytes: number; free: number | null; fits: boolean | null; files: string[]; exact: boolean };
 
 export const isEmpty = (consent: Pick<Consent, "files">): boolean => consent.files.length === 0;
 
@@ -199,7 +200,7 @@ export function consentFor(overview: Pick<Overview, "free_bytes">, ask: InstallA
   const builds = ask.only ? [] : engine;
   const bytes = sumBytes(fetched) + engineBytes(builds);
   const free = overview.free_bytes;
-  return { ask, name, bytes, free, fits: free === null ? null : bytes <= free, files: [...builds.map((part) => part.name), ...fetched.map((file) => file.name)], exact };
+  return { modelTerms: [], ask, name, bytes, free, fits: free === null ? null : bytes <= free, files: [...builds.map((part) => part.name), ...fetched.map((file) => file.name)], exact };
 }
 
 /**
@@ -221,15 +222,27 @@ export function cardLacks(card: Pick<ModelCard, "place" | "unavailable">): strin
   return card.place === "local" && isNotInstalled(card) && card.unavailable?.detail ? card.unavailable.detail : null;
 }
 
+function modelTermsOf(families: FamilyView[], files: PartFile[], ask: InstallAsk): ModelTerms[] {
+  const downloading = new Set(files.filter((file) =>
+    (!ask.only || ask.only.includes(file.id)) &&
+    (file.presence === "missing" || (ask.update && file.presence === "outdated"))
+  ).map((file) => file.id));
+  return families.filter((family) => family.files.some((file) => downloading.has(file.id)))
+    .map(({ id, name, licence, access, original_access }) => ({ id, name, licence, access, original_access }));
+}
+
 export function consentOfFamily(overview: Overview, family: FamilyView, chosen: string | null, only?: string[], engine: EngineNeed = []): Consent {
   const quant = quantAsk(family, chosen);
   const wanted = wantedOf(family, chosen);
   const named = wanted.exact ? only : undefined;
-  return consentFor(overview, { family: family.id, ...(quant ? { quant } : {}), ...(named ? { only: named } : {}) }, family.name, wanted.files, engine, false, wanted.exact);
+  const ask = { family: family.id, ...(quant ? { quant } : {}), ...(named ? { only: named } : {}) };
+  const termsFamily = { ...family, files: wanted.files };
+  return { ...consentFor(overview, ask, family.name, wanted.files, engine, false, wanted.exact), modelTerms: modelTermsOf([termsFamily], wanted.files, ask) };
 }
 
 export function consentOfSet(overview: Overview, set: SetView, engine: EngineNeed = []): Consent {
-  return consentFor(overview, { set: set.id }, set.name, set.missing, engine);
+  const ask = { set: set.id };
+  return { ...consentFor(overview, ask, set.name, set.missing, engine), modelTerms: modelTermsOf(membersOf(overview, set), set.missing, ask) };
 }
 
 export function engineOf(overview: Overview, ask: InstallAsk, cards: CardParts[], components: SetupParts[]): EngineNeed {
@@ -247,7 +260,8 @@ export function consentOfUpdate(overview: Overview, last: Consent, engine: Engin
   const wanted = family ? wantedOf(family, ask.quant ?? null) : null;
   const listed = wanted ? wanted.files : set ? membersOf(overview, set).flatMap((member) => member.files) : [];
   const files = listed.filter((one, at) => listed.findIndex((other) => other.id === one.id) === at);
-  return consentFor(overview, ask, last.name, files, engine, true, wanted?.exact ?? true);
+  const modelFamilies = family && wanted ? [{ ...family, files: wanted.files }] : set ? membersOf(overview, set) : [];
+  return { ...consentFor(overview, ask, last.name, files, engine, true, wanted?.exact ?? true), modelTerms: modelTermsOf(modelFamilies, files, ask) };
 }
 
 export function usableCard<Card extends Pick<ModelCard, "family" | "unavailable">>(family: Pick<FamilyView, "id">, cards: Card[]): Card | null {

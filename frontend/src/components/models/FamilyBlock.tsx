@@ -52,6 +52,20 @@ function Quants({ overview, family, taken }: { overview: Overview; family: Famil
   );
 }
 
+export function FamilyAccess({ family }: { family: Pick<FamilyView, "licence" | "access" | "original_access"> }) {
+  const { t } = useTranslation();
+  const { licence, access, original_access } = family;
+  return (
+    <>
+      <li>{licence.name ?? t("models.families.licenceUnknown")}{licence.url && <a href={licence.url} target="_blank" rel="noopener noreferrer" {...named(t("models.families.licenceOpen"))}><ExternalLink size={12} /></a>}</li>
+      <li>{t(access === "on_request" ? "models.families.onRequest" : "models.families.open")}</li>
+      {original_access != null && original_access !== access && (
+        <li>{t(original_access === "on_request" ? "models.families.originalOnRequest" : "models.families.originalOpen")}</li>
+      )}
+    </>
+  );
+}
+
 function Detail({ overview, status }: { overview: Overview; status: Extract<StatusView, { kind: "family" }> }) {
   const { t } = useTranslation();
   const { family, wanted } = status;
@@ -91,8 +105,7 @@ function Detail({ overview, status }: { overview: Overview; status: Extract<Stat
         <ul className="fm-criteria">
           {criteria.bytes !== null && <li>{t("models.families.size", { size: fmtBytes(criteria.bytes), quant: criteria.quant ?? "" })}</li>}
           {criteria.steps !== null && <li>{t("models.families.steps", { count: criteria.steps })}</li>}
-          <li>{criteria.licence ?? t("models.families.licenceUnknown")}{family.licence.url && <a href={family.licence.url} target="_blank" rel="noopener noreferrer" {...named(t("models.families.licenceOpen"))}><ExternalLink size={12} /></a>}</li>
-          <li>{t(criteria.onRequest ? "models.families.onRequest" : "models.families.open")}</li>
+          <FamilyAccess family={family} />
         </ul>
       </section>
       <p className="md-quiet">{overview.lora_any_format}</p>

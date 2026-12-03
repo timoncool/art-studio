@@ -2512,6 +2512,8 @@
       "licenceOpen": "打开许可证",
       "open": "开放获取",
       "onRequest": "下载前需在网站上接受条款",
+      "originalOpen": "原始权重可直接下载",
+      "originalOnRequest": "下载原始权重前需在网站上接受条款",
       "consentTitle": "下载 {{name}}",
       "consentSize_other": "{{count}} 个文件，需下载 {{size}}。",
       "consentAtLeast_other": "至少 {{count}} 个文件，至少需下载 {{size}}；文本编码器和其他共用部分将在开始时按这张显卡选定。",
