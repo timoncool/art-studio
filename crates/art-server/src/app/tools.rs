@@ -25,6 +25,7 @@ mod prompt_tools;
 mod queue_tools;
 mod grid_tools;
 mod pipeline_tools;
+mod plugins_tools;
 mod pose_tools;
 mod text_fonts_tools;
 mod routing;

@@ -3,6 +3,7 @@
 #[macro_use]
 pub mod i18n;
 mod app;
+mod plugins;
 mod assets;
 mod catalog;
 #[cfg_attr(not(test), expect(dead_code, reason = "wired by art-colour-api"))]

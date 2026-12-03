@@ -198,9 +198,22 @@ fn validate_pose_calls(body: &[u8]) -> Option<PoseValidation> {
     Some(PoseValidation::Batch(errors))
 }
 
+fn calls_local_plugin_tool(params: &Value) -> bool {
+    fn is_plugin_tool(name: &str) -> bool {
+        name == "plugins_list" || name == "open_api_get" || name.starts_with("plugin_")
+    }
+
+    match params.get("name").and_then(Value::as_str) {
+        Some("studio_batch") => params.pointer("/arguments/calls").and_then(Value::as_array).is_some_and(|calls| {
+            calls.iter().filter_map(|call| call.get("name").and_then(Value::as_str)).any(is_plugin_tool)
+        }),
+        Some(name) => is_plugin_tool(name),
+        None => false,
+    }
+}
+
 pub async fn handle(headers: HeaderMap, body: axum::body::Bytes) -> Response {
-    // origin_guard (на всём роутере) уже сверил Host и источник; второй проверки здесь нет, чтобы локальный
-    // агент со своим Origin и телом application/json доходил до MCP.
+    // The outer guard checks Host. The plugin registry also requires a local Origin before tool dispatch.
     // Value would discard duplicate joint names before the pose routes see the arguments.
     let pose_validation = validate_pose_calls(&body).unwrap_or_default();
     let Ok(message) = serde_json::from_slice::<Value>(&body) else {
@@ -220,6 +233,9 @@ pub async fn handle(headers: HeaderMap, body: axum::body::Bytes) -> Response {
     // a notification is only acknowledged
     if message.get("id").is_none() {
         return StatusCode::ACCEPTED.into_response();
+    }
+    if method == "tools/call" && !crate::app::local_origin(&headers) && calls_local_plugin_tool(&params) {
+        return rpc_failure(StatusCode::FORBIDDEN, id, -32001, t!("plugins-local-only"), None);
     }
     // A request of the stateless revision says its version in _meta and is
     // checked against its headers; one without it is of the handshake era.
