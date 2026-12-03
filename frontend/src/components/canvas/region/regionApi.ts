@@ -148,7 +148,7 @@ export const regionApi = {
   watch: (job: string, update: (event: Progress) => void, signal: AbortSignal) => api.watchJob(job, update, signal),
 };
 
-export function outcome(value: unknown, run: Run): Outcome {
+export function outcome(value: unknown, run: Pick<Run, "kind" | "source_work">): Outcome {
   const result = value as Partial<Outcome> & { work_id?: string } | null;
   if (!result || typeof result.work !== "string" || !result.work || result.work === run.source_work) {
     throw new ApiError("result_invalid", "");

@@ -9,6 +9,7 @@ import { typingIn } from "../../../lib/shortcuts";
 import { useCreate } from "../../create/createStore";
 import { showInLibrary } from "../../library/libraryNav";
 import { useChanged, SETTINGS_CHANGED } from "../../../lib/mcpBridge";
+import { useCanvas } from "../canvasStore";
 import MaskRegionPanel from "./MaskRegionPanel";
 import RegionBar from "./RegionBar";
 import ResultStrip from "./ResultStrip";
@@ -17,10 +18,10 @@ import {
   type AddonProps, type Bounds, type Host, type Point, type Run, type Selection, type VisionAsk, type VisionPort, type VisionStatus,
 } from "./regionApi";
 import {
-  band, boxBetween, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameSides, fullBounds,
+  activeLayerMaskSource, band, boxBetween, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameSides, fullBounds,
   initialState, insertResult, MAX_BAND, MAX_FRAME_SIDE, moveFrameEdge, operationReason, outline, prepareRun, registeredMask,
-  sides, smartPrompt, stageJob, summarizeMask, useRegion, verifySource, visionRequests,
-  type Draft, type Staged,
+  layerMaskName, rememberRun, sides, smartPrompt, stageJob, summarizeMask, useRegion, verifySource, visionRequests, watchLayerMask,
+  type Draft, type LayerMaskSource, type RepeatableRun, type Staged,
 } from "./regionState";
 import "./region.css";
 
@@ -346,6 +347,7 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
   const [visionError, setVisionError] = useState<unknown>(null);
   const [objectMask, setObjectMask] = useState<Blob | null>(null);
   const [emptyMask, setEmptyMask] = useState<Blob | null>(null);
+  const [layerMaskSource, setLayerMaskSource] = useState<LayerMaskSource | null>(null);
   const [review, setReview] = useState(false);
   const [index, setIndex] = useState(0);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -362,20 +364,30 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
   const focusBar = useRef(false);
   const draft = state.draft;
   const { doc, selection } = host;
+  const layerMask = selection ? null : layerMaskSource;
+  const eligibleMaskSource = activeLayerMaskSource(host);
+  const maskSourceName = layerMask ? layerMaskName(host, layerMask) : undefined;
   const model = models.find((card) => card.id === (draft.model || createModel));
   const source = doc.sourceWork;
   const frame = host.tool === "frame" ? doc.frame : null;
   const outside = frame !== null && Object.values(frameSides(doc, frame)).some((side) => side !== 0);
   const blank = doc.layers.every((layer) => !layer.visible || layer.opacity === 0);
   const kind = blank || (selection && emptyMask === selection.mask) ? "empty" :
-    !selection ? "whole" : selection.mask === objectMask ? "object" : "area";
+    layerMask ? "area" : !selection ? "whole" : selection.mask === objectMask ? "object" : "area";
   const operation = outside ? "extend" : draft.operation ?? defaultOperation(kind, draft.words, false);
-  const needsSelection = !outside && !selection && state.requireSelection;
+  const needsSelection = !outside && !selection && !layerMask && state.requireSelection;
   const reason = !source ? "sourceMissing" : needsSelection ? "needSelection" :
     !outside && band(draft.area) > MAX_BAND ? "areaLimit" : operationReason(operation, model, draft.words, outside, frame);
   const busy = state.preparing || state.waiting !== null || acting;
   const smart = !!source && visionStatus?.points === true;
   const change = (next: Partial<Draft>) => patch(docKey, { draft: { ...read().draft, ...next } });
+
+  useEffect(() => useCanvas.subscribe((current, previous) => {
+    const key = current.active;
+    const tab = key ? current.tabs[key] : undefined;
+    if (tab?.selection && tab.selection !== previous.tabs[tab.key]?.selection
+      && tab.doc.id === doc.id && tab.doc.pid === doc.pid) setLayerMaskSource(null);
+  }), [doc.id, doc.pid]);
 
   useLayoutEffect(() => {
     live.current = host;
@@ -503,26 +515,33 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
   const selectedForAccept = available?.status === "accepted" ? available : null;
   const undoNow = undo?.doc === doc ? undo : null;
 
-  const launch = async (getRun: (signal: AbortSignal) => Promise<Run>) => {
+  const launch = async (
+    getRun: (signal: AbortSignal, mask?: ReturnType<typeof watchLayerMask>) => Promise<Run>, sourceMask?: LayerMaskSource,
+  ) => {
     const current = read();
     if (current.preparing || current.waiting || action.current) return;
     const controller = new AbortController();
     const signal = controller.signal;
     preparing.current = controller;
     patch(docKey, { preparing: true, error: null, cancelled: false, last: null });
+    let mask: ReturnType<typeof watchLayerMask> | undefined;
     try {
-      const run = await getRun(signal);
+      if (sourceMask) mask = watchLayerMask(live.current, sourceMask, controller);
+      const run = await getRun(signal, mask);
       signal.throwIfAborted();
-      patch(docKey, { last: run });
+      const remembered = rememberRun(run, mask?.source);
+      patch(docKey, { last: remembered });
       const ticket = await regionApi.launch(run, signal);
-      patch(docKey, { waiting: { run, ticket, remaining: ticket.jobs }, cancelled: false });
+      patch(docKey, { waiting: { run: remembered, ticket, remaining: ticket.jobs }, cancelled: false });
       if (signal.aborted && !lifetime.current?.signal.aborted) {
         patch(docKey, { stopping: true });
         await Promise.all(ticket.jobs.map(art.cancelJob));
       }
     } catch (error) {
-      if (!signal.aborted || read().stopping) patch(docKey, { error, stopping: false });
+      const stale = signal.reason instanceof ApiError && signal.reason.code === "source_changed";
+      if (!signal.aborted || stale || read().stopping) patch(docKey, { error: stale ? signal.reason : error, stopping: false });
     } finally {
+      mask?.dispose();
       if (preparing.current === controller) preparing.current = null;
       patch(docKey, { preparing: false });
     }
@@ -530,14 +549,21 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
   const run = () => {
     if (reason || !model) return;
     const strength = operation === "refine" ? Math.min(draft.strength, model.caps.max_refine_strength ?? 1) : draft.strength;
-    void launch(async (signal) => {
-      const run = await prepareRun(host, operation, { model: model.id, prompt: draft.words, strength },
-        draft.area, outside ? frame : null, !read().requireSelection, signal);
-      if (live.current.doc !== doc) throw new ApiError("source_changed", "");
+    void launch(async (signal, mask) => {
+      const run = await prepareRun(mask?.host ?? host, operation, { model: model.id, prompt: draft.words, strength },
+        draft.area, outside ? frame : null, !read().requireSelection, signal, mask?.read);
+      if (!mask && live.current.doc !== doc) throw new ApiError("source_changed", "");
       return run;
-    });
+    }, outside ? undefined : layerMask ?? undefined);
   };
-  const retry = (run: Run | null, staged?: Staged) => {
+  const retry = (run: RepeatableRun | null, staged?: Staged) => {
+    if (run && "layerMask" in run) {
+      void launch((signal, mask) => {
+        if (!mask) throw new ApiError("source_changed", "");
+        return prepareRun(mask.host, run.operation, run.options, run.area, null, false, signal, mask.read);
+      }, run.layerMask);
+      return;
+    }
     void launch(async (signal) => {
       const source = await verifySource(host, signal);
       if (run && run.source_work === source && (run.kind === "extend" || !staged)) {
@@ -658,8 +684,9 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
       const target = event.target;
       if (!(target instanceof Element) || target.closest("[data-key-area]")?.getAttribute("data-key-area") !== "canvas") return;
       const typing = typingIn(target) || target instanceof HTMLSelectElement;
-      if (selection && pressed(event, "canvas-deselect") && (!typing || target === prompt.current)) {
+      if ((selection || layerMask) && pressed(event, "canvas-deselect") && (!typing || target === prompt.current)) {
         host.setSelection(null);
+        setLayerMaskSource(null);
         setObjectMask(null);
         patch(docKey, { requireSelection: false });
       } else if (pressed(event, "canvas-run") && (!typing || target === prompt.current)) {
@@ -701,7 +728,19 @@ function DocumentRegion({ host, slots, docKey }: AddonProps & { docKey: string }
       requireSelection={() => patch(docKey, { requireSelection: true })} report={report} />}
     {host.tool === "frame" && <FrameControls host={host} slots={slots} model={model} />}
     {createPortal(<>
-      {(selection || maskLayer) && <MaskRegionPanel area={draft.area} areas={selection?.areas ?? 0}
+      {eligibleMaskSource && <button type="button" className="cr-chip cr-small" disabled={busy}
+        aria-pressed={eligibleMaskSource.layerId === layerMask?.layerId && eligibleMaskSource.incarnation === layerMask.incarnation}
+        onClick={() => {
+          host.setSelection(null);
+          setLayerMaskSource(eligibleMaskSource);
+        }}>{t("canvasRegion.area.useLayerAlpha")}</button>}
+      {layerMask && <>
+        <p className="region-quiet" role="status">{maskSourceName === undefined ? t("canvasRegion.error.source_changed")
+          : t("canvasRegion.area.layerAlphaActive", { name: maskSourceName })}</p>
+        <button type="button" className="cr-chip cr-small" disabled={busy}
+          onClick={() => setLayerMaskSource(null)}>{t("canvasRegion.area.clearLayerAlpha")}</button>
+      </>}
+      {(selection || maskLayer || layerMask) && <MaskRegionPanel area={draft.area} areas={selection?.areas ?? 0}
         change={(area) => change({ area })} useLayer={maskLayer && !selection ? useMaskLayer : null} />}
       {visionError != null && <p className="region-quiet" role="status">{t("canvasRegion.visionUnavailable", { detail: regionError(visionError) })}</p>}
     </>, slots.properties)}
