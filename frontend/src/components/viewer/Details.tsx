@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Copy, RefreshCw } from "lucide-react";
 import { art } from "../../lib/art";
-import { factRows, type FactKey, type LightboxItem } from "./lightboxLogic";
+import { factRows, type FactKey, type FactRow, type LightboxItem } from "./lightboxLogic";
 import type { WorkState } from "./useWork";
 import WorkParent from "./WorkParent";
 import { appliedRows, pngText, reasonOf, ViewerError, type AppliedKey } from "./viewerLogic";
@@ -126,16 +126,22 @@ function Facts({ rows, label }: { rows: { key: string; value: string; mono: bool
 
 export type DetailsProps = {
   item: LightboxItem;
+  compared?: LightboxItem;
   info: WorkState;
   /** The place of the picture among the variants of its batch, 1-based. */
   variant: { n: number; total: number } | null;
   actions?: (item: LightboxItem) => ReactNode;
 };
 
-export default function Details({ item, info, variant, actions }: DetailsProps) {
+export default function Details({ item, compared, info, variant, actions }: DetailsProps) {
   const { t, i18n } = useTranslation();
-  const format = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
-  const remoteRows = item.remote ? factRows(item, (seconds) => format.format(new Date(seconds * 1000))) : [];
+  const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
+  const number = new Intl.NumberFormat(i18n.language);
+  const formatDate = (seconds: number) => date.format(new Date(seconds * 1000));
+  const nameFact = ({ key, value }: FactRow) => ({ key, value, mono: key !== "model" && key !== "made", name: t(FACT_LABELS[key]) });
+  const comparisonRows = (work: LightboxItem) => factRows(work, formatDate)
+    .filter(({ key }) => key === "model" || key === "size" || key === "made")
+    .map((row) => nameFact(row.key === "size" ? { ...row, value: `${number.format(work.width)} × ${number.format(work.height)}` } : row));
   const applied = info.work ? appliedRows(info.work) : [];
   const prompt = info.work?.recipe.prompt ?? item.prompt;
   const named = (row: { key: AppliedKey; value: string }) => ({ key: row.key, value: row.value, mono: MONO.includes(row.key), name: t(APPLIED_LABELS[row.key]) });
@@ -144,6 +150,12 @@ export default function Details({ item, info, variant, actions }: DetailsProps) 
   return (
     <aside className="lx-panel" aria-label={t("viewer.parameters")}>
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}
+      {compared && (
+        <>
+          <Facts label={t("viewer.compare.this")} rows={comparisonRows(item)} />
+          <Facts label={t("viewer.compare.other")} rows={comparisonRows(compared)} />
+        </>
+      )}
       {prompt && (
         <section className="lx-section">
           <div className="lx-head">
@@ -159,7 +171,7 @@ export default function Details({ item, info, variant, actions }: DetailsProps) 
           <p className="lx-prompt">{info.work.recipe.negative}</p>
         </section>
       )}
-      {item.remote && <Facts rows={remoteRows.map((row) => ({ key: row.key, value: row.value, mono: row.key !== "model" && row.key !== "made", name: t(FACT_LABELS[row.key]) }))} />}
+      {item.remote && <Facts rows={factRows(item, formatDate).map(nameFact)} />}
       {!item.remote && !info.work && info.error === null && <p className="lx-note" role="status">{t("viewer.info.loading")}</p>}
       {info.error !== null && (
         <div className="lx-note bad" role="alert">

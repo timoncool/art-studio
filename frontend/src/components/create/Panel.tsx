@@ -133,7 +133,8 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
     };
   }, []);
   useGridCommands(model);
-  useFormCommands(model, { sizes: () => setSizesOpen(true), presets: () => setPresetsOpen(true), models: () => setListOpen(true) });
+  const closeSettings = () => set({ panelOpen: false });
+  useFormCommands(model, { sizes: () => setSizesOpen(true), presets: () => setPresetsOpen(true), models: () => setListOpen(true) }, open ? closeSettings : undefined);
   const onEscape = (event: ReactKeyboardEvent) => {
     if (event.key !== "Escape" || (!presetsOpen && !sizesOpen && !listOpen)) return;
     event.stopPropagation();
@@ -152,7 +153,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
             {float.floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
           </button>
           <PresetsButton open={presetsOpen} onToggle={() => setPresetsOpen(!presetsOpen)} />
-          <button type="button" className="cr-icon" title={t("create.closeSettings")} aria-label={t("create.closeSettings")} onClick={() => set({ panelOpen: false })}><PanelRightClose size={16} /></button>
+          <button type="button" className="cr-icon" title={t("create.closeSettings")} aria-label={t("create.closeSettings")} onClick={closeSettings}><PanelRightClose size={16} /></button>
         </div>
         <UndoNote />
         <FormNotice />

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Bell, BellOff, ExternalLink, Eye, EyeOff, FolderOpen, KeyRound, Link, ListPlus, Loader2, Maximize2, Search, Square, SquareCheck, Star, StarOff } from "lucide-react";
+import { Bell, BellOff, CircleX, ExternalLink, Eye, EyeOff, FolderOpen, KeyRound, Link, ListPlus, Loader2, Maximize2, Search, Square, SquareCheck, Star, StarOff } from "lucide-react";
 import { named } from "../../lib/a11y";
 import type { Card } from "../../lib/catalog";
 import { useCommands } from "../../lib/commands";
@@ -20,7 +20,7 @@ import { useFamilyCommands } from "./familyCommands";
 import FamilyBlock from "./FamilyBlock";
 import { ConsentDialog, InstallTrouble } from "./FamilyBits";
 import Failure from "./Failure";
-import { AuthorsMenu, BasesMenu, PresetsMenu } from "./FilterMenus";
+import { AuthorsMenu, BasesMenu, FiltersMenu, PresetsMenu } from "./FilterMenus";
 import KeySheet from "./KeySheet";
 import LinksSheet from "./LinksSheet";
 import MineGrid from "./MineGrid";
@@ -41,7 +41,6 @@ const settled = () => {
   void useModels.getState().reread();
   void useFamilies.getState().load();
 };
-const HIDES = ["installed", "early", "paid"] as const;
 const SLIDER_STEP = 20;
 const SKELETONS = 8;
 const AHEAD = "600px";
@@ -334,16 +333,9 @@ export default function ModelsScreen() {
               {families.length > 0 && <BasesMenu families={families} />}
             </div>
             <span className="md-grow" />
-            <button type="button" className={`md-pick${favouritesOnly ? " on" : ""}`} aria-pressed={favouritesOnly} title={t("models.fav.onlyHint")} onClick={() => act.setFavouritesOnly(!favouritesOnly)}>
-              <Star size={13} />{t("models.fav.only")}
-            </button>
+            <FiltersMenu source={source.id} />
             <PresetsMenu source={source.id} />
             <AuthorsMenu source={source.id} />
-            <div className="md-bases" role="group" aria-label={t("models.hide.label")}>
-              {HIDES.map((what) => (
-                <button key={what} type="button" className={`md-pick${hide[what] ? " on" : ""}`} aria-pressed={hide[what]} onClick={() => act.setHide({ [what]: !hide[what] })}>{t(`models.hide.${what}`)}</button>
-              ))}
-            </div>
             <select className="md-select" value={filters.sort} aria-label={t("models.sortLabel")} onChange={(event) => { const sort = source.sorts.find((one) => one === event.target.value); if (sort) act.setFilters({ sort }); }}>
               {source.sorts.map((sort) => <option key={sort} value={sort}>{t(`models.sort.${sort}`)}</option>)}
             </select>
@@ -366,7 +358,7 @@ export default function ModelsScreen() {
         {tab === RECOMMENDED && <FamilyBlock recommendedOnly />}
         {tab === MINE && (
           <>
-            {setsError && <p className="md-note bad" role="alert">{setsError}</p>}
+            {setsError && <p className="md-note md-status-text" role="alert"><CircleX size={14} className="tone-bad" aria-hidden="true" />{setsError}</p>}
             <FamilyBlock />
             {sets.length > 0 && <span className="md-kick">{t("models.own.sets")}</span>}
             {shownSets.length > 0 && <div className="md-grid" onKeyDown={gridKey}><SetTiles sets={shownSets} families={setFamilies} install={install} /></div>}

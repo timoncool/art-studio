@@ -341,7 +341,9 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     ...items.flatMap((one, number) => (one.id === currentId || one.id === parentId ? [] : [{ id: one.id, label: t("viewer.goTo", { n: number + 1, total: items.length }) }])),
   ];
   const otherId = chosen && options.some((one) => one.id === chosen) ? chosen : (options[0]?.id ?? null);
-  const other: LightboxItem | null = otherId ? (items.find((one) => one.id === otherId) ?? { id: otherId, prompt: "", width: 0, height: 0 }) : null;
+  const listedOther = items.find((one) => one.id === otherId);
+  const other: LightboxItem | null = otherId ? (listedOther ?? { id: otherId, prompt: "", width: 0, height: 0 }) : null;
+  const compared = compare && local && listedOther && !listedOther.remote ? listedOther : undefined;
   const mates = item?.group ? items.filter((one) => one.group === item.group) : [];
   const variant = item ? { n: mates.findIndex((one) => one.id === item.id) + 1, total: mates.length } : null;
 
@@ -612,7 +614,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
         </div>
         {strip && items.length > 1 && <Filmstrip items={items} current={item.id} onPick={selectFrame} />}
       </div>
-      {panel && <Details key={item.id} item={item} info={info} variant={variant} actions={actions} />}
+      {panel && <Details key={item.id} item={item} compared={compared} info={info} variant={variant} actions={actions} />}
     </div>,
     document.body,
   );

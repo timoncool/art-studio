@@ -23,7 +23,11 @@ const SIZE_RESETS: SizeReset[] = ["optimal", "model", "square"];
  * The palette's side of the form: every action of the panel that needs no typed text. A value that is typed (a seed,
  * exact pixels, the number of steps, a name) is reached by the command that opens its place.
  */
-export function useFormCommands(model: ModelCard | undefined, open: { sizes: () => void; presets: () => void; models: () => void }): void {
+export function useFormCommands(
+  model: ModelCard | undefined,
+  open: { sizes: () => void; presets: () => void; models: () => void },
+  closeSettings: (() => void) | undefined,
+): void {
   const { t } = useTranslation();
   const modelView = useModelPick((s) => s.view);
   const pinnedModel = useModelPick((s) => s.pinned);
@@ -53,6 +57,7 @@ export function useFormCommands(model: ModelCard | undefined, open: { sizes: () 
   const named = model?.defaults.sampler != null;
   const fixed = model && exactSize && !accepts(model.size, exactSize) ? nearest(model.size, exactSize) : null;
   const commands: Command[] = [
+    ...(closeSettings ? [{ id: "create.settings.close", label: t("create.closeSettings"), group, run: closeSettings }] : []),
     ...models.map((card) => ({ id: `create.model.${card.id}`, label: t("create.form.command.model", { name: card.name }), group, run: () => set({ modelId: card.id }), disabled: card.id === model?.id })),
     { id: "create.model.open", label: t("create.chooseModel"), group, run: () => { set({ panelOpen: true }); open.models(); } },
     { id: "create.model.view.grid", label: t("create.pick.command.viewGrid"), group, run: () => { set({ panelOpen: true }); useModelPick.getState().setView("grid"); open.models(); }, disabled: modelView === "grid" },

@@ -2708,6 +2708,10 @@
     }
   },
   "models": {
+    "filters": {
+      "more": "Filters",
+      "moreCount": "Filters ({{count}})"
+    },
     "fit": { "fits": "Fits this card", "swap": "Fits, the encoder steps aside", "offload": "Fits with offload to the computer's memory", "noCard": "No card: runs on the processor", "no": "Does not fit this card" },
     "compat": { "works": "Works", "wontRun": "Installs, will not run", "notSupported": "Not supported" },
     "fitShort": { "fits": "fits", "swap": "fits, the encoder steps aside", "offload": "fits with offload to system memory", "noCard": "no graphics card: runs on the CPU", "no": "does not fit this card" },
@@ -3020,6 +3024,7 @@
       "nothing": "The site lists no file to download"
     },
     "links": {
+      "review": "Check links",
       "open": "By links",
       "title": "Add models by links",
       "hint": "One link per line: model pages of Civitai or Hugging Face, or owner/name ids. Each model goes to the selection with its main file; nothing is downloaded until you press “Download selected”.",
