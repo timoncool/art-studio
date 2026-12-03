@@ -11,6 +11,7 @@ mod inputs;
 mod legacy_fingerprints;
 mod prompt_similarity;
 mod search_expression;
+mod thumb_cache;
 mod work;
 
 use std::path::{Path, PathBuf};
@@ -40,12 +41,16 @@ impl WorksExpression {
     }
 }
 
-/// The widths a thumbnail is kept at; a request gets the first that is not smaller than it asked for.
-const THUMB_WIDTHS: [u32; 4] = [192, 384, 768, 1536];
-
 pub(crate) struct Library {
     data: PathBuf,
     index: Mutex<Option<Connection>>,
+    thumb_lock: Mutex<()>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct ThumbPrune {
+    pub(crate) removed: usize,
+    pub(crate) bytes: u64,
 }
 
 /// A work with what the index knows beside its sidecar.
@@ -106,15 +111,11 @@ fn io(path: &Path, error: impl std::fmt::Display) -> LibraryError {
 impl Library {
     /// The library of a data folder (`<root>/data`). Nothing is opened until the first use.
     pub(crate) fn new(data: PathBuf) -> Self {
-        Library { data, index: Mutex::new(None) }
+        Library { data, index: Mutex::new(None), thumb_lock: Mutex::new(()) }
     }
 
     fn works(&self) -> PathBuf {
         self.data.join("works")
-    }
-
-    fn thumbs(&self) -> PathBuf {
-        self.data.join("cache").join("thumbs")
     }
 
     /// The index, opened on the first use. Its lock also keeps two additions from taking one file name.
@@ -283,45 +284,19 @@ impl Library {
         read_pixels(&self.image(id)?, 3)
     }
 
-    /// A smaller copy of a work for lists, made once and kept in the cache.
-    pub(crate) fn thumb(&self, id: &str, width: u32) -> Result<PathBuf, LibraryError> {
-        let image = self.image(id)?;
-        let width = THUMB_WIDTHS.into_iter().find(|kept| *kept >= width).unwrap_or(THUMB_WIDTHS[THUMB_WIDTHS.len() - 1]);
-        let path = self.thumbs().join(format!("{id}-{width}.webp"));
-        if path.is_file() {
-            return Ok(path);
-        }
-        let full = image::open(&image).map_err(|error| LibraryError::Image(format!("{}: {error}", image.display())))?;
-        let small = if full.width() > width { full.thumbnail(width, u32::MAX) } else { full };
-        let mut bytes = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::ImageRgb8(small.into_rgb8())
-            .write_to(&mut bytes, image::ImageFormat::WebP)
-            .map_err(|error| LibraryError::Image(error.to_string()))?;
-        let dir = self.thumbs();
-        std::fs::create_dir_all(&dir).map_err(|error| io(&dir, error))?;
-        crate::platform::fs::write_atomic(&path, bytes.get_ref()).map_err(LibraryError::Io)?;
-        Ok(path)
-    }
-
     /// Moves a work to the system trash: its image and its sidecar, and drops its row and thumbnails.
     pub(crate) fn trash(&self, id: &str) -> Result<(), LibraryError> {
+        let thumbs = self.lock_thumbs()?;
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
         let file = index::file_of(conn, id)?.ok_or_else(|| LibraryError::NotFound(id.to_string()))?;
+        self.remove_thumbs(&thumbs, id)?;
         let image = self.works().join(&file);
         let gone: Vec<PathBuf> = [image.clone(), files::sidecar_of(&image)].into_iter().filter(|path| path.exists()).collect();
         if !gone.is_empty() {
             trash::delete_all(&gone).map_err(|error| io(&image, error))?;
         }
         index::remove(conn, id)?;
-        for width in THUMB_WIDTHS {
-            let thumb = self.thumbs().join(format!("{id}-{width}.webp"));
-            match std::fs::remove_file(&thumb) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => tracing::warn!("[ERROR] {}: {error}", thumb.display()),
-            }
-        }
         Ok(())
     }
 }
@@ -531,7 +506,8 @@ pub(crate) mod tests {
         let library = Library::new(root.path().join("data"));
         let work = library.add(new_work("kite", 3)).unwrap();
         let thumb = library.thumb(&work.id, 100).unwrap();
-        assert!(thumb.ends_with(format!("{}-192.webp", work.id)));
+        assert!(thumb.file_name().unwrap().to_str().unwrap().starts_with(&format!("{}-192-", work.id)));
+        assert_eq!(thumb.extension().unwrap(), "webp");
         assert_eq!(image::image_dimensions(&thumb).unwrap(), (16, 8), "a picture smaller than the thumbnail is not enlarged");
         assert_eq!(library.thumb(&work.id, 150).unwrap(), thumb);
     }
