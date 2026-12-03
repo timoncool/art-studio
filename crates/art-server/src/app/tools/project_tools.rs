@@ -173,10 +173,18 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "document_open",
-            description: "Open a library work in a canvas, or import an OpenRaster file. Pass exactly one of work_id and ora_base64. pid is optional; a loose work gets a project and opening it again reuses its document.",
+            description: "Open a library work in a canvas, or import an OpenRaster file. Pass exactly one of work_id and ora_base64. By default, a loose work gets a project if needed and reopening a work reuses its canvas. With work_id and new_project=true, omit pid: each call creates a separate project with the original picture as its first layer.",
             schema: || {
-                let mut schema = object(json!({ "pid": pid(), "work_id": { "type": "string" }, "ora_base64": { "type": "string" } }), &[]);
+                let mut schema = object(json!({
+                    "pid": pid(), "work_id": { "type": "string" }, "ora_base64": { "type": "string" },
+                    "new_project": { "type": "boolean", "default": false },
+                }), &[]);
                 schema["oneOf"] = json!([{ "required": ["work_id"] }, { "required": ["ora_base64"] }]);
+                schema["not"] = json!({
+                    "required": ["new_project"],
+                    "properties": { "new_project": { "const": true } },
+                    "anyOf": [{ "required": ["pid"] }, { "required": ["ora_base64"] }],
+                });
                 schema
             },
             call: |args| post("/documents".into(), body_without(args, &[])),

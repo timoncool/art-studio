@@ -140,6 +140,8 @@ struct Open {
     pid: Option<String>,
     work_id: Option<String>,
     ora_base64: Option<String>,
+    #[serde(default)]
+    new_project: bool,
 }
 
 #[derive(Deserialize)]
@@ -250,9 +252,13 @@ pub(super) async fn open(State(state): State<AppState>, request: Request) -> Res
 async fn open_document(state: AppState, request: Request) -> Result<CanvasVersion, DocumentError> {
     let context = write_context(&request)?;
     let body: Open = json_body(request, ORA_ENCODED_LIMIT + 4096).await?;
-    let open = move || match (body.work_id, body.ora_base64) {
-        (Some(work), None) => state.projects.canvas_open_work(&state.library, body.pid.as_deref(), &work),
-        (None, Some(encoded)) => {
+    let open = move || match (body.work_id, body.ora_base64, body.new_project) {
+        (Some(work), None, true) if body.pid.is_none() => {
+            state.projects.canvas_open_work_in_new_project(&state.library, &work)
+        }
+        (_, _, true) => Err(DocumentError::Invalid("new_project / work_id / pid / ora_base64".into())),
+        (Some(work), None, false) => state.projects.canvas_open_work(&state.library, body.pid.as_deref(), &work),
+        (None, Some(encoded), false) => {
             if encoded.len() > ORA_ENCODED_LIMIT {
                 return Err(OraError::TooLarge("ora_base64".into()).into());
             }

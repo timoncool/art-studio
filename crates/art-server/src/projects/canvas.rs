@@ -258,9 +258,17 @@ impl Projects {
                 }
             }
         }
-        let image = library.image(work_id).map_err(ProjectError::Works)?;
-        let prepared = Prepared::from_work(work_id, work_id.to_owned(), &image)?;
+        let prepared = prepare_work(library, work_id)?;
         self.canvas_insert(target, Some(work_id.to_owned()), prepared)
+    }
+
+    pub(crate) fn canvas_open_work_in_new_project(&self, library: &Library, work_id: &str) -> Result<CanvasVersion, DocumentError> {
+        checked_id(work_id)?;
+        let _guard = self.guard();
+        library.get(work_id).map_err(ProjectError::Works)?;
+        let prepared = prepare_work(library, work_id)?;
+        // The work remains in the canvas links, but ordinary open must not resolve to this copy.
+        self.canvas_insert(None, None, prepared)
     }
 
     pub(crate) fn canvas_open_ora(&self, pid: Option<&str>, bytes: &[u8]) -> Result<CanvasVersion, DocumentError> {
@@ -526,6 +534,11 @@ impl Projects {
             WorkUse::Board { .. } => None,
         }).collect())
     }
+}
+
+fn prepare_work(library: &Library, work_id: &str) -> Result<Prepared, DocumentError> {
+    let image = library.image(work_id).map_err(ProjectError::Works)?;
+    Prepared::from_work(work_id, work_id.to_owned(), &image)
 }
 
 fn entry_id(entry: &Entry) -> &str {

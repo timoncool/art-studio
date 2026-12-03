@@ -105,6 +105,59 @@ async fn loose_work_read_has_no_project_and_first_edits_share_one_project() {
 }
 
 #[tokio::test]
+async fn work_can_start_a_separate_project_without_replacing_its_canvas() {
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let parent = state.projects.create(Some("Existing")).unwrap();
+    let mut source = new_work("stamped", 71);
+    source.project = Some(parent.id.clone());
+    let work = state.library.add(source).unwrap();
+    let image = state.library.image(&work.id).unwrap();
+    let original_png = std::fs::read(&image).unwrap();
+    let router = routes(state.clone());
+
+    let args = json!({"work_id": work.id});
+    let (status, _, original) = call(&router, Method::POST, "/documents", "a", None, args.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{original}");
+    assert_eq!(original["pid"], parent.id);
+
+    let forced = json!({"work_id": work.id, "new_project": true});
+    let (status, _, separate) = call(&router, Method::POST, "/documents", "a", None, forced.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{separate}");
+    assert_ne!(separate["pid"], original["pid"]);
+    let pid = separate["pid"].as_str().unwrap();
+    let id = separate["id"].as_str().unwrap();
+    let canvas = documents::read(&state.projects.canvas_ora(pid, id, None).unwrap()).unwrap();
+    assert_eq!(canvas.merged_png, original_png);
+    let [OraNode::Layer(layer)] = canvas.stack.as_slice() else {
+        panic!("expected one source layer");
+    };
+    assert_eq!(layer.png, original_png);
+
+    let (status, _, reopened) = call(&router, Method::POST, "/documents", "a", None, args).await;
+    assert_eq!(status, StatusCode::OK, "{reopened}");
+    assert_eq!(reopened, original);
+    assert_eq!(state.library.get(&work.id).unwrap().work.project.as_deref(), Some(parent.id.as_str()));
+
+    let projects = root.path().join("data/projects");
+    assert_eq!(std::fs::read_dir(&projects).unwrap().count(), 2);
+    for invalid in [
+        json!({"work_id": work.id, "pid": parent.id, "new_project": true}),
+        json!({"ora_base64": "unused", "new_project": true}),
+        json!({"new_project": true}),
+    ] {
+        let (status, _, reply) = call(&router, Method::POST, "/documents", "a", None, invalid).await;
+        assert_eq!((status, reply["error"].as_str()), (StatusCode::BAD_REQUEST, Some("document_invalid")));
+        assert_eq!(std::fs::read_dir(&projects).unwrap().count(), 2);
+    }
+
+    std::fs::write(&image, b"broken").unwrap();
+    let (status, _, reply) = call(&router, Method::POST, "/documents", "a", None, forced).await;
+    assert_eq!((status, reply["error"].as_str()), (StatusCode::INTERNAL_SERVER_ERROR, Some("document_storage")));
+    assert_eq!(std::fs::read_dir(&projects).unwrap().count(), 2);
+}
+
+#[tokio::test]
 async fn opening_oversized_or_corrupt_work_does_not_create_a_project() {
     let root = tempfile::tempdir().unwrap();
     let state = AppState::new(root.path());
@@ -731,7 +784,9 @@ async fn route_and_real_mcp_tool_share_the_canvas_and_media() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
-    let router = crate::build_router(AppState::new(root.path()));
+    let state = AppState::new(root.path());
+    let work = state.library.add(new_work("mcp source", 71)).unwrap();
+    let router = crate::build_router(state);
     let probe = || async {
         let (status, _, payload) = call(&router, Method::GET, "/mcp/status", "a", None, Value::Null).await;
         assert_eq!(status, StatusCode::OK);
@@ -792,6 +847,21 @@ async fn route_and_real_mcp_tool_share_the_canvas_and_media() {
     assert!(encoded.len() > 2 << 20);
     let imported = mcp("document_open", json!({"ora_base64": encoded})).await;
     assert!(imported["structuredContent"]["id"].is_string());
+
+    let forced = json!({"work_id": work.id, "new_project": true});
+    let first = mcp("document_open", forced.clone()).await;
+    let second = mcp("document_open", forced).await;
+    let first_pid = first["structuredContent"]["pid"].as_str().unwrap();
+    let second_pid = second["structuredContent"]["pid"].as_str().unwrap();
+    assert_ne!(first_pid, second_pid);
+
+    let args = json!({"work_id": work.id});
+    let ordinary = mcp("document_open", args.clone()).await;
+    let ordinary_pid = ordinary["structuredContent"]["pid"].as_str().unwrap();
+    assert_ne!(ordinary_pid, first_pid);
+    assert_ne!(ordinary_pid, second_pid);
+    let reopened = mcp("document_open", args).await;
+    assert_eq!(reopened["structuredContent"], ordinary["structuredContent"]);
 
     let mut document = direct["document"].clone();
     document["edit_metadata"] = json!({"notes": "界".repeat(21_000)});

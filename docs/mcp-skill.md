@@ -410,6 +410,8 @@ says `history_error` when a history could not be written; the pictures are made 
 A project can keep editable canvases. `document_open` takes, for example, `{"work_id":"<work-id>"}` or
 `{"pid":"<project-id>","ora_base64":"<base64>" }` (exactly one source). Opening a loose work for editing
 creates a project if needed; opening the same work in that project reuses its canvas without changing the work.
+Pass `{"work_id":"<work-id>","new_project":true}` to always create a separate project with the original
+picture as its first layer, even when the work already has a canvas. Do not pass `pid` or `ora_base64` in this mode.
 `document_get` takes `{"pid":"<project-id>","id":"<document-id>"}` and optionally `step`. It returns the
 head, retained steps and recovery points, and an editable descriptor. Retrieve its PNGs or step previews
 with `document_media` using `pid`, `id`, and a reachable `hash`.
