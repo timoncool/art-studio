@@ -561,6 +561,41 @@
       "keys": "Arriba y abajo eligen, izquierda y derecha saltan entre grupos, Intro añade o cambia, Esc cierra"
     }
   },
+  "upscale": {
+    "title": "Ampliar imagen",
+    "method": "Método",
+    "mode": {
+      "fast": "Rápido",
+      "detail": "Con detalle",
+      "huge": "Por mosaicos"
+    },
+    "scaleLabel": "Escala",
+    "scaleMode": {
+      "factor": "Multiplicador",
+      "width": "Anchura",
+      "size": "Ajustar a"
+    },
+    "width": "Anchura, px",
+    "height": "Altura, px",
+    "model": "Modelo de refinado",
+    "chooseModel": "Elegir un modelo",
+    "strength": "Intensidad del refinado",
+    "tile": "Mosaico, px",
+    "overlap": "Solapamiento, px",
+    "dimensions": "Origen {{width}} × {{height}} → resultado {{targetWidth}} × {{targetHeight}} px",
+    "loading": "Leyendo la imagen original…",
+    "sourceFailed": "No se pudo leer la imagen original.",
+    "error": {
+      "size": "Elige un tamaño mayor dentro de los límites admitidos.",
+      "model": "Elige un modelo de refinado disponible.",
+      "strength": "Introduce una intensidad mayor que 0 y como máximo 1.",
+      "tiles": "Comprueba el tamaño y el solapamiento de los mosaicos."
+    },
+    "ahead": "Poner al principio de la cola",
+    "enqueue": "Añadir a la cola",
+    "submitting": "Añadiendo la ampliación a la cola…",
+    "refused": "No se pudo añadir la ampliación a la cola."
+  },
   "create": {
     "prompt": {
       "group": "Prompt",

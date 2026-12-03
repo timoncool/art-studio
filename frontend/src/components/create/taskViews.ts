@@ -1,4 +1,4 @@
-import type { ArtJobEvent, Size, Task, WorkSummary } from "../../lib/art";
+import type { ArtJobEvent, Size, Task, Unit, WorkSummary } from "../../lib/art";
 import type { Lineage, Marks } from "./createLogic";
 import type { TaskView, UnitView } from "./createStore";
 import { paceAfter } from "./launch";
@@ -23,10 +23,14 @@ export function fromTask(task: Task, expected?: Size): TaskView {
   return {
     id: task.id, prompt: task.recipe.prompt ?? "", model: task.recipe.model, operation: task.recipe.operation ?? "create",
     source: task.recipe.source?.work ?? task.recipe.source?.of ?? null, recipe: task.recipe,
-    units: task.units.map((unit) => ({
-      jobId: unit.job_id, index: unit.index, seed: unit.seed, status: "queued", position: null, stage: null, step: 0, steps: 0, pct: 0, frame: 0,
-      work: null, size, error: null, refusal: {},
-    })),
+    units: task.units.map((unit) => queuedUnit(unit, size)),
+  };
+}
+
+export function queuedUnit(unit: Unit, size: Size): UnitView {
+  return {
+    jobId: unit.job_id, index: unit.index, seed: unit.seed, status: "queued", position: null, stage: null, step: 0, steps: 0, pct: 0, frame: 0,
+    work: null, size, error: null, refusal: {},
   };
 }
 

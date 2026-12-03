@@ -561,6 +561,41 @@
       "keys": "Cima e baixo escolhem, esquerda e direita saltam entre grupos, Enter adiciona ou alterna, Esc fecha"
     }
   },
+  "upscale": {
+    "title": "Ampliar imagem",
+    "method": "Método",
+    "mode": {
+      "fast": "Rápido",
+      "detail": "Com detalhes",
+      "huge": "Em blocos"
+    },
+    "scaleLabel": "Escala",
+    "scaleMode": {
+      "factor": "Fator",
+      "width": "Largura",
+      "size": "Ajustar aos limites"
+    },
+    "width": "Largura, px",
+    "height": "Altura, px",
+    "model": "Modelo de refinamento",
+    "chooseModel": "Escolher um modelo",
+    "strength": "Intensidade do refinamento",
+    "tile": "Bloco, px",
+    "overlap": "Sobreposição, px",
+    "dimensions": "Original {{width}} × {{height}} → resultado {{targetWidth}} × {{targetHeight}} px",
+    "loading": "Lendo a imagem original…",
+    "sourceFailed": "Não foi possível ler a imagem original.",
+    "error": {
+      "size": "Escolha um tamanho maior dentro dos limites aceitos.",
+      "model": "Escolha um modelo de refinamento disponível.",
+      "strength": "Informe uma intensidade maior que 0 e de até 1.",
+      "tiles": "Verifique o tamanho e a sobreposição dos blocos."
+    },
+    "ahead": "Colocar no início da fila",
+    "enqueue": "Colocar na fila",
+    "submitting": "Colocando a ampliação na fila…",
+    "refused": "Não foi possível colocar a ampliação na fila."
+  },
   "create": {
     "prompt": {
       "group": "Prompt",
