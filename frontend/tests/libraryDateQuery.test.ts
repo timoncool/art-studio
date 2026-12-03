@@ -180,3 +180,55 @@ describe("original spans for the normalized Library search", () => {
     expect(parseLibraryDateQueryWithSourceMap(text, now)).toEqual(parseLibraryDateQuery(text, now));
   });
 });
+
+describe("seed and size terms in Library search", () => {
+  it.each([
+    ["0", "1x16384"],
+    ["0000", "00001:016384"],
+    ["9007199254740993", "32:18"],
+    ["18446744073709551615", "landscape"],
+    ["00018446744073709551615", "portrait"],
+    ["987", "square"],
+  ])("keeps the exact seed %s and size %s while extracting dates", (seed, size) => {
+    const text = `seed:${seed} from:2026-07-10 size:${size} comet | "night city"`;
+    expect(parseLibraryDateQuery(text, now)).toEqual({
+      q: 'comet | "night city"', since: seconds(new Date(2026, 6, 10)), seed, size,
+    });
+  });
+
+  it("leaves quoted, escaped, and non-leading field-like terms in the text expression", () => {
+    const text = String.raw`"seed:0 size:16:9" \seed:7 -size:portrait xseed:5 (size:square)`;
+    expect(parseLibraryDateQuery(text, now)).toEqual({ q: text });
+  });
+
+  it.each([
+    ["seed", "seed:"], ["seed", "seed:-1"], ["seed", "seed:+1"], ["seed", "seed:1e2"],
+    ["seed", "seed:1.5"], ["seed", "seed:１２"], ["seed", "seed:18446744073709551616"], ["seed", 'seed:"0"'],
+    ["size", "size:"], ["size", "size:16"], ["size", "size:16X9"], ["size", "size:16×9"],
+    ["size", "size:0x2"], ["size", "size:12:0"], ["size", "size:16385x1"], ["size", "size:1:16385"],
+    ["size", "size:1:2:3"], ["size", "size:17:-3"], ["size", "size:land"],
+  ])("points to the entire invalid %s token %s", (error, token) => {
+    const prefix = "📷 comet ";
+    expect(parseLibraryDateQueryWithSourceMap(`${prefix}${token} after`, now)).toEqual({
+      error, start: prefix.length, end: prefix.length + token.length,
+    });
+  });
+
+  it.each([
+    ["seed", "seed:0", "seed:000"],
+    ["size", "size:16:9", "size:16:9"],
+  ])("reports the duplicate %s at the second token", (error, first, second) => {
+    const prefix = `${first} 📷 `;
+    expect(parseLibraryDateQuery(`${prefix}${second}`, now)).toEqual({
+      error, start: prefix.length, end: prefix.length + second.length,
+    });
+  });
+
+  it("maps a server expression span through extracted seed, size and date tokens", () => {
+    const text = "📷cat seed:0 from:2026-07-11 size:16:9  |";
+    const parsed = parseLibraryDateQueryWithSourceMap(text, now);
+    if ("error" in parsed) throw new Error(`Unexpected ${parsed.error} issue`);
+    expect(parsed.q).toBe("📷cat |");
+    expect(originalSpan(parsed, { start: 6, end: 7 })).toEqual({ start: text.indexOf("|"), end: text.length });
+  });
+});

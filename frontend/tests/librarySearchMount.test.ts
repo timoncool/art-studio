@@ -298,6 +298,60 @@ describe("work search mounted in Library", () => {
     }
   });
 
+  it("sends large seeds as exact strings with size, date, expression and paging", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 6, 16, 12));
+    const incoming = work("filtered tile", 3);
+    const older = work("older filtered tile", 2);
+    const fetchWorks = vi.fn<(path: string) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(JSON.stringify(page([]))))
+      .mockResolvedValueOnce(new Response(JSON.stringify(page([incoming], 3))))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ works: [older], next: null })))
+      .mockResolvedValueOnce(new Response(JSON.stringify(page([incoming]))));
+    vi.stubGlobal("fetch", fetchWorks);
+    await mount();
+
+    const seed = "18446744073709551615";
+    typeWords(`seed:${seed} size:16:9 from:2026-07-10 comet | "night city"`);
+    await keys(input(), "Enter");
+    const sent = (index: number) => Object.fromEntries(new URL(fetchWorks.mock.calls[index][0], "http://studio.test").searchParams);
+    const filters = { seed, size: "16:9", since: String(midnight(10)), q: 'comet | "night city"', syntax: "expression" };
+    expect(sent(1)).toEqual({ ...filters, facets: "1", limit: "60" });
+    await click(action(en.create.search.showMore));
+    expect(sent(2)).toEqual({ ...filters, before: "3", limit: "60" });
+    expect(tiles().map((tile) => tile.dataset.workId)).toEqual([incoming.id, older.id]);
+
+    typeWords("size:portrait seed:0");
+    await keys(input(), "Enter");
+    expect(sent(3)).toEqual({ seed: "0", size: "portrait", facets: "1", limit: "60" });
+  });
+
+  it("reports invalid and duplicate metadata before any HTTP request and preserves the previous cards", async () => {
+    const previous = work("previous result", 3);
+    const read = vi.spyOn(art, "works").mockResolvedValue(page([previous]));
+    await mount();
+
+    for (const [reason, words, token, message] of [
+      ["seed", "📷 comet seed:", "seed:", en.library.searchSeedInvalid],
+      ["size", "📷 comet size:16:9 size:landscape", "size:landscape", en.library.searchSizeInvalid],
+    ] as const) {
+      typeWords(words);
+      await keys(input(), "Enter");
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(input().getAttribute("aria-invalid")).toBe("true");
+      const description = document.getElementById(input().getAttribute("aria-describedby")!)!;
+      expect(description.textContent).toContain(message);
+      expect(description.querySelector("mark")?.textContent).toBe(token);
+      expect(useLibrarySearch.getState().queryIssue?.reason).toBe(reason);
+      expect(tiles().map((tile) => tile.dataset.workId)).toEqual([previous.id]);
+    }
+
+    typeWords("📷 comet size:landscape");
+    await keys(input(), "Enter");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(input().hasAttribute("aria-invalid")).toBe(false);
+  });
+
   it("projects an HTTP expression error onto the original words and keeps the previous work until correction", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 6, 16, 12));
@@ -314,12 +368,13 @@ describe("work search mounted in Library", () => {
     vi.stubGlobal("fetch", fetchWorks);
 
     await mount();
-    const words = "  from:2026-07-10 🦊cat to:2026-07-18    |  ";
+    const words = "  from:2026-07-10 🦊cat to:2026-07-18  size:16x9 seed:0  |  ";
     typeWords(words);
     await keys(input(), "Enter");
     const params = new URL(fetchWorks.mock.calls[1][0], "http://studio.test").searchParams;
     expect(Object.fromEntries(params)).toEqual({
-      q: "🦊cat |", syntax: "expression", since: String(midnight(10)), until: String(midnight(19) - 1), facets: "1", limit: "60",
+      q: "🦊cat |", syntax: "expression", since: String(midnight(10)), until: String(midnight(19) - 1),
+      size: "16x9", seed: "0", facets: "1", limit: "60",
     });
     expect(tiles().map((button) => button.dataset.workId)).toEqual([previous.id]);
     expect(action(en.create.search.showMore)).toBeUndefined();
@@ -365,8 +420,8 @@ describe("work search mounted in Library", () => {
     const read = vi.spyOn(art, "works").mockResolvedValue(page([]));
     const createSearch = createWorksSearch({ alwaysOpen: false });
     createSearch.getState().openSearch();
-    createSearch.getState().setWords("fox|(cat,dog) from:2026-07-14");
+    createSearch.getState().setWords("fox|(cat,dog) from:2026-07-14 seed:0 size:16:9");
     await createSearch.getState().search();
-    expect(read).toHaveBeenCalledExactlyOnceWith({ q: "fox|(cat,dog) from:2026-07-14", facets: true, limit: 60 }, false);
+    expect(read).toHaveBeenCalledExactlyOnceWith({ q: "fox|(cat,dog) from:2026-07-14 seed:0 size:16:9", facets: true, limit: 60 }, false);
   });
 });
