@@ -12,27 +12,58 @@ function readReport(path) {
 }
 
 function exportedNames(platform, report) {
+    if (platform !== 'windows' && platform !== 'linux' && platform !== 'macos') {
+        throw new Error('Unsupported platform: ' + platform);
+    }
+    if (typeof report !== 'string' || report.includes('\0')) throw new Error('Expected a text export report');
+    const lines = report.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/).map(line => line.trim()).filter(Boolean);
     if (platform === 'windows') {
-        const table = report.match(/^\s*ordinal\s+hint\s+RVA\s+name[ \t]*\r?\n([\s\S]*?)^[ \t]*Summary\b/im);
-        if (!table) throw new Error('Expected a dumpbin /EXPORTS symbol table');
-        return new Set([...table[1].matchAll(/^[ \t]*\d+[ \t]+[\da-f]+[ \t]+[\da-f]+[ \t]+([A-Za-z_]\w*)(?=[ \t\r]*$|[ \t]+[=(])/gim)]
-            .map(([, name]) => name));
+        const heading = /^ordinal[ \t]+hint[ \t]+RVA[ \t]+name$/i;
+        const first = lines.findIndex(line => heading.test(line));
+        const last = lines.findIndex((line, index) => index > first && /^Summary$/i.test(line));
+        if (first < 0 || last < 0 || lines.findLastIndex(line => heading.test(line)) !== first) {
+            throw new Error('Expected one dumpbin /EXPORTS symbol table');
+        }
+        const names = new Set();
+        for (const line of lines.slice(first + 1, last)) {
+            const row = /^\d+[ \t]+[\da-f]+[ \t]+[\da-f]{8}[ \t]+(\S+)(?:[ \t]+[=(].*)?$/i.exec(line);
+            const unnamed = /^\d+[ \t]+[\da-f]{8}[ \t]+\[NONAME\](?:[ \t]+.*)?$/i;
+            const forwarded = /^\d+[ \t]+[\da-f]+[ \t]+\S+[ \t]+\(forwarded to .+\)$/i;
+            if (!row && !unnamed.test(line) && !forwarded.test(line)) {
+                throw new Error('Invalid dumpbin /EXPORTS symbol row: ' + line);
+            }
+            if (row && /^[A-Za-z_]\w*$/.test(row[1])) names.add(row[1]);
+        }
+        return names;
     }
 
-    if (platform !== 'linux' && platform !== 'macos') throw new Error('Unsupported platform: ' + platform);
-    if (platform === 'macos' && [...report.matchAll(/\(for architecture [^)]+\):\s*$/gm)].length > 1) {
-        throw new Error('Save a separate nm -gU -arch report for each Mach-O architecture');
+    const macos = platform === 'macos';
+    const command = macos ? 'nm -gU' : 'nm -D --defined-only';
+    const names = new Set();
+    let hasPlatformSymbol = false;
+    for (const [index, line] of lines.entries()) {
+        if (line.endsWith(':')) {
+            if (index !== 0) {
+                const options = macos ? command + ' -arch' : command;
+                throw new Error('Save a separate ' + options + ' report for each binary and architecture');
+            }
+            if ((!macos && /\(for architecture [^)]+\):$|\.dylib:$/i.test(line)) ||
+                (macos && /\.so(?:\.[\w.-]+)?:$/i.test(line))) {
+                throw new Error('Expected a ' + platform + ' ' + command + ' report');
+            }
+            continue;
+        }
+        const row = /^(?:([\da-fA-F]+)[ \t]+)?([A-Za-z?])[ \t]+(\S+)$/.exec(line);
+        if (!row) throw new Error('Invalid ' + command + ' symbol row: ' + line);
+        const [, address, type, symbol] = row;
+        if (!address || !/^[TW]$/.test(type)) continue;
+        // A plain ELF lookup can resolve the default version marked by @@.
+        const name = macos ? /^_([A-Za-z_]\w*)$/.exec(symbol) : /^([A-Za-z_]\w*)(?:@@[^@\s]+)?$/.exec(symbol);
+        if (!name) continue;
+        names.add(name[1]);
+        if (macos || !symbol.startsWith('_')) hasPlatformSymbol = true;
     }
-    const prefix = platform === 'macos' ? '_' : '';
-    // A default ELF symbol version is visible to a plain lookup. A non-default
-    // version and undefined nm rows cannot satisfy the adapter's lookup.
-    const version = platform === 'linux' ? '(?:@@[^\\s]+)?' : '';
-    const row = new RegExp('^[ \\t]*[0-9a-fA-F]+[ \\t]+[TW][ \\t]+' + prefix + '([A-Za-z_]\\w*)' + version + '[ \\t\\r]*$', 'gm');
-    const names = new Set([...report.matchAll(row)].map(([, name]) => name));
-    if (names.size === 0) {
-        const command = platform === 'macos' ? 'nm -gU' : 'nm -D --defined-only';
-        throw new Error('Expected defined text symbols from ' + command);
-    }
+    if (!hasPlatformSymbol) throw new Error('Expected defined text symbols from ' + command + ' for ' + platform);
     return names;
 }
 

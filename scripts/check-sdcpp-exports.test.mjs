@@ -18,12 +18,36 @@ test('accepts Windows dumpbin names and checks ggml only when supplied', () => {
         ['Missing ggml export: ' + conditional]);
 });
 
+test('accepts dumpbin line endings and ignores aliases to other spellings', () => {
+    const report = windows(requiredExportNames).replace('sd_version', 'sd_version = _sd_version');
+    for (const separator of ['\r\n', '\n', '\r']) {
+        assert.deepEqual(checkSdcppExports('windows', '\uFEFF' + report.replaceAll('\r\n', separator)), []);
+    }
+    assert.deepEqual(checkSdcppExports('windows', report.replace('sd_version = _sd_version', 'sd_version_extra = sd_version')),
+        ['Missing engine export: sd_version']);
+    assert.deepEqual(checkSdcppExports('windows', report.replace(/\d+ +[\da-f]+ 00001130 sd_version = _sd_version/,
+        '200 94 sd_version (forwarded to Other.sd_version)\r\n    201 00001130 [NONAME] sd_version')),
+        ['Missing engine export: sd_version']);
+    assert.throws(() => checkSdcppExports('windows', report.replace('00001130 sd_version', '00001130\r\nsd_version')),
+        /Invalid dumpbin/);
+});
+
 test('checks Linux dynamic definitions and handles default ELF versions', () => {
     const omit = 'sd_version';
     const baseline = linux(requiredExportNames.filter(name => name !== omit));
     assert.deepEqual(checkSdcppExports('linux', baseline + '\n' + linux([omit + '@@SDCPP_1'])), []);
     assert.deepEqual(checkSdcppExports('linux', baseline + '\n' + linux([omit + '@SDCPP_1']) + '\n                 U ' + omit),
         ['Missing engine export: ' + omit]);
+});
+
+test('requires a defined text row for each symbol in a mixed nm report', () => {
+    const omit = 'sd_version';
+    const baseline = linux(requiredExportNames.filter(name => name !== omit));
+    for (const line of ['U sd_version', 'w sd_version', 'W sd_version', '00000000 U sd_version', '00000000 D sd_version']) {
+        assert.deepEqual(checkSdcppExports('linux', baseline + '\n' + line), ['Missing engine export: ' + omit]);
+    }
+    assert.throws(() => checkSdcppExports('linux', 'first.so:\n' + baseline + '\nsecond.so:\n' + linux([omit])),
+        /separate nm/);
 });
 
 test('checks Mach-O nm names with a leading underscore', () => {
@@ -41,4 +65,11 @@ test('rejects unsupported platforms and malformed input', () => {
     assert.throws(() => checkSdcppExports('windows', 'unrecognized'), /dumpbin/);
     assert.throws(() => checkSdcppExports('linux', 'unrecognized'), /nm -D/);
     assert.throws(() => checkSdcppExports('macos', linux(requiredExportNames)), /nm -gU/);
+    assert.throws(() => checkSdcppExports('linux', macos(requiredExportNames)), /nm -D/);
+    assert.throws(() => checkSdcppExports('linux', windows(requiredExportNames)), /nm -D/);
+    assert.throws(() => checkSdcppExports('linux', 'engine (for architecture arm64):\n' + linux(requiredExportNames)), /nm -D/);
+    assert.throws(() => checkSdcppExports('macos', 'engine.so.1:\n' + macos(requiredExportNames)), /nm -gU/);
+    assert.throws(() => checkSdcppExports('linux', linux(requiredExportNames) + '\ninvalid report'), /Invalid nm -D/);
+    assert.throws(() => checkSdcppExports('windows', windows(requiredExportNames) + '\n' + windows([conditional])),
+        /one dumpbin/);
 });
