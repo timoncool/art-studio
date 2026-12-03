@@ -3,12 +3,13 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import CanvasLayers from "../src/components/canvas/CanvasLayers";
 import CanvasSurface from "../src/components/canvas/CanvasSurface";
 import { documentApi, documentTools, canvasError } from "../src/components/canvas/canvasApi";
 import {
   centeredView, coverageAlpha, coversBounds, deviceTransform, drawBrush, inBounds, renderDocument, toDocument, toViewport, zoomAt,
 } from "../src/components/canvas/canvasPixels";
-import { createCanvasStore, mergeCanvas, openProjectCanvas, useCanvas, type CompositeResultDraft } from "../src/components/canvas/canvasStore";
+import { canMoveLayer, createCanvasStore, mergeCanvas, openProjectCanvas, useCanvas, type CompositeResultDraft } from "../src/components/canvas/canvasStore";
 import type { CanvasNode, Descriptor, EditorMetadata, HashRef, MediaRef, StoredDocument } from "../src/components/canvas/canvasTypes";
 import { feedKey } from "../src/components/create/feedLogic";
 import { runMenuItem } from "../src/components/create/pictureActions";
@@ -617,6 +618,69 @@ describe("revisioned canvas documents", () => {
     expect(view().find(layer => layer.id === before.layers[1].id)).toMatchObject({ visible: true, rendered: true });
     expect(store.getState().tabs[key].descriptor.stack[1]).toStrictEqual(before.descriptor.stack[0]);
     expect(await state.flush(key)).toBe(true);
+  });
+
+  it("keeps the saved result and knockout together in the store and layer controls", async () => {
+    const { store, port, merge } = service("one");
+    await store.getState().openProject("project", "one");
+    const key = store.getState().active!;
+    const before = store.getState().tabs[key];
+    const { id } = store.getState().addCompositeResult(key, {
+      name: "Region result", knockoutName: "Clear", png: png(),
+      incarnation: before.incarnation, generation: before.generation, width: before.doc.width, height: before.doc.height,
+    }, png());
+    expect(await store.getState().flush(key)).toBe(true);
+
+    const reopened = createCanvasStore(port, merge);
+    const editor = reopened.getState();
+    await editor.openProject("project", "one");
+    const tab = () => reopened.getState().tabs[key];
+    const saved = tab();
+    const [result, knockout] = saved.tags.layers[0].children!;
+    const invalidLayer = expect.objectContaining({ code: "canvas_invalid_layer" });
+    expect.soft(canMoveLayer(saved, result.id, knockout.id, "after")).toBe(false);
+    expect.soft(() => editor.moveLayer(key, result.id, knockout.id, "after")).toThrow(invalidLayer);
+    for (const child of [result, knockout]) {
+      expect.soft(() => editor.patchLayer(key, child.id, { visible: false })).toThrow(invalidLayer);
+    }
+    expect(() => editor.addLayer(key, { name: "Replacement", kind: "edit", png: png() },
+      { above: result.id, hideOnAccept: true })).toThrow(invalidLayer);
+    expect(tab()).toBe(saved);
+
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: {
+      canvas: { hide: "Hide {{name}}", down: "Down" },
+    } } } });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const previous = useCanvas.getState();
+    useCanvas.setState(editor, true);
+    try {
+      editor.changeView(key, { activeLayerId: result.id });
+      await act(async () => root.render(createElement(I18nextProvider, { i18n },
+        createElement(CanvasLayers, { tab: tab(), properties: () => {} }))));
+      const row = container.querySelector<HTMLLIElement>(".cv-layer[data-current=true]")!;
+      const eye = (name: string, parent = container as HTMLElement) =>
+        parent.querySelector<HTMLButtonElement>(`button[aria-label="Hide ${name}"]`)!;
+      expect(container.querySelector<HTMLButtonElement>('button[aria-label="Down"]')?.disabled).toBe(true);
+      expect(row.getAttribute("draggable")).toBe("false");
+      expect(eye("Region result", row).disabled).toBe(true);
+      expect(eye("Clear").disabled).toBe(true);
+      expect(eye("Region result").disabled).toBe(false);
+      eye("Region result").click();
+    } finally {
+      await act(async () => root.unmount());
+      useCanvas.setState(previous, true);
+    }
+
+    expect(tab().layers.find(layer => layer.id === id)?.visible).toBe(false);
+    expect(tab().layers.find(layer => layer.id === result.id)).toMatchObject({ visible: true, rendered: false });
+    editor.patchLayer(key, id, { visible: true });
+    const edited = png();
+    editor.patchLayer(key, result.id, { png: edited });
+    expect(tab().layers.find(layer => layer.id === result.id)?.node).toMatchObject({ png: edited });
+    expect(await editor.flush(key)).toBe(true);
   });
 
   it("refuses invalid composite media and stale geometry without changing the tab", async () => {

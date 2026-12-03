@@ -27,6 +27,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
   const active = tab.layers.find((one) => one.id === tab.activeLayerId);
   const siblings = active?.siblings;
   const position = active && siblings ? siblings.indexOf(active.id) : -1;
+  const moveBlocked = !active || active.locked || active.inheritedLock || active.compositeChild || editingLocked;
   const run = (edit: () => void) => {
     try { edit(); store.clearNotice(tab.key); }
     catch (error) { store.report(tab.key, error); }
@@ -85,10 +86,10 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
         <div className="cv-pane-heading">
           <h2>{t("canvas.layers")}</h2>
           <button type="button" className="cr-chip cr-small" {...named(t("canvas.up"))}
-            disabled={!active || !siblings || active.locked || active.inheritedLock || position < 1 || editingLocked}
+            disabled={moveBlocked || position < 1}
             onClick={() => { if (active && siblings) move(active.id, siblings[position - 1], "before"); }}><ArrowUp size={14} /></button>
           <button type="button" className="cr-chip cr-small" {...named(t("canvas.down"))}
-            disabled={!active || !siblings || active.locked || active.inheritedLock || position >= siblings.length - 1 || editingLocked}
+            disabled={moveBlocked || !siblings || position >= siblings.length - 1}
             onClick={() => { if (active && siblings) move(active.id, siblings[position + 1], "after"); }}><ArrowDown size={14} /></button>
         </div>
         <CanvasAdjustment key={tab.incarnation} tab={tab} />
@@ -97,7 +98,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
           {rows.map((layer, index) => (
             <li key={layer.id} className="cv-layer" data-current={tab.activeLayerId === layer.id}
               style={{ paddingInlineStart: `${layer.depth * 12}px` }}
-              draggable={!layer.locked && !layer.inheritedLock && !editingLocked}
+              draggable={!layer.locked && !layer.inheritedLock && !layer.compositeChild && !editingLocked}
               onDragStart={(event) => {
                 setDragged({ id: layer.id, incarnation: tab.incarnation });
                 setDropTarget(null);
@@ -131,7 +132,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
               {index === markerIndex && dropTarget && <span aria-hidden="true" className="cv-layer-insertion"
                 data-edge={dropTarget.insertion} style={{ insetInlineStart: `${markerDepth * 12}px` }} />}
               <button type="button" className="cv-icon" {...named(t(layer.visible ? "canvas.hide" : "canvas.show", { name: layer.name }))}
-                disabled={layer.inheritedLock || editingLocked} onClick={() => patch(layer.id, { visible: !layer.visible })}>
+                disabled={layer.inheritedLock || layer.compositeChild || editingLocked} onClick={() => patch(layer.id, { visible: !layer.visible })}>
                 {layer.visible ? <Eye size={14} /> : <EyeOff size={14} />}
               </button>
               <button type="button" className="cv-icon" {...named(t(layer.locked ? "canvas.unlock" : "canvas.lock", { name: layer.name }))}
