@@ -14,6 +14,7 @@ const SIMILAR_FORBIDDEN: &[&str] = &[
     "after_prompt",
     "facets",
 ];
+const RANDOM_ORDER_FIELDS: &[&str] = &["sort", "random_seed"];
 
 fn group_schema() -> Value {
     let mut schema = (works_list_tool().schema)();
@@ -22,6 +23,10 @@ fn group_schema() -> Value {
         .expect("works_list properties");
     fields.remove("before");
     fields.remove("facets");
+    fields.remove("cursor");
+    for field in RANDOM_ORDER_FIELDS {
+        fields.remove(*field);
+    }
     fields.insert(
         "limit".into(),
         json!({
@@ -33,6 +38,11 @@ fn group_schema() -> Value {
 }
 
 fn group_query_pairs(args: &Value) -> Result<Vec<(&'static str, Option<String>)>, String> {
+    for field in RANDOM_ORDER_FIELDS {
+        if args.get(*field).is_some() {
+            return Err(format!("{field}: unavailable for prompt groups"));
+        }
+    }
     works_list_query_pairs(&body_without(args, &["before", "facets"]))
 }
 
@@ -107,6 +117,9 @@ pub(super) fn tools() -> Vec<Tool> {
             schema
         },
         call: |args| {
+            if args.get("cursor").is_some() {
+                return Err("cursor: use after_count and after_prompt for exact prompt groups".into());
+            }
             let mut pairs = group_query_pairs(args)?;
             match (args.get("after_count"), args.get("after_prompt")) {
                 (None, None) => {}
@@ -173,6 +186,11 @@ mod tests {
         for field in SIMILAR_FORBIDDEN {
             assert!((tool.call)(&json!({ "anchor": "cat", (*field): 1 })).is_err());
         }
+        for (field, value) in [("sort", json!("random")), ("random_seed", json!(7))] {
+            assert!((tool.call)(&json!({ "anchor": "cat", (field): value })).is_err());
+            assert!((exact.call)(&json!({ (field): value })).is_err());
+        }
+        assert!((exact.call)(&json!({ "cursor": "opaque" })).is_err());
         for args in [
             json!({}),
             json!({ "anchor": true }),
@@ -198,12 +216,17 @@ mod tests {
         let base = (works_list_tool().schema)();
         let fields = schema["properties"].as_object().unwrap();
         for (name, definition) in base["properties"].as_object().unwrap() {
-            if !["before", "facets", "limit"].contains(&name.as_str()) {
+            if !["before", "facets", "limit", "cursor", "sort", "random_seed"]
+                .contains(&name.as_str())
+            {
                 assert_eq!(&fields[name], definition);
             }
         }
         assert!(!fields.contains_key("before"));
         assert!(!fields.contains_key("facets"));
+        assert!(!fields.contains_key("cursor"));
+        assert!(!fields.contains_key("sort"));
+        assert!(!fields.contains_key("random_seed"));
         assert_eq!(fields["limit"]["maximum"], 100);
         let call = (tool.call)(&json!({
             "limit": 3, "before": 1, "facets": true, "project": "p1", "q": "cat|dog",
