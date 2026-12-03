@@ -1558,6 +1558,7 @@
     "steps": {
       "title": "下一步", "editCanvas": "在画布上编辑", "asReference": "作为参考", "asControl": "作为控制", "repeat": "重复设置",
       "repeatAll": "重复全部", "repeatNoSeed": "重复（不含种子）", "repeatPrompt": "重复提示词", "repeatSeed": "重复种子", "repeatSize": "重复尺寸",
+      "replayUpscalePending": "正在将已保存的放大任务加入队列…", "replayUpscaleQueued": "已保存的放大任务已加入队列。", "replayUpscaleFailed": "无法将已保存的放大任务加入队列。",
       "repeated": "设置已填入表单。", "cannotRepeat": "这张图片没有可重复的此项设置。", "cannotUpscale": "现在无法放大这张图片。",
       "openInCreate": "请在“创作”中打开图片后再放大。", "stage5": "随画布一同提供。", "stage6": "随图片控制一同提供。",
       "referenceSoon": "参考图部分尚未完成。", "repeatWait": "仍在读取图片记录。",

@@ -20,6 +20,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Library gallery preferences:** Choose a thumbnail size and switch between square crops and original proportions. The Library remembers your choices.
 - **Source work:** Open a result's original picture from the viewer details.
 - **Library slideshow:** Play the open set of local pictures in order and pause from the viewer toolbar.
+- **Exact Upscale replay in the Library:** Queue a saved Upscale again from its viewer using the recorded recipe.
 - **Library search and selection:** Find works by prompt text and filter by rating, model, action, date or project. Select several results to rate, download or move them to the trash together. Undo a move from the Library.
 - **Search in Create:** Find past works by prompt text or filter while keeping queued and running tasks in view.
 - **Model-specific settings:** Create shows the controls declared by the selected model and identifies required references and masks before launch.

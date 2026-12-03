@@ -1588,6 +1588,7 @@
     "steps": {
       "title": "Siguientes pasos", "editCanvas": "Editar en el lienzo", "asReference": "Como referencia", "asControl": "Como control", "repeat": "Repetir ajustes",
       "repeatAll": "Repetir todo", "repeatNoSeed": "Repetir sin la semilla", "repeatPrompt": "Repetir el prompt", "repeatSeed": "Repetir la semilla", "repeatSize": "Repetir el tamaño",
+      "replayUpscalePending": "Añadiendo el escalado guardado a la cola…", "replayUpscaleQueued": "El escalado guardado se añadió a la cola.", "replayUpscaleFailed": "No se pudo añadir el escalado guardado a la cola.",
       "repeated": "Los ajustes están en el formulario.", "cannotRepeat": "Esta imagen no tiene ese ajuste para repetir.", "cannotUpscale": "Esta imagen no se puede ampliar ahora.",
       "openInCreate": "Abre la imagen en Crear para ampliarla.", "stage5": "Llegará con el lienzo.", "stage6": "Llegará con el control por imagen.",
       "referenceSoon": "La sección de referencias aún no está lista.", "repeatWait": "Aún se está leyendo el registro de la imagen.",

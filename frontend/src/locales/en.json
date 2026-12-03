@@ -1573,6 +1573,7 @@
     "steps": {
       "title": "Next steps", "editCanvas": "Edit on canvas", "asReference": "As reference", "asControl": "As control", "repeat": "Repeat settings",
       "repeatAll": "Repeat everything", "repeatNoSeed": "Repeat without the seed", "repeatPrompt": "Repeat the prompt", "repeatSeed": "Repeat the seed", "repeatSize": "Repeat the size",
+      "replayUpscalePending": "Queueing the saved Upscale…", "replayUpscaleQueued": "The saved Upscale was queued.", "replayUpscaleFailed": "The saved Upscale could not be queued.",
       "repeated": "The settings are in the form.", "cannotRepeat": "This picture has no such setting to repeat.", "cannotUpscale": "This picture cannot be enlarged now.",
       "openInCreate": "Open the picture in Create to enlarge it.", "stage5": "Comes with the canvas.", "stage6": "Comes with picture control.",
       "referenceSoon": "The reference section is not built yet.", "repeatWait": "The record of the picture is still being read.",
