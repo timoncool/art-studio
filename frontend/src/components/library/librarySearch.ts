@@ -1,6 +1,6 @@
 import { createWorksSearch } from "../create/search/searchStore";
 import { extensionOf } from "../create/feedLogic";
-import { art } from "../../lib/art";
+import { art, ArtError } from "../../lib/art";
 import { createLibraryBatch } from "./libraryBatch";
 import { createLibraryTrash } from "./libraryTrash";
 
@@ -8,10 +8,10 @@ export const useLibrarySearch = createWorksSearch({ alwaysOpen: true });
 
 async function saveWork(id: string) {
   const response = await fetch(art.fileUrl(id));
-  if (!response.ok) throw new Error(`Image download returned HTTP ${response.status}`);
+  if (!response.ok) throw new ArtError("library_download_http", "", {}, {}, response.status);
   const file = await response.blob();
   const extension = extensionOf(file.type);
-  if (!extension || !file.size) throw new Error("The service did not return a downloadable image");
+  if (!extension || !file.size) throw new ArtError("library_download_image", "", {});
 
   const link = document.createElement("a");
   const url = URL.createObjectURL(file);
