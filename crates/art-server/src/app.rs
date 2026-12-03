@@ -9,6 +9,7 @@ mod endpoints;
 mod engines_api;
 mod events;
 mod families_api;
+pub(crate) use families_api::exact_part_download_bytes;
 mod first_run_api;
 mod grids_api;
 mod guard;
