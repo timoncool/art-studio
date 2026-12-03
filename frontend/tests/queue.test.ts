@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, ArtError, type ModelCard, type QueueState, type QueueTask, type QueueUnit, type Recipe } from "../src/lib/art";
+import * as sfx from "../src/lib/sfx";
 import { useStore } from "../src/store";
 import {
-  actionsOf, activeCount, countsOf, endedBetween, livingUndo, movable, paceWorks, phaseKey, placeFor, ranLong, rowsOf, runningLine, secondsLeft, startsOf, statusesOf, stopAllLosses, UNDO_MS, waitingLeft,
+  actionsOf, activeCount, countsOf, endedBetween, livingUndo, movable, paceWorks, phaseKey, placeFor, rowsOf, runningLine, secondsLeft, statusesOf, stopAllLosses, UNDO_MS, waitingLeft,
 } from "../src/components/queue/queueLogic";
 import { stopFollowing, useQueue } from "../src/components/queue/queueStore";
 import { useCreate } from "../src/components/create/createStore";
@@ -194,66 +195,13 @@ describe("the line of a task being made", () => {
   });
 });
 
-describe("the end of a long task", () => {
-  const NOW = 1_000_000_000;
-  it("starts a task when the window sees it go from waiting to running, and not when it only waited", () => {
-    const waits = [task("t", "queued", [unit(0, "queued", { position: 1 })], { created_at: NOW / 1000 - 600 })];
-    let starts = startsOf(new Map(), statusesOf(waits), waits, NOW - 100_000);
-    expect(starts.size).toBe(0);
-    const runs = [task("t", "running", [unit(0, "running")], { created_at: NOW / 1000 - 600 })];
-    starts = startsOf(starts, statusesOf(waits), runs, NOW - 90_000);
-    expect(starts.get("t")).toBe(NOW - 90_000);
-    expect(ranLong(starts, runs[0], NOW)).toBe(true);
-    expect(ranLong(starts, runs[0], NOW - 40_000)).toBe(false);
-    expect(startsOf(starts, statusesOf(runs), runs, NOW).get("t")).toBe(NOW - 90_000);
-  });
-
-  it("starts a task first seen already running at its creation, and forgets a task that left the list", () => {
-    const runs = [task("t", "running", [unit(0, "running")], { created_at: 5_000 })];
-    const starts = startsOf(new Map(), null, runs, NOW);
-    expect(starts.get("t")).toBe(5_000_000);
-    expect(startsOf(starts, statusesOf(runs), [], NOW).size).toBe(0);
-  });
-
-  it("still measures a long batch after the service forgot its jobs", () => {
-    const batch = (status: QueueTask["status"]) => task("big", status, Array.from({ length: 120 }, (_, index) => unit(index, status === "done" ? "done" : "running")), { created_at: NOW / 1000 - 400 });
-    const before = [task("big", "queued", [unit(0, "queued", { position: 1 })])];
-    const starts = startsOf(new Map(), statusesOf(before), [batch("running")], NOW - 300_000);
-    expect(ranLong(starts, batch("done"), NOW)).toBe(true);
-  });
-
-  it("keeps the first start of a batch that went back to waiting for a task moved to the front, so it is still long when it ends", () => {
-    const at = (status: QueueTask["status"]) => task("big", status, [unit(0, status === "queued" ? "queued" : "running")], { created_at: NOW / 1000 - 700 });
-    let seen = statusesOf([at("queued")]);
-    let starts = startsOf(new Map(), seen, [at("running")], NOW - 600_000);
-    seen = statusesOf([at("running")]);
-    starts = startsOf(starts, seen, [at("queued")], NOW - 100_000);
-    seen = statusesOf([at("queued")]);
-    starts = startsOf(starts, seen, [at("running")], NOW - 30_000);
-    expect(starts.get("big")).toBe(NOW - 600_000);
-    expect(ranLong(starts, at("done"), NOW)).toBe(true);
-  });
-
-  it("times a retry or a continue from its own start, not from the first run", () => {
-    const at = (status: QueueTask["status"]) => task("t", status, [unit(0, status === "running" ? "running" : "error")], { created_at: NOW / 1000 - 4000 });
-    let starts = startsOf(new Map(), statusesOf([at("queued")]), [at("running")], NOW - 3_000_000);
-    starts = startsOf(starts, statusesOf([at("running")]), [at("failed")], NOW - 2_000_000);
-    expect(starts.has("t")).toBe(false);
-    starts = startsOf(starts, statusesOf([at("failed")]), [at("running")], NOW - 5_000);
-    expect(starts.get("t")).toBe(NOW - 5_000);
-    expect(ranLong(starts, at("done"), NOW)).toBe(false);
-  });
-
-  it("is not long for a task nothing says when it began", () => {
-    const bare = task("t", "done", [unit(0, "done")], { created_at: undefined });
-    expect(ranLong(new Map(), bare, NOW)).toBe(false);
-  });
-
+describe("the end of a task", () => {
   it("names a task that ended well or badly since the last look, not a stop and not the first look", () => {
     const before = statusesOf([task("a", "running", [unit(0, "running")]), task("b", "queued", [unit(0, "queued")]), task("c", "running", [unit(0, "running")]), task("old", "done", [unit(0, "done")])]);
     const now = [task("a", "done", [unit(0, "done")]), task("b", "failed", [unit(0, "error")]), task("c", "cancelled", [unit(0, "cancelled")]), task("old", "done", [unit(0, "done")])];
     expect(endedBetween(before, now)).toEqual([{ id: "a", outcome: "done" }, { id: "b", outcome: "failed" }]);
     expect(endedBetween(null, now)).toEqual([]);
+    expect(endedBetween(statusesOf(now), now)).toEqual([]);
   });
 });
 
@@ -762,11 +710,6 @@ describe("the orders of the window", () => {
       constructor(title: string, options?: NotificationOptions) { shown.push({ title, options }); }
     }
     const startedAgo = (seconds: number) => Math.floor(Date.now() / 1000) - seconds;
-    const long = (id: string) => ({ id, ago: 90 });
-    const ending = async (id: string, status: QueueTask["status"], run: { ago: number }) => {
-      await given([task(id, "running", [unit(0, "running")], { created_at: startedAgo(run.ago) })]);
-      await given([task(id, status, [unit(0, status === "done" ? "done" : "error")], { created_at: startedAgo(run.ago) })]);
-    };
     beforeEach(() => {
       shown.length = 0;
       FakeNotification.permission = "granted";
@@ -774,26 +717,40 @@ describe("the orders of the window", () => {
       vi.spyOn(document, "hasFocus").mockReturnValue(false);
     });
 
-    it("is a system notification for a task that ran longer than a minute", async () => {
-      await ending("long1", "done", long("long1"));
+    it.each([8, 90])("announces a task that ran for %i seconds once", async (seconds) => {
+      const sound = vi.spyOn(sfx, "playSfx");
+      const created_at = startedAgo(seconds);
+      await given([task("completed", "running", [unit(0, "running")], { created_at })]);
+      await given([task("completed", "done", [unit(0, "done")], { created_at })]);
+      await useQueue.getState().load();
+
+      expect(sound).toHaveBeenCalledExactlyOnceWith("success");
       expect(shown).toHaveLength(1);
-      expect(shown[0].options).toEqual({ body: "a lake", tag: "long1" });
+      expect(shown[0].options).toEqual({ body: "a lake", tag: "completed" });
     });
 
-    it("is none for a short task, while the window has the focus, or without the permission", async () => {
-      await ending("short1", "done", { ago: 8 });
-      expect(shown).toHaveLength(0);
-      vi.spyOn(document, "hasFocus").mockReturnValue(true);
-      await ending("long2", "done", long("long2"));
-      expect(shown).toHaveLength(0);
-      vi.spyOn(document, "hasFocus").mockReturnValue(false);
-      FakeNotification.permission = "denied";
-      await ending("long3", "done", long("long3"));
+    it.each([
+      { focused: true, permission: "granted" },
+      { focused: false, permission: "denied" },
+      { focused: false, permission: "default" },
+    ] as const)("does not notify with focus=$focused and permission=$permission", async ({ focused, permission }) => {
+      const sound = vi.spyOn(sfx, "playSfx");
+      vi.mocked(document.hasFocus).mockReturnValue(focused);
+      FakeNotification.permission = permission;
+      const created_at = startedAgo(8);
+      await given([task("quiet-notice", "running", [unit(0, "running")], { created_at })]);
+      await given([task("quiet-notice", "done", [unit(0, "done")], { created_at })]);
+
+      expect(sound).toHaveBeenCalledExactlyOnceWith("success");
       expect(shown).toHaveLength(0);
     });
 
     it("is none after the person's own stop", async () => {
-      await ending("long4", "cancelled", long("long4"));
+      const sound = vi.spyOn(sfx, "playSfx");
+      const created_at = startedAgo(8);
+      await given([task("stopped", "running", [unit(0, "running")], { created_at })]);
+      await given([task("stopped", "cancelled", [unit(0, "cancelled")], { created_at })]);
+      expect(sound).not.toHaveBeenCalled();
       expect(shown).toHaveLength(0);
     });
 

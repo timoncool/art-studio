@@ -13,7 +13,7 @@ import type { RecallFailure } from "../create/createLogic";
 import { showInLibrary } from "../library/libraryNav";
 import { currentProjectId } from "../projects/current";
 import { isAdvancedUpscaleRecipe, restoreUpscaleRecipe } from "../upscale/upscaleState";
-import { endedBetween, livingUndo, paceWorks, placeFor, ranLong, rowsOf, startOfDay, startsOf, statusesOf, UNDO_MS, type Live, type Paces, type QueueProblem, type QueueRow, type Slot, type Starts, type Undo } from "./queueLogic";
+import { endedBetween, livingUndo, paceWorks, placeFor, rowsOf, startOfDay, statusesOf, UNDO_MS, type Live, type Paces, type QueueProblem, type QueueRow, type Slot, type Undo } from "./queueLogic";
 
 /** What waits for the person's yes; a stop is asked about only when it cancels pictures that wait, since a cancelled task cannot be put back. */
 export type Confirm = { kind: "discard"; id: string } | { kind: "stopAll" } | { kind: "stop"; id: string; when: "now" | "after_current" };
@@ -73,7 +73,6 @@ let readProblem: QueueProblem | null = null;
 let madeSeen = -1;
 let followed: { job: string; stop: () => void } | null = null;
 let seen: Map<string, QueueTaskStatus> | null = null;
-let starts: Starts = new Map();
 let todayAsk = 0;
 const measuring = new Set<string>();
 const unmeasured = new Set<string>();
@@ -149,16 +148,14 @@ function measure(tasks: QueueTask[]): void {
   }
 }
 
-/** The sound and the notice of a task that was made for more than a minute; the person's own stop gives neither. */
 /** The words under a notice: the task's prompt, or its operation and model when it has none. */
 const noticeBody = (task: QueueTask): string =>
   task.recipe?.prompt || (task.recipe ? `${i18n.t(`queue.operation.${task.recipe.operation ?? "create"}`)} · ${task.recipe.model}` : "");
 
 function announce(tasks: QueueTask[], previous: QueueTask[]): void {
-  const now = Date.now();
   const ended = endedBetween(seen, tasks).filter(({ id }) => {
     const task = tasks.find((one) => one.id === id);
-    if (!task || !ranLong(starts, task, now)) return false;
+    if (!task) return false;
     if (!task.units.some((unit) => unit.status === "cancelled")) return true;
     const before = previous.find((one) => one.id === id);
     if (!before) return true;
@@ -166,7 +163,6 @@ function announce(tasks: QueueTask[], previous: QueueTask[]): void {
     return !changed.some((unit) => unit.status === "cancelled")
       || changed.some((unit) => unit.status === "done" || unit.status === "error");
   });
-  starts = startsOf(starts, seen, tasks, now);
   seen = statusesOf(tasks);
   for (const { id, outcome } of ended) {
     const task = tasks.find((one) => one.id === id);
