@@ -56,6 +56,20 @@
 .rail-count.attention { background: var(--color-warn); color: var(--color-bg); }
 @media (max-width: 640px) {
   .qu-screen { padding: 12px 16px 16px; }
-  .qu-row { flex-wrap: wrap; }
+  .qu-row { position: relative; flex-wrap: wrap; }
   .qu-acts { max-width: 100%; justify-content: flex-start; }
+  .qu-screen-head, .qu-panel-head, .qu-error { flex-wrap: wrap; }
+  .qu-btn, .qu-item {
+    height: auto;
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    padding-block: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .qu-btn.icon { flex: none; width: 44px; }
+  .qu-btn > svg { flex: none; }
+  .qu-menu { position: static; max-width: 100%; }
+  .qu-pop { left: 12px; right: auto; width: max-content; min-width: 0; max-width: calc(100% - 24px); }
 }

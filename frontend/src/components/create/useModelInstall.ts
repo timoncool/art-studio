@@ -10,8 +10,7 @@ import { jobOf, missingFor, percentOf, type InstallCard, type ModelNeed, type Un
 export function installIssue(t: TFunction, need: UnresolvedNeed, status: SetupStatus | null, statusError: string | null): string {
   return need.issues.map((issue) => {
     if (issue.reason === "status") {
-      if (statusError !== null) return t("models.alert.unreadWhat", { why: statusError });
-      return status ? t("models.alert.unread") : t("models.loading");
+      return statusError !== null || status ? t("models.alert.unread") : t("models.loading");
     }
     if ("id" in issue) return t(`create.install.${issue.reason}`, { id: issue.id });
     return t("create.install.unknownParts");

@@ -118,16 +118,36 @@ it.each([
   expectNoLaunch();
 });
 
-it("does not treat a loading or failed status as ready", async () => {
+it("keeps an unreadable model plan disabled without exposing diagnostics and allows retry after reopening", async () => {
+  const path = "C:/test/model-path";
+  const rawBody = '{"error":"setup status failed"}';
   let rejectStatus!: (error: Error) => void;
-  vi.spyOn(api, "setupStatus").mockReturnValue(new Promise((_, reject) => { rejectStatus = reject; }));
+  const setupStatus = vi.spyOn(api, "setupStatus").mockReturnValueOnce(
+    new Promise((_, reject) => { rejectStatus = reject; }),
+  ).mockResolvedValue(status([installed, component(encoder)]));
   await render();
   expect(host.querySelector('[role="status"]')?.textContent).toBe(en.models.loading);
   expect(downloadButton().disabled).toBe(true);
-  await act(async () => rejectStatus(new Error("Status unavailable")));
-  expect(host.querySelector('[role="status"]')?.textContent).toContain("Status unavailable");
+  await act(async () => rejectStatus(new Error(`Status unavailable at ${path}: ${rawBody}`)));
+  expect(host.querySelector('[role="status"]')?.textContent).toBe(en.models.alert.unread);
+  expect(host.textContent).not.toContain(path);
+  expect(host.textContent).not.toContain(rawBody);
   expect(downloadButton().disabled).toBe(true);
+  await act(async () => downloadButton().click());
+  expect(host.querySelector('[role="alertdialog"]')).toBeNull();
   expect(api.setupDownload).not.toHaveBeenCalled();
+
+  await act(async () => root.render(null));
+  await render();
+  expect(setupStatus).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('[role="status"]')).toBeNull();
+  expect(downloadButton().disabled).toBe(false);
+  await act(async () => downloadButton().click());
+  const dialog = host.querySelector('[role="alertdialog"]');
+  if (!dialog) throw new Error("Install confirmation not found");
+  expect(api.setupDownload).not.toHaveBeenCalled();
+  await act(async () => downloadButton(dialog).click());
+  expect(api.setupDownload).toHaveBeenCalledExactlyOnceWith([encoder]);
   expectNoLaunch();
 });
 

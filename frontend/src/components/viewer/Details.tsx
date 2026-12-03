@@ -135,6 +135,7 @@ export type DetailsProps = {
 
 export default function Details({ item, compared, info, variant, actions }: DetailsProps) {
   const { t, i18n } = useTranslation();
+  const readError = item.remote ? null : info.error;
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
   const number = new Intl.NumberFormat(i18n.language);
   const formatDate = (seconds: number) => date.format(new Date(seconds * 1000));
@@ -173,9 +174,9 @@ export default function Details({ item, compared, info, variant, actions }: Deta
       )}
       {item.remote && <Facts rows={factRows(item, formatDate).map(nameFact)} />}
       {!item.remote && !info.work && info.error === null && <p className="lx-note" role="status">{t("viewer.info.loading")}</p>}
-      {!item.remote && info.error !== null && (
+      {readError !== null && (
         <div className="lx-note bad" role="alert">
-          <p>{t("viewer.info.failed", { reason: reasonOf(info.error, t) })}</p>
+          <p>{t("viewer.info.failed", { reason: t("viewer.error.unexpected") })}</p>
           <button type="button" className="lx-link" onClick={info.reload}><RefreshCw size={14} />{t("viewer.info.retry")}</button>
         </div>
       )}

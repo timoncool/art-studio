@@ -80,7 +80,7 @@ describe("access failures in Models downloads", () => {
     const cancel = dialog?.querySelector<HTMLButtonElement>("button");
     expect(cancel?.textContent?.trim()).toBe("common.cancel");
     expect(cancel?.disabled).toBe(false);
-    expect(document.activeElement).toBe(dialog?.querySelectorAll("button")[1]);
+    expect(document.activeElement).toBe(cancel);
     act(() => {
       if (dismiss === "Cancel") cancel?.click();
       else if (dismiss === "Escape") window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
