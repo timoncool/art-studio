@@ -21,6 +21,7 @@ import { isFiltered } from "../create/search/worksQuery";
 import { useLibraryNav } from "./libraryNav";
 import { subscribeLibraryTrash, useLibraryBatch, useLibrarySearch, useLibraryTrash } from "./librarySearch";
 import LibrarySavedViews from "./LibrarySavedViews";
+import LibrarySearchHelp from "./LibrarySearchHelp";
 import LibraryTrashNotice from "./LibraryTrashNotice";
 import LibraryGrid from "./LibraryGrid";
 import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
@@ -317,6 +318,7 @@ export default function LibraryScreen() {
           </div>
         </details>
       </div>
+      <LibrarySearchHelp />
       <LibrarySavedViews state={searchState} onApply={applySearchState} canSave={!queryIssue} />
       {queryIssue && (
         <p id={searchIssueId} role="alert" className="cr-note warn wrap-anywhere">

@@ -1415,6 +1415,14 @@
     "searchSeedInvalid": "seed: 只能使用一次，值必须是 0 到 18446744073709551615 之间的整数。",
     "searchSizeInvalid": "size: 只能使用一次。可填写宽x高、宽:高、landscape、portrait 或 square。每个数字必须在 1 到 16384 之间。",
     "searchDateRange": "日期范围没有交集。请检查搜索词和日期筛选。",
+    "searchHelp": {
+      "label": "如何搜索作品",
+      "expressionExample": "灯光, 人像 | \"夜晚城市\"",
+      "expressionHint": "逗号表示两个条件都要满足，| 表示满足任一选项，引号可将多个词作为一个短语。",
+      "dateHint": "可从指定日期开始搜索，或搜索最近 7 天等相对时间范围。",
+      "seedHint": "查找使用此种子的作品。",
+      "sizeHint": "可按宽高比或精确尺寸搜索，也可以使用 landscape、portrait 或 square。"
+    },
     "markFailed": "无法保存评价。",
     "marking": "正在保存评价…",
     "downloading": "正在下载作品…",

@@ -1429,6 +1429,14 @@
     "searchSeedInvalid": "Use one seed: token with an unsigned number from 0 to 18446744073709551615.",
     "searchSizeInvalid": "Use one size: token with WIDTHxHEIGHT, W:H, landscape, portrait, or square. Each numeric part must be from 1 to 16384.",
     "searchDateRange": "These dates have no days in common. Check the date tokens and the When filter.",
+    "searchHelp": {
+      "label": "How to search works",
+      "expressionExample": "light, portrait | \"night city\"",
+      "expressionHint": "A comma requires both terms, | accepts either alternative, and quotes keep a phrase together.",
+      "dateHint": "Search from the specified date, or use a rolling period such as the last 7 days.",
+      "seedHint": "Find works with this seed.",
+      "sizeHint": "Search by aspect ratio or exact size. You can also use landscape, portrait, or square."
+    },
     "markFailed": "Couldn't save the rating.",
     "marking": "Saving ratings…",
     "downloading": "Downloading works…",
