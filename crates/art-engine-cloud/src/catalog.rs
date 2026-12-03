@@ -69,18 +69,19 @@ struct ExactTariff {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ConfirmedRequestQuote {
-    pub(crate) amount_microusd: u64,
-    pub(crate) pricing_revision: PricingRevision,
+pub struct ConfirmedRequestQuote {
+    pub amount_microusd: u64,
+    pub pricing_revision: PricingRevision,
+    pub provider_payload_digest: [u8; 32],
 }
 
 /// Versioned tariff identity for hashing by the caller. Fields are length-prefixed
 /// provider, model, USD/output, then a presence byte and optional USD/input image.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct PricingRevision(Vec<u8>);
+pub struct PricingRevision(Vec<u8>);
 
 impl PricingRevision {
-    pub(crate) fn as_bytes(&self) -> &[u8] {
+    pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 }
@@ -600,6 +601,41 @@ mod exact_tariff_snapshot_tests {
         model.validate(&request).unwrap();
         let values = model.values(&request).unwrap();
         model.confirmed_request_quote(&values, &request)
+    }
+
+    #[test]
+    fn confirmed_quote_binds_the_payload_used_to_price_the_request() {
+        let mut v2 = document(2);
+        v2["models"][0]["exact_tariff"] = json!({
+            "provider": "openrouter",
+            "model": "fixture/paint",
+            "usd_per_output": "0.0001231"
+        });
+        let catalog = read(&v2);
+        let model = catalog.model(FAMILY).unwrap();
+        let prepare = |prompt| {
+            let request = Request::new(FAMILY, Operation::Create, prompt, 64, 64, 1, 1);
+            model.validate(&request).unwrap();
+            let values = model.values(&request).unwrap();
+            let quote = model.confirmed_request_quote(&values, &request).unwrap();
+            let payload = openrouter::build(model.form(), &values);
+            assert_eq!(
+                quote.provider_payload_digest,
+                crate::provider_payload_digest(Provider::Openrouter, model.id(), payload).unwrap()
+            );
+            quote
+        };
+        let original = prepare("fixture");
+        assert_eq!(original, prepare("fixture"));
+        let changed = prepare("changed prompt");
+        assert_eq!(original.amount_microusd, 124);
+        assert_eq!(original.amount_microusd, changed.amount_microusd);
+        assert_eq!(original.pricing_revision, changed.pricing_revision);
+        assert_ne!(
+            original.provider_payload_digest,
+            changed.provider_payload_digest
+        );
+        assert!(confirmed_create(&read(&document(1))).is_none());
     }
 
     #[test]
@@ -2215,9 +2251,12 @@ impl Model {
         };
         let charges = std::iter::once((rate.usd_per_output.as_str(), 1)).chain(input);
         let amount_microusd = crate::spend::quote_microusd(charges).ok()??;
+        let provider_payload_digest =
+            crate::provider_payload_digest(self.provider(), self.id(), payload).ok()?;
         Some(ConfirmedRequestQuote {
             amount_microusd,
             pricing_revision: rate.revision()?,
+            provider_payload_digest,
         })
     }
 
