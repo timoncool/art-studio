@@ -1435,6 +1435,11 @@
       "startPicture": "Imagen de partida",
       "otherPicture": "Otra imagen…",
       "strength": "Fuerza",
+      "strengthMarks": {
+        "min": "Mínima",
+        "mid": "Media",
+        "max": "Máxima"
+      },
       "needsPicture": "necesita tu imagen",
       "modeMenu": "Elegir qué hace el botón",
       "needsShown": "necesita una imagen terminada",

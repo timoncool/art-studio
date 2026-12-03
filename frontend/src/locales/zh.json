@@ -1409,6 +1409,11 @@
       "startPicture": "起始图片",
       "otherPicture": "换一张图片…",
       "strength": "强度",
+      "strengthMarks": {
+        "min": "最小",
+        "mid": "中等",
+        "max": "最大"
+      },
       "needsPicture": "需要你的图片",
       "modeMenu": "选择按钮的操作",
       "needsShown": "需要一张已完成的图片",

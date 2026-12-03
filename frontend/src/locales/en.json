@@ -1422,6 +1422,11 @@
       "startPicture": "Start picture",
       "otherPicture": "Another picture…",
       "strength": "Strength",
+      "strengthMarks": {
+        "min": "Minimal",
+        "mid": "Medium",
+        "max": "Maximum"
+      },
       "needsPicture": "needs your picture",
       "modeMenu": "Choose what the button does",
       "needsShown": "needs a finished picture",
