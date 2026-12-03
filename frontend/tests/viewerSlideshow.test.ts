@@ -1,9 +1,9 @@
-import { act, createElement, useState } from "react";
+import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import Lightbox from "../src/components/viewer/Lightbox";
+import Lightbox, { type ViewerSteps } from "../src/components/viewer/Lightbox";
 import type { LightboxItem } from "../src/components/viewer/lightboxLogic";
 import { nextSlideId } from "../src/components/viewer/slideshow";
 import en from "../src/locales/en.json";
@@ -34,28 +34,32 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function mount(initial = local as LightboxItem[]) {
+async function mount(initial = local as LightboxItem[], steps: ViewerSteps = { repeat: async () => null }, withOpener = false) {
   const i18n = createInstance();
   await i18n.init({ lng: "en", resources: { en: { translation: { ...en, viewer: { ...en.viewer, slideshow } } } } });
   vi.useFakeTimers();
   const changed = vi.fn();
+  const closed = vi.fn();
   let update: (id: string, items?: LightboxItem[]) => void = () => undefined;
   let reopen: () => void = () => undefined;
   function Viewer() {
     const [items, setItems] = useState(initial);
     const [id, setId] = useState(initial[0].id);
-    const [open, setOpen] = useState(true);
+    const [open, setOpen] = useState(!withOpener);
     update = (next, entries) => {
       if (entries) setItems(entries);
       setId(next);
     };
     reopen = () => { setId(initial[0].id); setOpen(true); };
-    return open ? createElement(Lightbox, {
-      items, currentId: id,
-      onChange: (next) => { changed(next); setId(next); },
-      onClose: () => setOpen(false),
-      steps: { repeat: async () => null },
-    }) : null;
+    return createElement(Fragment, null,
+      withOpener ? createElement("button", { "aria-label": "Open fixture viewer", onClick: reopen }) : null,
+      open ? createElement(Lightbox, {
+        items, currentId: id,
+        onChange: (next) => { changed(next); setId(next); },
+        onClose: () => { closed(); setOpen(false); },
+        steps,
+      }) : null,
+    );
   }
   host = document.createElement("div");
   document.body.append(host);
@@ -63,6 +67,7 @@ async function mount(initial = local as LightboxItem[]) {
   await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(Viewer))));
   return {
     changed,
+    closed,
     update: (id: string, items?: LightboxItem[]) => act(async () => update(id, items)),
     reopen: () => act(async () => reopen()),
   };
@@ -75,6 +80,43 @@ const tick = (milliseconds: number) => act(async () => vi.advanceTimersByTimeAsy
 const key = (key: string, code = key) => act(async () => window.dispatchEvent(new KeyboardEvent("keydown", {
   key, code, bubbles: true, cancelable: true,
 })));
+
+describe("Upscale from the viewer", () => {
+  it.each(["button", "shortcut"])("closes the viewer and restores focus after a successful %s", async (entry) => {
+    const upscale = vi.fn<NonNullable<ViewerSteps["upscale"]>>().mockReturnValue(null);
+    const { closed } = await mount(local, { upscale }, true);
+    const opener = named("Open fixture viewer")!;
+    opener.focus();
+    await click(opener);
+    const viewer = document.querySelector<HTMLElement>('.lx-overlay[aria-modal="true"]');
+    expect(document.activeElement).toBe(viewer);
+
+    if (entry === "button") await click(named(en.create.upscale));
+    else await key("u", "KeyU");
+    expect(upscale).toHaveBeenCalledExactlyOnceWith(local[0]);
+    expect(closed).toHaveBeenCalledOnce();
+    expect(document.querySelector(".lx-overlay")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it.each([true, false])("announces a refusal and keeps the viewer open (preflight: %s)", async (preflight) => {
+    const refusal = "viewer.steps.cannotUpscale";
+    const upscale = vi.fn<NonNullable<ViewerSteps["upscale"]>>().mockReturnValue(refusal);
+    const { closed } = await mount(local, { upscale, upscaleWhy: preflight ? () => refusal : undefined }, true);
+    const opener = named("Open fixture viewer")!;
+    opener.focus();
+    await click(opener);
+    await key("u", "KeyU");
+
+    expect(upscale).toHaveBeenCalledTimes(preflight ? 0 : 1);
+    expect(closed).not.toHaveBeenCalled();
+    expect(document.querySelector('.lx-overlay [role="status"]')?.textContent).toBe(en.viewer.steps.cannotUpscale);
+    await key("Escape");
+    expect(closed).toHaveBeenCalledOnce();
+    expect(document.querySelector(".lx-overlay")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+});
 
 describe("viewer slideshow", () => {
   it("finds the next current entry only and never wraps", () => {
