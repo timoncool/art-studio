@@ -51,7 +51,7 @@ tokio::task_local! {
     static API: Router;
 }
 
-pub(super) async fn with_api<R>(api: Router, request: impl std::future::Future<Output = R>) -> R {
+pub(crate) async fn with_api<R>(api: Router, request: impl std::future::Future<Output = R>) -> R {
     API.scope(api, request).await
 }
 
