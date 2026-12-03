@@ -159,12 +159,22 @@ export function visionRequests() {
   };
 }
 
-export async function registeredMask(port: VisionPort, answer: VisionResult, size: Size, signal: AbortSignal) {
+export async function visionMask(port: VisionPort, answer: VisionResult, size: Size, signal: AbortSignal) {
   signal.throwIfAborted();
   requireSize(answer, size);
   if (answer.union_input_id === null) return null;
-  if (!answer.masks.length) throw new ApiError("result_invalid", "");
-  const mask = await port.input(answer.union_input_id, signal);
+  if (!answer.masks.length || answer.masks.some(({ bounds: box }) =>
+    !Object.values(box).every(Number.isInteger) || box.x < 0 || box.y < 0 ||
+    box.width <= 0 || box.height <= 0 || box.x + box.width > size.width || box.y + box.height > size.height)) {
+    throw new ApiError("result_invalid", "");
+  }
+  return port.input(answer.union_input_id, signal);
+}
+
+export async function registeredMask(port: VisionPort, answer: VisionResult, size: Size, signal: AbortSignal) {
+  const mask = await visionMask(port, answer, size, signal);
+  if (mask === null) return null;
+  signal.throwIfAborted();
   const pixelsOfMask = coverage(await pixels(mask, size));
   signal.throwIfAborted();
   const summary = summarizeMask(pixelsOfMask, size);
@@ -173,21 +183,21 @@ export async function registeredMask(port: VisionPort, answer: VisionResult, siz
   const x = Math.min(...boxes.map((box) => box.x)), y = Math.min(...boxes.map((box) => box.y));
   const width = Math.max(...boxes.map((box) => box.x + box.width)) - x;
   const height = Math.max(...boxes.map((box) => box.y + box.height)) - y;
-  if (boxes.some((box) => !Object.values(box).every(Number.isInteger) || box.x < 0 || box.y < 0 ||
-      box.width <= 0 || box.height <= 0 || box.x + box.width > size.width || box.y + box.height > size.height)) {
-    throw new ApiError("result_invalid", "");
-  }
   return { selection: { mask, bounds: { x, y, width, height }, areas: summary.areas }, instances: boxes.length, boxes };
 }
 
-export async function outline(size: Size, selection: Selection): Promise<Blob> {
-  const mask = coverage(await pixels(selection.mask, size));
+export async function outline(size: Size, mask: Blob): Promise<Blob> {
+  const { data } = await pixels(mask, size);
+  const covered = (i: number) => Math.round(data[4 * i] * data[4 * i + 3] / 255) > 0;
   const ctx = surface(size);
-  const edge = ctx.createImageData(size.width, size.height);
-  for (let i = 0; i < mask.length; i++) {
-    if (!mask[i]) continue;
-    const x = i % size.width;
-    if (x === 0 || x === size.width - 1 || !mask[i - 1] || !mask[i + 1] || !mask[i - size.width] || !mask[i + size.width]) {
+  const { width, height } = size;
+  const length = width * height;
+  const edge = ctx.createImageData(width, height);
+  for (let i = 0; i < length; i++) {
+    if (!covered(i)) continue;
+    const x = i % width;
+    if (x === 0 || x === width - 1 || i < width || i >= length - width ||
+        !covered(i - 1) || !covered(i + 1) || !covered(i - width) || !covered(i + width)) {
       edge.data[4 * i + 3] = 255;
     }
   }
