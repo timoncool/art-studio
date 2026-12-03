@@ -98,6 +98,37 @@ test('a failure publishing the AppImage rolls back the Debian link and permits a
   assert.deepEqual(await readFile(join(staging, appimageName)), await readFile(appimage));
 });
 
+test('a regular AppImage replacement after source preflight still publishes a complete Linux pair', async (t) => {
+  const { root, staging, deb, appimage } = await fixture(t);
+  const preload = join(root, 'replace-appimage-after-stat.mjs');
+  const replacement = 'Rebuilt AppImage package';
+  const previous = join(root, 'previous.AppImage');
+  await writeFile(preload, `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+
+    const lstat = fs.lstat;
+    fs.lstat = async (path, options) => {
+      const stat = await lstat(path, options);
+      if (path === ${JSON.stringify(appimage)}) {
+        await fs.rename(path, ${JSON.stringify(previous)});
+        await fs.writeFile(path, ${JSON.stringify(replacement)}, { flag: 'wx' });
+      }
+      return stat;
+    };
+    syncBuiltinESMExports();
+  `);
+
+  const result = spawnSync(process.execPath,
+    ['--import', pathToFileURL(preload).href, script, '--staging', staging, '--version', version,
+      '--deb', deb, '--appimage', appimage], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual((await readdir(staging)).sort(), [debName, appimageName].sort());
+  assert.deepEqual(await readFile(join(staging, debName)), await readFile(deb));
+  assert.equal(await readFile(join(staging, appimageName), 'utf8'), replacement);
+  assert.equal(await readFile(previous, 'utf8'), 'AppImage');
+});
+
 test('stages the Apple Silicon DMG under the verifier name', async (t) => {
   const { staging, dmg, run } = await fixture(t);
   const result = run('--dmg', dmg);
