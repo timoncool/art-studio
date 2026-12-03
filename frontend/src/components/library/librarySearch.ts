@@ -1,8 +1,37 @@
 import { createWorksSearch } from "../create/search/searchStore";
+import { extensionOf } from "../create/feedLogic";
 import { art } from "../../lib/art";
+import { createLibraryBatch } from "./libraryBatch";
 import { createLibraryTrash } from "./libraryTrash";
 
 export const useLibrarySearch = createWorksSearch({ alwaysOpen: true });
+
+async function saveWork(id: string) {
+  const response = await fetch(art.fileUrl(id));
+  if (!response.ok) throw new Error(`Image download returned HTTP ${response.status}`);
+  const file = await response.blob();
+  const extension = extensionOf(file.type);
+  if (!extension || !file.size) throw new Error("The service did not return a downloadable image");
+
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(file);
+  try {
+    link.href = url;
+    link.download = `${id}.${extension}`;
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+}
+
+export const useLibraryBatch = createLibraryBatch({
+  markWork: (id, patch) => art.markWork(id, patch),
+  saveWork,
+  onMarked: (id, marks) => useLibrarySearch.getState().patchMarks(id, marks),
+  onMarksSettled: () => useLibrarySearch.getState().reread(),
+});
 
 const trashListeners = new Set<(ids: string[]) => void>();
 

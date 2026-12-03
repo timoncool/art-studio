@@ -1361,6 +1361,9 @@
     }
   },
   "library": {
+    "markFailed": "Couldn't save the rating.",
+    "marking": "Saving ratings…",
+    "downloading": "Downloading works…",
     "pick": "Select: {{title}}",
     "gallery": {
       "settings": "Gallery settings",

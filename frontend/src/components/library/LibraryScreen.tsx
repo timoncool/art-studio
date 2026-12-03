@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { Images, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
+import { Download, Heart, Images, SlidersHorizontal, Sparkles, ThumbsDown, Trash2, X } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { heard, useKeyAction } from "../../lib/keyStore";
@@ -19,7 +19,7 @@ import { SearchFeedback, SearchMore } from "../create/search/SearchResults";
 import { searchOperationLabel } from "../create/search/searchLabels";
 import { isFiltered } from "../create/search/worksQuery";
 import { useLibraryNav } from "./libraryNav";
-import { subscribeLibraryTrash, useLibrarySearch, useLibraryTrash } from "./librarySearch";
+import { subscribeLibraryTrash, useLibraryBatch, useLibrarySearch, useLibraryTrash } from "./librarySearch";
 import LibraryTrashNotice from "./LibraryTrashNotice";
 import LibraryGrid from "./LibraryGrid";
 import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
@@ -101,6 +101,10 @@ export default function LibraryScreen() {
   const [selection, setSelection] = useState<Selection>(NO_SELECTION);
   const visibleSelection = pruned(selection, order);
   if (visibleSelection !== selection) setSelection(visibleSelection);
+  const batchBusy = useLibraryBatch((state) => state.busy);
+  const batchFailure = useLibraryBatch((state) => state.failure);
+  const selectedIds = new Set(visibleSelection.cells);
+  const selectedWorks = visibleWorks.filter(({ id }) => selectedIds.has(id));
   const phase = useLibrarySearch((state) => state.phase);
   const filtered = useLibrarySearch((state) => isFiltered(state.state));
   const project = useProjects((state) => state.current);
@@ -237,6 +241,13 @@ export default function LibraryScreen() {
     setSelection(NO_SELECTION);
     useLibraryTrash.getState().remove(ids);
   };
+  const markSelected = (items: WorkSummary[], kind: "favorite" | "disliked") => {
+    void useLibraryBatch.getState().mark(items, kind);
+  };
+  const markPressed = (kind: "favorite" | "disliked") => {
+    const marked = selectedWorks.filter((work) => work[kind]).length;
+    return marked === selectedWorks.length ? true : marked > 0 ? "mixed" : false;
+  };
   const empty = visibleWorks.length === 0;
   const blankLibrary = works.length === 0 && phase === "ready" && !filtered;
   const groups = <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar"
@@ -250,13 +261,18 @@ export default function LibraryScreen() {
     <div className="lb-screen" ref={screen} tabIndex={-1} onKeyDown={(event) => {
       if (viewing || filterDialog.current?.open || event.defaultPrevented || event.nativeEvent.isComposing) return;
       const cell = event.target instanceof Element ? event.target.closest(".lb-cell") : null;
-      if (!grid.current?.contains(cell) || !heard(event, "library-delete")) return;
+      if (!grid.current?.contains(cell)) return;
+      const remove = heard(event, "library-delete");
+      const favourite = heard(event, "library-favourite");
+      if (!remove && !favourite) return;
       const id = cell?.querySelector<HTMLButtonElement>(".lb-tile[data-work-id]")?.dataset.workId;
       const ids = visibleSelection.cells.length ? visibleSelection.cells : (id ? [id] : []);
       if (!ids.length) return;
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) removeSelected(ids);
+      if (event.repeat || batchBusy !== null) return;
+      if (remove) removeSelected(ids);
+      else markSelected(selectedWorks.length ? selectedWorks : visibleWorks.filter((work) => work.id === id), "favorite");
     }}>
       <div className="lb-search-toolbar">
         <SearchField store={useLibrarySearch} inputRef={input}
@@ -303,6 +319,16 @@ export default function LibraryScreen() {
           {!blankLibrary && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName}
             hiddenCount={works.length - visibleWorks.length} />}
           {!viewing && <LibraryTrashNotice store={useLibraryTrash} beforeAction={() => input.current?.focus()} />}
+          {batchBusy && <p className="cr-note" role="status">
+            {t(batchBusy === "mark" ? "library.marking" : "library.downloading")}
+          </p>}
+          {batchFailure && <div className="cr-note warn">
+            <p role="alert">{t(batchFailure.kind === "mark" ? "library.markFailed" : "create.feed.downloadFailed")}</p>
+            <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null} onClick={() => {
+              input.current?.focus();
+              void useLibraryBatch.getState().retry();
+            }}>{t("create.search.retry")}</button>
+          </div>}
           {!empty && <LibraryGrid works={visibleWorks} gridRef={grid} size={preferences.size} aspect={preferences.aspect}
             thumbWidth={thumbWidth} selection={visibleSelection} onSelection={setSelection} onOpen={openWork}
             titleOf={(work) => work.prompt || searchOperationLabel(t, work.operation)}
@@ -319,7 +345,19 @@ export default function LibraryScreen() {
           <SearchMore store={useLibrarySearch} onAdded={(id) => setAdded({ id })} />
           {visibleSelection.cells.length > 0 && <div className="cr-batch lb-batch">
             <b role="status">{t("create.feed.selected", { count: visibleSelection.cells.length })}</b>
-            <button type="button" className="cr-chip cr-small bad" onClick={() => removeSelected(visibleSelection.cells)}>
+            <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null} aria-pressed={markPressed("favorite")}
+              onClick={() => markSelected(selectedWorks, "favorite")}>
+              <Heart size={14} aria-hidden="true" />{t("create.feed.batchAction.like")}
+            </button>
+            <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null} aria-pressed={markPressed("disliked")}
+              onClick={() => markSelected(selectedWorks, "disliked")}>
+              <ThumbsDown size={14} aria-hidden="true" />{t("create.feed.batchAction.dislike")}
+            </button>
+            <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null}
+              onClick={() => void useLibraryBatch.getState().save(visibleSelection.cells)}>
+              <Download size={14} aria-hidden="true" />{t("create.feed.batchAction.download")}
+            </button>
+            <button type="button" className="cr-chip cr-small bad" disabled={batchBusy !== null} onClick={() => removeSelected(visibleSelection.cells)}>
               <Trash2 size={14} aria-hidden="true" />{t("library.delete")}
             </button>
             <button type="button" className="cr-chip cr-small" onClick={() => {
