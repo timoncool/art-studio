@@ -306,7 +306,7 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   );
 }
 
-function Thumbs({ task, active }: { task: TaskView; active: number }) {
+function Thumbs({ task, active }: { task: TaskView; active: number | null }) {
   const { t } = useTranslation();
   const select = useCreate((s) => s.select);
   const marks = useCreate((s) => s.marks);
@@ -319,7 +319,7 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
         const reason = unit.status === "cancelled" ? t("create.cancelled") : unit.error;
         const liked = !!unit.work && !!marks[unit.work]?.favorite;
         return (
-          <div key={unit.jobId ?? unit.work ?? unit.index} className="cr-cell">
+          <div key={unit.index} className="cr-cell">
             <button
               type="button"
               className={`cr-thumb${unit.index === active ? " on" : ""}${working(unit) ? " wait" : ""}${liked ? " liked" : ""}`}
@@ -352,19 +352,21 @@ function Thumbs({ task, active }: { task: TaskView; active: number }) {
 
 export default function Stage({ task, unit }: { task: TaskView | null; unit: UnitView | null }) {
   const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
+  const replacement = useCreate((s) => replacementOf(s, unit));
+  const thumbTask = replacement?.operation === "create" && replacement.units.length > 1 ? replacement : task;
   const last = unit?.status === "error" || unit?.status === "cancelled"
     ? task?.units.filter((picture) => picture.status === "done" && picture.work).at(-1)
     : null;
   const previous = last?.work ? { work: last.work, size: last.size } : null;
   const size = start?.size ?? previous?.size ?? unit?.size;
   const ratio = size && size.width > 0 && size.height > 0 ? size.width / size.height : 1;
-  const thumbs = !!task && task.units.length > 1;
+  const thumbs = thumbTask && thumbTask.units.length > 1;
   const room = { "--cr-ratio": ratio, "--cr-thumbs": thumbs ? "108px" : "0px" } as CSSProperties;
   return (
     <div className="cr-stage" style={room}>
       <Tools />
       <Hero task={task} unit={unit} previous={previous} />
-      {thumbs && task && <Thumbs task={task} active={unit?.index ?? 0} />}
+      {thumbs && <Thumbs key={thumbTask.id} task={thumbTask} active={thumbTask.id === task?.id ? unit?.index ?? 0 : null} />}
     </div>
   );
 }

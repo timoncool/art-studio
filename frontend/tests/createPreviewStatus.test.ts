@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Stage from "../src/components/create/Stage";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import { applied, shownOf } from "../src/components/create/taskViews";
-import { art, type ModelCard } from "../src/lib/art";
+import { art, type ArtJobEvent, type ModelCard } from "../src/lib/art";
 import en from "../src/locales/en.json";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -164,5 +164,96 @@ describe("waiting for the first preview on the Create stage", () => {
     expect(host.querySelector(".cr-frame")?.getAttribute("src")).toBe(art.previewUrl(next.jobId, 1));
     expect(host.textContent).not.toContain(waiting);
     expect(host.querySelector(".cr-failure")).toBeNull();
+  });
+});
+
+describe("a Create batch queued over a finished picture", () => {
+  const previous = { ...running, status: "done", work: "previous-work" } satisfies UnitView;
+  const previousTask = { ...task, id: "previous-task", units: [previous] };
+  const recipe = { model: previewModel.id, prompt: task.prompt, count: 3 };
+  const units = [0, 1, 2].map((index) => ({ job_id: `batch-${index}`, index, seed: index + 1 }));
+  const streams = new Map<string, Events>();
+
+  class Events {
+    onmessage: ((event: MessageEvent<string>) => void) | null = null;
+
+    constructor(url: string) {
+      streams.set(url.split("/").at(-2)!, this);
+    }
+
+    close() {}
+  }
+
+  function send(index: number, event: ArtJobEvent) {
+    act(() => streams.get(units[index].job_id)!.onmessage!(new MessageEvent("message", { data: JSON.stringify(event) })));
+  }
+
+  const picture = () => host.querySelector(".cr-picture-open img");
+  const cells = () => [...host.querySelectorAll<HTMLButtonElement>(".cr-thumb")];
+
+  beforeEach(async () => {
+    streams.clear();
+    vi.stubGlobal("EventSource", Events);
+    vi.spyOn(art, "create").mockResolvedValue({ id: "batch", recipe, units });
+    render(previous, previousTask);
+    await act(async () => { expect(await useCreate.getState().enqueue(recipe)).toBe(true); });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows three unselected placeholders immediately and fills each cell in place as it finishes", () => {
+    expect(picture()?.getAttribute("src")).toBe(art.fileUrl(previous.work));
+    const queued = cells();
+    expect(queued).toHaveLength(3);
+    for (const cell of queued) {
+      expect(cell.getAttribute("aria-current")).toBe("false");
+      expect(cell.classList.contains("wait")).toBe(true);
+      expect(cell.querySelector("img")).toBeNull();
+    }
+
+    send(1, { type: "done", result: { work: "second-work", seed: 2, width: 1024, height: 1024 } });
+    expect(picture()?.getAttribute("src")).toBe(art.fileUrl("second-work"));
+    const after = cells();
+    expect(after).toHaveLength(3);
+    after.forEach((cell, index) => expect(cell).toBe(queued[index]));
+    expect(after.map((cell) => cell.getAttribute("aria-current"))).toEqual(["false", "true", "false"]);
+    expect(after.map((cell) => cell.querySelector("img")?.getAttribute("src"))).toEqual([
+      undefined, art.thumbUrl("second-work", 192), undefined,
+    ]);
+  });
+
+  it("keeps the old picture and shows refusal and cancellation in their own cells", () => {
+    const oldPicture = picture();
+    send(0, { type: "error", error: "Generation refused" });
+    expect(picture()).toBe(oldPicture);
+    expect(oldPicture?.getAttribute("src")).toBe(art.fileUrl(previous.work));
+    expect(cells().map((cell) => cell.getAttribute("aria-label"))).toEqual(["1: Generation refused", "2", "3"]);
+
+    send(1, { type: "cancelled" });
+    send(2, { type: "cancelled" });
+    const cancelled = i18n.t("create.cancelled");
+    expect(cells().map((cell) => cell.getAttribute("aria-label"))).toEqual([
+      "1: Generation refused", `2: ${cancelled}`, `3: ${cancelled}`,
+    ]);
+    expect(picture()).toBe(oldPicture);
+  });
+
+  it("keeps the old picture with three cancelled cells if none finishes", () => {
+    const oldPicture = picture();
+    for (const { index } of units) send(index, { type: "cancelled" });
+    const cancelled = i18n.t("create.cancelled");
+    expect(cells().map((cell) => cell.getAttribute("aria-label"))).toEqual([
+      `1: ${cancelled}`, `2: ${cancelled}`, `3: ${cancelled}`,
+    ]);
+    expect(oldPicture?.getAttribute("src")).toBe(art.fileUrl(previous.work));
+    expect(picture()).toBe(oldPicture);
+  });
+
+  it("honors a cell selected by the user even when a different cell finishes first", () => {
+    act(() => cells()[2].click());
+    expect(useCreate.getState()).toMatchObject({ activeTask: "batch", activeUnit: 2 });
+    send(1, { type: "done", result: { work: "second-work", seed: 2, width: 1024, height: 1024 } });
+    expect(cells().map((cell) => cell.getAttribute("aria-current"))).toEqual(["false", "false", "true"]);
+    expect(cells()[1].querySelector("img")?.getAttribute("src")).toBe(art.thumbUrl("second-work", 192));
   });
 });
