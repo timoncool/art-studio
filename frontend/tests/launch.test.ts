@@ -261,6 +261,61 @@ it("names missing inputs under the model and on the button, and Ctrl+Enter canno
   }
 });
 
+it("announces only the current Create estimate and keeps the memory refusal actionable", async () => {
+  const previous = useCreate.getState();
+  const reactGlobals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previousAct = reactGlobals.IS_REACT_ACT_ENVIRONMENT;
+  reactGlobals.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const press = vi.fn(async () => true);
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.endsWith("/prompts/styles")) return Response.json({ styles: [] });
+    if (url.endsWith("/prompts/wildcards")) return Response.json({ wildcards: [], total: 0 });
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  const estimate = () => host.querySelector('.cr-route [role="status"]')?.textContent;
+  try {
+    useCreate.setState({ models: [m1], modelId: m1.id, prompt: "a lake", mode: null, plan: fits, submitting: false, press });
+    await act(async () => {
+      root.render(createElement(Composer, { model: m1, task: null, busy: false, busyPct: null }));
+    });
+    expect(estimate()).toBe("~24 s");
+
+    act(() => useCreate.setState({ plan: { ...fits, otherStart: true } }));
+    expect(estimate()).toBe("~24 s, measured on pictures that started otherwise (with or without loading the model)");
+
+    act(() => useCreate.setState({ plan: { state: "asking" } }));
+    expect(estimate()).toBe("Checking…");
+    expect(host.querySelector(".cr-route")?.textContent).not.toContain("~24 s");
+
+    for (const seconds of [null, 0, -1, NaN, Infinity]) {
+      act(() => useCreate.setState({ plan: { ...fits, seconds, otherStart: true } }));
+      expect(estimate()).toBe("time not known yet");
+    }
+
+    act(() => useCreate.setState({ plan: { ...fits, fit: "does_not_fit", seconds: null } }));
+    expect(estimate()).toBe("time not known yet");
+    const button = host.querySelector<HTMLButtonElement>(".cr-main")!;
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    act(() => button.click());
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelector('.cr-problems[role="group"]')?.textContent).toContain("This picture does not fit the memory");
+    expect(press).not.toHaveBeenCalled();
+
+    act(() => useCreate.setState({ plan: { state: "idle" } }));
+    expect(estimate()).toBeUndefined();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    useCreate.setState(previous);
+    fetch.mockRestore();
+    reactGlobals.IS_REACT_ACT_ENVIRONMENT = previousAct;
+  }
+});
+
 describe("the menu beside the main button", () => {
   it("lists every mode with the current one marked, then the quick launch", () => {
     const menu = buttonMenu("refine", true);
@@ -746,6 +801,9 @@ describe("the press", () => {
     const lookup = new Promise<Response>((resolve) => { answerWork = resolve; });
     const requests = vi.fn((url: string, init: RequestInit = {}) => {
       if (url.endsWith("/works/w1") && !init.method) return lookup;
+      if (new URL(url).pathname === "/prompts/history" && init.method === "GET") {
+        return Promise.resolve(Response.json({ history: [], kept: 100 }));
+      }
       if (url.endsWith("/tasks") && init.method === "POST") {
         bodies.push({ url, body: JSON.parse(init.body as string) as Record<string, unknown> });
         return Promise.resolve(Response.json({
@@ -763,7 +821,9 @@ describe("the press", () => {
     await repeatExactly("w1");
     answerWork(new Response(workBody));
     await first;
-    expect(requests).toHaveBeenCalledTimes(2);
+    expect(requests.mock.calls.map(([url, init]) => [new URL(url).pathname, init?.method ?? "GET"])).toEqual([
+      ["/works/w1", "GET"], ["/tasks", "POST"], ["/prompts/history", "GET"],
+    ]);
     expect(bodies.map(({ body }) => body)).toEqual([
       { kind: "image_upscale_replay", work_id: "w1", project: "on-click", first: true },
     ]);

@@ -51,8 +51,26 @@ type ResultUpscaleProps = Omit<ComponentProps<typeof UpscalePopover>, "onSubmit"
 
 function ResultUpscale(props: ResultUpscaleProps) {
   const [project] = useState(currentProjectId);
-  return <UpscalePopover {...props}
-    onSubmit={(request, size, ahead) => useCreate.getState().queueUpscale(request, size, project, ahead)} />;
+  const shortcutAhead = useRef(false);
+  return (
+    <div data-key-area="feed" onKeyDown={(event) => {
+      if (event.defaultPrevented || event.repeat) return;
+      const ahead = heard(event, "create-first");
+      if (!ahead && !heard(event, "create-go")) return;
+      const form = event.currentTarget.querySelector("form");
+      if (!form) return;
+      event.preventDefault();
+      shortcutAhead.current = ahead;
+      try {
+        form.requestSubmit();
+      } finally {
+        shortcutAhead.current = false;
+      }
+    }}>
+      <UpscalePopover {...props}
+        onSubmit={(request, size, ahead) => useCreate.getState().queueUpscale(request, size, project, ahead || shortcutAhead.current)} />
+    </div>
+  );
 }
 
 export default function Composer({ model, task, busy, busyPct }: { model: ModelCard | undefined; task: TaskView | null; busy: boolean; busyPct: number | null }) {
@@ -92,13 +110,13 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   useEffect(() => {
     if (mode && mode !== "upscale") box.current?.focus();
   }, [mode]);
-  const launch = useLaunch({ model, task, busy, focusPrompt: () => box.current?.focus(), shake: () => setShaking(true) });
+  const launch = useLaunch({ model, task, busy, canvas: true, focusPrompt: () => box.current?.focus(), shake: () => setShaking(true) });
   useLaunchCommands(launch);
   const goRef = useRef(launch.go);
   useEffect(() => { goRef.current = launch.go; });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (document.querySelector('[aria-modal="true"]')) return;
+      if (event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
       const inMode = useCreate.getState().mode;
       if (event.key === "Escape" && inMode) {
         event.preventDefault();

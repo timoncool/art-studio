@@ -196,8 +196,18 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
   useSections((s) => s.revision);
   const gridCells = gridPlan ? gridCellsNow(model) : null;
   const pictures = gridPlan ? gridCells ?? 0 : route.pictures;
-  const seconds = gridPlan ? (gridPlan.state === "ok" && gridPlan.plan.seconds > 0 ? gridPlan.plan.seconds : null) : route.seconds;
-  const planned = seconds == null ? null : span(seconds);
+  const estimateState = gridPlan ? gridPlan.state : plan.state;
+  const seconds = gridPlan ? (gridPlan.state === "ok" ? gridPlan.plan.seconds : null) : route.seconds;
+  const planned = seconds !== null && Number.isFinite(seconds) && seconds > 0 ? span(seconds) : null;
+  let estimate = null;
+  if (planned) {
+    const time = t(planned.key, planned.values ?? {});
+    estimate = !gridPlan && route.otherStart ? t("create.launch.otherStart", { time }) : time;
+  } else if (estimateState === "asking") {
+    estimate = t(gridPlan ? "grid.plan.asking" : "firstRun.checking");
+  } else if (estimateState !== "idle") {
+    estimate = t("grid.plan.timeUnknown");
+  }
   return (
     <div className="cr-route">
       {notice && <span className="cr-route-note">{t(notice.key, notice.values ?? {})}</span>}
@@ -207,7 +217,7 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
       {route.size && <span className="cr-route-part mono">{route.size.width} × {route.size.height}</span>}
       <span className="cr-route-part">{t("create.launch.formula", { count: pictures })}</span>
       <span className="cr-route-part cr-route-to"><ArrowRight size={13} aria-hidden="true" />{t("create.launch.toGallery")}</span>
-      {planned && <span className="cr-route-part mono">{!gridPlan && route.otherStart ? t("create.launch.otherStart", { time: t(planned.key, planned.values ?? {}) }) : t(planned.key, planned.values ?? {})}</span>}
+      {!mode && estimate && <span className="cr-route-part mono" role="status">{estimate}</span>}
       {!gridPlan && route.slower && <span className="cr-route-part warn">{t("create.withOffload")}</span>}
       {createKeys && <span className="cr-route-part mono">{createKeys}</span>}
     </div>
