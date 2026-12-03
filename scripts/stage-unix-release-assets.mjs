@@ -9,9 +9,17 @@ const usage = [
   'Supply the built Linux x86-64 pair or the macOS Apple Silicon DMG. Existing files are never replaced.',
 ].join('\n');
 
+async function lstatIfPresent(path, options) {
+  try {
+    return await lstat(path, options);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
 async function removeIfSame(destination, temporary) {
   const original = await lstat(temporary, { bigint: true });
-  const current = await lstat(destination, { bigint: true, throwIfNoEntry: false });
+  const current = await lstatIfPresent(destination, { bigint: true });
   if (current?.dev === original.dev && current.ino === original.ino) await unlink(destination);
 }
 
@@ -24,6 +32,10 @@ async function stage(directory, assets) {
     if (!stat.isFile() || stat.size === 0) {
       throw new Error(source + ': expected a nonempty regular file');
     }
+  }
+  for (const [, name] of assets) {
+    const destination = join(directory, name);
+    if (await lstatIfPresent(destination)) throw new Error(destination + ': already exists');
   }
 
   // Hard-link the copies from the same filesystem for atomic, exclusive publication of each file.
@@ -50,7 +62,7 @@ async function stage(directory, assets) {
     throw error;
   } finally {
     for (const [, temporary] of copied) {
-      if (await lstat(temporary, { throwIfNoEntry: false })) await unlink(temporary);
+      if (await lstatIfPresent(temporary)) await unlink(temporary);
     }
     await rmdir(temporaryDirectory);
   }

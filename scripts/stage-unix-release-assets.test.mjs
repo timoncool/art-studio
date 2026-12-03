@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -137,17 +137,23 @@ test('refuses a symlink to a regular artifact', async (t) => {
   assert.deepEqual(await readdir(staging), []);
 });
 
-test('a second-file collision rolls back the new Debian package only', async (t) => {
-  const { staging, deb, appimage, run } = await fixture(t);
+test('a missing final source or second-file collision leaves staging untouched', async (t) => {
+  const { root, staging, deb, appimage, run } = await fixture(t);
   const previous = join(staging, appimageName);
   await writeFile(previous, 'Previous release asset');
   await writeFile(join(staging, 'latest.json'), '{}');
-  const result = run('--deb', deb, '--appimage', appimage);
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /already exists/);
-  assert.deepEqual((await readdir(staging)).sort(), [appimageName, 'latest.json'].sort());
-  assert.equal(await readFile(previous, 'utf8'), 'Previous release asset');
-  assert.equal(await readFile(join(staging, 'latest.json'), 'utf8'), '{}');
+  const oldTime = new Date('2020-01-01T00:00:00Z');
+  await utimes(staging, oldTime, oldTime);
+  const { mtimeMs } = await stat(staging);
+  for (const [source, expectedError] of [[join(root, 'missing.AppImage'), /ENOENT/], [appimage, /already exists/]]) {
+    const result = run('--deb', deb, '--appimage', source);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, expectedError);
+    assert.equal((await stat(staging)).mtimeMs, mtimeMs);
+    assert.deepEqual((await readdir(staging)).sort(), [appimageName, 'latest.json'].sort());
+    assert.equal(await readFile(previous, 'utf8'), 'Previous release asset');
+    assert.equal(await readFile(join(staging, 'latest.json'), 'utf8'), '{}');
+  }
 });
 
 test('an existing DMG is preserved and an unsafe version is rejected', async (t) => {
