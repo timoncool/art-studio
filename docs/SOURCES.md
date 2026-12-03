@@ -10,6 +10,7 @@ made there can be carried over here and the other way round.
 |---|---|---|
 | `dub-core` (feature `ort`), `dub-llm` (the proxy route of outgoing requests) | `timoncool/dub-studio` | `78d87e77736c34cfe02235591d6b5096cc3114d2` |
 | `studio-hub-client` | `timoncool/studio-hub-client` | `365c2b757bfddd45fff67e7264b41f4f961a0032` |
+| `vs-providers` (OpenRouter, Runware and fal) | `timoncool/videosos` | `03eabb3d4dbcaa345d81ce196e9c8b7ec7264c8a` |
 
 `minisign-verify` 0.3 checks the catalogue's signature, the crate Tauri's updater checks updates with; `minisign`
 0.9 (tests only) signs the tests' catalogues with a key made in the test.

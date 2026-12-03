@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/art-engine-api",
+    "crates/art-engine-cloud",
     "crates/art-engine-mock",
     "crates/art-engine-sdcpp",
     "crates/art-engine-testkit",
