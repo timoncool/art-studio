@@ -1,8 +1,65 @@
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use art_engine_api::{validate, CancelFlag, Engine, EngineError, EngineManifest, Fit, Loaded, MemoryBudget, ModelFile, ModelSet, Operation, Output, Pixels, Plan, Request as EngineRequest, Sink};
+use art_engine_mock::MockEngine;
 use axum::body::Body;
 use axum::http::{header, Request};
 use tower::ServiceExt;
 
 use super::*;
+use crate::engines::{rules::Rules, testing::FakeMachine, Engines, Entry};
+
+const EDIT_FIXTURE: &str = "queue-edit-fixture";
+
+struct QueueEditEngine(MockEngine);
+
+impl Engine for QueueEditEngine {
+    fn describe(&self) -> EngineManifest {
+        let mut manifest = self.0.describe();
+        manifest.id = EDIT_FIXTURE.into();
+        manifest.families[0].caps.edit_by_words = true;
+        manifest
+    }
+
+    fn probe(&self, path: &Path) -> Result<ModelFile, EngineError> {
+        self.0.probe(path)
+    }
+
+    fn plan(&self, _set: &ModelSet, request: &EngineRequest, _budget: &MemoryBudget) -> Result<Plan, EngineError> {
+        validate(&self.describe().families[0], request)?;
+        Ok(Plan { fit: Fit::Fits, vram_bytes: 0, ram_bytes: 0, seconds: None, strategy: "synthetic".into() })
+    }
+
+    fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
+        self.0.load(set, budget)
+    }
+
+    fn unload(&self) {
+        self.0.unload();
+    }
+
+    fn loaded(&self) -> Option<Loaded> {
+        self.0.loaded()
+    }
+
+    fn run(&self, request: &EngineRequest, cancel: &CancelFlag, _sink: &mut dyn Sink) -> Result<Output, EngineError> {
+        validate(&self.describe().families[0], request)?;
+        assert_eq!(request.operation, Operation::Edit);
+        if cancel.abandoned() {
+            return Err(EngineError::Cancelled);
+        }
+        Ok(Output {
+            image: request.source.as_ref().expect("validated edit source").image.clone(),
+            seed: request.seed,
+            settings: request.raw.clone(),
+            timings: Default::default(),
+            peak_vram_bytes: None,
+            peak_source: None,
+        })
+    }
+}
 
 fn local(method: &str, uri: &str, body: Option<Value>) -> Request<Body> {
     let builder = Request::builder().method(method).uri(uri).header(header::HOST, "127.0.0.1:8798");
@@ -107,9 +164,101 @@ async fn the_queue_is_paused_ordered_stopped_and_cleared_through_its_routes() {
     assert!(cleared["tasks"].as_u64().unwrap() >= 3 && cleared["jobs"].as_u64().unwrap() >= 5, "{cleared}");
     let (_, listed) = call(&app, "GET", "/tasks", None).await;
     assert!(listed["tasks"].as_array().unwrap().is_empty());
+    let copy_id = changed["id"].as_str().unwrap();
+    let (status, cleared_copy) = call(&app, "GET", &format!("/tasks/{copy_id}"), None).await;
+    assert_eq!((status, cleared_copy["error"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
 
     let (status, nothing) = call(&app, "POST", "/queue/cancel", Some(json!({}))).await;
     assert_eq!((status, nothing["error"].as_str()), (StatusCode::CONFLICT, Some("nothing_to_do")));
+}
+
+#[tokio::test]
+async fn duplicate_fill_edit_preserves_recipes_and_seeds_and_rejects_a_deleted_mask() {
+    let root = tempfile::tempdir().unwrap();
+    let mut state = crate::AppState::new(root.path());
+    let mut edit_model = MockEngine::set();
+    edit_model.id = EDIT_FIXTURE.into();
+    let edit_engine = Entry {
+        id: EDIT_FIXTURE.into(),
+        engine: Arc::new(QueueEditEngine(MockEngine::new(Duration::ZERO))),
+        own_sets: vec![edit_model],
+    };
+    let memory = FakeMachine::new(Vec::new(), 8 << 30);
+    state.set_engines(Arc::new(Engines::on_machine(edit_engine, memory, Rules::default)));
+
+    let mut work = crate::library::tests::new_work("source", 7);
+    work.image = Pixels::filled(64, 64, 3, 80);
+    work.task = None;
+    let source = state.library.add(work).unwrap().id;
+    let source_path = state.library.image(&source).unwrap();
+    let source_bytes = std::fs::read(&source_path).unwrap();
+
+    let mask = image::GrayImage::from_fn(64, 64, |x, _| image::Luma([if x < 32 { 255 } else { 0 }]));
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageLuma8(mask).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let mask = state.library.add_input(png.get_ref()).unwrap().id;
+    let mask_path = state.library.input(&mask).unwrap();
+    let app = crate::build_router(state);
+
+    let mut fill = recipe(2);
+    fill["operation"] = json!("fill");
+    fill["source"] = json!({ "work": source, "strength": 0.75 });
+    fill["mask"] = json!({ "input": mask });
+    let mut edit = recipe(2);
+    edit["model"] = json!(EDIT_FIXTURE);
+    edit["operation"] = json!("edit");
+    edit["source"] = json!({ "work": source, "strength": 0.625 });
+    edit["seed"] = json!(23);
+
+    let (status, fill_task) = call(&app, "POST", "/tasks", Some(fill)).await;
+    assert_eq!(status, StatusCode::OK, "{fill_task}");
+    let (status, edit_task) = call(&app, "POST", "/tasks", Some(edit)).await;
+    assert_eq!(status, StatusCode::OK, "{edit_task}");
+
+    for (task, operation, seeds) in [(&fill_task, "fill", [5, 6]), (&edit_task, "edit", [23, 24])] {
+        let id = task["id"].as_str().unwrap();
+        let original = until_task(&app, id, "done").await;
+        assert_eq!(original["recipe"]["operation"], operation);
+        assert_eq!(original["recipe"]["source"]["work"], source);
+        if operation == "fill" {
+            assert_eq!(original["recipe"]["mask"]["input"], mask);
+        }
+        let path = format!("/tasks/{id}/duplicate");
+        let (status, copy) = call(&app, "POST", &path, Some(json!({ "patch": { "prompt": "changed prompt" } }))).await;
+        assert_eq!(status, StatusCode::OK, "{copy}");
+        let copy_id = copy["id"].as_str().unwrap();
+        assert_ne!(copy_id, id);
+        let saved_copy = until_task(&app, copy_id, "done").await;
+        let mut expected = original["recipe"].clone();
+        expected["prompt"] = json!("changed prompt");
+        assert_eq!(copy["recipe"], expected);
+        assert_eq!(saved_copy["recipe"], expected);
+
+        let (status, unchanged) = call(&app, "GET", &format!("/tasks/{id}"), None).await;
+        assert_eq!(status, StatusCode::OK, "{unchanged}");
+        assert_eq!(unchanged["recipe"], original["recipe"]);
+        assert_eq!(unchanged["units"], original["units"]);
+        for (index, seed) in seeds.into_iter().enumerate() {
+            assert_eq!(original["units"][index]["seed"], seed);
+            assert_eq!(copy["units"][index]["seed"], seed);
+            assert_eq!(saved_copy["units"][index]["seed"], seed);
+            assert_ne!(saved_copy["units"][index]["job_id"], original["units"][index]["job_id"]);
+        }
+    }
+    assert_eq!(std::fs::read(source_path).unwrap(), source_bytes);
+
+    let (status, before) = call(&app, "GET", "/tasks", None).await;
+    assert_eq!(status, StatusCode::OK, "{before}");
+    assert_eq!(before["tasks"].as_array().unwrap().len(), 4);
+    std::fs::remove_file(mask_path).unwrap();
+    let fill_id = fill_task["id"].as_str().unwrap();
+    let (status, refused) = call(&app, "POST", &format!("/tasks/{fill_id}/duplicate"), Some(json!({ "patch": { "prompt": "cannot fill" } }))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+    assert_eq!(refused["error"], "work_not_found");
+    assert!(refused["detail"].as_str().unwrap().contains(mask.as_str()), "{refused}");
+    let (status, after) = call(&app, "GET", "/tasks", None).await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert_eq!(after["tasks"], before["tasks"]);
 }
 
 #[tokio::test]

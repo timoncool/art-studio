@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api } from "../../lib/api";
-import { art, ArtError, followJob, type QueueState, type QueueTask, type QueueTaskStatus } from "../../lib/art";
+import { art, ArtError, followJob, type QueueState, type QueueTask, type QueueTaskStatus, type TaskDuplicatePatch, type ZoneBoundarySettings } from "../../lib/art";
 import { errorText } from "../../lib/errorText";
 import i18n from "../../lib/i18n";
 import { playSfx } from "../../lib/sfx";
@@ -13,7 +13,7 @@ import type { RecallFailure } from "../create/createLogic";
 import { showInLibrary } from "../library/libraryNav";
 import { currentProjectId } from "../projects/current";
 import { isAdvancedUpscaleRecipe, restoreUpscaleRecipe } from "../upscale/upscaleState";
-import { endedBetween, livingUndo, paceWorks, placeFor, rowsOf, startOfDay, statusesOf, UNDO_MS, type Live, type Paces, type QueueProblem, type QueueRow, type Slot, type Undo } from "./queueLogic";
+import { endedBetween, livingUndo, paceWorks, placeFor, problemOf, rowsOf, startOfDay, statusesOf, UNDO_MS, type Live, type Paces, type QueueProblem, type QueueRow, type Slot, type Undo } from "./queueLogic";
 
 /** What waits for the person's yes; a stop is asked about only when it cancels pictures that wait, since a cancelled task cannot be put back. */
 export type Confirm = { kind: "discard"; id: string } | { kind: "stopAll" } | { kind: "stop"; id: string; when: "now" | "after_current" };
@@ -21,6 +21,45 @@ export type Confirm = { kind: "discard"; id: string } | { kind: "stopAll" } | { 
 const FORM_FAILS = { model: "queue.noModel", source: "queue.noSource", mode: "queue.noMode", operation: "queue.noForm" } as const;
 
 export type LiveProgress = Live & { loadingBps?: number };
+
+type DuplicateFields = { operation: "fill" | "edit"; prompt: string } | { operation: "refine"; settings: ZoneBoundarySettings };
+type ReadStamp = { issued: number; settled: number };
+type QueueSnapshot = ReadStamp & { tasks: ReadonlyMap<string, QueueTask> };
+type RetryResult = { settled: number; outcome: QueueTask | null };
+type RetryOrder = {
+  issued: number;
+  failedJobs: ReadonlyMap<number, string>;
+  terminal: { copy: QueueTask; jobs: string } | null;
+};
+type Posting = {
+  kind: "posting";
+  issued: number;
+  sightings: ReadonlyMap<string, number>;
+  retries: ReadonlyMap<string, RetryResult>;
+  // A dropped acknowledgment cannot make a pre-ack snapshot authoritative.
+  evictedRetryAt: number;
+};
+type Tracking = {
+  kind: "tracking";
+  attempt: number;
+  copyId: string;
+  seenAt: number | null;
+  readAfter: number;
+  observedAt: number;
+  lookup: "idle" | "needed" | "used";
+} & ({ phase: "retry"; order: RetryOrder } | { phase: "unknown" | "active" | "terminal" });
+const PREBIND_LIMIT = 256;
+
+export type DuplicateDraft = {
+  original: DuplicateFields;
+  values: DuplicateFields;
+  createdAt: number;
+  operation: { kind: "idle" } | Posting | Tracking;
+  problem: QueueProblem | null;
+};
+
+export const duplicateBusy = ({ operation }: DuplicateDraft): boolean =>
+  operation.kind === "posting" || (operation.kind === "tracking" && operation.phase !== "terminal");
 
 type State = {
   tasks: QueueTask[];
@@ -60,8 +99,11 @@ type State = {
   /** The line shown after an order went through that has something to tell (where the queue file was written). */
   info: string | null;
   save: () => Promise<void>;
-  /** Fills the Create form with the task's recipe and shows it; false (with the reason in `problem`) when it cannot. */
-  duplicate: (id: string) => Promise<boolean>;
+  duplicateDrafts: Map<string, DuplicateDraft>;
+  editingDuplicate: string | null;
+  editDuplicate: (id: string, values: DuplicateFields) => void;
+  cancelDuplicate: (id: string) => void;
+  duplicate: (id: string, patch?: TaskDuplicatePatch) => Promise<boolean>;
   dismiss: () => void;
   /** Runs again the read that failed: Create's when that was the problem, the queue's otherwise; the problem goes when it succeeds. */
   again: () => Promise<void>;
@@ -181,6 +223,90 @@ const problemFrom = (problem: unknown): QueueProblem =>
 
 const windowProblem = (code: string, text: string): QueueProblem => ({ kind: "window", code, text });
 
+function copyOutcome(draft: DuplicateDraft, operation: Tracking, copy: QueueTask, settled: number): DuplicateDraft | null {
+  if (copy.status === "done") return null;
+  let problem: QueueProblem | null = null;
+  if (copy.status === "cancelled") {
+    problem = windowProblem("cancelled", i18n.t("queue.state.cancelled"));
+  } else if (copy.status === "failed" || copy.status === "broken") {
+    const reason = problemOf(copy);
+    problem = reason ? { kind: "refused", ...reason } : windowProblem("task_failed", i18n.t("queue.notMadeBare"));
+  }
+  return { ...draft, operation: problem
+    ? { ...operation, phase: "terminal", readAfter: settled }
+    : { ...operation, phase: "active" }, problem };
+}
+
+const canObserve = (operation: Tracking, issued: number): boolean =>
+  operation.phase !== "retry" && issued > operation.readAfter && issued > operation.observedAt;
+
+function observeCopy(draft: DuplicateDraft, operation: Tracking, snapshot: QueueSnapshot): DuplicateDraft | null {
+  if (!canObserve(operation, snapshot.issued)) return draft;
+  const copy = snapshot.tasks.get(operation.copyId);
+  if (copy) return copyOutcome(draft, {
+    ...operation, seenAt: operation.seenAt ?? snapshot.settled, observedAt: snapshot.issued, lookup: "idle",
+  }, copy, snapshot.settled);
+  // A list started after a settled sighting proves absence; otherwise resolve the exact ID.
+  if (operation.seenAt !== null && snapshot.issued > operation.seenAt) return null;
+  if (operation.phase === "terminal" || operation.lookup !== "idle") return draft;
+  return { ...draft, operation: { ...operation, phase: "unknown", lookup: "needed" } };
+}
+
+function updateDuplicates(state: State, update: (id: string, draft: DuplicateDraft) => DuplicateDraft | null) {
+  let duplicateDrafts = state.duplicateDrafts;
+  for (const [id, draft] of state.duplicateDrafts) {
+    const next = update(id, draft);
+    if (next === draft) continue;
+    if (duplicateDrafts === state.duplicateDrafts) duplicateDrafts = new Map(duplicateDrafts);
+    if (next) duplicateDrafts.set(id, next);
+    else duplicateDrafts.delete(id);
+  }
+  const { editingDuplicate } = state;
+  return { duplicateDrafts, editingDuplicate: editingDuplicate !== null && duplicateDrafts.has(editingDuplicate) ? editingDuplicate : null };
+}
+
+function observeDuplicates(state: State, snapshot: QueueSnapshot, accepted: boolean) {
+  return updateDuplicates(state, (id, draft) => {
+    if (snapshot.issued <= draft.createdAt) return draft;
+    if (accepted && !snapshot.tasks.has(id)) return null;
+    const { operation } = draft;
+    if (operation.kind === "posting" && snapshot.issued > operation.issued && snapshot.tasks.has(id)) {
+      if (operation.sightings.size === PREBIND_LIMIT) return draft;
+      const sightings = new Map(operation.sightings);
+      for (const copyId of snapshot.tasks.keys()) {
+        if (sightings.size === PREBIND_LIMIT) break;
+        if (copyId !== id && !sightings.has(copyId)) sightings.set(copyId, snapshot.settled);
+      }
+      if (sightings.size === operation.sightings.size) return draft;
+      return { ...draft, operation: { ...operation, sightings } };
+    }
+    if (operation.kind !== "tracking") return draft;
+    if (accepted) return observeCopy(draft, operation, snapshot);
+    if (operation.seenAt === null && canObserve(operation, snapshot.issued) && snapshot.tasks.has(operation.copyId)) {
+      return { ...draft, operation: { ...operation, seenAt: snapshot.settled } };
+    }
+    return draft;
+  });
+}
+
+// A terminal read overlapping Retry can only outrank the acknowledgment if it shows the acknowledged jobs.
+function retryJobs(order: RetryOrder, copy: QueueTask): string | undefined {
+  if (order.failedJobs.size === 0) return;
+  const jobs: string[] = [];
+  for (const [index, previous] of order.failedJobs) {
+    const job = copy.units.find((unit) => unit.index === index)?.job_id;
+    if (!job || job === previous) return;
+    jobs.push(job);
+  }
+  return JSON.stringify(jobs);
+}
+
+function applyRetryResult(draft: DuplicateDraft, operation: Tracking, { settled, outcome }: RetryResult): DuplicateDraft | null {
+  const afterRetry = { ...operation, readAfter: Math.max(operation.readAfter, settled), lookup: "idle" } as const;
+  return outcome ? copyOutcome(draft, afterRetry, outcome, afterRetry.readAfter)
+    : { ...draft, operation: { ...afterRetry, phase: "unknown" }, problem: null };
+}
+
 const runningJobOf = (tasks: QueueTask[], id: string): string | undefined =>
   tasks.find((task) => task.id === id)?.units.find((unit) => unit.status === "running")?.job_id;
 
@@ -200,6 +326,11 @@ const stampOf = (at: Date): string => `${at.getFullYear()}${two(at.getMonth() + 
 export const useQueue = create<State>((set, get) => {
   let recallRequest = 0;
   let orderRequest = 0;
+  let causalTime = 0;
+  let lastAcceptedRead: ReadStamp | null = null;
+  let readFailedAt = 0;
+  const retryOrders = new Map<string, RetryOrder>();
+  const probing = new Set<number>();
   // A cancellation can reach a running job before the window sees it start.
   const finishing = new Map<string, string>();
   /** The outcome of an order the person gave: off the Queue section the panel slides out, so it is seen where the order was given. */
@@ -219,17 +350,93 @@ export const useQueue = create<State>((set, get) => {
     await attempt(order);
     await get().load();
   };
+  const finishRetry = (id: string, order: RetryOrder, ack: QueueTask | null) => {
+    const settled = ++causalTime;
+    const jobs = ack && (ack.status === "queued" || ack.status === "running") ? retryJobs(order, ack) : undefined;
+    const terminal = order.terminal?.jobs === jobs ? order.terminal : null;
+    const result: RetryResult = { settled, outcome: terminal?.copy ?? ack };
+    retryOrders.delete(id);
+    set((state) => updateDuplicates(state, (_sourceId, draft) => {
+      const { operation } = draft;
+      if (operation.kind === "tracking" && operation.phase === "retry" && operation.order === order) {
+        return applyRetryResult(draft, operation, result);
+      }
+      if (operation.kind !== "posting" || order.issued <= operation.issued) return draft;
+      const retries = new Map(operation.retries);
+      retries.delete(id);
+      retries.set(id, result);
+      let { evictedRetryAt } = operation;
+      if (retries.size > PREBIND_LIMIT) {
+        const oldest = retries.entries().next().value;
+        if (oldest) {
+          retries.delete(oldest[0]);
+          evictedRetryAt = oldest[1].settled;
+        }
+      }
+      return { ...draft, operation: { ...operation, retries, evictedRetryAt } };
+    }));
+  };
+  const probeMissingCopies = () => {
+    for (const [id, draft] of get().duplicateDrafts) {
+      const { operation } = draft;
+      if (operation.kind !== "tracking" || operation.phase === "retry" || operation.lookup !== "needed" || probing.has(operation.attempt)) continue;
+      const { attempt, copyId } = operation;
+      const issued = ++causalTime;
+      probing.add(attempt);
+      set((state) => updateDuplicates(state, (_sourceId, current) =>
+        current === draft ? { ...draft, operation: { ...operation, lookup: "used" } } : current));
+      const reconcile = (resolve: (current: DuplicateDraft, tracking: Tracking) => DuplicateDraft | null) => {
+        set((state) => updateDuplicates(state, (sourceId, current) => {
+          const tracking = current.operation;
+          return sourceId === id && tracking.kind === "tracking" && tracking.attempt === attempt && canObserve(tracking, issued)
+            ? resolve(current, tracking) : current;
+        }));
+      };
+      void art.queueTask(copyId).then(
+        (copy) => {
+          const settled = ++causalTime;
+          reconcile((current, tracking) => copy === null ? null : copyOutcome(current, {
+            ...tracking, seenAt: settled, observedAt: issued,
+          }, copy, settled));
+        },
+        (error: unknown) => reconcile((current, tracking) => ({
+          ...current, operation: { ...tracking, phase: "unknown" }, problem: { ...problemFrom(error), kind: "unreachable" },
+        })),
+      ).finally(() => {
+        probing.delete(attempt);
+        // A newer missing episode or Retry may have superseded the only in-flight read.
+        probeMissingCopies();
+      });
+    }
+  };
   const rowOf = (id: string): QueueRow | undefined => rowsOf(get().tasks, get().asked).find((row) => row.id === id);
   return {
     tasks: [], queue: null, loaded: false, problem: null, asked: {}, live: null, undo: [], today: null, paces: {}, panelOpen: false, selected: null,
     load: async () => {
-      const mine = ++ask;
+      const mine = ask = ++causalTime;
       try {
         const { tasks, queue } = await art.queueTasks();
-        if (mine !== ask) return;
+        const settled = ++causalTime;
+        const snapshot = get().duplicateDrafts.size > 0 || retryOrders.size > 0
+          ? { issued: mine, settled, tasks: new Map(tasks.map((task) => [task.id, task])) } : null;
+        if (snapshot && mine === ask) {
+          for (const [id, order] of retryOrders) {
+            if (mine <= order.issued) continue;
+            const copy = snapshot.tasks.get(id);
+            if (!copy || (copy.status !== "failed" && copy.status !== "done" && copy.status !== "cancelled")) continue;
+            const jobs = retryJobs(order, copy);
+            if (!jobs) continue;
+            order.terminal = { copy, jobs };
+          }
+        }
+        if (mine !== ask) {
+          if (snapshot) set((state) => observeDuplicates(state, snapshot, false));
+          return;
+        }
         const recovered = readProblem;
         const { tasks: previous, loaded } = get();
         readProblem = null;
+        lastAcceptedRead = { issued: mine, settled };
         set((state) => {
           const asked = Object.fromEntries(Object.entries(state.asked).filter(([id]) => {
             const job = runningJobOf(tasks, id);
@@ -241,10 +448,12 @@ export const useQueue = create<State>((set, get) => {
           finishing.clear();
           return {
             tasks, queue, loaded: true, problem: state.problem === recovered ? null : state.problem, asked,
+            ...(snapshot && observeDuplicates(state, snapshot, true)),
             selected: state.selected && tasks.some((task) => task.id === state.selected) ? state.selected : null,
             undo: livingUndo(state.undo, Date.now()),
           };
         });
+        probeMissingCopies();
         follow(tasks, set);
         announce(tasks, previous);
         measure(tasks);
@@ -258,9 +467,23 @@ export const useQueue = create<State>((set, get) => {
         });
       } catch (problem) {
         if (mine !== ask) return;
-        readProblem = problemFrom(problem);
+        const unread = problemFrom(problem);
+        readProblem = unread;
+        readFailedAt = mine;
         madeSeen = -1;
-        set({ loaded: true, problem: readProblem });
+        set((state) => ({
+          loaded: true, problem: unread,
+          ...updateDuplicates(state, (_id, draft) => {
+            const { operation } = draft;
+            if (operation.kind !== "tracking" || operation.phase === "terminal" || !canObserve(operation, mine)) return draft;
+            const absent = !state.tasks.some((task) => task.id === operation.copyId);
+            return {
+              ...draft, problem: unread,
+              operation: { ...operation, phase: "unknown", lookup: absent && operation.lookup === "idle" ? "needed" : operation.lookup },
+            };
+          }),
+        }));
+        probeMissingCopies();
       }
     },
     setPanel: (panelOpen) => set({ panelOpen }),
@@ -298,7 +521,29 @@ export const useQueue = create<State>((set, get) => {
       await done(() => art.taskRestore(id));
     },
     repeat: (id) => done(() => art.taskRepeat(id)),
-    retry: (id) => done(() => art.taskRetry(id)),
+    retry: async (id) => {
+      const { tasks, duplicateDrafts } = get();
+      if (retryOrders.has(id)) return;
+      const linked = [...duplicateDrafts.values()].find(({ operation }) => operation.kind === "tracking" && operation.copyId === id);
+      const awaitingId = [...duplicateDrafts.values()].some(({ operation }) => operation.kind === "posting");
+      if (!linked && !awaitingId) return done(() => art.taskRetry(id));
+      if (linked && duplicateBusy(linked)) return;
+      const baseline = tasks.find((task) => task.id === id);
+      const failedJobs = baseline
+        ? new Map(baseline.units.filter((unit) => unit.status === "error").map((unit) => [unit.index, unit.job_id]))
+        : new Map<number, string>();
+      const order: RetryOrder = { issued: ++causalTime, failedJobs, terminal: null };
+      retryOrders.set(id, order);
+      if (linked?.operation.kind === "tracking") {
+        const operation: Tracking = { ...linked.operation, phase: "retry", order };
+        set((state) => updateDuplicates(state, (_sourceId, draft) => draft === linked ? { ...draft, operation } : draft));
+      }
+      const acknowledged = await attempt(async () => {
+        finishRetry(id, order, await art.taskRetry(id));
+      });
+      if (!acknowledged) finishRetry(id, order, null);
+      await get().load();
+    },
     resumeTask: (id) => done(() => art.taskContinue(id)),
     discard: async (id) => {
       set({ confirm: null });
@@ -330,13 +575,112 @@ export const useQueue = create<State>((set, get) => {
         return;
       }
       unmeasured.clear();
+      set((state) => updateDuplicates(state, (_id, draft) => {
+        const { operation } = draft;
+        if (operation.kind !== "tracking" || operation.phase !== "unknown" || operation.lookup !== "used" || probing.has(operation.attempt)) return draft;
+        return { ...draft, operation: { ...operation, lookup: "needed" } };
+      }));
       await get().load();
       if (!readProblem) set({ problem: null });
     },
-    duplicate: async (id) => {
+    duplicateDrafts: new Map(),
+    editingDuplicate: null,
+    editDuplicate: (id, values) => set((state) => {
+      const draft = state.duplicateDrafts.get(id);
+      if (state.editingDuplicate !== id || !draft || duplicateBusy(draft)) return state;
+      return { duplicateDrafts: new Map(state.duplicateDrafts).set(id, { ...draft, values }) };
+    }),
+    cancelDuplicate: (id) => set((state) => {
+      if (state.editingDuplicate !== id) return state;
+      const draft = state.duplicateDrafts.get(id);
+      // Hiding an editor does not cancel its queued or in-flight order.
+      if (draft && duplicateBusy(draft)) return { editingDuplicate: null };
+      const duplicateDrafts = new Map(state.duplicateDrafts);
+      duplicateDrafts.delete(id);
+      return { duplicateDrafts, editingDuplicate: null };
+    }),
+    duplicate: async (id, patch) => {
+      const { tasks, duplicateDrafts, editingDuplicate } = get();
+      if (!tasks.some((task) => task.id === id)) return false;
+      const draft = duplicateDrafts.get(id);
+      if (patch) {
+        if (!draft || editingDuplicate !== id || duplicateBusy(draft)) return false;
+        const operation: Posting = { kind: "posting", issued: ++causalTime, sightings: new Map(), retries: new Map(), evictedRetryAt: 0 };
+        const posting = { ...draft, operation, problem: null };
+        set({ duplicateDrafts: new Map(duplicateDrafts).set(id, posting) });
+        let copy: Pick<QueueTask, "id">;
+        try {
+          copy = await art.taskDuplicate(id, patch);
+        } catch (problem) {
+          set((state) => updateDuplicates(state, (sourceId, current) =>
+            sourceId === id && current.operation.kind === "posting" && current.operation.issued === operation.issued
+              ? { ...current, operation: { kind: "idle" }, problem: problemFrom(problem) } : current));
+          await get().load();
+          return false;
+        }
+        set((state) => {
+          const current = state.duplicateDrafts.get(id);
+          if (!current || current.operation.kind !== "posting" || current.operation.issued !== operation.issued) return state;
+          const posting = current.operation;
+          const retry = retryOrders.get(copy.id);
+          const tracking: Tracking = {
+            kind: "tracking", attempt: posting.issued, copyId: copy.id, seenAt: posting.sightings.get(copy.id) ?? null,
+            readAfter: Math.max(posting.issued, posting.evictedRetryAt), observedAt: 0, lookup: "idle", phase: "unknown",
+          };
+          let linked: DuplicateDraft | null = { ...current, operation: tracking };
+          if (retry && retry.issued > posting.issued) {
+            linked = { ...linked, operation: { ...tracking, phase: "retry", order: retry } };
+          } else {
+            const result = posting.retries.get(copy.id);
+            if (result) linked = applyRetryResult(linked, tracking, result);
+            if (linked?.operation.kind === "tracking" && lastAcceptedRead) {
+              linked = observeCopy(linked, linked.operation, {
+                ...lastAcceptedRead, tasks: new Map(state.tasks.map((task) => [task.id, task])),
+              });
+            }
+            if (linked?.operation.kind === "tracking" && duplicateBusy(linked)) {
+              const { operation } = linked;
+              if (operation.phase === "unknown" && operation.lookup === "idle" && !state.tasks.some((task) => task.id === copy.id)) {
+                linked = { ...linked, operation: { ...operation, lookup: "needed" } };
+              }
+              if (readProblem && canObserve(operation, readFailedAt)) linked = { ...linked, problem: readProblem };
+            }
+          }
+          return updateDuplicates({ ...state, editingDuplicate: state.editingDuplicate === id ? null : state.editingDuplicate },
+            (sourceId, saved) => sourceId === id ? linked : saved);
+        });
+        probeMissingCopies();
+        await get().load();
+        return true;
+      }
       const mine = ++recallRequest;
-      const recipe = rowOf(id)?.recipe;
-      if (!recipe) return false;
+      if (draft) {
+        tell({ editingDuplicate: id, selected: id });
+        return true;
+      }
+      const row = rowOf(id);
+      if (!row?.recipe) return false;
+      const { recipe } = row;
+      let fields: DuplicateFields | null = null;
+      if (recipe.kind === "image_detail_zones") {
+        const settings = recipe.settings;
+        if (!settings || ![settings.expansion, settings.blend, settings.softness].every(Number.isInteger)) {
+          tell({ problem: windowProblem("form_zone_recipe", i18n.t("queue.noForm")) });
+          return false;
+        }
+        fields = { operation: "refine", settings };
+      } else if ((row.state === "done" || row.state === "failed") && (recipe.operation === "fill" || recipe.operation === "edit")) {
+        fields = { operation: recipe.operation, prompt: recipe.prompt ?? "" };
+      }
+      if (fields) {
+        tell({
+          duplicateDrafts: new Map(get().duplicateDrafts).set(id, {
+            original: fields, values: fields, createdAt: ++causalTime, operation: { kind: "idle" }, problem: null,
+          }),
+          editingDuplicate: id, selected: id,
+        });
+        return true;
+      }
       const advanced = isAdvancedUpscaleRecipe(recipe);
       const restore = advanced ? restoreUpscaleRecipe(recipe) : null;
       if (advanced && !restore) {
@@ -347,7 +691,7 @@ export const useQueue = create<State>((set, get) => {
       const project = currentProjectId();
       const stillHere = () => mine === recallRequest && section === useStore.getState().section && project === currentProjectId();
       const unread = await readCreate();
-      if (advanced && !stillHere()) return false;
+      if (!stillHere()) return false;
       if (unread) {
         tell({ problem: unread });
         return false;
@@ -371,7 +715,7 @@ export const useQueue = create<State>((set, get) => {
         tell({ problem: windowProblem(`form_${failure.why}`, i18n.t(FORM_FAILS[failure.why], { model: "model" in failure ? failure.model : "" })) });
         return false;
       }
-      set({ problem: null, panelOpen: false });
+      set({ problem: null, panelOpen: false, editingDuplicate: null });
       askPromptFocus();
       useStore.getState().setSection("create");
       return true;

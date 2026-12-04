@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { art, ArtError, type ModelCard, type QueueState, type QueueTask, type QueueUnit, type Recipe } from "../src/lib/art";
+import { art, ArtError, type ModelCard, type QueueState, type QueueTask, type QueueUnit, type Recipe, type ZoneBoundarySettings } from "../src/lib/art";
 import * as sfx from "../src/lib/sfx";
 import { useStore } from "../src/store";
 import {
@@ -149,10 +149,9 @@ describe("what a row offers", () => {
     expect(actionsOf(rowsOf([{ id: "x", status: "broken", count: 0, units: [] }])[0], 0)).toEqual(["discard"]);
   });
 
-  it("offers Duplicate for the operations the form can take back and only Repeat for the others", () => {
+  it("offers Repeat and Duplicate for the supported recipes", () => {
     const of = (operation: NonNullable<Recipe["operation"]>) => offered(task("o", "done", [unit(0, "done")], { recipe: recipe({ operation }) }));
-    for (const operation of ["create", "refine", "upscale", "extend"] as const) expect(of(operation)).toEqual(["repeat", "duplicate"]);
-    for (const operation of ["fill", "edit"] as const) expect(of(operation)).toEqual(["repeat"]);
+    for (const operation of ["create", "refine", "upscale", "extend", "fill", "edit"] as const) expect(of(operation)).toEqual(["repeat", "duplicate"]);
   });
 
   it("offers Put back to a removed task and repeat and duplicate to a finished one", () => {
@@ -161,8 +160,8 @@ describe("what a row offers", () => {
     expect(offered(task("f", "failed", [unit(0, "error")]))).toEqual(["retry", "repeat", "duplicate"]);
   });
 
-  it("does not offer duplication for what the form has no mode for", () => {
-    expect(offered(task("u", "done", [unit(0, "done", { work: "w" })], { recipe: recipe({ operation: "fill" }) }))).toEqual(["repeat", "open"]);
+  it("keeps Open the result alongside duplication for a finished fill", () => {
+    expect(offered(task("u", "done", [unit(0, "done", { work: "w" })], { recipe: recipe({ operation: "fill" }) }))).toEqual(["repeat", "duplicate", "open"]);
   });
 });
 
@@ -222,7 +221,7 @@ describe("the orders of the window", () => {
   beforeEach(() => {
     calls = [];
     vi.stubGlobal("EventSource", class { onmessage = null; close() {} });
-    useQueue.setState({ tasks: [], asked: {}, undo: [], selected: null, problem: null, loaded: false, live: null, paces: {}, confirm: null });
+    useQueue.setState({ tasks: [], asked: {}, undo: [], selected: null, problem: null, loaded: false, live: null, paces: {}, confirm: null, editingDuplicate: null, duplicateDrafts: new Map() });
     vi.spyOn(art, "works").mockResolvedValue({ works: [], next: null });
     const note = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]); return Promise.resolve({} as never); };
     vi.spyOn(art, "taskMove").mockImplementation(note("move"));
@@ -795,6 +794,833 @@ describe("the orders of the window", () => {
     useStore.setState({ section: "queue" });
     expect(await useQueue.getState().duplicate("d")).toBe(true);
     expect([useCreate.getState().prompt, useCreate.getState().count, useStore.getState().section]).toEqual(["a pier at dusk", 3, "create"]);
+  });
+
+  describe("duplicating saved fill, edit and detail zones in the queue", () => {
+    const boundaries = ["expansion", "blend", "softness"] as const;
+    const savedBoundaries = { expansion: 12, blend: 6, softness: 4 };
+    const savedZones = (settings: ZoneBoundarySettings) => ({
+      ...recipe({ operation: "refine" }), kind: "image_detail_zones", source_work: "source",
+      settings: { ...settings, context: "whole" },
+      class_options: { "0": { model: "saved-zone-model", strength: 0.6 } },
+      zones: [{ class: 0, box: [20, 18, 40, 42], score: 0.9, seed: 31, steps: 3 }],
+    });
+    const savedFill = () => recipe({ operation: "fill", source: { work: "source" }, mask: { input: "deleted-mask" }, seed: 23 });
+    const reply = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
+
+    function activateWithEnter(button: HTMLButtonElement) {
+      button.focus();
+      const enter = new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true });
+      // Happy DOM does not synthesize button activation from a key event.
+      if (button.dispatchEvent(enter)) button.click();
+    }
+
+    async function mount(tasks: QueueTask[], compact = false) {
+      const { createElement, act } = await import("react");
+      const { createRoot } = await import("react-dom/client");
+      const { default: QueueView } = await import("../src/components/queue/QueueView");
+      const { default: QueuePanel } = await import("../src/components/queue/QueuePanel");
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      const read = vi.spyOn(art, "queueTasks").mockResolvedValue(answer(tasks));
+      const lookup = vi.spyOn(art, "queueTask").mockImplementation(async (id) => waiting(id, [0]));
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      vi.stubGlobal("fetch", fetch);
+      useStore.setState({ section: compact ? "create" : "queue" });
+      useQueue.setState({ panelOpen: compact });
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      await act(async () => {
+        await useQueue.getState().load();
+        root.render(compact ? createElement(QueuePanel) : createElement(QueueView));
+      });
+      const row = (id: string) => host.querySelector(`[data-row="${id}"]`)!;
+      const button = (id: string, label: string) => [...row(id).querySelectorAll("button")].find((control) => control.textContent === label)!;
+      const opener = (id: string) => button(id, "Duplicate with changes");
+      const form = () => host.querySelector("form")!;
+      const field = (key?: typeof boundaries[number]) => key
+        ? form().querySelectorAll("input")[boundaries.indexOf(key)] : form().querySelector("textarea")!;
+      const edit = (value: string, key?: typeof boundaries[number]) => act(() => {
+        const input = field(key);
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const confirm = () => form().querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+      const show = async (next: QueueTask[]) => {
+        read.mockResolvedValue(answer(next));
+        await act(async () => useQueue.getState().load());
+      };
+      const clearFinished = async (remaining: QueueTask[]) => {
+        const clear = vi.spyOn(art, "queueClearFinished").mockImplementation(async () => {
+          read.mockResolvedValue(answer(remaining));
+          return { jobs: 1, tasks: 1 };
+        });
+        const control = [...host.querySelectorAll<HTMLButtonElement>(".qu-head button")].find((button) => button.textContent === "Clear finished")!;
+        await act(async () => control.click());
+        expect(clear).toHaveBeenCalledOnce();
+      };
+      const dispose = () => {
+        act(() => root.unmount());
+        host.remove();
+        stopFollowing();
+        useQueue.setState({ panelOpen: false, editingDuplicate: null, duplicateDrafts: new Map() });
+        useStore.setState({ section: "queue" });
+      };
+      return { act, fetch, lookup, row, button, opener, form, field, edit, confirm, show, clearFinished, dispose };
+    }
+
+    const cases = (["done", "failed"] as const).flatMap((status) => [
+      { status, operation: "fill" as const, boundary: undefined },
+      { status, operation: "edit" as const, boundary: undefined },
+      ...boundaries.map((boundary) => ({ status, operation: "refine" as const, boundary })),
+    ]);
+
+    it.each(cases)("sends only the changed field on a $status $operation ($boundary)", async ({ status, operation, boundary }) => {
+      const saved = boundary ? savedZones(savedBoundaries) : operation === "fill" ? savedFill() : recipe({ operation, source: { work: "source" }, seed: 23 });
+      const original = task("old/task", status, [unit(0, status === "done" ? "done" : "error", { seed: boundary ? 31 : 23 })], { recipe: saved });
+      const snapshot = structuredClone(original);
+      const recall = vi.spyOn(useCreate.getState(), "recallRecipe");
+      const ui = await mount([original]);
+      try {
+        ui.fetch.mockResolvedValue(reply({ id: "copy" }));
+        ui.act(() => ui.opener(original.id).click());
+        expect(ui.fetch).not.toHaveBeenCalled();
+        expect(recall).not.toHaveBeenCalled();
+        expect(ui.form().querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+        const value = boundary ? "9" : "a lake at dusk";
+        expect(ui.field(boundary).value).toBe(boundary ? String(savedBoundaries[boundary]) : "a lake");
+        ui.edit(value, boundary);
+        await ui.act(async () => ui.confirm());
+        expect(ui.fetch).toHaveBeenCalledOnce();
+        const [url, init] = ui.fetch.mock.calls[0];
+        expect(url).toMatch(/\/tasks\/old%2Ftask\/duplicate$/);
+        expect(init?.method).toBe("POST");
+        expect(JSON.parse(String(init?.body))).toEqual({ patch: boundary ? { settings: { [boundary]: 9 } } : { prompt: value } });
+        expect(useQueue.getState().tasks).toEqual([snapshot]);
+        expect(useQueue.getState().duplicateDrafts.get(original.id)).toMatchObject({ operation: { kind: "tracking", copyId: "copy" }, problem: null });
+        expect(ui.form()).toBeNull();
+        expect(useStore.getState().section).toBe("queue");
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it.each([false, true])("validates through the form and restores keyboard focus on cancellation (compact=%s)", async (compact) => {
+      const zone = task("zone", "done", [unit(0, "done")], { recipe: savedZones({ expansion: 248, blend: 7, softness: 0 }) });
+      const ui = await mount([zone], compact);
+      try {
+        const button = ui.opener(zone.id);
+        ui.act(() => activateWithEnter(button));
+        expect(document.activeElement).toBe(ui.field("expansion"));
+        ui.edit("257", "blend");
+        expect(ui.form().checkValidity()).toBe(false);
+        await ui.act(async () => ui.confirm());
+        expect(ui.fetch).not.toHaveBeenCalled();
+        ui.edit("9", "blend");
+        expect(ui.form().checkValidity()).toBe(true);
+        await ui.act(async () => ui.confirm());
+        expect(ui.fetch).not.toHaveBeenCalled();
+        expect(ui.form().querySelector('[role="alert"]')?.textContent).toContain("256 pixels or less");
+        expect(ui.field("blend").value).toBe("9");
+        expect(ui.field("expansion").value).toBe("248");
+        const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+        ui.act(() => { ui.field("expansion").dispatchEvent(escape); });
+        expect(escape.defaultPrevented).toBe(true);
+        expect(ui.form()).toBeNull();
+        expect(document.activeElement).toBe(button);
+        expect(useQueue.getState().panelOpen).toBe(compact);
+        ui.act(() => button.click());
+        expect(ui.field("blend").value).toBe("7");
+        ui.edit("8", "blend");
+        ui.act(() => ui.form().querySelector<HTMLButtonElement>('button[type="button"]')!.click());
+        expect(ui.form()).toBeNull();
+        expect(document.activeElement).toBe(button);
+        expect(ui.fetch).not.toHaveBeenCalled();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it("keeps a copy refusal with its draft while another row and queue command are in use", async () => {
+      const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
+      const edit = task("edit", "failed", [unit(0, "error")], { recipe: recipe({ operation: "edit" }) });
+      const ui = await mount([fill, edit], true);
+      try {
+        const response = deferred<Response>();
+        ui.fetch.mockReturnValueOnce(response.promise);
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("replace the lake");
+        ui.act(() => ui.confirm());
+        ui.act(() => ui.opener(edit.id).click());
+        ui.edit("other draft");
+        await ui.act(async () => useQueue.getState().pause());
+        await ui.act(async () => response.resolve(reply({
+          error: "work_not_found", detail: "The work deleted-mask is not in the library.",
+        }, 404)));
+        expect(ui.field().value).toBe("other draft");
+        expect(ui.form().querySelector('[role="alert"]')).toBeNull();
+        expect(ui.row(fill.id).querySelector('[role="status"]')?.textContent).toContain("The work deleted-mask is not in the library. [work_not_found]");
+        await ui.show([fill, edit]);
+        ui.act(() => activateWithEnter(ui.opener(fill.id)));
+        expect(document.activeElement).toBe(ui.field());
+        expect(ui.field().value).toBe("replace the lake");
+        expect(ui.form().querySelector('[role="alert"]')?.textContent).toContain("[work_not_found]");
+        expect(ui.fetch).toHaveBeenCalledOnce();
+        ui.fetch.mockResolvedValueOnce(reply({ id: "retry" }));
+        await ui.act(async () => ui.confirm());
+        expect(ui.fetch).toHaveBeenCalledTimes(2);
+        expect(JSON.parse(String(ui.fetch.mock.calls[1][1]?.body))).toEqual({ patch: { prompt: "replace the lake" } });
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it("drops an unsent draft and rejects submit after Clear finished removes its source", async () => {
+      const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
+      const ui = await mount([fill]);
+      try {
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("not sent");
+
+        await ui.clearFinished([]);
+
+        expect(ui.row(fill.id)).toBeNull();
+        expect(ui.form()).toBeNull();
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(false);
+        expect(await useQueue.getState().duplicate(fill.id, { prompt: "not sent" })).toBe(false);
+        expect(ui.fetch).not.toHaveBeenCalled();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it("drops a busy draft when Clear finished removes the source and copy before a terminal snapshot", async () => {
+      const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
+      const copy = task("copy", "running", [unit(0, "running")]);
+      const ui = await mount([fill]);
+      try {
+        ui.fetch.mockResolvedValueOnce(reply({ id: copy.id }));
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("the copy's prompt");
+        await ui.act(async () => ui.confirm());
+        await ui.show([fill, copy]);
+        ui.act(() => ui.opener(fill.id).click());
+        expect(ui.field().value).toBe("the copy's prompt");
+        expect(ui.field().readOnly).toBe(true);
+
+        await ui.clearFinished([]);
+
+        expect(ui.form()).toBeNull();
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(false);
+        expect(await useQueue.getState().duplicate(fill.id, { prompt: "no second copy" })).toBe(false);
+        expect(ui.fetch).toHaveBeenCalledOnce();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it("waits for an unseen copy but drops its draft when Clear finished removes only the observed copy", async () => {
+      const fill = task("fill", "failed", [unit(0, "error")], { recipe: savedFill() });
+      const runningFill = task(fill.id, "running", [{ ...fill.units[0], status: "running" }], { recipe: fill.recipe });
+      const copy = task("copy", "running", [unit(0, "running", { job_id: "copy-job" })]);
+      const finished = task("finished", "done", [unit(0, "done", { job_id: "finished-job" })]);
+      const ui = await mount([fill]);
+      try {
+        const exact = deferred<QueueTask | null>();
+        ui.lookup.mockReturnValueOnce(exact.promise);
+        ui.fetch.mockResolvedValueOnce(reply({ id: copy.id }));
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("the copy's prompt");
+        await ui.act(async () => ui.confirm());
+        await ui.show([fill]);
+
+        ui.act(() => ui.opener(fill.id).click());
+        expect(ui.field().value).toBe("the copy's prompt");
+        expect(ui.field().readOnly).toBe(true);
+        await ui.show([runningFill, copy, finished]);
+        await ui.act(async () => exact.resolve(copy));
+        expect(ui.field().readOnly).toBe(true);
+
+        await ui.clearFinished([runningFill]);
+
+        expect(ui.row(fill.id)).not.toBeNull();
+        expect(ui.row(copy.id)).toBeNull();
+        expect(ui.form()).toBeNull();
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(false);
+        expect(await useQueue.getState().duplicate(fill.id, { prompt: "no second copy" })).toBe(false);
+        expect(ui.fetch).toHaveBeenCalledOnce();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it.each([false, true])("requires a causally ordered disappearance before the duplicate ID arrives (overlap=%s)", async (overlap) => {
+      const fill = task("fill", "failed", [unit(0, "error")], { recipe: savedFill() });
+      const copy = task("copy", "running", [unit(0, "running", { job_id: "copy-job" })]);
+      const ui = await mount([fill]);
+      try {
+        const response = deferred<Response>();
+        const exact = deferred<QueueTask | null>();
+        ui.lookup.mockReturnValueOnce(exact.promise);
+        ui.fetch.mockReturnValueOnce(response.promise);
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("the copy's prompt");
+        ui.act(() => ui.confirm());
+
+        const read = vi.mocked(art.queueTasks);
+        const appearance = deferred<ReturnType<typeof answer>>();
+        const disappearance = deferred<ReturnType<typeof answer>>();
+        read.mockReturnValueOnce(appearance.promise).mockReturnValueOnce(disappearance.promise);
+        ui.act(() => { void useQueue.getState().load(); });
+        if (overlap) ui.act(() => { void useQueue.getState().load(); });
+        await ui.act(async () => appearance.resolve(answer([fill, copy])));
+        if (!overlap) ui.act(() => { void useQueue.getState().load(); });
+        await ui.act(async () => disappearance.resolve(answer([fill])));
+        expect(ui.row(fill.id)).not.toBeNull();
+        expect(ui.row(copy.id)).toBeNull();
+
+        const followup = deferred<ReturnType<typeof answer>>();
+        read.mockReturnValueOnce(followup.promise);
+        await ui.act(async () => response.resolve(reply({ id: copy.id })));
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(overlap);
+        expect(ui.form()).toBeNull();
+        await ui.act(async () => followup.resolve(answer([fill])));
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(false);
+        await ui.act(async () => exact.resolve(copy));
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(false);
+        expect(ui.row(fill.id)).not.toBeNull();
+        expect(ui.fetch).toHaveBeenCalledOnce();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it("retains a lone copy sighting through sixteen later snapshots before Duplicate returns its ID", async () => {
+      const fill = task("fill", "failed", [unit(0, "error")], { recipe: savedFill() });
+      const copy = task("copy", "running", [unit(0, "running", { job_id: "copy-job" })]);
+      const ui = await mount([fill]);
+      try {
+        const response = deferred<Response>();
+        ui.fetch.mockReturnValueOnce(response.promise);
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("the copy's prompt");
+        ui.act(() => ui.confirm());
+        await ui.show([fill, copy]);
+        expect(ui.row(copy.id)).not.toBeNull();
+        for (let snapshot = 0; snapshot < 16; snapshot++) await ui.show([fill]);
+        expect(ui.row(fill.id)).not.toBeNull();
+        expect(ui.row(copy.id)).toBeNull();
+        expect(ui.field().readOnly).toBe(true);
+
+        const followup = deferred<ReturnType<typeof answer>>();
+        vi.mocked(art.queueTasks).mockReturnValueOnce(followup.promise);
+        await ui.act(async () => response.resolve(reply({ id: copy.id })));
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(false);
+        expect(ui.form()).toBeNull();
+        await ui.act(async () => followup.resolve(answer([fill])));
+        expect(ui.row(fill.id)).not.toBeNull();
+        expect(ui.lookup).not.toHaveBeenCalled();
+        expect(ui.fetch).toHaveBeenCalledOnce();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it.each([false, true])("looks up an unseen copy without touching a newer editor (source removed=%s)", async (removeSource) => {
+      const fill = task("fill", "failed", [unit(0, "error")], { recipe: savedFill() });
+      const other = task("edit", "done", [unit(0, "done")], { recipe: recipe({ operation: "edit" }) });
+      const ui = await mount([fill, other]);
+      try {
+        ui.lookup.mockRestore();
+        const posted = deferred<Response>();
+        const exact = deferred<Response>();
+        ui.fetch.mockReturnValueOnce(posted.promise).mockReturnValueOnce(exact.promise);
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("the unseen copy");
+        ui.act(() => ui.confirm());
+        await ui.show([fill, other]);
+        expect(ui.fetch).toHaveBeenCalledOnce();
+
+        await ui.act(async () => posted.resolve(reply({ id: "copy/unseen" })));
+        expect(ui.fetch).toHaveBeenCalledTimes(2);
+        expect(ui.fetch.mock.calls[1][0]).toMatch(/\/tasks\/copy%2Funseen$/);
+        expect(ui.fetch.mock.calls[1][1]?.method ?? "GET").toBe("GET");
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(true);
+        if (removeSource) await ui.clearFinished([other]);
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(!removeSource);
+
+        ui.act(() => ui.opener(other.id).click());
+        ui.edit("discard this draft");
+        ui.act(() => ui.form().querySelector<HTMLButtonElement>('button[type="button"]')!.click());
+        ui.act(() => ui.opener(other.id).click());
+        ui.edit("keep this newer draft");
+        await ui.act(async () => exact.resolve(reply({ error: "not_found", detail: "The copy was cleared." }, 404)));
+        expect(ui.row(fill.id) !== null).toBe(!removeSource);
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(false);
+        expect(ui.field().value).toBe("keep this newer draft");
+        expect(ui.field().readOnly).toBe(false);
+        expect(ui.fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+        expect(ui.fetch).toHaveBeenCalledTimes(2);
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it.each([
+      { status: "queued", overlap: false },
+      { status: "running", overlap: true },
+    ] as const)("releases a directly observed $status copy only on fresh full absence (overlap=$overlap)", async ({ status, overlap }) => {
+      const fill = task("fill", "failed", [unit(0, "error")], { recipe: savedFill() });
+      const runningFill = task(fill.id, "running", [{ ...fill.units[0], status: "running" }], { recipe: fill.recipe });
+      const copy = task("copy", status, [unit(0, status, { job_id: "copy-job" })]);
+      const ui = await mount([fill]);
+      try {
+        const exact = deferred<QueueTask | null>();
+        const preissued = deferred<ReturnType<typeof answer>>();
+        const read = vi.mocked(art.queueTasks).mockClear().mockReturnValueOnce(preissued.promise);
+        ui.lookup.mockReturnValueOnce(exact.promise);
+        ui.fetch.mockResolvedValueOnce(reply({ id: copy.id }));
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("the directly observed copy");
+        await ui.act(async () => ui.confirm());
+        expect(ui.lookup).toHaveBeenCalledExactlyOnceWith(copy.id);
+        expect(read).toHaveBeenCalledOnce();
+        ui.act(() => ui.opener(fill.id).click());
+
+        if (!overlap) await ui.act(async () => preissued.resolve(answer([fill])));
+        await ui.act(async () => exact.resolve(copy));
+        expect(useQueue.getState().duplicateDrafts.get(fill.id)?.operation).toMatchObject({ phase: "active" });
+        expect(ui.field().readOnly).toBe(true);
+        expect(ui.row(copy.id)).toBeNull();
+
+        if (overlap) {
+          await ui.act(async () => preissued.resolve(answer([runningFill])));
+          expect(useQueue.getState().tasks).toEqual([runningFill]);
+          expect(useQueue.getState().duplicateDrafts.get(fill.id)?.operation).toMatchObject({ phase: "active" });
+          expect(ui.field().value).toBe("the directly observed copy");
+          expect(ui.field().readOnly).toBe(true);
+          expect(await useQueue.getState().duplicate(fill.id, { prompt: "no second copy" })).toBe(false);
+        }
+
+        await ui.show([runningFill]);
+        expect(ui.row(fill.id)).not.toBeNull();
+        expect(ui.row(copy.id)).toBeNull();
+        expect(ui.form()).toBeNull();
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(false);
+        expect(ui.lookup).toHaveBeenCalledOnce();
+        expect(ui.fetch).toHaveBeenCalledOnce();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it.each([null, 401, 404, 500])("keeps an exact read failure blocked until an explicit refresh (status=%s)", async (status) => {
+      const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
+      const ui = await mount([fill]);
+      try {
+        ui.lookup.mockRestore();
+        const exact = deferred<Response>();
+        ui.fetch.mockResolvedValueOnce(reply({ id: "copy" })).mockReturnValueOnce(exact.promise);
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("keep these edits");
+        await ui.act(async () => ui.confirm());
+        ui.act(() => ui.opener(fill.id).click());
+        for (let snapshot = 0; snapshot < 16; snapshot++) await ui.show([fill]);
+        expect(ui.fetch).toHaveBeenCalledTimes(2);
+
+        await ui.act(async () => {
+          if (status === null) exact.reject(new Error("Read unavailable"));
+          else exact.resolve(reply({ error: status === 404 ? "wrong_route" : "not_found", detail: "Read unavailable" }, status));
+        });
+        const alert = () => ui.form().querySelector('[role="alert"]')?.textContent;
+        expect(alert()).toContain("Read unavailable");
+        await ui.show([fill]);
+        expect(alert()).toContain("Read unavailable");
+        expect(ui.field().readOnly).toBe(true);
+        expect(await useQueue.getState().duplicate(fill.id, { prompt: "no second copy" })).toBe(false);
+        expect(ui.fetch).toHaveBeenCalledTimes(2);
+
+        const failed = task("copy", "failed", [unit(0, "error", { error: "engine_stalled", error_text: "Fresh failure" })]);
+        ui.fetch.mockResolvedValueOnce(reply(failed));
+        const refresh = [...ui.form().querySelectorAll("button")].find((button) => button.textContent === "Try again")!;
+        await ui.act(async () => refresh.click());
+        expect(alert()).toContain("Fresh failure [engine_stalled]");
+        expect(ui.field().value).toBe("keep these edits");
+        expect(ui.field().readOnly).toBe(false);
+        expect(ui.fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+        expect(ui.fetch).toHaveBeenCalledTimes(3);
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it.each(["queued", "gone"] as const)("does not apply a delayed exact %s result to a replacement attempt for the same source", async (oldOutcome) => {
+      const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
+      const failed = task("old-copy", "failed", [unit(0, "error", { error: "unknown_model", error_text: "First failure" })]);
+      const ui = await mount([fill]);
+      try {
+        const old = deferred<QueueTask | null>();
+        const fresh = deferred<QueueTask | null>();
+        ui.lookup.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+        ui.fetch.mockResolvedValueOnce(reply({ id: failed.id })).mockResolvedValueOnce(reply({ id: "new-copy" }));
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("first attempt");
+        await ui.act(async () => ui.confirm());
+        await ui.show([fill, failed]);
+        ui.act(() => ui.opener(fill.id).click());
+        expect(ui.field().readOnly).toBe(false);
+        ui.act(() => ui.form().querySelector<HTMLButtonElement>('button[type="button"]')!.click());
+
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("replacement attempt");
+        await ui.act(async () => ui.confirm());
+        ui.act(() => ui.opener(fill.id).click());
+        await ui.act(async () => old.resolve(oldOutcome === "queued" ? waiting(failed.id, [0]) : null));
+        expect(useQueue.getState().duplicateDrafts.get(fill.id)?.operation).toMatchObject({ copyId: "new-copy", phase: "unknown" });
+        expect(ui.field().value).toBe("replacement attempt");
+        expect(ui.field().readOnly).toBe(true);
+        expect(ui.lookup.mock.calls).toEqual([[failed.id], ["new-copy"]]);
+        expect(ui.fetch).toHaveBeenCalledTimes(2);
+
+        await ui.act(async () => fresh.resolve(null));
+        expect(ui.form()).toBeNull();
+        expect(ui.row(fill.id)).not.toBeNull();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it.each(["done", "running", "gone"] as const)("ignores an exact GET returning %s after a newer Retry acknowledgment", async (oldOutcome) => {
+      const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
+      const queued = waiting("copy", [0]);
+      const failed = task(queued.id, "failed", [unit(0, "error", { job_id: "first-job", error: "unknown_model", error_text: "First failure" })]);
+      const ui = await mount([fill]);
+      try {
+        ui.lookup.mockRestore();
+        const old = deferred<Response>();
+        const fresh = deferred<Response>();
+        ui.fetch.mockResolvedValueOnce(reply({ id: queued.id })).mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("keep these edits");
+        await ui.act(async () => ui.confirm());
+        await ui.show([fill, failed]);
+        ui.act(() => ui.opener(fill.id).click());
+        expect(ui.field().readOnly).toBe(false);
+
+        const retryResponse = deferred<QueueTask>();
+        const retry = vi.spyOn(art, "taskRetry").mockReturnValueOnce(retryResponse.promise);
+        ui.act(() => ui.button(queued.id, "Retry the failed").click());
+        await ui.show([fill]);
+        expect(ui.field().readOnly).toBe(true);
+        vi.mocked(art.queueTasks).mockRejectedValueOnce(new Error("Queue unavailable"));
+        await ui.act(async () => retryResponse.resolve(queued));
+        expect(retry).toHaveBeenCalledExactlyOnceWith(queued.id);
+        expect(ui.fetch).toHaveBeenCalledTimes(2);
+
+        const stale = oldOutcome === "gone" ? reply({ error: "not_found" }, 404)
+          : reply(task(queued.id, oldOutcome, [unit(0, oldOutcome)]));
+        await ui.act(async () => old.resolve(stale));
+        expect(useQueue.getState().duplicateDrafts.get(fill.id)?.operation).toMatchObject({ phase: "unknown" });
+        expect(ui.field().readOnly).toBe(true);
+        expect(ui.form().querySelector('[role="alert"]')?.textContent).toContain("Queue unavailable");
+        expect(await useQueue.getState().duplicate(fill.id, { prompt: "no second copy" })).toBe(false);
+        expect(ui.fetch).toHaveBeenCalledTimes(3);
+
+        await ui.act(async () => fresh.resolve(reply(task(queued.id, "done", [unit(0, "done")]))));
+        expect(ui.form()).toBeNull();
+        expect(ui.row(fill.id)).not.toBeNull();
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(false);
+        expect(ui.fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it.each([false, true])("tracks Retry started before Duplicate binds its copy ID (bind while Retry is pending=%s)", async (bindWhilePending) => {
+      const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
+      const queued = waiting("copy", [0]);
+      const failed = task(queued.id, "failed", [
+        { ...queued.units[0], job_id: "first-job", status: "error", error: "unknown_model", error_text: "First failure" },
+      ]);
+      const failedAgain = task(queued.id, "failed", [
+        { ...queued.units[0], status: "error", error: "engine_stalled", error_text: "Second failure" },
+      ]);
+      const ui = await mount([fill]);
+      try {
+        const duplicateResponse = deferred<Response>();
+        ui.fetch.mockReturnValueOnce(duplicateResponse.promise);
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("the copy's prompt");
+        ui.act(() => ui.confirm());
+        await ui.show([fill, failed]);
+        expect(useQueue.getState().duplicateDrafts.get(fill.id)?.operation.kind).toBe("posting");
+
+        const retryResponse = deferred<QueueTask>();
+        const retry = vi.spyOn(art, "taskRetry").mockReturnValueOnce(retryResponse.promise);
+        ui.act(() => ui.button(queued.id, "Retry the failed").click());
+        expect(retry).toHaveBeenCalledExactlyOnceWith(queued.id);
+        const read = vi.mocked(art.queueTasks);
+        read.mockRejectedValue(new Error("Queue unavailable"));
+        if (bindWhilePending) {
+          await ui.act(async () => duplicateResponse.resolve(reply({ id: queued.id })));
+          ui.act(() => ui.opener(fill.id).click());
+          expect(ui.field().readOnly).toBe(true);
+        }
+
+        await ui.act(async () => retryResponse.resolve(queued));
+        expect(useQueue.getState().problem?.kind).toBe("unreachable");
+        if (!bindWhilePending) {
+          await ui.act(async () => duplicateResponse.resolve(reply({ id: queued.id })));
+          ui.act(() => ui.opener(fill.id).click());
+        }
+        const alert = () => ui.form().querySelector('[role="alert"]')?.textContent;
+        expect(useQueue.getState().tasks).toEqual([fill, failed]);
+        expect(alert()).toContain("Queue unavailable");
+        expect(alert()).not.toContain("First failure");
+        expect(ui.field().readOnly).toBe(true);
+        expect(ui.field().value).toBe("the copy's prompt");
+        await ui.act(async () => {
+          ui.confirm();
+          expect(await useQueue.getState().duplicate(fill.id, { prompt: "no second copy" })).toBe(false);
+        });
+        expect(ui.fetch).toHaveBeenCalledOnce();
+
+        await ui.show([fill, failedAgain]);
+        expect(useQueue.getState().problem).toBeNull();
+        expect(alert()).toContain("Second failure [engine_stalled]");
+        expect(ui.field().readOnly).toBe(false);
+        expect(ui.field().value).toBe("the copy's prompt");
+        expect(ui.fetch).toHaveBeenCalledOnce();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it.each([true, false])("compares retried unit IDs when a read overlaps Retry (new attempt=%s)", async (newAttempt) => {
+      const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
+      const queued = waiting("copy", [0]);
+      const failed = task(queued.id, "failed", [
+        { ...queued.units[0], job_id: "first-job", status: "error", error: "unknown_model", error_text: "First failure" },
+      ]);
+      const failedAgain = task(queued.id, "failed", [
+        { ...queued.units[0], job_id: newAttempt ? queued.units[0].job_id : failed.units[0].job_id,
+          status: "error", error: "engine_stalled", error_text: "Second failure" },
+      ]);
+      const ui = await mount([fill]);
+      try {
+        ui.fetch.mockResolvedValueOnce(reply({ id: queued.id }));
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("the copy's prompt");
+        await ui.act(async () => ui.confirm());
+        await ui.show([fill, failed]);
+        ui.act(() => ui.opener(fill.id).click());
+        const alert = () => ui.form().querySelector('[role="alert"]');
+        expect(alert()?.textContent).toContain("First failure [unknown_model]");
+
+        const response = deferred<QueueTask>();
+        const retry = vi.spyOn(art, "taskRetry").mockReturnValueOnce(response.promise);
+        ui.act(() => ui.button(queued.id, "Retry the failed").click());
+        expect(retry).toHaveBeenCalledExactlyOnceWith(queued.id);
+        expect(ui.field().readOnly).toBe(true);
+        await ui.show([fill, failedAgain]);
+        expect(ui.field().readOnly).toBe(true);
+
+        const read = vi.mocked(art.queueTasks);
+        const followup = deferred<ReturnType<typeof answer>>();
+        read.mockClear().mockReturnValueOnce(followup.promise);
+        await ui.act(async () => response.resolve(queued));
+        expect(read).toHaveBeenCalledOnce();
+        if (newAttempt) expect(alert()?.textContent).toContain("Second failure [engine_stalled]");
+        else expect(alert()).toBeNull();
+        await ui.act(async () => followup.reject(new Error("Queue unavailable")));
+
+        expect(useQueue.getState().problem?.kind).toBe("unreachable");
+        expect(useQueue.getState().tasks).toEqual([fill, failedAgain]);
+        expect(ui.field().value).toBe("the copy's prompt");
+        expect(ui.field().readOnly).toBe(!newAttempt);
+        expect(alert()?.textContent).toContain(newAttempt ? "Second failure [engine_stalled]" : "Queue unavailable");
+        expect(ui.fetch).toHaveBeenCalledOnce();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it("ignores a pre-acknowledgment failure delivered after Retry, and unlocks only on a fresh result", async () => {
+      const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
+      const queued = waiting("copy", [0]);
+      const failed = task(queued.id, "failed", [unit(0, "error", { job_id: "first-job", error: "unknown_model", error_text: "First failure" })]);
+      const failedAgain = task(queued.id, "failed", [{ ...queued.units[0], status: "error", error: "engine_stalled", error_text: "Second failure" }]);
+      const ui = await mount([fill]);
+      try {
+        ui.fetch.mockResolvedValueOnce(reply({ id: queued.id }));
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("the copy's prompt");
+        await ui.act(async () => ui.confirm());
+        await ui.show([fill, failed]);
+        ui.act(() => ui.opener(fill.id).click());
+
+        const read = vi.mocked(art.queueTasks);
+        const oldRead = deferred<ReturnType<typeof answer>>();
+        const failedRead = deferred<ReturnType<typeof answer>>();
+        read.mockClear().mockReturnValueOnce(oldRead.promise).mockReturnValueOnce(failedRead.promise);
+        ui.act(() => { void useQueue.getState().load(); });
+        const response = deferred<QueueTask>();
+        const retry = vi.spyOn(art, "taskRetry").mockReturnValueOnce(response.promise);
+        ui.act(() => ui.button(queued.id, "Retry the failed").click());
+        expect(retry).toHaveBeenCalledExactlyOnceWith(queued.id);
+        const stale = answer([fill, failed]);
+        const unsubscribe = useQueue.subscribe((state) => {
+          const operation = state.duplicateDrafts.get(fill.id)?.operation;
+          if (operation?.kind === "tracking" && operation.phase === "active") oldRead.resolve({ ...stale, queue: { ...stale.queue, paused: true } });
+        });
+        try {
+          await ui.act(async () => response.resolve(queued));
+        } finally {
+          unsubscribe();
+        }
+        expect(read).toHaveBeenCalledTimes(2);
+        expect(useQueue.getState().queue?.paused).toBe(true);
+        await ui.act(async () => failedRead.reject(new Error("Queue unavailable")));
+
+        const alert = () => ui.form().querySelector('[role="alert"]')?.textContent;
+        expect(alert()).toContain("Queue unavailable");
+        expect(alert()).not.toContain("First failure");
+        expect(ui.field().readOnly).toBe(true);
+        expect(ui.field().value).toBe("the copy's prompt");
+        await ui.act(async () => {
+          expect(await useQueue.getState().duplicate(fill.id, { prompt: "no second copy" })).toBe(false);
+        });
+        expect(ui.fetch).toHaveBeenCalledOnce();
+
+        const slowQueued = deferred<ReturnType<typeof answer>>();
+        read.mockReturnValueOnce(slowQueued.promise);
+        ui.act(() => { void useQueue.getState().load(); });
+        await ui.show([fill, failedAgain]);
+        await ui.act(async () => slowQueued.resolve(answer([fill, queued])));
+        expect(useQueue.getState().problem).toBeNull();
+        expect(alert()).toContain("Second failure [engine_stalled]");
+        expect(ui.field().readOnly).toBe(false);
+        expect(ui.field().value).toBe("the copy's prompt");
+        expect(ui.fetch).toHaveBeenCalledOnce();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it.each([200, 404])("does not restore a cleared draft on a late duplicate response (%s)", async (status) => {
+      const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
+      const ui = await mount([fill]);
+      try {
+        const response = deferred<Response>();
+        ui.fetch.mockReturnValueOnce(response.promise);
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("sent before clearing");
+        ui.act(() => ui.confirm());
+        expect(ui.fetch).toHaveBeenCalledOnce();
+        await ui.clearFinished([]);
+
+        const body = status === 200 ? { id: "copy" } : { error: "not_found", detail: "The task is gone." };
+        const restoreDraft = vi.fn();
+        const unsubscribe = useQueue.subscribe((state) => {
+          if (state.duplicateDrafts.has(fill.id)) restoreDraft();
+        });
+        try {
+          await ui.act(async () => response.resolve(reply(body, status)));
+          expect(restoreDraft).not.toHaveBeenCalled();
+        } finally {
+          unsubscribe();
+        }
+
+        expect(ui.form()).toBeNull();
+        expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(false);
+        expect(ui.lookup).not.toHaveBeenCalled();
+        expect(ui.fetch).toHaveBeenCalledOnce();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it.each(["done", "failed"] as const)("tracks the same failed copy through Retry until %s", async (outcome) => {
+      const zone = task("zone", "done", [unit(0, "done", { seed: 31 })], { recipe: savedZones(savedBoundaries) });
+      const queued = waiting("zone-copy", [0]);
+      const failed = task(queued.id, "failed", [unit(0, "error", { error: "unknown_model", error_text: "First failure" })]);
+      const running = task(queued.id, "running", [{ ...queued.units[0], status: "running", position: undefined }]);
+      const ui = await mount([zone]);
+      try {
+        ui.fetch.mockResolvedValueOnce(reply({ id: queued.id }));
+        ui.act(() => ui.opener(zone.id).click());
+        ui.edit("9", "blend");
+        await ui.act(async () => ui.confirm());
+        expect(ui.form()).toBeNull();
+        await ui.show([zone, queued]);
+        await ui.show([zone, failed]);
+        expect(ui.row(zone.id).querySelector('[role="status"]')?.textContent).toContain("First failure [unknown_model]");
+        ui.act(() => ui.opener(zone.id).click());
+        expect(ui.field("blend").value).toBe("9");
+        expect(ui.field("blend").readOnly).toBe(false);
+        const response = deferred<QueueTask>();
+        const retry = vi.spyOn(art, "taskRetry").mockReturnValue(response.promise);
+        ui.act(() => ui.button(queued.id, "Retry the failed").click());
+        expect(retry).toHaveBeenCalledExactlyOnceWith(queued.id);
+        expect(ui.field("blend").readOnly).toBe(true);
+        await ui.act(async () => ui.confirm());
+        expect(ui.fetch).toHaveBeenCalledOnce();
+        await ui.show([zone, queued]);
+        await ui.act(async () => response.resolve(queued));
+        expect(ui.field("blend").value).toBe("9");
+        expect(ui.form().querySelector('[role="alert"]')).toBeNull();
+        await ui.show([zone, running]);
+        expect(ui.field("blend").readOnly).toBe(true);
+        await ui.act(async () => {
+          expect(await useQueue.getState().duplicate(zone.id, { settings: { blend: 9 } })).toBe(false);
+        });
+        const final = outcome === "done" ? task(queued.id, "done", [unit(0, "done")])
+          : task(queued.id, "failed", [unit(0, "error", { error: "engine_stalled", error_text: "Second failure" })]);
+        await ui.show([zone, final]);
+        if (outcome === "done") {
+          expect(ui.form()).toBeNull();
+          expect(ui.row(zone.id).querySelector('[role="status"]')).toBeNull();
+          expect(useQueue.getState().duplicateDrafts.has(zone.id)).toBe(false);
+        } else {
+          expect(ui.field("blend").readOnly).toBe(false);
+          expect(ui.field("blend").value).toBe("9");
+          expect(ui.form().querySelector('[role="alert"]')?.textContent).toContain("Second failure [engine_stalled]");
+        }
+        expect(ui.fetch).toHaveBeenCalledOnce();
+      } finally {
+        ui.dispose();
+      }
+    });
+
+    it("keeps the compact editor and its input when an earlier Create recall finishes loading", async () => {
+      const create = task("create", "done", [unit(0, "done")], { recipe: recipe({ prompt: "old prompt" }) });
+      const fill = task("fill", "done", [unit(0, "done")], { recipe: savedFill() });
+      const ui = await mount([create, fill], true);
+      const previous = useCreate.getState();
+      const reading = deferred<void>();
+      const load = vi.fn(async () => {
+        await reading.promise;
+        useCreate.setState({ loaded: true, modelId: "m1", models: [model], loadError: null });
+      });
+      useCreate.setState({ loaded: false, prompt: "current prompt", load });
+      const recall = vi.spyOn(useCreate.getState(), "recallRecipe");
+      try {
+        ui.act(() => ui.opener(create.id).click());
+        expect(load).toHaveBeenCalledOnce();
+        ui.act(() => ui.opener(fill.id).click());
+        ui.edit("a draft that stays open");
+        await ui.act(async () => reading.resolve());
+        expect(recall).not.toHaveBeenCalled();
+        expect(useCreate.getState().prompt).toBe("current prompt");
+        expect(useStore.getState().section).toBe("create");
+        expect(useQueue.getState().panelOpen).toBe(true);
+        expect(ui.field().value).toBe("a draft that stays open");
+        expect(ui.fetch).not.toHaveBeenCalled();
+      } finally {
+        ui.dispose();
+        useCreate.setState(previous);
+      }
+    });
   });
 
   it("does not fill the form of a task whose model is gone, and names the model", async () => {

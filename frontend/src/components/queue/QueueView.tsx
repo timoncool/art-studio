@@ -3,16 +3,17 @@ import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleX, Clock, CopyPlus, Eraser, Eye, GripVertical, Loader2, OctagonX, Pause, Play, RefreshCw, RotateCcw, Save, Square, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import type { ParseKeys } from "i18next";
 import { named } from "../../lib/a11y";
-import type { Operation } from "../../lib/art";
+import type { Operation, TaskDuplicatePatch, ZoneBoundarySettings } from "../../lib/art";
 import { useEscapeLayer } from "../../lib/escape";
 import { comboOf, typingIn } from "../../lib/shortcuts";
 import { useStore, type Section } from "../../store";
 import { useNow } from "../create/useLaunch";
 import type { TFunction } from "i18next";
 import { loadingSpeed, remaining } from "../create/launch";
+import { band, DEFAULT_AREA, MAX_BAND } from "../canvas/region/regionState";
 import { actionsOf, countsOf, runningLine, rowsOf, secondsLeft, waitingLeft, type Action, type QueueProblem, type QueueRow } from "./queueLogic";
 import { runAction } from "./queueActions";
-import { useQueue, type LiveProgress } from "./queueStore";
+import { duplicateBusy, useQueue, type DuplicateDraft, type LiveProgress } from "./queueStore";
 import "./queue.css";
 
 const ICONS = {
@@ -108,11 +109,13 @@ function Units({ row }: { row: QueueRow }) {
 
 type RowProps = {
   row: QueueRow; waiting: number; live: LiveProgress | null; now: number; left: number | null; selected: boolean; onSelect: () => void;
+  duplicateProblem?: QueueProblem | null;
   drag: { from: string | null; start: (id: string) => void; drop: (id: string) => void; end: () => void };
 };
 
-function Row({ row, waiting, live, now, left, selected, onSelect, drag }: RowProps) {
+function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProblem, drag }: RowProps) {
   const { t } = useTranslation();
+  const duplicateNotice = useId();
   const [open, setOpen] = useState(false);
   const activeLeft = row.state === "running" && row.stopping !== "now" ? secondsLeft(row, live, now) : null;
   const Icon = activeLeft === null ? ICONS[row.state] : Clock;
@@ -134,6 +137,7 @@ function Row({ row, waiting, live, now, left, selected, onSelect, drag }: RowPro
         </span>
         <span className="qu-line mono"><Detail row={row} live={live} now={now} left={left} activeLeft={activeLeft} /></span>
         <Problem row={row} />
+        {duplicateProblem && <span className="qu-problem" id={duplicateNotice} role="status">{t(LABELS.duplicate)}: {problemWords(duplicateProblem, t)}</span>}
         {open && <Units row={row} />}
       </span>
       <span className="qu-acts">
@@ -152,7 +156,12 @@ function Row({ row, waiting, live, now, left, selected, onSelect, drag }: RowPro
           const label = t(LABELS[action]);
           const text = action === "cancel" || action === "continue" || action === "retry" || action === "restore" || action === "discard" || action === "repeat" || action === "duplicate" || action === "open";
           return (
-            <button key={action} type="button" className={`qu-btn${text ? "" : " icon"}`} {...(text ? {} : named(label))} onClick={() => runAction(action, row.id)}>
+            <button key={action} type="button" className={`qu-btn${text ? "" : " icon"}`} {...(text ? {} : named(label))}
+              aria-describedby={action === "duplicate" && duplicateProblem ? duplicateNotice : undefined}
+              onClick={(event) => {
+                if (action === "duplicate") event.currentTarget.focus();
+                runAction(action, row.id);
+              }}>
               <Glyph size={14} />{text && label}
             </button>
           );
@@ -193,6 +202,82 @@ function ProblemButton({ problem }: { problem: QueueProblem }) {
   return <button type="button" className="qu-btn" onClick={() => void useQueue.getState().again()}><RefreshCw size={14} />{t("queue.retryRead")}</button>;
 }
 
+const BOUNDARIES = ["expansion", "blend", "softness"] as const;
+
+function DuplicateEditor({ id, draft }: { id: string; draft: DuplicateDraft }) {
+  const { t } = useTranslation();
+  const { original, values, operation, problem } = draft;
+  const busy = duplicateBusy(draft);
+  const working = busy && (problem === null || operation.kind === "posting" || (operation.kind === "tracking" && operation.phase === "retry"));
+  const form = useRef<HTMLFormElement>(null);
+  const title = useId();
+  const limits = useId();
+  const notice = useId();
+  const [focused, setFocused] = useState(false);
+  const cancel = () => useQueue.getState().cancelDuplicate(id);
+  useEscapeLayer(cancel, focused, false);
+  useEffect(() => {
+    const opener = document.activeElement;
+    const editor = form.current;
+    editor?.querySelector<HTMLElement>("textarea, input")?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected &&
+        (document.activeElement === document.body || editor?.contains(document.activeElement))) opener.focus();
+    };
+  }, []);
+
+  const patch: TaskDuplicatePatch = {};
+  let overBand = false;
+  if (original.operation === "refine" && values.operation === "refine") {
+    const settings: Partial<ZoneBoundarySettings> = {};
+    for (const key of BOUNDARIES) {
+      if (values.settings[key] !== original.settings[key]) settings[key] = values.settings[key];
+    }
+    if (Object.keys(settings).length > 0) patch.settings = settings;
+    overBand = band({ ...DEFAULT_AREA, ...values.settings }) > MAX_BAND;
+  } else if (original.operation !== "refine" && values.operation !== "refine" && values.prompt !== original.prompt) {
+    patch.prompt = values.prompt;
+  }
+  const unchanged = patch.prompt === undefined && patch.settings === undefined;
+  const fieldClass = "w-full min-w-0 rounded-lg border border-border bg-surface px-2 py-1 text-text";
+  return (
+    <form ref={form} aria-labelledby={title} aria-describedby={problem ? notice : undefined}
+      className="min-w-0 rounded-lg border border-border bg-surface-2 p-3 wrap-anywhere"
+      onFocus={() => setFocused(true)} onKeyDown={(event) => { if (event.key === "Enter") event.stopPropagation(); }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy && !unchanged && !overBand && event.currentTarget.checkValidity()) void useQueue.getState().duplicate(id, patch);
+      }}>
+      <h2 id={title} className="text-sm font-semibold">{t(LABELS.duplicate)} · {t(`queue.operation.${original.operation}`)}</h2>
+      {problem && <p className="qu-problem" id={notice} role="alert">{problemWords(problem, t)}</p>}
+      {busy && problem?.kind === "unreachable" && <ProblemButton problem={problem} />}
+      <fieldset className="mt-2 grid min-w-0 grid-cols-1 gap-2 text-sm">
+        {values.operation === "refine" ? BOUNDARIES.map((key) => (
+          <label key={key} className="grid grid-cols-1 gap-1">
+            {t(`canvasRegion.area.${key}`)}
+            <input className={fieldClass} type="number" required min={0} max={key === "softness" ? Math.floor((MAX_BAND - 8) / 3) : MAX_BAND}
+              readOnly={busy} aria-invalid={overBand || undefined} aria-describedby={overBand ? limits : undefined}
+              value={Number.isNaN(values.settings[key]) ? "" : values.settings[key]}
+              onChange={(event) => useQueue.getState().editDuplicate(id, { ...values, settings: { ...values.settings, [key]: event.currentTarget.valueAsNumber } })} />
+          </label>
+        )) : (
+          <label className="grid grid-cols-1 gap-1">
+            {t("canvasRegion.prompt")}
+            <textarea className={`${fieldClass} resize-y`} rows={3} readOnly={busy} value={values.prompt} onChange={(event) => useQueue.getState().editDuplicate(id, { ...values, prompt: event.currentTarget.value })} />
+          </label>
+        )}
+        {overBand && <p className="qu-problem" id={limits} role="alert">{t("canvasRegion.reason.areaLimit")}</p>}
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <button type="button" className="qu-btn max-w-full" onClick={cancel}>{t("common.cancel")}</button>
+          <button type="submit" className="qu-btn max-w-full" disabled={unchanged} aria-disabled={busy || undefined} aria-busy={working}>
+            {working && <Loader2 size={14} className="animate-spin" />}{t(LABELS.duplicate)}
+          </button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
 /** The queue as a list with its header: the screen and the slide-out panel show this one. */
 export default function QueueView({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation();
@@ -202,6 +287,11 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
   const live = useQueue((s) => s.live);
   const selected = useQueue((s) => s.selected);
   const problem = useQueue((s) => s.problem);
+  const duplicateDrafts = useQueue((s) => s.duplicateDrafts);
+  const editingDuplicate = useQueue((s) => s.editingDuplicate);
+  const panelOpen = useQueue((s) => s.panelOpen);
+  const editorId = compact || !panelOpen ? editingDuplicate : null;
+  const draft = editorId !== null ? duplicateDrafts.get(editorId) : undefined;
   const loaded = useQueue((s) => s.loaded);
   const today = useQueue((s) => s.today);
   const info = useQueue((s) => s.info);
@@ -237,8 +327,8 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
     },
   };
   useEffect(() => {
-    if (selected) list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [selected]);
+    if (selected && selected !== editorId) list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [selected, editorId]);
   const keys = (event: ReactKeyboardEvent<HTMLUListElement>) => {
     if (event.target !== event.currentTarget || typingIn(event.target)) return;
     const combo = comboOf(event.nativeEvent);
@@ -293,6 +383,7 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
           <button type="button" className="qu-btn icon quiet" {...named(t("a11y.close"))} onClick={() => useQueue.getState().dismiss()}><X size={14} /></button>
         </p>
       )}
+      {editorId !== null && draft && <DuplicateEditor key={editorId} id={editorId} draft={draft} />}
       {!loaded && <p className="qu-note" role="status"><Loader2 size={14} className="animate-spin" />{t("queue.loading")}</p>}
       {loaded && rows.length === 0 && !problem && (
         <div className="qu-empty">
@@ -302,7 +393,9 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
       )}
       <ul ref={list} className="qu-list" tabIndex={rows.length ? 0 : -1} onKeyDown={keys} aria-label={t("queue.title")}>
         {rows.map((row) => (
-          <Row key={row.id} row={row} waiting={waiting} live={live} now={now} left={waitingLeft(row, rows, paces)} selected={row.id === selected} onSelect={() => useQueue.getState().select(row.id)} drag={drag} />
+          <Row key={row.id} row={row} waiting={waiting} live={live} now={now} left={waitingLeft(row, rows, paces)} selected={row.id === selected}
+            duplicateProblem={row.id === editorId ? null : duplicateDrafts.get(row.id)?.problem}
+            onSelect={() => useQueue.getState().select(row.id)} drag={drag} />
         ))}
       </ul>
     </section>

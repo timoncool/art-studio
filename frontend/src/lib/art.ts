@@ -242,11 +242,15 @@ export type QueueUnit = {
   index: number; seed: number; job_id: string; status: QueueUnitStatus; work: string | null; error: string | null; error_text?: string;
   stage?: string | null; pct?: number | null; eta_s?: number | null; position?: number | null; cancelling?: boolean;
 };
-export type QueueTaskStatus = "running" | "queued" | "removed" | "interrupted" | "failed" | "cancelled" | "done" | "broken";
+const QUEUE_TASK_STATUSES = ["running", "queued", "removed", "interrupted", "failed", "cancelled", "done", "broken"] as const;
+export type QueueTaskStatus = typeof QUEUE_TASK_STATUSES[number];
+export type ZoneBoundarySettings = { expansion: number; blend: number; softness: number };
+export type TaskDuplicatePatch = { prompt?: string; settings?: Partial<ZoneBoundarySettings> };
 /** A task of the queue; a `broken` one has no recipe and no pictures, only the code and the words of what is wrong with its record. */
 export type QueueTask = {
   id: string; status: QueueTaskStatus; count: number; units: QueueUnit[]; created_at?: number; stopping?: boolean; partial?: boolean;
-  counts?: Record<string, number>; eta_s?: number | null; recipe?: Recipe; code?: string; error_text?: string;
+  counts?: Record<string, number>; eta_s?: number | null;
+  recipe?: Recipe & { kind?: string; settings?: ZoneBoundarySettings }; code?: string; error_text?: string;
 };
 function workSearchParams(query: WorksQuery): URLSearchParams {
   const params = new URLSearchParams();
@@ -320,6 +324,18 @@ export const art = {
     call<{ favorite: boolean; disliked: boolean }>(`/works/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(marks) }),
   cancelJob: (jobId: string) => post<unknown>(`/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
   queueTasks: () => call<{ tasks: QueueTask[]; queue: QueueState }>("/tasks"),
+  queueTask: async (id: string): Promise<QueueTask | null> => {
+    try {
+      const task = await call<QueueTask>(`/tasks/${encodeURIComponent(id)}`);
+      if (!task || task.id !== id || !QUEUE_TASK_STATUSES.includes(task.status) || !Array.isArray(task.units) || task.units.some((unit) => !unit)) {
+        throw new ArtError("invalid_task_response", "", {});
+      }
+      return task;
+    } catch (problem) {
+      if (problem instanceof ArtError && problem.status === 404 && problem.code === "not_found") return null;
+      throw problem;
+    }
+  },
   queuePause: () => post<QueueState>("/queue/pause", {}),
   queueResume: () => post<QueueState>("/queue/resume", {}),
   queueClearFinished: () => post<{ jobs: number; tasks: number }>("/jobs/clear", {}),
@@ -330,6 +346,7 @@ export const art = {
   taskRemove: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/remove`, {}),
   taskRestore: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/restore`, {}),
   taskRepeat: (id: string) => post<Task>(`/tasks/${encodeURIComponent(id)}/repeat`, {}),
+  taskDuplicate: (id: string, patch: TaskDuplicatePatch) => post<Pick<Task, "id">>(`/tasks/${encodeURIComponent(id)}/duplicate`, { patch }),
   taskRetry: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/retry`, {}),
   taskContinue: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/continue`, {}),
   taskDiscard: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/discard`, {}),

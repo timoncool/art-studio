@@ -27,7 +27,7 @@ export type QueueRow = {
   createdAt: number;
   /** The stable code and the service's words of what went wrong: the first failed picture, or the record that cannot be read. */
   problem: { code: string; text: string } | null;
-  recipe: Recipe | null;
+  recipe: NonNullable<QueueTask["recipe"]> | null;
   /** A picture of the task the library holds: the one "open the result" shows. */
   firstWork: string | null;
 };
@@ -44,7 +44,7 @@ export function movable(tasks: QueueTask[]): QueueTask[] {
   return tasks.filter((task) => task.status === "queued").sort((a, b) => firstPlace(a) - firstPlace(b));
 }
 
-function problemOf(task: QueueTask): QueueRow["problem"] {
+export function problemOf(task: QueueTask): QueueRow["problem"] {
   if (task.status === "broken") return { code: task.code ?? "task_broken", text: task.error_text ?? "" };
   const failed = task.units.find((unit) => unit.status === "error");
   return failed ? { code: failed.error ?? "error", text: failed.error_text ?? "" } : null;
@@ -137,13 +137,13 @@ export function placeFor(tasks: QueueTask[], id: string, slot: Slot, inHand = fa
 
 export type Action = "stopAfter" | "stopNow" | "cancel" | "up" | "down" | "top" | "remove" | "restore" | "repeat" | "duplicate" | "open" | "retry" | "continue" | "discard";
 
-/** The operations whose recipe the Create form can take back: fill and edit have no mode there. */
 const DUPLICABLE = new Set(["create", "refine", "upscale", "extend"]);
 
 /** What can be done with a row now; an action that cannot be done is not offered. */
 export function actionsOf(row: QueueRow, waiting: number): Action[] {
   const made = row.made > 0 && row.firstWork !== null;
-  const again: Action[] = row.recipe ? (DUPLICABLE.has(row.operation) ? ["repeat", "duplicate"] : ["repeat"]) : [];
+  const editInQueue = (row.state === "done" || row.state === "failed") && (row.operation === "fill" || row.operation === "edit");
+  const again: Action[] = row.recipe ? (DUPLICABLE.has(row.operation) || editInQueue ? ["repeat", "duplicate"] : ["repeat"]) : [];
   switch (row.state) {
     case "running": return row.stopping === "now" ? [] : row.stopping === "after_current" ? ["stopNow"] : ["stopAfter", "stopNow"];
     case "waiting": {
