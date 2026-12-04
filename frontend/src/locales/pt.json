@@ -3154,6 +3154,8 @@
       "unread": "O estado do baixador não foi lido",
       "unreadWhat": "Os downloads não podem ser mostrados nem iniciados até o serviço do estúdio responder. Verifique se ele está em execução. ({{why}})",
       "refused": "O download não começou",
+      "stopFailed": "Não foi possível interromper o download",
+      "stopRetry": "Se o download ainda estiver em andamento, tente interrompê-lo novamente.",
       "retryFailed": "Tentar de novo os que falharam ({{count}})",
       "failed": "Não foi baixado",
       "terms": "Se o site só entrega o arquivo com uma chave ou depois de aceitar os termos, defina a chave ou aceite os termos na página do modelo e tente de novo.",

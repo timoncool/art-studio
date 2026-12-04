@@ -8,7 +8,7 @@ import { fmtBytes } from "../../lib/format";
 import { useDownloadErrorText } from "../../lib/setupText";
 import type { ModelInstall } from "../create/useModelInstall";
 import { LOST, useAssets } from "./assetsStore";
-import { askOfJob, assetOf, downloadsSum, fileJobId, oldFiles, shownJob, wantsKey, type Waiting } from "./modelsLogic";
+import { assetOf, downloadsSum, fileJobId, oldFiles, shownJob, wantsKey, type Waiting } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
 
 /** A removal that leaves a part of a file on the disk, while it is being confirmed. */
@@ -55,7 +55,7 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
   const removing = (trigger: HTMLButtonElement, title: string, label: string, size: number, run: () => void) => (size > 0 ? setDropping({ title, label, message: t("models.bar.dropPart", { size: fmtBytes(size) }), run, trigger }) : run());
   const dropTitle = (name: string) => t("models.bar.dropTitle", { name });
   const activeId = job?.ids[0];
-  const extraActive = activeId && askOfJob(activeId) && !waiting.some((one) => !one.problem && fileJobId(one.ask) === activeId);
+  const extraActive = job && job.status !== "failed" && !waiting.some((one) => !one.problem && fileJobId(one.ask) === activeId);
   const batchCount = waiting.length - refused + (extraActive ? 1 : 0);
   const cancelBatch = (trigger: HTMLButtonElement) => {
     const label = t("models.bar.cancelQueue", { count: batchCount });
@@ -85,7 +85,11 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
       {actionProblem && (
         <div className="md-bar-alert" role="alert">
           <TriangleAlert size={14} />
-          <span className="md-bar-alert-text"><b>{t("models.alert.refused")}</b><small>{actionProblem}</small></span>
+          <span className="md-bar-alert-text">
+            <b className="[overflow-wrap:anywhere]">{t(cancelProblem === null ? "models.alert.refused" : "models.alert.stopFailed")}</b>
+            {cancelProblem !== null && <span className="text-[13px] [overflow-wrap:anywhere]">{t("models.alert.stopRetry")}</span>}
+            <small>{actionProblem}</small>
+          </span>
           <button type="button" className="md-icon" {...named(t("a11y.close"))} onClick={() => { useAssets.setState({ cancelProblem: null }); install.clearError(); }}><X size={16} /></button>
         </div>
       )}
@@ -200,8 +204,8 @@ export default function DownloadsBar({ install }: { install: ModelInstall }) {
             const current = useAssets.getState();
             const queueJobId = shownJob(current.job, current.aside)?.id ?? null;
             const sameTarget = dropping.queueJobId === undefined || dropping.queueJobId === queueJobId;
+            if (dropping.queueJobId !== undefined || !triggerAvailable) heading.current?.focus();
             if (triggerAvailable && sameTarget) dropping.run();
-            else heading.current?.focus();
             setDropping(null);
           }}
           onCancel={() => {

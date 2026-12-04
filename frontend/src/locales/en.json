@@ -3129,6 +3129,8 @@
       "unread": "The downloader's state was not read",
       "unreadWhat": "Downloads cannot be shown or started until the studio's service answers. Check that it is running. ({{why}})",
       "refused": "The download was not started",
+      "stopFailed": "Could not stop the download",
+      "stopRetry": "If the download is still running, try stopping it again.",
       "retryFailed": "Retry the failed ({{count}})",
       "failed": "Did not download",
       "terms": "If the site keeps the file behind a key or behind terms to accept, set the key or accept the terms on the model's page, then retry.",

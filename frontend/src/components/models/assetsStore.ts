@@ -224,8 +224,9 @@ export const useAssets = create<State>((set, get) => {
     cancelDownloads: async (selected, batch, consent) => {
       const snapshot = get();
       if (snapshot.cancelling) return;
-      let target = batch ? shownJob(snapshot.job, snapshot.aside) : selected;
-      if (consent && (target?.id ?? null) !== (selected?.id ?? null)) return;
+      const visible = batch ? shownJob(snapshot.job, snapshot.aside) : selected;
+      if (consent && (visible?.id ?? null) !== (selected?.id ?? null)) return;
+      let target = batch && visible?.status === "failed" ? null : visible;
       const approved = (row: Waiting) => !row.problem && (consent === undefined || consent.has(row));
       const start = batch && starting && approved(starting.row) ? starting : null;
       const startId = start ? fileJobId(start.row.ask) : null;
@@ -234,11 +235,9 @@ export const useAssets = create<State>((set, get) => {
       const flying = snapshot.flying;
       const activeRow = flying && fileJobId(flying.ask) === targetFile ? flying : activeWaiting;
       let owned = batch && target ? failedRow(target, activeRow) : null;
-      if (batch && !owned) target = null;
-      const activeId = target?.ids[0];
       const unsent = batch ? snapshot.waiting.filter((one) => {
         const id = fileJobId(one.ask);
-        return approved(one) && id !== startId && id !== activeId;
+        return approved(one) && id !== startId && id !== targetFile;
       }) : [];
       const unsentRows = new Set(unsent);
       set({ cancelling: true, cancelProblem: null, ...(unsent.length > 0 ? {
@@ -253,8 +252,10 @@ export const useAssets = create<State>((set, get) => {
             if (!job || job.id !== flyingJob || job.ids[0] !== startId) {
               throw new Error(`setup/cancel: no matching job for ${startId}`);
             }
-            target = job;
-            owned = failedRow(job, flying);
+            if (!target || target.id === job.id) {
+              target = job;
+              owned = failedRow(job, flying);
+            }
           } else if (waiting.includes(start.row)) {
             set((state) => ({ waiting: state.waiting.filter((one) => one !== start.row), cancelled: withRow(state.cancelled, start.row) }));
           }

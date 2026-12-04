@@ -3154,6 +3154,8 @@
       "unread": "No se leyó el estado del descargador",
       "unreadWhat": "Las descargas no se pueden mostrar ni iniciar hasta que el servicio del estudio responda. Compruebe que está en marcha. ({{why}})",
       "refused": "La descarga no se inició",
+      "stopFailed": "No se pudo detener la descarga",
+      "stopRetry": "Si la descarga sigue en curso, intenta detenerla de nuevo.",
       "retryFailed": "Reintentar las fallidas ({{count}})",
       "failed": "No se descargó",
       "terms": "Si el sitio solo da el archivo con una clave o tras aceptar sus condiciones, pon la clave o acepta las condiciones en la página del modelo y reintenta.",

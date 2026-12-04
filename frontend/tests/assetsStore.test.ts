@@ -1,7 +1,13 @@
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelInstall } from "../src/components/create/useModelInstall";
 import type { DownloadJob } from "../src/lib/api";
 import { CatalogFailure, type Asset, type FileAsk } from "../src/lib/catalog";
 import { fileJobId, UNDO_MS } from "../src/components/models/modelsLogic";
+import en from "../src/locales/en.json";
 
 const install = vi.fn();
 const deleteAsset = vi.fn();
@@ -17,6 +23,7 @@ vi.mock("../src/lib/api", async (original) => ({
 }));
 
 const { useAssets, LOST } = await import("../src/components/models/assetsStore");
+const { default: DownloadsBar } = await import("../src/components/models/DownloadsBar");
 
 const ask = (file: string): FileAsk => ({ source: "civitai", entry: "5", version: "9", file, adult: false, accept_unverified: false });
 const job = (status: DownloadJob["status"]) => ({ id: "j1", ids: ["x"], status }) as DownloadJob;
@@ -467,6 +474,110 @@ describe("a download that ended", () => {
 });
 
 describe("cancelling a batch", () => {
+  it.each(["stopped", "refused", "replaced"])("keeps focus in the mixed download panel when the stop is %s", async (outcome) => {
+    const state = useAssets.getState();
+    const active = fileJob(`setup-batch-${outcome}`, "model-a", "downloading", {
+      ids: ["model-a-q8_0"], downloaded: 20, phase: "download", speedBps: 0, waitingS: 0, parts: [],
+    });
+    setupStatus.mockResolvedValue({ active });
+    state.seen(active);
+    state.enqueue(ask("b.safetensors"), "B", 100, null);
+    await vi.advanceTimersByTimeAsync(0);
+    const waiting = useAssets.getState().waiting;
+    const modelInstall: ModelInstall = {
+      status: null, downloading: false, asking: null, error: null, statusError: null,
+      clearError: vi.fn(), reload: vi.fn(), ask: vi.fn(), start: vi.fn(), pause: vi.fn(), view: vi.fn(),
+    };
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const mount = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(mount);
+    try {
+      act(() => root.render(createElement(I18nextProvider, { i18n }, createElement(DownloadsBar, { install: modelInstall }))));
+      const label = i18n.t("models.bar.cancelQueue", { count: 2 });
+      const trigger = Array.from(mount.querySelectorAll("button")).find((button) => button.textContent === label);
+      const heading = mount.querySelector("h2");
+      expect(heading?.textContent).toBe(en.models.bar.title);
+      if (!trigger) throw new Error(`Missing batch cancellation button: ${label}`);
+      trigger.focus();
+      act(() => trigger.click());
+      expect(document.activeElement?.textContent).toBe(en.common.cancel);
+      act(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+      expect(document.activeElement).toBe(trigger);
+
+      act(() => trigger.click());
+      const replacement = { ...active, id: "setup-replacement" };
+      if (outcome === "replaced") act(() => state.seen(replacement));
+      setupCancel.mockResolvedValueOnce({ paused: outcome === "stopped" });
+      const confirm = mount.querySelector('[role="alertdialog"]')!.querySelectorAll("button")[1];
+      expect(confirm.textContent).toBe(label);
+      act(() => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true })));
+      expect(document.activeElement).toBe(confirm);
+      await act(async () => { confirm.click(); });
+      expect(mount.querySelector('[role="alertdialog"]')).toBeNull();
+      expect(document.activeElement).toBe(heading);
+
+      if (outcome === "replaced") {
+        expect(setupCancel).not.toHaveBeenCalled();
+        expect(useAssets.getState().job).toEqual(replacement);
+        expect(useAssets.getState().waiting).toEqual(waiting);
+        expect(useAssets.getState().cancelled).toEqual([]);
+      } else {
+        expect(setupCancel.mock.calls).toEqual([[active.id]]);
+        expect(trigger.isConnected).toBe(false);
+        expect(useAssets.getState().waiting).toEqual([]);
+        expect(useAssets.getState().cancelled.map((row) => row.ask)).toEqual([ask("b.safetensors")]);
+        const stopped = outcome === "stopped";
+        expect(useAssets.getState().job).toMatchObject({ id: active.id, status: stopped ? "paused" : "downloading" });
+        expect(useAssets.getState().aside).toBe(stopped ? active.id : null);
+        const alert = mount.querySelector('[role="alert"]');
+        if (stopped) {
+          expect(useAssets.getState().cancelProblem).toBeNull();
+          expect(alert).toBeNull();
+        } else {
+          const problem = `setup/cancel: paused=false (${active.id})`;
+          expect(useAssets.getState().cancelProblem).toBe(problem);
+          expect(alert?.querySelector("b")?.textContent).toBe(en.models.alert.stopFailed);
+          expect(alert?.textContent).toContain(en.models.alert.stopRetry);
+          expect(alert?.querySelector("small")?.textContent).toBe(problem);
+          expect(mount.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("20");
+        }
+      }
+      expect(install).not.toHaveBeenCalled();
+    } finally {
+      act(() => root.unmount());
+      mount.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not replace the confirmed component with the job from an outstanding catalogue start", async () => {
+    const state = useAssets.getState();
+    let started: (result: { download: DownloadJob; file: string }) => void = () => undefined;
+    install.mockReturnValue(new Promise((resolve) => { started = resolve; }));
+    setupStatus.mockResolvedValue({ active: null });
+    state.enqueue(ask("a.safetensors"), "A", 100, null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(install).toHaveBeenCalledWith(ask("a.safetensors"));
+    const active = { ...job("downloading"), id: "setup-before-start-response", ids: ["model-a-q8_0"] };
+    state.seen(active);
+    const cancelling = state.cancelDownloads(active, true, new Set(useAssets.getState().waiting));
+
+    const replacement = fileJob("start-response", "a.safetensors", "downloading");
+    setupStatus.mockResolvedValue({ active: replacement });
+    setupCancel.mockResolvedValueOnce({ paused: false });
+    started({ download: replacement, file: "models/a.safetensors" });
+    await cancelling;
+
+    expect(setupCancel.mock.calls).toEqual([[active.id]]);
+    expect(useAssets.getState().job).toEqual(replacement);
+    expect(useAssets.getState().flyingJob).toBe(replacement.id);
+    expect(useAssets.getState().aside).toBeNull();
+    expect(useAssets.getState().cancelProblem).toBe(`setup/cancel: paused=false (${active.id})`);
+    expect(useAssets.getState().cancelled).toEqual([]);
+  });
+
   it("retains terminal rows for the confirmed snapshot, preserving verified and later requests", async () => {
     const state = useAssets.getState();
     const completed = fileJob("cancel-c", "c.safetensors", "completed", { downloaded: 100, label: "C" });

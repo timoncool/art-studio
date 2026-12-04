@@ -3154,6 +3154,8 @@
       "unread": "L'état du téléchargeur n'a pas été lu",
       "unreadWhat": "Les téléchargements ne peuvent être ni affichés ni lancés tant que le service du studio ne répond pas. Vérifiez qu'il est en marche. ({{why}})",
       "refused": "Le téléchargement n'a pas démarré",
+      "stopFailed": "Impossible d’arrêter le téléchargement",
+      "stopRetry": "Si le téléchargement est toujours en cours, essayez de l’arrêter à nouveau.",
       "retryFailed": "Réessayer les échecs ({{count}})",
       "failed": "Non téléchargé",
       "terms": "Si le site ne donne le fichier qu'avec une clé ou après acceptation de ses conditions, définissez la clé ou acceptez les conditions sur la page du modèle, puis réessayez.",
