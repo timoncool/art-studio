@@ -501,8 +501,11 @@ describe("field help in Memory Settings", () => {
 
   it("opens each field's localized help by keyboard without writing settings", async () => {
     vi.spyOn(art, "memory").mockResolvedValue(memory);
-    const fetch = vi.spyOn(globalThis, "fetch");
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ assets: [] }));
+    const selectionWrites = vi.spyOn(api, "setSelection");
     await mount(MemorySection);
+    // Background catalogue reads are unrelated to changing memory settings.
+    await fetch("http://127.0.0.1:8798/assets?kind=lora");
 
     const labels = Array.from(document.querySelectorAll<HTMLLabelElement>("[data-settings-part=memory] label"));
     const fields = [
@@ -555,7 +558,12 @@ describe("field help in Memory Settings", () => {
       await act(async () => mark.blur());
     }
     expect(pin.getAttribute("aria-checked")).toBe("false");
-    expect(fetch).not.toHaveBeenCalled();
+    expect(selectionWrites).not.toHaveBeenCalled();
+    const mutations = fetch.mock.calls.filter(([input, init]) => {
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      return !["GET", "HEAD"].includes(method.toUpperCase());
+    });
+    expect(mutations).toEqual([]);
   });
 
   it("keeps focus on the reserve input when the service rejects its value", async () => {
