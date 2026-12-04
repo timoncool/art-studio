@@ -20,6 +20,7 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
         scheduler: _,
         source,
         mask,
+        region_conditions,
         references,
         control,
         loras,
@@ -33,10 +34,16 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
     if *asked != family.id {
         return Err(EngineError::UnknownFamily { family: asked.clone() });
     }
+    if region_conditions.len() > usize::from(caps.max_region_conditions) {
+        return Err(unsupported("region_conditions"));
+    }
+    if !region_conditions.is_empty() && *operation != Operation::Fill {
+        return Err(bad("region_conditions", "only fill takes separately prompted masks"));
+    }
     match operation {
         Operation::Create if !caps.create => return Err(unsupported("create")),
         Operation::Refine if !caps.refine => return Err(unsupported("refine")),
-        Operation::Fill if caps.mask == MaskSupport::None => return Err(unsupported("mask")),
+        Operation::Fill if caps.mask == MaskSupport::None && region_conditions.is_empty() => return Err(unsupported("mask")),
         Operation::Edit if !caps.edit_by_words => return Err(unsupported("edit_by_words")),
         Operation::Upscale if !caps.upscale => return Err(unsupported("upscale")),
         _ => {}
@@ -66,16 +73,34 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
         return Err(bad("references", name));
     }
     validate_raw(family, raw, uses_generation_settings)?;
-    match (operation, mask) {
-        (Operation::Fill, None) => return Err(bad("mask", caps.required_mask.as_deref().unwrap_or("fill needs a mask"))),
-        (Operation::Fill, Some(mask)) => {
+    match (operation, mask, region_conditions.as_slice()) {
+        (Operation::Fill, Some(_), [_, ..]) => {
+            return Err(bad("mask", "use either a single mask or separately prompted masks"));
+        }
+        (Operation::Fill, None, [_, ..]) => {
+            let source = &source.as_ref().expect("fill needs a source").image;
+            let source_area = (source.width as usize).checked_mul(source.height as usize);
+            for (index, condition) in region_conditions.iter().enumerate() {
+                let image = &condition.mask.image;
+                if image.channels != 1 || image.width != source.width || image.height != source.height
+                    || source_area != Some(image.data.len()) || image.data.is_empty()
+                {
+                    return Err(bad(&format!("region_conditions[{index}].mask"), "one byte per pixel, the size of the source"));
+                }
+                if condition.prompt.trim().is_empty() {
+                    return Err(bad(&format!("region_conditions[{index}].prompt"), "a prompt is required"));
+                }
+            }
+        }
+        (Operation::Fill, None, []) => return Err(bad("mask", caps.required_mask.as_deref().unwrap_or("fill needs a mask"))),
+        (Operation::Fill, Some(mask), []) => {
             let source = source.as_ref().expect("checked above");
             if mask.image.channels != 1 || mask.image.width != source.image.width || mask.image.height != source.image.height {
                 return Err(bad("mask", "one byte per pixel, the size of the source"));
             }
         }
-        (_, Some(_)) => return Err(bad("mask", "only fill takes a mask")),
-        (_, None) => {}
+        (_, Some(_), _) => return Err(bad("mask", "only fill takes a mask")),
+        (_, None, _) => {}
     }
     match (operation, upscale) {
         (Operation::Upscale, None) => return Err(bad("upscale", "the operation needs a factor")),
@@ -305,6 +330,48 @@ mod tests {
         assert!(matches!(validate(&masked, &fill), Err(EngineError::BadRequest { field, .. }) if field == "mask"));
         fill.mask = Some(Mask { image: Pixels::filled(512, 512, 1, 255) });
         assert!(validate(&masked, &fill).is_ok());
+    }
+
+    #[test]
+    fn region_conditions_are_validated_as_separate_mask_and_prompt_pairs() {
+        let mut model = family(Capabilities { refine: true, max_region_conditions: 2, ..Default::default() });
+        let mut fill = Request::new("f", Operation::Fill, "a garden", 64, 64, 4, 1);
+        fill.source = Some(Source { image: Pixels::filled(64, 64, 3, 0), strength: 1.0 });
+        let mut first = Mask { image: Pixels::filled(64, 64, 1, 0) };
+        let mut second = first.clone();
+        first.image.data[0] = 255;
+        second.image.data[1] = 255;
+        fill.add_region_condition(first.clone(), "a red rose");
+        fill.add_region_condition(second.clone(), "a blue iris");
+        validate(&model, &fill).unwrap();
+        assert_eq!(fill.prompt, "a garden");
+        assert_eq!(fill.region_conditions[0].prompt, "a red rose");
+        assert_eq!(fill.region_conditions[0].mask.image, first.image);
+        assert_eq!(fill.region_conditions[1].prompt, "a blue iris");
+        assert_eq!(fill.region_conditions[1].mask.image, second.image);
+
+        for max in [0, 1] {
+            model.caps.max_region_conditions = max;
+            assert!(matches!(validate(&model, &fill), Err(EngineError::Unsupported { feature, .. }) if feature == "region_conditions"));
+        }
+        model.caps.max_region_conditions = 2;
+        let mut refine = fill.clone();
+        refine.operation = Operation::Refine;
+        assert!(matches!(validate(&model, &refine), Err(EngineError::BadRequest { field, .. }) if field == "region_conditions"));
+
+        let mut ambiguous = fill.clone();
+        ambiguous.mask = Some(first);
+        assert!(matches!(validate(&model, &ambiguous), Err(EngineError::BadRequest { field, .. }) if field == "mask"));
+
+        let mut truncated = second.image;
+        truncated.data.pop();
+        for image in [Pixels::filled(32, 64, 1, 255), Pixels::filled(64, 64, 3, 255), truncated] {
+            let mut invalid = fill.clone();
+            invalid.region_conditions[1].mask.image = image;
+            assert!(matches!(validate(&model, &invalid), Err(EngineError::BadRequest { field, .. }) if field == "region_conditions[1].mask"));
+        }
+        fill.region_conditions[1].prompt = " ".into();
+        assert!(matches!(validate(&model, &fill), Err(EngineError::BadRequest { field, .. }) if field == "region_conditions[1].prompt"));
     }
 
     #[test]

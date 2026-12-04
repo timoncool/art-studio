@@ -946,6 +946,39 @@ mod tests {
     }
 
     #[test]
+    fn region_conditions_are_not_advertised_and_are_refused_before_running() {
+        let engine = engine_nowhere().recipes(Arc::new(|| {
+            vec![CatalogueRecipe {
+                spec: json!({"id": "catalogue-fill", "name": "Catalogue fill", "slots": []}),
+                verified: serde_json::from_value(json!({"mask": true, "max_region_conditions": 2})).unwrap(),
+            }]
+        }));
+        let manifest = engine.describe();
+        for family in &manifest.families {
+            assert_eq!(family.caps.max_region_conditions, 0, "{}", family.id);
+        }
+
+        for family in ["krea2-turbo", "flux3-klein", "catalogue-fill"] {
+            let caps = &manifest.family(family).unwrap().caps;
+            assert_eq!(caps.mask, art_engine_api::MaskSupport::Native);
+
+            let mut request = Request::new(family, Operation::Fill, "a garden", 256, 256, 4, 1);
+            request.source = Some(art_engine_api::Source { image: Pixels::filled(256, 256, 3, 0), strength: 1.0 });
+            let mut first_mask = Pixels::filled(256, 256, 1, 0);
+            let mut second_mask = first_mask.clone();
+            first_mask.data[0] = 255;
+            second_mask.data[1] = 255;
+            request.add_region_condition(art_engine_api::Mask { image: first_mask }, "a red rose");
+            request.add_region_condition(art_engine_api::Mask { image: second_mask }, "a blue iris");
+
+            let mut steps = Steps(Vec::new());
+            assert!(matches!(engine.run(&request, &CancelFlag::new(), &mut steps),
+                Err(EngineError::Unsupported { feature, .. }) if feature == "region_conditions"));
+            assert!(steps.0.is_empty());
+        }
+    }
+
+    #[test]
     fn recorded_build_is_the_saved_commit_even_without_an_installed_library() {
         let engine = engine_nowhere();
         let settings = |commit| Map::from_iter([("engine_commit".into(), json!(commit))]);

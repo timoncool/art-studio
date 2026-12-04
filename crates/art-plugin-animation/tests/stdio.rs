@@ -249,6 +249,89 @@ fn preview_call(schedule: &Value, frame: u32, width: u32) -> Value {
 }
 
 #[test]
+fn formula_sample_and_preview_use_the_same_audio_measurements() {
+    let peer = Peer::start();
+    let listing = peer.request(json!("list"), "tools/list", json!({}));
+    let sample_properties = &listing["result"]["tools"][1]["inputSchema"]["properties"];
+    let preview_properties = &listing["result"]["tools"][2]["inputSchema"]["properties"];
+    assert_eq!(sample_properties["audio"], preview_properties["audio"]);
+    assert_eq!(
+        sample_properties["audio"]["propertyNames"]["pattern"],
+        "^(0|[1-9][0-9]{0,3})$"
+    );
+    assert_eq!(
+        sample_properties["schedule"]["properties"]["tracks"]["additionalProperties"]["items"]
+            ["properties"]["interpolation"]["oneOf"][2]["properties"]["type"]["const"],
+        "formula"
+    );
+
+    let schedule = json!({
+        "max_frames": 9, "prompts": [],
+        "tracks": {"angle": [
+            {"frame": 0, "value": 0, "interpolation": {"type": "formula", "expression": "bpm / 60"}},
+            {"frame": 8, "value": 8}
+        ]}
+    });
+    let audio = json!({"4": {"bpm": 120, "beat": null, "volume": null, "pitch": null}});
+    let sample = tool_result(&peer.request(json!("sample"), "tools/call", json!({
+        "name": "animation_schedule_sample",
+        "arguments": {"schedule": schedule, "frame": 4, "audio": audio}
+    })));
+    let mut preview = preview_call(&schedule, 4, 1920);
+    preview["arguments"]["audio"] = audio;
+    let result = tool_result(&peer.request(json!("preview"), "tools/call", preview.clone()));
+    assert_eq!(sample["angle_degrees"].as_f64(), Some(2.0));
+    assert_eq!(result["sample"], sample);
+
+    let mut missing_frame = preview.clone();
+    missing_frame["arguments"]["frame"] = json!(5);
+    let mut missing_bpm = preview;
+    missing_bpm["arguments"]["audio"]["4"]["bpm"] = Value::Null;
+    for (call, frame, reason) in [
+        (missing_frame, 5, "missing audio features"),
+        (missing_bpm, 4, "missing audio measurement for bpm"),
+    ] {
+        let response = peer.request(json!("missing"), "tools/call", call);
+        assert_eq!(response["result"]["isError"], true, "{response}");
+        let detail = response["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(detail.contains(&format!("Angle at frame {frame}")), "{response}");
+        assert!(detail.contains(reason), "{response}");
+    }
+    peer.finish();
+}
+
+#[test]
+fn mcp_rejects_out_of_range_audio_keys_and_accepts_corrected_calls() {
+    let peer = Peer::start();
+    let schedule = json!({"max_frames": 1, "tracks": {}, "prompts": []});
+    let features = json!({"bpm": 120, "beat": false, "volume": 0.25, "pitch": 440});
+    let sample = json!({
+        "name": "animation_schedule_sample",
+        "arguments": {"schedule": schedule, "frame": 0}
+    });
+    let preview = preview_call(&schedule, 0, 1920);
+    for mut call in [sample, preview] {
+        call["arguments"]["audio"] = json!({"10000": features});
+        let response = peer.request(json!("bad-audio"), "tools/call", call.clone());
+        assert_eq!(response["error"]["code"], -32602, "{response}");
+        assert_eq!(
+            response["error"]["data"],
+            json!({
+                "field": "audio", "reason": "invalid_frame_key", "key": "10000",
+                "minimum": 0, "maximum": 9999
+            })
+        );
+
+        call["arguments"]["audio"] = json!({"0": features});
+        let is_preview = call["name"] == "animation_schedule_preview";
+        let result = tool_result(&peer.request(json!("corrected-audio"), "tools/call", call));
+        let sample = if is_preview { &result["sample"] } else { &result };
+        assert_eq!(sample["frame"], 0);
+    }
+    peer.finish();
+}
+
+#[test]
 fn malformed_and_oversized_lines_resync_and_echo_valid_request_ids() {
     let peer = Peer::start();
     peer.raw(b"{malformed}\n".to_vec());

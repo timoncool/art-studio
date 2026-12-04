@@ -3,9 +3,11 @@ use std::io::{self, BufRead, Write};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use crate::formula::MAX_SOURCE_BYTES;
 use crate::preview_sequence::{PreviewFrame, PreviewSequence};
 use crate::render_plan::{FrameRate, RenderPlan};
-use crate::{parse_deforum, parse_parseq, sample, Schedule};
+use crate::schedule::{sample_frame, LAST_FRAME};
+use crate::{parse_deforum, parse_parseq, AudioFeatures, AudioTrack, Schedule};
 
 const LINE_LIMIT: usize = 1024 * 1024;
 
@@ -87,14 +89,46 @@ struct PreviewArgs {
     height: u32,
 }
 
-fn preview(args: PreviewArgs) -> Result<PreviewFrame, String> {
+fn decode_audio(value: Value) -> Result<AudioTrack, Value> {
+    let Value::Object(rows) = value else {
+        return Err(json!({"field": "audio", "reason": "expected_object"}));
+    };
+    let mut audio = AudioTrack::new();
+    for (key, features) in rows {
+        let Some(frame) = key
+            .parse::<u32>()
+            .ok()
+            .filter(|frame| *frame <= LAST_FRAME && frame.to_string() == key)
+        else {
+            return Err(json!({
+                "field": "audio",
+                "reason": "invalid_frame_key",
+                "key": key,
+                "minimum": 0,
+                "maximum": LAST_FRAME
+            }));
+        };
+        let features = serde_json::from_value::<AudioFeatures>(features).map_err(|error| {
+            json!({
+                "field": "audio",
+                "reason": "invalid_features",
+                "key": key,
+                "detail": error.to_string()
+            })
+        })?;
+        audio.insert(frame, features);
+    }
+    Ok(audio)
+}
+
+fn preview(args: PreviewArgs, audio: Option<&AudioTrack>) -> Result<PreviewFrame, String> {
     let schedule: Schedule =
         serde_json::from_value(Value::Object(args.schedule)).map_err(|error| error.to_string())?;
     let rate = FrameRate::new(args.fps_numerator, args.fps_denominator)
         .map_err(|error| error.to_string())?;
     let plan = RenderPlan::new(&schedule, rate, args.width, args.height)
         .map_err(|error| error.to_string())?;
-    PreviewSequence::new(&schedule, plan)
+    PreviewSequence::new_with_audio(&schedule, plan, audio)
         .map_err(|error| error.to_string())?
         .frame(args.frame)
         .map_err(|error| error.to_string())
@@ -117,6 +151,14 @@ fn tools() -> Value {
                         "y1": {"type": "number", "minimum": 0, "maximum": 1},
                         "x2": {"type": "number", "minimum": 0, "maximum": 1},
                         "y2": {"type": "number", "minimum": 0, "maximum": 1}
+                     }},
+                    {"type": "object", "required": ["type", "expression"], "additionalProperties": false,
+                     "properties": {
+                        "type": {"const": "formula"},
+                        "expression": {
+                            "type": "string", "minLength": 1, "maxLength": MAX_SOURCE_BYTES,
+                            "description": "Absolute channel value between keys. Use numeric literals, parentheses, +, -, *, / and frame, t (0 to 1), start_frame, end_frame, start_value, end_value, bpm, beat (0 or 1), volume, pitch."
+                        }
                      }}
                 ]
             }
@@ -148,6 +190,21 @@ fn tools() -> Value {
     });
     let frame = json!({"type": "integer", "minimum": 0, "maximum": 9999});
     let positive_u32 = json!({"type": "integer", "minimum": 1, "maximum": u32::MAX});
+    let audio = json!({
+        "type": "object",
+        "description": "Optional music features indexed by zero-based frame. Use null for an unavailable measurement; a formula needs only the measurements it references.",
+        "propertyNames": {"pattern": "^(0|[1-9][0-9]{0,3})$"},
+        "additionalProperties": {
+            "type": "object", "required": ["bpm", "beat", "volume", "pitch"],
+            "additionalProperties": false,
+            "properties": {
+                "bpm": {"type": ["number", "null"]},
+                "beat": {"type": ["boolean", "null"]},
+                "volume": {"type": ["number", "null"], "description": "RMS amplitude."},
+                "pitch": {"type": ["number", "null"], "description": "Fundamental frequency in Hz."}
+            }
+        }
+    });
     json!({"tools": [
         {
             "name": "animation_schedule_parse",
@@ -167,7 +224,8 @@ fn tools() -> Value {
                 "type": "object", "required": ["schedule", "frame"], "additionalProperties": false,
                 "properties": {
                     "frame": frame,
-                    "schedule": schedule
+                    "schedule": schedule,
+                    "audio": audio
                 }
             }
         },
@@ -185,7 +243,8 @@ fn tools() -> Value {
                     "fps_numerator": positive_u32,
                     "fps_denominator": positive_u32,
                     "width": positive_u32,
-                    "height": positive_u32
+                    "height": positive_u32,
+                    "audio": audio
                 }
             }
         }
@@ -246,8 +305,23 @@ fn dispatch(message: Value) -> Option<Value> {
         Some("ping") => json!({}),
         Some("tools/list") => tools(),
         Some("tools/call") => {
-            let Ok(call) = serde_json::from_value::<ToolCall>(params) else {
+            let Ok(mut call) = serde_json::from_value::<ToolCall>(params) else {
                 return Some(invalid_params());
+            };
+            let audio = if matches!(
+                call.name.as_str(),
+                "animation_schedule_sample" | "animation_schedule_preview"
+            ) {
+                match call.arguments.remove("audio").map(decode_audio).transpose() {
+                    Ok(audio) => audio,
+                    Err(data) => {
+                        let mut error = invalid_params();
+                        error["error"]["data"] = data;
+                        return Some(error);
+                    }
+                }
+            } else {
+                None
             };
             match call.name.as_str() {
                 "animation_schedule_parse" => {
@@ -271,7 +345,8 @@ fn dispatch(message: Value) -> Option<Value> {
                     let result = serde_json::from_value::<Schedule>(Value::Object(args.schedule))
                         .map_err(|error| error.to_string())
                         .and_then(|schedule| {
-                            sample(&schedule, args.frame).map_err(|error| error.to_string())
+                            sample_frame(&schedule, args.frame, audio.as_ref())
+                                .map_err(|error| error.to_string())
                         });
                     content(result)
                 }
@@ -281,7 +356,7 @@ fn dispatch(message: Value) -> Option<Value> {
                     else {
                         return Some(invalid_params());
                     };
-                    content(preview(args))
+                    content(preview(args, audio.as_ref()))
                 }
                 _ => return Some(invalid_params()),
             }

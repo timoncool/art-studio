@@ -94,6 +94,9 @@ pub struct Capabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hires_profile: Option<HiresProfile>,
     pub mask: MaskSupport,
+    /// How many separately prompted masks a fill may use in one run; zero means unsupported.
+    #[serde(default)]
+    pub max_region_conditions: u8,
     pub edit_by_words: bool,
     /// How many reference pictures a request may carry.
     pub references: u8,
@@ -375,6 +378,17 @@ mod tests {
         let published = serde_json::to_value(&caps).unwrap();
         assert_eq!(published["hires_profile"], serde_json::json!({ "scale": 1.5, "denoise": 0.5, "steps": 8 }));
         assert_eq!(serde_json::from_value::<Capabilities>(published).unwrap(), caps);
+    }
+
+    #[test]
+    fn region_conditions_default_to_unsupported_in_old_manifests() {
+        let caps = Capabilities { max_region_conditions: 2, ..Default::default() };
+        let mut wire = serde_json::to_value(&caps).unwrap();
+        assert_eq!(wire["max_region_conditions"], 2);
+        assert_eq!(serde_json::from_value::<Capabilities>(wire.clone()).unwrap(), caps);
+        wire.as_object_mut().unwrap().remove("max_region_conditions");
+        let legacy = serde_json::from_value::<Capabilities>(wire).unwrap();
+        assert_eq!(legacy.max_region_conditions, 0);
     }
 
     #[test]

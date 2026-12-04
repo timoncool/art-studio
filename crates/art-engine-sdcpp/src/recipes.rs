@@ -219,6 +219,8 @@ fn family_of(recipe: &Recipe, checked: &Verified) -> Family {
         refine: checked.refine && !recipe.disabled("img2img"),
         max_refine_strength: Some(crate::MAX_REFINE_STRENGTH),
         mask: if checked.mask && !recipe.disabled("mask_image") { MaskSupport::Native } else { MaskSupport::None },
+        // sdcpp-c-1 maps only one prompt and one inpaint mask.
+        max_region_conditions: 0,
         lora: checked.lora,
         references: checked.references,
         edit_by_words: checked.edit_by_words,

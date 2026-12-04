@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use art_plugin_animation::{
-    sample, Channel, Interpolation, Keyframe, PromptKeyframe, Schedule, ScheduleError,
+    sample, sample_with_audio, AudioFeatures, AudioTrack, Channel, Interpolation, Keyframe,
+    PromptKeyframe, Schedule, ScheduleError,
 };
 use serde_json::json;
 
@@ -271,7 +272,7 @@ fn rejects_bad_bezier_coordinates_and_unsupported_wire_syntax() {
         ("step", Interpolation::Step),
     ] {
         let wire = json!({"type": mode});
-        assert_eq!(serde_json::to_value(interpolation).unwrap(), wire);
+        assert_eq!(serde_json::to_value(&interpolation).unwrap(), wire);
         assert_eq!(
             serde_json::from_value::<Interpolation>(wire).unwrap(),
             interpolation
@@ -281,4 +282,153 @@ fn rejects_bad_bezier_coordinates_and_unsupported_wire_syntax() {
         )
         .is_err());
     }
+}
+
+#[test]
+fn formula_uses_segment_inputs_without_changing_exact_keys() {
+    let mut schedule = schedule();
+    schedule.tracks.insert(
+        Channel::Angle,
+        vec![
+            key(
+                4,
+                -0.0,
+                Interpolation::Formula {
+                    expression: "start_value + (end_value - start_value) * t * t + frame \
+                                 - start_frame + end_frame / -2e0"
+                        .into(),
+                },
+            ),
+            key(12, 20.0, Interpolation::Linear),
+        ],
+    );
+    for frame in [0, 4] {
+        assert_eq!(
+            sample(&schedule, frame).unwrap().angle_degrees.to_bits(),
+            (-0.0_f64).to_bits()
+        );
+    }
+    assert_eq!(sample(&schedule, 8).unwrap().angle_degrees, 3.0);
+    for frame in [12, 59] {
+        assert_eq!(sample(&schedule, frame).unwrap().angle_degrees, 20.0);
+    }
+}
+
+#[test]
+fn formula_reports_validation_and_runtime_errors_at_the_relevant_frames() {
+    let make_schedule = |expression: &str| {
+        let mut schedule = schedule();
+        schedule.tracks.insert(
+            Channel::Zoom,
+            vec![
+                key(
+                    4,
+                    1.0,
+                    Interpolation::Formula {
+                        expression: expression.into(),
+                    },
+                ),
+                key(12, 2.0, Interpolation::Linear),
+            ],
+        );
+        schedule
+    };
+    for (expression, reason) in [
+        ("unknown + t".to_owned(), "unknown name"),
+        ("sin(t)".to_owned(), "unknown name"),
+        ("1 +".to_owned(), "expected"),
+        (format!("{}t{}", "(".repeat(32), ")".repeat(32)), "nesting"),
+        (format!("{}1", "1+".repeat(80)), "instructions"),
+        (format!("{}1", " ".repeat(1024)), "bytes"),
+    ] {
+        let schedule = make_schedule(&expression);
+        for result in [
+            sample(&schedule, 4),
+            sample_with_audio(&schedule, 4, &AudioTrack::new()),
+        ] {
+            assert!(matches!(
+                result,
+                Err(ScheduleError::Formula { channel: Channel::Zoom, frame: 4, detail })
+                    if detail.contains(reason)
+            ));
+        }
+    }
+    for (expression, reason) in [
+        ("1 / (t - .5)", "division by zero"),
+        ("1e308 * 2", "non-finite"),
+    ] {
+        let schedule = make_schedule(expression);
+        schedule.validate().unwrap();
+        assert_eq!(sample(&schedule, 4).unwrap().zoom, 1.0);
+        assert!(matches!(
+            sample(&schedule, 8),
+            Err(ScheduleError::Formula { channel: Channel::Zoom, frame: 8, detail })
+                if detail.contains(reason)
+        ));
+    }
+    for expression in ["0", "-1", "1000001"] {
+        assert_eq!(
+            sample(&make_schedule(expression), 8),
+            Err(ScheduleError::TrackValue {
+                channel: Channel::Zoom,
+                frame: 8,
+            })
+        );
+    }
+}
+
+#[test]
+fn formula_music_uses_exact_frame_features_in_the_sampler() {
+    let interpolation = json!({
+        "type": "formula", "expression": "bpm / 60 + beat + volume * pitch"
+    });
+    let schedule: Schedule = serde_json::from_value(json!({
+        "max_frames": 10, "prompts": [],
+        "tracks": {"angle": [
+            {"frame": 0, "value": 0, "interpolation": interpolation},
+            {"frame": 8, "value": 8}
+        ]}
+    }))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&schedule).unwrap()["tracks"]["angle"][0]["interpolation"],
+        interpolation
+    );
+    assert!(serde_json::from_value::<Interpolation>(
+        json!({"type": "formula", "expression": "t", "unused": true})
+    )
+    .is_err());
+
+    let mut audio = AudioTrack::from([(
+        4,
+        AudioFeatures {
+            bpm: Some(120.0),
+            beat: Some(true),
+            volume: Some(0.25),
+            pitch: Some(16.0),
+        },
+    )]);
+    assert_eq!(
+        sample_with_audio(&schedule, 4, &audio).unwrap().angle_degrees,
+        7.0
+    );
+    assert_eq!(sample(&schedule, 0).unwrap().angle_degrees, 0.0);
+    assert!(matches!(
+        sample_with_audio(&schedule, 5, &audio),
+        Err(ScheduleError::Formula { channel: Channel::Angle, frame: 5, detail })
+            if detail.contains("missing audio")
+    ));
+
+    audio.get_mut(&4).unwrap().pitch = Some(f64::INFINITY);
+    assert!(matches!(
+        sample_with_audio(&schedule, 4, &audio),
+        Err(ScheduleError::Formula { channel: Channel::Angle, frame: 4, detail })
+            if detail.contains("non-finite")
+    ));
+
+    audio.insert(10_000, audio[&4]);
+    assert_eq!(
+        sample_with_audio(&schedule, 0, &audio),
+        Err(ScheduleError::AudioFrame(10_000))
+    );
 }

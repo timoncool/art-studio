@@ -5,7 +5,8 @@ use std::num::NonZeroU32;
 use thiserror::Error;
 
 use crate::render_plan::RenderPlan;
-use crate::{sample, FrameSample, Schedule, ScheduleError};
+use crate::schedule::{sample_validated_frame, validate_audio};
+use crate::{AudioTrack, FrameSample, Schedule, ScheduleError};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum PreviewSequenceError {
@@ -27,28 +28,37 @@ pub struct PreviewFrame {
 pub struct PreviewSequence<'a> {
     schedule: &'a Schedule,
     plan: RenderPlan,
+    audio: Option<&'a AudioTrack>,
 }
 
 impl<'a> PreviewSequence<'a> {
     pub fn new(schedule: &'a Schedule, plan: RenderPlan) -> Result<Self, PreviewSequenceError> {
+        Self::new_with_audio(schedule, plan, None)
+    }
+
+    /// Use optional frame-aligned measurements for formulas in the preview.
+    pub fn new_with_audio(
+        schedule: &'a Schedule,
+        plan: RenderPlan,
+        audio: Option<&'a AudioTrack>,
+    ) -> Result<Self, PreviewSequenceError> {
         schedule.validate()?;
+        validate_audio(audio)?;
         if schedule.max_frames != plan.frame_count() {
             return Err(PreviewSequenceError::FrameCount {
                 planned: plan.frame_count(),
                 scheduled: schedule.max_frames,
             });
         }
-        Ok(Self { schedule, plan })
+        Ok(Self {
+            schedule,
+            plan,
+            audio,
+        })
     }
 
     pub fn frame(&self, index: u32) -> Result<PreviewFrame, ScheduleError> {
-        if !self.plan.sample_frames().contains(&index) {
-            return Err(ScheduleError::SampleFrame {
-                frame: index,
-                max_frames: self.plan.frame_count(),
-            });
-        }
-        let sample = sample(self.schedule, index)?;
+        let sample = sample_validated_frame(self.schedule, index, self.audio)?;
         let rate = self.plan.frame_rate();
         let ticks_per_frame = u64::from(rate.denominator.get());
         let start = u64::from(sample.frame) * ticks_per_frame;
@@ -71,7 +81,9 @@ impl<'a> PreviewSequence<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{parse_deforum, render_plan::FrameRate};
+    use crate::formula::PARSE_COUNT;
+    use crate::schedule::LAST_FRAME;
+    use crate::{parse_deforum, render_plan::FrameRate, sample, Channel, Interpolation, Keyframe};
     use serde_json::json;
 
     fn three_key_schedule() -> Schedule {
@@ -126,6 +138,41 @@ mod tests {
                 max_frames: 60
             })
         );
+    }
+
+    #[test]
+    fn dense_formula_preview_validates_once_and_does_not_reparse_exact_keys() {
+        let frame_count = LAST_FRAME + 1;
+        let schedule = Schedule {
+            max_frames: frame_count,
+            tracks: [(
+                Channel::Angle,
+                (0..frame_count)
+                    .map(|frame| Keyframe {
+                        frame,
+                        value: -f64::from(frame),
+                        interpolation: Interpolation::Formula {
+                            expression: "bpm / 60".into(),
+                        },
+                    })
+                    .collect(),
+            )]
+            .into(),
+            prompts: Vec::new(),
+        };
+        let rate = FrameRate::new(24, 1).unwrap();
+        let plan = RenderPlan::new(&schedule, rate, 1, 1).unwrap();
+        let before = PARSE_COUNT.with(|count| count.get());
+        let sequence = PreviewSequence::new(&schedule, plan).unwrap();
+        let after_validation = PARSE_COUNT.with(|count| count.get());
+        assert_eq!(after_validation - before, frame_count as usize);
+        assert_eq!(sequence.frames().len(), frame_count as usize);
+        for (index, frame) in (0..frame_count).zip(sequence.frames()) {
+            let sample = frame.unwrap().sample;
+            assert_eq!(sample.frame, index);
+            assert_eq!(sample.angle_degrees.to_bits(), (-f64::from(index)).to_bits());
+            assert_eq!(PARSE_COUNT.with(|count| count.get()), after_validation);
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! Deterministic CPU sampling for the Animation plugin.
 
 mod deforum;
+mod formula;
 mod mcp;
 mod parseq;
 pub(crate) mod preview_sequence;
@@ -14,5 +15,6 @@ pub use preview_sequence::{PreviewFrame, PreviewSequence, PreviewSequenceError};
 pub use render_plan::{FrameRate, RenderPlan, RenderPlanError};
 
 pub use schedule::{
-    sample, Channel, FrameSample, Interpolation, Keyframe, PromptKeyframe, Schedule, ScheduleError,
+    sample, sample_with_audio, AudioFeatures, AudioTrack, Channel, FrameSample, Interpolation,
+    Keyframe, PromptKeyframe, Schedule, ScheduleError,
 };

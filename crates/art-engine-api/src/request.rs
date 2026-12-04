@@ -26,6 +26,8 @@ pub struct Request {
     pub scheduler: Option<String>,
     pub source: Option<Source>,
     pub mask: Option<Mask>,
+    /// Separately prompted masks for one fill, used instead of `mask`.
+    pub region_conditions: Vec<RegionCondition>,
     pub references: Vec<Reference>,
     pub control: Vec<Control>,
     pub loras: Vec<Lora>,
@@ -51,6 +53,7 @@ impl Request {
             scheduler: None,
             source: None,
             mask: None,
+            region_conditions: Vec::new(),
             references: Vec::new(),
             control: Vec::new(),
             loras: Vec::new(),
@@ -58,6 +61,10 @@ impl Request {
             preview_every: 0,
             raw: Map::new(),
         }
+    }
+
+    pub fn add_region_condition(&mut self, mask: Mask, prompt: impl Into<String>) {
+        self.region_conditions.push(RegionCondition { mask, prompt: prompt.into() });
     }
 }
 
@@ -68,7 +75,7 @@ pub enum Operation {
     Create,
     /// A picture from `source`, changed by `source.strength`.
     Refine,
-    /// The masked region of `source` redrawn.
+    /// The masked regions of `source` redrawn.
     Fill,
     /// `source` changed by the prompt's words, with `references`.
     Edit,
@@ -87,6 +94,24 @@ pub struct Source {
 #[derive(Clone, Debug)]
 pub struct Mask {
     pub image: Pixels,
+}
+
+/// One mask and its own prompt in a regional fill.
+///
+/// ```
+/// use art_engine_api::{Operation, RegionCondition, Request};
+///
+/// fn prompts(regions: &[RegionCondition]) -> Vec<&str> {
+///     regions.iter().map(|region| region.prompt.as_str()).collect()
+/// }
+///
+/// let request = Request::new("adapter-family", Operation::Fill, "garden", 64, 64, 4, 1);
+/// assert!(prompts(&request.region_conditions).is_empty());
+/// ```
+#[derive(Clone, Debug)]
+pub struct RegionCondition {
+    pub mask: Mask,
+    pub prompt: String,
 }
 
 #[derive(Clone, Debug)]
