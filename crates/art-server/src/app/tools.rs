@@ -1,5 +1,6 @@
 //! Shared application tools, route execution, journaling and window/agent coordination.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -55,8 +56,8 @@ pub(crate) async fn with_api<R>(api: Router, request: impl std::future::Future<O
     API.scope(api, request).await
 }
 
-/// The skill an agent reads, served as a resource and a prompt.
-pub(crate) const SKILL: &str = include_str!("../../../../docs/mcp-skill.md");
+const AUTHORED_SKILL: &str = include_str!("../../../../docs/mcp-skill.md");
+pub(crate) use skill as SKILL;
 pub(crate) const SKILL_URI: &str = "studio://skill";
 /// Answers longer than this are cut: more than an agent reads in one call.
 pub(crate) const LIMIT: usize = 60_000;
@@ -167,6 +168,28 @@ pub(crate) fn app_version() -> &'static str {
 
 pub(crate) fn tools() -> &'static [Tool] {
     catalog::tools()
+}
+
+/// The skill an agent reads, served as a resource and a prompt.
+pub(crate) fn skill() -> &'static str {
+    static RENDERED: OnceLock<String> = OnceLock::new();
+    RENDERED.get_or_init(|| render_skill(AUTHORED_SKILL, tools()))
+}
+
+fn render_skill(authored: &str, registry: &[Tool]) -> String {
+    let missing: BTreeSet<_> = registry
+        .iter()
+        .map(|tool| tool.name)
+        .filter(|name| !authored.contains(&format!("`{name}`")))
+        .collect();
+    let mut markdown = authored.to_owned();
+    if !missing.is_empty() {
+        markdown.push_str("\n\n## Additional MCP commands\n\nSee `tools/list` for argument schemas.\n\n");
+        for name in missing {
+            markdown.push_str(&format!("- `{name}`\n"));
+        }
+    }
+    markdown
 }
 
 /// Cuts an answer to what an agent reads in one go, and says how to get the rest.

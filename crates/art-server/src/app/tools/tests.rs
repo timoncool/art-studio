@@ -217,13 +217,35 @@ fn the_window_has_words_for_every_journaled_change() {
 }
 
 #[test]
+fn the_skill_appends_only_missing_commands_in_name_order() {
+    let authored = "# Recipes\n\nStart with `studio_status`.\n";
+    let template = &tools()[0];
+    let registry = ["synthetic_zebra", "synthetic_apple", "studio_status"].map(|name| Tool {
+        name,
+        description: template.description,
+        schema: template.schema,
+        call: template.call,
+    });
+
+    let rendered = render_skill(authored, &registry);
+    let appendix = rendered.strip_prefix(authored).unwrap();
+    assert!(appendix.contains("`tools/list`"));
+    let commands: Vec<_> = appendix.lines().filter(|line| line.starts_with("- ")).collect();
+    assert_eq!(commands, ["- `synthetic_apple`", "- `synthetic_zebra`"]);
+    assert!(!appendix.contains("`studio_status`"));
+    assert_eq!(render_skill(authored, &registry[2..]), authored);
+}
+
+#[test]
 fn every_tool_is_in_the_skill() {
+    let rendered = skill();
+    assert!(rendered.starts_with(AUTHORED_SKILL));
     let missing: Vec<&str> = tools()
         .iter()
         .map(|tool| tool.name)
-        .filter(|name| !SKILL.contains(&format!("`{name}`")))
+        .filter(|name| !rendered.contains(&format!("`{name}`")))
         .collect();
-    assert!(missing.is_empty(), "docs/mcp-skill.md does not name {missing:?}");
+    assert!(missing.is_empty(), "The rendered skill does not name {missing:?}");
 }
 
 #[test]

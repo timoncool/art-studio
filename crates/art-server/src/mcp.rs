@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use crate::app::agent::{
     annotations, app_version, cut, guides, name_agent, resource, run_for_agent, seen, tools, validate_mcp_scene, Answer,
-    with_api, PoseValidation, LIMIT, SKILL, SKILL_URI,
+    with_api, PoseValidation, LIMIT, SKILL as skill, SKILL_URI,
 };
 
 const STUDIO: &str = "Art Studio";
@@ -336,7 +336,7 @@ async fn handle_message(headers: HeaderMap, body: axum::body::Bytes) -> Response
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
             let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
             let text = match name {
-                "studio" => Some(SKILL.to_string()),
+                "studio" => Some(skill().to_string()),
                 other => guides::prompt(other, &arguments),
             };
             match text {
@@ -462,8 +462,16 @@ mod tests {
     async fn discovery_resources_and_window_images_keep_the_protocol_envelope() {
         let init = request("initialize", json!({"protocolVersion":"2025-11-25"})).await;
         assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
-        let skill = request("resources/read", json!({"uri":SKILL_URI})).await;
-        assert_eq!(skill["result"]["contents"][0]["text"], SKILL);
+        let resource = request("resources/read", json!({"uri":SKILL_URI})).await;
+        let content = &resource["result"]["contents"][0];
+        assert_eq!(content["uri"], SKILL_URI);
+        assert_eq!(content["mimeType"], "text/markdown");
+        let prompt = request("prompts/get", json!({"name":"studio"})).await;
+        let message = &prompt["result"]["messages"][0];
+        assert_eq!(message["role"], "user");
+        assert_eq!(message["content"]["type"], "text");
+        assert_eq!(content["text"], skill());
+        assert_eq!(message["content"]["text"], content["text"]);
         let unknown = request("tools/call", json!({"name":"unknown"})).await;
         assert_eq!(unknown["error"]["code"], -32602);
         let response = window_reply(json!(8), json!({"image":"YWJj","mime":"image/jpeg","text":"Screen"}));

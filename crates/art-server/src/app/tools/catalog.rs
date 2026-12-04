@@ -428,7 +428,7 @@ pub(super) fn ids(what: &str) -> Value {
 /// A resource by its uri: its type and its text.
 pub(crate) fn resource(uri: &str) -> Option<(&'static str, String)> {
     match uri {
-        SKILL_URI => Some(("text/markdown", SKILL.to_string())),
+        SKILL_URI => Some(("text/markdown", skill().to_string())),
         _ => uri
             .strip_prefix(guides::GUIDE_URI)
             .and_then(guides::guide)
