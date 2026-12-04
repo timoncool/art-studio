@@ -3,9 +3,9 @@ import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Aperture, Images } from "lucide-react";
 import framePreviews from "../../../data/frame-previews.json";
-import { useCreate } from "../createStore";
+import { basePlanForLaunch, useCreate } from "../createStore";
 import { wordsStops } from "../launch";
-import { problemsOf, useSections } from "../sections";
+import { problemsOf, SECTIONS, useSections } from "../sections";
 import { GROUPS, applyFrame, lightVariants, optionsOf, readFrame, type Group, type Option } from "./frame";
 import { stripComments } from "./syntax";
 import { nearestPalette } from "./palette";
@@ -44,11 +44,11 @@ export default function FrameCard({ value, onChange, previews }: {
   useEffect(() => { latest.current = value; }, [value]);
   const submitting = useCreate((s) => s.submitting);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
-  const plan = useCreate((s) => s.plan);
+  const plan = useCreate(basePlanForLaunch);
   const prompt = useCreate((s) => stripComments(s.prompt));
   const queueSameSeed = useCreate((s) => s.queueSameSeed);
   useSections((s) => s.revision);
-  const stops = wordsStops({ model, prompt, plan, sections: problemsOf(model) });
+  const stops = wordsStops({ model, prompt, plan, sections: problemsOf(model, SECTIONS.filter((section) => section.id !== "grid")) });
   const lightsReason = stops.length ? stops.map((problem) => t(problem.words.key, problem.words.values ?? {})).join("; ") : null;
   const fourLights = async () => {
     setFailure(null);

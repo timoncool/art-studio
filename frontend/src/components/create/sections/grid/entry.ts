@@ -14,7 +14,8 @@ export function showComparison(): void {
  * panel open on it and the focus there. A field that is already an axis gets the focus back.
  */
 export function compare(what: What, field = "", values: unknown[] = []): void {
-  const given = [...new Set(values.filter((value) => value !== null && value !== undefined && value !== "").map(String))];
+  const raw = what === "value" && field.startsWith("raw.");
+  const given = [...new Set(values.filter((value) => value != null && (value !== "" || raw)).map(String))];
   useGrid.getState().add(what, field, given);
   showComparison();
 }

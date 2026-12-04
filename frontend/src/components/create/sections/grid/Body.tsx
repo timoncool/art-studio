@@ -5,11 +5,13 @@ import type { ModelCard } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
 import { axisCount, cellCount, rangeValues } from "../../../../lib/grids";
 import Hint from "../../../Hint";
-import { useCreate } from "../../createStore";
+import { currentGridPlan, useCreate } from "../../createStore";
 import { span } from "../../launch";
+import { useSections } from "../../sections";
 import { useLora } from "../lora/store";
 import { fieldsNow, promptNow } from "./fields";
-import { axisOf, canAddAxis, fragmentsOf, type Draft, type Field, type What } from "./logic";
+import { planProblems } from "./index";
+import { axisOf, canAddAxis, fragmentsOf, isNumeric, rawTextLabel, type Draft, type Field, type What } from "./logic";
 import { EMPTY_FOCUS, useGrid } from "./store";
 import "./grid.css";
 
@@ -25,23 +27,28 @@ function fromChoice(choice: string): Partial<Draft> {
 }
 
 /** Values as chips: Enter adds what is typed; for numbers a comma or a space also separates, and a pasted list is split. */
-function Chips({ values, onChange, numbers, label, placeholder, focus }: {
+function Chips({ values, onChange, numbers, label, placeholder, focus, textKind }: {
   values: string[]; onChange: (values: string[]) => void; numbers: boolean; label: string; placeholder: string; focus: boolean;
+  textKind?: "required" | "optional";
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { if (focus) input.current?.focus(); }, [focus]);
-  const split = (typed: string) => (numbers ? typed.split(/[,;\s]+/) : [typed]).map((one) => one.trim()).filter(Boolean);
+  const split = (typed: string) => textKind
+    ? [typed]
+    : (numbers ? typed.split(/[,;\s]+/) : [typed]).map((one) => one.trim()).filter(Boolean);
+  const canAdd = textKind === "optional" || text.trim() !== "";
   const add = (typed: string) => {
     const more = split(typed).filter((one) => !values.includes(one));
     if (more.length) onChange([...values, ...more]);
     setText("");
   };
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter" || (numbers && event.key === ",")) {
       event.preventDefault();
-      if (text.trim()) add(text);
+      if (canAdd) add(text);
     } else if (event.key === "Backspace" && text === "" && values.length) {
       onChange(values.slice(0, -1));
     }
@@ -53,15 +60,19 @@ function Chips({ values, onChange, numbers, label, placeholder, focus }: {
   };
   return (
     <div className="gr-chips">
-      {values.map((value) => (
-        <span key={value} className="gr-chip">
-          <span className={numbers ? "mono" : undefined}>{value}</span>
-          <button type="button" className="gr-x" aria-label={t("grid.removeValue", { value })} onClick={() => onChange(values.filter((one) => one !== value))}><X size={12} /></button>
-        </span>
-      ))}
+      {values.map((value) => {
+        const shown = textKind ? rawTextLabel(value) : value;
+        return (
+          <span key={value} className="gr-chip">
+            <span className={textKind ? "gr-text-value" : numbers ? "mono" : undefined}>{shown}</span>
+            <button type="button" className="gr-x" aria-label={t("grid.removeValue", { value: shown })} onClick={() => onChange(values.filter((one) => one !== value))}><X size={12} /></button>
+          </span>
+        );
+      })}
       <input ref={input} className="gr-type" value={text} aria-label={label} placeholder={values.length ? "" : placeholder}
         inputMode={numbers ? "decimal" : undefined} onChange={(event) => setText(event.target.value)} onKeyDown={onKey} onPaste={onPaste}
-        onBlur={() => { if (text.trim()) add(text); }} />
+        onBlur={() => { if (!textKind && text.trim()) add(text); }} />
+      {textKind && <button type="button" className="cr-chip cr-small" disabled={!canAdd || values.includes(text)} onClick={() => add(text)}>{t("lora.picker.add")}</button>}
     </div>
   );
 }
@@ -89,12 +100,14 @@ function RangeEditor({ draft, focus }: { draft: Draft; focus: boolean }) {
   );
 }
 
-function Checks({ names, chosen, onChange, label }: { names: { id: string; name: string; note?: string }[]; chosen: string[]; onChange: (chosen: string[]) => void; label: string }) {
+function Checks({ names, chosen, onChange, label, focus }: { names: { id: string; name: string; note?: string }[]; chosen: string[]; onChange: (chosen: string[]) => void; label: string; focus?: boolean }) {
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (focus) first.current?.focus(); }, [focus]);
   return (
     <fieldset className="gr-checks" aria-label={label}>
-      {names.map((one) => (
+      {names.map((one, index) => (
         <label key={one.id} className="gr-check">
-          <input type="checkbox" checked={chosen.includes(one.id)} onChange={(event) => onChange(event.target.checked ? [...chosen, one.id] : chosen.filter((id) => id !== one.id))} />
+          <input ref={index === 0 ? first : undefined} type="checkbox" checked={chosen.includes(one.id)} onChange={(event) => onChange(event.target.checked ? [...chosen, one.id] : chosen.filter((id) => id !== one.id))} />
           <span>{one.name}</span>
           {one.note && <small className="cr-muted">{one.note}</small>}
         </label>
@@ -103,11 +116,13 @@ function Checks({ names, chosen, onChange, label }: { names: { id: string; name:
   );
 }
 
-function Values({ draft, field, model, focus }: { draft: Draft; field: Field | undefined; model: ModelCard | undefined; focus: boolean }) {
+function Values({ draft, field, model, focus, invalid }: { draft: Draft; field: Field | undefined; model: ModelCard | undefined; focus: boolean; invalid: boolean }) {
   const { t } = useTranslation();
   const update = useGrid((s) => s.update);
   const models = useCreate((s) => s.models);
   const prompt = useCreate((s) => s.prompt);
+  const structured = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (focus) structured.current?.focus(); }, [focus]);
   const set = (values: string[]) => update(draft.id, { values });
   const listOrRange = (
     <div className="cr-seg" role="group" aria-label={t("grid.how")}>
@@ -164,17 +179,38 @@ function Values({ draft, field, model, focus }: { draft: Draft; field: Field | u
     );
   }
   if (!field) return null;
-  if (field.kind === "name") {
-    return <Checks label={t("grid.values")} chosen={draft.values} onChange={set} names={(field.names ?? []).map((name) => ({ id: name, name }))} />;
+  if (field.kind === "name" || field.kind === "choice") {
+    const names = field.kind === "name" ? field.names : field.param.choices;
+    return <Checks label={t("grid.values")} chosen={draft.values} onChange={set} names={names.map((name) => ({ id: name, name }))} focus={focus} />;
   }
-  if (field.kind === "size") {
-    return <Chips values={draft.values} onChange={set} numbers label={t("grid.values")} placeholder={t("grid.sizesHint")} focus={focus} />;
+  if (field.kind === "bool") {
+    const names = [{ id: "true", name: t("privacy.on") }, { id: "false", name: t("privacy.off") }];
+    return <Checks label={t("grid.values")} chosen={draft.values} onChange={set} names={names} focus={focus} />;
   }
+  if (isNumeric(field)) {
+    return (
+      <>
+        {listOrRange}
+        {draft.how === "range" ? <RangeEditor draft={draft} focus={focus} /> : <Chips values={draft.values} onChange={set} numbers label={t("grid.values")} placeholder={t("grid.numbersHint")} focus={focus} />}
+      </>
+    );
+  }
+  if (field.kind === "size" || field.kind === "text" || field.kind === "color") {
+    const placeholder = field.kind === "size" ? t("grid.sizesHint") : field.kind === "color" ? "#000000" : t("grid.values");
+    const textKind = field.kind === "text" ? (field.param.required ? "required" : "optional") : undefined;
+    return <Chips key={field.id} values={draft.values} onChange={set} numbers={field.kind === "size"} textKind={textKind} label={t("grid.values")} placeholder={placeholder} focus={focus} />;
+  }
+  const rect = { x: 0, y: 0, w: 1, h: 1 };
+  const example = field.kind === "multi_select" ? field.param.choices.slice(0, 1)
+    : field.kind === "palette" ? [{ color: "#000000", weight: 1 }]
+      : field.kind === "area" ? [rect] : rect;
   return (
-    <>
-      {listOrRange}
-      {draft.how === "range" ? <RangeEditor draft={draft} focus={focus} /> : <Chips values={draft.values} onChange={set} numbers label={t("grid.values")} placeholder={t("grid.numbersHint")} focus={focus} />}
-    </>
+    <label className="gr-what">
+      <span className="cr-muted">{t("prompts.wildcards.values")}</span>
+      <textarea ref={structured} className="cr-input gr-json mono" rows={3} aria-invalid={invalid}
+        value={draft.values.join("\n")} placeholder={JSON.stringify(example)} onChange={(event) => set(event.target.value.split("\n"))} />
+      {field.kind === "multi_select" && <small className="cr-muted">{field.param.choices.join(", ")}</small>}
+    </label>
   );
 }
 
@@ -225,7 +261,7 @@ function AxisCard({ draft, at, model, fields }: { draft: Draft; at: number; mode
           </optgroup>
         </select>
       </label>
-      <Values draft={draft} field={field} model={model} focus={focus} />
+      <Values draft={draft} field={field} model={model} focus={focus} invalid={"wrong" in made && made.wrong.key !== "grid.wrong.noValues"} />
       {"wrong" in made && (draft.values.length > 0 || draft.fragments.length > 0 || draft.find || draft.range.from) && (
         <div className="cr-note warn" role="alert">{t(made.wrong.key, made.wrong.values ?? {})}</div>
       )}
@@ -233,12 +269,19 @@ function AxisCard({ draft, at, model, fields }: { draft: Draft; at: number; mode
   );
 }
 
-function PlanLine() {
+function PlanLine({ model }: { model: ModelCard | undefined }) {
   const { t } = useTranslation();
-  const plan = useGrid((s) => s.plan);
-  if (plan.state === "idle") return null;
+  useSections((s) => s.revision + s.shown);
+  const plan = useCreate(currentGridPlan);
+  if (!plan) return null;
   if (plan.state === "asking") return <div className="cr-muted gr-line" aria-busy="true">{t("grid.plan.asking")}</div>;
-  if (plan.state === "refused") return null;
+  const problems = planProblems(plan, model).map(({ id, blocks, words, fix }) => (
+    <div key={id} className={blocks ? "cr-note warn" : "cr-note"} role={blocks ? "alert" : undefined}>
+      {t(words.key, words.values ?? {})}
+      {fix && <button type="button" className="cr-chip cr-small" onClick={fix.run}>{t(fix.words.key, fix.words.values ?? {})}</button>}
+    </div>
+  ));
+  if (plan.state === "refused") return <>{problems}</>;
   const { cells, seconds, seconds_unknown: unknown, vram_bytes: vram, model_loads: loads } = plan.plan;
   const time = span(seconds);
   const parts = [
@@ -247,7 +290,12 @@ function PlanLine() {
     vram > 0 ? t("grid.plan.memory", { size: fmtBytes(vram) }) : null,
     loads > 1 ? t("grid.plan.loads", { count: loads }) : null,
   ].filter(Boolean);
-  return <div className="gr-line gr-plan" role="status">{parts.join(" · ")}</div>;
+  return (
+    <>
+      <div className="gr-line gr-plan" role="status">{parts.join(" · ")}</div>
+      {problems}
+    </>
+  );
 }
 
 export default function Body({ model }: { model: ModelCard | undefined }) {
@@ -295,7 +343,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
       {total !== null && (
         <div className="gr-line gr-total mono">{t(drafts.some((draft) => draft.what === "value" && draft.field === "seed") ? "grid.totalSeeds" : "grid.total", { formula: counts.join(" × "), count: total })}</div>
       )}
-      {on && <PlanLine />}
+      {on && <PlanLine model={model} />}
     </div>
   );
 }

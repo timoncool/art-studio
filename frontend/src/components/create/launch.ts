@@ -61,7 +61,7 @@ export type LaunchState = {
   variation: Variation;
   model: ModelCard | undefined;
   prompt: string;
-  plan: PlanLine;
+  plan: PlanLine | null;
   sides: Sides;
   /** A refinement has the picture it starts from. */
   hasStart: boolean;
@@ -148,8 +148,8 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
     // a model that cannot run is refused by the plan too: that is one reason, not two
     if (!model || model.unavailable) return [...found, ...state.sections];
     // a refusal that names an asset is left to the section that said it, with its own fix; one no section said stays here
-    const said = plan.state === "refused" && !!plan.refusal.asset && state.sections.some((problem) => problem.blocks && problem.id.includes(`.${plan.refusal.asset}.`));
-    if (plan.state === "refused" && !said) {
+    const said = plan?.state === "refused" && !!plan.refusal.asset && state.sections.some((problem) => problem.blocks && problem.id.includes(`.${plan.refusal.asset}.`));
+    if (plan?.state === "refused" && !said) {
       const size = plan.refusal.alternative;
       const retry = plan.refusal.code === "missing_file" ? fixes.retryPlan : undefined;
       const fix = size
@@ -157,11 +157,11 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
         : retry ? { words: { key: "create.prompt.retry" } satisfies Words, run: retry } : undefined;
       add("refused", { key: "create.launch.problem.refused", values: { text: plan.text } }, fix);
     }
-    const memory = plan.state === "ok" ? plan.problems : [];
+    const memory = plan?.state === "ok" ? plan.problems : [];
     const { exit, word } = fixes;
     // the service names the memory that is short and the ways out; without them the refusal stays a plain one
     if (memory.length > 0 && exit && word) memory.forEach((problem, at) => found.push(memoryProblem(problem, at, word, exit)));
-    else if (plan.state === "ok" && plan.fit === "does_not_fit") add("does-not-fit", { key: "create.launch.problem.doesNotFit" }, anotherModel);
+    else if (plan?.state === "ok" && plan.fit === "does_not_fit") add("does-not-fit", { key: "create.launch.problem.doesNotFit" }, anotherModel);
   }
   return mode === "upscale" || mode === "extend" ? found : [...found, ...state.sections];
 }

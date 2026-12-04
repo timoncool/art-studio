@@ -6,6 +6,9 @@ import { art, type ModelCard, type ParamSpec } from "../../../lib/art";
 import Hint from "../../Hint";
 import { MAX_LOOPBACK_COUNT, useCreate } from "../createStore";
 import CompareButton from "../sections/grid/CompareButton";
+import { compare } from "../sections/grid/entry";
+import { openFieldMenu } from "../sections/grid/fieldMenuStore";
+import { isColor, isMultiSelect, isRect, isStructured, isSwatch, RECT_KEYS, rectFits, type Swatch } from "../sections/grid/logic";
 import { whole, type Rect } from "../sections/references/logic";
 import { shownOf } from "../taskViews";
 import { chooseQuality, chooseSeedMode, followAllDefault, followDefault, lockShownSeed, makeAllDefault, resetSettings, setLoop, takeSeed } from "./actions";
@@ -158,7 +161,9 @@ export function SeedRow({ onResize }: { onResize: () => void }) {
   );
 }
 
-function Switch({ model, param, label }: { model: ModelCard; param: ParamSpec; label: string }) {
+type RawControl = { model: ModelCard; param: ParamSpec; label: string; comparison: ReactNode };
+
+function Switch({ model, param, label, comparison }: RawControl) {
   const field = `raw.${param.key}` as FieldId;
   const { value, put } = useField(model, field);
   return (
@@ -167,12 +172,13 @@ function Switch({ model, param, label }: { model: ModelCard; param: ParamSpec; l
         <button type="button" role="switch" aria-checked={value === true} aria-label={label} className="cr-switch" onClick={() => put(value !== true)}><span className={`cr-tg${value === true ? " on" : ""}`} /></button>
         <span className="cr-label mono">{label}</span>
         <FieldDot model={model} field={field} />
+        {comparison}
       </div>
     </div>
   );
 }
 
-function Typed({ model, param, label }: { model: ModelCard; param: ParamSpec; label: string }) {
+function Typed({ model, param, label, comparison }: RawControl) {
   const { t } = useTranslation();
   const field = `raw.${param.key}` as FieldId;
   const { value, put } = useField(model, field);
@@ -188,7 +194,7 @@ function Typed({ model, param, label }: { model: ModelCard; param: ParamSpec; la
   };
   return (
     <div className="cr-field">
-      <div className="cr-field-head"><span className="cr-label mono">{label}</span><FieldDot model={model} field={field} /></div>
+      <div className="cr-field-head"><span className="cr-label mono">{label}</span><FieldDot model={model} field={field} />{comparison}</div>
       <input className="cr-input mono" type={numeric ? "number" : "text"} min={param.min ?? undefined} max={param.max ?? undefined} step={param.step ?? undefined} value={draft ?? (value == null ? "" : String(value))} aria-label={label} aria-invalid={refused !== null}
         onChange={(event) => typed(event.target.value)} onBlur={() => setDraft(null)} />
       {refused !== null && (
@@ -201,11 +207,9 @@ function Typed({ model, param, label }: { model: ModelCard; param: ParamSpec; la
 }
 
 const RECT_LABELS = { x: "create.side.left", y: "create.side.top", w: "prompts.style.param_width", h: "prompts.style.param_height" } as const;
-const RECT_KEYS = ["x", "y", "w", "h"] as const;
-
 function RectFields({ value, put }: { value: Rect; put: (rect: Rect) => void }) {
   const { t } = useTranslation();
-  const outside = value.w <= 0 || value.h <= 0 || value.x + value.w > 1 || value.y + value.h > 1;
+  const outside = !rectFits(value);
   return (
     <div className="cr-pair">
       {RECT_KEYS.map((key) => (
@@ -222,17 +226,7 @@ function RectFields({ value, put }: { value: Rect; put: (rect: Rect) => void }) 
   );
 }
 
-type Swatch = { color: string; weight: number };
-
-const isColor = (value: unknown): value is string => typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
-const isUnit = (value: unknown): value is number => typeof value === "number" && value >= 0 && value <= 1;
-const isRecord = (value: unknown): value is Record<string, unknown> => value != null && typeof value === "object" && !Array.isArray(value);
-const isRect = (value: unknown): value is Rect =>
-  isRecord(value) && Object.keys(value).length === RECT_KEYS.length && RECT_KEYS.every((key) => isUnit(value[key]));
-const isSwatch = (value: unknown): value is Swatch =>
-  isRecord(value) && Object.keys(value).length === 2 && isColor(value.color) && isUnit(value.weight);
-
-function Structured({ model, param, label }: { model: ModelCard; param: ParamSpec; label: string }) {
+function Structured({ model, param, label, comparison }: RawControl) {
   const { t } = useTranslation();
   const field: FieldId = `raw.${param.key}`;
   const { value, put, changed, own } = useField(model, field);
@@ -251,7 +245,7 @@ function Structured({ model, param, label }: { model: ModelCard; param: ParamSpe
   );
   switch (param.kind) {
     case "multi_select": {
-      if (value != null && (!Array.isArray(value) || !value.every((item) => typeof item === "string" && param.choices.includes(item)) || new Set(value).size !== value.length)) {
+      if (value != null && !isMultiSelect(value, param.choices)) {
         control = invalid;
         break;
       }
@@ -322,7 +316,7 @@ function Structured({ model, param, label }: { model: ModelCard; param: ParamSpe
   }
   return (
     <div className="cr-field">
-      <div className="cr-field-head"><span className="cr-label">{label}</span><FieldDot model={model} field={field} /></div>
+      <div className="cr-field-head"><span className="cr-label">{label}</span><FieldDot model={model} field={field} />{comparison}</div>
       {control}
     </div>
   );
@@ -332,7 +326,7 @@ function Structured({ model, param, label }: { model: ModelCard; param: ParamSpe
 function Param({ model, param, state, label, missing }: { model: ModelCard; param: ParamSpec; state: ReturnType<typeof paramAvailability>; label: string; missing: boolean }) {
   const { t, i18n } = useTranslation();
   const field: FieldId = `raw.${param.key}`;
-  const { follows } = useField(model, field);
+  const { follows, value, recommended } = useField(model, field);
   const language = i18n.resolvedLanguage ?? "en";
   if (state === "invalid") return <p className="cr-note warn" role="alert">{t("create.launch.problem.refused", { text: label })}</p>;
   const number = new Intl.NumberFormat(language, { maximumSignificantDigits: 21 });
@@ -358,35 +352,48 @@ function Param({ model, param, state, label, missing }: { model: ModelCard; para
     help.push(t("create.form.help.enabledWhen", { name, value: format(condition.equals) }));
   }
   const hint = help.filter(Boolean).join(" ");
+  const { min, max } = param;
+  const ranged = (param.kind === "int" || param.kind === "float") && min != null && max != null && min < max;
+  let compareValues = [value, recommended];
+  if (param.kind === "bool") compareValues = [true, false];
+  if (param.kind === "text") {
+    compareValues = param.required
+      ? compareValues.filter((entry) => typeof entry === "string" && entry.trim() !== "")
+      : [value == null ? "" : value, recommended];
+  }
+  if (isStructured(param.kind)) compareValues = compareValues.map((entry) => entry == null ? entry : JSON.stringify(entry));
+  const rawControl = { model, param, label, comparison: <CompareButton field={field} name={label} values={compareValues} /> };
   let control: ReactNode;
   switch (param.kind) {
     case "bool":
-      control = <Switch model={model} param={param} label={label} />;
+      control = <Switch {...rawControl} />;
       break;
     case "choice":
       control = <ChoiceField model={model} field={field} label={label} names={param.choices} />;
       break;
     case "int":
     case "float":
-      control = param.min != null && param.max != null && param.min < param.max
-        ? <RangeField model={model} field={field} label={label} min={param.min} max={param.max} step={param.step ?? (param.kind === "int" ? 1 : 0.1)} />
-        : <Typed model={model} param={param} label={label} />;
+      control = ranged
+        ? <RangeField model={model} field={field} label={label} min={min} max={max} step={param.step ?? (param.kind === "int" ? 1 : 0.1)} />
+        : <Typed {...rawControl} />;
       break;
     case "text":
-      control = <Typed model={model} param={param} label={label} />;
+      control = <Typed {...rawControl} />;
       break;
     case "multi_select":
     case "color":
     case "palette":
     case "rectangle":
     case "area":
-      control = <Structured model={model} param={param} label={label} />;
+      control = <Structured {...rawControl} />;
       break;
     default:
       return <p className="cr-note warn" role="alert">{t("create.launch.problem.refused", { text: label })}</p>;
   }
   return (
-    <fieldset className="min-w-0" disabled={state === "disabled"} aria-invalid={missing || undefined}>
+    <fieldset className="min-w-0" disabled={state === "disabled"} aria-invalid={missing || undefined}
+      onContextMenu={state !== "active" || param.kind === "choice" || ranged ? undefined
+        : (event) => openFieldMenu(event, [{ label: t("grid.compareField", { name: label }), run: () => compare("value", field, compareValues) }])}>
       {hint && <legend><Hint label={label} text={hint} /></legend>}
       {control}
       {missing && <p className="cr-note warn" role="alert">{t("setup.required")}</p>}

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronLeft, ChevronRight, Clock, Image as ImageIcon, MoreHorizontal, Play, RotateCcw, Square, TriangleAlert, X } from "lucide-react";
 import { art } from "../../../lib/art";
@@ -9,6 +9,7 @@ import Lightbox from "../../viewer/Lightbox";
 import type { LightboxItem } from "../../viewer/lightboxLogic";
 import { CREATE_STEPS } from "../../viewer/repeat";
 import { LaunchWorkActions } from "../LaunchParts";
+import { axisLabel } from "../sections/grid/logic";
 import { useMenu } from "../useMenu";
 import { useGrids } from "./gridsStore";
 import { moveIn } from "./tableKeys";
@@ -16,15 +17,17 @@ import "./grid.css";
 
 const live = (cell: GridCell) => cell.status === "queued" || cell.status === "running";
 
-function Cell({ cell, where, ratio, current, onOpen, onFocus }: {
-  cell: GridCell | null; where: string; ratio: number; current: boolean; onOpen: () => void; onFocus: () => void;
+function Cell({ cell, where, coordinate, descriptionId, ratio, current, onOpen, onFocus }: {
+  cell: GridCell | null; where: string; coordinate: string; descriptionId: string;
+  ratio: number; current: boolean; onOpen: () => void; onFocus: () => void;
 }) {
   const { t } = useTranslation();
   const style = { aspectRatio: String(ratio) };
   if (!cell) {
     return (
       <td className="gs-cell">
-        <span className="gs-tile empty" style={style} role="img" aria-label={`${where}: ${t("grid.cell.gone")}`} tabIndex={current ? 0 : -1} onFocus={onFocus} />
+        <span className="gs-tile empty" style={style} role="img" aria-label={coordinate} aria-describedby={descriptionId} tabIndex={current ? 0 : -1} onFocus={onFocus} />
+        <span id={descriptionId} hidden>{t("grid.cell.gone")}</span>
       </td>
     );
   }
@@ -32,10 +35,11 @@ function Cell({ cell, where, ratio, current, onOpen, onFocus }: {
   const done = cell.status === "done" && !!cell.work;
   const failed = cell.status === "failed";
   const reason = failed && cell.error_text ? cell.error_text : null;
+  const description = done ? t("grid.cell.open") : reason ? `${state}. ${reason}` : state;
   return (
     <td className="gs-cell" data-mcp-row={where}>
       <button type="button" className={`gs-tile${live(cell) ? " wait" : ""}${failed ? " bad" : ""}`} style={style} aria-disabled={!done}
-        tabIndex={current ? 0 : -1} aria-label={`${where}: ${done ? t("grid.cell.open") : reason ? `${state}. ${reason}` : state}`}
+        tabIndex={current ? 0 : -1} aria-label={coordinate} aria-describedby={descriptionId}
         onFocus={onFocus} onClick={() => { if (done) onOpen(); }}>
         {done ? <img src={art.thumbUrl(cell.work as string, 384)} alt="" loading="lazy" /> : (
           <span className="gs-state">
@@ -47,6 +51,7 @@ function Cell({ cell, where, ratio, current, onOpen, onFocus }: {
         )}
         {cell.status === "running" && <span className="gs-bar" style={{ width: `${Math.max(2, Math.min(100, cell.pct ?? 0))}%` }} />}
       </button>
+      <span id={descriptionId} hidden>{description}</span>
     </td>
   );
 }
@@ -54,8 +59,9 @@ function Cell({ cell, where, ratio, current, onOpen, onFocus }: {
 function Pages({ view, page }: { view: GridView; page: number }) {
   const { t } = useTranslation();
   const setPage = useGrids((s) => s.setPage);
-  const pages = view.labels[2] ?? [];
-  if (pages.length < 2) return null;
+  const labels = view.labels[2];
+  if (!labels || labels.length < 2) return null;
+  const pages = labels.map((label, index) => axisLabel(view.axes[2], label, index));
   const axis = view.axes[2] ? axisTitle(view.axes[2], t) : "";
   if (pages.length <= 5) {
     return (
@@ -144,7 +150,8 @@ function Actions({ view, page }: { view: GridView; page: number }) {
 
 /** The open grid in the middle of the screen: a table of its cells under the values of its axes. */
 export default function GridStage({ id }: { id: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const descriptionPrefix = useId();
   const view = useGrids((s) => s.views[id]);
   const page = useGrids((s) => s.page);
   const setPage = useGrids((s) => s.setPage);
@@ -174,7 +181,9 @@ export default function GridStage({ id }: { id: string }) {
   const pages = pageCount(view);
   const shown = Math.min(page, pages - 1);
   const laid = layoutPage(view, shown);
-  const columns = laid.columns.length;
+  const columnLabels = laid.columns.map((label, index) => axisLabel(view.axes[0], label, index));
+  const rowLabels = laid.rows.map((label, index) => axisLabel(view.axes[1], label, index));
+  const columns = columnLabels.length;
   const total = columns * laid.rows.length;
   const focused = Math.min(current, Math.max(0, total - 1));
   const { done, failed, total: cells } = progress(view);
@@ -191,7 +200,9 @@ export default function GridStage({ id }: { id: string }) {
     id: cell.work, prompt: cell.prompt ?? view.base.prompt ?? "", model: cell.model ?? view.base.model,
     width: cell.width ?? width, height: cell.height ?? height, steps: cell.steps, seed: cell.seed, group: view.id,
   }] : []));
-  const where = (row: number, column: number) => [laid.columns[column], laid.rows[row]].filter(Boolean).join(" × ");
+  const pageLabel = view.labels[2]?.[shown];
+  const pageTitle = pageLabel === undefined ? undefined : axisLabel(view.axes[2], pageLabel, shown);
+  const positionFormat = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language, { useGrouping: false });
   const onKey = (event: KeyboardEvent<HTMLTableElement>) => {
     if (event.key === "PageUp" || event.key === "PageDown") {
       if (pages < 2) return;
@@ -224,17 +235,30 @@ export default function GridStage({ id }: { id: string }) {
                 <span>{t("grid.place.columns")}: {axes[0]}</span>
                 {axes[1] && <span className="cr-muted">{t("grid.place.rows")}: {axes[1]}</span>}
               </th>
-              {laid.columns.map((label, at) => <th key={at} scope="col" className="gs-col" title={label}>{label}</th>)}
+              {columnLabels.map((label, at) => <th key={at} scope="col" className="gs-col" title={label}>{label}</th>)}
             </tr>
           </thead>
           <tbody>
-            {laid.rows.map((label, row) => (
+            {rowLabels.map((label, row) => (
               <tr key={row}>
                 <th scope="row" className="gs-row" title={label}>{label}</th>
                 {laid.cells[row].map((cell, column) => {
                   const at = row * columns + column;
+                  const positions = [column + 1];
+                  const labels = [columnLabels[column]];
+                  if (view.axes[1]) {
+                    positions.push(row + 1);
+                    labels.push(label);
+                  }
+                  if (pageTitle !== undefined) {
+                    positions.push(shown + 1);
+                    labels.push(pageTitle);
+                  }
+                  const where = labels.join(" × ");
+                  const coordinate = `[${positions.map(positionFormat.format).join(", ")}] ${where}`;
                   return (
-                    <Cell key={column} cell={cell} where={where(row, column)} ratio={ratioOf(cell)} current={at === focused}
+                    <Cell key={column} cell={cell} where={where} coordinate={coordinate} descriptionId={`${descriptionPrefix}-${shown}-${row}-${column}`}
+                      ratio={ratioOf(cell)} current={at === focused}
                       onFocus={() => setCurrent(at)} onOpen={() => cell?.work && setViewing(cell.work)} />
                   );
                 })}

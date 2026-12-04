@@ -19,7 +19,7 @@ import { applied, fromTask, fromWorks, lineageOf, queuedUnit, shownOf } from "./
 import { mergedTasks, summaryOf } from "./feedLogic";
 import { currentProjectId } from "../projects/current";
 import { usePromptHistory } from "../projects/historyStore";
-import { useGrid } from "./sections/grid/store";
+import { gridPlanKey, useGrid, type GridPlanLine } from "./sections/grid/store";
 import { fieldsNow, promptNow } from "./sections/grid/fields";
 import { axesOf, baseOf } from "./sections/grid/logic";
 import { useGrids } from "./grid/gridsStore";
@@ -104,6 +104,7 @@ type State = {
   activeTask: string | null;
   activeUnit: number;
   plan: PlanLine;
+  comparisonBasePlan: { key: string; line: PlanLine } | null;
   submitting: boolean;
   submitError: string | null;
   /** What the refused press carried beside its words (the code and the LoRA it names); empty when nothing was refused. */
@@ -206,10 +207,33 @@ function keptSize(state: State, patch: Partial<State>): Size | null {
   return !("aspect" in patch) && state.exactSize !== null && next !== undefined && sizeAccepted(state.exactSize, next.size) ? state.exactSize : null;
 }
 
+const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
+
 function recipeOf(state: State, size?: { width: number; height: number }): Recipe | null {
-  const model = state.models.find((card) => card.id === state.modelId);
+  const model = modelOf(state);
   if (!model || !stripComments(state.prompt).trim()) return null;
   return formRecipe(state, model, size);
+}
+
+export function basePlanForLaunch(state: State): PlanLine {
+  const { comparisonBasePlan } = state;
+  if (comparisonBasePlan && (state.plan.state === "idle" || state.plan.state === "asking") &&
+      comparisonBasePlan.key === JSON.stringify(recipeOf(state))) return comparisonBasePlan.line;
+  return state.plan;
+}
+
+function gridOrderOf(state: State, recipe = recipeOf(state)) {
+  const { on, drafts } = useGrid.getState();
+  if (!on || state.mode || !recipe) return null;
+  const made = axesOf(drafts, fieldsNow(modelOf(state)), stripComments(state.prompt).trim());
+  if (!("axes" in made)) return null;
+  const base = baseOf(recipe);
+  return { base, axes: made.axes, key: gridPlanKey(base, made.axes) };
+}
+
+export function currentGridPlan(state: State = useCreate.getState()): Exclude<GridPlanLine, { state: "idle" }> | null {
+  const { plan, planKey } = useGrid.getState();
+  return plan.state !== "idle" && gridOrderOf(state)?.key === planKey ? plan : null;
 }
 
 /** The recipe of the form as it stands, with whatever prompt it has: what a launch sends and what a preset keeps. */
@@ -366,7 +390,6 @@ export const useCreate = create<State>((set, get) => {
     }
     return null;
   };
-  const modelOf = (state: State) => state.models.find((card) => card.id === state.modelId);
   const switchModel = (before: State, patch: Partial<State>, quiet: boolean) => {
     const kept = useKept.getState();
     const typedBefore = kept.typed;
@@ -414,7 +437,8 @@ export const useCreate = create<State>((set, get) => {
     models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, steps: "", seed: "", negative: "", exactSize: null,
     budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false, loopbackCount: 1,
     setForm: (patch) => { set(patch); touchSections(); },
-    tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: false,
+    tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, comparisonBasePlan: null,
+    submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: false,
     tasksOpen: savedTasksOpen(), mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null, viewingCompare: false,
     variation: "slight", strength: REFINE.initial, start: null, held: null, notice: null,
@@ -481,11 +505,13 @@ export const useCreate = create<State>((set, get) => {
         const { plan, recipe: filled, problems, time_source: source } = await art.plan(recipe);
         if (!isCurrent()) return;
         const seconds = plan.seconds == null ? null : plan.seconds * (recipe.count ?? 1);
-        set({ plan: { state: "ok", fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems } });
+        const line: PlanLine = { state: "ok", fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems };
+        set({ plan: line, comparisonBasePlan: { key: JSON.stringify(recipe), line } });
       } catch (problem) {
         if (!isCurrent()) return;
         const refusal = problem instanceof ArtError ? { code: problem.code, ...problem.refusal } : {};
-        set({ plan: { state: "refused", text: message(problem), refusal } });
+        const line: PlanLine = { state: "refused", text: message(problem), refusal };
+        set({ plan: line, comparisonBasePlan: { key: JSON.stringify(recipe), line } });
       }
     },
     submit: async (size) => {
@@ -543,13 +569,25 @@ export const useCreate = create<State>((set, get) => {
           loopIteration.refuse(i18n.t("grid.on"));
           return false;
         }
-        const made = axesOf(grid.drafts, fieldsNow(model), promptNow());
-        if (!("axes" in made)) return false;
-        set({ submitting: true, submitError: null });
-        const view = await grid.launch(baseOf(recipe), made.axes, currentProjectId() ?? undefined);
-        set({ submitting: false });
-        if (view) useGrids.getState().made(view);
-        return view !== null;
+        if (state.submitting) return false;
+        const order = gridOrderOf(state, recipe);
+        if (!order) return false;
+        const { plan, planKey } = grid;
+        // The UI requires preflight; a direct press without a plan is still validated by POST /grids.
+        if (planKey === order.key && (plan.state !== "ok" || plan.plan.blocked.some(({ problems }) => problems.some((problem) => problem.blocks)))) return false;
+        set({ submitting: true, submitError: null, submitRefusal: {}, submitRefusalModel: null });
+        try {
+          const view = await grid.launch(order.base, order.axes, () => gridOrderOf(get())?.key === order.key, currentProjectId() ?? undefined);
+          if (!view) return false;
+          useGrids.getState().made(view);
+          return true;
+        } catch (problem) {
+          const refusal = i18n.t("grid.problem.refused", { detail: message(problem) });
+          set(({ submitError }) => ({ submitError: submitError ? `${submitError} · ${refusal}` : refusal }));
+          return false;
+        } finally {
+          set({ submitting: false });
+        }
       }
       if (loopIteration) {
         const variants = useVariants.getState();
@@ -727,6 +765,12 @@ export const useCreate = create<State>((set, get) => {
 
 useCreate.subscribe((state, before) => {
   if (state.activeTask !== before.activeTask || state.activeUnit !== before.activeUnit || state.viewing !== before.viewing) selectionRevision++;
+  // The debounced plan watches the section revision, including grid inputs not in the ordinary plan's dependencies.
+  if (useGrid.getState().on && (
+    state.budget !== before.budget || state.seed !== before.seed || state.raw !== before.raw ||
+    state.guidance !== before.guidance || state.sampler !== before.sampler || state.scheduler !== before.scheduler ||
+    (state.models !== before.models && modelOf(state) !== modelOf(before))
+  )) touchSections();
 });
 useGrids.subscribe((state, before) => {
   if (state.shown !== before.shown) selectionRevision++;

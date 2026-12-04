@@ -5,11 +5,11 @@ import { useCommands } from "../../lib/commands";
 import { openSettings } from "../../lib/settingsNav";
 import { heard } from "../../lib/keyStore";
 import { mainLabel, sameAsTask, type MainLabel } from "./createLogic";
-import { useCreate, type TaskView } from "./createStore";
+import { basePlanForLaunch, currentGridPlan, useCreate, type TaskView } from "./createStore";
 import { useSize } from "./form/hooks";
 import { blocking, launchProblems } from "./launch";
 import { fourVariants, openVariations, pickStartFile, refineShown, repeatExactly, repeatSettings, shownWork, varyNow } from "./launchActions";
-import { contributed, problemsOf, useSections, type Problem } from "./sections";
+import { contributed, problemsOf, SECTIONS, useSections, type Problem } from "./sections";
 import { shownOf } from "./taskViews";
 import { stripComments } from "./prompt/syntax";
 import { runMemoryExit } from "./useMemoryExit";
@@ -69,7 +69,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
   const modePrompt = stripComments(useCreate((s) => s.modePrompt));
   const size = useSize(model);
   const count = useCreate((s) => s.count);
-  const plan = useCreate((s) => s.plan);
+  const plan = useCreate(basePlanForLaunch);
   const sides = useCreate((s) => s.sides);
   const start = useCreate((s) => s.start);
   const submitting = useCreate((s) => s.submitting);
@@ -79,6 +79,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
   const set = useCreate((s) => s.set);
   const press = useCreate((s) => s.press);
   const gridOn = useGrid((s) => s.on) && !mode;
+  useCreate((s) => gridOn ? currentGridPlan(s) : null);
   const allVariants = useVariants((s) => s.launch === "all");
   const tab = useCanvas((s) => canvas ? activeContextTab(s) : undefined);
   const context = canvasContext(!mode && !upscaleRestore && !start && !gridOn && !allVariants ? tab : undefined, model, prompt);
@@ -86,7 +87,8 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
   const [listOpen, setListOpen] = useState(false);
   const ordinaryProblems = launchProblems(
     {
-      mode, variation, model, prompt, plan, sides, hasStart: !!start || hasPicture, sections: problemsOf(model),
+      mode, variation, model, prompt, plan: gridOn ? null : plan, sides, hasStart: !!start || hasPicture,
+      sections: problemsOf(model, SECTIONS.filter((section) => gridOn || section.id !== "grid")),
       noWords: mode === "refine" && !!start && modePrompt.trim() === "" && prompt.trim() === "",
       picture: hasPicture && pictureModel ? { id: pictureModel, card: models.find((card) => card.id === pictureModel) } : null,
     },

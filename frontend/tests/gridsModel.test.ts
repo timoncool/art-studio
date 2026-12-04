@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { moveIn } from "../src/components/create/grid/tableKeys";
-import { blank, labelsOf } from "../src/components/create/sections/grid/logic";
+import { axisOf, blank, fieldsFor, labelsOf } from "../src/components/create/sections/grid/logic";
+import type { ModelCard, ParamSpec } from "../src/lib/art";
 import { axisCount, cellCount, layoutPage, pageCount, parseLines, parseNumbers, progress, rangeValues, type GridCell } from "../src/lib/grids";
 
 describe("the values typed for an axis", () => {
@@ -28,6 +29,55 @@ describe("the values typed for an axis", () => {
     expect(axisCount({ kind: "replace", find: "fox", values: ["wolf"] })).toBe(2);
     expect(cellCount([{ kind: "value", field: "steps", range: { from: 4, to: 12, step: 4 } }, { kind: "model", values: ["a", "b"] }])).toBe(6);
     expect(cellCount([])).toBe(0);
+  });
+});
+
+describe("axes for model parameters", () => {
+  function compare(kind: ParamSpec["kind"], values: string[], required = false) {
+    const param: ParamSpec = { key: "setting", kind, required, default: null, min: null, max: null, step: null, choices: ["a", "b"] };
+    const model = { defaults: { guidance: null, sampler: null }, params: [param] } as ModelCard;
+    const fields = fieldsFor(model, { samplers: [], schedulers: [] });
+    return axisOf({ ...blank(1, "value", "raw.setting"), values }, fields, "");
+  }
+
+  it.each<{ kind: ParamSpec["kind"]; input: string[]; expected: unknown[] }>([
+    { kind: "bool", input: ["true", "false"], expected: [true, false] },
+    { kind: "text", input: ["", "   ", " true, false "], expected: ["", "   ", " true, false "] },
+    { kind: "color", input: ["#38ad0F"], expected: ["#38ad0F"] },
+    { kind: "multi_select", input: ['["a","b"]'], expected: [["a", "b"]] },
+    { kind: "palette", input: ['[{"color":"#ff0000","weight":0.5}]'], expected: [[{ color: "#ff0000", weight: 0.5 }]] },
+    { kind: "rectangle", input: ['{"x":0,"y":0,"w":1,"h":1}'], expected: [{ x: 0, y: 0, w: 1, h: 1 }] },
+    { kind: "area", input: ['[{"x":0,"y":0,"w":1,"h":1}]'], expected: [[{ x: 0, y: 0, w: 1, h: 1 }]] },
+  ])("keeps $kind values in their declared wire representation", ({ kind, input, expected }) => {
+    expect(compare(kind, input)).toEqual({ axis: { kind: "value", field: "raw.setting", values: expected } });
+  });
+
+  it.each<{ kind: ParamSpec["kind"]; text: string }>([
+    { kind: "bool", text: '"true"' },
+    { kind: "int", text: "1.5" },
+    { kind: "choice", text: "c" },
+    { kind: "color", text: "#123" },
+    { kind: "multi_select", text: '["a","a"]' },
+    { kind: "palette", text: '[{"color":"#ff0000","weight":2}]' },
+    { kind: "rectangle", text: '{"x":0,"y":0,"w":1' },
+    { kind: "area", text: '[{"x":0,"y":0,"w":0,"h":1}]' },
+  ])("refuses incompatible $kind input", ({ kind, text }) => {
+    expect(compare(kind, [text])).toEqual({ wrong: { key: "create.launch.problem.refused", values: { text } } });
+  });
+
+  it("refuses blank required text even when the other value is valid", () => {
+    expect(compare("text", ["valid", "   "], true)).toEqual({
+      wrong: { key: "create.launch.problem.refused", values: { text: "   " } },
+    });
+  });
+
+  it("names a structured cell value as JSON", () => {
+    const field = "raw.region";
+    const param: ParamSpec = { key: "region", kind: "rectangle", default: null, min: null, max: null, step: null, choices: [] };
+    const value = '{"x":0,"y":0,"w":1,"h":1}';
+    expect(labelsOf([{ ...blank(1, "value", field), values: [value] }], [
+      { id: field, kind: "rectangle", param, label: { text: "region" } },
+    ], "", 1)).toBe(value);
   });
 });
 

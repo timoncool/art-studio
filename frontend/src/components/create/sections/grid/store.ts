@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { art, ArtError, type Recipe } from "../../../../lib/art";
 import { cellCount, MOST_AXES, type GridAxis, type GridPlan, type GridView } from "../../../../lib/grids";
-import { touchSections, touchShown } from "../../sections";
+import { touchSections, touchShown, useSections } from "../../sections";
 import { blank, type Draft, type What } from "./logic";
 
 export type GridPlanLine =
@@ -15,6 +15,7 @@ type State = {
   on: boolean;
   drafts: Draft[];
   plan: GridPlanLine;
+  planKey: string | null;
   /** The service is queueing the cells of a grid the main button asked for. */
   launching: boolean;
   /** The draft whose first control takes the focus once it is drawn. */
@@ -27,8 +28,8 @@ type State = {
   setOn: (on: boolean) => void;
   focused: () => void;
   askPlan: (base: Recipe, axes: GridAxis[] | null) => Promise<void>;
-  /** Queues the grid; the view of the grid made, or null when the service refused it (the refusal is the plan line). */
-  launch: (base: Recipe, axes: GridAxis[], project?: string) => Promise<GridView | null>;
+  /** A current refusal belongs to the plan; a superseded refusal belongs to the caller. */
+  launch: (base: Recipe, axes: GridAxis[], isCurrent: () => boolean, project?: string) => Promise<GridView | null>;
 };
 
 /** `focus` asking the empty section's first button to take the focus. */
@@ -36,6 +37,7 @@ export const EMPTY_FOCUS = -1;
 
 let nextId = 1;
 let asked = 0;
+export const gridPlanKey = (base: Recipe, axes: GridAxis[]) => JSON.stringify([useSections.getState().revision, base, axes]);
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 const refusalOf = (problem: unknown): GridPlanLine => {
   const code = problem instanceof ArtError ? problem.code : "failed";
@@ -44,7 +46,7 @@ const refusalOf = (problem: unknown): GridPlanLine => {
 };
 
 export const useGrid = create<State>((set, get) => ({
-  on: false, drafts: [], plan: { state: "idle" }, focus: null, launching: false,
+  on: false, drafts: [], plan: { state: "idle" }, planKey: null, focus: null, launching: false,
   add: (what, field = "", values = []) => {
     const { drafts } = get();
     const same = drafts.find((draft) => draft.what === what && draft.field === field && what !== "replace");
@@ -69,26 +71,33 @@ export const useGrid = create<State>((set, get) => ({
   focused: () => set({ focus: null }),
   askPlan: async (base, axes) => {
     const mine = ++asked;
-    if (!get().on || !axes || cellCount(axes) === 0) return set({ plan: { state: "idle" } });
-    set({ plan: { state: "asking" } });
+    if (!get().on || !axes || cellCount(axes) === 0) return set({ plan: { state: "idle" }, planKey: null });
+    const key = gridPlanKey(base, axes);
+    set({ plan: { state: "asking" }, planKey: key });
     try {
       const plan = await art.gridPlan({ base, axes });
-      if (mine === asked) set({ plan: { state: "ok", plan } });
+      if (mine === asked) set({ plan: { state: "ok", plan }, planKey: key });
     } catch (problem) {
-      if (mine === asked) set({ plan: refusalOf(problem) });
+      if (mine === asked) set({ plan: refusalOf(problem), planKey: key });
     }
   },
-  launch: async (base, axes, project) => {
+  launch: async (base, axes, isCurrent, project) => {
+    const key = gridPlanKey(base, axes);
     set({ launching: true });
     try {
       const view = await art.gridCreate({ base, axes, ...(project ? { project } : {}) });
-      ++asked;
-      set({ on: false, plan: { state: "idle" }, launching: false });
+      if (isCurrent()) {
+        ++asked;
+        set({ on: false, plan: { state: "idle" }, planKey: null });
+      }
       return view;
     } catch (problem) {
+      if (!isCurrent()) throw problem;
       ++asked;
-      set({ plan: refusalOf(problem), launching: false });
+      set({ plan: refusalOf(problem), planKey: key });
       return null;
+    } finally {
+      set({ launching: false });
     }
   },
 }));

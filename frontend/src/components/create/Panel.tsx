@@ -9,7 +9,7 @@ import { useSettingsGeometry } from "../shell/framePanels";
 import ModelFit from "./ModelFit";
 import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
-import { useCreate } from "./createStore";
+import { basePlanForLaunch, useCreate } from "./createStore";
 import { ModelNeeds } from "./LaunchParts";
 import { followLaunches, setLoop } from "./form/actions";
 import { useFormCommands } from "./form/commands";
@@ -25,6 +25,7 @@ import { unavailableKey } from "./modelDownload";
 import type { ModelInstall } from "./useModelInstall";
 import { SECTIONS, toggleSection, useSections, type Section } from "./sections";
 import CompareButton from "./sections/grid/CompareButton";
+import { useGrid } from "./sections/grid/store";
 import { useGridCommands } from "./sections/grid/useGridCommands";
 import { carriesPicture } from "./sections/references/actions";
 import { limitOf } from "./sections/references/logic";
@@ -120,7 +121,8 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const exact = useCreate((s) => s.exactSize !== null);
   const count = useCreate((s) => s.count);
   const mode = useCreate((s) => s.mode);
-  const plan = useCreate((s) => s.plan);
+  const plan = useCreate(basePlanForLaunch);
+  const gridOn = useGrid((s) => s.on);
   const set = useCreate((s) => s.set);
   const kept = useKept((s) => model ? s.defaults[model.id] : undefined);
   const settings = useSettings();
@@ -180,7 +182,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
             </span>
             <ChevronDown size={16} />
           </button>
-          {model && !model.unavailable && !mode && plan.state === "refused" && !plan.refusal.asset && (
+          {model && !model.unavailable && !mode && !gridOn && plan.state === "refused" && !plan.refusal.asset && (
             <p className="cr-note warn">{t("create.launch.problem.refused", { text: plan.text })}</p>
           )}
           {model && <div role="status">{changed > 0 && <p className="cr-note">{t("create.form.changedN", { n: changed })}</p>}</div>}
