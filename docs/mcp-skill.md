@@ -415,11 +415,16 @@ says `history_error` when a history could not be written; the pictures are made 
   `project_get` refuses it with the same code. `project_delete` still takes it to the bin.
 - `project_delete` refuses a project whose pictures are being made (`project_busy`).
 
-A project can keep editable canvases. `document_open` takes, for example, `{"work_id":"<work-id>"}` or
-`{"pid":"<project-id>","ora_base64":"<base64>" }` (exactly one source). Opening a loose work for editing
-creates a project if needed; opening the same work in that project reuses its canvas without changing the work.
+A project can keep editable canvases. `document_open` takes exactly one source: `{"work_id":"<work-id>"}`,
+`{"pid":"<project-id>","ora_base64":"<base64>"}`, or `{"pid":"<project-id>","blank":{"width":1024,"height":768}}`.
+A blank canvas starts with a transparent composite, no layers and no linked work. If you omit `pid` for a
+blank canvas, it gets a new project. Each dimension must be an integer from 1 to 32,768, and their product
+must not exceed 33,554,432 pixels. Omit the other source fields rather than setting them to `null`.
+Opening a loose work for editing creates a project if needed; opening the same work in that project reuses
+its canvas without changing the work.
 Pass `{"work_id":"<work-id>","new_project":true}` to always create a separate project with the original
-picture as its first layer, even when the work already has a canvas. Do not pass `pid` or `ora_base64` in this mode.
+picture as its first layer, even when the work already has a canvas. Do not pass `pid`, `ora_base64`, or `blank`
+in this mode.
 `document_get` takes `{"pid":"<project-id>","id":"<document-id>"}` and optionally `step`. It returns the
 head, retained steps and recovery points, and an editable descriptor. Retrieve its PNGs or step previews
 with `document_media` using `pid`, `id`, and a reachable `hash`.

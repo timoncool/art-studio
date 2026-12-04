@@ -173,17 +173,26 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "document_open",
-            description: "Open a library work in a canvas, or import an OpenRaster file. Pass exactly one of work_id and ora_base64. By default, a loose work gets a project if needed and reopening a work reuses its canvas. With work_id and new_project=true, omit pid: each call creates a separate project with the original picture as its first layer.",
+            description: "Open a library work in a canvas, import an OpenRaster file, or create a transparent blank canvas with no layers or linked work. Pass exactly one of work_id, ora_base64, or blank. A blank canvas without pid gets a new project. By default, a loose work gets a project if needed and reopening a work reuses its canvas. Set new_project=true only with work_id and without pid: each call creates a separate project with the original picture as its first layer.",
             schema: || {
+                let mut blank = object(json!({
+                    "width": { "type": "integer", "minimum": 1, "maximum": 32768 },
+                    "height": { "type": "integer", "minimum": 1, "maximum": 32768 },
+                }), &["width", "height"]);
+                blank["additionalProperties"] = json!(false);
+                blank["description"] = json!("Canvas dimensions in pixels; width × height must not exceed 33,554,432 pixels.");
                 let mut schema = object(json!({
                     "pid": pid(), "work_id": { "type": "string" }, "ora_base64": { "type": "string" },
+                    "blank": blank,
                     "new_project": { "type": "boolean", "default": false },
                 }), &[]);
-                schema["oneOf"] = json!([{ "required": ["work_id"] }, { "required": ["ora_base64"] }]);
+                schema["oneOf"] = json!([
+                    { "required": ["work_id"] }, { "required": ["ora_base64"] }, { "required": ["blank"] },
+                ]);
                 schema["not"] = json!({
                     "required": ["new_project"],
                     "properties": { "new_project": { "const": true } },
-                    "anyOf": [{ "required": ["pid"] }, { "required": ["ora_base64"] }],
+                    "anyOf": [{ "required": ["pid"] }, { "required": ["ora_base64"] }, { "required": ["blank"] }],
                 });
                 schema
             },

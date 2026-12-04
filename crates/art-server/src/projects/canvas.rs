@@ -286,6 +286,37 @@ impl Projects {
         self.canvas_insert(target, None, prepared)
     }
 
+    pub(crate) fn canvas_open_blank(
+        &self, pid: Option<&str>, width: u32, height: u32,
+    ) -> Result<CanvasVersion, DocumentError> {
+        if let Some(pid) = pid {
+            checked_id(pid)?;
+        }
+        let document = CanvasDescriptor {
+            width,
+            height,
+            resolution: None,
+            merged: MediaRef::InputId("blank".into()),
+            stack: Vec::new(),
+            work_ids: BTreeSet::new(),
+            edit_metadata: None,
+        };
+        // Preparation validates dimensions before allocating the raster.
+        let prepared = Prepared::from_request(document, |_| {
+            let mut merged = Vec::new();
+            let mut encoder = png::Encoder::new(&mut merged, width, height);
+            encoder.set_color(png::ColorType::Rgba);
+            let storage = |_| DocumentError::Storage("blank PNG".into());
+            let mut writer = encoder.write_header().map_err(storage)?;
+            writer.write_image_data(&vec![0; width as usize * height as usize * 4]).map_err(storage)?;
+            writer.finish().map_err(storage)?;
+            Ok(merged)
+        })?;
+        let _guard = self.guard();
+        let target = pid.map(|pid| self.load(pid).map(|project| (pid.to_owned(), project))).transpose()?;
+        self.canvas_insert(target, None, prepared)
+    }
+
     fn canvas_insert(
         &self,
         target: Option<(String, Project)>,
@@ -580,6 +611,147 @@ mod tests {
 
     fn ora(merged_png: Vec<u8>) -> Vec<u8> {
         documents::write(&Ora { width: 2, height: 1, resolution: None, stack: Vec::new(), merged_png }).unwrap()
+    }
+
+    #[tokio::test]
+    async fn canvas_open_blank_and_library_source_contract() {
+        use axum::body::{to_bytes, Body};
+        use axum::http::{header, Request, StatusCode};
+        use crate::library::tests::new_work;
+        use serde_json::{json, Value};
+        use tower::ServiceExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let state = crate::AppState::new(root.path());
+        let projects = state.projects.clone();
+        let work = state.library.add(new_work("canvas source", 71)).unwrap();
+        let original_png = std::fs::read(state.library.image(&work.id).unwrap()).unwrap();
+        let project = projects.create(None).unwrap();
+        let pid = &project.id;
+        let router = crate::build_router(state);
+        let api = &router;
+        let post = |path: &'static str, body: Value| async move {
+            let request = Request::post(path)
+                .header(header::HOST, "127.0.0.1:8798")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            let response = api.clone().oneshot(request).await.unwrap();
+            let (parts, body) = response.into_parts();
+            let bytes = to_bytes(body, 1 << 20).await.unwrap();
+            (parts.status, serde_json::from_slice::<Value>(&bytes).unwrap())
+        };
+        let mcp_open = |arguments| post("/mcp", json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "document_open", "arguments": arguments},
+        }));
+
+        let blank = json!({"width": 5, "height": 3});
+        let (status, reply) = mcp_open(json!({"pid": pid, "blank": blank})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        let opened = &reply["result"]["structuredContent"];
+        assert_eq!(opened["pid"].as_str(), Some(pid.as_str()));
+        assert_eq!(opened["revision"].as_u64(), Some(project.project.revision + 1));
+        let id = opened["id"].as_str().unwrap();
+        let head = opened["head"].as_str().unwrap();
+        let view = projects.canvas_get(pid, id, Some(head)).unwrap();
+        assert_eq!((view.document.width, view.document.height), (5, 3));
+        assert!(view.document.stack.is_empty());
+        assert!(view.document.work_ids.is_empty());
+        assert_eq!(view.steps.len(), 1);
+        assert_eq!(view.active, view.steps[0].id);
+        assert_eq!(view.active, view.version.head);
+        assert!(view.steps[0].parent.is_none() && view.points.is_empty());
+        let MediaRef::Hash(hash) = &view.document.merged else { panic!("merged PNG was not stored") };
+        let bytes = projects.canvas_png(pid, id, hash).unwrap();
+        let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).unwrap().into_rgba8();
+        assert_eq!(image.dimensions(), (5, 3));
+        assert!(image.as_raw().iter().all(|&channel| channel == 0));
+        let stored = projects.load(pid).unwrap();
+        assert_eq!(stored.canvas[id].source_work, None);
+
+        for (mut body, expected, code) in [
+            (json!({"blank": {"width": 0, "height": 3}}), StatusCode::BAD_REQUEST, "document_invalid"),
+            (json!({"blank": {"width": 5, "height": 0}}), StatusCode::BAD_REQUEST, "document_invalid"),
+            (json!({"blank": {"width": 32769, "height": 1}}), StatusCode::BAD_REQUEST, "document_invalid"),
+            (json!({"blank": {"width": 8192, "height": 4097}}), StatusCode::PAYLOAD_TOO_LARGE, "document_limit"),
+            (json!({"blank": blank, "work_id": "other"}), StatusCode::BAD_REQUEST, "document_invalid"),
+            (json!({"blank": blank, "ora_base64": "not base64"}), StatusCode::BAD_REQUEST, "document_invalid"),
+            (json!({"blank": blank, "work_id": null}), StatusCode::BAD_REQUEST, "document_invalid"),
+            (json!({"blank": blank, "ora_base64": null}), StatusCode::BAD_REQUEST, "document_invalid"),
+            (json!({"blank": null, "work_id": work.id}), StatusCode::BAD_REQUEST, "document_invalid"),
+            (json!({"blank": blank, "new_project": true}), StatusCode::BAD_REQUEST, "document_invalid"),
+            (json!({"work_id": "other", "ora_base64": "not base64"}), StatusCode::BAD_REQUEST, "document_invalid"),
+        ] {
+            body["pid"] = json!(pid);
+            let (status, reply) = post("/documents", body.clone()).await;
+            assert_eq!(status, expected, "{reply}");
+            assert_eq!(reply["error"], code);
+            let unchanged = projects.load(pid).unwrap();
+            assert_eq!(unchanged.revision, stored.revision);
+            assert_eq!(unchanged.canvas, stored.canvas);
+
+            let (status, reply) = mcp_open(body).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(reply["result"]["isError"], true, "{reply}");
+            let unchanged = projects.load(pid).unwrap();
+            assert_eq!(unchanged.revision, stored.revision);
+            assert_eq!(unchanged.canvas, stored.canvas);
+        }
+
+        let listing = || projects.list(&Default::default(), 0, &Default::default()).unwrap();
+        let before = listing();
+        let invalid = json!({"blank": blank, "new_project": true});
+        let (status, reply) = post("/documents", invalid.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{reply}");
+        assert_eq!(reply["error"], "document_invalid");
+        assert_eq!(listing(), before);
+        let (status, reply) = mcp_open(invalid).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        assert_eq!(listing(), before);
+
+        let (status, reply) = mcp_open(json!({"blank": blank, "new_project": false})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        let standalone = &reply["result"]["structuredContent"];
+        let standalone_pid = standalone["pid"].as_str().unwrap();
+        assert_ne!(standalone_pid, pid.as_str());
+        assert_eq!(standalone["revision"], 1);
+        let standalone_project = projects.load(standalone_pid).unwrap();
+        assert_eq!(standalone_project.canvas.len(), 1);
+        let standalone_id = standalone["id"].as_str().unwrap();
+        assert_eq!(standalone_project.canvas[standalone_id].head, standalone["head"].as_str().unwrap());
+        assert!(canvas_work_ids(&standalone_project).is_empty());
+
+        let forced = json!({"work_id": work.id, "new_project": true});
+        let (status, first) = post("/documents", forced.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let (status, reply) = mcp_open(forced).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        let second = &reply["result"]["structuredContent"];
+        assert_ne!(first["pid"], second["pid"]);
+        for opened in [&first, second] {
+            let pid = opened["pid"].as_str().unwrap();
+            let id = opened["id"].as_str().unwrap();
+            let canvas = documents::read(&projects.canvas_ora(pid, id, None).unwrap()).unwrap();
+            let [documents::OraNode::Layer(layer)] = canvas.stack.as_slice() else {
+                panic!("expected one source layer");
+            };
+            assert_eq!(layer.png, original_png);
+        }
+
+        let ordinary = json!({"work_id": work.id});
+        let (status, linked) = post("/documents", ordinary.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{linked}");
+        assert_ne!(linked["pid"], first["pid"]);
+        assert_ne!(linked["pid"], second["pid"]);
+        let (status, reply) = mcp_open(ordinary).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        assert_eq!(reply["result"]["structuredContent"], linked);
     }
 
     #[test]

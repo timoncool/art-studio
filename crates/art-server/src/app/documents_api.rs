@@ -138,10 +138,26 @@ impl Autosaves {
 #[serde(deny_unknown_fields)]
 struct Open {
     pid: Option<String>,
-    work_id: Option<String>,
-    ora_base64: Option<String>,
+    #[serde(default, deserialize_with = "present_source")]
+    work_id: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present_source")]
+    ora_base64: Option<Option<String>>,
     #[serde(default)]
     new_project: bool,
+    #[serde(default, deserialize_with = "present_source")]
+    blank: Option<Blank>,
+}
+
+// Only an omitted key defaults to None; a present key must deserialize as T.
+fn present_source<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Blank {
+    width: u32,
+    height: u32,
 }
 
 #[derive(Deserialize)]
@@ -252,20 +268,29 @@ pub(super) async fn open(State(state): State<AppState>, request: Request) -> Res
 async fn open_document(state: AppState, request: Request) -> Result<CanvasVersion, DocumentError> {
     let context = write_context(&request)?;
     let body: Open = json_body(request, ORA_ENCODED_LIMIT + 4096).await?;
-    let open = move || match (body.work_id, body.ora_base64, body.new_project) {
-        (Some(work), None, true) if body.pid.is_none() => {
-            state.projects.canvas_open_work_in_new_project(&state.library, &work)
-        }
-        (_, _, true) => Err(DocumentError::Invalid("new_project / work_id / pid / ora_base64".into())),
-        (Some(work), None, false) => state.projects.canvas_open_work(&state.library, body.pid.as_deref(), &work),
-        (None, Some(encoded), false) => {
-            if encoded.len() > ORA_ENCODED_LIMIT {
-                return Err(OraError::TooLarge("ora_base64".into()).into());
+    let open = move || {
+        if let Some(blank) = body.blank {
+            if body.new_project || body.work_id.is_some() || body.ora_base64.is_some() {
+                return Err(DocumentError::Invalid("blank / work_id / ora_base64 / new_project".into()));
             }
-            let bytes = STANDARD.decode(encoded).map_err(|_| DocumentError::Invalid("ora_base64".into()))?;
-            state.projects.canvas_open_ora(body.pid.as_deref(), &bytes)
+            return state.projects.canvas_open_blank(body.pid.as_deref(), blank.width, blank.height);
         }
-        _ => Err(DocumentError::Invalid("work_id / ora_base64".into())),
+
+        match (body.work_id.flatten(), body.ora_base64.flatten(), body.new_project) {
+            (Some(work), None, true) if body.pid.is_none() => {
+                state.projects.canvas_open_work_in_new_project(&state.library, &work)
+            }
+            (_, _, true) => Err(DocumentError::Invalid("new_project / work_id / pid / ora_base64".into())),
+            (Some(work), None, false) => state.projects.canvas_open_work(&state.library, body.pid.as_deref(), &work),
+            (None, Some(encoded), false) => {
+                if encoded.len() > ORA_ENCODED_LIMIT {
+                    return Err(OraError::TooLarge("ora_base64".into()).into());
+                }
+                let bytes = STANDARD.decode(encoded).map_err(|_| DocumentError::Invalid("ora_base64".into()))?;
+                state.projects.canvas_open_ora(body.pid.as_deref(), &bytes)
+            }
+            _ => Err(DocumentError::Invalid("work_id / ora_base64".into())),
+        }
     };
     context.run(blocking(open)).await
 }
