@@ -28,6 +28,9 @@ function CanvasProblem({ problem }: { problem: Problem }) {
   switch (problem.code) {
     case "canvas_service_unavailable": return t("canvas.unavailable");
     case "canvas_eraser_layer": return t("canvas.eraserLayer");
+    case "canvas_mask_loading": return t("canvas.working");
+    case "canvas_mask_decode": return t("canvas.tool.selectionFailed");
+    case "canvas_mask_bounds": case "canvas_mask_size_mismatch": return problem.detail;
     case "canvas_unsupported_blend": return t("canvas.unsupportedBlend", { op: problem.detail });
     case "canvas_stale_action": return t("canvas.stale");
     case "document_superseded": case "project_changed": case "canvas_unconfirmed_save": return t("canvas.conflict", { code: problem.code });
@@ -339,6 +342,16 @@ export default function CanvasWorkspace() {
   const workspace = useRef<HTMLElement>(null);
   const editor = useRef<HTMLDivElement>(null);
   const tab = state.active ? state.tabs[state.active] : null;
+  const incarnation = tab?.incarnation;
+  const noticeDismiss = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (button.ownerDocument.activeElement !== button) return;
+      const live = useCanvas.getState();
+      if (!live.active || live.tabs[live.active]?.incarnation !== incarnation) return;
+      editor.current?.querySelector<HTMLElement>(".cv-viewport")?.focus({ preventScroll: true });
+    };
+  }, [incarnation]);
   const [exportFor, setExportFor] = useState<string | null>(null);
   const [path, setPath] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -488,9 +501,10 @@ export default function CanvasWorkspace() {
           }}>{t(confirming === "reload" ? "canvas.reloadSaved" : "canvas.discardClose")}</button>
           <button type="button" className="cv-icon" {...named(t("canvas.dismiss"))} onClick={() => setConfirmation(null)}><X size={13} /></button>
         </div>}
-        {tab.notice && <div className="cv-status" role="alert">
+        {tab.notice && <div className="cv-status" role={tab.notice.code === "canvas_mask_loading" ? "status" : "alert"}>
           <CanvasProblem problem={tab.notice} />
-          <button type="button" className="cv-icon" {...named(t("canvas.dismiss"))} onClick={() => state.clearNotice(tab.key)}><X size={13} /></button>
+          <button ref={noticeDismiss} type="button" className="cv-icon" {...named(t("canvas.dismiss"))}
+            onClick={() => state.clearNotice(tab.key)}><X size={13} /></button>
         </div>}
         {state.tools && <CanvasEditor key={tab.incarnation} tab={tab} tools={state.tools} surface={surface}
           editor={editor} workspace={workspace} panelId={`${id}-panel`} />}
