@@ -22,6 +22,7 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
         mask,
         region_conditions,
         references,
+        exact_colour,
         control,
         loras,
         upscale,
@@ -39,6 +40,14 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
     }
     if !region_conditions.is_empty() && *operation != Operation::Fill {
         return Err(bad("region_conditions", "only fill takes separately prompted masks"));
+    }
+    if exact_colour.is_some() {
+        if !caps.exact_colour {
+            return Err(unsupported("exact_colour"));
+        }
+        if *operation != Operation::Edit {
+            return Err(bad("exact_colour", "only edit takes an exact colour"));
+        }
     }
     match operation {
         Operation::Create if !caps.create => return Err(unsupported("create")),
@@ -265,6 +274,7 @@ mod tests {
     use crate::manifest::{Capabilities, Defaults, ParamKind, ParamSpec, SizeRule};
     use crate::pixels::Pixels;
     use crate::request::{Lora, Mask, Source};
+    use crate::ExactColour;
 
     fn family(caps: Capabilities) -> Family {
         Family {
@@ -285,6 +295,41 @@ mod tests {
     fn a_family_that_names_nothing_refuses_everything() {
         let nothing = family(Capabilities::default());
         assert_eq!(validate(&nothing, &create()).unwrap_err().code(), "unsupported");
+    }
+
+    #[test]
+    fn exact_colour_requires_its_own_capability_and_an_edit() {
+        let mut model = family(Capabilities {
+            create: true,
+            refine: true,
+            mask: MaskSupport::Native,
+            edit_by_words: true,
+            references: 1,
+            upscale: true,
+            ..Default::default()
+        });
+        let mut request = Request::new("f", Operation::Edit, "recolour", 64, 64, 4, 1);
+        request.source = Some(Source { image: Pixels::filled(64, 64, 3, 0), strength: 1.0 });
+        assert!(request.exact_colour.is_none());
+        assert!(validate(&model, &request).is_ok());
+
+        request.set_selection_colour([0, 128, 255]);
+        assert!(matches!(validate(&model, &request), Err(EngineError::Unsupported { feature, .. }) if feature == "exact_colour"));
+        model.caps.exact_colour = true;
+        model.caps.references = 0;
+        assert_eq!(request.exact_colour, Some(ExactColour::Selection([0, 128, 255])));
+        assert!(validate(&model, &request).is_ok());
+        request.set_background_colour([255, 64, 0]);
+        assert_eq!(request.exact_colour, Some(ExactColour::Background([255, 64, 0])));
+        assert!(validate(&model, &request).is_ok());
+
+        for operation in [Operation::Create, Operation::Refine, Operation::Fill, Operation::Upscale] {
+            request.operation = operation;
+            assert!(
+                matches!(validate(&model, &request), Err(EngineError::BadRequest { field, .. }) if field == "exact_colour"),
+                "{operation:?}"
+            );
+        }
     }
 
     #[test]

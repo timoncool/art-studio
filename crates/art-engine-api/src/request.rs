@@ -29,6 +29,7 @@ pub struct Request {
     /// Separately prompted masks for one fill, used instead of `mask`.
     pub region_conditions: Vec<RegionCondition>,
     pub references: Vec<Reference>,
+    pub exact_colour: Option<ExactColour>,
     pub control: Vec<Control>,
     pub loras: Vec<Lora>,
     pub upscale: Option<Upscale>,
@@ -55,6 +56,7 @@ impl Request {
             mask: None,
             region_conditions: Vec::new(),
             references: Vec::new(),
+            exact_colour: None,
             control: Vec::new(),
             loras: Vec::new(),
             upscale: None,
@@ -66,6 +68,21 @@ impl Request {
     pub fn add_region_condition(&mut self, mask: Mask, prompt: impl Into<String>) {
         self.region_conditions.push(RegionCondition { mask, prompt: prompt.into() });
     }
+
+    pub fn set_selection_colour(&mut self, rgb: [u8; 3]) {
+        self.exact_colour = Some(ExactColour::Selection(rgb));
+    }
+
+    pub fn set_background_colour(&mut self, rgb: [u8; 3]) {
+        self.exact_colour = Some(ExactColour::Background(rgb));
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "target", content = "rgb", rename_all = "snake_case")]
+pub enum ExactColour {
+    Selection([u8; 3]),
+    Background([u8; 3]),
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]

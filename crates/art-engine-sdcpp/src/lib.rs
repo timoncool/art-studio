@@ -939,7 +939,7 @@ impl Engine for SdcppEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use art_engine_api::ModelPart;
+    use art_engine_api::{ExactColour, ModelPart};
 
     fn engine_nowhere() -> SdcppEngine {
         SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir: PathBuf::from("no-such-folder"), beside: Vec::new() }])
@@ -1002,12 +1002,13 @@ mod tests {
             "slots": [ { "id": "diffusion_model", "required": true }, { "id": "second_encoder", "required": true, "option": "t5xxl_path" } ],
             "defaults": { "steps": 12, "width": 1024, "height": 1024 }
         });
-        offered.lock().unwrap().push(CatalogueRecipe { spec, verified: Verified { refine: true, references: 2, ..Default::default() } });
+        offered.lock().unwrap().push(CatalogueRecipe { spec, verified: Verified { refine: true, references: 2, edit_by_words: true, ..Default::default() } });
         // a recipe whose slot has no option of the engine is passed over, the rest stays
         offered.lock().unwrap().push(CatalogueRecipe { spec: json!({ "id": "broken", "name": "Broken", "slots": [ { "id": "unheard_of", "required": true } ] }), verified: Verified::default() });
         let families = engine.describe().families;
         let new = families.iter().find(|family| family.id == "new-family").expect("the catalogue's family is offered at once");
         assert_eq!((new.caps.refine, new.caps.references, new.defaults.steps, new.size.multiple), (true, 2, 12, 16));
+        assert!(new.caps.edit_by_words && !new.caps.exact_colour);
         assert!(!ids(&engine).contains(&"broken".to_string()));
         // the catalogue's recipe of a built-in family is the one used
         let mut klein: serde_json::Value = serde_json::from_str(include_str!("../recipes/flux3-klein.json")).unwrap();
@@ -1026,6 +1027,29 @@ mod tests {
         assert!(manifest.usable_backend().is_none());
         assert_eq!(manifest.backends[0].unavailable.as_ref().unwrap().code, "engine_library_missing");
         assert!(manifest.family("krea2-turbo").is_some());
+        assert!(engine.loaded().is_none());
+    }
+
+    #[test]
+    fn exact_colour_is_refused_before_sdcpp_needs_a_model() {
+        let engine = engine_nowhere();
+        let family = "flux3-klein";
+        let manifest = engine.describe();
+        let caps = &manifest.family(family).unwrap().caps;
+        assert!(caps.references > 0 && !caps.exact_colour);
+
+        let mut request = Request::new(family, Operation::Edit, "recolour", 1024, 1024, 8, 1);
+        request.source = Some(art_engine_api::Source { image: Pixels::filled(1, 1, 3, 0), strength: 1.0 });
+        let set = ModelSet { id: family.into(), family: family.into(), parts: Vec::new() };
+        let budget = MemoryBudget { vram_bytes: None, ram_bytes: 0 };
+        let cancel = CancelFlag::new();
+        assert!(matches!(engine.run(&request, &cancel, &mut Quiet), Err(EngineError::NotLoaded)));
+
+        for target in [ExactColour::Selection([0, 128, 255]), ExactColour::Background([255, 64, 0])] {
+            request.exact_colour = Some(target);
+            assert!(matches!(engine.plan(&set, &request, &budget), Err(EngineError::Unsupported { feature, .. }) if feature == "exact_colour"));
+            assert!(matches!(engine.run(&request, &cancel, &mut Quiet), Err(EngineError::Unsupported { feature, .. }) if feature == "exact_colour"));
+        }
         assert!(engine.loaded().is_none());
     }
 

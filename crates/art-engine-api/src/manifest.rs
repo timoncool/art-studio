@@ -100,6 +100,9 @@ pub struct Capabilities {
     pub edit_by_words: bool,
     /// How many reference pictures a request may carry.
     pub references: u8,
+    /// The family accepts a separate exact RGB target on an edit.
+    #[serde(default)]
+    pub exact_colour: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub required_reference: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -364,7 +367,15 @@ mod tests {
         assert!(!caps.create && !caps.refine && !caps.edit_by_words && !caps.lora && !caps.preview && !caps.cancel && !caps.upscale);
         assert_eq!(caps.mask, MaskSupport::None);
         assert_eq!(caps.references, 0);
+        assert!(!caps.exact_colour);
         assert!(caps.control.is_empty());
+    }
+
+    #[test]
+    fn exact_colour_is_off_in_a_manifest_without_the_capability() {
+        let mut caps = serde_json::to_value(Capabilities::default()).unwrap();
+        caps.as_object_mut().unwrap().remove("exact_colour");
+        assert!(!serde_json::from_value::<Capabilities>(caps).unwrap().exact_colour);
     }
 
     #[test]

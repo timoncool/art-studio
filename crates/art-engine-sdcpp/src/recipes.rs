@@ -224,6 +224,8 @@ fn family_of(recipe: &Recipe, checked: &Verified) -> Family {
         lora: checked.lora,
         references: checked.references,
         edit_by_words: checked.edit_by_words,
+        // sdcpp-c-1 has no verified exact RGB edit input; reference images do not provide it.
+        exact_colour: false,
         preview: !recipe.disabled("preview"),
         cancel: true,
         step_cache: checked.cache,
@@ -315,6 +317,7 @@ mod tests {
             assert_eq!(caps.mask, MaskSupport::Native);
             assert!(caps.lora, "{id}: a LoRA of the family's tree was run on the card (Krea 2 Turbo: the spec's edit LoRA; Klein: a style LoRA of Klein Base)");
             assert!(!caps.upscale, "{id}: the engine upscaler has no model choice in the program yet (stage 6)");
+            assert!(!caps.exact_colour, "{id}");
             assert_eq!(keys(id), ["hires_scale", "hires_denoise", "hires_steps", "cache_mode", "cache_threshold"]);
         }
         assert_eq!((family("krea2-turbo").caps.references, family("krea2-turbo").caps.edit_by_words), (0, false));
