@@ -7,7 +7,7 @@ import { shownOf } from "../taskViews";
 import { formFrom, presetOf, useKept, type Preset } from "./kept";
 import { modeOf, randomSeed, seedAfter, seedNumber, type SeedMode } from "./seed";
 import { NO_SETTINGS, qualityOf, valueOf, withField, type FieldId, type Quality, type Settings } from "./settings";
-import { accepts, nearest, reduced, reproportioned, size2k, swapped, swappedSize, type Budget } from "./size";
+import { accepts, nearest, reduced, reproportioned, swapped, swappedSize, type Budget } from "./size";
 
 const modelNow = (): ModelCard | undefined => {
   const state = useCreate.getState();
@@ -80,10 +80,8 @@ export function chooseAspect(aspect: string): void {
   const model = modelNow();
   if (!model) return state.setForm({ aspect, exactSize: null });
   const choice = reproportioned(model, state, aspect);
-  // 2K is a size of its own, not a number of pixels: a proportion the model cannot hold at 2048 goes back to the model's megapixels
-  if (choice.budget !== "2k" || size2k(model.size, aspect)) return state.setForm(choice);
-  state.setForm({ ...choice, budget: null });
-  if (!choice.exactSize) tell("create.form.no2kAt", { name: aspect });
+  state.setForm(choice);
+  if (state.budget === "2k" && choice.budget === null && !choice.exactSize) tell("create.form.no2kAt", { name: aspect });
 }
 
 export function chooseBudget(budget: Budget): void {

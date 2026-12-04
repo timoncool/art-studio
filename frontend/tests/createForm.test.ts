@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import i18n from "../src/lib/i18n";
 import type { ModelCard, ParamSpec } from "../src/lib/art";
 import { formRecipe, useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import { AdvancedRow, SeedRow } from "../src/components/create/form/Rows";
+import { UndoNote } from "../src/components/create/form/Presets";
+import SizeMenu from "../src/components/create/form/SizeMenu";
 import {
   applyPreset, chooseAspect, chooseFamilySize, chooseQuality, chooseSeedMode, fixSize, followAllDefault, followDefault, followLaunches, makeAllDefault, makeDefault, resetSettings, resetSize,
   lockShownSeed, savePreset, setField, setLoop, stepCount, swapSides, takeSeed, toggleSizeLock,
@@ -451,6 +453,205 @@ describe("the form in the store", () => {
     chooseFamilySize("1:1", { width: 4097, height: 4097 });
     expect(formRecipe(useCreate.getState(), krea)).toMatchObject({ width: 1216, height: 832 });
     expect(useCreate.getState().sizeLock).toBe(true);
+  });
+
+  it.each([
+    ...[{ key: "Enter", label: "Enter" }, { key: " ", label: "Space" }].map(({ key, label }) => ({
+      name: `0.5 MP with ${label}, a hovered neighbor, and a return from mouse to keyboard`,
+      fixture: card("wide", { defaults: { ...model.defaults, width: 1024, height: 576 } }),
+      budget: 0.5, exactSize: null, draftWidth: undefined, from: "1:1", to: "16:9", width: 960, height: 544, key,
+    })),
+    {
+      name: "960 × 640 with a mouse-focused proportion",
+      fixture: model, budget: null, exactSize: { width: 960, height: 640 }, draftWidth: undefined,
+      from: "3:2", to: "16:9", width: 1040, height: 592, key: undefined,
+    },
+    {
+      name: "960 × 640 with a pending width of 1280",
+      fixture: model, budget: null, exactSize: { width: 960, height: 640 }, draftWidth: 1280,
+      from: "3:2", to: "16:9", width: 1200, height: 672, key: undefined,
+    },
+    {
+      name: "2K with an unsupported target proportion",
+      fixture: card("limited", { size: { ...model.size, max_pixels: 2048 * 1152 } }),
+      budget: "2k" as const, exactSize: null, draftWidth: undefined, from: "16:9", to: "1:1", width: 1024, height: 1024, key: undefined,
+    },
+  ])("shows the pixels the aspect button applies from $name", ({ fixture, budget, exactSize, draftWidth, from, to, width, height, key }) => {
+    const reactGlobals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previousAct = reactGlobals.IS_REACT_ACT_ENVIRONMENT;
+    reactGlobals.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    document.body.append(host);
+    try {
+      useCreate.setState({ models: [fixture], modelId: fixture.id, aspect: from, budget, exactSize, sizeLock: false });
+      act(() => root.render(createElement(SizeMenu, { model: fixture })));
+      const buttons = [...host.querySelectorAll<HTMLButtonElement>(".cr-aspect-grid button[aria-labelledby]")];
+      const button = buttons.find((option) => option.querySelector("b")?.textContent === to)!;
+      const inputs = [...host.querySelectorAll<HTMLInputElement>(".cr-exact input")];
+      const [widthInput] = inputs;
+      const hint = `${width} × ${height}`;
+      const visiblePreviews = () => [...host.querySelectorAll(".cr-aspect-grid button span[aria-hidden='false']:not(.invisible)")];
+      const label = document.getElementById(button.getAttribute("aria-labelledby")!)!;
+      const name = label.textContent;
+      const preview = label.nextElementSibling!;
+      const matches = button.matches.bind(button);
+      vi.spyOn(button, "matches").mockImplementation((selector) => selector === ":focus-visible" ? key !== undefined : matches(selector));
+      const press = (activationKey: string) => {
+        const event = new KeyboardEvent("keydown", { key: activationKey, bubbles: true, cancelable: true });
+        act(() => { button.dispatchEvent(event); });
+        expect(event.defaultPrevented).toBe(false);
+      };
+
+      if (draftWidth !== undefined) {
+        act(() => {
+          widthInput.focus();
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(widthInput, String(draftWidth));
+          widthInput.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
+
+      expect(visiblePreviews()).toHaveLength(0);
+      expect(button.textContent).toContain(hint);
+      for (const option of buttons) {
+        const optionLabel = document.getElementById(option.getAttribute("aria-labelledby")!)!;
+        expect(optionLabel.textContent).not.toContain("×");
+        expect(optionLabel.nextElementSibling?.getAttribute("aria-hidden")).toBe("true");
+        expect(option.hasAttribute("aria-describedby")).toBe(false);
+      }
+      const neighbor = buttons.find((option) => option.querySelector("b")?.textContent === "1:1")!;
+      if (key !== undefined) {
+        act(() => { neighbor.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); });
+        expect(visiblePreviews().map((item) => item.textContent)).toEqual(["720 × 720"]);
+        expect(visiblePreviews()[0].closest("button")).toBe(neighbor);
+        act(() => button.focus());
+        expect(document.activeElement).toBe(button);
+      } else {
+        act(() => { button.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); });
+      }
+      expect(visiblePreviews()).toEqual([preview]);
+      expect(preview.textContent).toBe(hint);
+      expect(host.querySelectorAll(".cr-aspect-grid button[aria-describedby]")).toHaveLength(1);
+      expect(button.getAttribute("aria-describedby")).toBe(preview.id);
+      expect(button.getAttribute("aria-labelledby")).toBe(label.id);
+      expect(label.textContent).toBe(name);
+
+      if (key !== undefined) {
+        press(key);
+      } else {
+        if (draftWidth !== undefined) {
+          expect(document.activeElement).toBe(widthInput);
+          expect(useCreate.getState().exactSize).toEqual(exactSize);
+        }
+        act(() => {
+          button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+          button.focus();
+        });
+        if (draftWidth !== undefined) {
+          expect(useCreate.getState().exactSize).toEqual({ width: draftWidth, height: 640 });
+          expect(visiblePreviews().map((item) => item.textContent)).toEqual([hint]);
+        }
+      }
+
+      act(() => button.click());
+      expect(inputs.map((input) => input.value)).toEqual([String(width), String(height)]);
+      expect(formRecipe(useCreate.getState(), fixture)).toMatchObject({ width, height });
+      expect(useCreate.getState().budget).toBe(budget === "2k" ? null : budget);
+      expect(useKept.getState().notice).toEqual(budget === "2k" ? { key: "create.form.no2kAt", values: { name: to } } : null);
+
+      if (key !== undefined) {
+        act(() => {
+          neighbor.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: button }));
+          button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+          button.click();
+        });
+      }
+      expect(visiblePreviews().map((item) => item.textContent)).toEqual([hint]);
+      act(() => { button.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body })); });
+      expect(document.activeElement).toBe(button);
+      expect(visiblePreviews()).toHaveLength(0);
+      expect(button.hasAttribute("aria-describedby")).toBe(false);
+      expect(preview.getAttribute("aria-hidden")).toBe("true");
+      expect(button.getAttribute("aria-labelledby")).toBe(label.id);
+      expect(label.textContent).toBe(name);
+
+      if (key !== undefined) {
+        press(key);
+        expect(document.activeElement).toBe(button);
+        expect(visiblePreviews()).toEqual([preview]);
+        expect(preview.textContent).toBe(hint);
+        expect(button.getAttribute("aria-describedby")).toBe(preview.id);
+        act(() => button.click());
+        expect(visiblePreviews().map((item) => item.textContent)).toEqual([hint]);
+        expect(formRecipe(useCreate.getState(), fixture)).toMatchObject({ width, height });
+      }
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      reactGlobals.IS_REACT_ACT_ENVIRONMENT = previousAct;
+    }
+  });
+
+  it("restores the selected named aspect without a stale hover preview or a recipe change", () => {
+    const reactGlobals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const previousAct = reactGlobals.IS_REACT_ACT_ENVIRONMENT;
+    reactGlobals.IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    document.body.append(host);
+    try {
+      const own = { ratio: "21:9", name: "Wide panorama with a long format name" };
+      useKept.setState({ aspects: [own] });
+      act(() => root.render(createElement(Fragment, null, createElement(SizeMenu, { model }), createElement(UndoNote))));
+      const choose = host.querySelector<HTMLButtonElement>(".cr-own-aspect button[aria-pressed]")!;
+      const remove = host.querySelector<HTMLButtonElement>(".cr-own-aspect .cr-own-x")!;
+      const label = document.getElementById(choose.getAttribute("aria-labelledby")!)!;
+      const preview = label.nextElementSibling!;
+      const matches = choose.matches.bind(choose);
+      vi.spyOn(choose, "matches").mockImplementation((selector) => selector === ":focus-visible" || matches(selector));
+
+      expect(label.textContent).toBe(`${own.ratio} ${own.name}`);
+      expect(remove.getAttribute("aria-label")).toBe(i18n.t("create.form.ownRemove", { name: own.name }));
+      expect(choose.hasAttribute("aria-describedby")).toBe(false);
+      act(() => choose.focus());
+      expect(document.activeElement).toBe(choose);
+      expect(choose.getAttribute("aria-describedby")).toBe(preview.id);
+      expect(preview.textContent).toBe("1568 × 672");
+      act(() => choose.blur());
+      expect(choose.hasAttribute("aria-describedby")).toBe(false);
+      act(() => { choose.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); });
+      expect(choose.getAttribute("aria-describedby")).toBe(preview.id);
+      expect(preview.getAttribute("aria-hidden")).toBe("false");
+      act(() => choose.click());
+      expect(choose.getAttribute("aria-pressed")).toBe("true");
+      expect(useCreate.getState().aspect).toBe(own.ratio);
+      const recipe = formRecipe(useCreate.getState(), model);
+      expect(recipe).toMatchObject({ width: 1568, height: 672 });
+
+      act(() => remove.focus());
+      expect(document.activeElement).toBe(remove);
+      expect(choose.getAttribute("aria-describedby")).toBe(preview.id);
+      act(() => remove.click());
+      expect(host.querySelector(".cr-own-aspect")).toBeNull();
+      expect(useKept.getState().aspects).toEqual([]);
+      expect(useCreate.getState().aspect).toBe(own.ratio);
+      expect(formRecipe(useCreate.getState(), model)).toEqual(recipe);
+
+      act(() => host.querySelector<HTMLButtonElement>(".cr-undo button")!.click());
+      expect(useKept.getState().undo).toBeNull();
+      expect(useKept.getState().aspects).toEqual([own]);
+      const restored = host.querySelector<HTMLButtonElement>(".cr-own-aspect button[aria-pressed='true']")!;
+      expect(restored.querySelector("small")?.textContent).toBe(own.name);
+      expect(restored.hasAttribute("aria-describedby")).toBe(false);
+      expect(restored.querySelector("span.invisible[aria-hidden='true']")?.textContent).toBe("1568 × 672");
+      expect(host.querySelector(".cr-aspect-grid button span[aria-hidden='false']:not(.invisible)")).toBeNull();
+      expect(useCreate.getState().aspect).toBe(own.ratio);
+      expect(formRecipe(useCreate.getState(), model)).toEqual(recipe);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      reactGlobals.IS_REACT_ACT_ENVIRONMENT = previousAct;
+    }
   });
 
   it("swaps the sides, resets the size three ways and applies a quality preset", () => {

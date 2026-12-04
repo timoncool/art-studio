@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeftRight, Check, Lock, LockOpen, Plus, X } from "lucide-react";
 import type { ModelCard, Size } from "../../../lib/art";
@@ -7,7 +7,7 @@ import { useCreate } from "../createStore";
 import { chooseAspect, chooseBudget, chooseFamilySize, fixSize, resetSize, swapSides, toggleSizeLock, type SizeReset } from "./actions";
 import { useSize } from "./hooks";
 import { useKept } from "./kept";
-import { accepts, budgetsFor, canonicalSizes, familySizePresets, MAX_OWN_ASPECTS, megapixels, nearest, reduced, size2k, sizeNow, typedSide, type OwnAspectProblem } from "./size";
+import { accepts, budgetsFor, canonicalSizes, familySizePresets, MAX_OWN_ASPECTS, megapixels, nearest, reduced, reproportioned, size2k, sizeNow, typedSide, type OwnAspectProblem } from "./size";
 
 const ASPECT_NAMES = { "1:1": "square", "4:3": "classic", "3:4": "classicTall", "3:2": "photo", "2:3": "photoTall", "16:9": "wide", "9:16": "tall" } as const;
 const RESETS: SizeReset[] = ["optimal", "model", "square"];
@@ -32,19 +32,17 @@ export function SizeLine({ model }: { model: ModelCard }) {
   );
 }
 
-function ExactSize({ model, size }: { model: ModelCard; size: Size }) {
+type SideDraft = { side: keyof Size; text: string } | null;
+
+function ExactSize({ model, size, lock, draft, setDraft, commit }: {
+  model: ModelCard;
+  size: Size;
+  lock: boolean;
+  draft: SideDraft;
+  setDraft: (draft: SideDraft) => void;
+  commit: () => void;
+}) {
   const { t } = useTranslation();
-  const lock = useCreate((s) => s.sizeLock);
-  const setForm = useCreate((s) => s.setForm);
-  const [draft, setDraft] = useState<{ side: keyof Size; text: string } | null>(null);
-  const commit = () => {
-    if (!draft) return;
-    const value = Number(draft.text);
-    setDraft(null);
-    if (draft.text.trim() === "" || !Number.isInteger(value) || value <= 0 || value === size[draft.side]) return;
-    const typed = typedSide(model.size, size, draft.side, value, lock);
-    setForm(lock ? { exactSize: typed } : { exactSize: typed, aspect: reduced(typed) });
-  };
   const side = (which: keyof Size, label: string) => (
     <input
       className="cr-input cr-num mono" inputMode="numeric" aria-label={label} title={label}
@@ -106,13 +104,53 @@ function OwnAspects() {
 
 /** The size menu: the model's own sizes first, the person's proportions, megapixels with 2K, exact pixels, the ways back. */
 export default function SizeMenu({ model }: { model: ModelCard }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const aspect = useCreate((s) => s.aspect);
   const budget = useCreate((s) => s.budget);
   const exactSize = useCreate((s) => s.exactSize);
+  const lock = useCreate((s) => s.sizeLock);
+  const setForm = useCreate((s) => s.setForm);
   const own = useKept((s) => s.aspects);
   const removeAspect = useKept((s) => s.removeAspect);
+  const menuId = useId();
+  const [draft, setDraft] = useState<SideDraft>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [keyboardPreview, setKeyboardPreview] = useState<string | null>(null);
+  const activePreview = keyboardPreview ?? hovered;
   const size = sizeNow(model, { aspect, budget, exactSize });
+  const value = Number(draft?.text);
+  const editedSize = draft && Number.isInteger(value) && value > 0 && value !== size[draft.side]
+    ? typedSide(model.size, size, draft.side, value, lock)
+    : null;
+  const commitDraft = () => {
+    if (!draft) return;
+    setDraft(null);
+    if (editedSize) setForm(lock ? { exactSize: editedSize } : { exactSize: editedSize, aspect: reduced(editedSize) });
+  };
+  const pixels = new Intl.NumberFormat(i18n.language, { useGrouping: false });
+  const aspectButton = (id: string, ratio: string, name: string, className: string) => {
+    const choice = reproportioned(model, { aspect, budget, exactSize: editedSize ?? exactSize }, ratio);
+    const { width, height } = sizeNow(model, choice);
+    const labelId = `${menuId}-${id}-label`;
+    const previewId = `${menuId}-${id}-preview`;
+    const showPreview = activePreview === id;
+    return (
+      <button key={id} type="button" className={className} aria-pressed={ratio === aspect}
+        aria-labelledby={labelId} aria-describedby={showPreview ? previewId : undefined}
+        onMouseEnter={() => setHovered(id)} onMouseLeave={() => setHovered(null)}
+        onFocus={(event) => setKeyboardPreview(event.currentTarget.matches(":focus-visible") ? id : null)}
+        onBlur={() => setKeyboardPreview(null)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") setKeyboardPreview(id);
+        }}
+        onClick={() => { commitDraft(); chooseAspect(ratio); }}>
+        <span className="grid w-full min-w-0 grid-cols-1 leading-tight">
+          <span id={labelId} className="flex min-w-0 items-baseline gap-2"><b className="mono">{ratio}</b>{" "}<small>{name}</small></span>
+          <span id={previewId} aria-hidden={!showPreview} className={showPreview ? "mono text-xs" : "mono text-xs invisible"}>{pixels.format(width)} × {pixels.format(height)}</span>
+        </span>
+      </button>
+    );
+  };
   const native2k = size2k(model.size, aspect);
   const presets = familySizePresets(model);
   return (
@@ -133,21 +171,25 @@ export default function SizeMenu({ model }: { model: ModelCard }) {
       </div>}
       <div>
         <div className="cr-label">{t("create.form.aspects")} <Hint text={t("create.form.hint.aspects")} /></div>
-        <div className="cr-aspect-grid">
+        <div className="cr-aspect-grid" onMouseMove={() => setKeyboardPreview(null)} onPointerDown={() => setKeyboardPreview(null)}>
           {canonicalSizes(model).map((one) => {
             const name = one.aspect in ASPECT_NAMES ? t(`create.form.aspect.${ASPECT_NAMES[one.aspect as keyof typeof ASPECT_NAMES]}`) : t("create.form.aspect.model");
+            return aspectButton(one.aspect, one.aspect, name, one.aspect === aspect ? "on" : "");
+          })}
+          {own.map((one) => {
+            const id = `own-${one.ratio}`;
+            const removeLabel = t("create.form.ownRemove", { name: one.name });
             return (
-              <button key={one.aspect} type="button" className={one.aspect === aspect ? "on" : ""} aria-pressed={one.aspect === aspect} title={`${one.size.width} × ${one.size.height}`} onClick={() => chooseAspect(one.aspect)}>
-                <b className="mono">{one.aspect}</b><small>{name}</small>
-              </button>
+              <span key={id} className={`cr-own-aspect${one.ratio === aspect ? " on" : ""}`}>
+                {aspectButton(id, one.ratio, one.name, "")}
+                <button type="button" className="cr-own-x" title={removeLabel} aria-label={removeLabel} onClick={() => {
+                  setHovered((current) => current === id ? null : current);
+                  setKeyboardPreview((current) => current === id ? null : current);
+                  removeAspect(one.ratio);
+                }}><X size={12} /></button>
+              </span>
             );
           })}
-          {own.map((one) => (
-            <span key={`own-${one.ratio}`} className={`cr-own-aspect${one.ratio === aspect ? " on" : ""}`}>
-              <button type="button" aria-pressed={one.ratio === aspect} onClick={() => chooseAspect(one.ratio)}><b className="mono">{one.ratio}</b><small>{one.name}</small></button>
-              <button type="button" className="cr-own-x" title={t("create.form.ownRemove", { name: one.name })} aria-label={t("create.form.ownRemove", { name: one.name })} onClick={() => removeAspect(one.ratio)}><X size={12} /></button>
-            </span>
-          ))}
         </div>
       </div>
       <div>
@@ -163,7 +205,7 @@ export default function SizeMenu({ model }: { model: ModelCard }) {
       </div>
       <div>
         <div className="cr-label">{t("create.form.exact")} <Hint text={t("create.form.hint.exact", { min: model.size.min_side, max: model.size.max_side })} /></div>
-        <ExactSize model={model} size={size} />
+        <ExactSize model={model} size={size} lock={lock} draft={draft} setDraft={setDraft} commit={commitDraft} />
         <div className="cr-note">{t("create.form.sizeMultiple", { multiple: Math.max(1, model.size.multiple), min: model.size.min_side, max: model.size.max_side })}</div>
       </div>
       <div className="cr-resets">

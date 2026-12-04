@@ -116,10 +116,11 @@ export function sizeNow(model: ModelCard, choice: SizeChoice): Size {
   return choice.exactSize ?? sizeAt(model, choice.aspect, choice.budget);
 }
 
-/** The size after the proportion changes: the number of pixels stays, the sides follow the new proportion. */
+/** Keeps the exact area or budget, except when the model cannot draw the new proportion at 2K. */
 export function reproportioned(model: ModelCard, choice: SizeChoice, aspect: string): SizeChoice {
-  if (!choice.exactSize) return { aspect, budget: choice.budget, exactSize: null };
-  return { aspect, budget: choice.budget, exactSize: sizeOfPixels(model.size, choice.exactSize.width * choice.exactSize.height, aspect) };
+  const budget = choice.budget === "2k" && !size2k(model.size, aspect) ? null : choice.budget;
+  if (!choice.exactSize) return { aspect, budget, exactSize: null };
+  return { aspect, budget, exactSize: sizeOfPixels(model.size, choice.exactSize.width * choice.exactSize.height, aspect) };
 }
 
 /** A typed side: with the proportion locked the other side follows it on the model's grid. */
