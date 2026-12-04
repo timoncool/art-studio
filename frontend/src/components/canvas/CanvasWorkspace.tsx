@@ -2,8 +2,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useTranslation } from "react-i18next";
 import { Download, FolderOpen, Loader2, PanelRight, Scan, Undo2, X } from "lucide-react";
 import { named } from "../../lib/a11y";
-import { isPaletteOpen, isRecording, pressed, withKey } from "../../lib/keyStore";
-import { comboOf, typingIn } from "../../lib/shortcuts";
+import { isPaletteOpen, isRecording, pressed, useKeymap, withKey } from "../../lib/keyStore";
+import { modalOpen } from "../../lib/modal";
+import { typingIn } from "../../lib/shortcuts";
 import { currentProjectId } from "../projects/current";
 import CanvasLayers from "./CanvasLayers";
 import CanvasSurface, { type SurfaceApi } from "./CanvasSurface";
@@ -149,10 +150,12 @@ function Addon({ Component, base, slots, tab, setBusy }: {
   return <Component host={{ ...base, ...methods, setBusy }} slots={slots} />;
 }
 
-function CanvasEditor({ tab, tools, panelId, surface }: {
+function CanvasEditor({ tab, tools, panelId, surface, editor, workspace }: {
   tab: CanvasTab; tools: ReadonlySet<string>; panelId: string; surface: RefObject<SurfaceApi | null>;
+  editor: RefObject<HTMLDivElement | null>; workspace: RefObject<HTMLElement | null>;
 }) {
   const { t, i18n } = useTranslation();
+  const { overrides } = useKeymap();
   const [slots, setSlots] = useState<Partial<Slots>>({});
   const [panel, setPanel] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -163,6 +166,17 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
   }
   const busyAddons = useRef(new Set<string>());
   const { key, incarnation } = tab;
+  useLayoutEffect(() => {
+    const element = editor.current;
+    return () => {
+      const state = useCanvas.getState();
+      const next = state.tabs[key];
+      if (state.active === key && next && next.incarnation !== incarnation &&
+          element?.contains(element.ownerDocument.activeElement)) {
+        workspace.current?.focus({ preventScroll: true });
+      }
+    };
+  }, [editor, key, incarnation, workspace]);
   const slotRef = useCallback((element: HTMLElement | null) => {
     if (!element) return;
     const name = element.dataset.canvasSlot as keyof Slots;
@@ -247,7 +261,7 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
   const complete = rail && options && viewport && properties && results && finishing
     ? { rail, options, viewport, properties, results, finishing } : null;
   return (
-    <div id={panelId} className="cv-editor" role="tabpanel" aria-label={tab.doc.name} data-inspector={panel}>
+    <div ref={editor} id={panelId} className="cv-editor" role="tabpanel" aria-label={tab.doc.name} data-inspector={panel}>
       <div className="cv-view">
         <div className="cv-options">
           {active && (
@@ -281,12 +295,13 @@ function CanvasEditor({ tab, tools, panelId, surface }: {
               </>}
             </div>
           )}
-          <button type="button" className="cr-chip cr-small" {...named(t("canvas.undo"))} disabled={!canCheckoutHistory(tab) || !historyTarget(tab, "undo")}
+          <button type="button" className="cr-chip cr-small" aria-label={t("canvas.undo")} title={withKey(t("canvas.undo"), "undo", overrides)}
+            disabled={!canCheckoutHistory(tab) || !historyTarget(tab, "undo")}
             onClick={() => checkoutHistory(tab, { direction: "undo" })}><Undo2 size={14} /></button>
           <div className="cv-addon-options" ref={slotRef} data-canvas-slot="options" />
-          <button type="button" className="cr-chip cr-small" {...named(withKey(t("keys.action.canvas-fit"), "canvas-fit"))}
+          <button type="button" className="cr-chip cr-small" {...named(withKey(t("keys.action.canvas-fit"), "canvas-fit", overrides))}
             onClick={() => surface.current?.fit()}><Scan size={14} /></button>
-          <button type="button" className="cr-chip cr-small" title={withKey(t("keys.action.canvas-actual"), "canvas-actual")} onClick={() => surface.current?.actual()}>
+          <button type="button" className="cr-chip cr-small" title={withKey(t("keys.action.canvas-actual"), "canvas-actual", overrides)} onClick={() => surface.current?.actual()}>
             {zoomLabel}
           </button>
           <div ref={slotRef} data-canvas-slot="finishing" />
@@ -321,6 +336,8 @@ export default function CanvasWorkspace() {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const surface = useRef<SurfaceApi>(null);
+  const workspace = useRef<HTMLElement>(null);
+  const editor = useRef<HTMLDivElement>(null);
   const tab = state.active ? state.tabs[state.active] : null;
   const [exportFor, setExportFor] = useState<string | null>(null);
   const [path, setPath] = useState("");
@@ -334,25 +351,43 @@ export default function CanvasWorkspace() {
     button?.focus({ preventScroll: true });
     button?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
+  const preserveCheckoutFocus = (target: EventTarget | null, fromKeyboard = false) => {
+    if (!tab || tab.transitioning || !(target instanceof Element)) return;
+    const button = target.closest("button");
+    if (!button || button.ownerDocument.activeElement !== button || button.closest(".cv-workspace") !== workspace.current ||
+        !(editor.current?.contains(button) || (fromKeyboard && button.hasAttribute("data-checkout-disables")))) return;
+    const live = useCanvas.getState();
+    const next = live.tabs[tab.key];
+    // Checkout sets transitioning synchronously, before React disables the focused control.
+    if (live.active === tab.key && next?.incarnation === tab.incarnation && next.transitioning) {
+      workspace.current?.focus({ preventScroll: true });
+    }
+  };
   const keys = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing || typingIn(event.target) || event.target instanceof HTMLSelectElement || isPaletteOpen() || isRecording()) return;
     if (!tab) return;
-    const combo = comboOf(event);
-    if (combo === "Ctrl+Z" || combo === "Ctrl+Shift+Z") {
-      if (event.target instanceof Element && event.target.closest("[data-key-area]") === event.currentTarget) {
-        event.stopPropagation();
-        if (!event.repeat && checkoutHistory(tab, { direction: event.shiftKey ? "redo" : "undo" })) event.preventDefault();
+    const direction = pressed(event, "undo") ? "undo" : pressed(event, "redo") ? "redo" : null;
+    if (direction) {
+      const { target, currentTarget } = event;
+      if (modalOpen() || !(target instanceof Element) || target.closest(".cv-workspace") !== currentTarget ||
+          !target.closest("[data-key-area]")?.matches('[data-key-area="canvas"]')) return;
+      // Canvas owns this chord even when its history cannot move.
+      event.stopPropagation();
+      if (!event.repeat && checkoutHistory(tab, { direction })) {
+        event.preventDefault();
+        preserveCheckoutFocus(target, true);
       }
       return;
     }
-    if (event.repeat) return;
     const fit = pressed(event, "canvas-fit");
     if (fit || pressed(event, "canvas-actual")) {
-      event.preventDefault();
       event.stopPropagation();
+      if (event.repeat) return;
+      event.preventDefault();
       if (fit) surface.current?.fit(); else surface.current?.actual();
       return;
     }
+    if (event.repeat) return;
     const forward = pressed(event, "canvas-tab-next");
     if (!forward && !pressed(event, "canvas-tab-prev")) return;
     if (state.order.length < 2) return;
@@ -369,7 +404,8 @@ export default function CanvasWorkspace() {
   const discoveryFailure = !state.tools && !state.openProblem ? state.discoveryProblem : null;
   if (!ready && !state.order.length && !state.opening && !state.openProblem && !discoveryFailure) return null;
   return (
-    <section className={tab || state.opening ? "cv-workspace" : "cv-entry"} data-key-area="canvas" aria-label={t("canvas.title")} onKeyDown={keys}>
+    <section ref={workspace} tabIndex={tab ? -1 : undefined} className={tab || state.opening ? "cv-workspace" : "cv-entry"}
+      data-key-area="canvas" aria-label={t("canvas.title")} onKeyDown={keys} onClick={(event) => preserveCheckoutFocus(event.target)}>
       <div className="cv-tabs-bar">
         {state.order.length > 0 && <button type="button" className="cr-chip cr-small" aria-pressed={!tab && !state.opening}
           onClick={() => { setConfirmation(null); state.deactivate(); }}>{t("canvas.returnToPreview")}</button>}
@@ -385,6 +421,7 @@ export default function CanvasWorkspace() {
                   {(item.generation !== item.saved || item.pendingStroke) && <span className="cv-dirty" role="img" aria-label={t("canvas.unsaved")} />}
                 </button>
                 <button type="button" className="cv-icon" disabled={item.busy || item.painting || item.transitioning}
+                  data-checkout-disables={key === state.active ? "" : undefined}
                   {...named(t("canvas.tabs.close", { name: item.doc.name }))} onClick={() => {
                     void state.close(key).then(() => {
                       const live = useCanvas.getState();
@@ -406,7 +443,8 @@ export default function CanvasWorkspace() {
             <FolderOpen size={14} />{t("canvas.tabs.openOra")}
           </button>
         </>}
-        {tab && state.tools?.has("document_export") && <button type="button" className="cr-chip cr-small" aria-expanded={!!showExport} disabled={exportBlocked}
+        {tab && state.tools?.has("document_export") && <button type="button" className="cr-chip cr-small" aria-expanded={!!showExport}
+          disabled={exportBlocked} data-checkout-disables=""
           onClick={() => { setPath(""); setExportFor(showExport ? null : tab.key); }}><Download size={14} />{t("canvas.exportOra")}</button>}
       </div>
       {state.opening && <p className="cv-status" role="status">{t("canvas.opening")}</p>}
@@ -426,7 +464,8 @@ export default function CanvasWorkspace() {
           .catch((error: unknown) => state.report(tab.key, error)).finally(() => setExporting(false));
       }}>
         <label>{t("canvas.exportPath")}<input className="cr-input" value={path} onChange={(event) => setPath(event.target.value)} /></label>
-        <button type="submit" className="cr-chip cr-small" disabled={!path.trim() || exporting || exportBlocked}>{t("canvas.exportOra")}</button>
+        <button type="submit" className="cr-chip cr-small" data-checkout-disables=""
+          disabled={!path.trim() || exporting || exportBlocked}>{t("canvas.exportOra")}</button>
       </form>}
       {tab && <>
         {saveProblem && <div className="cv-status" role="alert">
@@ -453,7 +492,8 @@ export default function CanvasWorkspace() {
           <CanvasProblem problem={tab.notice} />
           <button type="button" className="cv-icon" {...named(t("canvas.dismiss"))} onClick={() => state.clearNotice(tab.key)}><X size={13} /></button>
         </div>}
-        {state.tools && <CanvasEditor key={tab.incarnation} tab={tab} tools={state.tools} surface={surface} panelId={`${id}-panel`} />}
+        {state.tools && <CanvasEditor key={tab.incarnation} tab={tab} tools={state.tools} surface={surface}
+          editor={editor} workspace={workspace} panelId={`${id}-panel`} />}
       </>}
     </section>
   );

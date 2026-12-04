@@ -1,4 +1,4 @@
-import { createElement, act } from "react";
+import { createElement, act, useImperativeHandle, type Ref } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { createInstance } from "i18next";
@@ -6,9 +6,23 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import en from "../src/locales/en.json";
 import type { ModelCard } from "../src/lib/art";
 import type { ModelInstall } from "../src/components/create/useModelInstall";
+import type { SurfaceApi } from "../src/components/canvas/CanvasSurface";
+import type { StoredDocument } from "../src/components/canvas/canvasTypes";
 
-vi.mock("../src/lib/api", () => ({ api: {} }));
+vi.mock("../src/lib/api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/lib/api")>(),
+  api: {},
+}));
 vi.mock("../src/components/create/ModelFit", () => ({ default: () => null }));
+const canvasSurface = vi.hoisted(() => ({
+  fit: vi.fn(), actual: vi.fn(), toDocument: vi.fn(), toViewport: (point) => point, sample: vi.fn(),
+} satisfies SurfaceApi));
+vi.mock("../src/components/canvas/CanvasSurface", () => ({
+  default: function MockCanvasSurface({ ref }: { ref: Ref<SurfaceApi> }) {
+    useImperativeHandle(ref, () => canvasSurface, []);
+    return null;
+  },
+}));
 vi.stubGlobal("fetch", () => new Promise(() => {}));
 
 const { start } = await import("../src/components/create/sections/lora/watch");
@@ -133,6 +147,263 @@ describe("the Create settings panel and key list", () => {
     expect(Array.from(host.querySelectorAll("kbd")).at(-1)?.textContent).toBe("Esc");
     await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
     expect(close).toHaveBeenCalledOnce();
+  });
+});
+
+describe("canvas shortcuts", () => {
+  it("updates mounted tooltips and owns history keys across delayed checkouts", async () => {
+    const { default: CanvasWorkspace } = await import("../src/components/canvas/CanvasWorkspace");
+    const { createCanvasStore, useCanvas } = await import("../src/components/canvas/canvasStore");
+    const { documentApi, documentTools } = await import("../src/components/canvas/canvasApi");
+    const { default: Hotkeys } = await import("../src/components/shell/Hotkeys");
+    const { offerUndo, useUndo } = await import("../src/lib/undo");
+    const { art } = await import("../src/lib/art");
+    const models = vi.spyOn(art, "models").mockResolvedValue([]);
+    const steps = [
+      { id: "original", parent: null, timestamp: 1, reason: "open" },
+      { id: "edited", parent: "original", timestamp: 2, reason: "edit" },
+      { id: "latest", parent: "edited", timestamp: 3, reason: "edit" },
+    ];
+    let head = "latest";
+    let revision = 1;
+    const performCheckout: typeof documentApi.checkout = async (pid, id, step) => {
+      head = step;
+      return { pid, id, head, revision: ++revision };
+    };
+    const checkout = vi.fn(performCheckout);
+    let resumeCheckout: (() => void) | undefined;
+    const delayCheckout = () => {
+      const pendingCheckout = new Promise<void>((resolve) => { resumeCheckout = resolve; });
+      checkout.mockImplementationOnce(async (...args) => {
+        await pendingCheckout;
+        return performCheckout(...args);
+      });
+      return () => resumeCheckout!();
+    };
+    const store = createCanvasStore({
+      ...documentApi,
+      discover: async () => new Set(documentTools),
+      get: async (pid, id): Promise<StoredDocument> => ({
+        pid, id, head, revision, active: head, steps, points: [],
+        document: { width: 20, height: 18, merged: { hash: "merged" }, work_ids: [],
+          stack: [{ kind: "layer", name: "Original", visible: true, opacity: 1, x: 0, y: 0, op: "svg:src-over", png: { hash: "original" } }] },
+      }),
+      checkout,
+    });
+    const previous = useCanvas.getState();
+    const stop = store.subscribe((next) => useCanvas.setState(next, true));
+    const canvasHead = () => useCanvas.getState().tabs[useCanvas.getState().active!].head;
+    const button = (title: string) => host.querySelector<HTMLButtonElement>(`.cv-options button[title="${title}"]`);
+    const canvasUndo = () => host.querySelector<HTMLButtonElement>(`.cv-options button[aria-label="${en.canvas.undo}"]`)!;
+    const hand = () => host.querySelector<HTMLButtonElement>(
+      `.canvas-manual-rail[data-key-area="canvas"] button[aria-label="${en.canvas.tool.hand}"]`)!;
+    const press = async (init: KeyboardEventInit, target?: HTMLElement) => {
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      await act(async () => {
+        if (target) {
+          target.focus();
+          expect(document.activeElement).toBe(target);
+        }
+        const focused = document.activeElement!;
+        const allowed = focused.dispatchEvent(event);
+        // Synthetic Enter does not perform the browser's button activation.
+        if (allowed && event.key === "Enter" && focused instanceof HTMLButtonElement) focused.click();
+      });
+      return event.defaultPrevented;
+    };
+    const oldUndo = { key: "z", code: "KeyZ", ctrlKey: true };
+    const undo = { key: "F5", code: "F5" };
+    const redo = { key: "F6", code: "F6" };
+    const fit = { key: "F4", code: "F4" };
+    const actual = { key: "F7", code: "F7" };
+    const enter = { key: "Enter", code: "Enter" };
+    const fitLabel = en.keys.action["canvas-fit"];
+    const actualLabel = en.keys.action["canvas-actual"];
+    const shellUndo = vi.fn();
+    const windowKey = vi.fn();
+    let undoOffer: number | undefined;
+
+    try {
+      await store.getState().openProject("project", "document");
+      await act(async () => root!.render(createElement(I18nextProvider, { i18n },
+        createElement(CanvasWorkspace), createElement(Hotkeys),
+        createElement("button", { type: "button", "data-key-area": "feed" }))));
+      const initialUndo = canvasUndo();
+      expect(initialUndo.title).toBe(`${en.canvas.undo} (Ctrl+Z)`);
+      const fitButton = button(`${fitLabel} (Ctrl+0)`)!;
+      const actualButton = button(`${actualLabel} (Ctrl+Alt+0)`)!;
+      await act(async () => {
+        setKeys("undo", ["F5"]);
+        setKeys("redo", ["F6"]);
+        setKeys("canvas-fit", ["F4"]);
+        setKeys("canvas-actual", ["F7"]);
+      });
+      expect(initialUndo.title).toBe(`${en.canvas.undo} (F5)`);
+      await act(async () => setKeys("undo", []));
+      expect(initialUndo.title).toBe(en.canvas.undo);
+      expect(initialUndo.getAttribute("aria-label")).toBe(en.canvas.undo);
+      await act(async () => setKeys("undo", ["F5"]));
+      expect(fitButton.title).toBe(`${fitLabel} (F4)`);
+      expect(actualButton.title).toBe(`${actualLabel} (F7)`);
+      expect(await press({ key: "0", code: "Digit0", ctrlKey: true }, host.querySelector<HTMLElement>(".cv-viewport")!)).toBe(false);
+      expect(await press(fit)).toBe(true);
+      expect(await press({ ...fit, repeat: true })).toBe(false);
+      expect(await press(actual)).toBe(true);
+      expect(canvasSurface.fit).toHaveBeenCalledOnce();
+
+      undoOffer = offerUndo({ words: { key: "canvas.undo" }, undo: shellUndo });
+      useUndo.getState().hold(undoOffer);
+      window.addEventListener("keydown", windowKey);
+      const shellButton = host.querySelector<HTMLButtonElement>('button[data-key-area="feed"]')!;
+      const exportButton = host.querySelector<HTMLButtonElement>(".cv-tabs-bar button[aria-expanded]")!;
+      const frameButton = host.querySelector<HTMLButtonElement>(`.region-rail button[aria-label="${en.canvasRegion.frame}"]`)!;
+      await act(async () => {
+        exportButton.click();
+        frameButton.click();
+      });
+      expect(await press(undo, host.querySelector<HTMLInputElement>(".cv-export input")!)).toBe(false);
+      expect(await press(undo, host.querySelector<HTMLSelectElement>(".region-options select")!)).toBe(false);
+      const modal = host.appendChild(document.createElement("div"));
+      modal.setAttribute("aria-modal", "true");
+      expect(await press(undo, hand())).toBe(false);
+      expect(await press(fit)).toBe(true);
+      expect(canvasSurface.fit).toHaveBeenCalledTimes(2);
+      modal.remove();
+      expect(await press(oldUndo)).toBe(false);
+      expect(await press({ ...oldUndo, shiftKey: true })).toBe(false);
+      expect(checkout).not.toHaveBeenCalled();
+      expect(shellUndo).not.toHaveBeenCalled();
+
+      windowKey.mockClear();
+      const initialHand = hand();
+      expect(await press({ ...undo, repeat: true }, initialHand)).toBe(false);
+      expect(checkout).not.toHaveBeenCalled();
+      expect(await press(undo)).toBe(true);
+      expect(canvasHead()).toBe("edited");
+      expect(initialHand.isConnected).toBe(false);
+      expect(document.activeElement?.closest('[data-key-area="canvas"]')).not.toBeNull();
+      expect(await press({ ...undo, repeat: true })).toBe(false);
+      expect(checkout).toHaveBeenCalledExactlyOnceWith("project", "document", "edited", 1);
+      expect(canvasHead()).toBe("edited");
+      expect(await press(undo)).toBe(true);
+      expect(canvasHead()).toBe("original");
+      expect(checkout).toHaveBeenNthCalledWith(2, "project", "document", "original", 2);
+      expect(await press(undo, hand())).toBe(false);
+      expect(await press({ ...redo, repeat: true })).toBe(false);
+      expect(checkout).toHaveBeenCalledTimes(2);
+      expect(windowKey).not.toHaveBeenCalled();
+      expect(shellUndo).not.toHaveBeenCalled();
+      expect(useUndo.getState().items).toContainEqual(expect.objectContaining({ id: undoOffer }));
+      expect(await press(undo, shellButton)).toBe(true);
+      expect(shellUndo).toHaveBeenCalledOnce();
+      expect(windowKey).toHaveBeenCalledOnce();
+      expect(canvasHead()).toBe("original");
+
+      expect(await press(redo, hand())).toBe(true);
+      expect(checkout).toHaveBeenNthCalledWith(3, "project", "document", "edited", 3);
+      expect(canvasHead()).toBe("edited");
+      const finishHandCheckout = delayCheckout();
+      expect(await press(redo, hand())).toBe(true);
+      expect(checkout).toHaveBeenNthCalledWith(4, "project", "document", "latest", 4);
+      expect(canvasHead()).toBe("edited");
+      await act(async () => {
+        shellButton.focus();
+        finishHandCheckout();
+      });
+      expect(canvasHead()).toBe("latest");
+      expect(document.activeElement).toBe(shellButton);
+      expect(await press(redo, hand())).toBe(false);
+      expect(checkout).toHaveBeenCalledTimes(4);
+      expect(windowKey).toHaveBeenCalledOnce();
+      expect(shellUndo).toHaveBeenCalledOnce();
+
+      const remappedUndo = canvasUndo();
+      expect(remappedUndo.title).toBe(`${en.canvas.undo} (F5)`);
+      await act(async () => {
+        setKeys("undo", []);
+        setKeys("redo", []);
+        setKeys("canvas-fit", []);
+        setKeys("canvas-actual", []);
+      });
+      expect(remappedUndo.title).toBe(en.canvas.undo);
+      expect(button(fitLabel)).not.toBeNull();
+      expect(button(actualLabel)).not.toBeNull();
+      for (const binding of [oldUndo, undo, redo, fit, actual]) expect(await press(binding)).toBe(false);
+      expect(checkout).toHaveBeenCalledTimes(4);
+      expect(canvasHead()).toBe("latest");
+      expect(canvasSurface.fit).toHaveBeenCalledTimes(2);
+      expect(canvasSurface.actual).toHaveBeenCalledOnce();
+
+      await act(async () => setKeys("undo", ["F5"]));
+      undoOffer = offerUndo({ words: { key: "canvas.undo" }, undo: shellUndo });
+      useUndo.getState().hold(undoOffer);
+      const workspace = host.querySelector<HTMLElement>(".cv-workspace")!;
+      const finishUndo = delayCheckout();
+      const undoButton = canvasUndo();
+      expect(await press(enter, undoButton)).toBe(false);
+      expect(checkout).toHaveBeenNthCalledWith(5, "project", "document", "edited", 5);
+      expect(canvasHead()).toBe("latest");
+      expect(undoButton.disabled).toBe(true);
+      expect(document.activeElement).toBe(workspace);
+      await act(async () => finishUndo());
+      expect(canvasHead()).toBe("edited");
+      expect(undoButton.isConnected).toBe(false);
+      expect(document.activeElement).toBe(workspace);
+      windowKey.mockClear();
+      expect(await press(undo)).toBe(true);
+      expect(checkout).toHaveBeenNthCalledWith(6, "project", "document", "original", 6);
+      expect(canvasHead()).toBe("original");
+      expect(windowKey).not.toHaveBeenCalled();
+      expect(shellUndo).toHaveBeenCalledOnce();
+
+      const finishRedo = delayCheckout();
+      const redoButton = host.querySelector<HTMLButtonElement>(`.cv-inspector button[aria-label="${en.canvas.redo}"]`)!;
+      expect(await press(enter, redoButton)).toBe(false);
+      expect(redoButton.disabled).toBe(true);
+      expect(document.activeElement).toBe(workspace);
+      await act(async () => finishRedo());
+      expect(canvasHead()).toBe("edited");
+      expect(document.activeElement).toBe(workspace);
+
+      const finishStep = delayCheckout();
+      const historyStep = host.querySelector<HTMLButtonElement>('[data-step-id="latest"] button.cv-step')!;
+      expect(await press(enter, historyStep)).toBe(false);
+      expect(historyStep.disabled).toBe(true);
+      expect(document.activeElement).toBe(workspace);
+      await act(async () => {
+        shellButton.focus();
+        finishStep();
+      });
+      expect(canvasHead()).toBe("latest");
+      expect(checkout).toHaveBeenCalledTimes(8);
+      expect(document.activeElement).toBe(shellButton);
+
+      windowKey.mockClear();
+      const finishExportCheckout = delayCheckout();
+      expect(await press(undo, exportButton)).toBe(true);
+      expect(exportButton.disabled).toBe(true);
+      expect(document.activeElement).toBe(workspace);
+      expect(await press({ ...undo, repeat: true })).toBe(false);
+      expect(await press(undo)).toBe(false);
+      expect(checkout).toHaveBeenCalledTimes(9);
+      expect(canvasHead()).toBe("latest");
+      expect(windowKey).not.toHaveBeenCalled();
+      expect(shellUndo).toHaveBeenCalledOnce();
+      await act(async () => finishExportCheckout());
+      expect(canvasHead()).toBe("edited");
+      expect(document.activeElement).toBe(workspace);
+    } finally {
+      window.removeEventListener("keydown", windowKey);
+      await act(async () => {
+        resumeCheckout?.();
+        root!.unmount();
+      });
+      root = undefined;
+      if (undoOffer !== undefined) useUndo.getState().dismiss(undoOffer);
+      stop();
+      useCanvas.setState(previous, true);
+      models.mockRestore();
+    }
   });
 });
 
