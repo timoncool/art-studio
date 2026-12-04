@@ -259,6 +259,20 @@ impl Store {
         *self.current.read().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Keeps `take` from accepting a revision until the operation using the current document finishes.
+    pub(crate) fn with_current_doc<T>(&self, act: impl FnOnce(&Doc) -> T) -> T {
+        let current = self.current.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        act(current.doc)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn assert_refresh_blocked(&self) {
+        assert!(
+            matches!(self.current.try_write(), Err(std::sync::TryLockError::WouldBlock)),
+            "refresh could take the catalogue write lock before publication"
+        );
+    }
+
     pub(crate) fn refreshes(&self) -> Refreshes {
         self.refreshes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }

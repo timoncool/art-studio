@@ -2,7 +2,7 @@ use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -238,10 +238,11 @@ struct PinFixture {
 impl PinFixture {
     fn new(served: &[u8]) -> Self {
         let root = tempfile::tempdir().unwrap();
-        let mut doc = crate::families::doc().clone();
+        let catalogue = Arc::new(crate::families::Store::shipped());
+        let mut doc = catalogue.current().doc.clone();
+        doc.revision += 1;
         let pin = doc.files.iter_mut().find(|file| file.id == PIN).unwrap();
         let source = testserver::serve(served.to_vec(), true);
-        pin.url = source.url;
         pin.bytes = NEW_PIN.len() as u64;
         pin.sha256 = sha(NEW_PIN);
         pin.replaces = vec![crate::families::Earlier { bytes: OLD_PIN.len() as u64, sha256: sha(OLD_PIN) }];
@@ -250,18 +251,19 @@ impl PinFixture {
         std::fs::create_dir_all(place.parent().unwrap()).unwrap();
         std::fs::write(&place, OLD_PIN).unwrap();
         setup::write_install_record(root.path(), &pin.dest, "fixture", &sha(OLD_PIN), std::slice::from_ref(&place), true).unwrap();
-        let current = doc.clone();
+        let text = serde_json::to_string(&doc).unwrap();
+        let signature = crate::families::test_signature(text.as_bytes());
+        assert_eq!(catalogue.take(&text, signature.as_bytes()), Ok(crate::families::Taken::Newer));
         let discarded = Arc::new(AtomicUsize::new(0));
         let count = discarded.clone();
         let models_root = root.path().join("models");
         let repo = root.path().to_path_buf();
         let context = super::ReplacementContext {
-            catalogue: Arc::new(move || std::borrow::Cow::Owned(current.clone())),
-            admit: Arc::new(move |doc, family, replacement, publish| {
-                if super::selected_for_replacement(doc, family, replacement, &repo, &models_root)? {
-                    return Err(super::replacement_in_use(replacement));
-                }
-                publish()
+            catalogue,
+            admit: Arc::new(move |catalogue, replacement, publish| {
+                super::publish_current_replacement(catalogue, replacement, |doc, family| {
+                    super::selected_for_replacement(doc, family, replacement, &repo, &models_root)
+                }, publish)
             }),
             discard: Arc::new(move |paths| {
                 let [path] = paths else { panic!("one predecessor") };
@@ -269,6 +271,7 @@ impl PinFixture {
                 count.fetch_add(1, Ordering::SeqCst);
                 std::fs::remove_file(path).map_err(|error| error.to_string())
             }),
+            download_url: Some(source.url),
             after_stage: Arc::new(|_, _| ()),
             before_record: Arc::new(|| Ok(())),
         };
@@ -304,6 +307,28 @@ fn replacement_ended(downloads: &crate::app::Downloads) -> DownloadJob {
     panic!("replacement did not finish: {:?}", downloads.active());
 }
 
+fn add_second_set(doc: &mut crate::families::Doc) {
+    let other_set = doc.sets.iter_mut().find(|set| set.id == "qwen-image-21").unwrap();
+    other_set.families.push("flux3-klein".to_string());
+}
+
+fn refresh_catalogue(catalogue: &crate::families::Store, change: impl FnOnce(&mut crate::families::Doc)) {
+    use crate::families::{test_signature, Taken, DEFAULT_URL};
+
+    let mut next = catalogue.current().doc.clone();
+    next.revision += 1;
+    change(&mut next);
+    let text = serde_json::to_string(&next).unwrap();
+    let signature = test_signature(text.as_bytes());
+    let fetch = |url: &str| match url {
+        DEFAULT_URL => Ok(text.clone()),
+        url if url.strip_suffix(".sig") == Some(DEFAULT_URL) => Ok(signature.clone()),
+        _ => Err(format!("unexpected catalogue URL: {url}")),
+    };
+    assert_eq!(catalogue.refresh(&[DEFAULT_URL.to_string()], false, &fetch), Ok(Taken::Newer));
+    assert_eq!(catalogue.current().doc.revision, next.revision);
+}
+
 #[test]
 fn official_pin_replacement_needs_consent_ownership_and_an_independent_pin() {
     let mut fixture = PinFixture::new(NEW_PIN);
@@ -315,6 +340,11 @@ fn official_pin_replacement_needs_consent_ownership_and_an_independent_pin() {
     let other = fixture.doc.families.iter_mut().find(|family| family.id == "flux3-klein-base").unwrap();
     other.slots[0].files.push(PIN.to_string());
     assert_eq!(fixture.install(true).unwrap_err().0, "replacement_shared");
+    fixture.doc = independent.clone();
+    add_second_set(&mut fixture.doc);
+    assert_eq!(fixture.install(true).unwrap_err().0, "replacement_shared");
+    assert!(fixture.downloads.active().is_none());
+    fixture.unchanged(&old_marker);
     fixture.doc = independent;
     let root = fixture.root.path();
     setup::read_and_keep_sha256(root, &dest, "observed, not installed").unwrap();
@@ -324,6 +354,108 @@ fn official_pin_replacement_needs_consent_ownership_and_an_independent_pin() {
     assert_eq!(std::fs::read(&fixture.place).unwrap(), b"my own 9!");
     assert!(fixture.downloads.active().is_none());
     assert_eq!(fixture.discarded.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn official_pin_replacement_refuses_a_second_set_added_after_staging() {
+    let mut fixture = PinFixture::new(NEW_PIN);
+    let marker = std::fs::read(&fixture.marker).unwrap();
+    let catalogue = fixture.context.catalogue.clone();
+    fixture.context.after_stage = Arc::new(move |_, _| refresh_catalogue(&catalogue, add_second_set));
+
+    fixture.install(true).unwrap();
+    let job = replacement_ended(&fixture.downloads);
+    assert_eq!((job.status, job.error_code.as_deref()), (DownloadStatus::Failed, Some("replacement_shared")), "{job:?}");
+    fixture.unchanged(&marker);
+}
+
+#[tokio::test]
+async fn official_pin_replacement_reports_catalogue_refusals_before_a_busy_engine() {
+    use crate::engines::LibraryHeld;
+    use crate::families::Doc;
+
+    let cases: [(fn(&mut Doc), &str); 2] = [
+        (add_second_set, "replacement_shared"),
+        (|doc| {
+            let pin = doc.files.iter_mut().find(|file| file.id == PIN).unwrap();
+            pin.sha256 = sha(b"third revision");
+        }, "replacement_changed"),
+    ];
+    for (change, expected) in cases {
+        let mut fixture = PinFixture::new(NEW_PIN);
+        let state = crate::AppState::new(fixture.root.path());
+        fixture.context.admit = super::replacement_context(&state).admit;
+        let marker = std::fs::read(&fixture.marker).unwrap();
+        let catalogue = fixture.context.catalogue.clone();
+        fixture.context.after_stage = Arc::new(move |_, _| refresh_catalogue(&catalogue, change));
+
+        // Holding the shared run lock reproduces another model's run without loading one.
+        let job = state.engines.while_library_free("", || {
+            assert_eq!(state.engines.while_library_free("", || ()), Err(LibraryHeld::RunGoing));
+            fixture.install(true).unwrap();
+            replacement_ended(&fixture.downloads)
+        }).unwrap();
+        assert_eq!((job.status, job.error_code.as_deref()), (DownloadStatus::Failed, Some(expected)), "{job:?}");
+        fixture.unchanged(&marker);
+    }
+}
+
+#[test]
+fn official_pin_replacement_refuses_a_second_set_accepted_during_admission() {
+    let mut fixture = PinFixture::new(NEW_PIN);
+    let marker = std::fs::read(&fixture.marker).unwrap();
+    let (entered, at_admit) = mpsc::sync_channel(0);
+    let (refreshed, may_check) = mpsc::sync_channel(0);
+    let may_check = Mutex::new(may_check);
+    let admit = fixture.context.admit.clone();
+    fixture.context.admit = Arc::new(move |catalogue, replacement, publish| {
+        entered.send(()).unwrap();
+        may_check.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
+        admit(catalogue, replacement, publish)
+    });
+
+    fixture.install(true).unwrap();
+    at_admit.recv_timeout(Duration::from_secs(5)).unwrap();
+    refresh_catalogue(&fixture.context.catalogue, add_second_set);
+    refreshed.send(()).unwrap();
+    let job = replacement_ended(&fixture.downloads);
+    assert_eq!((job.status, job.error_code.as_deref()), (DownloadStatus::Failed, Some("replacement_shared")), "{job:?}");
+    fixture.unchanged(&marker);
+}
+
+#[test]
+fn official_pin_replacement_blocks_catalogue_acceptance_until_publication() {
+    let mut fixture = PinFixture::new(NEW_PIN);
+    let marker = std::fs::read(&fixture.marker).unwrap();
+    let foreign = fixture.place.with_file_name("foreign.gguf");
+    std::fs::write(&foreign, b"foreign").unwrap();
+    let (checked, before_publish) = mpsc::sync_channel(0);
+    let (release, may_publish) = mpsc::sync_channel(0);
+    let may_publish = Mutex::new(may_publish);
+    let admit = fixture.context.admit.clone();
+    fixture.context.admit = Arc::new(move |catalogue, replacement, publish| {
+        admit(catalogue, replacement, &mut || {
+            checked.send(()).unwrap();
+            may_publish.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
+            publish()
+        })
+    });
+
+    fixture.install(true).unwrap();
+    before_publish.recv_timeout(Duration::from_secs(5)).unwrap();
+    fixture.context.catalogue.assert_refresh_blocked();
+    fixture.unchanged(&marker);
+    release.send(()).unwrap();
+
+    let job = replacement_ended(&fixture.downloads);
+    assert_eq!(job.status, DownloadStatus::Completed, "{job:?}");
+    refresh_catalogue(&fixture.context.catalogue, add_second_set);
+    let record: Value = serde_json::from_slice(&std::fs::read(&fixture.marker).unwrap()).unwrap();
+    assert_eq!(record["sha256"], sha(NEW_PIN));
+    assert_eq!(record["owned"], true);
+    assert_eq!(fixture.discarded.load(Ordering::SeqCst), 1);
+    assert_eq!(std::fs::read(&fixture.place).unwrap(), NEW_PIN);
+    assert_eq!(std::fs::read(&foreign).unwrap(), b"foreign");
 }
 
 #[test]

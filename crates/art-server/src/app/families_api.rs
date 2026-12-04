@@ -1,7 +1,6 @@
 //! HTTP adapters of the catalogue of families: what the catalogue offers and what of it is on this computer, an
 //! install of everything a model or a set is missing, and a refresh of the catalogue from the network.
 
-use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -165,13 +164,15 @@ fn engine_builds(doc: &Doc, target: Target<'_>, root: &Path) -> Vec<String> {
     ids
 }
 
-type AdmitPromotion = dyn Fn(&Doc, &families::Family, &Replacement, &mut dyn FnMut() -> Result<(), DlError>) -> Result<(), DlError> + Send + Sync;
+type AdmitPromotion = dyn Fn(&families::Store, &Replacement, &mut dyn FnMut() -> Result<(), DlError>) -> Result<(), DlError> + Send + Sync;
 
 #[derive(Clone)]
 pub(super) struct ReplacementContext {
-    catalogue: Arc<dyn Fn() -> Cow<'static, Doc> + Send + Sync>,
+    catalogue: Arc<families::Store>,
     admit: Arc<AdmitPromotion>,
     discard: Arc<setup::DiscardPredecessor>,
+    #[cfg(test)]
+    download_url: Option<String>,
     #[cfg(test)]
     after_stage: Arc<dyn Fn(&Path, &Replacement) + Send + Sync>,
     #[cfg(test)]
@@ -195,7 +196,8 @@ fn replacement_family<'a>(doc: &'a Doc, replacement: &Replacement) -> Result<(&'
             && file.replaces.iter().any(|old| old.bytes == replacement.old_bytes && old.sha256 == replacement.old_sha)
     }).ok_or_else(|| replacement.changed())?;
     let family = doc.family(&replacement.family).filter(|family| references_pin(family, &file.id)).ok_or_else(|| replacement.changed())?;
-    if doc.families.iter().any(|other| other.id != family.id && references_pin(other, &file.id)) {
+    let shared_across_sets = doc.sets.iter().filter(|set| set.families.contains(&family.id)).nth(1).is_some();
+    if shared_across_sets || doc.families.iter().any(|other| other.id != family.id && references_pin(other, &file.id)) {
         return Err(replacement_shared(replacement));
     }
     Ok((family, &file.url))
@@ -203,21 +205,37 @@ fn replacement_family<'a>(doc: &'a Doc, replacement: &Replacement) -> Result<(&'
 
 impl ReplacementContext {
     pub(super) fn replace(&self, root: &Path, replacement: &Replacement, stop: &dyn Fn() -> bool, progress: &setup::ProgressCb) -> Result<(), DlError> {
-        let doc = (self.catalogue)();
-        let (_, url) = replacement_family(&doc, replacement)?;
+        let (_, url) = replacement_family(self.catalogue.current().doc, replacement)?;
+        #[cfg(test)]
+        let url = self.download_url.as_deref().unwrap_or(url);
         setup::stage_replacement(root, replacement, url, stop, progress)?;
         #[cfg(test)]
         (self.after_stage)(root, replacement);
         setup::promote_replacement(root, replacement, url, stop, |publish| {
-            let current = (self.catalogue)();
-            let (family, _) = replacement_family(&current, replacement)?;
-            (self.admit)(&current, family, replacement, publish)
+            // A refusal from an already accepted revision takes precedence over engine contention.
+            replacement_family(self.catalogue.current().doc, replacement)?;
+            (self.admit)(&self.catalogue, replacement, publish)
         }, &*self.discard, #[cfg(test)] &*self.before_record)
     }
 }
 
 fn replacement_in_use(replacement: &Replacement) -> DlError {
     DlError::new("replacement_in_use", t!("families-replacement-in-use", file = replacement.dest.clone()))
+}
+
+fn publish_current_replacement(
+    catalogue: &families::Store,
+    replacement: &Replacement,
+    in_use: impl FnOnce(&Doc, &families::Family) -> Result<bool, DlError>,
+    publish: &mut dyn FnMut() -> Result<(), DlError>,
+) -> Result<(), DlError> {
+    catalogue.with_current_doc(|doc| {
+        let (family, _) = replacement_family(doc, replacement)?;
+        if in_use(doc, family)? {
+            return Err(replacement_in_use(replacement));
+        }
+        publish()
+    })
 }
 
 fn selected_for_replacement(doc: &Doc, family: &families::Family, replacement: &Replacement, root: &Path, models_root: &Path) -> Result<bool, DlError> {
@@ -259,26 +277,30 @@ pub(super) fn replacement_context(state: &AppState) -> ReplacementContext {
     let models_root = state.models_root.clone();
     let runtime = tokio::runtime::Handle::current();
     ReplacementContext {
-        catalogue: Arc::new(|| Cow::Borrowed(families::doc())),
-        admit: Arc::new(move |doc, family, replacement, publish| {
+        catalogue: families::store(),
+        admit: Arc::new(move |catalogue, replacement, publish| {
             let engines = engines.upgrade().ok_or_else(|| replacement.changed())?;
             // A weight promotion needs the run lock, not an unmapped engine library.
             engines.while_library_free("", || {
                 let _selection = crate::engines::selection::selection_writes();
                 let active = runtime.block_on(jobs.list(None));
-                if engines.status().loaded.is_some_and(|loaded| loaded.family == family.id)
-                    || active.iter().any(|job| {
-                        matches!(job["status"].as_str(), Some("queued" | "running"))
-                            && job["info"]["model"].as_str().is_some_and(|model| model == family.id)
-                    })
-                    || selected_for_replacement(doc, family, replacement, &root, &models_root)?
-                {
-                    return Err(replacement_in_use(replacement));
-                }
-                publish()
+                let loaded = engines.status().loaded;
+                publish_current_replacement(catalogue, replacement, |doc, family| {
+                    if loaded.is_some_and(|loaded| loaded.family == family.id)
+                        || active.iter().any(|job| {
+                            matches!(job["status"].as_str(), Some("queued" | "running"))
+                                && job["info"]["model"].as_str().is_some_and(|model| model == family.id)
+                        })
+                    {
+                        return Ok(true);
+                    }
+                    selected_for_replacement(doc, family, replacement, &root, &models_root)
+                }, publish)
             }).map_err(|_| replacement_in_use(replacement))?
         }),
         discard: Arc::new(|paths| trash::delete_all(paths).map_err(|error| error.to_string())),
+        #[cfg(test)]
+        download_url: None,
         #[cfg(test)]
         after_stage: Arc::new(|_, _| ()),
         #[cfg(test)]
