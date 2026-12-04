@@ -17,6 +17,6 @@ pub use manifest::{
     SizeRule, Unavailable,
 };
 pub use pixels::Pixels;
-pub use request::{Control, ExactColour, Lora, Mask, Operation, Reference, RegionCondition, Request, Source, Upscale};
+pub use request::{Control, ExactColour, Lora, Mask, Operation, Reference, RegionCondition, Request, SketchHint, Source, Upscale};
 pub use run::{CancelFlag, CancelKind, Engine, Fit, Loaded, MemoryBudget, ModelFile, ModelPart, ModelSet, Output, Plan, Progress, Role, Sink, Stage, Timings, Watch};
 pub use validate::validate;

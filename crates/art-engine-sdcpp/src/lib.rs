@@ -979,6 +979,34 @@ mod tests {
     }
 
     #[test]
+    fn sketch_fill_is_not_offered_or_run_without_a_verified_protocol_input() {
+        let engine = engine_nowhere().recipes(Arc::new(|| {
+            vec![CatalogueRecipe {
+                spec: json!({"id": "sketch-claim", "name": "Sketch claim", "slots": []}),
+                verified: serde_json::from_value(json!({"mask": true, "references": 1, "sketch_fill": true})).unwrap(),
+            }]
+        }));
+        let manifest = engine.describe();
+        for family in &manifest.families {
+            assert!(!family.caps.sketch_fill, "{}", family.id);
+        }
+        for id in ["flux3-klein", "sketch-claim"] {
+            let family = manifest.family(id).unwrap();
+            assert_eq!(family.caps.mask, art_engine_api::MaskSupport::Native);
+            assert!(family.caps.references > 0);
+
+            let mut request = Request::new(id, Operation::Fill, "", 256, 256, 1, 1);
+            request.source = Some(art_engine_api::Source { image: Pixels::filled(256, 256, 3, 0), strength: 1.0 });
+            request.mask = Some(art_engine_api::Mask { image: Pixels::filled(256, 256, 1, 255) });
+            request.sketch_hint = Some(art_engine_api::SketchHint { image: Some(Pixels::filled(256, 256, 3, 17)) });
+            assert!(matches!(
+                engine.run(&request, &CancelFlag::new(), &mut Quiet),
+                Err(EngineError::Unsupported { feature, .. }) if feature == "sketch_fill"
+            ));
+        }
+    }
+
+    #[test]
     fn recorded_build_is_the_saved_commit_even_without_an_installed_library() {
         let engine = engine_nowhere();
         let settings = |commit| Map::from_iter([("engine_commit".into(), json!(commit))]);

@@ -97,6 +97,8 @@ pub struct Capabilities {
     /// How many separately prompted masks a fill may use in one run; zero means unsupported.
     #[serde(default)]
     pub max_region_conditions: u8,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sketch_fill: bool,
     pub edit_by_words: bool,
     /// How many reference pictures a request may carry.
     pub references: u8,
@@ -376,6 +378,18 @@ mod tests {
         let mut caps = serde_json::to_value(Capabilities::default()).unwrap();
         caps.as_object_mut().unwrap().remove("exact_colour");
         assert!(!serde_json::from_value::<Capabilities>(caps).unwrap().exact_colour);
+    }
+
+    #[test]
+    fn sketch_fill_is_opt_in_on_the_manifest_wire() {
+        let mut wire = serde_json::to_value(Capabilities::default()).unwrap();
+        assert!(wire.get("sketch_fill").is_none());
+        assert!(!serde_json::from_value::<Capabilities>(wire.clone()).unwrap().sketch_fill);
+
+        wire["sketch_fill"] = true.into();
+        let caps = serde_json::from_value::<Capabilities>(wire.clone()).unwrap();
+        assert!(caps.sketch_fill);
+        assert_eq!(serde_json::to_value(caps).unwrap(), wire);
     }
 
     #[test]

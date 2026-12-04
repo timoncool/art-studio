@@ -21,6 +21,7 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
         source,
         mask,
         region_conditions,
+        sketch_hint,
         references,
         exact_colour,
         control,
@@ -34,6 +35,17 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
     let bad = |field: &str, detail: &str| EngineError::BadRequest { field: field.to_string(), detail: detail.to_string() };
     if *asked != family.id {
         return Err(EngineError::UnknownFamily { family: asked.clone() });
+    }
+    if sketch_hint.is_some() {
+        if *operation != Operation::Fill {
+            return Err(bad("sketch_hint", "only fill takes a sketch hint"));
+        }
+        if !caps.sketch_fill {
+            return Err(unsupported("sketch_fill"));
+        }
+        if !region_conditions.is_empty() {
+            return Err(bad("sketch_hint", "sketch fill cannot use separately prompted masks"));
+        }
     }
     if region_conditions.len() > usize::from(caps.max_region_conditions) {
         return Err(unsupported("region_conditions"));
@@ -106,6 +118,22 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
             let source = source.as_ref().expect("checked above");
             if mask.image.channels != 1 || mask.image.width != source.image.width || mask.image.height != source.image.height {
                 return Err(bad("mask", "one byte per pixel, the size of the source"));
+            }
+            if let Some(hint) = sketch_hint {
+                if mask.image.width == 0 || mask.image.height == 0 {
+                    return Err(bad("mask", "width and height must be positive"));
+                }
+                let pixel_count = (mask.image.width as usize).checked_mul(mask.image.height as usize);
+                if pixel_count != Some(mask.image.data.len()) {
+                    return Err(bad("mask", "one byte per pixel, the size of the source"));
+                }
+                let image = hint.image.as_ref().ok_or_else(|| bad("sketch_hint", "sketch fill needs an RGB sketch hint"))?;
+                let expected_len = pixel_count.and_then(|pixels| pixels.checked_mul(3));
+                if image.channels != 3 || image.width != mask.image.width || image.height != mask.image.height
+                    || expected_len != Some(image.data.len())
+                {
+                    return Err(bad("sketch_hint", "RGB8 pixels, the size of the mask"));
+                }
             }
         }
         (_, Some(_), _) => return Err(bad("mask", "only fill takes a mask")),
@@ -273,7 +301,7 @@ mod tests {
     use super::*;
     use crate::manifest::{Capabilities, Defaults, ParamKind, ParamSpec, SizeRule};
     use crate::pixels::Pixels;
-    use crate::request::{Lora, Mask, Source};
+    use crate::request::{Lora, Mask, Reference, Source};
     use crate::ExactColour;
 
     fn family(caps: Capabilities) -> Family {
@@ -417,6 +445,85 @@ mod tests {
         }
         fill.region_conditions[1].prompt = " ".into();
         assert!(matches!(validate(&model, &fill), Err(EngineError::BadRequest { field, .. }) if field == "region_conditions[1].prompt"));
+    }
+
+    #[test]
+    fn sketch_fill_refuses_regional_conditions_even_without_a_single_mask() {
+        let model = family(Capabilities {
+            mask: MaskSupport::Native,
+            max_region_conditions: 1,
+            sketch_fill: true,
+            ..Default::default()
+        });
+        let mut fill = Request::new("f", Operation::Fill, "", 64, 64, 4, 1);
+        fill.source = Some(Source { image: Pixels::filled(64, 64, 3, 0), strength: 1.0 });
+        fill.add_region_condition(Mask { image: Pixels::filled(64, 64, 1, 255) }, "a red rose");
+        assert!(validate(&model, &fill).is_ok());
+
+        for hint in [None, Some(Pixels::filled(64, 64, 3, 17))] {
+            fill.set_sketch_hint(hint);
+            assert!(matches!(
+                validate(&model, &fill),
+                Err(EngineError::BadRequest { field, .. }) if field == "sketch_hint"
+            ));
+        }
+    }
+
+    #[test]
+    fn sketch_fill_requires_a_distinct_rgb_hint_and_native_mask() {
+        let mut model = family(Capabilities {
+            create: true,
+            mask: MaskSupport::Native,
+            sketch_fill: true,
+            references: 1,
+            ..Default::default()
+        });
+        let mut fill = Request::new("f", Operation::Fill, "", 64, 64, 4, 1);
+        let image = Pixels::filled(64, 64, 3, 17);
+        fill.source = Some(Source { image: Pixels::filled(64, 64, 3, 0), strength: 1.0 });
+        fill.mask = Some(Mask { image: Pixels::filled(64, 64, 1, 255) });
+        fill.references.push(Reference { image: image.clone(), weight: 1.0 });
+        assert!(validate(&model, &fill).is_ok());
+
+        fill.set_sketch_hint(None);
+        assert!(matches!(validate(&model, &fill), Err(EngineError::BadRequest { field, .. }) if field == "sketch_hint"));
+
+        let mut truncated = image.clone();
+        truncated.data.pop().unwrap();
+        for invalid in [Pixels::filled(32, 64, 3, 17), Pixels::filled(64, 64, 4, 17), truncated] {
+            fill.set_sketch_hint(Some(invalid));
+            assert!(matches!(validate(&model, &fill), Err(EngineError::BadRequest { field, .. }) if field == "sketch_hint"));
+        }
+
+        fill.references.clear();
+        fill.set_sketch_hint(Some(image.clone()));
+        assert!(validate(&model, &fill).is_ok());
+        let mask = &mut fill.mask.as_mut().unwrap().image;
+        let last_byte = mask.data.pop().unwrap();
+        assert!(matches!(validate(&model, &fill), Err(EngineError::BadRequest { field, .. }) if field == "mask"));
+        fill.mask.as_mut().unwrap().image.data.push(last_byte);
+
+        model.caps.mask = MaskSupport::None;
+        assert!(matches!(validate(&model, &fill), Err(EngineError::Unsupported { feature, .. }) if feature == "mask"));
+        model.caps.mask = MaskSupport::Native;
+        fill.mask = None;
+        assert!(matches!(validate(&model, &fill), Err(EngineError::BadRequest { field, .. }) if field == "mask"));
+
+        let mut create = create();
+        create.set_sketch_hint(Some(image));
+        assert!(matches!(validate(&model, &create), Err(EngineError::BadRequest { field, .. }) if field == "sketch_hint"));
+    }
+
+    #[test]
+    fn sketch_fill_refuses_a_mask_with_a_zero_side() {
+        let model = family(Capabilities { mask: MaskSupport::Native, sketch_fill: true, ..Default::default() });
+        let mut fill = Request::new("f", Operation::Fill, "", 64, 64, 4, 1);
+        for (width, height) in [(0, 64), (64, 0)] {
+            fill.source = Some(Source { image: Pixels::filled(width, height, 3, 0), strength: 1.0 });
+            fill.mask = Some(Mask { image: Pixels::filled(width, height, 1, 255) });
+            fill.set_sketch_hint(Some(Pixels::filled(width, height, 3, 17)));
+            assert!(matches!(validate(&model, &fill), Err(EngineError::BadRequest { field, .. }) if field == "mask"));
+        }
     }
 
     #[test]

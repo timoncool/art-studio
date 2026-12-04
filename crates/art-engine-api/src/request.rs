@@ -28,6 +28,8 @@ pub struct Request {
     pub mask: Option<Mask>,
     /// Separately prompted masks for one fill, used instead of `mask`.
     pub region_conditions: Vec<RegionCondition>,
+    /// A fill conditioned by a color sketch, independently of the mask and references.
+    pub sketch_hint: Option<SketchHint>,
     pub references: Vec<Reference>,
     pub exact_colour: Option<ExactColour>,
     pub control: Vec<Control>,
@@ -55,6 +57,7 @@ impl Request {
             source: None,
             mask: None,
             region_conditions: Vec::new(),
+            sketch_hint: None,
             references: Vec::new(),
             exact_colour: None,
             control: Vec::new(),
@@ -67,6 +70,11 @@ impl Request {
 
     pub fn add_region_condition(&mut self, mask: Mask, prompt: impl Into<String>) {
         self.region_conditions.push(RegionCondition { mask, prompt: prompt.into() });
+    }
+
+    /// A missing image still requests sketch conditioning, but lacks its required input.
+    pub fn set_sketch_hint(&mut self, image: Option<Pixels>) {
+        self.sketch_hint = Some(SketchHint { image });
     }
 
     pub fn set_selection_colour(&mut self, rgb: [u8; 3]) {
@@ -129,6 +137,12 @@ pub struct Mask {
 pub struct RegionCondition {
     pub mask: Mask,
     pub prompt: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct SketchHint {
+    /// RGB8 pixels aligned to the separate L8 fill mask.
+    pub image: Option<Pixels>,
 }
 
 #[derive(Clone, Debug)]
