@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CatalogFailure, type Entry, type FileAsk, type Page, type SourceInfo } from "../src/lib/catalog";
+import { modelSiteUrl } from "../src/components/models/modelsLogic";
+import { CatalogFailure, type Card, type Entry, type FileAsk, type Page, type SourceInfo } from "../src/lib/catalog";
 
 const entryOf = vi.fn();
 const search = vi.fn();
@@ -154,12 +155,32 @@ describe("reading an open page again", () => {
     expect(useModels.getState().lineages["civitai:5"].map((one) => [one.version, one.hashes])).toEqual([["9", ["aa"]], ["8", ["aa"]]]);
     expect(useModels.getState().pictures["civitai:5"].map((one) => one.url)).toEqual(["5-9-a", "5-9-b"]);
   });
+
+  it("uses the current site host when a page could not be reread after disabling 18+", async () => {
+    useModels.getState().setAdult(true);
+    const previous = { ...entry("5"), url: "https://civitai.red/models/5?modelVersionId=8" };
+    entryOf.mockResolvedValueOnce(previous);
+    await useModels.getState().open({ source: "civitai", id: "5" });
+    useModels.getState().setVersion("8");
+
+    entryOf.mockRejectedValueOnce(new CatalogFailure("rate_limited", "The site asks to wait", { retry_after_seconds: 30 }));
+    useModels.getState().setAdult(false);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const state = useModels.getState();
+    expect(entryOf).toHaveBeenLastCalledWith("civitai", "5", false);
+    expect(state.entry).toBe(previous);
+    expect(state.version).toBe("8");
+    expect(state.entryPhase).toBe("ready");
+    expect(state.rereadProblem).toMatchObject({ code: "rate_limited", seconds: 30 });
+    expect(modelSiteUrl(previous, state.adult)).toBe("https://civitai.com/models/5?modelVersionId=8");
+  });
 });
 
-const card = (id: string, author: string | null = "Ann") => ({
+const card = (id: string, author: string | null = "Ann"): Card => ({
   source: "civitai", id, name: `Model ${id}`, author, kind: "lora", sub_kind: null, base: null, family: null, adult_level: 0, cover: null, downloads: null, likes: null, updated: null,
   access: { kind: "open" }, url: `https://site/${id}`, installed: "asset",
-}) as never;
+});
 
 describe("searching a site's models", () => {
   it("discards a late 18+ search and loads the next page with 18+ off", async () => {
@@ -223,6 +244,22 @@ describe("what a person keeps about the models of the sites", () => {
     expect(search).toHaveBeenCalledTimes(1);
   });
 
+  it("uses the current site host for a saved favourite without changing its saved URL or another source's link", () => {
+    const url = "https://civitai.red/models/5/kept-name?modelVersionId=8#details";
+    useModels.getState().setAdult(true);
+    useModels.getState().setFavourite({ ...card("5"), url }, true);
+    useModels.getState().setAdult(false);
+
+    const { adult, favourites: [saved] } = useModels.getState();
+    expect(saved.url).toBe(url);
+    expect(keptUnder("art-studio:models-favourites")).toMatchObject([{ url }]);
+    const safeUrl = "https://civitai.com/models/5/kept-name?modelVersionId=8#details";
+    expect(modelSiteUrl(saved, adult)).toBe(safeUrl);
+    expect(modelSiteUrl({ ...saved, url: safeUrl }, true)).toBe(url);
+    const hfUrl = "https://huggingface.co/owner/model/tree/main?name=civitai.red";
+    expect(modelSiteUrl({ source: "hf", url: hfUrl }, adult)).toBe(hfUrl);
+  });
+
   it("ignores a model or a version and stops ignoring it, and a batch passes an ignored version over", async () => {
     useModels.setState({ ignored: [] });
     useModels.getState().setIgnored("civitai:5:9", true);
@@ -277,6 +314,47 @@ describe("the pictures of a tile under the pointer", () => {
     entryOf.mockResolvedValueOnce(entry("6"));
     await useModels.getState().hover({ source: "civitai", id: "6" });
     expect(useModels.getState().pictures["civitai:6"]).toHaveLength(2);
+  });
+
+  it.each([
+    { outcome: "success", switchedBack: false },
+    { outcome: "success", switchedBack: true },
+    { outcome: "429", switchedBack: false },
+  ])("keeps the current hover active after a stale $outcome (switched back: $switchedBack)", async ({ outcome, switchedBack }) => {
+    const previous = later<Entry>();
+    const current = later<Entry>();
+    entryOf.mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise);
+    useModels.getState().setAdult(true);
+    const oldReading = useModels.getState().hover({ source: "civitai", id: "5" });
+    expect(entryOf).toHaveBeenLastCalledWith("civitai", "5", true);
+
+    useModels.getState().setAdult(false);
+    if (switchedBack) useModels.getState().setAdult(true);
+    const reading = useModels.getState().hover({ source: "civitai", id: "6" });
+    expect(entryOf).toHaveBeenCalledTimes(2);
+    expect(entryOf).toHaveBeenLastCalledWith("civitai", "6", switchedBack);
+
+    if (outcome === "429") {
+      previous.fail(new CatalogFailure("rate_limited", "The site asks to wait", { retry_after_seconds: 40 }));
+    } else {
+      previous.done(entry("5", ["stale"]));
+    }
+    await oldReading;
+    expect(useModels.getState().pictures["civitai:5"]).toBeUndefined();
+    expect(useModels.getState().lineages["civitai:5"]).toBeUndefined();
+    expect(useModels.getState().pictureProblems).toEqual({});
+
+    const next = { source: "civitai", id: "7" };
+    await useModels.getState().hover(next);
+    expect(entryOf).toHaveBeenCalledTimes(2);
+
+    current.done(entry("6"));
+    await reading;
+    expect(useModels.getState().pictures["civitai:6"]).toHaveLength(2);
+    entryOf.mockResolvedValueOnce(entry("7"));
+    await useModels.getState().hover(next);
+    expect(entryOf).toHaveBeenCalledTimes(3);
+    expect(useModels.getState().pictures["civitai:7"]).toHaveLength(2);
   });
 
   it("keep the reason of a failed read and do not ask for that model again", async () => {

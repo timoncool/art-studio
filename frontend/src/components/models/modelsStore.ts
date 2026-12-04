@@ -139,8 +139,8 @@ type State = {
 export const useModels = create<State>((set, get) => {
   let searchAsk = 0;
   let entryAsk = 0;
-  let hovering = false;
-  let hoverWaitsUntil = 0;
+  let activeHover: { source: string } | null = null;
+  let hoverWait: { source: string; until: number } | null = null;
   let typing: ReturnType<typeof setTimeout> | undefined;
   const sourceOf = (state: State) => state.sources.find((source) => source.id === state.tab);
   const keyOf = (card: Pick<Card, "source" | "id">) => `${card.source}:${card.id}`;
@@ -284,6 +284,10 @@ export const useModels = create<State>((set, get) => {
     },
     setInstalling: (installing) => set({ installing }),
     setAdult: (adult) => {
+      if (adult !== get().adult) {
+        if (activeHover?.source === "civitai") activeHover = null;
+        if (hoverWait?.source === "civitai") hoverWait = null;
+      }
       keep(ADULT_KEY, adult ? "1" : "0");
       set({ adult, pictures: {}, pictureProblems: {} });
       if (sourceOf(get())?.adult_toggle) void get().search();
@@ -365,18 +369,22 @@ export const useModels = create<State>((set, get) => {
     hover: async (card) => {
       const key = keyOf(card);
       const state = get();
-      const waited = state.pictureProblems[key]?.seconds != null && Date.now() >= hoverWaitsUntil;
-      if (hovering || state.pictures[key] || (state.pictureProblems[key] && !waited) || Date.now() < hoverWaitsUntil) return;
-      hovering = true;
+      const waiting = hoverWait !== null && Date.now() < hoverWait.until;
+      const cachedProblem = state.pictureProblems[key];
+      if (activeHover || waiting || state.pictures[key] || (cachedProblem && cachedProblem.seconds === null)) return;
+      const request = { source: card.source };
+      activeHover = request;
       try {
         const entry = await catalog.entry(card.source, card.id, adultFor(state, card.source));
+        if (activeHover !== request) return;
         set((now) => learned(now, entry));
       } catch (problem) {
+        if (activeHover !== request) return;
         const view = failureView(problem);
-        if (view.seconds !== null) hoverWaitsUntil = Date.now() + view.seconds * 1000;
+        if (view.seconds !== null) hoverWait = { source: request.source, until: Date.now() + view.seconds * 1000 };
         set((now) => ({ pictureProblems: { ...now.pictureProblems, [key]: view } }));
       } finally {
-        hovering = false;
+        if (activeHover === request) activeHover = null;
       }
     },
     close: () => {

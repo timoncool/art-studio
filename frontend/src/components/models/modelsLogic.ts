@@ -19,6 +19,12 @@ const HF_HOSTS = new Set(["huggingface.co", "hf.co"]);
 const HF_SECTIONS = new Set(["datasets", "spaces", "models", "docs", "blog", "api", "join", "login", "settings", "pricing", "collections", "papers", "posts", "tasks", "learn", "chat", "organizations", "enterprise"]);
 const REPO_PART = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
+export function modelSiteUrl(card: Pick<Card, "source" | "url">, adult: boolean): string {
+  if (card.source !== "civitai") return card.url;
+  const host = adult ? "civitai.red" : "civitai.com";
+  return card.url.replace(/^https?:\/\/(?:www\.)?civitai\.(?:com|red)(?=[/?#]|$)/i, `https://${host}`);
+}
+
 function address(text: string): URL | null {
   if (!/^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}\//i.test(text)) return null;
   try {

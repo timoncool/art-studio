@@ -29,7 +29,7 @@ import ModelTile from "./ModelTile";
 import SelectionBar, { MineBar } from "./SelectionBar";
 import SetTiles from "./SetTiles";
 import TileMenu, { type MenuItem } from "./TileMenu";
-import { authorKey, cardAsset, favouriteCards, gridTakes, ignoredModel, ignoredOf, KINDS, linkArrived, matchesWord, offeredFamilies, PERIODS, primaryFile, programFamilies, recognise, shownCards, shownJob, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey, type MenuAt } from "./modelsLogic";
+import { authorKey, cardAsset, favouriteCards, gridTakes, ignoredModel, ignoredOf, KINDS, linkArrived, matchesWord, modelSiteUrl, offeredFamilies, PERIODS, primaryFile, programFamilies, recognise, shownCards, shownJob, siteFamilies, stepIndex, TILE_MAX, TILE_MIN, wantsKey, type MenuAt } from "./modelsLogic";
 import { MINE, RECOMMENDED, useModels } from "./modelsStore";
 import { usePicks } from "./picksStore";
 import "./models.css";
@@ -256,8 +256,8 @@ export default function ModelsScreen() {
       { id: "open", label: t("models.menu.open"), Icon: Maximize2, run: () => { void act.open({ source: card.source, id: card.id }); } },
       { id: "pick", label: picked ? t("models.menu.unpick") : t("models.menu.pick"), Icon: picked ? Square : SquareCheck, run: () => usePicks.getState().toggle(card) },
       ...(asset ? [{ id: "mine", label: t("models.own.show"), Icon: FolderOpen, run: () => { act.setTab(MINE); useAssets.getState().open(asset); } }] : []),
-      { id: "site", label: t("models.openSite"), Icon: ExternalLink, run: () => { window.open(card.url, "_blank", "noopener,noreferrer"); } },
-      { id: "link", label: t("models.menu.copyLink"), Icon: Link, run: () => copy(card.url) },
+      { id: "site", label: t("models.openSite"), Icon: ExternalLink, run: () => { window.open(modelSiteUrl(card, useModels.getState().adult), "_blank", "noopener,noreferrer"); } },
+      { id: "link", label: t("models.menu.copyLink"), Icon: Link, run: () => copy(modelSiteUrl(card, useModels.getState().adult)) },
       { id: "favourite", label: isFavourite(card) ? t("models.fav.remove") : t("models.fav.add"), Icon: isFavourite(card) ? StarOff : Star, run: () => act.setFavourite(card, !isFavourite(card)) },
       ...(asset ? [{
         id: "ignore", label: ignored.includes(ignoredModel(card)) ? t("models.ignore.modelStop") : t("models.ignore.model"), Icon: ignored.includes(ignoredModel(card)) ? Bell : BellOff,

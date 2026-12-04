@@ -19,7 +19,7 @@ import Failure from "./Failure";
 import InstallSheet from "./InstallSheet";
 import LoraSheet from "./LoraSheet";
 import { AccessMark } from "./ModelTile";
-import { authorKey, baseWord, blurRadius, dateWord, earlierOf, exampleLoras, exampleRecipe, fileJobId, fileVerdict, ignoredModel, ignoredOf, ignoredVersion, picksSum, plainText, shownJob, versionMarks, type Family } from "./modelsLogic";
+import { authorKey, baseWord, blurRadius, dateWord, earlierOf, exampleLoras, exampleRecipe, fileJobId, fileVerdict, ignoredModel, ignoredOf, ignoredVersion, modelSiteUrl, picksSum, plainText, shownJob, versionMarks, type Family } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
 import { fileKey, ofPage, usePicks } from "./picksStore";
 import { addToPrompt, cancelExampleDownload, sendToCreate } from "./toCreate";
@@ -292,6 +292,7 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
 /** A model's page over the grid: a sheet on the right, the whole screen in a narrow window. Left and right step to the neighbouring tiles, Escape closes. */
 export default function ModelPage({ families, install }: { families: Family[]; install: ModelInstall }) {
   const { t } = useTranslation();
+  const adult = useModels((s) => s.adult);
   const opened = useModels((s) => s.opened);
   const entry = useModels((s) => s.entry);
   const phase = useModels((s) => s.entryPhase);
@@ -365,7 +366,7 @@ export default function ModelPage({ families, install }: { families: Family[]; i
               {hidden ? <Eye size={18} /> : <EyeOff size={18} />}
             </button>
           )}
-          {card && <a className="md-btn" href={card.url} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
+          {card && <a className="md-btn" href={modelSiteUrl(card, adult)} target="_blank" rel="noreferrer"><ExternalLink size={14} />{t("models.openSite")}</a>}
           <button type="button" className="md-icon" {...named(t("a11y.close"))} onClick={act.close}><X size={18} /></button>
         </header>
         {phase === "loading" && <div className="md-rowline" role="status"><Loader2 size={16} className="animate-spin" />{t("models.loading")}</div>}
