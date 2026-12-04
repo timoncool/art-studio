@@ -328,7 +328,7 @@ pub(super) async fn updates(State(state): State<AppState>, AxPath(id): AxPath<St
         Ok(installed) => entry.mark_installed(&installed),
         Err(fail) => return fail.into_response(),
     }
-    let marks = entry.updates();
+    let marks = entry.updates_for_file(&asset.sha256, &origin.version, asset.family.as_deref(), asset.base.as_deref());
     let versions: Vec<Value> = entry
         .versions
         .iter()

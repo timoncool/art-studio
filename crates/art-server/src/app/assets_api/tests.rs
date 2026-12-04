@@ -286,6 +286,10 @@ async fn versions_are_marked_against_the_installed_file_and_several_files_instal
     let (_, updates) = call(&app, local("GET", &format!("/assets/{id}/updates"), None)).await;
     assert_eq!((updates["mark"].as_str(), updates["update"].clone()), (Some("newer_other_base"), Value::Null), "an update never jumps to another base: {updates}");
     assert_eq!(marks(&updates), [word("newer_other_base"), word("installed"), word("installed")]);
+    let (status, entry) = call(&app, local("GET", "/catalog/entry?source=civitai&id=9001", None)).await;
+    assert_eq!(status, StatusCode::OK, "{entry}");
+    assert_eq!(entry["mark"], "newer_other_base");
+    assert_eq!(entry["update"], Value::Null);
     assert_eq!(card_mark().await, json!("newer_other_base"));
     // a name said twice is one file; a list that is not names is refused, not read as "everything"
     let (status, again) = call(&app, install("9200", json!(["ink_v2.safetensors", "ink_v2_alt.safetensors", " ink_v2.safetensors "]))).await;
@@ -304,4 +308,140 @@ async fn versions_are_marked_against_the_installed_file_and_several_files_instal
     call(&app, local("POST", "/assets/scan", None)).await;
     let (status, refused) = call(&app, local("GET", &format!("/assets/{}/updates", &sha_of(&by_hand)[..32]), None)).await;
     assert_eq!((status, refused["error"].as_str()), (StatusCode::CONFLICT, Some("no_origin")), "{refused}");
+}
+
+#[tokio::test]
+async fn updates_use_the_file_sha_and_recognize_base_aliases_from_foreign_sidecars() {
+    let root = tempfile::tempdir().unwrap();
+    let secrets = tempfile::tempdir().unwrap();
+    let lora = |label: &str| tiny_safetensors(json!({ "ss_network_module": "networks.lora", "label": label }));
+    let (krea, klein, newer) = (lora("krea"), lora("klein"), lora("newer"));
+    let krea_without_base = lora("krea without base");
+    let canonical_krea = lora("canonical krea");
+    let krea_sha = sha_of(&krea);
+    let klein_sha = sha_of(&klein);
+    let without_base_sha = sha_of(&krea_without_base);
+    let canonical_sha = sha_of(&canonical_krea);
+    let krea_id = &krea_sha[..32];
+    let klein_id = &klein_sha[..32];
+    let without_base_id = &without_base_sha[..32];
+    let canonical_id = &canonical_sha[..32];
+    let krea_dir = root.path().join("models/lora/krea2-turbo");
+    let klein_dir = root.path().join("models/lora/other");
+    std::fs::create_dir_all(&krea_dir).unwrap();
+    std::fs::create_dir_all(&klein_dir).unwrap();
+    std::fs::write(klein_dir.join("ink_klein.safetensors"), &klein).unwrap();
+    let krea_base = Some("Krea 2 Turbo");
+    let krea_alias = Some("krea-2-turbo");
+    for (stem, bytes, base, origin) in [
+        ("ink_wash", &krea, krea_alias, 9100),
+        ("folder_family", &krea_without_base, None, 9100),
+        ("canonical", &canonical_krea, krea_base, 9000),
+    ] {
+        std::fs::write(krea_dir.join(format!("{stem}.safetensors")), bytes).unwrap();
+        let mut sidecar = json!({ "civitai": { "modelId": 9001, "id": origin } });
+        if let Some(base) = base {
+            sidecar["base_model"] = json!(base);
+        }
+        std::fs::write(krea_dir.join(format!("{stem}.metadata.json")), sidecar.to_string()).unwrap();
+    }
+
+    let download = "https://civitai.com/api/download/models/9100";
+    let page = model((download, &krea), (download, &newer));
+    let version = |id: u32, base: Option<&str>, bytes: &[u8]| json!({
+        "id": id, "name": id.to_string(), "baseModel": base, "availability": "Public",
+        "files": [{
+            "name": "ink_wash.safetensors", "sizeKB": bytes.len() as f64 / 1024.0,
+            "hashes": { "SHA256": sha_of(bytes) }, "downloadUrl": download,
+        }],
+    });
+    let page_with = |versions: Value| {
+        let mut page = page.clone();
+        page["modelVersions"] = versions;
+        Ok(Reply::ok(&page.to_string()))
+    };
+    let klein_base = Some("Flux.3 Klein");
+    let klein_alias = Some("flux3-klein");
+    let krea_anchor = version(9100, krea_base, &krea);
+    let newer_krea = version(9200, krea_base, &newer);
+    let reissued_krea = version(9300, klein_base, &krea);
+    let installed_klein = version(9350, klein_base, &klein);
+    let newer_klein = version(9400, klein_base, &newer);
+    let mut original_without_sha = krea_anchor.clone();
+    original_without_sha["files"][0]["hashes"] = json!({});
+    let fake = Fake::new(vec![
+        ("/api/v1/models/9001", vec![
+            page_with(json!([newer_klein, installed_klein, newer_krea, krea_anchor])),
+            page_with(json!([newer_klein, reissued_krea, newer_krea, krea_anchor])),
+            page_with(json!([newer_klein, reissued_krea, newer_krea, version(9050, krea_base, &krea)])),
+            page_with(json!([newer_klein, installed_klein, reissued_krea, original_without_sha])),
+            page_with(json!([newer_krea, original_without_sha])),
+            page_with(json!([version(9200, None, &newer), version(9100, None, &krea)])),
+            page_with(json!([version(9400, klein_alias, &newer), version(9100, klein_alias, &krea_without_base)])),
+            page_with(json!([version(9200, krea_alias, &newer), version(9100, krea_base, &canonical_krea), version(9050, krea_alias, &canonical_krea)])),
+        ]),
+        ("/api/v1/model-versions/mini/", vec![Ok(Reply::ok("{\"requireAuth\":false}"))]),
+        ("/api/v1/images?modelVersionId=", vec![Ok(Reply::ok("{\"items\":[]}"))]),
+    ]);
+    let mut state = crate::AppState::new(root.path());
+    state.set_catalog(Catalog::with_transport(fake, Some(secrets.path().to_path_buf())));
+    let app = crate::build_router(state);
+    for _ in 0..2 {
+        let (status, scan) = call(&app, local("POST", "/assets/scan", None)).await;
+        assert_eq!(status, StatusCode::OK, "{scan}");
+    }
+    let (status, listed) = call(&app, local("GET", "/assets", None)).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let assets = listed["assets"].as_array().unwrap();
+    let asset = |id: &str| assets.iter().find(|asset| asset["id"] == id).unwrap();
+    assert_eq!(asset(krea_id)["base"], "krea-2-turbo");
+    assert_eq!(asset(krea_id)["family"], "krea2-turbo");
+    assert_eq!(asset(krea_id)["sidecar"], "metadata.json");
+    assert_eq!(asset(without_base_id)["base"], Value::Null);
+    assert_eq!(asset(without_base_id)["family"], "krea2-turbo");
+    assert_eq!(asset(without_base_id)["sidecar"], "metadata.json");
+    assert_eq!(asset(canonical_id)["base"], "Krea 2 Turbo");
+
+    let updates = |id: &str| local("GET", &format!("/assets/{id}/updates"), None);
+    let (status, alias) = call(&app, updates(krea_id)).await;
+    assert_eq!((status, alias["update"].as_str()), (StatusCode::OK, Some("9200")), "{alias}");
+
+    let (status, repeated) = call(&app, updates(krea_id)).await;
+    assert_eq!((status, repeated["update"].as_str()), (StatusCode::OK, Some("9200")), "{repeated}");
+    assert_eq!(repeated["versions"][1]["installed"], krea_id);
+
+    let (status, ambiguous) = call(&app, updates(krea_id)).await;
+    assert_eq!((status, &ambiguous["update"]), (StatusCode::OK, &Value::Null), "{ambiguous}");
+    assert_eq!(ambiguous["versions"][1]["mark"], "installed");
+    assert_eq!(ambiguous["versions"][3]["mark"], "installed");
+
+    let (status, reissued) = call(&app, updates(krea_id)).await;
+    assert_eq!((status, &reissued["update"]), (StatusCode::OK, &Value::Null), "{reissued}");
+    assert_eq!(reissued["versions"][0]["mark"], Value::Null);
+    assert_eq!(reissued["versions"][1]["mark"], "installed");
+    assert_eq!(reissued["versions"][1]["installed"], klein_id);
+    assert_eq!(reissued["versions"][2]["mark"], "installed");
+    assert_eq!(reissued["versions"][2]["installed"], krea_id);
+
+    let (status, missing_sha) = call(&app, updates(krea_id)).await;
+    assert_eq!((status, &missing_sha["update"]), (StatusCode::OK, &Value::Null), "{missing_sha}");
+    assert_eq!(missing_sha["versions"][1]["id"], "9100");
+    assert_eq!(missing_sha["versions"][1]["installed"], Value::Null);
+
+    let (status, unknown_base) = call(&app, updates(krea_id)).await;
+    assert_eq!((status, &unknown_base["update"]), (StatusCode::OK, &Value::Null), "{unknown_base}");
+    assert_eq!(unknown_base["versions"][0]["base"], Value::Null);
+    assert_eq!(unknown_base["versions"][1]["base"], Value::Null);
+    assert_eq!(unknown_base["versions"][1]["installed"], krea_id);
+
+    let (status, foreign_base) = call(&app, updates(without_base_id)).await;
+    assert_eq!((status, &foreign_base["update"]), (StatusCode::OK, &Value::Null), "{foreign_base}");
+    assert_eq!(foreign_base["versions"][1]["family"], Value::Null);
+    assert_eq!(foreign_base["versions"][1]["mark"], "installed");
+    assert_eq!(foreign_base["versions"][1]["installed"], without_base_id);
+
+    let (status, remote_alias) = call(&app, updates(canonical_id)).await;
+    assert_eq!((status, remote_alias["update"].as_str()), (StatusCode::OK, Some("9200")), "{remote_alias}");
+    assert_eq!(remote_alias["versions"][0]["family"], Value::Null);
+    assert_eq!(remote_alias["versions"][0]["mark"], "newer");
 }
