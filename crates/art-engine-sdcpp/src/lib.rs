@@ -57,11 +57,13 @@ const REFERENCE_BYTES_PER_PIXEL: u64 = 320;
 /// The work the reference pictures of a request add, the source of an edit being one of them.
 fn reference_bytes(request: &Request) -> u64 {
     let edited = request.source.as_ref().filter(|_| request.operation == Operation::Edit).map(|source| &source.image);
-    let pixels: u64 = edited.into_iter().chain(request.references.iter().map(|reference| &reference.image)).map(|image| image.width as u64 * image.height as u64).sum();
+    let pixels = edited.into_iter().chain(request.references.iter().map(|reference| &reference.image))
+        .map(|image| u64::from(image.width) * u64::from(image.height))
+        .fold(0, u64::saturating_add);
     if pixels == 0 {
         0
     } else {
-        REFERENCE_BASE_BYTES + pixels * REFERENCE_BYTES_PER_PIXEL
+        REFERENCE_BASE_BYTES.saturating_add(pixels.saturating_mul(REFERENCE_BYTES_PER_PIXEL))
     }
 }
 
@@ -617,7 +619,8 @@ impl Engine for SdcppEngine {
         let weights = Self::weights(&files, self.backend())?;
         let hires = second_pass(&known.family, request)?;
         let (width, height) = hires.map_or((request.width, request.height), |hires| (hires.width, hires.height));
-        let work = WORK_BASE_BYTES + width as u64 * height as u64 * WORK_BYTES_PER_PIXEL + reference_bytes(request);
+        let canvas = (u64::from(width) * u64::from(height)).saturating_mul(WORK_BYTES_PER_PIXEL);
+        let work = WORK_BASE_BYTES.saturating_add(canvas).saturating_add(reference_bytes(request));
         let needed = weights.saturating_add(work);
         let card_fit = admit_budget(budget.vram_bytes, work, weights);
         let (fit, vram, strategy) = match (budget.vram_bytes, card_fit) {
@@ -628,6 +631,17 @@ impl Engine for SdcppEngine {
             (None, _) => (Fit::DoesNotFit, 0, "on the processor"),
         };
         Ok(Plan { fit, vram_bytes: vram, ram_bytes: needed, seconds: None, strategy: strategy.into() })
+    }
+
+    fn without_second_pass(&self, family: &art_engine_api::Family, request: &Request) -> Result<Option<Request>, EngineError> {
+        if second_pass(family, request)?.is_none() {
+            return Ok(None);
+        }
+        let mut baseline = request.clone();
+        for key in [extras::HIRES_SCALE, extras::HIRES_DENOISE, extras::HIRES_STEPS] {
+            baseline.raw.remove(key);
+        }
+        Ok(Some(baseline))
     }
 
     fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
@@ -940,6 +954,24 @@ impl Engine for SdcppEngine {
 mod tests {
     use super::*;
     use art_engine_api::{ExactColour, ModelPart};
+
+    #[test]
+    fn reference_bytes_count_each_edit_input_and_keep_the_shared_cost() {
+        let geometry = |width, height| Pixels { width, height, channels: 3, data: Vec::new() };
+        let mut edit = Request::new("f", Operation::Edit, "x", 1024, 1024, 4, 1);
+        edit.source = Some(art_engine_api::Source { image: geometry(900, 700), strength: 0.6 });
+        edit.references = [(128, 512), (640, 480)].map(|(width, height)| art_engine_api::Reference {
+            image: geometry(width, height), weight: 1.0,
+        }).to_vec();
+        let full = reference_bytes(&edit);
+        for (index, pixels) in [128 * 512, 640 * 480].into_iter().enumerate() {
+            let mut baseline = edit.clone();
+            baseline.references.remove(index);
+            assert_eq!(full - reference_bytes(&baseline), pixels * REFERENCE_BYTES_PER_PIXEL);
+        }
+        edit.references.clear();
+        assert_eq!(reference_bytes(&edit), REFERENCE_BASE_BYTES + 900 * 700 * REFERENCE_BYTES_PER_PIXEL);
+    }
 
     fn engine_nowhere() -> SdcppEngine {
         SdcppEngine::new(vec![Runtime { backend: BackendId::Cuda12, dir: PathBuf::from("no-such-folder"), beside: Vec::new() }])
@@ -1938,6 +1970,27 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         println!("abandon 400 ms into a one-pass upscale: {ended:?} after {:.2} s; told {:?}", started.elapsed().as_secs_f32(), inside.told.iter().map(|progress| (progress.stage, progress.step)).collect::<Vec<_>>());
         assert!(matches!(ended, Err(EngineError::Cancelled)), "an abandon inside the pass ends the upscale with no picture");
         assert!(inside.told.iter().all(|progress| progress.stage != Stage::Upscaling), "the abandoned pass's picture is never told as done");
+    }
+
+    #[test]
+    fn without_second_pass_keeps_unrelated_settings() {
+        let engine = SdcppEngine::new(Vec::new());
+        let manifest = engine.describe();
+        let family = manifest.family("krea2-turbo").unwrap();
+        let mut request = Request::new(family.id.clone(), Operation::Create, "x", 768, 768, 8, 1);
+        request.raw.extend([
+            (extras::HIRES_SCALE.into(), json!(1.5)),
+            (extras::HIRES_DENOISE.into(), json!(0.5)),
+            (extras::HIRES_STEPS.into(), json!(6)),
+            (extras::CACHE_MODE.into(), json!("easycache")),
+        ]);
+        validate(family, &request).unwrap();
+        let baseline = engine.without_second_pass(family, &request).unwrap().unwrap();
+        validate(family, &baseline).unwrap();
+        assert_eq!(baseline.raw, Map::from_iter([(extras::CACHE_MODE.into(), json!("easycache"))]));
+        assert!(engine.without_second_pass(family, &baseline).unwrap().is_none());
+        request.raw.insert(extras::HIRES_SCALE.into(), json!(1.0));
+        assert!(engine.without_second_pass(family, &request).unwrap().is_none());
     }
 
     /// The second pass at a larger size and the step cache, by the real library. Heavy.

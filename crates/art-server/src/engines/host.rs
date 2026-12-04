@@ -347,6 +347,8 @@ pub(crate) struct PlanMemory {
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct Advised {
     pub(crate) plan: Plan,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    option_memory: Vec<OptionMemory>,
     /// What stops the launch for lack of memory, with the ways out.
     pub(crate) problems: Vec<Problem>,
     pub(crate) memory: PlanMemory,
@@ -368,6 +370,92 @@ pub(crate) struct Advised {
     pub(crate) weights_layout: Option<layout::Layout>,
     /// With the full weights chosen in the settings and a file that lists its tensors: how they lie on the card.
     pub(crate) full_weights: Option<layout::FullWeights>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AdviceFor {
+    Plan,
+    PlanWithOptions,
+    Calibration,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum MemoryOption {
+    Reference { index: usize },
+    Lora { index: usize },
+    SecondPass,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct OptionMemory {
+    #[serde(flatten)]
+    option: MemoryOption,
+    delta: Option<MemoryDelta>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unavailable: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct MemoryDelta {
+    ram_bytes: i128,
+    vram_bytes: Option<i128>,
+}
+
+fn option_memory(
+    family: &Family,
+    request: &Request,
+    full: &Plan,
+    advised_fit: Fit,
+    without_second_pass: Result<Option<Request>, EngineError>,
+    plan: impl Fn(&Request) -> Result<Plan, EngineError>,
+) -> Vec<OptionMemory> {
+    let mut options = Vec::new();
+    let compare = |option, without: Request| {
+        let difference = validate(family, &without).and_then(|()| plan(&without))
+            .map_err(|error| error.code())
+            .and_then(|baseline| {
+                if advised_fit == Fit::DoesNotFit || baseline.fit == Fit::DoesNotFit {
+                    return Err("out_of_memory");
+                }
+                // Calibration changes admission, but does not measure the variant's option cost.
+                if advised_fit != full.fit || full.fit != baseline.fit {
+                    return Err("memory_estimate_unavailable");
+                }
+                // Offload VRAM can be an admission limit, not an estimate of resident memory.
+                let vram_bytes = (full.fit == Fit::Fits)
+                    .then(|| i128::from(full.vram_bytes) - i128::from(baseline.vram_bytes));
+                let ram_bytes = i128::from(full.ram_bytes) - i128::from(baseline.ram_bytes);
+                if ram_bytes == 0 && matches!(vram_bytes, None | Some(0)) {
+                    return Err("memory_estimate_unavailable");
+                }
+                Ok(MemoryDelta { ram_bytes, vram_bytes })
+            });
+        match difference {
+            Ok(delta) => OptionMemory { option, delta: Some(delta), unavailable: None },
+            Err(reason) => OptionMemory { option, delta: None, unavailable: Some(reason) },
+        }
+    };
+    for index in 0..request.references.len() {
+        let mut without = request.clone();
+        without.references.remove(index);
+        options.push(compare(MemoryOption::Reference { index }, without));
+    }
+    for index in 0..request.loras.len() {
+        let mut without = request.clone();
+        without.loras.remove(index);
+        options.push(compare(MemoryOption::Lora { index }, without));
+    }
+    match without_second_pass {
+        Ok(Some(without)) => options.push(compare(MemoryOption::SecondPass, without)),
+        Ok(None) => {}
+        Err(error) => options.push(OptionMemory {
+            option: MemoryOption::SecondPass,
+            delta: None,
+            unavailable: Some(error.code()),
+        }),
+    }
+    options
 }
 
 /// A model's measures after a calibration.
@@ -690,11 +778,15 @@ impl Engines {
         Key { engine: model.engine.clone(), set: model.set.id.clone(), files_bytes: files_bytes(&model.set), backend: backend_of(&checked.manifest), offload }
     }
 
-    fn advise(&self, checked: &Checked<'_>, model: &Model, request: &Request, rules: &Rules, machine: &Machine, budget: MemoryBudget, calibrating: bool) -> Result<Advised, EngineError> {
+    fn advise(&self, checked: &Checked<'_>, model: &Model, request: &Request, rules: &Rules, machine: &Machine, budget: MemoryBudget, purpose: AdviceFor) -> Result<Advised, EngineError> {
         if rules.mode == Mode::Disk {
             return Err(EngineError::Unsupported { family: checked.family.id.clone(), feature: "disk_weight_reads".into() });
         }
-        let mut plan = checked.entry.engine.plan(&model.set, request, &budget)?;
+        let engine = &checked.entry.engine;
+        let estimate = |request: &Request| engine.plan(&model.set, request, &budget);
+        let mut plan = estimate(request)?;
+        let raw_plan = (purpose == AdviceFor::PlanWithOptions).then(|| plan.clone());
+        let calibrating = purpose == AdviceFor::Calibration;
         let pixels = request.width as u64 * request.height as u64;
         let driver = (self.driver)();
         let measured = if calibrating { None } else { self.calibration.entry(&Self::key(checked, model, plan.fit != Fit::Fits)) };
@@ -728,6 +820,12 @@ impl Engines {
                 }
             }
         }
+        let option_memory = if let Some(raw_plan) = raw_plan {
+            let without_second_pass = engine.without_second_pass(&checked.family, request);
+            option_memory(&checked.family, request, &raw_plan, plan.fit, without_second_pass, estimate)
+        } else {
+            Vec::new()
+        };
         if plan.seconds.is_none() {
             if let Some(seconds) = self.journal_seconds(checked.entry, &checked.manifest, request) {
                 plan.seconds = Some(seconds);
@@ -772,7 +870,7 @@ impl Engines {
             }
         });
         let full_weights = (rules.weights == rules::Weights::Full).then(|| Self::full_weights_of(model, budget)).flatten();
-        Ok(Advised { plan, problems, memory, time_source, time_stale, peak_overrun_bytes, peak_overrun_source, weights_layout, full_weights })
+        Ok(Advised { plan, option_memory, problems, memory, time_source, time_stale, peak_overrun_bytes, peak_overrun_source, weights_layout, full_weights })
     }
 
     /// How the full weights of the model lie on the card, where its diffusion file lists its tensors
@@ -798,10 +896,18 @@ impl Engines {
 
     /// Memory and time of a request before anything is loaded, and what stops it under the memory rules.
     pub(crate) fn plan(&self, model: &Model, request: &Request) -> Result<Advised, EngineError> {
+        self.plan_for(model, request, AdviceFor::Plan)
+    }
+
+    pub(crate) fn plan_with_options(&self, model: &Model, request: &Request) -> Result<Advised, EngineError> {
+        self.plan_for(model, request, AdviceFor::PlanWithOptions)
+    }
+
+    fn plan_for(&self, model: &Model, request: &Request, purpose: AdviceFor) -> Result<Advised, EngineError> {
         let checked = self.checked(model, request)?;
         let (rules, machine) = (self.rules(), self.machine(&checked));
         let budget = self.budget(&machine, &rules, self.freeable(&machine));
-        self.advise(&checked, model, request, &rules, &machine, budget, false)
+        self.advise(&checked, model, request, &rules, &machine, budget, purpose)
     }
 
     /// The seconds the request should take from what earlier pictures took here (the journal of runs); `None`
@@ -932,7 +1038,8 @@ impl Engines {
         let on_card = arbiter::computes_on_a_card(&checked.manifest);
         let mut machine = self.probe.now(on_card);
         let mut budget = self.budget(&machine, &rules, self.freeable(&machine));
-        let mut advised = self.advise(&checked, model, request, &rules, &machine, budget, calibrating)?;
+        let purpose = if calibrating { AdviceFor::Calibration } else { AdviceFor::Plan };
+        let mut advised = self.advise(&checked, model, request, &rules, &machine, budget, purpose)?;
         if let Some(problem) = advised.problems.iter().find(|problem| problem.blocks) {
             return Err(EngineError::OutOfMemory { needed_bytes: problem.needed_bytes, budget_bytes: problem.budget_bytes });
         }
@@ -963,7 +1070,7 @@ impl Engines {
                 // the budget is counted from what the card really answers once the unloaded memory is back
                 machine = self.wait_free(on_card, before.saturating_add(freed));
                 budget = self.budget(&machine, &rules, self.freeable(&machine));
-                advised = self.advise(&checked, model, request, &rules, &machine, budget, calibrating)?;
+                advised = self.advise(&checked, model, request, &rules, &machine, budget, purpose)?;
                 if let Some(problem) = advised.problems.iter().find(|problem| problem.blocks) {
                     return Err(EngineError::OutOfMemory { needed_bytes: problem.needed_bytes, budget_bytes: problem.budget_bytes });
                 }
@@ -1147,7 +1254,7 @@ impl Engines {
         let (rules, machine) = (self.rules(), self.machine(&checked));
         let budget = self.budget(&machine, &rules, self.freeable(&machine));
         // a launch the rules stopped carries the plan's own problems; a run the engine ended carries what is tried next
-        let before = match self.advise(&checked, model, request, &rules, &machine, budget, false) {
+        let before = match self.advise(&checked, model, request, &rules, &machine, budget, AdviceFor::Plan) {
             Ok(advised) => advised.problems,
             Err(error) => {
                 plan_error(&mut details, error);
@@ -1301,6 +1408,89 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn option_memory_compares_only_one_option_and_keeps_the_edit_source() {
+        let engines = Engines::bare();
+        let model = test_model(&engines);
+        let mut request = request(&model);
+        let mut family = engines.checked(&model, &request).unwrap().family;
+        family.caps.edit_by_words = true;
+        family.caps.references = 2;
+        family.caps.lora = true;
+        request.operation = Operation::Edit;
+        let source = art_engine_api::Source { image: Pixels::filled(8, 12, 3, 0), strength: 0.5 };
+        request.source = Some(source.clone());
+        request.references = [(4, 8), (7, 9)].map(|(width, height)| art_engine_api::Reference {
+            image: Pixels::filled(width, height, 3, 0), weight: 1.0,
+        }).to_vec();
+        request.loras.push(art_engine_api::Lora { path: "weights.safetensors".into(), weight: 0.75 });
+        request.raw.insert("detail".into(), json!(4));
+
+        let estimate = |variant: &Request| -> Result<Plan, EngineError> {
+            let kept_source = variant.source.as_ref().unwrap();
+            assert_eq!(kept_source.image, source.image);
+            assert_eq!(kept_source.strength, source.strength);
+            assert_eq!(variant.raw["detail"], 4);
+            let pixels = variant.references.iter()
+                .map(|reference| u64::from(reference.image.width) * u64::from(reference.image.height))
+                .sum::<u64>();
+            let work = 1000 + pixels;
+            Ok(Plan { fit: Fit::Fits, ram_bytes: work, vram_bytes: 2 * work, seconds: None, strategy: String::new() })
+        };
+        validate(&family, &request).unwrap();
+        let full = estimate(&request).unwrap();
+        let options = option_memory(&family, &request, &full, full.fit, Ok(None), estimate);
+        assert_eq!(serde_json::to_value(options).unwrap(), json!([
+            { "kind": "reference", "index": 0, "delta": { "ram_bytes": 32, "vram_bytes": 64 } },
+            { "kind": "reference", "index": 1, "delta": { "ram_bytes": 63, "vram_bytes": 126 } },
+            { "kind": "lora", "index": 0, "delta": null, "unavailable": "memory_estimate_unavailable" },
+        ]));
+
+        family.caps.required_reference = Some("Composition".into());
+        request.references.truncate(1);
+        request.loras.clear();
+        validate(&family, &request).unwrap();
+        let full = estimate(&request).unwrap();
+        let options = option_memory(&family, &request, &full, full.fit, Ok(None), |_| {
+            panic!("a request missing its required reference must not be planned")
+        });
+        assert_eq!(serde_json::to_value(options).unwrap(), json!([
+            { "kind": "reference", "index": 0, "delta": null, "unavailable": "bad_request" },
+        ]));
+        assert_eq!((full.ram_bytes, full.vram_bytes), (1032, 2064));
+    }
+
+    #[test]
+    fn option_memory_never_subtracts_the_offload_vram_limit() {
+        let engines = Engines::bare();
+        let model = test_model(&engines);
+        let mut request = request(&model);
+        let mut family = engines.checked(&model, &request).unwrap().family;
+        family.caps.references = 1;
+        request.references.push(art_engine_api::Reference { image: Pixels::filled(8, 8, 3, 0), weight: 1.0 });
+        validate(&family, &request).unwrap();
+
+        for (card_budget, baseline_fit, expected) in [
+            (900, Fit::WithOffload, json!({ "kind": "reference", "index": 0, "delta": { "ram_bytes": 64, "vram_bytes": null } })),
+            (1000, Fit::Fits, json!({ "kind": "reference", "index": 0, "delta": null, "unavailable": "memory_estimate_unavailable" })),
+        ] {
+            let estimate = |variant: &Request| -> Result<Plan, EngineError> {
+                let needed = if variant.references.is_empty() { 1000 } else { 1064 };
+                let fit = if needed <= card_budget { Fit::Fits } else { Fit::WithOffload };
+                Ok(Plan { fit, ram_bytes: needed, vram_bytes: needed.min(card_budget), seconds: None, strategy: String::new() })
+            };
+            let full = estimate(&request).unwrap();
+            assert_eq!((full.fit, full.vram_bytes), (Fit::WithOffload, card_budget));
+            let options = option_memory(&family, &request, &full, full.fit, Ok(None), |without| {
+                let baseline = estimate(without)?;
+                assert_eq!(baseline.fit, baseline_fit);
+                assert_eq!(baseline.vram_bytes, card_budget);
+                Ok(baseline)
+            });
+            assert_eq!(serde_json::to_value(options).unwrap(), json!([expected]));
+        }
+    }
+
+    #[test]
     fn a_run_loads_the_model_and_leaves_it_loaded_until_it_is_unloaded() {
         let engines = Engines::bare();
         let model = test_model(&engines);
@@ -1364,6 +1554,148 @@ pub(crate) mod tests {
     use crate::engines::testing::{heavy, FakeMachine, Heavy, HEAVY};
 
     const GIB: u64 = 1 << 30;
+
+    struct OptionPlanner {
+        mock: art_engine_mock::MockEngine,
+        loras_planned: Mutex<Vec<usize>>,
+    }
+
+    impl Engine for OptionPlanner {
+        fn describe(&self) -> EngineManifest {
+            let mut manifest = self.mock.describe();
+            manifest.backends[0].id = art_engine_api::BackendId::Cuda12;
+            manifest.families[0].caps.lora = true;
+            manifest
+        }
+
+        fn probe(&self, path: &Path) -> Result<ModelFile, EngineError> {
+            self.mock.probe(path)
+        }
+
+        fn plan(&self, set: &ModelSet, request: &Request, budget: &MemoryBudget) -> Result<Plan, EngineError> {
+            let mut plain = request.clone();
+            plain.loras.clear();
+            let mut plan = self.mock.plan(set, &plain, budget)?;
+            self.loras_planned.lock().unwrap().push(request.loras.len());
+            let lora_bytes = if request.raw.get("detail") == Some(&json!(5)) {
+                0
+            } else {
+                request.loras.len() as u64 * (64 << 20)
+            };
+            plan.vram_bytes = 4 * GIB + lora_bytes;
+            plan.ram_bytes = plan.vram_bytes;
+            assert!(plan.vram_bytes < budget.vram_bytes.unwrap());
+            Ok(plan)
+        }
+
+        fn load(&self, _: &ModelSet, _: &MemoryBudget) -> Result<(), EngineError> {
+            panic!("planning must not load the engine");
+        }
+
+        fn unload(&self) {
+            panic!("planning must not unload the engine");
+        }
+
+        fn loaded(&self) -> Option<Loaded> {
+            None
+        }
+
+        fn run(&self, _: &Request, _: &CancelFlag, _: &mut dyn Sink) -> Result<Output, EngineError> {
+            panic!("planning must not run the engine");
+        }
+    }
+
+    fn option_planner() -> (Engines, Model, Arc<OptionPlanner>) {
+        let engine = Arc::new(OptionPlanner {
+            mock: art_engine_mock::MockEngine::new(Duration::ZERO),
+            loras_planned: Mutex::new(Vec::new()),
+        });
+        let set = art_engine_mock::MockEngine::set();
+        let model = Model::new(art_engine_mock::ENGINE_ID.into(), set.clone());
+        let mut engines = Engines::bare().with_replaced(Entry {
+            id: model.engine.clone(),
+            engine: engine.clone(),
+            own_sets: vec![set],
+        });
+        engines.probe = FakeMachine::new(vec![FakeMachine::card(8 * GIB, 8 * GIB)], 64 * GIB);
+        (engines, model, engine)
+    }
+
+    #[test]
+    fn option_memory_respects_calibrated_offload_and_preserves_admission_problems() {
+        let (engines, model, engine) = option_planner();
+        let mut request = request(&model);
+        request.loras.push(art_engine_api::Lora { path: "option.safetensors".into(), weight: 1.0 });
+        let before = engines.plan_with_options(&model, &request).unwrap();
+        assert_eq!((before.plan.fit, before.memory.card_budget_bytes), (Fit::Fits, Some(6 * GIB)));
+        assert_eq!(before.option_memory[0].delta.as_ref().unwrap().vram_bytes, Some(64 << 20));
+        assert_eq!(*engine.loras_planned.lock().unwrap(), [1, 0]);
+
+        let checked = engines.checked(&model, &request).unwrap();
+        let keys = [Engines::key(&checked, &model, false), Engines::key(&checked, &model, true)];
+        let peak = 7 * GIB;
+        let sample = Sample {
+            pixels: u64::from(request.width) * u64::from(request.height),
+            steps: request.steps,
+            step_ms: 10.0,
+            decode_ms: 20,
+            load_ms: 30,
+            peak_bytes: Some(peak),
+            phase_peaks: Some(PhasePeaks { pre_decode_peak_bytes: None, decode_peak_bytes: Some(peak) }),
+            planned_bytes: Some(before.plan.vram_bytes),
+            cold: true,
+            warm_step_ms: None,
+            at: 0,
+        };
+        assert!(engines.calibration.replace_calibrated(&keys, None, &[(false, sample)]));
+
+        let advised = engines.plan_with_options(&model, &request).unwrap();
+        let plain = engines.plan(&model, &request).unwrap();
+        assert_eq!(advised.plan, plain.plan);
+        assert_eq!((advised.plan.fit, advised.plan.vram_bytes, advised.plan.ram_bytes),
+            (Fit::WithOffload, 6 * GIB, before.plan.ram_bytes));
+        assert_eq!(serde_json::to_value(&advised.problems).unwrap(), serde_json::to_value(&plain.problems).unwrap());
+        let problem = &advised.problems[0];
+        assert_eq!((problem.code, problem.blocks, problem.exits[0].kind), ("model_larger_than_card", true, "weights_to_ram"));
+        assert_eq!(serde_json::to_value(&advised.option_memory).unwrap(), json!([
+            { "kind": "lora", "index": 0, "delta": null, "unavailable": "memory_estimate_unavailable" },
+        ]));
+    }
+
+    #[test]
+    fn grid_cell_admission_does_not_replan_without_each_lora() {
+        let (engines, _, engine) = option_planner();
+        let root = tempfile::tempdir().unwrap();
+        let library = crate::library::Library::new(root.path().join("data"));
+        let assets = crate::assets::Assets::new(root.path());
+        let prompts = crate::prompts::Prompts::new(root.path().join("data"));
+        let folder = root.path().join("models/lora/other");
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["first", "second"] {
+            std::fs::write(folder.join(format!("{name}.safetensors")),
+                crate::assets::tests::tiny_safetensors(json!({ "name": name }))).unwrap();
+        }
+        assets.scan().unwrap();
+        let loras: Vec<_> = assets.scan().unwrap().assets.into_iter().map(|asset| json!({ "asset": asset.id })).collect();
+        assert_eq!(loras.len(), 2);
+        let recipe = |seed| serde_json::from_value(json!({
+            "model": "mock", "prompt": "a kite", "width": 64, "height": 64, "seed": seed,
+            "loras": loras, "raw": { "detail": 5 },
+        })).unwrap();
+        for seed in [1, 2] {
+            let planned = crate::create::plan_cell(recipe(seed), &library, &engines, &assets, &prompts).unwrap();
+            assert_eq!(planned.advised.plan.fit, Fit::Fits);
+            assert!(planned.advised.option_memory.is_empty());
+        }
+        assert_eq!(*engine.loras_planned.lock().unwrap(), [2, 2]);
+        let ordinary = crate::create::plan(recipe(1), &library, &engines, &assets, &prompts).unwrap();
+        assert_eq!(ordinary.advised.option_memory.len(), 2);
+        for option in &ordinary.advised.option_memory {
+            assert!(option.delta.is_none());
+            assert_eq!(option.unavailable, Some("memory_estimate_unavailable"));
+        }
+        assert_eq!(*engine.loras_planned.lock().unwrap(), [2, 2, 2, 1, 1]);
+    }
 
     struct Bench {
         engines: Engines,

@@ -263,7 +263,12 @@ fn plan_recipe(asked: Recipe, library: &Library, engines: &Engines, assets: &Ass
         prompting::omit_ignored_negative(&mut prepared);
     }
     let written = prompting::texts(&prepared, prompts, &seeds_of(&prepared.recipe))?;
-    let mut advised = engines.plan(&prepared.model.model, &recipe::planned(&prepared)).map_err(|error| engine_error(&prepared, error))?;
+    let request = recipe::planned(&prepared);
+    let mut advised = if comparison_cell {
+        engines.plan(&prepared.model.model, &request)
+    } else {
+        engines.plan_with_options(&prepared.model.model, &request)
+    }.map_err(|error| engine_error(&prepared, error))?;
     if advised.problems.iter().any(|problem| models::quant_helps(problem.code, problem.when)) {
         models::with_smaller_quant(&mut advised.problems, models::smaller_quant(engines, &prepared.model.family.id));
     }

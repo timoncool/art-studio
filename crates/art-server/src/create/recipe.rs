@@ -256,6 +256,8 @@ pub(crate) struct Prepared {
     pub(crate) loras: Vec<Lora>,
     pub(crate) lora_notes: Vec<LoraNote>,
     pub(crate) embeddings: Vec<(PathBuf, String)>,
+    edit_source_size: Option<(u32, u32)>,
+    reference_sizes: Vec<(u32, u32)>,
     /// Why the program makes the picture when the person did not ask for it; never part of the recipe.
     pub(crate) purpose: Option<String>,
 }
@@ -436,7 +438,7 @@ pub(crate) fn prepare_canvas_request(deps: &Deps, model_id: &str, request: &mut 
     Ok(model)
 }
 
-/// Checks a recipe against its model and fills what it left out. Nothing is loaded and no picture is read.
+/// Checks a recipe against its model and fills what it left out.
 pub(crate) fn prepare(recipe: Recipe, library: &Library, engines: &Engines, assets: &Assets) -> Result<Prepared, CreateError> {
     let model = models::resolve(engines, &recipe.model).ok_or_else(|| CreateError::UnknownModel(recipe.model.clone()))?;
     prepare_for(recipe, model, library, assets)
@@ -467,9 +469,9 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
             return Err(CreateError::MaskSize { width, height });
         }
     }
-    for reference in &recipe.references {
-        size_of(&file_of(library, "references", reference.work.as_deref(), reference.input.as_deref())?)?;
-    }
+    let reference_sizes = recipe.references.iter().map(|reference| {
+        size_of(&file_of(library, "references", reference.work.as_deref(), reference.input.as_deref())?)
+    }).collect::<Result<Vec<_>, CreateError>>()?;
     match (recipe.operation, recipe.extend, source_size) {
         (Op::Extend, Some(sides), Some((width, height))) => {
             if sides == Sides::default() {
@@ -523,14 +525,21 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
     recipe.guidance = request.guidance;
     recipe.sampler = request.sampler;
     recipe.scheduler = request.scheduler;
-    Ok(Prepared { recipe, model, loras: request.loras, lora_notes, embeddings: request.embeddings, purpose: None })
+    let edit_source_size = source_size.filter(|_| recipe.operation == Op::Edit);
+    Ok(Prepared { recipe, model, loras: request.loras, lora_notes, embeddings: request.embeddings, edit_source_size, reference_sizes, purpose: None })
 }
 
-/// The request of a prepared recipe with the same stand-ins: what a plan is asked with.
+/// The planner needs reference geometry, not RGB data. Execution replaces these stand-ins.
 pub(crate) fn planned(prepared: &Prepared) -> Request {
     let mut request = shape(&prepared.recipe, &prepared.model.family);
     request.loras = prepared.loras.clone();
     request.embeddings = prepared.embeddings.clone();
+    if let (Some((width, height)), Some(source)) = (prepared.edit_source_size, &mut request.source) {
+        source.image = Pixels { width, height, channels: 3, data: Vec::new() };
+    }
+    for (reference, &(width, height)) in request.references.iter_mut().zip(&prepared.reference_sizes) {
+        reference.image = Pixels { width, height, channels: 3, data: Vec::new() };
+    }
     request
 }
 
@@ -670,6 +679,55 @@ impl From<EngineError> for CreateError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn planned_edit_keeps_input_geometry_and_embedding() {
+        use serde_json::json;
+
+        let root = tempfile::tempdir().unwrap();
+        let (library, engines, assets) = (Library::new(root.path().join("data")), Engines::bare(), Assets::new(root.path()));
+        let embedding = root.path().join("models/embedding/other/kite.safetensors");
+        std::fs::create_dir_all(embedding.parent().unwrap()).unwrap();
+        std::fs::write(&embedding, crate::assets::tests::tiny_safetensors(json!({}))).unwrap();
+        assets.scan().unwrap();
+        let listed = assets.scan().unwrap().assets;
+        let asset = listed.iter().find(|asset| asset.file.ends_with("kite.safetensors")).unwrap();
+        let input = |width, height| {
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::ImageRgb8(image::RgbImage::new(width, height))
+                .write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+            library.add_input(bytes.get_ref()).unwrap().id
+        };
+        let asked = serde_json::from_value(json!({
+            "model": "mock", "operation": "edit", "width": 128, "height": 128, "prompt": "a kite",
+            "source": { "input": input(64, 96) },
+            "references": [{ "input": input(80, 48) }, { "input": input(40, 72) }],
+            "embeddings": [{ "asset": asset.id, "token": "kite-token" }],
+        })).unwrap();
+        let mut model = models::resolve(&engines, "mock").unwrap();
+        model.family.caps.edit_by_words = true;
+        model.family.caps.references = 2;
+        model.family.caps.embeddings = true;
+        let prepared = prepare_for(asked, model, &library, &assets).unwrap();
+        let expected = [(embedding, "kite-token".to_string())];
+        let planned = planned(&prepared);
+        let (delivered, _) = request(&prepared, &library).unwrap();
+        assert_eq!(prepared.embeddings, expected);
+        assert_eq!(planned.embeddings, expected);
+        assert_eq!(delivered.embeddings, expected);
+
+        let images = |request: Request| request.source.into_iter().map(|source| source.image)
+            .chain(request.references.into_iter().map(|reference| reference.image)).collect::<Vec<_>>();
+        let planned = images(planned);
+        let delivered = images(delivered);
+        assert_eq!(planned.iter().map(|image| (image.width, image.height)).collect::<Vec<_>>(), [(64, 96), (80, 48), (40, 72)]);
+        assert_eq!(planned.len(), delivered.len());
+        for (shape, pixels) in planned.iter().zip(&delivered) {
+            assert_eq!((shape.width, shape.height, shape.channels), (pixels.width, pixels.height, pixels.channels));
+            assert!(shape.data.is_empty());
+            assert_eq!(pixels.data.len(), pixels.width as usize * pixels.height as usize * 3);
+        }
+    }
 
     #[test]
     fn an_implicit_edit_size_is_bounded_and_an_explicit_size_is_checked_as_asked() {

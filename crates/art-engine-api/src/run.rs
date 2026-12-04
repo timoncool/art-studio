@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::error::EngineError;
-use crate::manifest::EngineManifest;
+use crate::manifest::{EngineManifest, Family};
 use crate::pixels::Pixels;
 use crate::request::Request;
 
@@ -23,6 +23,11 @@ pub trait Engine: Send + Sync {
 
     /// Memory and time of `request` on `set` before anything is loaded.
     fn plan(&self, set: &ModelSet, request: &Request, budget: &MemoryBudget) -> Result<Plan, EngineError>;
+
+    /// A variant of a planned request with only its active second pass removed.
+    fn without_second_pass(&self, _family: &Family, _request: &Request) -> Result<Option<Request>, EngineError> {
+        Ok(None)
+    }
 
     fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError>;
 
@@ -107,6 +112,7 @@ pub struct MemoryBudget {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Plan {
     pub fit: Fit,
+    /// Card memory for admission. With offload this may be the budget, not estimated consumption.
     pub vram_bytes: u64,
     pub ram_bytes: u64,
     /// Seconds for the request once the model is loaded, where the engine can tell.
