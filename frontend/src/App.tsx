@@ -1,4 +1,4 @@
-import { lazy, useEffect, useState } from "react";
+import { lazy, useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
 import { api, SetupError } from "./lib/api";
@@ -35,7 +35,7 @@ import { Problem } from "./components/shell/Problem";
 import { listenForCanvasClose, liveCanvasStroke, type CanvasCloseBlock } from "./components/canvas/canvasCloseGuard";
 import { useCanvas } from "./components/canvas/canvasStore";
 import { stageOf } from "./lib/firstRunStage";
-import { bindKeyAction } from "./lib/keyStore";
+import { bindKeyAction, pressed } from "./lib/keyStore";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
 
 const FirstRun = lazy(() => import("./components/setup/FirstRun"));
@@ -110,6 +110,23 @@ export default function App() {
   // A network error (fetch rejected with TypeError) means no service on the port: the offline screen; an HTTP error means the service answered and leads to the window.
   const [setupError, setSetupError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [serviceLost, setServiceLost] = useState(false);
+  const loseService = useCallback(() => setServiceLost(true), []);
+  const recoverService = useCallback(() => setServiceLost(false), []);
+  useLayoutEffect(() => {
+    const isolateKeyboard = (event: KeyboardEvent) => {
+      if (!document.querySelector("dialog[data-service-offline][open]")) return;
+      event.stopImmediatePropagation();
+      const nativeNavigation = (event.key === "Tab" || event.key === "Enter")
+        && !event.ctrlKey && !event.metaKey && !event.altKey;
+      if (event.key === "Escape" || (!nativeNavigation && pressed(event, "projects"))) {
+        event.preventDefault();
+      }
+    };
+    // A keyup can end a hold that started before the dialog opened.
+    window.addEventListener("keydown", isolateKeyboard, true);
+    return () => window.removeEventListener("keydown", isolateKeyboard, true);
+  }, []);
   useEffect(() => {
     api.setupStatus()
       .then((s) => {
@@ -218,7 +235,7 @@ export default function App() {
       <BridgeHost />
       <UndoHost />
       <LaunchGuard />
-      <ServiceWatch />
+      {!serviceLost && <ServiceWatch onLost={loseService} />}
       <LaunchWatch />
       {stage === "ready" && <QueueWatch />}
       <Hotkeys />
@@ -227,6 +244,7 @@ export default function App() {
       {closeBlock && <Problem className="fixed inset-x-4 bottom-10 z-[85] mx-auto max-w-lg bg-[var(--color-overlay)] shadow-xl"
         problem={{ text: t(closeMessage[closeBlock.reason]), code: closeBlock.code ?? null }}
         actions={[{ label: t("a11y.close"), run: () => setCloseBlock(null) }]} />}
+      {serviceLost && <ServerOffline onReconnect={recoverService} />}
     </div>
   );
 }

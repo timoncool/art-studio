@@ -246,7 +246,7 @@ export const api = {
   applyPreset: (id: string) => postJson<{ ok: boolean; id: string; applied: { key: string; value: string }[] }>("/engine/preset", { id }).then(selectionChanged),
   appPaths: () => getJson<AppPaths>("/app/paths"),
   /** Whether the service answers at all: any HTTP answer is yes; false is only a network error (nobody on the port). */
-  serverReachable: () => fetch(`${BASE}/health`, { cache: "no-store" }).then(() => true, (e: unknown) => {
+  serverReachable: (signal?: AbortSignal) => fetch(`${BASE}/health`, { cache: "no-store", headers: signal ? POLLED : undefined, signal }).then(() => true, (e: unknown) => {
     if (e instanceof TypeError) return false;
     throw e;
   }),
