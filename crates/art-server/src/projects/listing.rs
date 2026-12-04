@@ -205,6 +205,7 @@ mod tests {
     fn compact_scans_preserve_list_and_startup_data_without_retaining_canvas() {
         use serde_json::json;
 
+        let _language = crate::i18n::test_language("en");
         let root = tempfile::tempdir().unwrap();
         let store = super::super::store::Projects::new(root.path());
         let pinned = crate::platform::ids::new_id();
