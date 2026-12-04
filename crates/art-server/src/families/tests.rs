@@ -676,6 +676,75 @@ fn a_catalogue_without_the_program_s_signature_is_never_taken() {
 }
 
 #[test]
+fn one_signed_catalogue_refresh_updates_engine_and_model_pins_on_this_program() {
+    let root = tempfile::tempdir().unwrap();
+    let store = Store::open(root.path());
+    let first = store.current().doc;
+    let engine = art_engine_sdcpp::ENGINE_ID;
+    let model_id = "image-vae-wan21";
+    let old_model = first.file(model_id).unwrap();
+    let expected_bytes = old_model.bytes + 1;
+    let expected_sha256 = "f".repeat(64);
+    let old_engine = &first.engines[engine].releases[0];
+    let here = super::platform();
+    let compatible = "c0ffee1";
+    let incompatible = "c0ffee2";
+    let named_release = |version: &str| {
+        let mut release = old_engine.clone();
+        release.version = version.into();
+        for build in &mut release.builds {
+            build.platform.clone_from(&here);
+            build.program.url = build.program.url.replace(
+                &format!("engine-{}", old_engine.version),
+                &format!("engine-{version}"),
+            );
+        }
+        release
+    };
+    let sent = newer(first, |doc| {
+        let releases = &mut doc.engines.get_mut(engine).unwrap().releases;
+        releases.insert(0, named_release(compatible));
+        let mut unreadable = named_release(incompatible);
+        unreadable.protocol = "unavailable-fixture-protocol".into();
+        releases.insert(0, unreadable);
+        let file = doc.files.iter_mut().find(|file| file.id == model_id).unwrap();
+        file.bytes = expected_bytes;
+        file.sha256.clone_from(&expected_sha256);
+    });
+    let served = crate::setup::testserver::serve_signed(sent.into_bytes());
+    let agent = crate::setup::direct_agent();
+    assert_eq!(
+        store.refresh(std::slice::from_ref(&served.url), false, &|url| store::get(&agent, url)),
+        Ok(Taken::Newer)
+    );
+
+    let mut on_disk = Lengths::with(first, &[model_id]);
+    on_disk.1.insert(old_model.dest.clone(), old_model.sha256.clone());
+    let reopened = Store::open(root.path());
+    for catalogue in [store.current(), reopened.current()] {
+        assert_eq!(catalogue.doc.revision, first.revision + 1);
+        let pin = catalogue.doc.file(model_id).unwrap();
+        assert_eq!((pin.bytes, pin.sha256.as_str()), (expected_bytes, expected_sha256.as_str()));
+        assert_eq!(sets::presence(pin, &on_disk), Presence::Outdated);
+        let download = catalogue.downloads.iter().find(|download| download.id == model_id).unwrap();
+        let [file] = download.files else {
+            panic!("expected one file for {model_id}");
+        };
+        assert_eq!((file.size, file.sha256), (expected_bytes, expected_sha256.as_str()));
+
+        let mut builds: Vec<_> = catalogue.builds.iter()
+            .filter(|build| build.engine == engine)
+            .map(|build| (build.component, build.version))
+            .collect();
+        builds.sort_unstable();
+        assert_eq!(builds, [("sd-engine-cuda12", compatible), ("sd-engine-vulkan", compatible)]);
+        assert!(catalogue.accepted.contains(&(engine, old_engine.version.as_str())));
+        assert!(catalogue.accepted.contains(&(engine, compatible)));
+        assert!(!catalogue.accepted.contains(&(engine, incompatible)));
+    }
+}
+
+#[test]
 fn the_shipped_catalogue_is_signed_with_the_program_s_key() {
     let text = include_str!("../../../../docs/components/1/components.json");
     let signed = include_str!("../../../../docs/components/1/components.json.sig");
