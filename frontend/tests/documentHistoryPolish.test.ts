@@ -15,7 +15,8 @@ vi.mock("../src/components/canvas/CanvasSurface", () => ({ default: () => null }
 
 const pid = "project";
 const id = "history";
-const point: HistoryStep = { id: "recovery", parent: "step-1", timestamp: 2, reason: "recovery" };
+const point: HistoryStep = { id: "recovery", parent: "step-3", timestamp: 14, reason: "edit", name: "clear" };
+const strokePng = new Blob(["stroke PNG"], { type: "image/png" });
 const descriptor: Descriptor = {
   width: 20, height: 18, merged: { hash: "merged" }, work_ids: [],
   stack: [{ kind: "layer", name: "Original", visible: true, opacity: 1, x: 0, y: 0, op: "svg:src-over", png: { hash: "original" } }],
@@ -27,7 +28,7 @@ function seededService(last: number) {
     const number = last - 63 + index;
     return {
       id: `step-${number}`, parent: number === 1 ? null : `step-${number - 1}`,
-      timestamp: number + 10, reason: number === 1 ? "open" : "edit", thumbnail: { hash: `preview-${number}` },
+      timestamp: number + 10, reason: number === 1 ? "open" : number === 4 ? "clear" : "edit", thumbnail: { hash: `preview-${number}` },
     };
   });
   const versions = new Map([...steps, point].map(({ id }) => [id, descriptor]));
@@ -39,6 +40,7 @@ function seededService(last: number) {
   const port = {
     ...documentApi,
     discover: vi.fn(async () => new Set(documentTools)),
+    upload: vi.fn<typeof documentApi.upload>(async () => ({ hash: "stroke" })),
     get: vi.fn(async (pid, id, step): Promise<StoredDocument> => {
       const record = records.get(id)!;
       const active = step ?? record.head;
@@ -66,7 +68,7 @@ function seededService(last: number) {
   } satisfies typeof documentApi;
   return {
     port,
-    store: createCanvasStore(port),
+    store: createCanvasStore(port, async () => strokePng),
     changeOutside: () => { records.get(id)!.head = "step-4"; revision++; },
   };
 }
@@ -95,6 +97,7 @@ async function mount(last = 64) {
   await i18n.init({ lng: "en", resources: { en: { translation: { canvas: {
     history: "History", undo: "Undo", redo: "Redo", branches: "Branches", recovery: "Recovery points",
     historyStep: "{{reason}} {{date}}", historyState: { ancestor: "Ancestor", undone: "Undone" },
+    reason: { open: "Open", edit: "Edit", clear: "Clear" },
   } } } } });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -175,6 +178,46 @@ describe("retained canvas history", () => {
     await act(async () => branchList.querySelector<HTMLButtonElement>('[data-step-id="step-4"] button')!.click());
     expect(tab().head).toBe("step-4");
     expect(row("branch").dataset.historyState).toBe("undone");
+  });
+
+  it("restores a recovery point, saves a stroke there, and undoes and redoes the saved branch", async () => {
+    const { editor, port, key, tab, select, row, button, keydown } = await mount();
+    const recovery = () => select<HTMLButtonElement>('.cv-history-subset [data-step-id="recovery"] > button');
+    await act(async () => recovery().click());
+    expect(port.checkout).toHaveBeenLastCalledWith(pid, id, point.id, 1);
+    expect(tab().head).toBe(point.id);
+    expect(recovery().getAttribute("aria-current")).toBe("step");
+    expect(row("step-3").dataset.historyState).toBe("ancestor");
+    expect(row("step-4").dataset.historyState).toBe("undone");
+
+    const raster = { toBlob: (callback: BlobCallback) => callback(strokePng) } as HTMLCanvasElement;
+    await act(async () => {
+      const { incarnation, generation } = tab();
+      editor.releaseStroke(key, incarnation, { id: null, x: 0, y: 0, generation, name: "Stroke", raster });
+      expect(await editor.flush(key)).toBe(true);
+    });
+
+    expect(port.upload).toHaveBeenCalledWith(strokePng);
+    expect(port.save).toHaveBeenCalledWith(pid, id, expect.objectContaining({ baseStep: point.id, reason: "edit" }), 2);
+    expect(tab().head).toBe("branch");
+    expect(tab().history.steps.at(-1)).toMatchObject({ id: "branch", parent: point.id });
+    expect(tab().layers.map((layer) => layer.kind)).toContain("stroke");
+    expect(row("step-3").dataset.historyState).toBe("ancestor");
+    expect(row("step-4").dataset.historyState).toBe("undone");
+
+    expect(button("Undo").disabled).toBe(false);
+    expect((await keydown()).defaultPrevented).toBe(true);
+    expect(port.checkout).toHaveBeenLastCalledWith(pid, id, point.id, 3);
+    expect(tab().head).toBe(point.id);
+    expect(tab().layers.map((layer) => layer.kind)).not.toContain("stroke");
+    expect(row("branch").dataset.historyState).toBe("undone");
+
+    expect(button("Redo").disabled).toBe(false);
+    await act(async () => button("Redo").click());
+    expect(port.checkout).toHaveBeenLastCalledWith(pid, id, "branch", 4);
+    expect(tab().head).toBe("branch");
+    expect(tab().layers.map((layer) => layer.kind)).toContain("stroke");
+    expect(tab().history.points).toEqual([point]);
   });
 
   it("uses live eligibility for shortcuts and buttons without replacing unsaved edits", async () => {

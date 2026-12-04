@@ -36,6 +36,39 @@ const initial = (id: string): StoredDocument => ({
 });
 const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { "Content-Type": "application/json" } });
 
+const capturedCanvasGet = {
+  pid: "2c0d5d1b48",
+  id: "e38e13988b",
+  head: "e83caca943",
+  revision: 4,
+  active: "e83caca943",
+  steps: [{
+    id: "e83caca943",
+    parent: null,
+    reason: "edit",
+    at: 1796393886,
+    preview: "b78334bb5ee7e1e0b6c04f81c7edbf118aede28a2dd0eed9bf0dab66930e1300",
+  }],
+  points: [],
+  document: {
+    width: 1024,
+    height: 1024,
+    resolution: null,
+    merged: { hash: "ed259806ccd26e76f734d78447f2a50d2da65d40dbfc1de6d2423a543b4a8e5d" },
+    stack: [{
+      kind: "layer",
+      name: "56ed1b5b3e364285889d77b8b25691c0",
+      x: 0,
+      y: 0,
+      opacity: 1,
+      visible: true,
+      op: "svg:src-over",
+      png: { hash: "ed259806ccd26e76f734d78447f2a50d2da65d40dbfc1de6d2423a543b4a8e5d" },
+    }],
+    work_ids: ["56ed1b5b3e364285889d77b8b25691c0"],
+  },
+};
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((accept) => { resolve = accept; });
@@ -1005,6 +1038,171 @@ describe("revisioned canvas documents", () => {
       expect(port.save).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("canvas document history over HTTP", () => {
+  const { pid, id, head } = capturedCanvasGet;
+  const [root] = capturedCanvasGet.steps;
+  const clearStep = {
+    id: "aa00bb11cc", parent: root.id, reason: "clear", at: root.at + 1, preview: "a".repeat(64),
+  };
+  const checkpoint = {
+    id: "123456789a", parent: root.id, reason: root.reason, at: clearStep.at, preview: root.preview, name: "clear",
+  };
+  const badDocument = { code: "canvas_bad_response", message: "document" };
+
+  function boundedHistory(stepCount: number, pointCount: number) {
+    const steps = [root, ...Array.from({ length: stepCount - 1 }, (_, index) => ({
+      id: `step${index + 1}`, parent: index === 0 ? root.id : `step${index}`, at: root.at + index + 1,
+      reason: index < pointCount ? "clear" : "edit", preview: clearStep.preview,
+    }))];
+    const points = steps.slice(0, pointCount).map((step, index) => ({
+      id: `point${index + 1}`, parent: step.id, reason: step.reason, at: steps[index + 1].at, preview: step.preview, name: "clear",
+    }));
+    const last = steps[steps.length - 1].id;
+    return { ...capturedCanvasGet, head: last, active: last, steps, points };
+  }
+
+  it("opens the captured Preview GET and keeps seconds and the document media identity", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json(capturedCanvasGet));
+    vi.stubGlobal("fetch", fetch);
+    const document = await documentApi.get(pid, id);
+
+    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/projects\/2c0d5d1b48\/documents\/e38e13988b$/),
+      expect.objectContaining({ method: "GET" }));
+    expect(document).toEqual({
+      ...capturedCanvasGet,
+      steps: [{ id: head, parent: null, reason: "edit", timestamp: 1_796_393_886, thumbnail: { hash: root.preview } }],
+    });
+    const [step] = document.steps;
+    expect(new Date(step.timestamp * 1000).toISOString()).toBe("2026-12-04T14:18:06.000Z");
+    expect(documentApi.mediaUrl(pid, id, step.thumbnail!.hash))
+      .toMatch(/\/documents\/e38e13988b\/media\/b78334bb5ee7e1e0b6c04f81c7edbf118aede28a2dd0eed9bf0dab66930e1300$/);
+  });
+
+  it.each(["clear", "discard"])("maps a %s recovery point separately from its snapshot reason and allows selecting it", async (action) => {
+    const actionStep = { ...clearStep, reason: action };
+    const point = { ...checkpoint, name: action };
+    const response = {
+      ...capturedCanvasGet, head: actionStep.id, revision: 5, active: point.id, steps: [root, actionStep], points: [point],
+    };
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json(response))
+      .mockResolvedValueOnce(json({ ...response, head: point.id, revision: 6 }));
+    vi.stubGlobal("fetch", fetch);
+
+    const selected = await documentApi.get(pid, id, point.id);
+    expect(fetch).toHaveBeenNthCalledWith(1, expect.stringContaining(`?step=${point.id}`), expect.objectContaining({ method: "GET" }));
+    expect(selected).toMatchObject({ head: actionStep.id, active: point.id, revision: 5 });
+    expect(selected.steps[1]).toEqual({
+      id: actionStep.id, parent: root.id, reason: action, timestamp: root.at + 1, thumbnail: { hash: actionStep.preview },
+    });
+    expect(selected.points).toEqual([{
+      id: point.id, parent: root.id, reason: "edit", name: action, timestamp: root.at + 1, thumbnail: { hash: root.preview },
+    }]);
+    await expect(documentApi.get(pid, id)).resolves.toMatchObject({ head: point.id, active: point.id, revision: 6, points: selected.points });
+  });
+
+  it("accepts 64 steps and 5 points in the same retained history", async () => {
+    const response = boundedHistory(64, 5);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(response)));
+    const document = await documentApi.get(pid, id);
+    expect(document.steps.map((step) => step.id)).toEqual(response.steps.map((step) => step.id));
+    expect(document.points.map((point) => point.id)).toEqual(response.points.map((point) => point.id));
+  });
+
+  it.each([[65, 5], [64, 6]])("does not open a tab with %i retained steps and %i recovery points", async (steps, points) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json({ document_tools: documentTools }))
+      .mockResolvedValueOnce(json(boundedHistory(steps, points)));
+    vi.stubGlobal("fetch", fetch);
+    const store = createCanvasStore();
+    await store.getState().openProject(pid, id);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(store.getState()).toMatchObject({
+      active: null, order: [], openProblem: { code: "canvas_bad_response", detail: "document" },
+    });
+    expect(store.getState().tabs).toEqual({});
+  });
+
+  it.each([0, 8_640_000_000_000])("accepts the timestamp bound %s in seconds", async (at) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ ...capturedCanvasGet, steps: [{ ...root, at }] })));
+    const document = await documentApi.get(pid, id);
+    expect(document.steps[0].timestamp).toBe(at);
+  });
+
+  it.each([
+    ["a missing timestamp despite client fields", { at: undefined, timestamp: root.at, thumbnail: { hash: root.preview } }],
+    ["a string timestamp", { at: String(root.at) }],
+    ["a fractional timestamp", { at: root.at + 0.5 }],
+    ["a negative timestamp", { at: -1 }],
+    ["a timestamp beyond the Date limit", { at: 8_640_000_000_001 }],
+    ["a missing preview", { preview: undefined }],
+    ["a non-hex preview", { preview: "z".repeat(64) }],
+    ["an uppercase preview", { preview: root.preview.toUpperCase() }],
+    ["a short preview", { preview: root.preview.slice(1) }],
+    ["an invalid step ID", { id: "e83caca94/" }],
+    ["a missing parent", { parent: undefined }],
+    ["an invalid parent", { parent: "" }],
+    ["an unknown reason", { reason: "unknown" }],
+    ["a named ordinary step", { name: "clear" }],
+  ])("rejects %s in a history step", async (_label, patch) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ ...capturedCanvasGet, steps: [{ ...root, ...patch }] })));
+    await expect(documentApi.get(pid, id)).rejects.toMatchObject(badDocument);
+  });
+
+  it.each([
+    ["empty steps", { steps: [] }],
+    ["a non-object step", { steps: [null] }],
+    ["missing points", { points: undefined }],
+    ["non-array points", { points: {} }],
+    ["a point without its name", { points: [{ ...checkpoint, name: undefined }] }],
+    ["an invalid checkpoint name", { points: [{ ...checkpoint, name: "edit" }] }],
+    ["a duplicate identity across steps and points", { points: [{ ...checkpoint, id: root.id }] }],
+    ["a dangling parent", { steps: [{ ...root, parent: clearStep.id }] }],
+    ["a parent cycle", { steps: [{ ...root, parent: clearStep.id }, clearStep] }],
+    ["a parent cycle through a point", { steps: [{ ...root, parent: checkpoint.id }], points: [checkpoint] }],
+    ["an unretained HEAD", { head: clearStep.id, active: clearStep.id }],
+    ["a non-HEAD active step without a selector", { active: clearStep.id, steps: [root, clearStep] }],
+    ["a mismatched project", { pid: "OtherProject" }],
+    ["a mismatched document", { id: "OtherDocument" }],
+    ["an invalid merged hash", { document: { ...capturedCanvasGet.document, merged: { hash: "notahash" } } }],
+    ["an invalid layer hash", { document: { ...capturedCanvasGet.document,
+      stack: [{ ...capturedCanvasGet.document.stack[0], png: { hash: "notahash" } }] } }],
+  ])("rejects %s in the document response", async (_label, patch) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ ...capturedCanvasGet, ...patch })));
+    await expect(documentApi.get(pid, id)).rejects.toMatchObject(badDocument);
+  });
+
+  it.each([{ head: "" }, { revision: -1 }, { revision: 1.5 }, { revision: Number.MAX_SAFE_INTEGER + 1 }])(
+    "rejects malformed HEAD metadata %j", async (patch) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ ...capturedCanvasGet, ...patch })));
+      await expect(documentApi.get(pid, id)).rejects.toMatchObject({ code: "canvas_bad_response", message: "head" });
+    },
+  );
+
+  it("rejects a response for a different active step than the requested step", async () => {
+    const response = { ...capturedCanvasGet, steps: [root, clearStep] };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json(response)));
+    await expect(documentApi.get(pid, id, clearStep.id)).rejects.toMatchObject(badDocument);
+  });
+
+  it("rejects an unretained active step even when it matches the selector", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(json({ ...capturedCanvasGet, active: clearStep.id })));
+    await expect(documentApi.get(pid, id, clearStep.id)).rejects.toMatchObject(badDocument);
+  });
+
+  it("does not open a tab from a malformed history response", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(json({ document_tools: documentTools }))
+      .mockResolvedValueOnce(json({ ...capturedCanvasGet, points: [{ ...checkpoint, preview: null }] }));
+    vi.stubGlobal("fetch", fetch);
+    const store = createCanvasStore();
+    await store.getState().openProject(pid, id);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(store.getState()).toMatchObject({
+      active: null, order: [], tabs: {}, openProblem: { code: "canvas_bad_response", detail: "document" },
+    });
+  });
 });
 
 describe("canvas entrypoints and feature discovery", () => {

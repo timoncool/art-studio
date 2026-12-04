@@ -8,7 +8,7 @@ function chronological(steps: HistoryStep[]) {
 }
 
 export function historyRows({ head, history }: CanvasTab) {
-  const retained = new Map(history.steps.map((step) => [step.id, step]));
+  const retained = new Map([...history.steps, ...history.points].map((step) => [step.id, step]));
   const parent = retained.get(head)?.parent;
   const ancestors = new Set([head]);
   let previous = parent;
@@ -33,9 +33,11 @@ export function canCheckoutHistory(tab: CanvasTab) {
 
 export function historyTarget({ head, history }: CanvasTab, direction: HistoryDirection) {
   if (direction === "undo") {
-    const parent = history.steps.find((step) => step.id === head)?.parent;
-    return history.steps.find((step) => step.id === parent)?.id;
+    const retained = [...history.steps, ...history.points];
+    const parent = retained.find((step) => step.id === head)?.parent;
+    return retained.find((step) => step.id === parent)?.id;
   }
+  // Recovery points snapshot a parent; only saved edits are forward branches.
   const children = history.steps.filter((step) => step.parent === head);
   return children.length === 1 ? children[0].id : undefined;
 }

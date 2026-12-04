@@ -75,7 +75,10 @@ export type Descriptor<Media = HashRef> = {
   stack: CanvasNode<Media>[]; work_ids: string[]; edit_metadata?: Record<string, unknown> | null;
 };
 export type StoredHead = { pid: string; id: string; head: string; revision: number };
-export type HistoryStep = { id: string; parent: string | null; timestamp: number; reason: string; thumbnail?: HashRef | null };
+export type HistoryStep = {
+  id: string; parent: string | null; timestamp: number; reason: string; thumbnail?: HashRef | null;
+  name?: "clear" | "discard";
+};
 export type StoredDocument = StoredHead & { active: string; steps: HistoryStep[]; points: HistoryStep[]; document: Descriptor };
 export type LayerTag = {
   id: string; kind: CanvasLayerKind; locked: boolean; meta?: Record<string, unknown>; children?: LayerTag[];

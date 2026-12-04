@@ -9,6 +9,11 @@ const mediaPath = (pid: string, id: string, hash: string) => `${documentPath(pid
 type SaveDocument = { baseStep: string; document: Descriptor<MediaRef>; reason: "edit" | "clear" | "discard" };
 type OpenDocument = { pid?: string } & ({ workId: string } | { oraBase64: string });
 type Refused = { error?: string; detail?: string; revision?: number; changed_by?: string | null };
+type WireDocument = Omit<StoredDocument, "steps" | "points"> & { steps: unknown; points: unknown };
+
+const MAX_DATE_SECONDS = 8.64e12;
+const MAX_HISTORY_STEPS = 64;
+const MAX_RECOVERY_POINTS = 5;
 
 export function canvasError(code: string, detail = code): ArtError {
   return new ArtError(code, detail, {});
@@ -45,18 +50,59 @@ function validHead(value: StoredHead): StoredHead {
   return value;
 }
 
+function isCanvasId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 40 && !/[^A-Za-z0-9]/.test(value);
+}
+
+function isMediaHash(value: unknown): value is string {
+  return typeof value === "string" && value.length === 64 && !/[^0-9a-f]/.test(value);
+}
+
 function validNodes(nodes: CanvasNode[]): boolean {
   return Array.isArray(nodes) && nodes.every((node) => node && typeof node.name === "string" && typeof node.visible === "boolean"
     && typeof node.op === "string" && typeof node.opacity === "number" && node.opacity >= 0 && node.opacity <= 1
-    && (node.kind === "layer" ? Number.isSafeInteger(node.x) && Number.isSafeInteger(node.y) && typeof node.png?.hash === "string"
+    && (node.kind === "layer" ? Number.isSafeInteger(node.x) && Number.isSafeInteger(node.y) && isMediaHash(node.png?.hash)
       : node.kind === "stack" && typeof node.isolated === "boolean" && validNodes(node.children)));
 }
 
-function validHistory(steps: HistoryStep[]): boolean {
-  return Array.isArray(steps) && steps.every((step) => step && typeof step.id === "string" && step.id.length > 0
-    && (step.parent === null || typeof step.parent === "string") && Number.isFinite(step.timestamp)
-    && Math.abs(step.timestamp) <= 8.64e12 && typeof step.reason === "string"
-    && (step.thumbnail == null || typeof step.thumbnail.hash === "string"));
+function readHistory(entries: unknown[], kind: "steps" | "points"): HistoryStep[] {
+  return entries.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw canvasError("canvas_bad_response", "document");
+    }
+    const { id, parent, reason, at, preview, name } = entry as Record<string, unknown>;
+    if (!isCanvasId(id) || (parent !== null && !isCanvasId(parent))
+      || (reason !== "edit" && reason !== "clear" && reason !== "discard")
+      || typeof at !== "number" || !Number.isSafeInteger(at) || at < 0 || at > MAX_DATE_SECONDS
+      || !isMediaHash(preview)) {
+      throw canvasError("canvas_bad_response", "document");
+    }
+    const step: HistoryStep = { id, parent, reason, timestamp: at, thumbnail: { hash: preview } };
+    if (kind === "points" && (name === "clear" || name === "discard")) return { ...step, name };
+    if (kind === "steps" && name === undefined) return step;
+    throw canvasError("canvas_bad_response", "document");
+  });
+}
+
+function validateHistoryLinks(history: HistoryStep[], head: string, active: string) {
+  const parents = new Map(history.map(({ id, parent }) => [id, parent]));
+  if (parents.size !== history.length || !parents.has(head) || !parents.has(active)) {
+    throw canvasError("canvas_bad_response", "document");
+  }
+  const verified = new Set<string>();
+  for (const id of parents.keys()) {
+    const branch = new Set<string>();
+    let ancestor: string | null = id;
+    while (ancestor !== null && !verified.has(ancestor)) {
+      const parent = parents.get(ancestor);
+      if (parent === undefined || branch.has(ancestor)) {
+        throw canvasError("canvas_bad_response", "document");
+      }
+      branch.add(ancestor);
+      ancestor = parent;
+    }
+    for (const member of branch) verified.add(member);
+  }
 }
 
 export const documentTools = ["document_open", "document_get", "document_save", "document_checkout", "document_media", "document_export"] as const;
@@ -83,16 +129,21 @@ export const documentApi = {
   },
   async get(pid: string, id: string, step?: string): Promise<StoredDocument> {
     const suffix = step === undefined ? "" : `?step=${encodeURIComponent(step)}`;
-    const result = await send<StoredDocument>("GET", documentPath(pid, id) + suffix);
+    const result = await send<WireDocument>("GET", documentPath(pid, id) + suffix);
     validHead(result);
-    const doc = result.document;
-    if (result.pid !== pid || result.id !== id || typeof result.active !== "string" || (step !== undefined && result.active !== step)
-      || !validHistory(result.steps) || !validHistory(result.points) || !doc
-      || !Number.isSafeInteger(doc.width) || doc.width < 1 || !Number.isSafeInteger(doc.height) || doc.height < 1
-      || typeof doc.merged?.hash !== "string" || !Array.isArray(doc.work_ids) || !validNodes(doc.stack)) {
+    const { head, revision, active, document, steps: wireSteps, points: wirePoints } = result;
+    if (result.pid !== pid || result.id !== id || !isCanvasId(pid) || !isCanvasId(id) || active !== (step ?? head)
+      || !Array.isArray(wireSteps) || wireSteps.length === 0 || wireSteps.length > MAX_HISTORY_STEPS
+      || !Array.isArray(wirePoints) || wirePoints.length > MAX_RECOVERY_POINTS
+      || !document || !Number.isSafeInteger(document.width) || document.width < 1
+      || !Number.isSafeInteger(document.height) || document.height < 1
+      || !isMediaHash(document.merged?.hash) || !Array.isArray(document.work_ids) || !validNodes(document.stack)) {
       throw canvasError("canvas_bad_response", "document");
     }
-    return result;
+    const steps = readHistory(wireSteps, "steps");
+    const points = readHistory(wirePoints, "points");
+    validateHistoryLinks([...steps, ...points], head, active);
+    return { pid, id, head, revision, active, document, steps, points };
   },
   async save(pid: string, id: string, change: SaveDocument, revision: number) {
     return validHead(await send<StoredHead>("PUT", documentPath(pid, id), {

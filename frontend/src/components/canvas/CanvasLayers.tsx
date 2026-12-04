@@ -43,7 +43,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
   const historyBlocked = !canCheckoutHistory(tab);
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "short", timeStyle: "medium" });
   const historyItem = (step: HistoryStep, state?: "current" | "ancestor" | "undone") => {
-    const reason = REASONS.find((one) => one === step.reason);
+    const reason = step.name ?? REASONS.find((one) => one === step.reason);
     return (
       <li key={step.id} data-step-id={step.id} data-history-state={state}>
         <button type="button" className="cv-step" aria-current={tab.head === step.id ? "step" : undefined} disabled={historyBlocked}

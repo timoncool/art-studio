@@ -17,7 +17,10 @@ const stored: StoredDocument = {
     { id: "left", parent: "fork", timestamp: 3, reason: "edit" },
     { id: "right", parent: "fork", timestamp: 3, reason: "clear" },
   ],
-  points: [{ id: "recovery", parent: "fork", timestamp: 3, reason: "edit" }],
+  points: [
+    { id: "recovery", parent: "fork", timestamp: 3, reason: "edit", name: "clear" },
+    { id: "beforeDiscard", parent: "left", timestamp: 4, reason: "edit", name: "discard" },
+  ],
 };
 
 describe("canvas history presentation", () => {
@@ -48,7 +51,7 @@ describe("canvas history presentation", () => {
       history: "History", branches: "Branches", recovery: "Recovery",
       historyStep: "{{reason}} · {{date}}",
       historyState: { ancestor: "Ancestor", undone: "Undone" },
-      reason: { open: "Open", edit: "Edit", clear: "Clear" },
+      reason: { open: "Open", edit: "Edit", clear: "Clear canvas", discard: "Discard changes" },
     } } } } });
     await act(async () => root.render(createElement(I18nextProvider, { i18n },
       createElement(CanvasLayers, { tab, properties: () => {} }))));
@@ -92,5 +95,17 @@ describe("canvas history presentation", () => {
     expect(current.querySelector("small")).toBeNull();
     expect(recovery.parentElement?.hasAttribute("data-history-state")).toBe(false);
     expect(recovery.querySelector("small")).toBeNull();
+  });
+
+  it("labels the recovery action in its separate group without changing the snapshot reason", () => {
+    const history = container.querySelector('section[aria-label="History"]')!;
+    for (const [id, label] of [["recovery", "Clear canvas"], ["beforeDiscard", "Discard changes"]]) {
+      const recovery = history.querySelector(`.cv-history-subset [data-step-id="${id}"]`)!;
+      expect(recovery.closest(".cv-history-subset")?.querySelector("b")?.textContent).toBe("Recovery");
+      expect(recovery.textContent).toContain(`${label} · `);
+      expect(history.querySelector(`:scope > ul > [data-step-id="${id}"]`)).toBeNull();
+    }
+    const { active, tabs } = useCanvas.getState();
+    expect(tabs[active!].history.points.map(({ reason }) => reason)).toEqual(["edit", "edit"]);
   });
 });
