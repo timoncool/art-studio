@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Aperture, Images } from "lucide-react";
+import framePreviews from "../../../data/frame-previews.json";
 import { useCreate } from "../createStore";
 import { wordsStops } from "../launch";
 import { problemsOf, useSections } from "../sections";
@@ -11,6 +12,10 @@ import { nearestPalette } from "./palette";
 import FrameChoice, { type FramePreviewIndex } from "./FrameChoice";
 
 const SAMPLE = 48;
+const bundledPreviews = GROUPS.filter((group) => group !== "palette").map((group) => ({
+  group,
+  sources: new Map(Object.entries(framePreviews[group])),
+}));
 
 async function pixelsOf(file: File): Promise<Uint8ClampedArray> {
   const bitmap = await createImageBitmap(file);
@@ -69,12 +74,12 @@ export default function FrameCard({ value, onChange, previews }: {
 
   return (
     <div className="pf-frame" role="group" aria-label={t("create.frame.title")}>
-      {GROUPS.filter((group) => group !== "palette").map((group) => {
+      {bundledPreviews.map(({ group, sources }) => {
         const options = optionsOf(group);
         const label = t(`create.frame.group.${group}`);
         const noneLabel = t("create.frame.none");
-        const groupPreviews = previews?.[group];
-        if (groupPreviews && options.some((option) => groupPreviews.has(option.id))) {
+        const groupPreviews = previews === undefined ? sources : previews[group];
+        if (groupPreviews && (previews === undefined || options.some((option) => groupPreviews.has(option.id)))) {
           return <FrameChoice key={group} label={label} noneLabel={noneLabel} options={options} name={name}
             value={frame[group]} previews={groupPreviews} onChoose={(id) => choose(group, id)} />;
         }

@@ -1,9 +1,206 @@
-import { describe, expect, it } from "vitest";
+import { crc32, inflateSync } from "node:zlib";
+import { createInstance } from "i18next";
+import { act, createElement, createRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
+import { describe, expect, it, vi } from "vitest";
+import previews from "../src/data/frame-previews.json";
 import en from "../src/locales/en.json";
+import { art } from "../src/lib/art";
+import FrameCard from "../src/components/create/prompt/FrameCard";
+import PromptBlock from "../src/components/create/prompt/PromptBlock";
 import { EMPTY_FRAME, GROUPS, applyFrame, optionsOf, readFrame, type Frame } from "../src/components/create/prompt/frame";
 import { nearestPalette } from "../src/components/create/prompt/palette";
+import { usePromptUi } from "../src/components/create/prompt/promptUi";
+import { useVariants } from "../src/components/create/prompt/variantsStore";
 
 const only = (group: (typeof GROUPS)[number], id: string): Frame => ({ ...EMPTY_FRAME, [group]: id });
+const previewGroups = GROUPS.filter((group) => group !== "palette");
+
+describe("frame previews", () => {
+  it("bundles exactly one distinct readable PNG for every non-palette option", () => {
+    expect(Object.keys(previews).sort()).toEqual([...previewGroups].sort());
+    const images = new Set<string>();
+    for (const group of previewGroups) {
+      const entries = Object.entries(previews[group]);
+      expect(entries.map(([id]) => id).sort()).toEqual(optionsOf(group).map(({ id }) => id).sort());
+      for (const [id, src] of entries) {
+        expect(src, id).toMatch(/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/);
+        const png = Buffer.from(src.slice("data:image/png;base64,".length), "base64");
+        expect(png.subarray(0, 8).toString("hex"), id).toBe("89504e470d0a1a0a");
+        expect(png.toString("ascii", 12, 16), id).toBe("IHDR");
+        const width = png.readUInt32BE(16);
+        const height = png.readUInt32BE(20);
+        expect(width, id).toBeGreaterThan(1);
+        expect(height, id).toBeGreaterThan(1);
+        const data: Buffer[] = [];
+        let last = "";
+        for (let offset = 8; offset < png.length;) {
+          const end = offset + 8 + png.readUInt32BE(offset);
+          last = png.toString("ascii", offset + 4, offset + 8);
+          expect(crc32(png.subarray(offset + 4, end)), id).toBe(png.readUInt32BE(end));
+          if (last === "IDAT") data.push(png.subarray(offset + 8, end));
+          offset = end + 4;
+        }
+        expect(last, id).toBe("IEND");
+        const pixels = inflateSync(Buffer.concat(data));
+        expect(pixels.length, id).toBe(height * (1 + 3 * width));
+        expect(png.length, id).toBeLessThan(8192);
+        const key = pixels.toString("base64");
+        expect(images.has(key), id).toBe(false);
+        images.add(key);
+      }
+    }
+  });
+
+  it("shows the bundled previews in PromptBlock and selects each group by keyboard", async () => {
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    const boxRef = createRef<HTMLTextAreaElement>();
+    const originalCommand = document.execCommand;
+    const changed = vi.fn<(text: string) => void>();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.spyOn(art, "styles").mockResolvedValue([]);
+    vi.spyOn(art, "wildcards").mockResolvedValue({ wildcards: [], total: 0 });
+    document.execCommand = vi.fn((command, _ui, text) => {
+      expect(command).toBe("insertText");
+      const box = boxRef.current!;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    });
+
+    function Prompt() {
+      const [value, setValue] = useState("a cat");
+      return createElement(PromptBlock, {
+        boxRef, model: undefined, mode: false, value, placeholder: "",
+        onChange: (text) => { changed(text); setValue(text); },
+      });
+    }
+
+    try {
+      await act(async () => root.render(createElement(I18nextProvider, { i18n, children: createElement(Prompt) })));
+      const frameTab = [...host.querySelectorAll<HTMLButtonElement>(".cr-seg button")]
+        .find((button) => button.textContent === en.create.prompt.viewFrame)!;
+      act(() => frameTab.click());
+      const triggers = [...host.querySelectorAll<HTMLButtonElement>(".pf-frame [aria-haspopup=listbox]")];
+      expect(triggers).toHaveLength(previewGroups.length);
+      expect(host.querySelector(".pf-frame select")).toBeNull();
+      expect(host.querySelector(".pf-swatch")).not.toBeNull();
+      const chosen: string[] = [];
+      for (const [index, group] of previewGroups.entries()) {
+        const trigger = triggers[index];
+        act(() => trigger.click());
+        const list = document.getElementById(trigger.getAttribute("aria-controls")!)!;
+        const options = optionsOf(group);
+        const sources = new Map(Object.entries(previews[group]));
+        const buttons = [...list.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+        expect(buttons).toHaveLength(options.length + 1);
+        buttons.slice(1).forEach((button, at) => {
+          const option = options[at];
+          expect(button.textContent).toBe(option.label ?? i18n.t(`create.frame.opt.${option.id}`));
+          expect(button.querySelector("img")?.getAttribute("src")).toBe(sources.get(option.id));
+        });
+        expect(document.activeElement).toBe(buttons[0]);
+        act(() => buttons[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+        expect(document.activeElement).toBe(buttons[1]);
+        act(() => buttons[1].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+        chosen.push(options[0].phrase);
+        expect(changed).toHaveBeenCalledTimes(index + 1);
+        expect(changed).toHaveBeenLastCalledWith(["a cat", ...chosen].join(", "));
+        expect(trigger.querySelector("img")?.getAttribute("src")).toBe(sources.get(options[0].id));
+        expect(document.activeElement).toBe(trigger);
+      }
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      document.execCommand = originalCommand;
+      usePromptUi.setState(usePromptUi.getInitialState(), true);
+      useVariants.getState().check(null);
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("retries a selected preview at the same URL and clears its error only after that tile loads", async () => {
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    const cameras = optionsOf("camera");
+    const [camera] = cameras;
+    const src = "./fixture-frame-preview";
+    const previews = { camera: new Map(cameras.map(({ id }) => [id, src])) };
+    const changed = vi.fn<(text: string) => void>();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+
+    function Card() {
+      const [value, setValue] = useState("a cat");
+      return createElement(FrameCard, {
+        value, previews,
+        onChange: (text) => { changed(text); setValue(text); },
+      });
+    }
+
+    try {
+      await act(async () => root.render(createElement(I18nextProvider, { i18n, children: createElement(Card) })));
+      const trigger = host.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!;
+      act(() => trigger.click());
+      const list = document.getElementById(trigger.getAttribute("aria-controls")!)!;
+      const [none, tile] = list.querySelectorAll<HTMLButtonElement>('[role="option"]');
+      const firstImage = tile.querySelector("img")!;
+      expect(firstImage.getAttribute("src")).toBe(src);
+      act(() => firstImage.dispatchEvent(new Event("error")));
+      const alert = host.querySelector(".pf-frame [role=alert]")!;
+      expect(alert.textContent).toBe(en.canvas.drop.invalidImage);
+      expect(tile.getAttribute("aria-describedby")).toBe(alert.id);
+      expect(tile.querySelector("img")).toBeNull();
+
+      act(() => none.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+      expect(document.activeElement).toBe(tile);
+      act(() => tile.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+      const phrase = `a cat, ${camera.phrase}`;
+      expect(changed).toHaveBeenCalledExactlyOnceWith(phrase);
+      expect(document.activeElement).toBe(trigger);
+      expect(trigger.getAttribute("aria-describedby")).toBe(alert.id);
+      expect(trigger.querySelector("img")).toBeNull();
+
+      act(() => trigger.click());
+      const reopenedList = document.getElementById(trigger.getAttribute("aria-controls")!)!;
+      expect(reopenedList).not.toBe(list);
+      const selected = reopenedList.querySelector<HTMLButtonElement>('[aria-selected="true"]')!;
+      expect(selected.textContent).toBe(tile.textContent);
+      expect(document.activeElement).toBe(selected);
+      const retriedImage = selected.querySelector("img")!;
+      expect(retriedImage).not.toBe(firstImage);
+      expect(retriedImage.getAttribute("src")).toBe(src);
+      expect(trigger.querySelector("img")).toBeNull();
+      expect(trigger.getAttribute("aria-describedby")).toBe(alert.id);
+
+      const otherImage = selected.nextElementSibling!.querySelector("img")!;
+      expect(otherImage.getAttribute("src")).toBe(src);
+      act(() => otherImage.dispatchEvent(new Event("load")));
+      expect(trigger.querySelector("img")).toBeNull();
+      expect(trigger.getAttribute("aria-describedby")).toBe(alert.id);
+
+      act(() => retriedImage.dispatchEvent(new Event("load")));
+      expect(host.querySelector(".pf-frame [role=alert]")).toBeNull();
+      expect(trigger.getAttribute("aria-describedby")).toBeNull();
+      expect(trigger.querySelector("img")?.getAttribute("src")).toBe(src);
+      expect(selected.getAttribute("aria-selected")).toBe("true");
+      expect(document.activeElement).toBe(selected);
+      act(() => selected.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+      expect(document.activeElement).toBe(trigger);
+      expect(changed).toHaveBeenCalledExactlyOnceWith(phrase);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe("frame card", () => {
   it("round-trips every option of every group", () => {

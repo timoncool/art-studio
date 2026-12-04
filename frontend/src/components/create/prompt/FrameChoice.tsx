@@ -1,9 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, ImageOff } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import type { Group, Option } from "./frame";
 
 type OptionPreviews = ReadonlyMap<string, string>;
 export type FramePreviewIndex = Partial<Record<Exclude<Group, "palette">, OptionPreviews>>;
+
+type Choice = { id: string | null; label: string; src?: string };
+type PreviewFailure = { src: string; retrying: boolean };
 
 type Props = {
   label: string;
@@ -15,23 +19,60 @@ type Props = {
   onChoose: (id: string | null) => void;
 };
 
-function Preview({ src, className }: { src?: string; className: string }) {
-  const [failed, setFailed] = useState(false);
+function Preview({ src, failed, className, onError, onLoad }: {
+  src?: string;
+  failed: boolean;
+  className: string;
+  onError: () => void;
+  onLoad?: () => void;
+}) {
   return (
-    <span aria-hidden="true" className={`block shrink-0 overflow-hidden rounded-sm bg-surface-2 ${className}`}>
-      {src && !failed && <img src={src} alt="" className="h-full w-full object-cover" onError={() => setFailed(true)} />}
+    <span aria-hidden="true" className={`grid shrink-0 place-items-center overflow-hidden rounded-sm bg-surface-2 ${className}`}>
+      {failed
+        ? <ImageOff size={14} className="text-bad" />
+        : src && <img key={src} src={src} alt="" className="h-full w-full object-cover" onError={onError} onLoad={onLoad} />}
     </span>
   );
 }
 
 export default function FrameChoice({ label, noneLabel, options, name, value, previews, onChoose }: Props) {
+  const { t } = useTranslation();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const choices = [{ id: null, label: noneLabel }, ...options.map((option) => ({ id: option.id, label: name(option) }))];
+  const [failed, setFailed] = useState<ReadonlyMap<string, PreviewFailure>>(new Map());
+  const choices: Choice[] = [
+    { id: null, label: noneLabel },
+    ...options.map((option) => ({ id: option.id, label: name(option), src: previews.get(option.id) })),
+  ];
   const selected = choices.find((choice) => choice.id === value);
-  const selectedPreview = value === null ? undefined : previews.get(value);
+  const unavailable = ({ id, src }: Choice) => id !== null && (!src || failed.get(id)?.src === src);
+  const selectedFailed = selected !== undefined && unavailable(selected);
+  const showError = selectedFailed || (open && choices.some(unavailable));
+  const errorId = `${id}-preview-error`;
+  const preview = (choice: Choice, className: string, isTile = false) => {
+    const { id: choiceId, src } = choice;
+    const failure = choiceId === null ? undefined : failed.get(choiceId);
+    const retrying = isTile && failure?.src === src && failure?.retrying;
+    return (
+      <Preview src={src} failed={unavailable(choice) && !retrying} className={className}
+        onError={() => {
+          if (choiceId !== null && src) {
+            setFailed((previous) => new Map(previous).set(choiceId, { src, retrying: false }));
+          }
+        }}
+        onLoad={() => {
+          if (!retrying || choiceId === null) return;
+          setFailed((previous) => {
+            if (previous.get(choiceId) !== failure) return previous;
+            const remaining = new Map(previous);
+            remaining.delete(choiceId);
+            return remaining;
+          });
+        }} />
+    );
+  };
 
   useLayoutEffect(() => {
     if (open) list.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
@@ -40,6 +81,15 @@ export default function FrameChoice({ label, noneLabel, options, name, value, pr
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
+  };
+  const openList = () => {
+    // The thumbnail keeps its error until the reopened tile loads the same source.
+    const failures = new Map<string, PreviewFailure>();
+    if (selectedFailed && selected?.id != null && selected.src) {
+      failures.set(selected.id, { src: selected.src, retrying: true });
+    }
+    setFailed(failures);
+    setOpen(true);
   };
   const commit = (choiceId: string | null) => {
     close();
@@ -77,11 +127,12 @@ export default function FrameChoice({ label, noneLabel, options, name, value, pr
       <button
         ref={trigger} type="button" aria-haspopup="listbox" aria-expanded={open}
         aria-controls={open ? `${id}-list` : undefined} aria-labelledby={`${id}-label ${id}-value`}
+        aria-describedby={selectedFailed ? errorId : undefined}
         className="flex min-h-8 items-center gap-2 rounded-md border border-border bg-surface px-2 text-left text-sm text-text focus-visible:outline-2 focus-visible:outline-accent"
         onPointerDown={(event) => { if (open) event.preventDefault(); }}
-        onClick={() => { if (open) close(); else setOpen(true); }}
+        onClick={() => { if (open) close(); else openList(); }}
       >
-        {value !== null && <Preview key={selectedPreview} src={selectedPreview} className="h-5 w-8" />}
+        {selected && selected.id !== null && preview(selected, "h-5 w-8")}
         <span id={`${id}-value`} className="min-w-0 flex-1 wrap-anywhere">{selected?.label}</span>
         <ChevronDown size={14} aria-hidden="true" className="shrink-0" />
       </button>
@@ -93,14 +144,14 @@ export default function FrameChoice({ label, noneLabel, options, name, value, pr
         >
           {choices.map((choice, index) => {
             const active = choice.id === value;
-            const src = choice.id === null ? undefined : previews.get(choice.id);
             return (
               <button
                 key={choice.id ?? ""} type="button" role="option" aria-selected={active} tabIndex={-1}
+                aria-describedby={unavailable(choice) ? errorId : undefined}
                 className="flex min-w-0 flex-col items-start gap-1 rounded-md border border-border bg-surface p-2 text-left text-xs text-text aria-selected:border-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 onClick={() => commit(choice.id)} onKeyDown={(event) => onOptionKey(event, index)}
               >
-                <Preview key={src} src={src} className="h-14 w-full" />
+                {preview(choice, "h-14 w-full", true)}
                 <span className="flex w-full items-start justify-between gap-1">
                   <span className="min-w-0 wrap-anywhere">{choice.label}</span>
                   {active && <Check size={14} aria-hidden="true" className="shrink-0 text-accent" />}
@@ -110,6 +161,7 @@ export default function FrameChoice({ label, noneLabel, options, name, value, pr
           })}
         </div>
       )}
+      {showError && <span id={errorId} className="pf-fail" role="alert">{t("canvas.drop.invalidImage")}</span>}
     </div>
   );
 }
