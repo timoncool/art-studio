@@ -1,8 +1,8 @@
 import { createElement, act, Fragment } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { createInstance } from "i18next";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../src/locales/en.json";
 import { art, ArtError, type ModelCard } from "../src/lib/art";
 import type { GridPlan, GridView } from "../src/lib/grids";
@@ -89,6 +89,13 @@ async function openForm(model: ModelCard, withComposer = false) {
   return createElement(I18nextProvider, { i18n }, createElement(ComparisonForm, { model, withComposer }));
 }
 
+async function mountForm(root: Root, form: Awaited<ReturnType<typeof openForm>>) {
+  await act(async () => root.render(form));
+  // The panel starts the LoRA watcher lazily; its asset load changes the section revision.
+  await act(async () => { await vi.dynamicImportSettled(); });
+  expect(useLora.getState()).toMatchObject({ phase: "ready", error: null, bootError: null });
+}
+
 const planned = () => act(async () => { await vi.advanceTimersByTimeAsync(320); });
 
 function typeValue(control: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -114,6 +121,14 @@ function mockGridCreate(labels: string[][] = []) {
     id: "grid", created_at: 0, project: null, base, axes, reset: [], labels, live: false, counts: {}, cells,
   }));
 }
+
+beforeEach(() => {
+  vi.spyOn(art, "assets").mockResolvedValue([{
+    id: "lora-a", name: "Watercolor", kind: "lora", sub_kind: null, family: card.family, base: null,
+    bytes: 1, verified: true, file: "loras/watercolor.safetensors", triggers: [], description: null,
+    cover: false, examples: [], problems: [],
+  }]);
+});
 
 afterEach(() => {
   useCreate.setState(useCreate.getInitialState(), true);
@@ -160,7 +175,7 @@ describe("the Comparison section", () => {
     const root = createRoot(host);
     try {
       const form = await openForm(card);
-      await act(async () => root.render(form));
+      await mountForm(root, form);
       await act(async () => compare("value", "size", ["512x512", "768x768"]));
       const button = host.querySelector<HTMLButtonElement>("#launch")!;
       await act(async () => button.click());
@@ -207,10 +222,10 @@ describe("the Comparison section", () => {
     const root = createRoot(host);
     try {
       const form = await openForm(card, true);
-      useLora.setState({ phase: "idle", entries: [{
+      useLora.setState({ entries: [{
         asset: "lora-a", name: "Watercolor", family: card.family, base: null, triggers: [], weight: 1, enabled: true, autoOff: false,
       }] });
-      await act(async () => root.render(form));
+      await mountForm(root, form);
       const button = host.querySelector<HTMLButtonElement>(".cr-composer .cr-main")!;
       const composerError = () => host.querySelector(".cr-composer .cr-failure")?.textContent;
       const loraCard = host.querySelector(".lr-entry")!;
@@ -300,7 +315,7 @@ describe("the Comparison section", () => {
     try {
       const form = await openForm(card);
       useCreate.setState({ queueSameSeed: queue });
-      await act(async () => root.render(form));
+      await mountForm(root, form);
       await act(async () => compare("value", "size", ["512x512", "768x768"]));
       const lights = [...host.querySelectorAll<HTMLButtonElement>(".pf-frame button")].find((one) => one.textContent === en.create.frame.fourLights)!;
       expect(lights.disabled).toBe(false);
@@ -354,7 +369,7 @@ describe("the Comparison section", () => {
     const single = vi.spyOn(art, "create");
     try {
       const form = await openForm(model);
-      await act(async () => root.render(form));
+      await mountForm(root, form);
       await openAdvanced(host);
       const current = host.querySelector<HTMLInputElement>('[aria-label="caption"]')!;
       const panel = host.querySelector("aside")!;
@@ -468,7 +483,7 @@ describe("the Comparison section", () => {
     const root = createRoot(host);
     try {
       const form = await openForm(model);
-      await act(async () => root.render(form));
+      await mountForm(root, form);
       await act(async () => {
         compare("value", "raw.column", columns);
         compare("value", "raw.row", rows);
@@ -599,7 +614,7 @@ describe("the Comparison section", () => {
     }));
     try {
       const form = await openForm(model);
-      await act(async () => root.render(form));
+      await mountForm(root, form);
       await openAdvanced(host);
       for (const name of ["detail", "region"]) {
         const button = host.querySelector<HTMLButtonElement>(`button[aria-label="Compare values: ${name}"]`)!;
