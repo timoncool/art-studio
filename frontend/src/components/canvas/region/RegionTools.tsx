@@ -7,6 +7,7 @@ import { art, ArtError, type ModelCard } from "../../../lib/art";
 import { isPaletteOpen, isRecording, pressed, useKeymap, withKey } from "../../../lib/keyStore";
 import { typingIn } from "../../../lib/shortcuts";
 import { useCreate } from "../../create/createStore";
+import { useKept } from "../../create/form/kept";
 import { showInLibrary } from "../../library/libraryNav";
 import { useChanged, SETTINGS_CHANGED } from "../../../lib/mcpBridge";
 import { useCanvas } from "../canvasStore";
@@ -18,7 +19,7 @@ import {
   type AddonProps, type Bounds, type Point, type Run, type Selection, type VisionAsk, type VisionPort, type VisionStatus,
 } from "./regionApi";
 import {
-  activeLayerMaskSource, band, boxBetween, captureRegionSource, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameFits, frameSides, fullBounds,
+  activeLayerMaskSource, band, boxBetween, captureRegionSource, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameFits, frameForAspect, frameSides, fullBounds,
   initialState, insertResult, MAX_BAND, MAX_FRAME_SIDE, moveFrameEdge, operationReason, outline, prepareRun, registeredMask,
   layerMaskName, rememberRun, requireSourceStamp, sides, smartPrompt, stageJob, summarizeMask, useRegion, verifySource, visionMask, visionRequests, watchLayerMask,
   type Draft, type LayerMaskSource, type RegionHost as Host, type RepeatableRun, type Staged,
@@ -299,6 +300,7 @@ type FrameMode = "pixels" | "percent" | "aspect";
 
 function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["slots"]; model: ModelCard | undefined }) {
   const { t, i18n } = useTranslation();
+  const aspects = useKept((state) => state.aspects);
   const formatText = t as unknown as (key: `canvasRegion.format.${FrameMode | "mode" | "invalid"}`) => string;
   const { doc } = host;
   const frame = doc.frame ?? fullBounds(doc);
@@ -308,6 +310,12 @@ function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["
   const [percent, setPercent] = useState(emptyPercent);
   const [aspect, setAspect] = useState("");
   const [invalid, setInvalid] = useState(false);
+  const [chosenRatio, setChosenRatio] = useState("");
+  const [aspectError, setAspectError] = useState<{ frame: Bounds | null; model: ModelCard; ratio: string; error: unknown } | null>(null);
+  const selectedRatio = aspects.some(({ ratio }) => ratio === chosenRatio) ? chosenRatio : "";
+  if (aspectError && (aspectError.frame !== doc.frame || aspectError.model !== model || aspectError.ratio !== selectedRatio)) {
+    setAspectError(null);
+  }
   const applyFormat = () => {
     const insets = mode === "aspect" ? aspectInsets(doc, aspect) : percentInsets(doc, {
       left: parseFloat(percent.left), right: parseFloat(percent.right),
@@ -327,6 +335,16 @@ function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["
     const limit = max - (total - extend[side]);
     if (!Number.isInteger(raw) || raw < 0 || raw > Math.max(0, limit)) return;
     host.setFrame(frameBounds(doc, { ...extend, [side]: raw }));
+  };
+  const applyAspect = () => {
+    if (!model || !selectedRatio) return;
+    try {
+      host.setFrame(frameForAspect(doc, selectedRatio, model));
+      setInvalid(false);
+      setAspectError(null);
+    } catch (error) {
+      setAspectError({ frame: doc.frame, model, ratio: selectedRatio, error });
+    }
   };
   return <>
     {createPortal(<div className="region-options" data-key-area="canvas" data-region-ui>
@@ -370,10 +388,23 @@ function FrameControls({ host, slots, model }: { host: Host; slots: AddonProps["
         </label>)}
       </div>
       <span>{new Intl.NumberFormat(i18n.resolvedLanguage).format(frame.width)} × {new Intl.NumberFormat(i18n.resolvedLanguage).format(frame.height)}</span>
+      {aspects.length > 0 && <>
+        <select aria-label={t("create.form.aspects")} value={selectedRatio} disabled={!model}
+          onChange={(event) => setChosenRatio(event.currentTarget.value)}>
+          <option value="" disabled>{t("create.form.aspects")}</option>
+          {aspects.map(({ name, ratio }) => <option key={ratio} value={ratio}>{name}</option>)}
+        </select>
+        <button type="button" disabled={!model || !selectedRatio} onClick={applyAspect}>
+          {t("canvas.adjustment.apply")}
+        </button>
+        {aspectError && <span role="alert">{regionError(aspectError.error)}</span>}
+      </>}
       <button type="button" onClick={() => {
         setPercent(emptyPercent);
         setAspect("");
         setInvalid(false);
+        setChosenRatio("");
+        setAspectError(null);
         host.setFrame(null);
       }}>{t("canvasRegion.reset")}</button>
     </div>, slots.options)}

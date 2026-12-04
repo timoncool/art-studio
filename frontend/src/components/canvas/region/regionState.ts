@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { ApiError, JobCancelledError } from "../../../lib/api";
 import { art, type ModelCard, type Sides, type Size, type SizeRule } from "../../../lib/art";
+import { ratioOf } from "../../create/form/size";
 import { useCanvas } from "../canvasStore";
 import type { CanvasHost } from "../canvasTypes";
 import type { GeneratedSource } from "../generatedLayer";
@@ -72,6 +73,34 @@ export function frameFits(frame: Bounds, model: ModelCard): boolean {
   return width >= min_side && height >= min_side && width <= Math.min(max_side, MAX_FRAME_SIDE) &&
     height <= Math.min(max_side, MAX_FRAME_SIDE) && width * height <= Math.min(max_pixels, MAX_FRAME_PIXELS) &&
     width % multiple === 0 && height % multiple === 0;
+}
+
+export function frameForAspect(size: Size, ratio: string, model: ModelCard): Bounds {
+  const pair = ratioOf(ratio);
+  if (!pair) throw new ApiError("frame_invalid", "");
+  const [across, down] = pair;
+  const aspect = across / down;
+  const { multiple: step, min_side, max_side } = model.size;
+  if (!Number.isInteger(step) || step <= 0) throw new ApiError("frame_invalid", "");
+  const minWidth = Math.max(size.width, min_side);
+  const minHeight = Math.max(size.height, min_side);
+  const maxSide = Math.min(MAX_FRAME_SIDE, max_side);
+  for (let height = Math.ceil(minHeight / step) * step; height <= maxSide; height += step) {
+    const widthOnGrid = (height / step) * aspect;
+    const rounded = Math.round(widthOnGrid);
+    const width = rounded * step;
+    if (width > maxSide) break;
+    // Allow floating-point noise, not a different proportion caused by grid rounding.
+    if (width < minWidth || Math.abs(widthOnGrid - rounded) > 2 * Number.EPSILON * widthOnGrid) continue;
+    const extraWidth = width - size.width;
+    const extraHeight = height - size.height;
+    if (extraWidth === 0 && extraHeight === 0) continue;
+    const left = Math.floor(extraWidth / 2), top = Math.floor(extraHeight / 2);
+    const frame = frameBounds(size, { left, top, right: extraWidth - left, bottom: extraHeight - top });
+    if (frameFits(frame, model)) return frame;
+    break;
+  }
+  throw new ApiError("frame_invalid", "");
 }
 
 export function resizeFor(size: Size, frame: Bounds): ExtendRun["resize"] {
