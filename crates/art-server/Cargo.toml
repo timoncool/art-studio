@@ -70,6 +70,8 @@ hub-new-fields = []
 dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2", features = ["test-support"] }
 art-engine-testkit = { path = "../art-engine-testkit" }
 minisign = "0.9"
+proc-macro2 = "=1.0.107"
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing"] }
 
 [[example]]
 name = "readme-downloads"
