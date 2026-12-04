@@ -2,8 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import i18n from "../src/lib/i18n";
-import type { ModelCard, ParamSpec } from "../src/lib/art";
+import type { ArtJobEvent, ModelCard, ParamSpec, Recipe } from "../src/lib/art";
+import type { GridOrder, GridView } from "../src/lib/grids";
 import { formRecipe, useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
+import { useGrids } from "../src/components/create/grid/gridsStore";
+import { useVariants } from "../src/components/create/prompt/variantsStore";
+import { gridCellsNow } from "../src/components/create/sections/grid/fields";
+import { useGrid } from "../src/components/create/sections/grid/store";
 import { AdvancedRow, SeedRow } from "../src/components/create/form/Rows";
 import { UndoNote } from "../src/components/create/form/Presets";
 import SizeMenu from "../src/components/create/form/SizeMenu";
@@ -422,12 +427,53 @@ const form = () => {
   return { modelId, prompt, aspect, budget, exactSize, count, steps, guidance, sampler, scheduler, raw, seed, seedMode };
 };
 
+function mockLoopService() {
+  const orders: (Recipe & { count: number; first?: boolean })[] = [];
+  const streams = new Map<string, JobStream>();
+  class JobStream {
+    onmessage!: (message: { data: string }) => void;
+    readonly path: string;
+
+    constructor(url: string) {
+      this.path = new URL(url, location.href).pathname;
+      streams.set(this.path, this);
+    }
+
+    close() {
+      streams.delete(this.path);
+    }
+  }
+  const emit = (jobId: string, event: ArtJobEvent) => {
+    const stream = streams.get(`/jobs/${jobId}/events`);
+    if (!stream) throw new Error(`No event stream for ${jobId}`);
+    stream.onmessage({ data: JSON.stringify(event) });
+  };
+  const waitForJob = (jobId: string) =>
+    vi.waitFor(() => expect(streams.has(`/jobs/${jobId}/events`)).toBe(true));
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    const path = new URL(url, location.href).pathname;
+    if (path !== "/tasks" || init.method !== "POST") throw new Error(`Unexpected service request: ${init.method} ${path}`);
+    const order: (typeof orders)[number] = JSON.parse(String(init.body));
+    const id = `task-${orders.push(order)}`;
+    return Response.json({
+      id, recipe: order,
+      units: Array.from({ length: order.count }, (_, index) => ({ index, job_id: `${id}-${index}`, seed: 7 + index })),
+    });
+  });
+  vi.stubGlobal("EventSource", JobStream);
+  vi.stubGlobal("fetch", fetch);
+  return { orders, fetch, emit, waitForJob };
+}
+
+const firstPicture = { type: "done", result: { work: "first-picture", seed: 7, width: 1024, height: 1024 } } satisfies ArtJobEvent;
+
 describe("the form in the store", () => {
   beforeEach(() => {
     localStorage.removeItem(defaultsKey);
     useCreate.setState({
       models: [model, small, plain], modelId: "m", prompt: "a cat", negative: "", aspect: "1:1", budget: null, exactSize: null, count: 1,
       steps: "", guidance: "", sampler: "", scheduler: "", raw: {}, seed: "", seedMode: "random", loop: false, tasks: [], submitting: false, submitError: null, mode: null, panelOpen: false,
+      press: useCreate.getInitialState().press,
     });
     useKept.setState({ defaults: {}, presets: [], aspects: [], undo: null, notice: null });
   });
@@ -925,35 +971,154 @@ describe("the form in the store", () => {
     stop();
   });
 
-  it("loops from the form as it stands until a picture fails or is stopped", async () => {
-    const prompts: string[] = [];
-    let made = 0;
-    const press = vi.fn(async () => {
-      prompts.push(useCreate.getState().prompt);
-      made += 1;
-      useCreate.setState({ tasks: [task(`loop-${made}`, [unit("running")]), ...useCreate.getState().tasks] });
-      return true;
-    });
-    useCreate.setState({ press });
+  it.each(["error", "cancelled"] as const)("queues single loop pictures behind manual work and stops on %s", async (status) => {
+    const { orders, fetch, emit, waitForJob } = mockLoopService();
+    useCreate.getState().set({ count: 4 });
     const stop = followLaunches();
-    const finish = (status: UnitView["status"]) => useCreate.setState({ tasks: useCreate.getState().tasks.map((one, at) => (at === 0 ? { ...one, units: [unit(status)] } : one)) });
-    setLoop(true);
-    await vi.waitFor(() => expect(press).toHaveBeenCalledTimes(1));
-    await Promise.resolve();
-    useCreate.getState().set({ prompt: "a dog" });
-    expect(press).toHaveBeenCalledTimes(1);
-    finish("done");
-    await vi.waitFor(() => expect(press).toHaveBeenCalledTimes(2));
-    await Promise.resolve();
-    expect(prompts).toEqual(["a cat", "a dog"]);
-    finish("error");
-    expect(useCreate.getState().loop).toBe(false);
-    expect(useKept.getState().notice).toEqual({ key: "create.form.loopStopped", values: undefined });
-    expect(useCreate.getState().panelOpen).toBe(true);
-    finish("done");
-    await Promise.resolve();
-    expect(press).toHaveBeenCalledTimes(2);
-    stop();
+    try {
+      setLoop(true);
+      await waitForJob("task-1-0");
+      emit("task-1-0", { type: "running" });
+      useCreate.getState().set({ prompt: "a dog" });
+      expect(fetch).toHaveBeenCalledTimes(1);
+
+      expect(await useCreate.getState().press()).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      emit("task-1-0", firstPicture);
+      await waitForJob("task-3-0");
+      expect(orders.map(({ count, prompt }) => ({ count, prompt }))).toEqual([
+        { count: 1, prompt: "a cat" },
+        { count: 4, prompt: "a dog" },
+        { count: 1, prompt: "a dog" },
+      ]);
+      expect(orders[0]).not.toHaveProperty("first");
+      expect(orders[2]).not.toHaveProperty("first");
+      expect(form().count).toBe(4);
+
+      for (let index = 0; index < 4; index += 1) {
+        emit(`task-2-${index}`, { type: "done", result: { ...firstPicture.result, work: `manual-picture-${index}`, seed: 7 + index } });
+      }
+      emit("task-3-0", status === "error" ? { type: "error", error: "Picture failed" } : { type: "cancelled" });
+      expect(useCreate.getState().loop).toBe(false);
+      expect(useKept.getState().notice).toEqual({ key: "create.form.loopStopped", values: undefined });
+      expect(useCreate.getState().panelOpen).toBe(true);
+      useCreate.getState().set({ prompt: "a fox" });
+      expect(fetch).toHaveBeenCalledTimes(3);
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("leaves an active grid for the manual button after a loop picture completes", async () => {
+    const { fetch, emit, waitForJob } = mockLoopService();
+    const gridBefore = useGrid.getState();
+    const gridsBefore = useGrids.getState();
+    const stop = followLaunches();
+    try {
+      setLoop(true);
+      await waitForJob("task-1-0");
+      emit("task-1-0", { type: "running" });
+      useGrid.getState().add("value", "seed", ["7", "8"]);
+      const drafts = useGrid.getState().drafts;
+      expect(gridCellsNow(model)).toBe(2);
+
+      emit("task-1-0", firstPicture);
+      await vi.waitFor(() => expect(useCreate.getState().loop).toBe(false));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(useKept.getState().notice).toEqual({
+        key: "create.form.loopRefused",
+        values: { reason: i18n.t("grid.on") },
+      });
+      expect(useGrid.getState()).toMatchObject({ on: true, drafts });
+
+      fetch.mockImplementationOnce(async (url, init) => {
+        expect(new URL(url, location.href).pathname).toBe("/grids");
+        expect(init.method).toBe("POST");
+        const { base, axes }: GridOrder = JSON.parse(String(init.body));
+        expect(axes).toEqual([{ kind: "value", field: "seed", values: [7, 8] }]);
+        return Response.json({
+          id: "grid-1", created_at: 0, project: null, base, axes, reset: [], labels: [["7", "8"]],
+          live: true, counts: { queued: 2 },
+          cells: [
+            { at: [0], status: "queued", task: "cell-1" },
+            { at: [1], status: "queued", task: "cell-2" },
+          ],
+        } satisfies GridView);
+      });
+      expect(await useCreate.getState().press()).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(useGrids.getState().shown).toBe("grid-1");
+      expect(useGrid.getState()).toMatchObject({ on: false, drafts });
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+      useGrid.setState(gridBefore);
+      useGrids.setState(gridsBefore);
+    }
+  });
+
+  it("refuses all combinations before a loop launch but sends them all manually", async () => {
+    const { orders, fetch } = mockLoopService();
+    const variantsBefore = useVariants.getState();
+    const prompt = "a {cat|dog}";
+    useCreate.getState().set({ prompt });
+    useVariants.setState({ launch: "all", asked: { prompt, model: model.id }, phase: "ready", total: 2, fault: null });
+    const stop = followLaunches();
+    try {
+      setLoop(true);
+      await vi.waitFor(() => expect(useCreate.getState().loop).toBe(false));
+      expect(fetch).not.toHaveBeenCalled();
+      expect(useKept.getState().notice).toEqual({
+        key: "create.form.loopRefused",
+        values: { reason: `${i18n.t("prompts.variants.launchAll")}: ${i18n.t("models.compatShort.notSupported")}` },
+      });
+      expect(useCreate.getState().panelOpen).toBe(true);
+      expect(useVariants.getState().launch).toBe("all");
+
+      expect(await useCreate.getState().press()).toBe(true);
+      expect(orders).toHaveLength(1);
+      expect(orders[0]).toMatchObject({ prompt, variants: "all", count: 2 });
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+      useVariants.setState(variantsBefore);
+    }
+  });
+
+  it.each(["loading", "stale"] as const)("stops a loop when the all-combinations count is %s", async (countState) => {
+    const { orders, fetch, emit, waitForJob } = mockLoopService();
+    const variantsBefore = useVariants.getState();
+    const firstPrompt = "a cat";
+    const prompt = "a {cat|dog}";
+    useVariants.setState({ launch: "all", asked: { prompt: firstPrompt, model: model.id }, phase: "ready", total: 1, fault: null });
+    const stop = followLaunches();
+    try {
+      setLoop(true);
+      await waitForJob("task-1-0");
+      emit("task-1-0", { type: "running" });
+      useCreate.getState().set({ prompt });
+      if (countState === "loading") {
+        useVariants.setState({ asked: { prompt, model: model.id }, phase: "loading" });
+      }
+
+      emit("task-1-0", firstPicture);
+      await vi.waitFor(() => expect(useCreate.getState().loop).toBe(false));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(useKept.getState().notice).toEqual({
+        key: "create.form.loopRefused",
+        values: { reason: i18n.t("prompts.variants.loading") },
+      });
+
+      useVariants.setState({ asked: { prompt, model: model.id }, phase: "ready", total: 2 });
+      expect(await useCreate.getState().press()).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(orders[1]).toMatchObject({ prompt, variants: "all", count: 2 });
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+      useVariants.setState(variantsBefore);
+    }
   });
 
   it("does not turn the loop on without a prompt or a model, and says what is missing", () => {

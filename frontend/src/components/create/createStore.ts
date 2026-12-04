@@ -11,7 +11,9 @@ import type { SeedMode } from "./form/seed";
 import { NO_SETTINGS, settingsPart, type Settings } from "./form/settings";
 import { sizeNow, type Budget } from "./form/size";
 import { guidanceOverride } from "./prompt/avoid";
+import { usesSyntax } from "./prompt/faults";
 import { stripComments } from "./prompt/syntax";
+import { countingFor, useVariants } from "./prompt/variantsStore";
 import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, queuedUnit, shownOf } from "./taskViews";
 import { mergedTasks, summaryOf } from "./feedLogic";
@@ -156,7 +158,7 @@ type State = {
   askPlan: (options?: { keepRefusal?: boolean }) => Promise<void>;
   submit: (size?: { width: number; height: number }) => Promise<void>;
   /** The main button: the mode's action, else a task from the prompt; false when there was nothing to start. */
-  press: (options?: { ahead?: boolean }) => Promise<boolean>;
+  press: (options?: { ahead?: boolean; loopIteration?: { refuse: (reason: string) => void } }) => Promise<boolean>;
   /** One picture per prompt, all on the person's seed (one is drawn when the field is empty); false when a task could not be started. */
   queueSameSeed: (prompts: string[]) => Promise<boolean>;
   setMode: (mode: Mode) => void;
@@ -494,7 +496,8 @@ export const useCreate = create<State>((set, get) => {
       const state = get();
       const { task, unit } = shownOf(state);
       const model = modelOf(state);
-      const ahead = options.ahead;
+      const { loopIteration } = options;
+      const ahead = !loopIteration && options.ahead;
       if (state.mode) {
         const work = unit?.status === "done" ? unit.work : null;
         const start = state.mode === "refine" ? state.start : null;
@@ -536,6 +539,10 @@ export const useCreate = create<State>((set, get) => {
       if (!recipe) return false;
       const grid = useGrid.getState();
       if (grid.on) {
+        if (loopIteration) {
+          loopIteration.refuse(i18n.t("grid.on"));
+          return false;
+        }
         const made = axesOf(grid.drafts, fieldsNow(model), promptNow());
         if (!("axes" in made)) return false;
         set({ submitting: true, submitError: null });
@@ -544,9 +551,31 @@ export const useCreate = create<State>((set, get) => {
         if (view) useGrids.getState().made(view);
         return view !== null;
       }
+      if (loopIteration) {
+        const variants = useVariants.getState();
+        const styles = recipe.styles;
+        const typed = stripComments(state.prompt).trim();
+        const needsCount = styles?.length || usesSyntax(typed, []) || usesSyntax(recipe.negative ?? "", []);
+        if (variants.launch === "all" && (needsCount || countingFor(variants))) {
+          const { asked } = variants;
+          const current = asked && stripComments(asked.prompt).trim() === typed &&
+            asked.model === recipe.model && asked.negative === recipe.negative && asked.guidance === recipe.guidance &&
+            JSON.stringify(asked.styles?.length ? asked.styles : undefined) === JSON.stringify(styles);
+          if (!current || variants.phase !== "ready") {
+            const fault = current ? variants.fault ?? variants.failure : null;
+            loopIteration.refuse(fault ? fault.detail : i18n.t("prompts.variants.loading"));
+            return false;
+          }
+        }
+        if (recipe.variants === "all") {
+          // Each all-combinations request starts enumeration at the first variant.
+          loopIteration.refuse(`${i18n.t("prompts.variants.launchAll")}: ${i18n.t("models.compatShort.notSupported")}`);
+          return false;
+        }
+      }
       // a time measured on pictures that started otherwise does not set how long the queue waits
       const planned = state.plan.state === "ok" && state.plan.seconds != null && !state.plan.otherStart ? state.plan.seconds / Math.max(1, recipe.count ?? 1) : null;
-      await queue(recipe, undefined, { ahead, planned });
+      await queue(loopIteration ? { ...recipe, count: 1 } : recipe, undefined, { ahead, planned });
       return true;
     },
     queueSameSeed: async (prompts) => {

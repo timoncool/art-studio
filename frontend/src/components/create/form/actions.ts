@@ -252,7 +252,9 @@ export function followLaunches(): () => void {
     pressing = true;
     try {
       const before = useCreate.getState().tasks[0]?.id ?? null;
-      const started = await useCreate.getState().press();
+      const started = await useCreate.getState().press({
+        loopIteration: { refuse: (reason) => endLoop("create.form.loopRefused", { reason }) },
+      });
       const state = useCreate.getState();
       const head = state.tasks[0]?.id ?? null;
       if (!state.loop) return;
