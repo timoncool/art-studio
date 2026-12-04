@@ -49,6 +49,7 @@ pub(crate) enum CreateError {
     LoraNotMatching { asset: String, name: String, family: String, detail: String },
     /// The engine placed no tensor of the LoRA on the model: the picture would not have shown it.
     LoraNotApplied { asset: String, name: String },
+    EmbeddingNotInstalled(String),
     Engine(EngineError),
     Library(LibraryError),
     Assets(AssetError),
@@ -81,6 +82,7 @@ impl CreateError {
             CreateError::LoraUnsupported { .. } => "lora_unsupported",
             CreateError::LoraNotMatching { .. } => "lora_not_matching",
             CreateError::LoraNotApplied { .. } => "lora_not_applied",
+            CreateError::EmbeddingNotInstalled(_) => "embedding_not_installed",
             CreateError::Engine(EngineError::Backend { code, .. }) if code == jobs::ENGINE_PROCESS_EXITED => jobs::ENGINE_PROCESS_EXITED,
             CreateError::Engine(error) => error.code(),
             CreateError::Library(error) => error.code(),
@@ -103,12 +105,16 @@ impl CreateError {
             CreateError::Engine(EngineError::Unsupported { feature, .. }) if feature == "negative_prompt_at_cfg_one" => {
                 details["feature"] = json!(feature);
             }
+            CreateError::Engine(EngineError::Unsupported { family, feature }) if feature == "embeddings" => {
+                details["feature"] = json!(feature);
+                details["model_family"] = json!(family);
+            }
             CreateError::Engine(EngineError::OutOfRange { field, min, max }) => {
                 details["field"] = json!(field);
                 details["min"] = json!(min);
                 details["max"] = json!(max);
             }
-            CreateError::LoraNotInstalled(asset) => details["asset"] = json!(asset),
+            CreateError::LoraNotInstalled(asset) | CreateError::EmbeddingNotInstalled(asset) => details["asset"] = json!(asset),
             CreateError::LoraWrongFamily { asset, lora_family, model_family, .. } => {
                 details["asset"] = json!(asset);
                 details["lora_family"] = json!(lora_family);
@@ -133,6 +139,7 @@ impl CreateError {
             CreateError::UnknownModel(_) | CreateError::BadCount | CreateError::UnknownSetting(_) | CreateError::MaskSize { .. } => true,
             CreateError::LoraNotInstalled(_) | CreateError::LoraWrongFamily { .. } | CreateError::LoraUnsupported { .. } | CreateError::LoraNotMatching { .. } => true,
             CreateError::LoraNotApplied { .. } => false,
+            CreateError::EmbeddingNotInstalled(_) => true,
             CreateError::Engine(error) => matches!(
                 error,
                 EngineError::Unsupported { .. }
@@ -162,6 +169,7 @@ impl Localize for CreateError {
             CreateError::LoraUnsupported { family } => t!("create-lora-unsupported", family = family.clone()),
             CreateError::LoraNotMatching { name, family, .. } => t!("create-lora-not-matching", name = name.clone(), family = family.clone()),
             CreateError::LoraNotApplied { name, .. } => t!("create-lora-not-applied", name = name.clone()),
+            CreateError::EmbeddingNotInstalled(asset) => t!("assets-not-found", id = asset.clone()),
             CreateError::Engine(error) => error.localize(),
             CreateError::Library(error) => error.localize(),
             CreateError::Assets(error) => error.localize(),
@@ -647,7 +655,17 @@ mod tests {
         exit_at_seed: Option<u64>,
         wait_for_cancel: Option<(u64, tokio::sync::mpsc::UnboundedSender<()>)>,
         text_only: bool,
+        expected_embeddings: Vec<(std::path::PathBuf, String)>,
         ran_seeds: Arc<std::sync::Mutex<Vec<u64>>>,
+    }
+
+    impl InstalledMock {
+        fn synthetic_request(&self, request: &Request) -> Request {
+            assert_eq!(request.embeddings, self.expected_embeddings);
+            let mut request = request.clone();
+            request.embeddings.clear();
+            request
+        }
     }
 
     impl Engine for InstalledMock {
@@ -658,6 +676,7 @@ mod tests {
             if self.text_only {
                 manifest.families[0].caps.refine = false;
             }
+            manifest.families[0].caps.embeddings = !self.expected_embeddings.is_empty();
             manifest
         }
 
@@ -666,7 +685,7 @@ mod tests {
         }
 
         fn plan(&self, set: &ModelSet, request: &Request, budget: &MemoryBudget) -> Result<Plan, EngineError> {
-            self.engine.plan(set, request, budget)
+            self.engine.plan(set, &self.synthetic_request(request), budget)
         }
 
         fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
@@ -702,7 +721,7 @@ mod tests {
                 assert_eq!(output.status.code(), Some(19));
                 return Err(EngineError::Backend { code: jobs::ENGINE_PROCESS_EXITED.into(), detail: output.status.to_string() });
             }
-            self.engine.run(request, cancel, sink)
+            self.engine.run(&self.synthetic_request(request), cancel, sink)
         }
 
         fn run_build(&self, _output: &Output) -> Option<String> {
@@ -722,7 +741,7 @@ mod tests {
     async fn a_supervised_engine_exit_fails_only_its_picture_and_keeps_the_previous_result() {
         let root = tempfile::tempdir().unwrap();
         let mut before = deps(root.path());
-        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: Some(42), wait_for_cancel: None, text_only: false, ran_seeds: Default::default() };
+        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: Some(42), wait_for_cancel: None, text_only: false, expected_embeddings: Vec::new(), ran_seeds: Default::default() };
         before.engines = Arc::new(Engines::bare().with_replaced(Entry {
             id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
         }));
@@ -748,7 +767,7 @@ mod tests {
     async fn a_picture_and_its_run_record_the_loaded_revision_without_a_display_version() {
         let root = tempfile::tempdir().unwrap();
         let mut deps = deps(root.path());
-        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: None, wait_for_cancel: None, text_only: false, ran_seeds: Default::default() };
+        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: None, wait_for_cancel: None, text_only: false, expected_embeddings: Vec::new(), ran_seeds: Default::default() };
         assert_eq!(engine.describe().version, "compiled-pin");
         deps.engines = Arc::new(Engines::bare().with_replaced(Entry {
             id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
@@ -978,6 +997,7 @@ mod tests {
                 exit_at_seed: (!cancel).then_some(42),
                 wait_for_cancel: cancel.then_some((42, ready)),
                 text_only: false,
+                expected_embeddings: Vec::new(),
                 ran_seeds: ran_seeds.clone(),
             };
             state.set_engines(Arc::new(Engines::bare().with_replaced(Entry {
@@ -1017,7 +1037,7 @@ mod tests {
     async fn an_invalid_loopback_is_refused_before_enqueue() {
         let root = tempfile::tempdir().unwrap();
         let mut state = crate::app::AppState::new(root.path());
-        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: None, wait_for_cancel: None, text_only: true, ran_seeds: Default::default() };
+        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: None, wait_for_cancel: None, text_only: true, expected_embeddings: Vec::new(), ran_seeds: Default::default() };
         state.set_engines(Arc::new(Engines::bare().with_replaced(Entry {
             id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
         })));
@@ -1861,6 +1881,124 @@ mod tests {
         assert_eq!(duplicate_task(&deps, &task.id, &json!({ "unknown_field": 1 })).await.unwrap_err().code(), "bad_patch");
         assert_eq!(duplicate_task(&deps, &task.id, &json!(null)).await.unwrap_err().code(), "bad_patch");
         assert_eq!(repeat_task(&deps, "nothing").await.unwrap_err().code(), "not_found");
+    }
+
+    #[tokio::test]
+    async fn textual_inversion_is_refused_equally_through_rest_and_mcp() {
+        let root = tempfile::tempdir().unwrap();
+        let mut state = crate::app::AppState::new(root.path());
+        state.set_engines(Arc::new(Engines::bare()));
+        let selected = "models/embedding/other/ink.safetensors";
+        let file = root.path().join(selected);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, crate::assets::tests::tiny_safetensors(json!({}))).unwrap();
+        assert_eq!(state.assets.scan().unwrap().pending, [selected]);
+        let installed = state.assets.scan().unwrap().assets.into_iter().find(|asset| asset.file == selected).unwrap();
+        let app = crate::build_router(state.clone());
+        for (tool, path) in [("image_plan", "/tasks/plan"), ("image_create", "/tasks")] {
+            let spec = crate::app::agent::tools().iter().find(|spec| spec.name == tool).unwrap();
+            let schema = (spec.schema)();
+            assert_eq!(schema["properties"]["embeddings"]["type"], "array");
+            assert_eq!(schema["properties"]["embeddings"]["items"]["required"], json!(["asset", "token"]));
+            for (embeddings, code) in [
+                (json!([{ "asset": installed.id, "token": "<ink>" }]), "unsupported"),
+                (Value::Null, "bad_recipe"),
+                (json!({ "asset": installed.id, "token": "<ink>" }), "bad_recipe"),
+                (json!([{ "asset": installed.id }]), "bad_recipe"),
+            ] {
+                let asked = json!({
+                    "model": "mock", "prompt": "a kite in <ink>", "width": 64, "height": 64,
+                    "steps": 2, "embeddings": embeddings,
+                });
+                let (status, rest) = post(&app, path, asked.clone()).await;
+                assert_eq!(status, StatusCode::BAD_REQUEST, "{rest}");
+                assert_eq!(rest["error"], code);
+                if code == "unsupported" {
+                    assert_eq!(rest["feature"], "embeddings");
+                    assert_eq!(rest["model_family"], "mock");
+                }
+
+                let (status, mcp) = post(&app, "/mcp", json!({
+                    "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": { "name": tool, "arguments": asked },
+                })).await;
+                assert_eq!(status, StatusCode::OK, "{mcp}");
+                assert_eq!(mcp["result"]["isError"], true, "{mcp}");
+                let refusal: Value = serde_json::from_str(mcp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+                assert_eq!(refusal, rest);
+            }
+        }
+        assert!(state.jobs.list(None).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn textual_inversion_reaches_plan_run_and_repeat_or_refuses_before_generation() {
+        let root = tempfile::tempdir().unwrap();
+        let mut deps = deps(root.path());
+        let selected = "models/embedding/other/ink.safetensors";
+        let other = "models/embedding/other/paper.safetensors";
+        let wrong_family = "models/embedding/krea2-turbo/other.safetensors";
+        let wrong_kind = "models/lora/other/ink.safetensors";
+        for file in [selected, other, wrong_family, wrong_kind] {
+            let path = root.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, crate::assets::tests::tiny_safetensors(json!({ "name": file }))).unwrap();
+        }
+        assert_eq!(deps.assets.scan().unwrap().pending.len(), 4);
+        let listed = deps.assets.scan().unwrap().assets;
+        let id_of = |file: &str| &listed.iter().find(|asset| asset.file == file).unwrap().id;
+        let asset = id_of(selected);
+        let selection = |id: &str| json!({ "asset": id, "token": "<ink>" });
+        let selected_refs = json!([selection(asset)]);
+        let ask = |embeddings: Value| recipe(json!({
+            "model": "mock", "prompt": "a kite in <ink>", "width": 64, "height": 64, "steps": 2,
+            "seed": 7, "embeddings": embeddings,
+        }));
+
+        let file = root.path().join(selected);
+        let ran_seeds = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let engine = InstalledMock {
+            engine: MockEngine::new(Duration::ZERO),
+            exit_at_seed: None,
+            wait_for_cancel: None,
+            text_only: false,
+            expected_embeddings: vec![(file.clone(), "<ink>".into())],
+            ran_seeds: ran_seeds.clone(),
+        };
+        deps.engines = Arc::new(Engines::bare().with_replaced(Entry {
+            id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
+        }));
+        let plan_with = |embeddings: Value| plan(ask(embeddings), &deps.library, &deps.engines, &deps.assets, &deps.prompts);
+        for (embeddings, reason) in [
+            (json!([selection(id_of(wrong_kind))]), "is not an embedding"),
+            (json!([selection(id_of(wrong_family))]), "is for krea2-turbo"),
+            (json!([selection(asset), selection(id_of(other))]), "duplicate token: <ink>"),
+        ] {
+            let refused = plan_with(embeddings).unwrap_err();
+            assert!(matches!(refused, CreateError::Engine(EngineError::BadRequest { field, detail })
+                if field == "embeddings" && detail.contains(reason)));
+        }
+
+        let planned = plan_with(selected_refs.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&planned.recipe).unwrap()["embeddings"], selected_refs);
+        let task = submit(&deps, planned.recipe).await.unwrap();
+        let repeated = repeat_task(&deps, &task.id).await.unwrap();
+        for task in [&task, &repeated] {
+            assert_eq!(serde_json::to_value(&task.recipe).unwrap()["embeddings"], selected_refs);
+            assert_eq!(made_works(&deps, task).await[0].recipe["embeddings"], selected_refs);
+        }
+
+        deps.jobs.set_paused(true).await;
+        let queued = repeat_task(&deps, &task.id).await.unwrap();
+        std::fs::remove_file(file).unwrap();
+        let missing = CreateError::EmbeddingNotInstalled(asset.clone());
+        assert_eq!(plan_with(selected_refs).unwrap_err(), missing);
+        assert!(matches!(repeat_task(&deps, &task.id).await, Err(TaskError::Create(error)) if error == missing));
+        deps.jobs.set_paused(false).await;
+        let ended = finished(&deps, &queued).await;
+        assert_eq!(ended[0]["status"], "error");
+        assert_eq!(ended[0]["error_details"], missing.details());
+        assert_eq!(ran_seeds.lock().unwrap().as_slice(), &[7, 7]);
     }
 
     #[tokio::test]

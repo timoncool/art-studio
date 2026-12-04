@@ -111,6 +111,8 @@ pub struct Capabilities {
     pub required_mask: Option<String>,
     pub control: Vec<ControlKind>,
     pub lora: bool,
+    #[serde(default)]
+    pub embeddings: bool,
     pub negative_prompt: bool,
     pub preview: bool,
     pub cancel: bool,
@@ -371,6 +373,9 @@ mod tests {
         assert_eq!(caps.references, 0);
         assert!(!caps.exact_colour);
         assert!(caps.control.is_empty());
+        let mut legacy = serde_json::to_value(&caps).unwrap();
+        assert_eq!(legacy.as_object_mut().unwrap().remove("embeddings"), Some(Value::Bool(false)));
+        assert_eq!(serde_json::from_value::<Capabilities>(legacy).unwrap(), caps);
     }
 
     #[test]

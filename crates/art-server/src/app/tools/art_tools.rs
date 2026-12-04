@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 use super::{body_without, get, given, id_only, ids, nothing, object, pid, post, query, segment, send, text, Tool};
 
 fn recipe_properties() -> Value {
-    json!({
+    let mut properties = json!({
         "model": { "type": "string", "description": "a model id from image_models" },
         "prompt": { "type": "string", "description": "what the picture shows; it may use the syntax of prompt_compose ({a|b}, __wildcard__, ${v}, # comments): each picture of a task gets its own text, written before anything is queued" },
         "template": { "type": "string", "description": "what a work's recipe says was typed (work_get): when it is given the prompt and negative are the text that ran, final: they are not expanded or put in styles again. Pass it back with the rest of a work's recipe to repeat the picture" },
@@ -43,7 +43,19 @@ fn recipe_properties() -> Value {
             "description": "LoRAs added to the model, only for a model whose caps.lora is true: refused when one is not installed (lora_not_installed), is of another family (lora_wrong_family) or the model takes none (lora_unsupported)",
         },
         "raw": { "type": "object", "description": "settings only this model has, by the keys of its params in image_models" },
-    })
+    });
+    properties["embeddings"] = json!({
+        "type": "array",
+        "items": {
+            "type": "object", "required": ["asset", "token"], "additionalProperties": false,
+            "properties": {
+                "asset": { "type": "string", "description": "an installed embedding's id from assets_list" },
+                "token": { "type": "string", "minLength": 1, "description": "a distinct prompt token without whitespace or control characters" }
+            }
+        },
+        "description": "Textual inversion inputs, only for generation with a model whose caps.embeddings is true"
+    });
+    properties
 }
 
 fn region_options() -> Value {
@@ -157,6 +169,9 @@ fn recipe(args: &Value) -> Result<Value, String> {
     }
     if let Some(loras) = args.get("loras").filter(|loras| loras.as_array().is_some_and(|loras| !loras.is_empty())) {
         recipe.insert("loras".into(), loras.clone());
+    }
+    if let Some(embeddings) = args.get("embeddings") {
+        recipe.insert("embeddings".into(), embeddings.clone());
     }
     if let Some(styles) = args.get("styles").filter(|styles| styles.as_array().is_some_and(|styles| !styles.is_empty())) {
         recipe.insert("styles".into(), styles.clone());

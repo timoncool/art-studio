@@ -119,6 +119,8 @@ pub(crate) struct Recipe {
     /// LoRAs by the ids of their assets, never by a path: a recipe repeated without one of them is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) loras: Vec<LoraRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) embeddings: Vec<EmbeddingRef>,
     /// Settings only this model's engine knows, by the keys of its manifest.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub(crate) raw: Map<String, Value>,
@@ -162,6 +164,13 @@ pub(crate) struct LoraRef {
     /// From -4 to 4; absent is 0.75.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) weight: Option<f32>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EmbeddingRef {
+    pub(crate) asset: String,
+    pub(crate) token: String,
 }
 
 /// A LoRA of a prepared recipe as the plan's answer shows it.
@@ -239,6 +248,7 @@ pub(crate) struct Prepared {
     /// The files of the recipe's LoRAs with their weights, in the recipe's order.
     pub(crate) loras: Vec<Lora>,
     pub(crate) lora_notes: Vec<LoraNote>,
+    pub(crate) embeddings: Vec<(PathBuf, String)>,
     /// Why the program makes the picture when the person did not ask for it; never part of the recipe.
     pub(crate) purpose: Option<String>,
 }
@@ -373,12 +383,31 @@ fn check_raw(raw: &Map<String, Value>, family: &Family) -> Result<(), CreateErro
     Ok(())
 }
 
-fn prepare_settings(request: &mut Request, family: &Family, assets: &Assets, loras: &mut [LoraRef]) -> Result<Vec<LoraNote>, CreateError> {
+fn prepare_settings(
+    request: &mut Request,
+    family: &Family,
+    assets: &Assets,
+    loras: &mut [LoraRef],
+    embeddings: &[EmbeddingRef],
+) -> Result<Vec<LoraNote>, CreateError> {
     request.guidance = request.guidance.or(family.defaults.guidance);
     request.sampler = request.sampler.take().or_else(|| family.defaults.sampler.clone());
     request.scheduler = request.scheduler.take().or_else(|| family.defaults.scheduler.clone());
     let (files, notes) = loras_of(loras, assets)?;
     request.loras = files;
+    for asked in embeddings {
+        let asset = assets.get(&asked.asset).map_err(|error| match error {
+            AssetError::NotFound(id) => CreateError::EmbeddingNotInstalled(id),
+            other => CreateError::Assets(other),
+        })?;
+        if asset.kind != crate::catalog::Kind::Embedding {
+            return Err(bad("embeddings", &format!("asset {} is not an embedding", asked.asset)));
+        }
+        if let Some(asset_family) = asset.family.as_deref().filter(|id| *id != family.id.as_str()) {
+            return Err(bad("embeddings", &format!("asset {} is for {asset_family}, not {}", asked.asset, family.id)));
+        }
+        request.embeddings.push((assets.file(&asset), asked.token.clone()));
+    }
     validate(family, request).map_err(|error| match error {
         EngineError::Unsupported { family, feature } if feature == "lora" => CreateError::LoraUnsupported { family },
         other => CreateError::Engine(other),
@@ -393,7 +422,7 @@ pub(crate) fn prepare_canvas_request(deps: &Deps, model_id: &str, request: &mut 
     let model = models::resolve(&deps.engines, model_id).ok_or_else(|| CreateError::UnknownModel(model_id.to_owned()))?;
     check_raw(&request.raw, &model.family)?;
     let mut asked: Vec<_> = loras.iter().map(|(asset, weight)| LoraRef { asset: asset.clone(), weight: *weight }).collect();
-    prepare_settings(request, &model.family, &deps.assets, &mut asked)?;
+    prepare_settings(request, &model.family, &deps.assets, &mut asked, &[])?;
     if let Some((asked, _)) = asked.iter().zip(&request.loras).find(|(_, lora)| !lora.path.is_file()) {
         return Err(CreateError::LoraNotInstalled(asked.asset.clone()));
     }
@@ -471,7 +500,7 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
     }
     recipe.seed = Some(recipe.seed.map_or_else(new_seed, |seed| seed % SEED_SPACE));
     let mut request = shape(&recipe, family);
-    let lora_notes = prepare_settings(&mut request, family, assets, &mut recipe.loras)?;
+    let lora_notes = prepare_settings(&mut request, family, assets, &mut recipe.loras, &recipe.embeddings)?;
     if let Some(path) = alpha_path {
         let rgba = read_pixels(&path, 4)?;
         if source_size != Some((rgba.width, rgba.height)) {
@@ -487,13 +516,14 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
     recipe.guidance = request.guidance;
     recipe.sampler = request.sampler;
     recipe.scheduler = request.scheduler;
-    Ok(Prepared { recipe, model, loras: request.loras, lora_notes, purpose: None })
+    Ok(Prepared { recipe, model, loras: request.loras, lora_notes, embeddings: request.embeddings, purpose: None })
 }
 
 /// The request of a prepared recipe with the same stand-ins: what a plan is asked with.
 pub(crate) fn planned(prepared: &Prepared) -> Request {
     let mut request = shape(&prepared.recipe, &prepared.model.family);
     request.loras = prepared.loras.clone();
+    request.embeddings = prepared.embeddings.clone();
     request
 }
 
@@ -575,6 +605,9 @@ pub(super) fn request(prepared: &Prepared, library: &Library) -> Result<(Request
     // a LoRA deleted while the picture waited in the queue: the picture is not made without it
     if let Some((asked, _)) = recipe.loras.iter().zip(&prepared.loras).find(|(_, lora)| !lora.path.is_file()) {
         return Err(CreateError::LoraNotInstalled(asked.asset.clone()));
+    }
+    if let Some((asked, _)) = recipe.embeddings.iter().zip(&prepared.embeddings).find(|(_, (path, _))| !path.is_file()) {
+        return Err(CreateError::EmbeddingNotInstalled(asked.asset.clone()));
     }
     let mut request = planned(prepared);
     let target = (request.width, request.height);

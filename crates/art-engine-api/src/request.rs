@@ -34,6 +34,8 @@ pub struct Request {
     pub exact_colour: Option<ExactColour>,
     pub control: Vec<Control>,
     pub loras: Vec<Lora>,
+    /// Resolved textual inversion inputs as (file path, prompt token).
+    pub embeddings: Vec<(PathBuf, String)>,
     pub upscale: Option<Upscale>,
     /// A preview every this many steps; 0 asks for none.
     pub preview_every: u32,
@@ -62,6 +64,7 @@ impl Request {
             exact_colour: None,
             control: Vec::new(),
             loras: Vec::new(),
+            embeddings: Vec::new(),
             upscale: None,
             preview_every: 0,
             raw: Map::new(),

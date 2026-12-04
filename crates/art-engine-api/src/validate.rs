@@ -26,6 +26,7 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
         exact_colour,
         control,
         loras,
+        embeddings,
         upscale,
         preview_every,
         raw,
@@ -90,6 +91,20 @@ pub fn validate(family: &Family, request: &Request) -> Result<(), EngineError> {
         }
     }
     let uses_generation_settings = *operation != Operation::Upscale;
+    if !embeddings.is_empty() {
+        if !uses_generation_settings || !caps.embeddings {
+            return Err(unsupported("embeddings"));
+        }
+        let mut tokens = std::collections::HashSet::new();
+        for (_, token) in embeddings {
+            if token.is_empty() || token.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                return Err(bad("embeddings", "a nonempty token without whitespace or control characters"));
+            }
+            if !tokens.insert(token) {
+                return Err(bad("embeddings", &format!("duplicate token: {token}")));
+            }
+        }
+    }
     if let Some(name) = caps.required_reference.as_deref().filter(|_| uses_generation_settings && references.is_empty()) {
         return Err(bad("references", name));
     }
@@ -380,6 +395,29 @@ mod tests {
         let mut other = create();
         other.family = "g".into();
         assert_eq!(validate(&plain, &other).unwrap_err().code(), "unknown_family");
+    }
+
+    #[test]
+    fn textual_inversion_requires_an_encoder_and_distinct_tokens() {
+        let plain = family(Capabilities { create: true, ..Default::default() });
+        let mut supported = plain.clone();
+        supported.caps.embeddings = true;
+        supported.caps.upscale = true;
+        let mut request = create();
+        request.embeddings.push(("ink.safetensors".into(), "<ink>".into()));
+        assert!(matches!(validate(&plain, &request), Err(EngineError::Unsupported { feature, .. }) if feature == "embeddings"));
+        assert!(validate(&supported, &request).is_ok());
+
+        for token in ["<ink>", "", "two words", "\u{7f}"] {
+            request.embeddings.push(("other.safetensors".into(), token.into()));
+            assert!(matches!(validate(&supported, &request), Err(EngineError::BadRequest { field, .. }) if field == "embeddings"));
+            request.embeddings.pop();
+        }
+
+        request.operation = Operation::Upscale;
+        request.source = Some(Source { image: Pixels::filled(1, 1, 3, 0), strength: 1.0 });
+        request.upscale = Some(crate::request::Upscale { factor: 2, model: None });
+        assert!(matches!(validate(&supported, &request), Err(EngineError::Unsupported { feature, .. }) if feature == "embeddings"));
     }
 
     #[test]
