@@ -401,7 +401,9 @@ export function exactRecipe(work: Pick<Work, "recipe" | "origin">): Recipe | nul
     if (!Number.isSafeInteger(seed) || seed < 0 ||
       (typeof savedSeed === "number" && (!Number.isSafeInteger(savedSeed) || savedSeed < 0))) return null;
   }
-  return { ...reusable(work.recipe), seed: work.origin.seed, count: 1 };
+  const recipe = reusable(work.recipe);
+  if (!("kind" in recipe) || recipe.kind !== "region_edit") recipe.seed = work.origin.seed;
+  return { ...recipe, count: 1 };
 }
 
 /** What "Repeat the settings" gives the form: never a size, never a model that cannot run. */

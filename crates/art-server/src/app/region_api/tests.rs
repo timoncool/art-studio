@@ -128,27 +128,8 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(saved.project.as_deref(), Some(project.as_str()));
     assert_eq!(saved.recipe["mask_input"], selection);
     assert!(saved.recipe.get("source_input").is_none());
-    let overlay_id = result["overlay"]["id"].as_str().unwrap();
-    assert_eq!(result["overlay"], json!({ "id": overlay_id, "work_id": saved.id, "width": SIDE, "height": SIDE }));
-    assert_eq!(saved.recipe["overlay"], json!({ "id": overlay_id, "width": SIDE, "height": SIDE }));
-    let media = Request::builder().uri(format!("/inputs/{overlay_id}"))
-        .header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap();
-    let response = router.clone().oneshot(media).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
-    let png = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).unwrap();
-    let overlay = png.as_rgba8().unwrap();
-    assert_eq!(overlay.dimensions(), (SIDE, SIDE));
-    assert_eq!(&overlay.get_pixel(64, 64).0, rgba(&state, &saved.id).pixel(64, 64));
-    assert_eq!(overlay.get_pixel(57, 64).0[3], 255);
-    let inner_feather = overlay.get_pixel(55, 64).0[3];
-    let outer_feather = overlay.get_pixel(50, 64).0[3];
-    assert!(0 < outer_feather && outer_feather < inner_feather && inner_feather < 255);
-    for (x, y, pixel) in overlay.enumerate_pixels() {
-        if !(31..=96).contains(&x) || !(31..=96).contains(&y) {
-            assert_eq!(pixel.0, [0; 4], "{x}, {y}");
-        }
-    }
+    assert!(result.get("overlay").is_none());
+    assert!(saved.recipe.get("overlay").is_none());
     let notice = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let event: Value = serde_json::from_str(&events.recv().await.unwrap()).unwrap();
@@ -164,7 +145,7 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(rgba(&state, &saved.id).pixel(0, 0), &[64, 64, 64, 21]);
 
     let mut repeat = saved.recipe.clone();
-    repeat["seed"] = json!(saved.origin.seed);
+    repeat["overlay"] = json!({ "id": missing, "width": SIDE, "height": SIDE });
     repeat["count"] = json!(1);
     repeat["project"] = json!(project);
     let (status, repeat) = request(&router, Method::POST, "/tasks", Some(repeat)).await;
@@ -178,9 +159,10 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     assert_eq!(repeated["result"]["height"], SIDE);
     let repeated_id = repeated["result"]["work"].as_str().unwrap();
     assert_ne!(repeated_id, saved.id);
-    assert_eq!(repeated["result"]["overlay"]["work_id"], repeated_id);
-    assert_eq!(repeated["result"]["overlay"]["id"], overlay_id);
-    assert_eq!(state.library.get(repeated_id).unwrap().work.task.as_deref(), repeat["id"].as_str());
+    assert!(repeated["result"].get("overlay").is_none());
+    let repeated_work = state.library.get(repeated_id).unwrap().work;
+    assert!(repeated_work.recipe.get("overlay").is_none());
+    assert_eq!(repeated_work.task.as_deref(), repeat["id"].as_str());
     assert_eq!(rgba(&state, repeated_id), rgba(&state, &saved.id));
 
     let mut edge = Pixels::filled(SIDE, SIDE, 4, 255);
@@ -219,13 +201,21 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     let (_, ordinary) = request(&router, Method::GET, "/works", None).await;
     assert_eq!(ordinary["works"].as_array().unwrap().len(), 4);
 
-    let overlay_path = state.library.input(overlay_id).unwrap();
-    std::fs::remove_file(&overlay_path).unwrap();
-    std::fs::create_dir(&overlay_path).unwrap();
-    let (status, replay) = request(&router, Method::POST, "/tasks", Some(saved.recipe)).await;
+    let mut replay = saved.recipe;
+    replay["source_input"] = json!(rgba_input(&state, &plain));
+    state.jobs.set_paused(true).await;
+    let (status, replay) = request(&router, Method::POST, "/tasks", Some(replay)).await;
     assert_eq!(status, StatusCode::OK, "{replay}");
     let job = replay["units"][0]["job_id"].as_str().unwrap();
+    let source_path = state.library.image(&source).unwrap();
+    let works_dir = source_path.ancestors().nth(2).unwrap();
+    let moved = works_dir.with_file_name("blocked-works");
+    std::fs::rename(works_dir, &moved).unwrap();
+    std::fs::write(works_dir, b"not a directory").unwrap();
+    state.jobs.set_paused(false).await;
     let failed = state.jobs.wait(job, 15).await.unwrap();
+    std::fs::remove_file(works_dir).unwrap();
+    std::fs::rename(&moved, works_dir).unwrap();
     assert_eq!(failed["status"], "error", "{failed}");
     assert_eq!(failed["error_details"]["code"], "library_io", "{failed}");
     assert!(failed.get("result").is_none(), "{failed}");
@@ -310,20 +300,44 @@ async fn composite_input_drives_region_pixels_while_replay_preserves_the_parent(
     assert_eq!(rendered.pixel(0, 0), composite.pixel(0, 0));
     assert_ne!(rendered, composite);
 
-    let mut replay = saved.recipe.clone();
-    replay["seed"] = json!(saved.origin.seed);
+    let differing_seed = state.library.add(NewWork {
+        image: rendered.clone(), shared_text: saved.prompt.clone(), recipe: saved.recipe.clone(),
+        prompt: saved.prompt.clone(), operation: saved.operation.clone(),
+        origin: Origin { seed: 108, ..saved.origin.clone() }, timings: Timings::default(),
+        parent: saved.parent.clone(), task: None, project: None, purpose: None,
+    }).unwrap();
+    assert_eq!(differing_seed.recipe["options"]["seed"], 7);
+    assert_eq!(differing_seed.origin.seed, 108);
+    let mut replay = differing_seed.recipe.clone();
+    replay["count"] = json!(1);
+    assert!(replay.get("seed").is_none());
     let (status, repeat) = request(&router, Method::POST, "/tasks", Some(replay)).await;
     assert_eq!(status, StatusCode::OK, "{repeat}");
     assert_eq!(repeat["recipe"]["source_input"], source_input);
     assert_eq!(repeat["recipe"]["source"]["work"], parent);
+    assert_eq!(repeat["recipe"]["options"]["seed"], 7);
+    assert_eq!(repeat["units"][0]["seed"], 7);
     let ended = state.jobs.wait(repeat["units"][0]["job_id"].as_str().unwrap(), 15).await.unwrap();
     assert_eq!(ended["status"], "done", "{ended}");
+    assert_eq!(ended["result"]["status"], "accepted", "{ended}");
     let repeated_id = ended["result"]["work"].as_str().unwrap();
     assert_ne!(repeated_id, id);
     let repeated = state.library.get(repeated_id).unwrap().work;
     assert_eq!(repeated.parent.as_ref().map(|record| record.work.as_str()), Some(parent.as_str()));
     assert_eq!(repeated.recipe["source_input"], source_input);
+    assert_eq!(repeated.recipe["options"]["seed"], 7);
+    assert_eq!(repeated.origin.seed, 7);
     assert_eq!(rgba(&state, repeated_id), rendered);
+
+    let mut explicit = differing_seed.recipe;
+    explicit["seed"] = json!(differing_seed.origin.seed);
+    let (status, repeat) = request(&router, Method::POST, "/tasks", Some(explicit)).await;
+    assert_eq!(status, StatusCode::OK, "{repeat}");
+    assert_eq!(repeat["recipe"]["options"]["seed"], 108);
+    assert_eq!(repeat["units"][0]["seed"], 108);
+    let ended = state.jobs.wait(repeat["units"][0]["job_id"].as_str().unwrap(), 15).await.unwrap();
+    assert_eq!(ended["status"], "done", "{ended}");
+    assert_eq!(ended["result"]["seed"], 108);
 
     // Running from a library work that has the composite's bytes is the reference pixel behaviour.
     let reference_source = picture(&state, &composite);

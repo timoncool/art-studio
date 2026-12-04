@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Work, WorkSummary } from "../src/lib/art";
-import type { TaskView, UnitView } from "../src/components/create/createStore";
+import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
+import { useFeed } from "../src/components/create/feedStore";
 import {
   activeAfter, batchFor, cellOf, extendTo, extensionOf, feedKey, viewingAfter, marksToFlip, menuFor, mergedTasks, NO_SELECTION, orderOf, pick, pruned, repeatRecipe, selectAll, shownWork,
   similarRecipe, stepsOf, summaryOf, toggle, withoutWorks, worksOf,
@@ -291,6 +292,39 @@ const read = (patch: Partial<Work> = {}): Work => ({
 describe("recipes of a step", () => {
   it("repeat gives the step's own seed and one picture", () => {
     expect(repeatRecipe(read())).toMatchObject({ model: "m1", prompt: "a lake", seed: 102, count: 1, steps: 20 });
+  });
+  it("posts a saved Fill with its recipe seed when repeating a feed step", async () => {
+    const recipe = {
+      kind: "region_edit", operation: "fill", model: "m1", source_work: "source", mask_input: "mask",
+      options: { model: "m1", prompt: "a lake", seed: 7 },
+    };
+    const work = read({ operation: "fill" });
+    const saved = { ...work, recipe, origin: { ...work.origin, seed: 108 } };
+    const posts: Record<string, unknown>[] = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith("/works/w2") && (init.method ?? "GET") === "GET") return Response.json(saved);
+      if (url.endsWith("/tasks") && init.method === "POST") {
+        posts.push(JSON.parse(init.body as string));
+        return Response.json({ id: "fill-repeat", recipe, units: [{ index: 0, job_id: "fill-job", seed: 7 }] });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    const beforeCreate = useCreate.getState();
+    const beforeFeed = useFeed.getState();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("EventSource", class { onmessage: unknown = null; close() {} });
+    try {
+      await useFeed.getState().repeatStep(saved.id);
+
+      expect(useCreate.getState().tasks[0]?.id).toBe("fill-repeat");
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({ kind: "region_edit", count: 1, options: { seed: 7 } });
+      expect(Object.hasOwn(posts[0], "seed")).toBe(false);
+    } finally {
+      useCreate.setState(beforeCreate);
+      useFeed.setState(beforeFeed);
+      vi.unstubAllGlobals();
+    }
   });
   it("similar keeps the prompt and settings and leaves the seed to the service", () => {
     const made = similarRecipe(read());

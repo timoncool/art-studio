@@ -265,7 +265,12 @@ export function stepsOf(work: string, lineage: Record<string, Lineage>): { steps
 }
 
 /** The recipe that makes the step again: its own seed, one picture. */
-export const repeatRecipe = (work: Work): Recipe => ({ ...work.recipe, seed: work.origin.seed, count: 1 });
+export function repeatRecipe(work: Work): Recipe {
+  const recipe = { ...work.recipe, count: 1 };
+  if ("kind" in recipe && recipe.kind === "region_edit") delete recipe.seed;
+  else recipe.seed = work.origin.seed;
+  return recipe;
+}
 
 /** The recipe of a similar picture: the same prompt and settings, a new seed. */
 export const similarRecipe = (work: Work): Recipe => ({ ...work.recipe, seed: undefined, count: 1 });

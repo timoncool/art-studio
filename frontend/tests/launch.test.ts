@@ -928,6 +928,23 @@ describe("the press", () => {
     expect(useCreate.getState()).toMatchObject({ submitting: false, submitError: i18n.t("viewer.steps.cannotRepeat") });
   });
 
+  it("posts a saved Fill with its recipe seed when repeating exactly", async () => {
+    workBody = JSON.stringify({
+      id: "w1", operation: "fill", origin: { seed: 108 },
+      recipe: {
+        kind: "region_edit", operation: "fill", model: "m1", source_work: "source", mask_input: "mask",
+        options: { model: "m1", prompt: "a lake", seed: 7 },
+      },
+    });
+
+    expect(await repeatExactly("w1")).toBe(true);
+
+    const posts = bodies.filter(({ url }) => url.endsWith("/tasks"));
+    expect(posts).toHaveLength(1);
+    expect(posts[0].body).toMatchObject({ kind: "region_edit", count: 1, options: { seed: 7 } });
+    expect(Object.hasOwn(posts[0].body, "seed")).toBe(false);
+  });
+
   it("sends the whole recipe with the result seed for a legacy Create repeat", async () => {
     await repeatExactly("w1");
     expect(bodies.map(({ body }) => body)).toEqual([

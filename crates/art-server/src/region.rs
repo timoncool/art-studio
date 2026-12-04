@@ -140,7 +140,6 @@ impl Serialize for CheckResult {
 #[derive(Debug)]
 pub(crate) struct RegionRun {
     pub(crate) image: Pixels,
-    pub(crate) overlay: Option<Pixels>,
     pub(crate) accepted: bool,
     pub(crate) attempts: Vec<RegionAttempt>,
     pub(crate) recipe: Value,

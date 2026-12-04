@@ -1,5 +1,5 @@
 use std::{
-    sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex},
+    sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex},
     time::Duration,
 };
 
@@ -22,6 +22,7 @@ struct LadderEngine {
     reference: bool,
     fault: AtomicBool,
     wrong_size: AtomicBool,
+    max_pixels: AtomicU64,
     calls: Mutex<Vec<Operation>>,
     requests: Mutex<Vec<Request>>,
 }
@@ -34,6 +35,7 @@ impl Engine for LadderEngine {
         let family = &mut manifest.families[0];
         family.defaults.width = NATIVE_SIDE;
         family.defaults.height = NATIVE_SIDE;
+        family.size.max_pixels = self.max_pixels.load(Ordering::SeqCst);
         family.caps.mask = if self.native { MaskSupport::Native } else { MaskSupport::None };
         family.caps.edit_by_words = self.reference;
         family.caps.references = u8::from(self.reference);
@@ -68,7 +70,6 @@ impl Engine for LadderEngine {
         if self.fault.load(Ordering::SeqCst) {
             return Err(EngineError::Backend { code: "canned_failure".into(), detail: "failure".into() });
         }
-        assert_eq!(request.seed, 7);
         assert_eq!(request.steps, self.describe().families[0].defaults.steps);
         let mut picture = request.source.as_ref().unwrap().image.clone();
         if request.operation == Operation::Edit {
@@ -105,15 +106,17 @@ impl Engine for LadderEngine {
             picture = Pixels::filled(picture.width - 8, picture.height, picture.channels, 64);
         }
         Ok(Output {
-            image: picture, seed: request.seed, timings: Timings { load_ms: 1, steps_ms: 2, decode_ms: 3 },
+            image: picture, seed: request.seed + 100, timings: Timings { load_ms: 1, steps_ms: 2, decode_ms: 3 },
             peak_vram_bytes: None, peak_source: None, settings: Default::default(),
         })
     }
 }
 
 fn deps(root: &Path, native: bool, reference: bool) -> (Deps, Arc<LadderEngine>) {
+    let mock = MockEngine::new(Duration::ZERO);
+    let max_pixels = AtomicU64::new(mock.describe().families[0].size.max_pixels);
     let engine = Arc::new(LadderEngine {
-        mock: MockEngine::new(Duration::ZERO), native, reference,
+        mock, native, reference, max_pixels,
         fault: AtomicBool::new(false), calls: Mutex::new(Vec::new()),
         wrong_size: AtomicBool::new(false), requests: Mutex::new(Vec::new()),
     });
@@ -188,6 +191,7 @@ async fn region_crop_request_and_stitch_keep_full_canvas_private() {
         let requests = engine.requests.lock().unwrap();
         let [request] = requests.as_slice() else { panic!("expected one native request") };
         assert_eq!(request.operation, Operation::Fill);
+        assert_eq!(request.seed, 7);
         assert_eq!((request.width, request.height), (224, 112));
         assert!(request.references.is_empty());
         let rgb = &request.source.as_ref().unwrap().image;
@@ -317,6 +321,120 @@ async fn native_then_c26_use_the_same_crop_and_really_measure_the_stitch_at_each
         assert_eq!((measured.name, measured.value, measured.passed), ("untouched_outside", 1.0, false));
     }
     assert_eq!(*engine.calls.lock().unwrap(), [Operation::Fill, Operation::Edit].repeat(3));
+    let seeds: Vec<_> = engine.requests.lock().unwrap().iter().map(|request| request.seed).collect();
+    assert_eq!(seeds, [7, 8].repeat(3));
+}
+
+#[tokio::test]
+async fn all_areas_share_the_step_seed_and_replay_from_the_recipe_seed() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, engine) = deps(root.path(), true, true);
+    let (mut source, selection) = scene();
+    let second = (40, 40);
+    let offset = (second.1 * SIDE + second.0) as usize;
+    let mut coverage = selection.data().to_vec();
+    coverage[offset] = 255;
+    source.data[offset * 4..offset * 4 + 3].fill(124);
+    let selection = Mask::new(SIDE, SIDE, coverage).unwrap();
+    let mut spec = spec(RegionOperation::Remove, 0);
+    spec.settings.each_area = true;
+    let empty = Mask::new(SIDE, SIDE, vec![0; (SIDE * SIDE) as usize]).unwrap();
+    let detect = |_: &Pixels, _| {
+        if engine.calls.lock().unwrap().last() == Some(&Operation::Fill) {
+            Ok(selection.clone())
+        } else {
+            Ok(empty.clone())
+        }
+    };
+
+    let output = run_with_detector(&deps, &source, &selection, &spec, &progress(), Some(&detect)).unwrap();
+    assert!(output.accepted, "{:?}", output.attempts);
+    assert_eq!(output.recipe["options"]["seed"], 7);
+    assert_eq!(output.origin.seed, 108);
+    for (x, y) in [POINT, second] {
+        assert!(output.image.pixel(x, y)[0] < 100);
+    }
+
+    let parent = deps.library.add(NewWork {
+        image: source.clone(), shared_text: String::new(), recipe: json!({ "model": MODEL }),
+        prompt: "source".into(), operation: "create".into(),
+        origin: output.origin.clone(), timings: Timings::default(),
+        parent: None, task: None, project: None, purpose: None,
+    }).unwrap();
+    let result = publish(&deps.library, parent.id.clone(), None, spec.clone(), output, Some("task".into()), &progress()).unwrap();
+    assert_eq!(result["status"], "accepted");
+    assert_eq!(result["seed"], 108);
+    assert!(result.get("overlay").is_none());
+    let work = result["work"].as_str().unwrap();
+    let saved = deps.library.get(work).unwrap().work;
+    assert!(saved.recipe.get("overlay").is_none());
+    assert_eq!(saved.origin.seed, 108);
+    assert_eq!(saved.recipe["options"]["seed"], 7);
+
+    let replay = RegionSpec { options: serde_json::from_value(saved.recipe["options"].clone()).unwrap(), ..spec };
+    let repeated = run_with_detector(&deps, &source, &selection, &replay, &progress(), Some(&detect)).unwrap();
+    assert!(repeated.accepted, "{:?}", repeated.attempts);
+    assert_eq!(repeated.recipe["options"]["seed"], 7);
+    assert_eq!(repeated.origin.seed, 108);
+    assert_eq!(repeated.image, library::read_pixels(&deps.library.image(work).unwrap(), 4).unwrap());
+    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Fill, Operation::Fill, Operation::Edit, Operation::Edit].repeat(2));
+    let seeds: Vec<_> = engine.requests.lock().unwrap().iter().map(|request| request.seed).collect();
+    assert_eq!(seeds, [7, 7, 8, 8].repeat(2));
+
+    let still_present = |_: &Pixels, point| {
+        if point == second { Ok(selection.clone()) } else { Ok(empty.clone()) }
+    };
+    let rejected = run_with_detector(&deps, &source, &selection, &replay, &progress(), Some(&still_present)).unwrap();
+    assert_eq!(rejected.attempts.len(), 2);
+    assert!(!rejected.accepted);
+    assert_eq!(rejected.image, source);
+    let result = publish(&deps.library, parent.id, None, replay, rejected, None, &progress()).unwrap();
+    assert_eq!(result["status"], "to_check");
+    let work = result["work"].as_str().unwrap();
+    assert_eq!(library::read_pixels(&deps.library.image(work).unwrap(), 4).unwrap(), source);
+}
+
+#[tokio::test]
+async fn whole_context_preserves_a_single_edge_pixel_at_native_resolution() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, engine) = deps(root.path(), true, false);
+    engine.max_pixels.store(4096, Ordering::SeqCst);
+    let source = Pixels::filled(1, 8192, 4, 64);
+    let mut data = vec![0; source.height as usize];
+    data[1] = 255;
+    let selection = Mask::new(source.width, source.height, data).unwrap();
+    let mut fill = spec(RegionOperation::Fill, 0);
+    fill.settings.context = RegionContext::Whole;
+    fill.settings.expansion = 0;
+    fill.settings.blend = 0;
+
+    let output = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
+    assert!(output.accepted, "{:?}", output.attempts);
+    let requests = engine.requests.lock().unwrap();
+    let [request] = requests.as_slice() else { panic!("expected one native request") };
+    assert_eq!(request.operation, Operation::Fill);
+    assert_eq!((request.width, request.height), (64, 64));
+    let native_mask = &request.mask.as_ref().unwrap().image.data;
+    assert_eq!(&native_mask[..64], &[255; 64]);
+    assert!(native_mask[64..].iter().all(|&value| value == 0));
+    assert_eq!(output.image.pixel(0, 1), [64, 64, 64, 255]);
+    let redraw = area(&selection, &(&fill.settings).into());
+    assert!(untouched_outside(&source, &output.image, &redraw).unwrap().passed);
+}
+
+#[tokio::test]
+async fn full_selection_stitches_generated_colour_without_a_ring() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, _) = deps(root.path(), true, false);
+    let source = Pixels::filled(NATIVE_SIDE, NATIVE_SIDE, 4, 64);
+    let selection = Mask::new(NATIVE_SIDE, NATIVE_SIDE, vec![255; (NATIVE_SIDE * NATIVE_SIDE) as usize]).unwrap();
+    let mut fill = spec(RegionOperation::Fill, 0);
+    fill.options.prompt = "two contrasting panes".into();
+
+    let output = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
+    assert!(output.accepted, "{:?}", output.attempts);
+    assert_eq!(output.image.pixel(0, 0), [125, 125, 125, 255]);
+    assert_eq!(output.image.pixel(NATIVE_SIDE - 1, NATIVE_SIDE - 1), [210, 210, 210, 255]);
 }
 
 #[tokio::test]
@@ -396,6 +514,38 @@ async fn marked_reference_preserves_pressure_in_expansion_and_stitch() {
 }
 
 #[tokio::test]
+async fn marked_reference_keeps_thin_graded_strokes_and_their_expansion_when_reduced() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, engine) = deps(root.path(), false, true);
+    let side = NATIVE_SIDE * 2;
+    let source = Pixels::filled(side, side, 4, 64);
+    let mut data = vec![0; (side * side) as usize];
+    let row = (100 * side) as usize;
+    data[row + 100..row + 104].fill(64);
+    data[row + 120..row + 124].fill(128);
+    let selection = Mask::new(side, side, data).unwrap();
+    let mut fill = spec(RegionOperation::Fill, 0);
+    fill.settings.context = RegionContext::Whole;
+    fill.settings.expansion = 1;
+    fill.settings.blend = 0;
+
+    let output = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
+    assert!(output.accepted, "{:?}", output.attempts);
+    let requests = engine.requests.lock().unwrap();
+    let [request] = requests.as_slice() else { panic!("expected one marked-reference request") };
+    assert_eq!(request.operation, Operation::Edit);
+    assert_eq!((request.width, request.height), (NATIVE_SIDE, NATIVE_SIDE));
+    assert_eq!(request.seed, 7);
+    assert!(request.prompt.contains("Fainter magenta"));
+    let marked = &request.references[0].image;
+    assert_eq!(marked.pixel(50, 50), [112, 48, 112]);
+    assert_eq!(marked.pixel(60, 50), [160, 32, 160]);
+    assert_eq!(marked.pixel(49, 50), [112, 48, 112]);
+    assert_eq!(marked.pixel(59, 50), [160, 32, 160]);
+    assert_eq!(marked.pixel(48, 50), [64; 3]);
+}
+
+#[tokio::test]
 async fn refuses_invalid_input_and_missing_paths_before_run() {
     let root = tempfile::tempdir().unwrap();
     let (no_edit, engine) = deps(root.path(), false, false);
@@ -411,18 +561,9 @@ async fn refuses_invalid_input_and_missing_paths_before_run() {
     assert_eq!(error(&deps, &source, &selection, &spec(RegionOperation::Remove, 0)), "region_detector_unavailable");
     let empty = Mask::new(SIDE, SIDE, vec![0; (SIDE * SIDE) as usize]).unwrap();
     let small = Mask::new(1, 1, vec![255]).unwrap();
-    let full = Mask::new(SIDE, SIDE, vec![255; (SIDE * SIDE) as usize]).unwrap();
     assert_eq!(error(&deps, &source, &empty, &fill), "region_empty_selection");
     assert_eq!(error(&deps, &source, &small, &fill), "region_size_mismatch");
-    assert_eq!(error(&deps, &source, &full, &fill), "region_too_small");
     assert_eq!(Mask::new(2, 2, vec![255]).unwrap_err().code, "region_size_mismatch");
-    let narrow = Pixels::filled(1, SIDE, 4, 64);
-    let mut coverage = vec![0; SIDE as usize];
-    coverage[128] = 255;
-    let narrow_mask = Mask::new(1, SIDE, coverage).unwrap();
-    let mut whole = fill.clone();
-    whole.settings.context = RegionContext::Whole;
-    assert_eq!(error(&deps, &narrow, &narrow_mask, &whole), "geometry_refused");
     let mut excessive = fill.clone();
     excessive.settings.softness = u32::MAX;
     assert_eq!(error(&deps, &source, &selection, &excessive), "region_invalid");
@@ -459,6 +600,7 @@ async fn disconnected_areas_run_on_the_original_and_failed_checks_reject_the_who
     let result = run_with_detector(&deps, &source, &selection, &spec, &progress(), Some(&still_present)).unwrap();
     assert!(!result.accepted);
     assert_eq!(result.image, source);
+    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Edit; 4]);
     assert_eq!(result.recipe["review"], json!({"step":"marked_reference","check":"removed","value":1.0,"limit":0.20}));
 }
 
@@ -485,11 +627,12 @@ async fn runtime_error_does_not_try_the_next_step_or_publish() {
 }
 
 #[tokio::test]
-async fn queued_geometry_error_keeps_requested_and_alternative_dimensions() {
+async fn queued_impossible_grid_reports_no_alternative() {
     let root = tempfile::tempdir().unwrap();
     let (deps, engine) = deps(root.path(), true, false);
+    engine.max_pixels.store(4095, Ordering::SeqCst);
     let work = deps.library.add(NewWork {
-        image: Pixels::filled(1, SIDE, 4, 64), shared_text: String::new(),
+        image: Pixels::filled(1, 8192, 4, 64), shared_text: String::new(),
         recipe: json!({ "model": MODEL }), prompt: "narrow source".into(), operation: "create".into(),
         origin: Origin {
             engine: ENGINE.into(), engine_version: "test".into(), model: MODEL.into(), family: "mock".into(),
@@ -497,18 +640,16 @@ async fn queued_geometry_error_keeps_requested_and_alternative_dimensions() {
         },
         timings: Timings::default(), parent: None, task: None, project: None, purpose: None,
     }).unwrap();
-    let mut data = vec![0; SIDE as usize];
-    data[128] = 255;
-    let selection = Mask::new(1, SIDE, data).unwrap();
+    let mut data = vec![0; 8192];
+    data[1] = 255;
+    let selection = Mask::new(1, 8192, data).unwrap();
     let mut spec = spec(RegionOperation::Fill, 0);
     spec.settings.context = RegionContext::Whole;
+    spec.settings.expansion = 0;
+    spec.settings.blend = 0;
     let job = enqueue_region(&deps, work.id, None, selection, spec).await.unwrap();
     let done = deps.jobs.wait(&job, 10).await.unwrap();
     assert_eq!(done["status"], "error", "{done}");
-    assert_eq!(done["error_details"], json!({
-        "code": "geometry_refused",
-        "requested": {"width": 8, "height": NATIVE_SIDE},
-        "alternative": {"width": 64, "height": NATIVE_SIDE},
-    }));
+    assert_eq!(done["error_details"], json!({ "code": "region_invalid" }));
     assert!(engine.calls.lock().unwrap().is_empty());
 }

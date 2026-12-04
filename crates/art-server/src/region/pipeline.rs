@@ -2,7 +2,7 @@ use std::path::Path;
 
 use art_engine_api::{
     CancelFlag, CancelKind, EngineError, Mask as EngineMask, MaskSupport, Operation, Pixels, Place, Progress,
-    Reference, Request, Sink, Source, Timings,
+    Reference, Request, Sink, SizeRule, Source, Timings,
 };
 use image::{imageops, ImageBuffer, Luma};
 use serde_json::{json, Value};
@@ -218,24 +218,25 @@ fn plan_areas(
 ) -> Result<Vec<PatchArea>, RegionError> {
     let settings = AreaSettings::from(&spec.settings);
     let defaults = &model.family.defaults;
-    let native_side = defaults.width.max(defaults.height);
     bounded((defaults.width, defaults.height))?;
+    let size = &model.family.size;
+    let multiple = size.multiple.max(1);
+    let min_side = size.min_side.max(1).checked_next_multiple_of(multiple)
+        .ok_or_else(|| RegionError::invalid("cut: model size grid exceeds the pixel dimension range"))?;
+    let max_side = size.max_side.min(MAX_SIDE) / multiple * multiple;
+    let max_pixels = if size.max_pixels == 0 { MAX_PIXELS } else { size.max_pixels.min(MAX_PIXELS) };
+    let grid = SizeRule { min_side, max_side, multiple, max_pixels };
+    if !grid.accepts(min_side, min_side) {
+        return Err(RegionError::invalid(format!(
+            "cut: no usable size on the model grid (min {min_side}, max {max_side}, step {multiple}, pixel limit {max_pixels})"
+        )));
+    }
+    let native_side = defaults.width.max(defaults.height).max(multiple);
     selections(selection, spec.settings.each_area)?.into_iter().map(|selection| {
         check_cancel()?;
         let redraw = area(&selection, &settings);
-        if !redraw.data().iter().zip(selection.data()).any(|(&inside, &picked)| inside != 0 && picked == 0) {
-            return Err(RegionError::too_small("area: redraw ring"));
-        }
-        let cut = plan_cut((source.width, source.height), &redraw, spec.settings.context.into(), native_side, model.family.size.multiple)?;
-        bounded(cut.target)?;
-        if !model.family.size.accepts(cut.target.0, cut.target.1) {
-            let (width, height) = model.family.size.nearest(cut.target.0, cut.target.1);
-            return Err(CreateError::from(EngineError::GeometryRefused {
-                family: model.family.id.clone(),
-                requested: art_engine_api::Geometry { width: cut.target.0, height: cut.target.1 },
-                alternative: art_engine_api::Geometry { width, height },
-            }).into());
-        }
+        let mut cut = plan_cut((source.width, source.height), &redraw, spec.settings.context.into(), native_side, multiple)?;
+        cut.target = grid.nearest(cut.target.0, cut.target.1);
         let bounds = redraw.bounds().ok_or_else(RegionError::empty_selection)?;
         let picked = cropped_mask(&selection, bounds)?;
         let redraw = cropped_mask(&redraw, bounds)?;
@@ -255,12 +256,31 @@ fn coverage(selection: &Mask, cut: &Cut, expansion: u32, step: Step) -> Result<P
         }
         Step::MarkedReference => dilated_data(selection, expansion, |nearest| picked[nearest]),
     };
-    let (width, height) = selection.size();
-    let mask = ImageBuffer::<Luma<u8>, _>::from_raw(width, height, data).expect("validated mask buffer");
-    let (x, y, width, height) = cut.rect;
-    let fragment = imageops::crop_imm(&mask, x, y, width, height);
+    let (left, top, cut_width, cut_height) = cut.rect;
     let (width, height) = cut.target;
-    let data = imageops::resize(&*fragment, width, height, imageops::FilterType::Nearest).into_raw();
+    let reduced_width = cut_width.min(width);
+    let reduced_height = cut_height.min(height);
+    let stride = selection.size().0 as usize;
+    // Each reduced cell retains the strongest coverage among the source pixels it overlaps.
+    let fragment = ImageBuffer::from_fn(reduced_width, reduced_height, |x, y| {
+        let x0 = left + x * cut_width / reduced_width;
+        let x1 = left + ((x + 1) * cut_width).div_ceil(reduced_width);
+        let y0 = top + y * cut_height / reduced_height;
+        let y1 = top + ((y + 1) * cut_height).div_ceil(reduced_height);
+        let mut strongest = 0;
+        for row in y0..y1 {
+            let offset = row as usize * stride;
+            for &value in &data[offset + x0 as usize..offset + x1 as usize] {
+                strongest = strongest.max(value);
+            }
+        }
+        Luma([strongest])
+    });
+    let data = if fragment.dimensions() == cut.target {
+        fragment.into_raw()
+    } else {
+        imageops::resize(&fragment, width, height, imageops::FilterType::Nearest).into_raw()
+    };
     if !data.iter().any(|&value| value != 0) {
         return Err(RegionError::too_small("mask: native resolution"));
     }
@@ -367,8 +387,8 @@ fn match_patch_colour(source: &Pixels, mut generated: Pixels, redraw: &Mask, pic
         }
         count += 1;
     }
+    let Some(background) = background else { return Ok(generated) };
     // A flat source ring only supplies a mean; zero contrast gain would erase the generated subject.
-    let background = background.ok_or_else(|| RegionError::too_small("area: redraw ring"))?;
     let shifts: [f64; 3] = std::array::from_fn(|channel| f64::from(background[channel]) - sums[channel] as f64 / f64::from(count));
     let (generated_pixels, _) = generated.data.as_chunks_mut::<4>();
     for (pixel, &covered) in generated_pixels.iter_mut().zip(redraw.data()) {
@@ -381,16 +401,11 @@ fn match_patch_colour(source: &Pixels, mut generated: Pixels, redraw: &Mask, pic
     Ok(generated)
 }
 
-fn merge_patch(
-    merged: &mut Pixels, overlay: &mut Pixels, stitched: &Pixels, matched: &Pixels,
-    patch: &PatchArea, best: &mut [f32],
-) {
+fn merge_patch(merged: &mut Pixels, stitched: &Pixels, patch: &PatchArea, best: &mut [f32]) {
     let (x, y, width, height) = patch.bounds;
     let width = width as usize;
     let (merged_pixels, _) = merged.data.as_chunks_mut::<4>();
-    let (overlay_pixels, _) = overlay.data.as_chunks_mut::<4>();
     let (stitched_pixels, _) = stitched.data.as_chunks::<4>();
-    let (matched_pixels, _) = matched.data.as_chunks::<4>();
     for row in 0..height as usize {
         let start = (y as usize + row) * merged.width as usize + x as usize;
         for column in 0..width {
@@ -401,9 +416,6 @@ fn merge_patch(
             let priority = if patch.picked.data()[index] != 0 { 2.0 + weight } else { weight };
             if priority > best[target] {
                 merged_pixels[target] = stitched_pixels[index];
-                let [r, g, b, alpha] = matched_pixels[index];
-                let alpha = (f32::from(alpha) * weight).round() as u8;
-                overlay_pixels[target] = if alpha == 0 { [0; 4] } else { [r, g, b, alpha] };
                 best[target] = priority;
             }
         }
@@ -454,16 +466,16 @@ fn run_with_detector(
     let settings = AreaSettings::from(&spec.settings);
     let entire_area = area(selection, &settings);
     let loras: Vec<_> = spec.options.loras.iter().map(|lora| (lora.asset.clone(), lora.weight)).collect();
-    let seed = spec.options.seed.map_or_else(create::new_seed, |seed| create::seed_of(seed, 0));
+    let base_seed = spec.options.seed.map_or_else(create::new_seed, |seed| create::seed_of(seed, 0));
     let mut engine_result = None;
     let mut timings = Timings::default();
     let mut attempts = Vec::new();
-    let mut candidate = None;
+    let mut accepted_image = None;
     let mut sink = RegionProgress { progress, pass: 0, passes: patches.len() * ladder.len(), step: ladder[0] };
-    for step in ladder {
+    for (index, step) in ladder.into_iter().enumerate() {
+        let seed = create::seed_of(base_seed, index as u32);
         sink.step = step;
         let mut merged = source.clone();
-        let mut overlay = Pixels::filled(source.width, source.height, 4, 0);
         let mut best = vec![0.0; selection.data().len()];
         for patch in &patches {
             check_cancel()?;
@@ -487,7 +499,7 @@ fn run_with_detector(
             let generated = redraw_pixels(output.image, &patch.cut, patch.bounds)?;
             let matched = match_patch_colour(&original, generated, &patch.redraw, &patch.picked)?;
             let stitched = stitch(&original, &matched, &patch.weights)?;
-            merge_patch(&mut merged, &mut overlay, &stitched, &matched, patch, &mut best);
+            merge_patch(&mut merged, &stitched, patch, &mut best);
             sink.pass += 1;
         }
         let mut checks = Vec::new();
@@ -515,14 +527,14 @@ fn run_with_detector(
         let passed = checks.iter().all(|check| check.passed);
         attempts.push(RegionAttempt { step: step.name(), checks });
         if passed {
-            candidate = Some((merged, overlay));
+            accepted_image = Some(merged);
             break;
         }
     }
     check_cancel()?;
-    let accepted = candidate.is_some();
+    let accepted = accepted_image.is_some();
     let mut options = spec.options.clone();
-    options.seed = Some(seed);
+    options.seed = Some(base_seed);
     options.steps = Some(options.steps.unwrap_or(model.family.defaults.steps));
     let mut recipe = json!({
         "kind": "region_edit",
@@ -542,11 +554,8 @@ fn run_with_detector(
         engine: model.model.engine, engine_version, model: spec.options.model.clone(), family: model.family.id,
         place: match model.place { Place::Local => "local", Place::Cloud => "cloud" }.into(), seed, settings,
     };
-    let (image, overlay) = match candidate {
-        Some((image, overlay)) => (image, Some(overlay)),
-        None => (source.clone(), None),
-    };
-    Ok(RegionRun { image, overlay, accepted, attempts, recipe, origin, timings })
+    let image = accepted_image.unwrap_or_else(|| source.clone());
+    Ok(RegionRun { image, accepted, attempts, recipe, origin, timings })
 }
 
 pub(crate) async fn enqueue_region(
@@ -632,28 +641,6 @@ fn publish(
     if jobs::current().is_some_and(|job| job.is_cancelled()) {
         return Err(CreateError::from(EngineError::Cancelled).into());
     }
-    let overlay = if run.accepted {
-        let pixels = run.overlay.take().ok_or_else(|| RegionError::failed("overlay"))?;
-        require_rgba(&pixels)?;
-        require_size((pixels.width, pixels.height), (run.image.width, run.image.height))?;
-        let mut png = std::io::Cursor::new(Vec::new());
-        image::write_buffer_with_format(
-            &mut png, &pixels.data, pixels.width, pixels.height, image::ColorType::Rgba8, image::ImageFormat::Png,
-        ).map_err(|error| LibraryError::Image(error.to_string()))?;
-        let input = library.add_input(png.get_ref())?;
-        let path = library.input(&input.id)?;
-        let saved = std::fs::read(&path).map_err(|error| LibraryError::Io(format!("{}: {error}", path.display())))?;
-        if &saved != png.get_ref() {
-            return Err(RegionError::failed(format!("overlay: {}", input.id)));
-        }
-        run.recipe["overlay"] = json!(input);
-        if jobs::current().is_some_and(|job| job.is_cancelled()) {
-            return Err(CreateError::from(EngineError::Cancelled).into());
-        }
-        Some(input)
-    } else {
-        None
-    };
     run.recipe["source_work"] = json!(source_work);
     let prompt = spec.options.prompt;
     let work = library.add(NewWork {
@@ -664,9 +651,6 @@ fn publish(
     let status = if run.accepted { "accepted" } else { "to_check" };
     crate::app::publish(json!({ "changed": "works", "work": work.id, "task": work.task, "purpose": work.purpose }));
     let mut result = json!({ "work": work.id, "work_id": work.id, "status": status, "attempts": run.attempts });
-    if let Some(overlay) = overlay {
-        result["overlay"] = json!({ "id": overlay.id, "width": overlay.width, "height": overlay.height, "work_id": work.id });
-    }
     if work.task.is_some() {
         result["seed"] = json!(work.origin.seed);
         result["width"] = json!(work.width);
