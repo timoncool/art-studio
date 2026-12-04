@@ -137,6 +137,7 @@ dependencies = [
  "art-engine-mock",
  "art-engine-sdcpp",
  "art-engine-testkit",
+ "art-trainer",
  "async-stream",
  "axum",
  "base64",

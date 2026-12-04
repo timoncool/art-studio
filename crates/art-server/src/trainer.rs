@@ -3,6 +3,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+#[cfg(test)]
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -13,7 +14,9 @@ use uuid::Uuid;
 use crate::assets::{self, Assets, Install, Origin, Pictures, Place};
 use crate::catalog::Kind;
 
+#[cfg(test)]
 const MAX_STEPS: u32 = 1000;
+#[cfg(test)]
 const MAX_QUEUE: usize = 32;
 const MAX_DATASETS_BYTES: usize = 16 * 1024 * 1024;
 
@@ -24,6 +27,20 @@ pub(crate) enum Error {
     Conflict,
     Storage(String),
     ArtifactMissing,
+    Unavailable,
+}
+
+impl Error {
+    pub(crate) fn code(&self) -> &'static str {
+        match self {
+            Self::Invalid => "trainer_invalid",
+            Self::Missing => "trainer_missing",
+            Self::Conflict => "trainer_conflict",
+            Self::Storage(_) => "trainer_storage",
+            Self::ArtifactMissing => "trainer_artifact_missing",
+            Self::Unavailable => "trainer_unavailable",
+        }
+    }
 }
 
 fn storage(error: impl std::fmt::Display) -> Error {
@@ -182,6 +199,7 @@ pub(crate) struct JobSnapshot {
 
 struct Job {
     _dataset: Dataset,
+    #[cfg(test)]
     checkpoint_every: u32,
     progress: watch::Sender<JobSnapshot>,
 }
@@ -190,6 +208,7 @@ struct Job {
 struct Jobs {
     queue: VecDeque<Uuid>,
     by_id: BTreeMap<Uuid, Job>,
+    #[cfg(test)]
     draining: bool,
 }
 
@@ -328,7 +347,47 @@ impl TrainerService {
             .subscribe())
     }
 
-    pub(crate) fn enqueue(self: &Arc<Self>, request: JobRequest) -> Result<JobSnapshot, Error> {
+    pub(crate) fn enqueue(self: &Arc<Self>, _request: JobRequest) -> Result<JobSnapshot, Error> {
+        #[cfg(test)]
+        if let Some(gate) = &self.gate {
+            return self.enqueue_mock(_request, gate);
+        }
+        Err(Error::Unavailable)
+    }
+
+    pub(crate) fn cancel(&self, id: Uuid) -> Result<JobSnapshot, Error> {
+        let mut jobs = self.jobs.lock().map_err(storage)?;
+        let job = jobs.by_id.get(&id).ok_or(Error::Missing)?;
+        let mut snapshot = job.progress.borrow().clone();
+        if snapshot.state.terminal() {
+            return Err(Error::Conflict);
+        }
+        snapshot.state = JobState::Cancelled;
+        job.progress.send_replace(snapshot.clone());
+        jobs.queue.retain(|queued| *queued != id);
+        Ok(snapshot)
+    }
+
+    pub(crate) fn resume(
+        self: &Arc<Self>,
+        _id: Uuid,
+        _request: ResumeRequest,
+    ) -> Result<JobSnapshot, Error> {
+        #[cfg(test)]
+        if let Some(gate) = &self.gate {
+            return self.resume_mock(_id, _request, gate);
+        }
+        Err(Error::Unavailable)
+    }
+}
+
+#[cfg(test)]
+impl TrainerService {
+    fn enqueue_mock(
+        self: &Arc<Self>,
+        request: JobRequest,
+        gate: &Arc<tokio::sync::Semaphore>,
+    ) -> Result<JobSnapshot, Error> {
         if !(1..=MAX_STEPS).contains(&request.steps)
             || !(1..=request.steps).contains(&request.checkpoint_every)
         {
@@ -359,27 +418,15 @@ impl TrainerService {
                 progress: watch::channel(snapshot.clone()).0,
             },
         );
-        self.queue(&mut jobs, snapshot.id);
+        self.queue(&mut jobs, snapshot.id, gate);
         Ok(snapshot)
     }
 
-    pub(crate) fn cancel(&self, id: Uuid) -> Result<JobSnapshot, Error> {
-        let mut jobs = self.jobs.lock().map_err(storage)?;
-        let job = jobs.by_id.get(&id).ok_or(Error::Missing)?;
-        let mut snapshot = job.progress.borrow().clone();
-        if snapshot.state.terminal() {
-            return Err(Error::Conflict);
-        }
-        snapshot.state = JobState::Cancelled;
-        job.progress.send_replace(snapshot.clone());
-        jobs.queue.retain(|queued| *queued != id);
-        Ok(snapshot)
-    }
-
-    pub(crate) fn resume(
+    fn resume_mock(
         self: &Arc<Self>,
         id: Uuid,
         request: ResumeRequest,
+        gate: &Arc<tokio::sync::Semaphore>,
     ) -> Result<JobSnapshot, Error> {
         let mut jobs = self.jobs.lock().map_err(storage)?;
         if jobs.queue.len() >= MAX_QUEUE {
@@ -406,20 +453,21 @@ impl TrainerService {
         snapshot.checkpoints.retain(|saved| *saved <= step);
         // Old subscribers retain the terminal snapshot for the old attempt.
         job.progress = watch::channel(snapshot.clone()).0;
-        self.queue(&mut jobs, id);
+        self.queue(&mut jobs, id, gate);
         Ok(snapshot)
     }
 
-    fn queue(self: &Arc<Self>, jobs: &mut Jobs, id: Uuid) {
+    fn queue(self: &Arc<Self>, jobs: &mut Jobs, id: Uuid, gate: &Arc<tokio::sync::Semaphore>) {
         jobs.queue.push_back(id);
         if !jobs.draining {
             jobs.draining = true;
             let service = Arc::clone(self);
-            tokio::spawn(async move { service.work().await });
+            let gate = Arc::clone(gate);
+            tokio::spawn(async move { service.work_mock(&gate).await });
         }
     }
 
-    async fn work(&self) {
+    async fn work_mock(&self, gate: &tokio::sync::Semaphore) {
         loop {
             let (id, attempt) = {
                 let Ok(mut jobs) = self.jobs.lock() else {
@@ -437,7 +485,7 @@ impl TrainerService {
                 (id, attempt)
             };
             loop {
-                self.wait_step().await;
+                gate.acquire().await.expect("test gate open").forget();
                 let Ok(jobs) = self.jobs.lock() else { return };
                 let job = &jobs.by_id[&id];
                 let mut snapshot = job.progress.borrow().clone();
@@ -462,23 +510,50 @@ impl TrainerService {
             }
         }
     }
-
-    async fn wait_step(&self) {
-        #[cfg(test)]
-        if let Some(gate) = &self.gate {
-            gate.acquire().await.expect("test gate open").forget();
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
 }
 
+#[cfg(test)]
 fn loss(step: u32) -> f64 {
     1.0 / (f64::from(step) + 1.0)
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_without_runner {
+    use super::*;
+
+    #[test]
+    fn enqueue_and_resume_refuse_without_creating_a_job() {
+        let root = tempfile::tempdir().unwrap();
+        let service = Arc::new(TrainerService::new(root.path().to_owned()));
+        let dataset = service
+            .put_dataset(
+                None,
+                DatasetInput {
+                    name: "subject".into(),
+                    items: vec![DatasetItem {
+                        image: "sample.png".into(),
+                        caption: "subject".into(),
+                    }],
+                },
+            )
+            .unwrap();
+        let result = service.enqueue(JobRequest {
+            dataset_id: dataset.id,
+            steps: 3,
+            checkpoint_every: 1,
+        });
+
+        assert!(matches!(result, Err(error) if error.code() == "trainer_unavailable"));
+        let result = service.resume(Uuid::new_v4(), ResumeRequest::default());
+        assert!(matches!(result, Err(error) if error.code() == "trainer_unavailable"));
+        assert!(service.jobs().unwrap().is_empty());
+        let reopened = TrainerService::new(root.path().to_owned());
+        assert_eq!(reopened.dataset(dataset.id).unwrap().name, "subject");
+    }
+}
 
 impl TrainerService {
     pub(crate) fn register(
@@ -699,7 +774,8 @@ fn copy_checkpoint(source: &mut File, destination: &mut File) -> Result<(String,
         return Err(Error::Invalid);
     }
     destination.rewind().map_err(storage)?;
-    Ok((format!("{:x}", sha.finalize()), bytes))
+    let sha256 = sha.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok((sha256, bytes))
 }
 
 fn validate_lora(path: &Path, bytes: u64) -> Result<(), Error> {

@@ -10,6 +10,7 @@ art-engine-api = { path = "../art-engine-api" }
 art-engine-cloud = { path = "../art-engine-cloud" }
 art-engine-mock = { path = "../art-engine-mock" }
 art-engine-sdcpp = { path = "../art-engine-sdcpp" }
+art-trainer = { path = "../art-trainer" }
 vs-providers = { git = "https://github.com/timoncool/videosos", rev = "03eabb3d4dbcaa345d81ce196e9c8b7ec7264c8a" }
 tempfile = "3"
 trash = "5"

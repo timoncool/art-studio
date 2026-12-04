@@ -32,6 +32,8 @@ mod prompts;
 mod runs;
 mod setup;
 mod text_mask;
+#[expect(dead_code, reason = "trainer endpoints are not wired yet")]
+mod trainer;
 mod upscale;
 #[cfg(test)]
 mod test_env;
