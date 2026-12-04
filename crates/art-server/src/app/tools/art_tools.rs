@@ -503,10 +503,14 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "vision_background",
-            description: "Return a white mask where the background may be edited. Fast and precise invert foreground; text selects the named background objects. Give text only in text mode.",
+            description: "By default returns {width,height,masks,union_input_id}, white where the background may be edited. Fast and precise invert foreground; text selects the named background objects. Give text only in text mode. With create_work: true (text mode only), name the objects to keep instead: their alpha is preserved and everything else becomes transparent. Returns {work_id,width,height} for a new RGBA PNG.",
             schema: || vision_schema(json!({
                 "mode": { "type": "string", "enum": ["fast", "precise", "text"] },
-                "text": vision_text_field()
+                "text": vision_text_field(),
+                "create_work": {
+                    "type": "boolean", "default": false,
+                    "description": "Set true only in text mode to name objects to keep and save a new transparent work instead of returning masks."
+                }
             }), &["source_work", "mode"]),
             call: |args| post("/vision/background".into(), args.clone()),
         },

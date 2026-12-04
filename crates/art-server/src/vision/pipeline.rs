@@ -1,10 +1,11 @@
 use std::{path::Path, sync::Arc};
 
-use image::{DynamicImage, ImageDecoder, ImageReader};
+use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use serde::Serialize;
+use serde_json::json;
 
 use super::*;
-use crate::library::Library;
+use crate::library::{Library, NewWork, Origin, Parent, Work};
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Selection {
@@ -61,6 +62,60 @@ impl Vision {
         store_masks(library, source.size(), vec![foreground], true)
     }
 
+    pub(crate) fn cutout(&self, library: &Library, id: &str, text: &str) -> Result<Work, VisionError> {
+        let text = validate_text(text)?;
+        let backend = self.backend(self.status.capabilities.text)?;
+        let original = library.get(id)?.work;
+        let mut rgba = read_image(library, id)?.into_rgba8();
+        let source = Source::from_rgba(&rgba);
+        let size = source.size();
+        let embedding = self.encode(backend, &source)?;
+        let scores = backend.text(&embedding, text)?;
+        if scores.len() > MAX_MASKS {
+            return Err(VisionError::failed("mask count"));
+        }
+
+        let mut keep = vec![false; rgba.len() / 4];
+        for MaskScores(mut grid) in scores {
+            for (keep, covered) in keep.iter_mut().zip(registered_mask(&mut grid, size)?) {
+                *keep |= covered;
+            }
+        }
+        let mut visible = false;
+        for (pixel, keep) in rgba.pixels_mut().zip(keep) {
+            if keep {
+                visible |= pixel[3] != 0;
+            } else {
+                pixel[3] = 0;
+            }
+        }
+        if !visible {
+            return Err(VisionError::invalid("selection has no visible pixels"));
+        }
+
+        library.add(NewWork {
+            image: Pixels { width: size.0, height: size.1, channels: 4, data: rgba.into_raw() },
+            shared_text: text.into(),
+            recipe: json!({ "source_work": id, "mode": "text", "text": text, "create_work": true }),
+            prompt: text.into(),
+            operation: "vision_background".into(),
+            origin: Origin {
+                engine: "vision".into(),
+                engine_version: backend.identity().into(),
+                model: String::new(),
+                family: "vision".into(),
+                place: "local".into(),
+                seed: 0,
+                settings: Default::default(),
+            },
+            timings: Default::default(),
+            parent: Some(Parent { work: original.id, relation: "edit".into() }),
+            task: None,
+            project: original.project,
+            purpose: None,
+        }).map_err(|_| VisionError::failed("cutout work storage"))
+    }
+
     pub(crate) fn depth(&self, library: &Library, id: &str, project_dir: &Path) -> Result<Depth, VisionError> {
         let backend = self.backend(self.status.capabilities.depth)?;
         let source = Source::read(library, id)?;
@@ -92,34 +147,46 @@ struct Source {
 
 impl Source {
     fn read(library: &Library, id: &str) -> Result<Self, VisionError> {
-        let path = library.image(id)?;
-        let reader = ImageReader::open(path).map_err(|_| VisionError::failed("source_work"))?;
-        let decoder = reader.into_decoder().map_err(|_| VisionError::failed("source_work"))?;
-        let (width, height) = decoder.dimensions();
-        if pixel_count(width, height).is_none() {
-            return Err(VisionError::invalid("source_work (4096 × 4096 max)"));
-        }
-        let image = DynamicImage::from_decoder(decoder).map_err(|_| VisionError::failed("source_work"))?;
-        let data = if image.color().has_alpha() {
-            let rgba = image.into_rgba8();
-            let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
-            for pixel in rgba.pixels() {
-                let [red, green, blue, alpha] = pixel.0;
-                let alpha = u16::from(alpha);
-                rgb.extend([red, green, blue].map(|channel| ((u16::from(channel) * alpha + 127) / 255) as u8));
-            }
-            rgb
+        let image = read_image(library, id)?;
+        let source = if image.color().has_alpha() {
+            Self::from_rgba(&image.into_rgba8())
         } else {
-            image.into_rgb8().into_raw()
+            let rgb = image.into_rgb8();
+            Self::from_rgb_data(rgb.width(), rgb.height(), rgb.into_raw())
         };
+        Ok(source)
+    }
+
+    fn from_rgba(rgba: &RgbaImage) -> Self {
+        let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
+        for pixel in rgba.pixels() {
+            let [red, green, blue, alpha] = pixel.0;
+            let alpha = u16::from(alpha);
+            rgb.extend([red, green, blue].map(|channel| ((u16::from(channel) * alpha + 127) / 255) as u8));
+        }
+        Self::from_rgb_data(rgba.width(), rgba.height(), rgb)
+    }
+
+    fn from_rgb_data(width: u32, height: u32, data: Vec<u8>) -> Self {
         let hash = blake3::Hasher::new()
             .update(&width.to_le_bytes()).update(&height.to_le_bytes()).update(&data).finalize();
-        Ok(Self { pixels: Pixels { width, height, channels: 3, data }, hash })
+        Self { pixels: Pixels { width, height, channels: 3, data }, hash }
     }
 
     fn size(&self) -> (u32, u32) {
         (self.pixels.width, self.pixels.height)
     }
+}
+
+fn read_image(library: &Library, id: &str) -> Result<DynamicImage, VisionError> {
+    let path = library.image(id)?;
+    let reader = ImageReader::open(path).map_err(|_| VisionError::failed("source_work"))?;
+    let decoder = reader.into_decoder().map_err(|_| VisionError::failed("source_work"))?;
+    let (width, height) = decoder.dimensions();
+    if pixel_count(width, height).is_none() {
+        return Err(VisionError::invalid("source_work (4096 × 4096 max)"));
+    }
+    DynamicImage::from_decoder(decoder).map_err(|_| VisionError::failed("source_work"))
 }
 
 pub(super) fn validate_geometry((width, height): (u32, u32), points: &[Point], area: Option<BoxPrompt>) -> Result<(), VisionError> {
@@ -164,22 +231,12 @@ pub(super) fn store_masks(library: &Library, size: (u32, u32), scores: Vec<MaskS
     let mut rendered = Vec::with_capacity(scores.len());
     let mut union: Option<Vec<u8>> = None;
     for MaskScores(mut grid) in scores {
-        validate_grid(grid.width, grid.height, &grid.values)?;
-        // Accept at most two f32 epsilons of rounding noise from a normalized adapter.
-        const NOISE: f32 = 2.0 * f32::EPSILON;
-        if grid.values.iter().any(|value| !(-NOISE..=1.0 + NOISE).contains(value)) {
-            return Err(VisionError::failed("mask scores"));
-        }
-        for value in &mut grid.values {
-            *value = value.clamp(0.0, 1.0);
-        }
         let mut mask = Vec::with_capacity(size.0 as usize * size.1 as usize);
         let mut left = size.0;
         let mut top = size.1;
         let mut right = 0;
         let mut bottom = 0;
-        for (index, value) in registered(&grid, size).enumerate() {
-            let covered = value >= 0.5;
+        for (index, covered) in registered_mask(&mut grid, size)?.enumerate() {
             if covered == invert {
                 mask.push(0);
                 continue;
@@ -214,6 +271,19 @@ pub(super) fn store_masks(library: &Library, size: (u32, u32), scores: Vec<MaskS
     }).collect::<Result<_, VisionError>>()?;
     let union_input_id = union.as_deref().map(store).transpose()?;
     Ok(Selection { width: size.0, height: size.1, masks, union_input_id })
+}
+
+fn registered_mask(grid: &mut Grid, size: (u32, u32)) -> Result<impl Iterator<Item = bool> + '_, VisionError> {
+    validate_grid(grid.width, grid.height, &grid.values)?;
+    // Accept at most two f32 epsilons of rounding noise from a normalized adapter.
+    const NOISE: f32 = 2.0 * f32::EPSILON;
+    if grid.values.iter().any(|value| !(-NOISE..=1.0 + NOISE).contains(value)) {
+        return Err(VisionError::failed("mask scores"));
+    }
+    for value in &mut grid.values {
+        *value = value.clamp(0.0, 1.0);
+    }
+    Ok(registered(grid, size).map(|value| value >= 0.5))
 }
 
 pub(super) fn depth_png(depth: DepthScores, size: (u32, u32)) -> Result<Vec<u8>, VisionError> {

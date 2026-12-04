@@ -6,7 +6,11 @@ use axum::{
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-use crate::{build_router, library::tests::new_work, AppState};
+use crate::{
+    build_router,
+    library::{tests::new_work, Query},
+    AppState,
+};
 
 async fn request(router: &Router, method: Method, path: &str, body: Value) -> (StatusCode, Value) {
     let request = Request::builder()
@@ -123,6 +127,15 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
             let description = tool["inputSchema"]["properties"]["text"]["description"].as_str().unwrap();
             assert!(description.contains(&format!("{} UTF-8 bytes", crate::vision::MAX_TEXT_BYTES)));
         }
+        if name == "vision_background" {
+            let schema = &tool["inputSchema"];
+            assert_eq!(schema["properties"]["create_work"]["type"], "boolean");
+            assert_eq!(schema["properties"]["create_work"]["default"], false);
+            assert!(!schema["required"].as_array().unwrap().contains(&json!("create_work")));
+            let description = tool["description"].as_str().unwrap();
+            assert!(description.contains("{width,height,masks,union_input_id}"));
+            assert!(description.contains("{work_id,width,height}"));
+        }
     }
     let (status, called) = request(&router, Method::POST, "/mcp", json!({
         "jsonrpc":"2.0","id":2,"method":"tools/call",
@@ -131,4 +144,117 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(called["result"]["isError"], false, "{called}");
     assert_eq!(called["result"]["structuredContent"]["union_input_id"], selected["union_input_id"], "{called}");
+}
+
+#[tokio::test]
+async fn text_background_creates_a_cutout_only_with_visible_matches() {
+    const CHILD: &str = "ART_TEST_VISION_CUTOUT_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        for mock in ["1", "0"] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "app::vision_api::tests::text_background_creates_a_cutout_only_with_visible_matches", "--nocapture"])
+                .env(CHILD, "1")
+                .env("ART_STUDIO_MOCK_ENGINE", mock)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(), "mock={mock}\n{}\n{}",
+                String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let library = state.library.clone();
+    let mut original = new_work("cutout source", 0);
+    original.image = art_engine_api::Pixels::new(4, 1, 4, vec![
+        255, 50, 20, 128,
+        0, 0, 0, 255,
+        20, 200, 40, 255,
+        90, 80, 70, 0,
+    ]).unwrap();
+    let source = library.add(original).unwrap().id;
+    let source_path = library.image(&source).unwrap();
+    let before = std::fs::read(&source_path).unwrap();
+    let router = build_router(state);
+    let path = "/vision/background";
+    let cutout = json!({"source_work":source,"mode":"text","text":"cat","create_work":true});
+    let query = Query { limit: 10, ..Default::default() };
+
+    if std::env::var_os("ART_STUDIO_MOCK_ENGINE").is_some_and(|value| value == "0") {
+        let (status, body) = request(&router, Method::POST, path, cutout).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(body["error"], "vision_unavailable");
+        assert_eq!(library.list(&query).unwrap().works.len(), 1);
+        assert_eq!(std::fs::read(&source_path).unwrap(), before);
+        return;
+    }
+
+    for body in [
+        json!({"source_work":source,"mode":"text","create_work":true}),
+        json!({"source_work":source,"mode":"text","text":"  ","create_work":true}),
+        json!({"source_work":source,"mode":"text","text":"dog","create_work":true}),
+        json!({"source_work":source,"mode":"fast","create_work":true}),
+    ] {
+        let (status, body) = request(&router, Method::POST, path, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"], "vision_invalid");
+    }
+    let (status, mask) = request(&router, Method::POST, "/vision/text", json!({"source_work":source,"text":"cat"})).await;
+    assert_eq!(status, StatusCode::OK, "{mask}");
+    let mask_args = json!({"source_work":source,"mode":"text","text":"cat"});
+    for args in [
+        mask_args.clone(),
+        json!({"source_work":source,"mode":"text","text":"cat","create_work":false}),
+    ] {
+        let (status, background) = request(&router, Method::POST, path, args).await;
+        assert_eq!(status, StatusCode::OK, "{background}");
+        assert_eq!(background, mask);
+    }
+    let (status, called) = request(&router, Method::POST, "/mcp", json!({
+        "jsonrpc":"2.0","id":1,"method":"tools/call",
+        "params":{"name":"vision_background","arguments":mask_args}
+    })).await;
+    assert_eq!(status, StatusCode::OK, "{called}");
+    assert_eq!(called["result"]["isError"], false, "{called}");
+    assert_eq!(called["result"]["structuredContent"], mask);
+    assert_eq!(library.list(&query).unwrap().works.len(), 1);
+
+    let (status, http_work) = request(&router, Method::POST, path, cutout.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{http_work}");
+    assert_eq!(library.list(&query).unwrap().works.len(), 2);
+
+    let (status, called) = request(&router, Method::POST, "/mcp", json!({
+        "jsonrpc":"2.0","id":2,"method":"tools/call",
+        "params":{"name":"vision_background","arguments":cutout}
+    })).await;
+    assert_eq!(status, StatusCode::OK, "{called}");
+    assert_eq!(called["result"]["isError"], false, "{called}");
+    let mcp_work = &called["result"]["structuredContent"];
+    assert_ne!(http_work["work_id"], mcp_work["work_id"]);
+
+    for result in [&http_work, mcp_work] {
+        let id = result["work_id"].as_str().unwrap();
+        assert_ne!(id, source.as_str());
+        assert_eq!(*result, json!({"work_id":id,"width":4,"height":1}));
+        let work = library.get(id).unwrap().work;
+        assert_eq!(work.parent.unwrap().work, source);
+        assert_eq!(work.recipe, cutout);
+        assert_eq!(work.origin.engine, "vision");
+        assert!(work.origin.engine_version.starts_with("fixture:"));
+        let image_path = library.image(id).unwrap();
+        assert_eq!(image_path.extension().unwrap(), "png");
+        let image = image::open(image_path).unwrap();
+        assert_eq!(image.color(), image::ColorType::Rgba8);
+        assert_eq!(image.into_rgba8().into_raw(), vec![
+            255, 50, 20, 128,
+            0, 0, 0, 0,
+            20, 200, 40, 255,
+            90, 80, 70, 0,
+        ]);
+    }
+    assert_eq!(library.list(&query).unwrap().works.len(), 3);
+    assert_eq!(std::fs::read(source_path).unwrap(), before);
 }

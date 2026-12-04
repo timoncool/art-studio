@@ -215,14 +215,18 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   in order and negative points exclude them.
 - `vision_text` (`POST /vision/text`): give `source_work` and nonblank `text` (up to 512 UTF-8 bytes).
 - `vision_background` (`POST /vision/background`): give `source_work` and `mode` (`fast`, `precise`, or
-  `text`). Fast and precise invert the foreground; text selects the named objects as background and requires
-  `text`, which is otherwise refused.
+  `text`). Omit `create_work` or set it to `false` to get masks: fast and precise invert the foreground;
+  text selects the named objects as background. Give `text` only in text mode, where it is required.
+  Both the tool and HTTP route accept `create_work: true` only in text mode. In this case, name the objects
+  to **keep**: their original alpha is preserved and everything else becomes transparent. The response is
+  `{work_id,width,height}` for a new RGBA PNG; the source is unchanged. Blank text or an empty visible
+  selection returns `vision_invalid`; an unavailable text backend returns `vision_unavailable`.
 - `vision_depth` (`POST /vision/depth`): give `source_work` and an existing project `pid`. Returns
   `{input_id,width,height,cached}`. The deduplicated grayscale 16-bit PNG is relative depth (brighter is nearer),
   not a camera-distance measurement. The project cache is keyed by source pixels and backend revision.
 
 Sources must be library work IDs, at most 4096 pixels on either side. Transparent sources are composited over
-black before inference. Selection and background calls return
+black before inference. Selection and mask-only background calls return
 `{width,height,masks:[{input_id,bounds:{x,y,width,height}}],union_input_id}`. The count is the length of
 `masks`; each input is an 8-bit PNG, white where selected. With no matches, `masks` is empty and
 `union_input_id` is null. Use `input_image` to read the result or the union as a region edit's `mask_input`.

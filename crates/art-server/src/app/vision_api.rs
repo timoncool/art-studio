@@ -5,6 +5,7 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::json;
 
 use super::{carry, fail::Fail, http::refuse, projects_api, Localize};
 use crate::{
@@ -37,6 +38,15 @@ pub(super) struct Background {
     mode: BackgroundMode,
     #[serde(default, deserialize_with = "optional")]
     text: Option<String>,
+    #[serde(default)]
+    create_work: bool,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum BackgroundAnswer<Mask> {
+    Mask(Mask),
+    Work { work_id: String, width: u32, height: u32 },
 }
 
 #[derive(Deserialize)]
@@ -112,8 +122,20 @@ pub(super) async fn text(State(state): State<AppState>, body: Result<Json<Text>,
 
 pub(super) async fn background(State(state): State<AppState>, body: Result<Json<Background>, JsonRejection>) -> Response {
     run(state, body, |state, request| {
-        state.vision.background(&state.library, &request.source_work, request.mode, request.text.as_deref())
-            .map_err(|error| Fail::of(failed(error)))
+        let result = if !request.create_work {
+            state.vision.background(&state.library, &request.source_work, request.mode, request.text.as_deref())
+                .map(BackgroundAnswer::Mask)
+        } else if request.mode != BackgroundMode::Text {
+            Err(VisionError::invalid("create_work / mode"))
+        } else if let Some(text) = &request.text {
+            state.vision.cutout(&state.library, &request.source_work, text).map(|work| {
+                super::publish(json!({ "changed": "works", "work": work.id }));
+                BackgroundAnswer::Work { work_id: work.id, width: work.width, height: work.height }
+            })
+        } else {
+            Err(VisionError::invalid("text"))
+        };
+        result.map_err(|error| Fail::of(failed(error)))
     }).await
 }
 
