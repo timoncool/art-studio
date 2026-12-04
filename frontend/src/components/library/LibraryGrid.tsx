@@ -1,6 +1,8 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { art, type WorkSummary } from "../../lib/art";
+import { interceptEscape } from "../../lib/escape";
+import { pageZoom } from "../../lib/uiScale";
 import { extendTo, NO_SELECTION, pick, selectAll, toggle, type Selection } from "../create/feedLogic";
 import LibraryGrouped from "./LibraryGrouped";
 import { exactPromptStacks } from "./libraryGrouping";
@@ -22,6 +24,101 @@ type LibraryGridProps = {
   locale: string;
   onFirstUp: () => void;
 };
+
+type Point = { x: number; y: number };
+type MarqueeSnapshot = { style: CSSProperties | null; hits: string[] };
+type MarqueeDrag = {
+  pointerId: number;
+  origin: Point;
+  start: Point;
+  pointer: Point;
+  moved: boolean;
+  frame: number;
+  snapshot: MarqueeSnapshot | null;
+};
+
+function intersect(a: DOMRect, b: DOMRect) {
+  const left = Math.max(a.left, b.left);
+  const top = Math.max(a.top, b.top);
+  const right = Math.min(a.right, b.right);
+  const bottom = Math.min(a.bottom, b.bottom);
+  return right > left && bottom > top ? new DOMRect(left, top, right - left, bottom - top) : null;
+}
+
+function subtract(rect: DOMRect, panel: DOMRect) {
+  const cut = intersect(rect, panel);
+  if (!cut) return [rect];
+  return [
+    new DOMRect(rect.left, rect.top, rect.width, cut.top - rect.top),
+    new DOMRect(rect.left, cut.bottom, rect.width, rect.bottom - cut.bottom),
+    new DOMRect(rect.left, cut.top, cut.left - rect.left, cut.height),
+    new DOMRect(cut.right, cut.top, rect.right - cut.right, cut.height),
+  ].filter(({ width, height }) => width > 0 && height > 0);
+}
+
+function measureMarquee(surface: HTMLDivElement, { origin, pointer }: MarqueeDrag, zoom: number): MarqueeSnapshot {
+  const rect = surface.getBoundingClientRect();
+  const viewport = surface.ownerDocument.documentElement;
+  const anchorX = rect.left + origin.x * zoom;
+  const anchorY = rect.top + origin.y * zoom;
+  const startX = Math.min(anchorX, pointer.x);
+  const startY = Math.min(anchorY, pointer.y);
+  let left = Math.max(0, rect.left, startX);
+  let top = Math.max(0, rect.top, startY);
+  let right = Math.min(viewport.clientWidth, rect.right, Math.max(startX + zoom, anchorX, pointer.x));
+  let bottom = Math.min(viewport.clientHeight, rect.bottom, Math.max(startY + zoom, anchorY, pointer.y));
+  const screen = surface.closest<HTMLElement>(".lb-screen");
+  if (screen) {
+    const screenRect = screen.getBoundingClientRect();
+    const screenLeft = screenRect.left + screen.clientLeft * zoom;
+    const screenTop = screenRect.top + screen.clientTop * zoom;
+    left = Math.max(left, screenLeft);
+    top = Math.max(top, screenTop);
+    right = Math.min(right, screenLeft + screen.clientWidth * zoom);
+    bottom = Math.min(bottom, screenTop + screen.clientHeight * zoom);
+  }
+  if (right <= left || bottom <= top) return { style: null, hits: [] };
+
+  const bounds = new DOMRect(left, top, right - left, bottom - top);
+  let exposed = [bounds];
+  for (const panel of [screen?.querySelector(".lb-batch"), surface.ownerDocument.querySelector(".qu-panel")]) {
+    if (!panel) continue;
+    const panelRect = panel.getBoundingClientRect();
+    exposed = exposed.flatMap((region) => subtract(region, panelRect));
+  }
+  if (exposed.length === 0) return { style: null, hits: [] };
+
+  const style: CSSProperties = {
+    left: (bounds.left - rect.left) / zoom,
+    top: (bounds.top - rect.top) / zoom,
+    width: bounds.width / zoom,
+    height: bounds.height / zoom,
+  };
+  if (exposed[0] !== bounds) {
+    // Each disjoint rectangle returns to the same point so the connecting edges cancel.
+    const path = exposed.map((region) => {
+      const x1 = `${(region.left - left) / zoom}px`;
+      const y1 = `${(region.top - top) / zoom}px`;
+      const x2 = `${(region.right - left) / zoom}px`;
+      const y2 = `${(region.bottom - top) / zoom}px`;
+      return `${x1} ${y1}, ${x2} ${y1}, ${x2} ${y2}, ${x1} ${y2}, ${x1} ${y1}, 0 0`;
+    });
+    style.clipPath = `polygon(evenodd, 0 0, ${path.join(", ")})`;
+  }
+  const hits: string[] = [];
+  for (const tile of surface.querySelectorAll<HTMLButtonElement>(".lb-tile")) {
+    const id = tile.dataset.workId ?? tile.dataset.stackRepresentative;
+    if (id === undefined) continue;
+    const tileRect = tile.getBoundingClientRect();
+    if (exposed.some((region) => intersect(region, tileRect))) hits.push(id);
+  }
+  return { style, hits };
+}
+
+function updatePointer(event: PointerEvent<HTMLDivElement>, current: MarqueeDrag, zoom: number) {
+  current.pointer = { x: event.clientX, y: event.clientY };
+  current.moved ||= Math.max(Math.abs(event.clientX - current.start.x), Math.abs(event.clientY - current.start.y)) >= 4 * zoom;
+}
 
 function columnCount(grid: HTMLDivElement) {
   const cells = Array.from(grid.children);
@@ -66,7 +163,10 @@ export default function LibraryGrid({
   const focusedControl = useRef<{ cell: HTMLDivElement; element: Element } | null>(null);
   const previousOrder = useRef(order);
   const pointerStart = useRef<{ from: string | null; ctrl: boolean } | null>(null);
-  const requestedFocus = useRef<string | null>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<MarqueeDrag | null>(null);
+  const [marquee, setMarquee] = useState<{ drag: MarqueeDrag; snapshot: MarqueeSnapshot } | null>(null);
+  const requestedFocus = useRef<{ id: string; options?: FocusOptions } | null>(null);
   const toggleButton = useRef<HTMLButtonElement>(null);
   const active = visible.find(({ key }) => key === focused) ?? visible[0];
   const number = new Intl.NumberFormat(locale);
@@ -81,7 +181,7 @@ export default function LibraryGrid({
     if (!grid) return;
     const lostFocus = control !== null && !control.element.isConnected
       && grid.ownerDocument.activeElement === grid.ownerDocument.body;
-    const id = requested ?? (lostFocus ? control.cell.dataset.gridWork : undefined);
+    const id = requested?.id ?? (lostFocus ? control.cell.dataset.gridWork : undefined);
     if (id === undefined) return;
     if (lostFocus) focusedControl.current = null;
     if (order.length === 0) {
@@ -106,11 +206,96 @@ export default function LibraryGrid({
     const representative = collapsedMembers.get(destination) ?? destination;
     const tile = Array.from(grid.querySelectorAll<HTMLButtonElement>(".lb-tile"))
       .find((button) => button.dataset.workId === destination || button.dataset.stackRepresentative === representative);
-    tile?.focus();
+    if (requested?.options) tile?.focus(requested.options);
+    else tile?.focus();
   });
 
+  const endMarquee = useCallback((surface: HTMLDivElement, current: MarqueeDrag) => {
+    drag.current = null;
+    window.cancelAnimationFrame(current.frame);
+    setMarquee(null);
+    if (surface.hasPointerCapture(current.pointerId)) surface.releasePointerCapture(current.pointerId);
+  }, []);
+
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    const stopIntercepting = interceptEscape((event) => {
+      const current = drag.current;
+      if (!current || event.isComposing) return false;
+      endMarquee(surface, current);
+      return true;
+    });
+    return () => {
+      stopIntercepting();
+      if (drag.current) window.cancelAnimationFrame(drag.current.frame);
+      drag.current = null;
+    };
+  }, [endMarquee]);
+
+  function showMarquee(surface: HTMLDivElement, current: MarqueeDrag, zoom: number) {
+    if (!current.moved) return;
+    const snapshot = measureMarquee(surface, current, zoom);
+    const { style, hits } = snapshot;
+    const previous = current.snapshot;
+    if (previous && previous.style?.left === style?.left && previous.style?.top === style?.top
+      && previous.style?.width === style?.width && previous.style?.height === style?.height
+      && previous.style?.clipPath === style?.clipPath && previous.hits.length === hits.length
+      && previous.hits.every((id, index) => id === hits[index])) return;
+    current.snapshot = snapshot;
+    setMarquee({ drag: current, snapshot });
+  }
+
+  function startMarquee(event: PointerEvent<HTMLDivElement>) {
+    const surface = event.currentTarget;
+    if ((event.target !== surface && event.target !== gridRef.current)
+      || event.button !== 0 || !event.isPrimary || event.pointerType === "touch" || drag.current) return;
+    event.preventDefault();
+    pointerStart.current = null;
+    surface.setPointerCapture(event.pointerId);
+    const { left, top } = surface.getBoundingClientRect();
+    const zoom = pageZoom();
+    const start = { x: event.clientX, y: event.clientY };
+    // Sticky elements can move without resizing or emitting a scroll event.
+    const redraw = () => {
+      showMarquee(surface, current, pageZoom());
+      current.frame = window.requestAnimationFrame(redraw);
+    };
+    const current: MarqueeDrag = {
+      pointerId: event.pointerId,
+      origin: { x: (start.x - left) / zoom, y: (start.y - top) / zoom },
+      start,
+      pointer: start,
+      moved: false,
+      frame: window.requestAnimationFrame(redraw),
+      snapshot: null,
+    };
+    drag.current = current;
+  }
+
+  function finishMarquee(event: PointerEvent<HTMLDivElement>, commit: boolean) {
+    const current = drag.current;
+    if (current?.pointerId !== event.pointerId) return;
+    const surface = event.currentTarget;
+    endMarquee(surface, current);
+    if (!commit) return;
+
+    const zoom = pageZoom();
+    const newPosition = current.pointer.x !== event.clientX || current.pointer.y !== event.clientY;
+    updatePointer(event, current, zoom);
+    if (!current.moved) return;
+    // React's committed snapshot may lag behind the last measured frame.
+    const shown = marquee?.drag === current ? marquee.snapshot : null;
+    const snapshot = newPosition ? measureMarquee(surface, current, zoom) : shown;
+    if (!snapshot) return;
+    const visibleIds = new Set(visible.map(({ work }) => work.id));
+    const next = selectAll(snapshot.hits.filter((id) => visibleIds.has(id)));
+    if (next.anchor !== null) requestedFocus.current = { id: next.anchor, options: { preventScroll: true } };
+    onSelection(next);
+  }
+
   function changeStack(id: string, representative: string, view: StackView) {
-    requestedFocus.current = representative;
+    requestedFocus.current = { id: representative };
     setStackViews((current) => new Map(current).set(id, view));
   }
 
@@ -237,7 +422,21 @@ export default function LibraryGrid({
         onClick={() => setGrouped((enabled) => !enabled)}>
         {t("library.stacks.toggle", { defaultValue: "Stack identical prompts" })}
       </button>
-      {gallery}
+      <div className="lb-marquee-surface" ref={surfaceRef}
+        onPointerDown={startMarquee}
+        onPointerMove={(event) => {
+          const current = drag.current;
+          if (current?.pointerId !== event.pointerId) return;
+          const zoom = pageZoom();
+          updatePointer(event, current, zoom);
+          showMarquee(event.currentTarget, current, zoom);
+        }}
+        onPointerUp={(event) => finishMarquee(event, true)}
+        onPointerCancel={(event) => finishMarquee(event, false)}
+        onLostPointerCapture={(event) => finishMarquee(event, false)}>
+        {gallery}
+        {marquee?.snapshot.style && <div className="lb-marquee" aria-hidden="true" style={marquee.snapshot.style} />}
+      </div>
     </>
   );
 }

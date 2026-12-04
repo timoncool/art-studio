@@ -35,7 +35,9 @@
 .lb-gallery-fields { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-block: 6px; }
 .lb-gallery-fields label { display: grid; min-width: 0; gap: 4px; color: var(--color-muted); }
 .lb-gallery-fields select { max-width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text); }
+.lb-marquee-surface { position: relative; margin: -8px; padding: 8px; }
 .lb-grid { display: grid; grid-template-columns: repeat(auto-fill, min(100%, var(--lb-tile-size))); align-items: start; gap: clamp(8px, 1vw, 12px); }
+.lb-marquee { position: absolute; pointer-events: none; z-index: 1; box-shadow: inset 0 0 0 1px var(--color-accent); background: color-mix(in srgb, var(--color-accent) 16%, transparent); }
 .lb-cell { min-width: 0; position: relative; }
 .lb-cell .lb-tile { width: 100%; }
 .lb-cell[data-selected="true"] .lb-tile { outline-color: var(--color-accent); }
