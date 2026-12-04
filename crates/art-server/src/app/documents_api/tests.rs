@@ -157,6 +157,99 @@ async fn work_can_start_a_separate_project_without_replacing_its_canvas() {
     assert_eq!(std::fs::read_dir(&projects).unwrap().count(), 2);
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn opening_project_work_persists_canvas_media_beyond_windows_max_path() {
+    use std::os::windows::ffi::OsStrExt;
+
+    const CHILD_ROOT: &str = "ART_TEST_DOCUMENT_LONG_PATH_ROOT";
+    let Some(dir) = std::env::var_os(CHILD_ROOT) else {
+        // AppState::new replaces the process-wide family catalogue.
+        let dir = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "app::documents_api::tests::opening_project_work_persists_canvas_media_beyond_windows_max_path",
+                "--color",
+                "never",
+                "--nocapture",
+            ])
+            .env(CHILD_ROOT, dir.path())
+            .env("ART_STUDIO_MODELS_ROOT", dir.path().join("models"))
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success() && stdout.lines().any(|line| {
+                line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; ")
+            }),
+            "expected one passing route test ({}):\n{stdout}\n{stderr}",
+            output.status,
+        );
+        return;
+    };
+
+    let dir = Path::new(&dir);
+    let units = |path: &Path| path.as_os_str().encode_wide().count();
+    let unpadded = dir.join(r"x\data\projects\0000000000\canvas\media");
+    let padding = 197usize.checked_sub(units(&unpadded)).expect("short temporary root");
+    let root = dir.join("x".repeat(padding + 1));
+    let state = AppState::new(&root);
+    let project = state.projects.create(Some("Project1")).unwrap();
+    let pid = &project.id;
+    let mut source = new_work("canvas source", 71);
+    source.project = Some(pid.clone());
+    let work = state.library.add(source).unwrap();
+    let source_png = std::fs::read(state.library.image(&work.id).unwrap()).unwrap();
+    let source_hash = documents::digest(&source_png);
+    let project_dir = root.join("data").join("projects").join(pid);
+    let media_dir = project_dir.join("canvas").join("media");
+    let media_file = media_dir.join(format!("{source_hash}.png"));
+    assert!(!media_file.as_os_str().as_encoded_bytes().starts_with(br"\\?\"));
+    assert_eq!(units(&media_dir), 197);
+    assert_eq!(units(&media_file), 266);
+
+    let router = crate::build_router(state);
+    let (status, headers, opened) = call(
+        &router, Method::POST, "/documents", "a", None, json!({"pid": pid, "work_id": work.id}),
+    ).await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    assert_eq!(headers[REV], "2");
+    assert_eq!(opened["pid"].as_str(), Some(pid.as_str()));
+    assert_eq!(std::fs::read(media_file).unwrap(), source_png);
+
+    let id = opened["id"].as_str().unwrap();
+    let stored: Value = serde_json::from_slice(&std::fs::read(project_dir.join("project.json")).unwrap()).unwrap();
+    let history = &stored["canvas"][id];
+    assert_eq!(history["source_work"], work.id);
+    assert_eq!(history["head"], opened["head"]);
+    let steps = history["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0]["id"], opened["head"]);
+    assert_eq!(steps[0]["document"]["merged"], source_hash);
+
+    let path = format!("/projects/{pid}/documents/{id}");
+    let (status, _, view) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["active"], opened["head"]);
+    assert_eq!(view["document"]["merged"]["hash"], source_hash);
+    assert_eq!(view["document"]["stack"][0]["png"]["hash"], source_hash);
+    let preview = view["steps"][0]["preview"].as_str().unwrap();
+    assert_eq!(steps[0]["preview"], preview);
+    let request = Request::builder()
+        .uri(format!("{path}/media/{preview}"))
+        .header(header::HOST, "127.0.0.1:8798")
+        .body(Body::empty())
+        .unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+    let bytes = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    assert_eq!(documents::digest(&bytes), preview);
+    assert_eq!(documents::png_dimensions(&bytes).unwrap(), (16, 8));
+}
+
 #[tokio::test]
 async fn opening_oversized_or_corrupt_work_does_not_create_a_project() {
     let root = tempfile::tempdir().unwrap();

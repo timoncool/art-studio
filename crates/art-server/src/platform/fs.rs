@@ -8,19 +8,93 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 pub(crate) fn write_atomic_with(path: &Path, write: impl FnOnce(&mut File) -> std::io::Result<()>) -> Result<(), String> {
-    write_staged(path, write, |staged| staged.persist(path))
+    write_staged(path, write, |staged, target| staged.persist(target))
 }
 
 pub(crate) fn write_atomic_new_with(path: &Path, write: impl FnOnce(&mut File) -> std::io::Result<()>) -> Result<(), String> {
-    write_staged(path, write, |staged| staged.persist_noclobber(path))
+    write_staged(path, write, |staged, target| staged.persist_noclobber(target))
+}
+
+#[cfg(windows)]
+fn windows_write_target(path: &Path) -> Result<std::path::PathBuf, String> {
+    use std::{
+        ffi::OsString,
+        os::windows::ffi::{OsStrExt, OsStringExt},
+        path::{Component, Prefix},
+    };
+
+    if matches!(path.components().next(), Some(Component::Prefix(prefix))
+        if prefix.kind().is_verbatim() || matches!(prefix.kind(), Prefix::DeviceNS(_)))
+    {
+        if path.as_os_str().as_encoded_bytes().contains(&0) {
+            return Err(format!("{}: file paths cannot contain NUL", path.display()));
+        }
+        return Ok(path.to_path_buf());
+    }
+
+    // Verbatim paths do not apply Win32's final-component alias rules.
+    let invalid_name = || format!("{}: expected an unambiguous file name", path.display());
+    let name = path.file_name()
+        .filter(|name| {
+            let bytes = name.as_encoded_bytes();
+            Path::new(*name).file_name() == Some(*name)
+                && path.as_os_str().as_encoded_bytes().ends_with(bytes)
+                && !bytes.ends_with(b".") && !bytes.ends_with(b" ")
+        })
+        .ok_or_else(&invalid_name)?;
+
+    // GetFullPathNameW resolves the entire path lexically without querying ancestor names.
+    let absolute = std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if !absolute.is_absolute() || absolute.file_name() != Some(name) {
+        return Err(invalid_name());
+    }
+    let Some(Component::Prefix(prefix)) = absolute.components().next() else {
+        return Err(invalid_name());
+    };
+    let (extended_prefix, skip) = match prefix.kind() {
+        Prefix::Disk(_) => (r"\\?\", 0),
+        Prefix::UNC(..) => (r"\\?\UNC\", 2),
+        _ => return Err(invalid_name()),
+    };
+
+    // Either spelling can expose a directory suffix that would select a neighbor in the other namespace.
+    if path.components().chain(absolute.components()).any(|component| {
+        let name = match component {
+            Component::Normal(name) => name,
+            Component::Prefix(prefix) => match prefix.kind() {
+                Prefix::UNC(_, share) => share,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        let bytes = name.as_encoded_bytes();
+        bytes.ends_with(b".") || bytes.ends_with(b" ")
+    }) {
+        return Err(format!("{}: expected an unambiguous parent path", path.display()));
+    }
+
+    let wide: Vec<u16> = extended_prefix.encode_utf16()
+        .chain(absolute.as_os_str().encode_wide().skip(skip))
+        .collect();
+    Ok(OsString::from_wide(&wide).into())
 }
 
 fn write_staged(
     path: &Path,
     write: impl FnOnce(&mut File) -> std::io::Result<()>,
-    publish: impl FnOnce(TempPath) -> Result<(), tempfile::PathPersistError>,
+    publish: impl FnOnce(TempPath, &Path) -> Result<(), tempfile::PathPersistError>,
 ) -> Result<(), String> {
-    let parent = path
+    #[cfg(windows)]
+    let extended_target = windows_write_target(path)?;
+    #[cfg(windows)]
+    let target = extended_target.as_path();
+    #[cfg(windows)]
+    let parent = target.parent().filter(|parent| parent.is_absolute())
+        .ok_or_else(|| format!("{}: expected an absolute parent path", path.display()))?;
+    #[cfg(not(windows))]
+    let target = path;
+    #[cfg(not(windows))]
+    let parent = target
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
@@ -34,7 +108,7 @@ fn write_staged(
         return Err(cleanup(staged.into_temp_path(), format!("{}: {error}", path.display())));
     }
     // An open handle to a published file can block a concurrent replacement on Windows.
-    match publish(staged.into_temp_path()) {
+    match publish(staged.into_temp_path(), target) {
         Ok(()) => Ok(()),
         Err(error) => Err(cleanup(error.path, format!("{}: {}", path.display(), error.error))),
     }
@@ -205,5 +279,187 @@ mod tests {
         drop(lock);
         assert_eq!(fs::read(&path).unwrap(), b"previous");
         assert_eq!(files(dir.path()), vec![path]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn normal_unc_target_is_extended_without_an_existing_share() {
+        let path = Path::new(r"\\art-studio-lexical.invalid/share/skip/../папка/./画.png");
+        let target = windows_write_target(path).unwrap();
+        assert_eq!(
+            target.as_os_str(),
+            Path::new(r"\\?\UNC\art-studio-lexical.invalid\share\папка\画.png").as_os_str(),
+        );
+        assert_eq!(
+            target.parent().unwrap().as_os_str(),
+            Path::new(r"\\?\UNC\art-studio-lexical.invalid\share\папка").as_os_str(),
+        );
+
+        for path in [
+            r"\\art-studio-lexical.invalid\share\folder \state.json",
+            r"\\art-studio-lexical.invalid\share\folder.\state.json",
+        ] {
+            let error = windows_write_target(Path::new(path)).unwrap_err();
+            assert!(error.contains("expected an unambiguous parent path"), "{error}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_destination_over_max_path_preserves_atomic_write_semantics() {
+        use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        let units = |path: &Path| path.as_os_str().encode_wide().count();
+        let padding = 197usize.checked_sub(units(&dir.path().join("x"))).expect("short temporary root");
+        let parent = dir.path().join("x".repeat(padding + 1));
+        fs::create_dir(&parent).unwrap();
+        let path = parent.join(format!("{}.png", "a".repeat(64)));
+        assert!(!path.as_os_str().as_encoded_bytes().starts_with(br"\\?\"));
+        assert_eq!(units(&parent), 197);
+        assert_eq!(units(&path), 266);
+
+        let verbatim_parent = parent.canonicalize().unwrap();
+        write_atomic_new_with(&path, |file| {
+            let staged = files(&verbatim_parent);
+            assert_eq!(staged.len(), 1);
+            assert!(units(&staged[0]) < 260);
+            assert!(!path.exists());
+            file.write_all(b"first\x00\xff")
+        }).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"first\x00\xff");
+        assert_eq!(files(&parent), vec![path.clone()]);
+
+        write_atomic(&path, b"replacement").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"replacement");
+        assert_eq!(files(&parent), vec![path.clone()]);
+
+        write_atomic_new_with(&path, |file| file.write_all(b"no clobber")).unwrap_err();
+        assert_eq!(fs::read(&path).unwrap(), b"replacement");
+        assert_eq!(files(&parent), vec![path.clone()]);
+
+        let error = write_atomic_with(&path, |file| {
+            file.write_all(b"partial")?;
+            Err(io::Error::other("injected write failure"))
+        }).unwrap_err();
+        assert!(error.contains("injected write failure"));
+        assert_eq!(fs::read(&path).unwrap(), b"replacement");
+        assert_eq!(files(&parent), vec![path.clone()]);
+
+        let lock = fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let mut wrote_staging_file = false;
+        let error = write_atomic_with(&path, |file| {
+            file.write_all(b"blocked")?;
+            wrote_staging_file = true;
+            Ok(())
+        }).unwrap_err();
+        assert!(wrote_staging_file && error.contains(&path.display().to_string()));
+        drop(lock);
+        assert_eq!(fs::read(&path).unwrap(), b"replacement");
+        assert_eq!(files(&parent), vec![path]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_relative_path_keeps_the_unicode_file_name() {
+        let dir = tempfile::tempdir_in(".").unwrap();
+        let child = dir.path().join("папка");
+        fs::create_dir(&child).unwrap();
+        let name = "словарь-画.json";
+        let path = Path::new(dir.path().file_name().unwrap()).join("папка").join("..").join(name);
+        assert!(path.is_relative());
+
+        let target = dir.path().join(name);
+        write_atomic(&path, b"first").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"first");
+        write_atomic(&path, b"replacement").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"replacement");
+        assert!(files(&child).is_empty());
+        assert_eq!(files(dir.path()), vec![child, target]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ambiguous_win32_file_names_are_rejected_before_staging() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("state.json");
+        fs::write(&target, b"previous").unwrap();
+
+        for name in ["state.json.", "state.json "] {
+            let alias = dir.path().join(name);
+            assert!(!alias.as_os_str().as_encoded_bytes().starts_with(br"\\?\"));
+            assert_eq!(fs::read(&alias).unwrap(), b"previous");
+            let error = write_atomic_with(&alias, |_| panic!("ambiguous name was staged")).unwrap_err();
+            assert!(error.contains("expected an unambiguous file name"), "{error}");
+            let error = write_atomic_new_with(&alias, |_| panic!("ambiguous name was staged")).unwrap_err();
+            assert!(error.contains("expected an unambiguous file name"), "{error}");
+            assert_eq!(fs::read(&alias).unwrap(), b"previous");
+            assert_eq!(fs::read(&target).unwrap(), b"previous");
+            assert_eq!(files(dir.path()), vec![target.clone()]);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ambiguous_win32_parent_is_rejected_before_staging_without_touching_its_neighbor() {
+        use std::os::windows::ffi::OsStrExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let verbatim_root = dir.path().canonicalize().unwrap();
+        let neighbor_parent = verbatim_root.join("folder");
+        let spaced_parent = verbatim_root.join("folder ");
+        fs::create_dir(&neighbor_parent).unwrap();
+        fs::create_dir(&spaced_parent).unwrap();
+        let neighbor = neighbor_parent.join("state.json");
+        let target = spaced_parent.join("state.json");
+        fs::write(&neighbor, b"neighbor").unwrap();
+        fs::write(&target, b"original").unwrap();
+
+        let ordinary_neighbor = dir.path().join(r"folder\state.json");
+        let ordinary_target = dir.path().join(r"folder \state.json");
+        assert!(!ordinary_target.as_os_str().as_encoded_bytes().starts_with(br"\\?\"));
+        assert!(ordinary_target.as_os_str().encode_wide().count() < 248);
+        assert_eq!(fs::read(&ordinary_neighbor).unwrap(), b"neighbor");
+        assert_eq!(fs::read(&ordinary_target).unwrap(), b"original");
+
+        let error = write_atomic_with(&ordinary_target, |_| panic!("ambiguous parent was staged")).unwrap_err();
+        assert!(error.contains("expected an unambiguous parent path"), "{error}");
+        assert_eq!(fs::read(&ordinary_target).unwrap(), b"original");
+        assert_eq!(fs::read(&ordinary_neighbor).unwrap(), b"neighbor");
+        assert_eq!(files(&spaced_parent), vec![target.clone()]);
+        assert_eq!(files(&neighbor_parent), vec![neighbor.clone()]);
+
+        fs::remove_file(&neighbor).unwrap();
+        assert_eq!(fs::read(&ordinary_neighbor).unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert_eq!(fs::read(&ordinary_target).unwrap(), b"original");
+        let error = write_atomic_new_with(&ordinary_target, |_| panic!("ambiguous parent was staged")).unwrap_err();
+        assert!(error.contains("expected an unambiguous parent path"), "{error}");
+        assert_eq!(fs::read(&ordinary_target).unwrap(), b"original");
+        assert!(files(&neighbor_parent).is_empty());
+        assert_eq!(files(&spaced_parent), vec![target.clone()]);
+
+        write_atomic(&target, b"verbatim replacement").unwrap();
+        assert_eq!(fs::read(&ordinary_target).unwrap(), b"verbatim replacement");
+        assert!(files(&neighbor_parent).is_empty());
+        assert_eq!(files(&spaced_parent), vec![target]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn explicit_windows_verbatim_names_keep_their_suffixes() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().canonicalize().unwrap();
+        let ordinary = dir.path().join("state.json");
+        fs::write(&ordinary, b"ordinary").unwrap();
+
+        for name in ["state.json.", "state.json "] {
+            let target = parent.join(name);
+            write_atomic_new_with(&target, |file| file.write_all(b"first")).unwrap();
+            assert_eq!(fs::read(&target).unwrap(), b"first");
+            write_atomic(&target, b"replacement").unwrap();
+            assert_eq!(fs::read(&target).unwrap(), b"replacement");
+            assert_eq!(fs::read(&ordinary).unwrap(), b"ordinary");
+        }
+        assert_eq!(files(&parent), vec![parent.join("state.json"), parent.join("state.json "), parent.join("state.json.")]);
     }
 }
