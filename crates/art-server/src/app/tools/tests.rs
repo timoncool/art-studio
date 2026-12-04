@@ -331,6 +331,108 @@ fn a_recipe_repeated_through_the_tool_carries_its_template_and_styles_so_it_is_f
 }
 
 #[test]
+fn image_create_and_plan_expose_the_complete_recipe_and_forward_templates_and_embeddings() {
+    let plan = tools().iter().find(|tool| tool.name == "image_plan").unwrap();
+    let create = tools().iter().find(|tool| tool.name == "image_create").unwrap();
+    let plan_schema = (plan.schema)();
+    let mut create_schema = (create.schema)();
+    let create_properties = create_schema["properties"].as_object_mut().unwrap();
+    assert_eq!(create_properties.remove("project").unwrap()["type"], "string");
+    assert_eq!(create_properties.remove("first").unwrap()["type"], "boolean");
+    assert_eq!(create_schema, plan_schema);
+    assert_eq!(plan_schema["required"], json!(["model"]));
+
+    let properties = plan_schema["properties"].as_object().unwrap();
+    assert_eq!(properties.len(), 33);
+    for (kind, names) in [
+        ("string", &[
+            "model", "prompt", "template", "negative_template", "variants", "negative", "operation",
+            "source_work", "source_input", "source_of", "mask_work", "mask_input", "sampler", "scheduler",
+        ][..]),
+        ("integer", &[
+            "upscale_factor", "extend_left", "extend_right", "extend_top", "extend_bottom",
+            "width", "height", "steps", "seed", "count", "loopback_count",
+        ][..]),
+        ("array", &["styles", "reference_works", "reference_inputs", "loras", "embeddings"][..]),
+        ("number", &["strength", "guidance"][..]),
+        ("object", &["raw"][..]),
+    ] {
+        for name in names {
+            assert_eq!(properties[*name]["type"], kind, "{name}");
+        }
+    }
+    for name in ["template", "negative_template"] {
+        assert!(properties[name]["description"].is_string(), "{name}");
+    }
+    for name in ["styles", "reference_works", "reference_inputs"] {
+        assert_eq!(properties[name]["items"], json!({ "type": "string" }));
+    }
+    assert_eq!(properties["variants"]["enum"], json!(["random", "all"]));
+    assert_eq!(properties["operation"]["enum"], json!(["create", "refine", "fill", "edit", "upscale", "extend"]));
+    let lora = &properties["loras"]["items"];
+    assert_eq!(lora["type"], "object");
+    assert_eq!(lora["required"], json!(["asset"]));
+    assert_eq!(lora["properties"]["asset"]["type"], "string");
+    let weight = &lora["properties"]["weight"];
+    assert_eq!(weight["type"], "number");
+    assert_eq!(weight["minimum"], -4);
+    assert_eq!(weight["maximum"], 4);
+
+    let embedding = &properties["embeddings"]["items"];
+    assert_eq!(embedding["type"], "object");
+    assert_eq!(embedding["required"], json!(["asset", "token"]));
+    assert_eq!(embedding["additionalProperties"], false);
+    let fields = embedding["properties"].as_object().unwrap();
+    assert_eq!(fields.len(), 2);
+    assert_eq!(fields["asset"]["type"], "string");
+    assert_eq!(fields["token"]["type"], "string");
+    assert_eq!(fields["token"]["minLength"], 1);
+
+    let args = json!({
+        "model": "mock", "prompt": "ink drawing of a red kite", "template": "a {red|blue} kite",
+        "negative": "{blur}, color", "negative_template": r"{\{blur\}|grain}", "styles": ["ink"],
+        "embeddings": [{ "asset": "embedding-id", "token": "<ink>" }],
+    });
+    let mut avoid_only = args.clone();
+    avoid_only.as_object_mut().unwrap().remove("template");
+    let mut empty_avoid = args.clone();
+    empty_avoid["negative"] = json!("color");
+    empty_avoid["negative_template"] = json!("");
+    for (tool, path) in [(create, "/tasks"), (plan, "/tasks/plan")] {
+        for args in [&args, &avoid_only, &empty_avoid] {
+            let call = (tool.call)(args).unwrap();
+            assert_eq!(call.method, axum::http::Method::POST);
+            assert_eq!(call.path, path);
+            let Payload::Json(body) = call.payload else { panic!("a JSON recipe") };
+            assert_eq!(&body, args);
+        }
+    }
+}
+
+#[test]
+fn task_duplicate_forwards_text_edits_as_a_merge_patch() {
+    let tool = tools().iter().find(|tool| tool.name == "task_duplicate").unwrap();
+    let schema = (tool.schema)();
+    let examples = schema["properties"]["patch"]["examples"].as_array().unwrap();
+    assert_eq!(examples.as_slice(), &[
+        json!({
+            "prompt": "a {red|blue} kite", "negative": r"{\{blur\}|grain}",
+            "template": null, "negative_template": null, "seed": null,
+        }),
+        json!({
+            "prompt": "a {red|blue} kite", "negative": null,
+            "template": null, "negative_template": null, "seed": null,
+        }),
+    ]);
+    for patch in examples.iter().cloned().chain(std::iter::once(json!({}))) {
+        let call = (tool.call)(&json!({ "id": "original", "patch": patch })).unwrap();
+        assert_eq!(call.path, "/tasks/original/duplicate");
+        let Payload::Json(body) = call.payload else { panic!("a JSON patch") };
+        assert_eq!(body, json!({ "patch": patch }));
+    }
+}
+
+#[test]
 fn image_tools_forward_loopback_count_to_the_same_recipe_contract() {
     for (name, path) in [("image_create", "/tasks"), ("image_plan", "/tasks/plan")] {
         let tool = tools().iter().find(|tool| tool.name == name).unwrap();

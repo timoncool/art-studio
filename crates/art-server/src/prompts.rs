@@ -54,10 +54,10 @@ pub(crate) struct Launch {
     pub(crate) prompt: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) negative: Option<String>,
-    /// What the person typed, without its comments; kept only when it is not the text that ran. A text that has
-    /// one is final: it is never expanded or put in styles again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) template: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) negative_template: Option<String>,
     /// Ids of the styles whose negative part the model cannot use.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) negative_dropped: Vec<String>,
@@ -99,6 +99,7 @@ struct Plan {
     negative: Option<Template>,
     typed_groups: [Option<usize>; 2],
     clean: String,
+    clean_negative: String,
     styled: bool,
     dropped: Vec<String>,
 }
@@ -110,9 +111,11 @@ impl Plan {
 
     fn launch(&self, mut texts: Vec<String>) -> Launch {
         let negative = texts.get(1).filter(|text| !text.is_empty()).cloned();
+        let negative_template = (negative.as_deref().unwrap_or("") != self.clean_negative.as_str())
+            .then(|| self.clean_negative.clone());
         let prompt = texts.remove(0);
         let template = (self.styled || prompt != self.clean).then(|| self.clean.clone());
-        Launch { prompt, negative, template, negative_dropped: self.dropped.clone() }
+        Launch { prompt, negative, template, negative_template, negative_dropped: self.dropped.clone() }
     }
 }
 
@@ -141,10 +144,8 @@ impl Prompts {
             });
             cfg_ignores_negative(family, guidance)
         });
-        let negative = ask.negative
-            .filter(|negative| !cfg_ignores && !negative.trim().is_empty())
-            .map(|negative| parse(negative, false))
-            .transpose()?;
+        let typed_negative = ask.negative.filter(|negative| !cfg_ignores && !negative.trim().is_empty());
+        let negative = typed_negative.map(|negative| parse(negative, false)).transpose()?;
         if cfg_ignores || ask.family.is_some_and(|family| !family.caps.negative_prompt) {
             for style in &mut chosen {
                 if style.negative.take().is_some_and(|text| !text.trim().is_empty()) {
@@ -162,6 +163,7 @@ impl Prompts {
             negative: composed.negative,
             typed_groups: composed.typed_groups,
             clean: tidy_lines(&strip_comments(ask.prompt)),
+            clean_negative: tidy_lines(&strip_comments(typed_negative.unwrap_or(""))),
             styled: !chosen.is_empty(),
             dropped,
         })
@@ -279,7 +281,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let prompts = prompts(root.path());
         let launch = |text: &str| prompts.launches(&ask(text, &[]), &[1]).unwrap().remove(0);
-        assert_eq!(launch("a red kite"), Launch { prompt: "a red kite".into(), negative: None, template: None, negative_dropped: Vec::new() });
+        assert_eq!(launch("a red kite"), Launch { prompt: "a red kite".into(), negative: None, template: None, negative_template: None, negative_dropped: Vec::new() });
         assert_eq!(launch("a red kite # about the kite\n// and more").template, None);
         assert_eq!(launch("a red kite # about the kite").prompt, "a red kite");
         assert_eq!(launch(r"a \{literal\} brace").prompt, "a {literal} brace");
@@ -313,6 +315,12 @@ mod tests {
         assert_eq!(made.prompt, "ink drawing of a cat, sharp focus");
         assert_eq!(made.negative.as_deref(), Some("bad hands, color"), "a style negative without a slot follows the typed one");
         assert_eq!(made.template.as_deref(), Some("a {cat|cat}"));
+
+        let (preview, ranges) = prompts.compose_preview(&asked, 3).unwrap();
+        assert_eq!(preview, made);
+        assert_eq!(preview.negative_template.as_deref(), Some("bad hands"));
+        assert_eq!(ranges.prompt, [[0, 14], [22, 33]]);
+        assert_eq!(ranges.negative, [[11, 16]]);
 
         let all = [ink, sharp, tail];
         let asked = Ask { prompt: "a cat", negative: Some("bad hands"), styles: &all, family: None, guidance: None };

@@ -330,8 +330,9 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
             let launch = launch.clone();
             prompting::apply(&mut prepared, launch.clone());
             written.resize(prepared.recipe.unit_count() as usize, launch);
-        } else if let Some(template) = &mut prepared.recipe.template {
-            *template = strip_comments(template);
+        } else {
+            prepared.recipe.template = prepared.recipe.template.as_deref().map(strip_comments);
+            prepared.recipe.negative_template = prepared.recipe.negative_template.as_deref().map(strip_comments);
         }
         Ok::<_, CreateError>((prepared, written, negative_dropped))
     })
@@ -2174,6 +2175,151 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_avoid_template_alone_is_kept_for_each_picture_and_exact_repeat() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let asked = recipe(json!({
+            "model": "mock", "prompt": "a kite", "negative": r"{\{blur\}|grain} # note",
+            "width": 64, "height": 64, "steps": 2, "seed": 7, "count": 2, "variants": "all",
+        }));
+        let task = submit(&deps, asked).await.unwrap();
+        let works = made_works(&deps, &task).await;
+        assert_eq!(works.len(), 2);
+        for (work, negative) in works.iter().zip(["{blur}", "grain"]) {
+            assert_eq!(work.recipe["prompt"], "a kite");
+            assert!(work.recipe.get("template").is_none());
+            assert_eq!(work.recipe["negative_template"], r"{\{blur\}|grain}");
+            assert_eq!(work.recipe["negative"], negative);
+        }
+
+        let repeat = submit(&deps, recipe(works[0].recipe.clone())).await.unwrap();
+        assert_eq!(made_works(&deps, &repeat).await[0].recipe, works[0].recipe);
+    }
+
+    #[tokio::test]
+    async fn duplicate_recomposes_only_when_the_patch_removes_the_final_text_markers() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let saved = json!({
+            "model": "mock", "prompt": "a {literal} kite", "negative": "grain",
+            "negative_template": r"{\{blur\}|grain}", "width": 64, "height": 64, "steps": 2, "seed": 7,
+        });
+        let original = submit(&deps, recipe(saved.clone())).await.unwrap();
+        let first = made_works(&deps, &original).await.remove(0);
+        assert_eq!(first.recipe["prompt"], saved["prompt"]);
+        assert_eq!(first.recipe["negative"], saved["negative"]);
+        assert_eq!(first.recipe["negative_template"], saved["negative_template"]);
+        assert!(first.recipe.get("template").is_none());
+
+        let duplicate = duplicate_task(&deps, &original.id, &json!({})).await.unwrap();
+        let repeat = repeat_task(&deps, &original.id).await.unwrap();
+        for exact in [&duplicate, &repeat] {
+            assert_eq!(made_works(&deps, exact).await[0].recipe, first.recipe);
+        }
+
+        let changed = duplicate_task(&deps, &original.id, &json!({
+            "prompt": "a {red|blue} kite", "negative": first.recipe["negative_template"],
+            "template": null, "negative_template": null, "seed": null,
+        })).await.unwrap();
+        let work = made_works(&deps, &changed).await.remove(0);
+        assert!(matches!(work.prompt.as_str(), "a red kite" | "a blue kite"), "{}", work.prompt);
+        assert!(matches!(work.recipe["negative"].as_str(), Some("{blur}" | "grain")), "{}", work.recipe);
+        assert_eq!(work.recipe["template"], "a {red|blue} kite");
+        assert_eq!(work.recipe["negative_template"], saved["negative_template"]);
+    }
+
+    #[tokio::test]
+    async fn a_legacy_recipe_without_an_avoid_template_keeps_its_final_negative() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let saved = json!({
+            "model": "mock", "prompt": "a kite", "template": "a {kite|ball}", "negative": "{blur}",
+            "width": 64, "height": 64, "steps": 2, "seed": 7,
+        });
+        let asked = recipe(saved.clone());
+        assert!(asked.negative_template.is_none());
+        assert_eq!(serde_json::to_value(&asked).unwrap(), saved);
+
+        let task = submit(&deps, asked).await.unwrap();
+        let work = made_works(&deps, &task).await.remove(0);
+        assert_eq!(work.recipe["prompt"], "a kite");
+        assert_eq!(work.recipe["template"], "a {kite|ball}");
+        assert_eq!(work.recipe["negative"], "{blur}");
+        assert!(work.recipe.get("negative_template").is_none());
+    }
+
+    #[tokio::test]
+    async fn alike_and_duplicate_posts_style_edited_text_once_with_typed_or_empty_avoid() {
+        let root = tempfile::tempdir().unwrap();
+        let mut state = crate::app::AppState::new(root.path());
+        state.set_engines(Arc::new(Engines::bare()));
+        let ink = state.prompts.styles.create(crate::prompts::NewStyle {
+            name: "Ink".into(), prompt: "ink drawing of {prompt}".into(), negative: Some("color".into()),
+            params: Default::default(), loras: Vec::new(),
+        }).unwrap().style.id;
+        let app = crate::build_router(state.clone());
+        let post_work = async |path: &str, body: Value| {
+            let (status, answer) = post(&app, path, body).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            let units = answer["units"].as_array().unwrap();
+            assert_eq!(units.len(), 1);
+            let end = state.jobs.wait(units[0]["job_id"].as_str().unwrap(), 10).await.unwrap();
+            assert_eq!(end["status"], "done", "{end}");
+            let work = state.library.get(end["result"]["work"].as_str().unwrap()).unwrap().work;
+            (answer["id"].as_str().unwrap().to_owned(), work)
+        };
+
+        for avoid in ["", r"{\{blur\}|grain}"] {
+            let original_avoid = (!avoid.is_empty()).then_some(avoid);
+            let mut initial = json!({
+                "model": "mock", "prompt": "a lake", "styles": [ink],
+                "width": 64, "height": 64, "steps": 2, "seed": 7,
+            });
+            if let Some(text) = original_avoid {
+                initial["negative"] = json!(text);
+            }
+            let (_, first) = post_work("/tasks", initial).await;
+            assert_eq!(first.prompt, "ink drawing of a lake");
+            assert_eq!(first.recipe["negative_template"], avoid);
+            if avoid.is_empty() {
+                assert_eq!(first.recipe["negative"], "color");
+            } else {
+                assert!(matches!(first.recipe["negative"].as_str(), Some("{blur}, color" | "grain, color")));
+            }
+
+            let (exact_id, exact) = post_work("/tasks", first.recipe.clone()).await;
+            assert_eq!(exact.recipe, first.recipe);
+
+            let prompt = "a {red|blue} kite";
+            let mut alike = first.recipe.clone();
+            let fields = alike.as_object_mut().unwrap();
+            fields.remove("seed");
+            fields.remove("template");
+            let saved_avoid = fields.remove("negative_template").unwrap();
+            if saved_avoid == "" {
+                fields.remove("negative");
+            } else {
+                fields.insert("negative".into(), saved_avoid);
+            }
+            alike["prompt"] = json!(prompt);
+            let (_, changed) = post_work("/tasks", alike).await;
+            let (_, duplicate) = post_work(&format!("/tasks/{exact_id}/duplicate"), json!({ "patch": {
+                "prompt": prompt, "negative": original_avoid, "template": null, "negative_template": null, "seed": null,
+            } })).await;
+            for work in [changed, duplicate] {
+                assert!(matches!(work.prompt.as_str(), "ink drawing of a red kite" | "ink drawing of a blue kite"), "{}", work.prompt);
+                assert_eq!(work.recipe["template"], prompt);
+                assert_eq!(work.recipe["negative_template"], avoid);
+                if avoid.is_empty() {
+                    assert_eq!(work.recipe["negative"], "color");
+                } else {
+                    assert!(matches!(work.recipe["negative"].as_str(), Some("{blur}, color" | "grain, color")), "{}", work.recipe);
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_kept_recipe_with_styles_repeats_the_same_text_and_is_not_styled_twice() {
         let root = tempfile::tempdir().unwrap();
         let deps = deps(root.path());
@@ -2183,12 +2329,14 @@ mod tests {
         let first = made_works(&deps, &submit(&deps, asked).await.unwrap()).await.remove(0);
         assert!(first.prompt.starts_with("ink drawing of a ") && !first.prompt.contains(['{', '_', '/']), "{}", first.prompt);
         assert_eq!(first.recipe["negative"], "bad hands, color");
+        assert_eq!(first.recipe["negative_template"], "bad hands");
         assert_eq!(first.recipe["template"], "a {red|blue} __animal__");
         assert_eq!(first.recipe["styles"], json!([ink]));
 
         let kept: Recipe = serde_json::from_value(first.recipe.clone()).unwrap();
         let again = made_works(&deps, &submit(&deps, kept).await.unwrap()).await.remove(0);
         assert_eq!((again.prompt.as_str(), again.recipe["negative"].clone(), again.recipe["template"].clone()), (first.prompt.as_str(), first.recipe["negative"].clone(), first.recipe["template"].clone()));
+        assert_eq!(again.recipe["negative_template"], first.recipe["negative_template"]);
         assert_eq!(deps.library.pixels(&again.id).unwrap(), deps.library.pixels(&first.id).unwrap());
     }
 
@@ -2214,6 +2362,8 @@ mod tests {
 
         let typed = submit(&deps, recipe(json!({ "model": plain, "prompt": "x", "negative": "blur", "styles": shipped }))).await.unwrap_err();
         assert_eq!((typed.code(), typed.is_refusal()), ("unsupported", true), "a negative the person typed is still refused");
+        let kept = submit(&deps, recipe(json!({ "model": plain, "prompt": "x", "negative": "blur", "negative_template": "{blur|grain}" }))).await.unwrap_err();
+        assert_eq!(kept, typed);
 
         let task = submit(&deps, asked("mock")).await.unwrap();
         assert!(task.negative_dropped.is_empty(), "a model that takes a negative prompt keeps it");

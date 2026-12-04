@@ -130,13 +130,20 @@ pub(crate) struct Recipe {
     /// `random` makes each picture's text from its seed; `all` takes the ways the prompt can be written in order.
     #[serde(default, skip_serializing_if = "Ways::is_random")]
     pub(crate) variants: Ways,
-    /// What the person typed when it is not the text that ran, comments taken out. Its presence says `prompt`
-    /// (and `negative`) are final: a recipe that has it is repeated as it is, not expanded or styled again.
+    /// The positive prompt as typed, without comments, when it differs from what ran or styles were applied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) template: Option<String>,
+    /// The typed Avoid when it differs from the effective negative. An empty string marks a known empty input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) negative_template: Option<String>,
 }
 
 impl Recipe {
+    /// Either template marks both prompts as final for exact repetition.
+    pub(super) fn has_final_text(&self) -> bool {
+        self.template.is_some() || self.negative_template.is_some()
+    }
+
     pub(super) fn unit_count(&self) -> u32 {
         self.count.max(self.loopback_count)
     }

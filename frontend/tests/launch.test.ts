@@ -640,6 +640,15 @@ describe("launches from a finished picture", () => {
   it("repeats exactly the one picture: its own seed, not the first of its batch, and once", () => {
     expect(exactRecipe(work)).toEqual({ ...recipe, seed: 102, count: 1 });
   });
+  it.each([
+    { negative: "{blur}, color", negative_template: "{\\{blur\\}|grain}" },
+    { negative: "color", negative_template: "" },
+  ])("preserves both templates and both effective texts in an exact recipe ($negative)", (avoid) => {
+    const kept: Recipe = {
+      ...recipe, prompt: "ink drawing of a red kite", template: "a {red|blue} kite", styles: ["ink"], ...avoid,
+    };
+    expect(exactRecipe({ ...work, recipe: kept })).toEqual({ ...kept, seed: 102, count: 1 });
+  });
   it("makes more like it with new seeds and the asked count", () => {
     const more = withNewSeeds(work, 4);
     expect(more).toEqual({ model: "m1", prompt: "a lake", width: 1360, height: 768, steps: 24, guidance: 3.5, loras: [{ asset: "a1", weight: 0.8 }], count: 4 });
@@ -763,6 +772,30 @@ describe("the press", () => {
     useCreate.setState({ modePrompt: " a lake at dusk " });
     expect(await useCreate.getState().press()).toBe(true);
     expect(bodies[0].body).toEqual({ model: "m1", prompt: "a lake at dusk", width: 1024, height: 1024, steps: 20, count: 2 });
+    expect(useCreate.getState().mode).toBeNull();
+  });
+  it.each([
+    { name: "typed Avoid", stored: { negative: "grain, color", negative_template: "{\\{blur\\}|grain}" }, sent: { negative: "{\\{blur\\}|grain}" } },
+    { name: "empty Avoid", stored: { negative: "color", negative_template: "" }, sent: {} },
+    { name: "legacy recipe", stored: { negative: "color" }, sent: { negative: "color" } },
+  ])("launches Alike with a new template and $name through Create", async ({ stored, sent }) => {
+    workBody = JSON.stringify({
+      id: "w1", origin: { seed: 51 }, prompt: "ink drawing of a lake",
+      recipe: {
+        model: "m1", prompt: "ink drawing of a lake", template: "a {lake|pond}",
+        ...stored, styles: ["ink"], width: 1024, height: 1024, steps: 20, seed: 50, count: 2,
+      },
+    });
+    useCreate.setState({ variation: "alike", modelId: null });
+    useCreate.getState().setMode("vary");
+    useCreate.setState({ modePrompt: " a {red|blue} kite " });
+    expect(await useCreate.getState().press()).toBe(true);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].url).toMatch(/\/tasks$/);
+    expect(bodies[0].body).toEqual({
+      model: "m1", prompt: "a {red|blue} kite", ...sent, styles: ["ink"],
+      width: 1024, height: 1024, steps: 20, count: 2,
+    });
     expect(useCreate.getState().mode).toBeNull();
   });
   it("keeps the mode, the typed words and the start picture when the service refuses the launch", async () => {

@@ -387,8 +387,10 @@ export function withNewSeeds(work: Pick<Work, "recipe">, count: number, prompt =
   const made = { ...reusable(work.recipe), count };
   delete made.variants;
   if (!prompt) return made;
-  // a recipe that keeps its template is final: new words must be written out and styled again, so the template goes
+  if (made.negative_template === "") delete made.negative;
+  else if (made.negative_template !== undefined) made.negative = made.negative_template;
   delete made.template;
+  delete made.negative_template;
   return { ...made, prompt };
 }
 

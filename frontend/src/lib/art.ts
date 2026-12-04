@@ -74,8 +74,10 @@ export type Recipe = {
   styles?: string[];
   /** `random` writes each picture's text from its seed, `all` takes the ways the prompt can be written in order; the service default is `random`. */
   variants?: "random" | "all";
-  /** What was typed when it is not the text that ran; a recipe that has it is final and repeated as it is. */
+  /** The typed prompt; either template marks both texts as final for exact repetition. */
   template?: string;
+  /** The typed Avoid when it differs from the effective negative; an empty string means it was left blank. */
+  negative_template?: string;
 };
 export type Plan = { fit: "fits" | "with_offload" | "does_not_fit"; vram_bytes: number; ram_bytes: number; seconds: number | null; strategy: string };
 /** One way out of a memory problem (`Exit` of `engines/advice.rs`): `kind` says which field the click applies. */

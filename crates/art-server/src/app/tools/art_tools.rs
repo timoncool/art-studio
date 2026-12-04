@@ -10,7 +10,8 @@ fn recipe_properties() -> Value {
     let mut properties = json!({
         "model": { "type": "string", "description": "a model id from image_models" },
         "prompt": { "type": "string", "description": "what the picture shows; it may use the syntax of prompt_compose ({a|b}, __wildcard__, ${v}, # comments): each picture of a task gets its own text, written before anything is queued" },
-        "template": { "type": "string", "description": "what a work's recipe says was typed (work_get): when it is given the prompt and negative are the text that ran, final: they are not expanded or put in styles again. Pass it back with the rest of a work's recipe to repeat the picture" },
+        "template": { "type": "string", "description": "the positive prompt as typed, from work_get. When either template is given, prompt and negative are final: neither is expanded or styled again. Pass the templates back with the rest of a work's recipe to repeat the picture" },
+        "negative_template": { "type": "string", "description": "the Avoid text as typed, from work_get. An empty string means Avoid was left blank. This can be given without template; prompt and negative are still final" },
         "styles": { "type": "array", "items": { "type": "string" }, "description": "ids of styles (styles_list) put around the prompt and its negative part when the pictures are queued, the first innermost; their settings fill what is not given" },
         "variants": { "type": "string", "enum": ["random", "all"], "description": "random (default) writes each picture's text from its seed; all takes the first count ways the prompt can be written, in order (prompt_variants counts them)" },
         "negative": { "type": "string", "description": "what it must not show; only for a model whose caps say negative_prompt" },
@@ -33,16 +34,16 @@ fn recipe_properties() -> Value {
         "steps": { "type": "integer", "minimum": 1 },
         "seed": { "type": "integer", "minimum": 0, "description": "absent asks for a new one; the pictures of one task take the seeds that follow it" },
         "count": { "type": "integer", "minimum": 1, "maximum": 64, "description": "how many pictures, 1 by default" },
-        "loopback_count": { "type": "integer", "minimum": 1, "maximum": 64, "description": "number of serial stages, 1 by default. More than 1 needs count 1 and a refine or edit of a source picture; each stage uses the preceding finished work as its source" },
-        "guidance": { "type": "number" },
-        "sampler": { "type": "string" },
-        "scheduler": { "type": "string" },
-        "loras": {
-            "type": "array",
-            "items": { "type": "object", "properties": { "asset": { "type": "string", "description": "a LoRA's id from assets_list" }, "weight": { "type": "number", "minimum": -4, "maximum": 4, "description": "0.75 when absent" } }, "required": ["asset"] },
-            "description": "LoRAs added to the model, only for a model whose caps.lora is true: refused when one is not installed (lora_not_installed), is of another family (lora_wrong_family) or the model takes none (lora_unsupported)",
-        },
-        "raw": { "type": "object", "description": "settings only this model has, by the keys of its params in image_models" },
+    });
+    properties["loopback_count"] = json!({ "type": "integer", "minimum": 1, "maximum": 64, "description": "number of serial stages, 1 by default. More than 1 needs count 1 and a refine or edit of a source picture; each stage uses the preceding finished work as its source" });
+    properties["guidance"] = json!({ "type": "number" });
+    properties["sampler"] = json!({ "type": "string" });
+    properties["scheduler"] = json!({ "type": "string" });
+    properties["raw"] = json!({ "type": "object", "description": "settings only this model has, by the keys of its params in image_models" });
+    properties["loras"] = json!({
+        "type": "array",
+        "items": { "type": "object", "properties": { "asset": { "type": "string", "description": "a LoRA's id from assets_list" }, "weight": { "type": "number", "minimum": -4, "maximum": 4, "description": "0.75 when absent" } }, "required": ["asset"] },
+        "description": "LoRAs added to the model, only for a model whose caps.lora is true: refused when one is not installed (lora_not_installed), is of another family (lora_wrong_family) or the model takes none (lora_unsupported)",
     });
     properties["embeddings"] = json!({
         "type": "array",
@@ -159,7 +160,7 @@ fn vision_text_field() -> Value {
 fn recipe(args: &Value) -> Result<Value, String> {
     let mut recipe = Map::new();
     recipe.insert("model".into(), json!(text(args, "model")?));
-    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "loopback_count", "guidance", "sampler", "scheduler", "variants", "template"] {
+    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "loopback_count", "guidance", "sampler", "scheduler", "variants", "template", "negative_template"] {
         if let Some(value) = args.get(key).filter(|value| !value.is_null()) {
             recipe.insert(key.into(), value.clone());
         }

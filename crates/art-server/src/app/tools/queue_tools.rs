@@ -144,7 +144,17 @@ pub(super) fn tools() -> Vec<Tool> {
             description: "Make a new task from a task's recipe with changes: patch is a JSON merge patch of the recipe (the recipe as tasks_list shows it), a null removes a field - a null seed asks for new seeds. Answers the new task as image_create does.",
             schema: || {
                 object(
-                    json!({ "id": { "type": "string", "description": "task id" }, "patch": { "type": "object", "description": "the fields of the recipe to change, for example {\"prompt\": \"..\", \"seed\": null}" } }),
+                    json!({
+                        "id": { "type": "string", "description": "task id" },
+                        "patch": {
+                            "type": "object",
+                            "description": "An empty patch keeps the recipe unchanged. To expand and style new text, set template and negative_template to null. Set negative to the original Avoid text (negative_template from work_get, if present), not the effective negative. If the original Avoid is known to be empty, set negative to null to remove it. Set seed to null for new seeds.",
+                            "examples": [
+                                { "prompt": "a {red|blue} kite", "negative": r"{\{blur\}|grain}", "template": null, "negative_template": null, "seed": null },
+                                { "prompt": "a {red|blue} kite", "negative": null, "template": null, "negative_template": null, "seed": null }
+                            ]
+                        }
+                    }),
                     &["id", "patch"],
                 )
             },
