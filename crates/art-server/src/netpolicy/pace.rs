@@ -10,12 +10,17 @@ use std::time::{Duration, Instant};
 /// tested without waiting.
 pub(crate) struct Bucket {
     limit: AtomicU64,
+    limit_updates: Mutex<()>,
     free_at: Mutex<Option<Instant>>,
 }
 
 impl Bucket {
     pub(crate) const fn new() -> Self {
-        Bucket { limit: AtomicU64::new(0), free_at: Mutex::new(None) }
+        Bucket {
+            limit: AtomicU64::new(0),
+            limit_updates: Mutex::new(()),
+            free_at: Mutex::new(None),
+        }
     }
 
     pub(crate) fn set_limit(&self, bytes_per_second: u64) {
@@ -43,14 +48,31 @@ impl Bucket {
 
 static SHARED: Bucket = Bucket::new();
 
+fn with_budget<T>(operation: impl Fn(&Bucket, Instant) -> T) -> T {
+    #[cfg(any(test, debug_assertions))]
+    if let Some(result) = fixture::with_budget(&operation) {
+        return result;
+    }
+    operation(&SHARED, Instant::now())
+}
+
 /// Takes the limit of the settings for the downloads that start now.
 pub(crate) fn apply_limit(models_root: &Path) {
-    SHARED.set_limit(super::limit_kbps(models_root).saturating_mul(1000));
+    with_budget(|bucket, _| {
+        #[cfg(any(test, debug_assertions))]
+        fixture::observe_limit_update();
+        // /engine/select acknowledges only after publishing; an earlier read must publish first.
+        let _update = bucket.limit_updates.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let limit = super::limit_kbps(models_root).saturating_mul(1000);
+        #[cfg(any(test, debug_assertions))]
+        fixture::pause_after_limit_read(limit);
+        bucket.set_limit(limit);
+    });
 }
 
 /// How long the downloading thread that read `bytes` waits; zero without a limit.
 pub(crate) fn reserve(bytes: u64) -> Duration {
-    SHARED.reserve_at(bytes, Instant::now())
+    with_budget(|bucket, now| bucket.reserve_at(bytes, now))
 }
 
 /// The limit the downloads follow now, in bytes per second.
@@ -58,6 +80,10 @@ pub(crate) fn reserve(bytes: u64) -> Duration {
 pub(crate) fn limit_now() -> u64 {
     SHARED.limit()
 }
+
+#[cfg(any(test, debug_assertions))]
+#[path = "pace/tests.rs"]
+pub(super) mod fixture;
 
 #[cfg(test)]
 mod tests {

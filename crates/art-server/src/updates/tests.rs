@@ -213,6 +213,18 @@ async fn switching_offline_during_an_installer_download_cancels_it_and_reopening
     server.abort();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+#[allow(clippy::await_holding_lock)]
+async fn installer_pacing_waits_for_the_shared_budget_and_can_retry_after_offline() {
+    let _policy = crate::netpolicy::TEST_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let _alone = alone();
+    crate::AppState::assert_updater_pacing(
+        "updates::tests::installer_pacing_waits_for_the_shared_budget_and_can_retry_after_offline",
+        || |chunk, _| crate::AppState::pace_update_chunk(chunk as u64),
+    )
+    .await;
+}
+
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn a_brief_offline_period_during_installer_preparation_vetoes_launch() {

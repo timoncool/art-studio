@@ -332,20 +332,22 @@ async fn install_found(app: tauri::AppHandle, found: Arc<Mutex<Option<tauri_plug
         open_release_page(&app);
         return;
     }
-    let mut done = 0u64;
     let installed = art_server::AppState::download_and_install_update(
         &root,
-        update.download_and_install(
-            |chunk, total| {
-                done += chunk as u64;
-                art_server::updates::report_progress(done, total);
-            },
-            || {},
-        ),
+        update.download_and_install(update_chunk_callback(), || {}),
     )
     .await;
     if installed {
         app.restart(); // Windows: инсталлятор сам закроет приложение; на прочих ОС перезапустим
+    }
+}
+
+fn update_chunk_callback() -> impl FnMut(usize, Option<u64>) {
+    let mut done = 0u64;
+    move |chunk, total| {
+        done += chunk as u64;
+        art_server::updates::report_progress(done, total);
+        art_server::AppState::pace_update_chunk(chunk as u64);
     }
 }
 
@@ -819,6 +821,52 @@ pub fn run() {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn updater_pacing_callback_uses_the_shared_budget_inside_a_guarded_attempt() {
+        tauri::async_runtime::block_on(art_server::AppState::assert_updater_pacing(
+            "tests::updater_pacing_callback_uses_the_shared_budget_inside_a_guarded_attempt",
+            update_chunk_callback,
+        ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn updater_pacing_preserves_native_signature_rejection() {
+        use tauri_plugin_updater::{Error, UpdaterExt};
+
+        const PUBLIC_KEY: &str = concat!(
+            "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE0OUVGNDc0NkZBNkU2RDcKUldUWDVx",
+            "WnZkUFNlcERHV2cyYno4bjZBclFuQk13Z1FLMWdlVm9zb3JjYkx6Y3VuRCtLSitjWWU=",
+        );
+        const SIGNATURE: &str = concat!(
+            "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUWDVxWnZkUFNl",
+            "cFBGMnpzanZQL0wvVFF0QkxSbldSdmFxKzRvbUsxVUV1Z3RRcC9VU3JHaUkxdjc2MnNEeTNpZDNhb3I3YlJD",
+            "OUVUeWVvdDZsTUhIcldvWjVoalVNMVFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzkxNjQ5MDUx",
+            "CWZpbGU6cGF5bG9hZAl2ZXJzaW9uOjIuMC4wCkREcTJDTE9FbDVjUW1DMmVKUkhsblpQVlZpT1pzdTFDanBQ",
+            "S1FvZWk0QS9YQmZrRHFHTzBCK1FNcmNySGdFUTVxVjNtbmU3NXRkRldoSnBxVVhoOUFBPT0=",
+        );
+        let app = tauri::Builder::default()
+            .any_thread()
+            .plugin(tauri_plugin_updater::Builder::new().pubkey(PUBLIC_KEY).build())
+            .build(tauri::generate_context!())
+            .unwrap();
+        let updater = app.updater_builder()
+            .configure_client(|_| panic!("unexpected network request"))
+            .build()
+            .unwrap();
+        let update = updater.restore_update(json!({
+            "version": "2.0.0",
+            "url": "https://example.invalid/package",
+            "signature": SIGNATURE,
+        }))
+        .unwrap()
+        .unwrap();
+
+        update.verify(b"test").expect("the signature matches the fixture payload");
+        assert!(matches!(update.verify(b"Test"), Err(Error::Minisign(_))));
+    }
 
     #[test]
     fn canvas_close_ignores_unmatched_and_duplicate_replies() {

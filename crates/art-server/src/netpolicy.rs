@@ -6,13 +6,17 @@ mod missing;
 mod pace;
 mod resolver;
 
+#[cfg(any(test, debug_assertions))]
+use pace::fixture as pacing_fixture;
+
 use std::cell::Cell;
 use std::fmt::Display;
 use std::future::{poll_fn, Future};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Once};
 use std::task::Poll;
+use std::time::Duration;
 
 use tokio::sync::watch;
 
@@ -25,6 +29,7 @@ static WENT_OFFLINE: LazyLock<watch::Sender<()>> = LazyLock::new(|| watch::chann
 struct UpdateCancellation {
     models_root: PathBuf,
     went_offline: watch::Receiver<()>,
+    limit_applied: Once,
 }
 
 impl UpdateCancellation {
@@ -78,6 +83,40 @@ pub(crate) fn ensure_online(models_root: &Path) -> Result<(), DlError> {
 }
 
 impl crate::AppState {
+    /// Charges the desktop updater's chunk to the model download budget.
+    /// Runs inside a guarded update on a multithreaded Tokio runtime.
+    pub fn pace_update_chunk(bytes: u64) {
+        let cancellation = INSTALL_CANCELLATION.with(|pending| {
+            let cancellation = pending.take().expect("installer download outside the update attempt");
+            pending.set(Some(Arc::clone(&cancellation)));
+            cancellation
+        });
+        if cancellation.cancelled() {
+            resume_unwind(Box::new(InstallCancelled));
+        }
+
+        cancellation.limit_applied.call_once(|| apply_limit(&cancellation.models_root));
+        let delay = reserve(bytes);
+        if delay.is_zero() {
+            return;
+        }
+
+        let mut went_offline = cancellation.went_offline.clone();
+        // The synchronous updater callback must return before the plugin polls its next chunk.
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(async {
+                tokio::select! {
+                    biased;
+                    changed = went_offline.changed() => changed.expect("static offline sender"),
+                    _ = wait_for_budget(delay) => {},
+                }
+            });
+        });
+        if cancellation.cancelled() {
+            resume_unwind(Box::new(InstallCancelled));
+        }
+    }
+
     /// Vetoes the Windows updater launch if the session went offline while the installer was being prepared.
     /// Must run inside a poll of the operation passed to `download_and_install_update`.
     pub fn commit_update_install() {
@@ -95,9 +134,13 @@ impl crate::AppState {
         update: impl Future<Output = Result<(), E>>,
     ) -> bool {
         let mut went_offline = WENT_OFFLINE.subscribe();
+        let models_root = || crate::app::models_root(repo_root);
+        #[cfg(any(test, debug_assertions))]
+        let models_root = || pacing_fixture::models_root().unwrap_or_else(models_root);
         let cancellation = Arc::new(UpdateCancellation {
-            models_root: crate::app::models_root(repo_root),
+            models_root: models_root(),
             went_offline: went_offline.clone(),
+            limit_applied: Once::new(),
         });
         let run_update = async {
             let mut update = std::pin::pin!(update);
@@ -137,6 +180,15 @@ impl crate::AppState {
             }
         }
     }
+}
+
+async fn wait_for_budget(delay: Duration) {
+    #[cfg(any(test, debug_assertions))]
+    if let Some(clock) = pacing_fixture::take_clock() {
+        clock.wait(delay).await;
+        return;
+    }
+    tokio::time::sleep(delay).await;
 }
 
 #[cfg(test)]
