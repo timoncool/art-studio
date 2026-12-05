@@ -474,7 +474,7 @@ async fn run_tool(
                     Ok(value) if name == "pose_presets_list" => Answer::Json(json!({ "presets": value })),
                     Ok(value) => {
                         journal_call(name, &target, Some(&value));
-                        Answer::Json(shape(name, args, redact(value)))
+                        Answer::Json(shape(name, args, redact_tool_answer(name, value)))
                     }
                     Err(_) => {
                         journal_call(name, &target, None);

@@ -1,17 +1,20 @@
 mod graph;
 mod store;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::create::Recipe;
 
 pub(crate) use store::PipelineStore;
 
-pub(crate) const BODY_LIMIT: usize = 2 * 1024 * 1024;
+pub(crate) const CREATE_BODY_LIMIT: usize = 2 * 1024 * 1024;
+const LEGACY_RECORD_LIMIT: usize = CREATE_BODY_LIMIT + 1024;
 pub(crate) const MAX_STEPS: usize = 32;
+// A v1 record can gain an edge and port signatures per step when echoed.
+pub(crate) const UPDATE_BODY_LIMIT: usize = LEGACY_RECORD_LIMIT + MAX_STEPS * 1024;
 pub(crate) const MAX_PINS: usize = 32;
 pub(crate) const MAX_ITEM_ID: usize = 64;
 pub(crate) const MAX_LABEL_BYTES: usize = 200;
@@ -28,21 +31,86 @@ pub(crate) enum PipelineError {
     Storage(String),
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct Pipeline {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) revision: u64,
     pub(crate) steps: Vec<Step>,
     pub(crate) pins: Vec<Pin>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) layout: Option<Vec<FormItem>>,
+    edges: Vec<Edge>,
+    ports: BTreeMap<String, Ports>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edges_derived: Option<bool>,
 }
 
 impl Pipeline {
+    fn from_definition(
+        id: String,
+        revision: u64,
+        definition: Definition,
+    ) -> Result<Self, PipelineError> {
+        let Definition {
+            name,
+            steps,
+            pins,
+            layout,
+            edges,
+        } = definition;
+        let edges_derived = edges.is_none().then_some(true);
+        let edges = match edges {
+            Some(edges) => edges,
+            None => previous_edges(&steps)?,
+        };
+        let ports = validate_definition(&name, &steps, &pins, layout.as_deref(), &edges)?;
+        Ok(Self {
+            id,
+            name,
+            revision,
+            steps,
+            pins,
+            layout,
+            edges,
+            ports,
+            edges_derived,
+        })
+    }
+
+    fn validate_explicit_markers(&self, saved: Option<&Self>) -> Result<(), PipelineError> {
+        for (index, step) in self.steps.iter().enumerate() {
+            if !uses_previous_source(&step.recipe) {
+                continue;
+            }
+            let edge = self
+                .edges
+                .iter()
+                .find(|edge| edge.to.step == step.id && edge.to.port == "source")
+                .ok_or(PipelineError::Invalid("steps.recipe.source"))?;
+            // Only the same marker on the same incoming edge is a saved annotation.
+            let retained = saved.is_some_and(|saved| {
+                saved.edges.contains(edge)
+                    && saved.steps.iter().any(|saved_step| {
+                        saved_step.id == step.id && uses_previous_source(&saved_step.recipe)
+                    })
+            });
+            let predecessor = index.checked_sub(1).map(|index| &self.steps[index]);
+            if !retained && !predecessor.is_some_and(|step| step.id == edge.from.step) {
+                return Err(PipelineError::Invalid("steps.recipe.source"));
+            }
+        }
+        Ok(())
+    }
+
     fn bind_pin_answers(&self, answers: &Map<String, Value>) -> Result<Vec<Step>, PipelineError> {
-        validate_definition(&self.name, &self.steps, &self.pins, self.layout.as_deref())?;
+        validate_definition(
+            &self.name,
+            &self.steps,
+            &self.pins,
+            self.layout.as_deref(),
+            &self.edges,
+        )?;
         if answers.len() != self.pins.len()
             || self.pins.iter().any(|pin| !answers.contains_key(&pin.id))
         {
@@ -76,7 +144,13 @@ impl Pipeline {
                 .ok_or(PipelineError::Invalid("steps.recipe"))?;
             recipe.insert(pin.field.clone(), answer.clone());
         }
-        validate_definition(&self.name, &steps, &self.pins, self.layout.as_deref())?;
+        validate_definition(
+            &self.name,
+            &steps,
+            &self.pins,
+            self.layout.as_deref(),
+            &self.edges,
+        )?;
         Ok(steps)
     }
 }
@@ -90,6 +164,48 @@ pub(crate) struct Definition {
     pub(crate) pins: Vec<Pin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) layout: Option<Vec<FormItem>>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) edges: Option<Vec<Edge>>,
+}
+
+pub(crate) fn deserialize_present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Edge {
+    from: PortRef,
+    to: PortRef,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[serde(deny_unknown_fields)]
+struct PortRef {
+    step: String,
+    port: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Ports {
+    inputs: BTreeMap<String, PortType>,
+    outputs: BTreeMap<String, PortType>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum PortType {
+    Image,
+    Mask,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -153,16 +269,45 @@ fn picture_ref(work: Option<&str>, input: Option<&str>) -> bool {
     }
 }
 
-fn validate_recipe(value: &Value, first: bool) -> Result<bool, PipelineError> {
-    let mut checked = value.clone();
-    let uses_previous = checked
+fn uses_previous_source(recipe: &Value) -> bool {
+    recipe
         .get("source")
-        .is_some_and(|source| source == &json!({"previous": true}));
-    if uses_previous {
-        if first {
+        .is_some_and(|source| source == &json!({"previous": true}))
+}
+
+fn previous_edges(steps: &[Step]) -> Result<Vec<Edge>, PipelineError> {
+    let mut edges = Vec::new();
+    for (index, step) in steps.iter().enumerate() {
+        if uses_previous_source(&step.recipe) {
+            let previous = index
+                .checked_sub(1)
+                .ok_or(PipelineError::Invalid("steps.recipe.source"))?;
+            edges.push(Edge {
+                from: PortRef {
+                    step: steps[previous].id.clone(),
+                    port: "image".into(),
+                },
+                to: PortRef {
+                    step: step.id.clone(),
+                    port: "source".into(),
+                },
+            });
+        }
+    }
+    Ok(edges)
+}
+
+fn validate_recipe(
+    value: &Value,
+    source_connected: bool,
+    mask_connected: bool,
+) -> Result<Ports, PipelineError> {
+    let mut checked = value.clone();
+    if uses_previous_source(value) {
+        if !source_connected {
             return Err(PipelineError::Invalid("steps.recipe.source"));
         }
-        checked["source"] = json!({ "work": "00000000-0000-4000-8000-000000000001" });
+        checked["source"] = Value::Null;
     }
     if contains_previous(&checked) {
         return Err(PipelineError::Invalid("steps.recipe.previous"));
@@ -175,20 +320,24 @@ fn validate_recipe(value: &Value, first: bool) -> Result<bool, PipelineError> {
     if recipe.count != 1 {
         return Err(PipelineError::Invalid("steps.recipe.count"));
     }
-    match (recipe.operation.name(), &recipe.source) {
-        ("create", None) => {}
-        ("create", Some(_)) | (_, None) => {
-            return Err(PipelineError::Invalid("steps.recipe.source"))
-        }
-        (_, Some(source)) if !picture_ref(source.work.as_deref(), source.input.as_deref()) => {
-            return Err(PipelineError::Invalid("steps.recipe.source"))
-        }
-        _ => {}
+    let operation = recipe.operation.name();
+    let valid_source = match (operation, &recipe.source, source_connected) {
+        ("create", None, false) => true,
+        ("create", _, _) | (_, Some(_), true) | (_, None, false) => false,
+        (_, None, true) => true,
+        (_, Some(source), false) => picture_ref(source.work.as_deref(), source.input.as_deref()),
+    };
+    if !valid_source {
+        return Err(PipelineError::Invalid("steps.recipe.source"));
     }
-    match (recipe.operation.name(), &recipe.mask) {
-        ("fill", Some(mask)) if picture_ref(mask.work.as_deref(), mask.input.as_deref()) => {}
-        ("fill", _) | (_, Some(_)) => return Err(PipelineError::Invalid("steps.recipe.mask")),
-        _ => {}
+    let valid_mask = match (operation, &recipe.mask, mask_connected) {
+        ("fill", Some(mask), false) => picture_ref(mask.work.as_deref(), mask.input.as_deref()),
+        ("fill", None, true) => true,
+        ("fill", _, _) | (_, Some(_), _) | (_, None, true) => false,
+        (_, None, false) => true,
+    };
+    if !valid_mask {
+        return Err(PipelineError::Invalid("steps.recipe.mask"));
     }
     if recipe
         .references
@@ -197,13 +346,23 @@ fn validate_recipe(value: &Value, first: bool) -> Result<bool, PipelineError> {
     {
         return Err(PipelineError::Invalid("steps.recipe.references"));
     }
-    if (recipe.operation.name() == "upscale") != recipe.upscale.is_some() {
+    if (operation == "upscale") != recipe.upscale.is_some() {
         return Err(PipelineError::Invalid("steps.recipe.upscale"));
     }
-    if (recipe.operation.name() == "extend") != recipe.extend.is_some() {
+    if (operation == "extend") != recipe.extend.is_some() {
         return Err(PipelineError::Invalid("steps.recipe.extend"));
     }
-    Ok(uses_previous)
+    let mut inputs = BTreeMap::new();
+    if operation != "create" {
+        inputs.insert("source".into(), PortType::Image);
+    }
+    if operation == "fill" {
+        inputs.insert("mask".into(), PortType::Mask);
+    }
+    Ok(Ports {
+        inputs,
+        outputs: BTreeMap::from([("image".into(), PortType::Image)]),
+    })
 }
 
 fn validate_definition(
@@ -211,7 +370,8 @@ fn validate_definition(
     steps: &[Step],
     pins: &[Pin],
     layout: Option<&[FormItem]>,
-) -> Result<(), PipelineError> {
+    edges: &[Edge],
+) -> Result<BTreeMap<String, Ports>, PipelineError> {
     if !label(name) {
         return Err(PipelineError::Invalid("name"));
     }
@@ -223,24 +383,42 @@ fn validate_definition(
     }
     let mut step_ids = HashSet::new();
     let mut ordered_ids = Vec::with_capacity(steps.len());
-    let mut edges = Vec::new();
-    for (index, step) in steps.iter().enumerate() {
+    let mut connected_inputs = HashSet::new();
+    for edge in edges {
+        if !connected_inputs.insert((edge.to.step.as_str(), edge.to.port.as_str())) {
+            return Err(PipelineError::Invalid("edges.to"));
+        }
+    }
+    let mut ports = BTreeMap::new();
+    for step in steps {
         if !item_id(&step.id) || !step_ids.insert(step.id.as_str()) {
             return Err(PipelineError::Invalid("steps.id"));
         }
         if !label(&step.label) {
             return Err(PipelineError::Invalid("steps.label"));
         }
-        let uses_previous = match step.kind {
-            StepKind::Recipe => validate_recipe(&step.recipe, index == 0)?,
+        let source_connected = connected_inputs.contains(&(step.id.as_str(), "source"));
+        let mask_connected = connected_inputs.contains(&(step.id.as_str(), "mask"));
+        let signature = match step.kind {
+            StepKind::Recipe => validate_recipe(&step.recipe, source_connected, mask_connected)?,
         };
-        if uses_previous {
-            // Recipe validation rejects this marker on the first step.
-            edges.push((steps[index - 1].id.as_str(), step.id.as_str()));
-        }
+        ports.insert(step.id.clone(), signature);
         ordered_ids.push(step.id.as_str());
     }
-    graph::dependency_order(&ordered_ids, &edges)?;
+    for edge in edges {
+        let output = ports
+            .get(&edge.from.step)
+            .and_then(|signature| signature.outputs.get(&edge.from.port))
+            .ok_or(PipelineError::Invalid("edges.from"))?;
+        let input = ports
+            .get(&edge.to.step)
+            .and_then(|signature| signature.inputs.get(&edge.to.port))
+            .ok_or(PipelineError::Invalid("edges.to"))?;
+        if input != output {
+            return Err(PipelineError::Invalid("edges.type"));
+        }
+    }
+    graph::dependency_order(&ordered_ids, edges)?;
     let mut pin_ids = HashSet::new();
     let mut targets = HashSet::new();
     for pin in pins {
@@ -259,7 +437,8 @@ fn validate_definition(
             return Err(PipelineError::Invalid("pins.field"));
         }
     }
-    validate_layout(pins, layout)
+    validate_layout(pins, layout)?;
+    Ok(ports)
 }
 
 fn validate_layout(pins: &[Pin], layout: Option<&[FormItem]>) -> Result<(), PipelineError> {
@@ -292,10 +471,8 @@ mod tests {
 
     #[test]
     fn bind_pin_answers_materializes_only_valid_answers() {
-        let mut pipeline: Pipeline = serde_json::from_value(json!({
-            "id": "scenario",
+        let definition: Definition = serde_json::from_value(json!({
             "name": "Replay",
-            "revision": 7,
             "steps": [
                 {"id": "draft", "label": "Draft", "kind": "recipe", "recipe": {
                     "model": "mock", "prompt": "Old draft", "raw": {"prompt": "keep"}
@@ -316,6 +493,7 @@ mod tests {
             ]
         }))
         .unwrap();
+        let mut pipeline = Pipeline::from_definition("scenario".into(), 7, definition).unwrap();
         let original = pipeline.clone();
         let answers = json!({
             "subject": "New draft", "avoid": "blur", "seed": u64::MAX,

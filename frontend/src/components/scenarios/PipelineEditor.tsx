@@ -61,7 +61,7 @@ export default function PipelineEditor({ pipeline, className, onClose, onDefinit
     if (phase !== "editing" || destination < 0 || destination >= steps.length) return;
     const reordered = [...steps];
     [reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
-    if (!canLeadPipeline(reordered[0])) {
+    if (!canLeadPipeline(reordered[0], base)) {
       setIssue("invalid");
       return;
     }

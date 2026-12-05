@@ -84,14 +84,18 @@ async function openEditor() {
 }
 
 describe("saved pipeline steps", () => {
-  it("reorders by keyboard and reads the checked edit back without changing recipe or pin tokens", async () => {
-    seed(definition());
+  it.each([false, true])("reorders by keyboard without changing recipe or pin tokens (explicit graph: %s)", async (explicit) => {
+    const graph = explicit ? ',"edges":[{"from":{"step":"draft","port":"image"},"to":{"step":"finish","port":"source"}}]' : "";
+    const dependentRecipe = finishRecipe.replace(/}$/, ',"operation":"refine","source":{"previous":true}}');
+    const finish = explicit ? finishStep.replace(finishRecipe, dependentRecipe) : finishStep;
+    const initial = definition(1, `[${draftStep},${finish}]`);
+    seed(`${initial.slice(0, -1)}${graph}}`);
     let stored = "";
     request.mockImplementationOnce(async (url, init) => {
       expect(new URL(url, "http://studio.test").pathname).toBe("/pipelines/print");
       expect(new Headers(init.headers).get("x-art-window")).toBe(WINDOW_ID);
       expect(new Headers(init.headers).get("content-type")).toBe("application/json");
-      stored = `{"id":"print",${String(init.body).slice(1).replace('"revision":1', '"revision":2')}`;
+      stored = `{"id":"print",${String(init.body).slice(1, -1).replace('"revision":1', '"revision":2')}${graph}}`;
       return new Response(stored);
     }).mockImplementationOnce(async () => new Response(stored));
     await openEditor();
@@ -108,7 +112,7 @@ describe("saved pipeline steps", () => {
 
     expect(methods()).toEqual(["GET", "GET", "PUT"]);
     expect(request.mock.calls[2][1].body).toBe(
-      `{"revision":1,"name":"Print","steps":[${finishStep.replace('"Finish"', JSON.stringify(label))},${draftStep}],"pins":${pins}}`,
+      `{"revision":1,"name":"Print","steps":[${finish.replace('"Finish"', JSON.stringify(label))},${draftStep}],"pins":${pins}}`,
     );
     expect(document.activeElement).toBe(button(editor.edit));
     await activate(button(en.scenarios.back));
@@ -119,10 +123,14 @@ describe("saved pipeline steps", () => {
 
   it("refuses moving a previous-output recipe first and blocks blank or oversized labels", async () => {
     const dependent = finishStep.replace(finishRecipe, '{"model":"offline","operation":"refine","source":{"previous":true}}');
-    seed(definition(1, `[${draftStep},${dependent}]`));
+    const initial = definition(1, `[${draftStep},${dependent}]`);
+    seed(`${initial.slice(0, -1)},"edges_derived":true,"edges":[{"from":{"step":"draft","port":"image"},"to":{"step":"finish","port":"source"}}]}`);
     await openEditor();
-    await activate(button(editor.moveUp, 1));
-    expect(labels()).toEqual(["Draft", "Finish"]);
+    changeLabel(1, "My finish");
+    const move = button(editor.moveUp, 1);
+    await activate(move);
+    expect(document.activeElement).toBe(move);
+    expect(labels()).toEqual(["Draft", "My finish"]);
     expect(host.querySelector('[role="alert"]')?.textContent).toBe(editor.invalid);
 
     for (const invalid of ["   ", "📷".repeat(51)]) {

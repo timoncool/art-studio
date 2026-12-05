@@ -110,6 +110,15 @@ async fn definitions_survive_state_restart_and_list_in_order() {
 
 #[tokio::test]
 async fn update_with_preserved_layout_must_still_fit_the_import_limit() {
+    check_preserved_layout_import_limit(false).await;
+}
+
+#[tokio::test]
+async fn explicit_update_with_preserved_layout_must_still_fit_the_import_limit() {
+    check_preserved_layout_import_limit(true).await;
+}
+
+async fn check_preserved_layout_import_limit(explicit: bool) {
     const IMPORT_LIMIT: usize = 2 * 1024 * 1024;
     let root = tempfile::tempdir().unwrap();
     let api = build_router(AppState::new(root.path()));
@@ -125,6 +134,12 @@ async fn update_with_preserved_layout_must_still_fit_the_import_limit() {
         json!({ "kind": "pin", "pin": "words" }),
     ]);
     body["layout"] = json!(layout);
+    let edges = json!([
+        {"from": {"step": "draft", "port": "image"}, "to": {"step": "refine", "port": "source"}}
+    ]);
+    if explicit {
+        body["edges"] = edges.clone();
+    }
     let (status, made) = json_request(&api, Method::POST, "/pipelines", body.clone()).await;
     assert_eq!(status, StatusCode::CREATED, "{made}");
     let id = made["id"].as_str().unwrap();
@@ -138,12 +153,14 @@ async fn update_with_preserved_layout_must_still_fit_the_import_limit() {
     assert_eq!(body.to_string().len(), IMPORT_LIMIT + 128);
     let mut update = body.clone();
     update.as_object_mut().unwrap().remove("layout").unwrap();
+    update.as_object_mut().unwrap().remove("edges");
     update["revision"] = json!(1);
     assert!(update.to_string().len() < IMPORT_LIMIT);
-    let mut oversized_pipeline = body.clone();
-    oversized_pipeline["id"] = json!(id);
+    let mut oversized_pipeline = made.clone();
+    oversized_pipeline["steps"] = body["steps"].clone();
     oversized_pipeline["revision"] = json!(2);
-    let oversized_record = json!({ "version": 1, "pipeline": oversized_pipeline });
+    let version = if explicit { 2 } else { 1 };
+    let oversized_record = json!({ "version": version, "pipeline": oversized_pipeline });
     assert!(oversized_record.to_string().len() < IMPORT_LIMIT + 1024);
 
     let (status, answer) = json_request(&api, Method::PUT, &path, update.clone()).await;
@@ -165,6 +182,15 @@ async fn update_with_preserved_layout_must_still_fit_the_import_limit() {
     let exported_fields = exported.as_object_mut().unwrap();
     exported_fields.remove("id").unwrap();
     exported_fields.remove("revision").unwrap();
+    let ports = exported_fields.remove("ports").unwrap();
+    assert!(ports.is_object());
+    if explicit {
+        assert!(exported_fields.get("edges_derived").is_none());
+        assert_eq!(exported_fields["edges"], edges);
+    } else {
+        assert_eq!(exported_fields.remove("edges_derived"), Some(json!(true)));
+        assert_eq!(exported_fields.remove("edges"), Some(edges.clone()));
+    }
     assert_eq!(exported, body);
     assert_eq!(exported.to_string().len(), IMPORT_LIMIT);
 
@@ -176,6 +202,8 @@ async fn update_with_preserved_layout_must_still_fit_the_import_limit() {
     assert_eq!(imported["layout"], body["layout"]);
     assert_eq!(imported["pins"], body["pins"]);
     assert_eq!(imported["steps"], body["steps"]);
+    assert_eq!(imported["edges"], edges);
+    assert_eq!(imported["ports"], ports);
     let other_path = format!("/pipelines/{}", imported["id"].as_str().unwrap());
     drop(other);
     let reopened = build_router(AppState::new(other_root.path()));

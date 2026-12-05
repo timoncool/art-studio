@@ -82,17 +82,45 @@ pub(super) fn compact_models(setup: &Value) -> Value {
 // ---------------------------------------------------------------- answers
 
 /// The OpenRouter key never leaves the studio, and a proxy's password is hidden.
-pub(super) fn redact(value: Value) -> Value {
+pub(super) fn redact_tool_answer(name: &str, value: Value) -> Value {
+    let context = match name {
+        "pipeline_create" | "pipeline_get" | "pipeline_update" => RedactionContext::Pipeline,
+        "pipelines_list" => RedactionContext::PipelineList,
+        _ => RedactionContext::Plain,
+    };
+    redact(value, context)
+}
+
+#[derive(Clone, Copy)]
+enum RedactionContext {
+    Plain,
+    PipelineList,
+    Pipeline,
+    PipelinePorts,
+}
+
+fn redact(value: Value, context: RedactionContext) -> Value {
+    use RedactionContext::*;
+
     match value {
         Value::Object(fields) => {
             let mut clean = serde_json::Map::new();
             for (key, value) in fields {
-                match key.as_str() {
-                    "or_key" => {
+                match (context, key.as_str()) {
+                    (PipelineList, "pipelines") => {
+                        clean.insert(key, redact(value, Pipeline));
+                    }
+                    (Pipeline, "ports") => {
+                        clean.insert(key, redact(value, PipelinePorts));
+                    }
+                    (PipelinePorts, _) => {
+                        clean.insert(key, redact(value, Plain));
+                    }
+                    (_, "or_key") => {
                         let set = value.as_str().is_some_and(|key| !key.trim().is_empty());
                         clean.insert("or_key_set".into(), set.into());
                     }
-                    "proxy_url" => {
+                    (_, "proxy_url") => {
                         let shown = value
                             .as_str()
                             .map(|url| Value::String(crate::engines::selection::split_proxy_password(url).0))
@@ -100,13 +128,15 @@ pub(super) fn redact(value: Value) -> Value {
                         clean.insert(key, shown);
                     }
                     _ => {
-                        clean.insert(key, redact(value));
+                        clean.insert(key, redact(value, Plain));
                     }
                 }
             }
             Value::Object(clean)
         }
-        Value::Array(items) => Value::Array(items.into_iter().map(redact).collect()),
+        Value::Array(items) => {
+            Value::Array(items.into_iter().map(|value| redact(value, context)).collect())
+        }
         other => other,
     }
 }

@@ -15,7 +15,7 @@ fn definition(updating: bool) -> Value {
             "id": item_id,
             "label": label,
             "kind": { "type": "string", "enum": ["recipe"] },
-            "recipe": { "type": "object", "description": "image creation recipe, count 1. A later step may use source: {previous:true}." },
+            "recipe": { "type": "object", "description": "Image recipe, count 1. Do not combine a direct source (source.input or source.work) with an incoming source edge. A source: {previous:true} marker refers to the preceding step unless the same marker and incoming edge already exist in the saved explicit graph." },
         }),
         &["id", "label", "kind", "recipe"],
     );
@@ -28,10 +28,24 @@ fn definition(updating: bool) -> Value {
         }),
         &["id", "label", "step", "field"],
     );
+    let port_ref = object(
+        json!({
+            "step": item_id,
+            "port": { "type": "string", "description": "Named port from the step's signature" },
+        }),
+        &["step", "port"],
+    );
+    let edge = object(json!({ "from": port_ref, "to": port_ref }), &["from", "to"]);
+    let edge_description = if updating {
+        "Connections from output to input. Omit to retain saved explicit edges by step ID, or echo them to retain the same bindings. For a legacy definition (edges_derived in the response), omission derives connections from the submitted previous markers. An unchanged legacy echo may include its derived edges without converting to an explicit graph if conversion would exceed the size limit. Pass [] to clear edges; recipe sources must still be valid."
+    } else {
+        "Connections from output to input. If omitted, only legacy previous markers create connections."
+    };
     let mut fields = json!({
         "name": label,
         "steps": { "type": "array", "maxItems": MAX_STEPS, "items": step },
         "pins": { "type": "array", "maxItems": MAX_PINS, "items": pin },
+        "edges": { "type": "array", "items": edge, "description": edge_description },
         "layout": {
             "type": "array",
             "description": "Form items in display order. Each pin must exist in pins and appear at most once.",

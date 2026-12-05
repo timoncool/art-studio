@@ -2,6 +2,8 @@ import { ApiError, BASE, WINDOW_ID, coded } from "../../lib/api";
 
 export type Step = { id: string; label: string; kind: "recipe"; recipe: unknown };
 type Pin = { id: string; label: string; step: string; field: string };
+type PortRef = { step: string; port: string };
+type Edge = { from: PortRef; to: PortRef };
 
 export type Pipeline = {
   id: string;
@@ -9,6 +11,8 @@ export type Pipeline = {
   revision: number;
   steps: Step[];
   pins: Pin[];
+  edges?: Edge[];
+  edges_derived?: true;
 };
 
 type DefinitionArrays = { steps: string; pins: string };
@@ -25,9 +29,17 @@ export function validStepLabel(label: string): boolean {
   return /[^\p{White_Space}]/u.test(label) && utf8.encode(label).length <= 200;
 }
 
-export function canLeadPipeline(step: Step): boolean {
+function usesPreviousSource(step: Step): boolean {
   const recipe = step.recipe;
-  return !(record(recipe) && record(recipe.source) && recipe.source.previous === true);
+  return record(recipe) && record(recipe.source) && recipe.source.previous === true
+    && Object.keys(recipe.source).length === 1;
+}
+
+export function canLeadPipeline(step: Step, current: Pipeline): boolean {
+  if (!usesPreviousSource(step)) return true;
+  return current.edges_derived !== true && current.edges?.some(({ from, to }) =>
+    from.port === "image" && to.port === "source" && to.step === step.id) === true
+    && current.steps.some((saved) => saved.id === step.id && usesPreviousSource(saved));
 }
 
 export function validStepEdits(current: Pipeline, steps: readonly Step[]): boolean {
@@ -38,20 +50,27 @@ export function validStepEdits(current: Pipeline, steps: readonly Step[]): boole
     && new Set(current.steps.map(({ id }) => id)).size === ids.size
     && current.steps.every(({ id }) => ids.has(id) && itemId.test(id))
     && steps.every(({ label }) => validStepLabel(label))
-    && (!steps.length || canLeadPipeline(steps[0]))
+    && (!steps.length || canLeadPipeline(steps[0], current))
     && pinIds.size === current.pins.length && targets.size === current.pins.length
     && current.pins.every(({ id, step, field }) => itemId.test(id) && ids.has(step) && pinFields.has(field));
 }
 
+function portRef(value: unknown): value is PortRef {
+  return record(value) && typeof value.step === "string" && typeof value.port === "string";
+}
+
 function pipeline(value: unknown): value is Pipeline {
   if (!record(value)) return false;
-  const { id, name, revision, steps, pins } = value;
+  const { id, name, revision, steps, pins, edges, edges_derived } = value;
   return typeof id === "string" && id !== "" && typeof name === "string"
     && typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0
     && Array.isArray(steps) && steps.every((step: unknown) => record(step)
       && typeof step.id === "string" && typeof step.label === "string" && step.kind === "recipe" && "recipe" in step)
     && Array.isArray(pins) && pins.every((pin: unknown) => record(pin)
-      && typeof pin.id === "string" && typeof pin.label === "string" && typeof pin.step === "string" && typeof pin.field === "string");
+      && typeof pin.id === "string" && typeof pin.label === "string" && typeof pin.step === "string" && typeof pin.field === "string")
+    && (edges === undefined || (Array.isArray(edges) && edges.every((edge: unknown) =>
+      record(edge) && portRef(edge.from) && portRef(edge.to))))
+    && (edges_derived === undefined || (edges_derived === true && edges !== undefined));
 }
 
 function request(path: string, init: RequestInit): Promise<Response> {
