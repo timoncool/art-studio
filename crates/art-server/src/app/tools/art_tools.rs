@@ -140,6 +140,33 @@ fn text_generation_schema(redraw: bool) -> Value {
     schema
 }
 
+fn colour_schema() -> Value {
+    let mut sliders: Map<String, Value> = [
+        "lightness", "contrast", "highlights", "shadows", "saturation", "vibrance",
+        "hue", "temperature", "tint", "clarity", "texture", "dehaze",
+    ]
+    .into_iter()
+    .map(|name| (name.into(), json!({ "type": "number", "minimum": -1, "maximum": 1, "default": 0 })))
+    .collect();
+    sliders.insert("sharpness".into(), json!({ "type": "number", "minimum": 0, "maximum": 1, "default": 0 }));
+    let mut schema = object(json!({
+        "source_input": { "type": "string", "description": "source image id from input_add" },
+        "mask_input": { "type": ["string", "null"], "description": "optional input id of a matching-size 8-bit grayscale mask; white gives full coverage" },
+        "sliders": { "type": "object", "properties": sliders, "additionalProperties": false },
+        "lut": {
+            "type": ["object", "null"],
+            "properties": {
+                "cube": { "type": "string", "description": "contents of a 3D .cube LUT, not a file path" },
+                "intensity": { "type": "number", "minimum": 0, "maximum": 1 }
+            },
+            "required": ["cube", "intensity"],
+            "additionalProperties": false
+        }
+    }), &["source_input", "sliders"]);
+    schema["additionalProperties"] = json!(false);
+    schema
+}
+
 fn vision_schema(mut properties: Value, required: &[&str]) -> Value {
     properties["source_work"] = json!({ "type": "string", "description": "the source library work id" });
     let mut schema = object(properties, required);
@@ -598,6 +625,18 @@ pub(super) fn tools() -> Vec<Tool> {
             description: "Store or reuse a project's relative 16-bit depth map for a library work. Returns input_id, dimensions and whether it was cached. Brighter is nearer, not a camera distance.",
             schema: || vision_schema(json!({ "pid": pid() }), &["source_work", "pid"]),
             call: |args| post("/vision/depth".into(), args.clone()),
+        },
+        Tool {
+            name: "colour_preview",
+            description: "Preview colour and tone on an input image. Returns input_id, width and height; read the image with input_image. Preserves the source, alpha and pixels outside the mask.",
+            schema: colour_schema,
+            call: |args| post("/colour/preview".into(), args.clone()),
+        },
+        Tool {
+            name: "colour_apply",
+            description: "Render colour and tone for use on a layer. Returns input_id, width and height with the same pixels as colour_preview; does not modify a source image or document.",
+            schema: colour_schema,
+            call: |args| post("/colour/apply".into(), args.clone()),
         },
         Tool {
             name: "text_mask_render",

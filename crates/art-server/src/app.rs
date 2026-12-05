@@ -1,5 +1,6 @@
 mod assets_api;
 mod catalog_api;
+mod colour_api;
 mod context;
 mod control_api;
 mod create_api;

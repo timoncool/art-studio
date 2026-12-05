@@ -302,14 +302,27 @@ mod tests {
 
         let root = tempfile::tempdir().unwrap();
         let state = AppState::new(root.path());
-        let source = state.library.add_input(&png(&SOURCE, 2, 1, ColorType::Rgba8)).unwrap();
-        let mask = state.library.add_input(&png(&[0, 255], 2, 1, ColorType::L8)).unwrap();
+        let library = state.library.clone();
+        let source_bytes = png(&SOURCE, 2, 1, ColorType::Rgba8);
+        let source = library.add_input(&source_bytes).unwrap();
+        let source_path = library.input(&source.id).unwrap();
+        let mask = library.add_input(&png(&[0, 255], 2, 1, ColorType::L8)).unwrap();
+        let wrong_size = library.add_input(&png(&[255, 0], 1, 2, ColorType::L8)).unwrap();
+        let entry_count = || fs::read_dir(source_path.parent().unwrap()).unwrap().count();
+        let initial_count = entry_count();
         let api = crate::app::build_router(state);
         for (route, name) in [("/colour/preview", "colour_preview"), ("/colour/apply", "colour_apply")] {
-            for sliders in [json!({}), json!({"lightness": 0.4})] {
-                let arguments = json!({"source_input": source.id, "mask_input": mask.id, "sliders": sliders});
+            for (look, expected_status, changed) in [
+                (json!({"sliders": {}, "mask_input": mask.id}), StatusCode::OK, false),
+                (json!({"sliders": {"lightness": 0.4}, "mask_input": mask.id}), StatusCode::OK, true),
+                (json!({"sliders": {"lightness": 0.4}, "mask_input": wrong_size.id}), StatusCode::BAD_REQUEST, false),
+                (json!({"sliders": {}, "lut": {"cube": IDENTITY_CUBE, "intensity": 2}}), StatusCode::BAD_REQUEST, false),
+            ] {
+                let mut arguments = look;
+                arguments["source_input"] = json!(source.id);
+                let before = entry_count();
                 let (status, rest) = call(&api, route, arguments.to_string()).await;
-                assert_eq!(status, StatusCode::OK, "{rest}");
+                assert_eq!(status, expected_status, "{rest}");
                 let rpc = json!({
                     "jsonrpc": "2.0", "id": 7, "method": "tools/call",
                     "params": {"name": name, "arguments": arguments}
@@ -317,9 +330,34 @@ mod tests {
                 let (status, mcp) = call(&api, "/mcp", rpc.to_string()).await;
                 assert_eq!(status, StatusCode::OK, "{mcp}");
                 assert_eq!(mcp["id"], 7);
-                assert_eq!(mcp["result"]["isError"], false, "{mcp}");
-                assert_eq!(mcp["result"]["structuredContent"], rest);
+                let result = &mcp["result"];
+                if expected_status.is_success() {
+                    assert_eq!(result["isError"], false, "{mcp}");
+                    assert_eq!(result["structuredContent"], rest);
+                    let id = rest["input_id"].as_str().unwrap();
+                    assert_eq!(rest, json!({"input_id": id, "width": 2, "height": 1}));
+                    if changed {
+                        assert_ne!(id, source.id);
+                        let output = image::open(library.input(id).unwrap()).unwrap().into_rgba8().into_raw();
+                        assert_eq!(output[..4], SOURCE[..4]);
+                        assert_ne!(output[4..7], SOURCE[4..7]);
+                        assert_eq!(output[7], SOURCE[7]);
+                    } else {
+                        assert_eq!(id, source.id);
+                        assert_eq!(entry_count(), before);
+                    }
+                } else {
+                    assert_eq!(rest["error"], "colour_invalid");
+                    assert!(rest["detail"].as_str().is_some_and(|detail| !detail.is_empty()));
+                    assert_eq!(result["isError"], true, "{mcp}");
+                    assert!(result.get("structuredContent").is_none(), "{mcp}");
+                    let error: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+                    assert_eq!(error, rest);
+                    assert_eq!(entry_count(), before);
+                }
             }
         }
+        assert_eq!(entry_count(), initial_count + 1);
+        assert_eq!(fs::read(source_path).unwrap(), source_bytes);
     }
 }

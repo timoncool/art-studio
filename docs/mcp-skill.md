@@ -303,6 +303,20 @@ acquire its budget through `engines::host` and the arbiter and have its performa
 
 ## Making a picture
 
+Use `colour_preview` (`POST /colour/preview`) to inspect a colour adjustment and `colour_apply`
+(`POST /colour/apply`) to render it for a layer. Both take a registered `source_input`, a `sliders`
+object (omitted sliders are zero), an optional `lut` with inline `.cube` text in `cube` and
+`intensity` from 0 to 1, and an optional `mask_input` with the source dimensions and one 8-bit grayscale
+channel. Black leaves pixels unchanged; white gives full coverage. For example:
+
+```json
+{"source_input":"<input id>","sliders":{"lightness":0.4},"mask_input":"<mask input id>"}
+```
+
+Both return `{input_id,width,height}` for `input_image`; a neutral result reuses the source ID.
+Neither changes the source, its alpha, or the document. Invalid colour settings or masks are refused
+without saving a result.
+
 Use `control_map_create` with `kind` and exactly one of `source.work` or `source.input`. It saves a PNG
 input: inspect its ID with `input_image`. Color maps are computed locally; pose, face, depth, soft edges and
 Canny require their preprocessors, and lines are drawn from Canny. Missing preprocessors report

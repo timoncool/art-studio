@@ -1,5 +1,5 @@
 use super::{files::*, jobs_api::*, pose_api, setup_api::*, ui_api::*};
-use super::documents_api;
+use super::{colour_api, documents_api};
 use crate::app::{
     assets_api, catalog_api, cloud_policy, cloud_policy_api, control_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, pipelines_api, projects_api, prompts_api,
     queue_api, region_api, secrets_api, service, studio_settings, text_fonts_api, text_mask_api, timings, tools, updates_api, upscale_api, vision_api,
@@ -105,6 +105,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/grids/{id}/picture", get(grids_api::picture).post(grids_api::picture_save))
         .route("/inputs", post(create_api::input_add))
         .route("/inputs/{id}", get(create_api::input_file))
+        .route("/colour/preview", post(colour_api::preview).layer(colour_api::body_limit()))
+        .route("/colour/apply", post(colour_api::apply).layer(colour_api::body_limit()))
         .route("/control/maps", post(control_api::map_create).layer(axum::extract::DefaultBodyLimit::max(control_api::JSON_LIMIT)))
         .route("/control/plan", post(control_api::plan).layer(axum::extract::DefaultBodyLimit::max(control_api::JSON_LIMIT)))
         .route("/control/submit", post(control_api::submit).layer(axum::extract::DefaultBodyLimit::max(control_api::JSON_LIMIT)))
