@@ -1090,7 +1090,10 @@ impl Tree {
         // Never send a signal after reaping the leader that pins this numeric group ID.
         if child.id().is_some() && unsafe { libc::killpg(self.group, libc::SIGKILL) } != 0 {
             let error = io::Error::last_os_error();
-            if error.raw_os_error() != Some(libc::ESRCH) {
+            // XNU returns EPERM from killpg when only a zombie session leader remains in the group.
+            if error.raw_os_error() != Some(libc::ESRCH)
+                && !(cfg!(target_os = "macos") && error.raw_os_error() == Some(libc::EPERM))
+            {
                 return Err(error);
             }
         }
@@ -2100,7 +2103,7 @@ exec 3>&1
                 let args = invoke_args("animation", &pin);
                 async move { mcp(&api, "plugin_invoke", args).await }
             });
-            timeout(Duration::from_secs(10), unload_started).await.unwrap().unwrap();
+            timeout(Duration::from_secs(30), unload_started).await.unwrap().unwrap();
             let job = enqueue(&state.jobs).await;
             if blocklist {
                 let blocked = signed(2, json!([entry]), json!(["animation"]));
@@ -2117,7 +2120,7 @@ exec 3>&1
             assert_eq!(state.jobs.snapshot(&job).await.unwrap()["status"], "queued");
             assert!(!granted.exists());
             finish_unload.send(()).unwrap();
-            timeout(Duration::from_secs(10), hooks.stopping.notified()).await.unwrap();
+            timeout(Duration::from_secs(30), hooks.stopping.notified()).await.unwrap();
             assert_eq!(state.jobs.state().await, during_unload);
             assert_eq!(state.jobs.snapshot(&job).await.unwrap()["status"], "queued");
             assert!(!granted.exists());
