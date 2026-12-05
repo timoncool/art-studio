@@ -21,6 +21,9 @@ fn failed(error: &TaskError) -> Response {
     if let TaskError::Create(error) = error {
         return refused(error);
     }
+    if let TaskError::Queue(QueueError::Project(error)) = error {
+        return super::projects_api::failed(&error.clone().into());
+    }
     let status = match error {
         TaskError::NotFound(_) | TaskError::Queue(QueueError::NotFound(_)) => StatusCode::NOT_FOUND,
         TaskError::BadPatch(_) | TaskError::File(_) => StatusCode::BAD_REQUEST,

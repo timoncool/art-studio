@@ -13,7 +13,7 @@ use super::{failed, kind_of, prepare, run_unit, preview, CreateError, Deps, Prep
 use super::recipe::SourceRef;
 use crate::app::Localize;
 use crate::jobs::store as job_store;
-use crate::jobs::{EnqueueError, JobMeta, MoveTo, QueueError, Target, UnitEnd};
+use crate::jobs::{AdmissionError, EnqueueError, JobMeta, MoveTo, QueueError, Target, UnitEnd};
 use crate::library::{Library, Query};
 use crate::upscale::{self, UpscaleRecord};
 
@@ -503,6 +503,7 @@ impl TaskError {
             TaskError::Broken(..) => BROKEN_CODE,
             TaskError::Queue(QueueError::NotWaiting(_)) => "not_waiting",
             TaskError::Queue(QueueError::NotRemoved(_)) => "not_removed",
+            TaskError::Queue(QueueError::Project(error)) => crate::projects::ProjectError::from(error.clone()).code(),
             TaskError::Create(error) => error.code(),
         }
     }
@@ -529,6 +530,7 @@ impl Localize for TaskError {
             TaskError::Broken(id, detail) => t!("queue-task-broken", id = id.clone(), detail = detail.clone()),
             TaskError::Queue(QueueError::NotWaiting(id)) => t!("queue-not-waiting", id = id.clone()),
             TaskError::Queue(QueueError::NotRemoved(id)) => t!("queue-not-removed", id = id.clone()),
+            TaskError::Queue(QueueError::Project(error)) => crate::projects::ProjectError::from(error.clone()).localize(),
             TaskError::Create(error) => error.localize(),
         }
     }
@@ -542,10 +544,11 @@ fn about(order: &'static str, error: QueueError) -> TaskError {
     }
 }
 
-fn queue_error(error: EnqueueError) -> CreateError {
+fn queue_error(error: AdmissionError) -> CreateError {
     match error {
-        EnqueueError::Store(detail) => CreateError::Queue(t!("queue-store-failed", detail = detail)),
-        EnqueueError::Conflict { job_id, .. } => CreateError::Queue(t!("queue-conflict", job = job_id)),
+        AdmissionError::Queue(EnqueueError::Store(detail)) => CreateError::Queue(t!("queue-store-failed", detail = detail)),
+        AdmissionError::Queue(EnqueueError::Conflict { job_id, .. }) => CreateError::Queue(t!("queue-conflict", job = job_id)),
+        AdmissionError::Project(error) => CreateError::Project(error.into()),
     }
 }
 
@@ -589,7 +592,7 @@ pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, p
         }
         run_unit(&unit_deps, &one, &unit_task, unit_project.as_deref(), index, &unit_slot, progress, loopback)
     });
-    let job_id = deps.jobs.enqueue(meta, body).await.map_err(queue_error)?;
+    let job_id = deps.jobs.enqueue_with_admission(meta, body).await.map_err(queue_error)?;
     deps.previews.bind(&job_id, &slot);
     Ok(job_id)
 }

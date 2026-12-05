@@ -194,12 +194,22 @@ pub(super) async fn open(State(state): State<AppState>, AxPath(pid): AxPath<Stri
 /// DELETE /projects/{pid}: the folder goes to the recycle bin; the pictures stay in the library. A project whose
 /// pictures are being made is refused.
 pub(super) async fn delete(State(state): State<AppState>, AxPath(pid): AxPath<String>) -> Response {
-    let running = running_by_project(&state).await.get(&pid).copied().unwrap_or(0);
     let projects = state.projects.clone();
     let gone = pid.clone();
-    match blocking(move || projects.delete(&pid, running)).await {
-        Ok(()) => Json(json!({ "deleted": gone })).into_response(),
-        Err(fail) => fail.into_response(),
+    let removed = state.jobs.with_project_activity(pid, move |pid, busy| {
+        if busy {
+            return Err(match projects.get(pid) {
+                Ok(shown) => ProjectError::Busy(shown.project.name),
+                Err(ProjectError::Broken { .. }) => ProjectError::Busy(pid.to_owned()),
+                Err(error) => error,
+            });
+        }
+        projects.delete(pid, 0)
+    }).await;
+    match joined(removed) {
+        Ok(Ok(())) => Json(json!({ "deleted": gone })).into_response(),
+        Ok(Err(error)) => failed(&error),
+        Err(response) => response,
     }
 }
 
@@ -365,8 +375,10 @@ mod tests {
     use axum::Router;
     use tower::ServiceExt;
 
-    use super::super::{create_api, tools};
+    use super::super::{create_api, queue_api, tools, upscale_api};
     use super::*;
+    use crate::jobs::{JobKind, JobMeta, ProjectAdmissionError};
+    use std::time::Duration;
 
     const WINDOW: &str = "x-art-window";
     const AGENT: &str = "x-art-agent";
@@ -392,7 +404,9 @@ mod tests {
             .route("/projects/{pid}/boards", post(board_create))
             .route("/projects/{pid}/boards/{bid}", patch(board_update).delete(board_delete))
             .route("/prompts/history", get(prompt_history))
-            .route("/tasks", post(create_api::task_create))
+            .route("/tasks", post(upscale_api::task_create))
+            .route("/jobs/{job_id}/remove", post(queue_api::job_remove))
+            .route("/jobs/{job_id}/restore", post(queue_api::job_restore))
             .route("/runs", get(create_api::runs_get))
             .route("/works", get(create_api::works_list))
             .layer(axum::middleware::from_fn(tools::track))
@@ -523,6 +537,232 @@ mod tests {
         let job = long["units"][0]["job_id"].as_str().unwrap();
         state.jobs.cancel(job).await.unwrap();
         state.jobs.wait(job, 30).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn inaccessible_active_project_does_not_prevent_deleting_an_idle_project_or_hide_a_busy_one() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let root = tempfile::tempdir().unwrap();
+        let mut state = state_in(root.path());
+        let unreadable = state.projects.create(Some("A")).unwrap().id;
+        let idle = state.projects.create(Some("B idle")).unwrap().id;
+        let busy = state.projects.create(Some("B busy")).unwrap().id;
+        let workspace = state.workspace.clone();
+        let denied = Arc::new(AtomicBool::new(false));
+        let deny_reads = denied.clone();
+        let inaccessible = unreadable.clone();
+        let permission_denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied).to_string();
+        let detail = format!("{inaccessible}: {permission_denied}");
+        let lookup_error = detail.clone();
+        state.jobs.set_project_lookup(move |pid| {
+            if pid == inaccessible && deny_reads.load(Ordering::SeqCst) {
+                return Err(ProjectAdmissionError::Io(lookup_error.clone()));
+            }
+            super::super::state::project_identity(&workspace, pid)
+        });
+        let router = studio(&state);
+        state.jobs.set_paused(true).await;
+        for pid in [&unreadable, &busy] {
+            state.jobs.enqueue(JobMeta::new(JobKind::Image, Some(pid)), Box::new(|_| panic!("queue is paused"))).await.unwrap();
+        }
+        denied.store(true, Ordering::SeqCst);
+
+        let (status, _, deleted) = call(&router, Method::DELETE, &format!("/projects/{idle}"), &[], None).await;
+        assert_eq!((status, &deleted["deleted"]), (StatusCode::OK, &json!(idle)), "{deleted}");
+        assert!(!state.workspace.join(&idle).exists());
+        assert!(root.path().join("bin").join(&idle).is_dir());
+
+        let (status, _, refused) = call(&router, Method::DELETE, &format!("/projects/{busy}"), &[], None).await;
+        assert_eq!((status, &refused["error"]), (StatusCode::CONFLICT, &json!("project_busy")), "{refused}");
+        assert!(state.workspace.join(&busy).is_dir());
+
+        let (status, _, refused) = call(&router, Method::DELETE, &format!("/projects/{unreadable}"), &[], None).await;
+        assert_eq!((status, &refused["error"]), (StatusCode::INTERNAL_SERVER_ERROR, &json!("project_io")), "{refused}");
+        assert!(refused["detail"].as_str().unwrap().contains(&detail), "{refused}");
+        assert!(state.workspace.join(&unreadable).is_dir());
+    }
+
+    #[tokio::test]
+    async fn queued_and_running_jobs_block_project_deletion() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state_in(root.path());
+        let router = studio(&state);
+        let pid = state.projects.create(Some("Kites")).unwrap().id;
+        let path = format!("/projects/{pid}");
+        state.jobs.set_paused(true).await;
+        let recipe = json!({ "model": "mock", "prompt": "kite", "width": 64, "height": 64, "steps": 2, "project": pid });
+        let (status, _, task) = call(&router, Method::POST, "/tasks", &[], Some(recipe)).await;
+        assert_eq!(status, StatusCode::OK, "{task}");
+        let queued = task["units"][0]["job_id"].as_str().unwrap();
+        assert_eq!(state.jobs.state().await["waiting"], 1);
+        let (status, _, busy) = call(&router, Method::DELETE, &path, &[], None).await;
+        assert_eq!((status, &busy["error"]), (StatusCode::CONFLICT, &json!("project_busy")));
+        assert!(state.workspace.join(&pid).is_dir());
+        state.jobs.cancel(queued).await.unwrap();
+        state.jobs.set_paused(false).await;
+
+        let (started, running) = tokio::sync::oneshot::channel();
+        let (release, held) = std::sync::mpsc::channel();
+        let meta = JobMeta::new(JobKind::Image, None).with_info(json!({ "project": pid }));
+        let job = state.jobs.enqueue(meta, Box::new(move |_| {
+            started.send(()).unwrap();
+            held.recv_timeout(Duration::from_secs(10)).map_err(|error| error.to_string())?;
+            Ok(Value::Null)
+        })).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), running).await.unwrap().unwrap();
+        let (status, _, busy) = call(&router, Method::DELETE, &path, &[], None).await;
+        assert_eq!((status, &busy["error"]), (StatusCode::CONFLICT, &json!("project_busy")));
+        assert!(state.workspace.join(&pid).is_dir());
+        release.send(()).unwrap();
+        assert_eq!(state.jobs.wait(&job, 10).await.unwrap()["status"], "done");
+    }
+
+    #[tokio::test]
+    async fn deletion_compares_project_folders_on_the_workspace_volume() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state_in(root.path());
+        let router = studio(&state);
+        let registered = state.workspace.join("Ab12");
+        let requested = state.workspace.join("ab12");
+        std::fs::create_dir(&registered).unwrap();
+        let same_folder = match std::fs::create_dir(&requested) {
+            Ok(()) => false,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => true,
+            Err(error) => panic!("{}: {error}", requested.display()),
+        };
+        state.jobs.set_paused(true).await;
+        let meta = JobMeta::new(JobKind::Image, Some("Ab12"));
+        state.jobs.enqueue(meta, Box::new(|_| panic!("queue is paused"))).await.unwrap();
+        let (status, _, answer) = call(&router, Method::DELETE, "/projects/ab12", &[], None).await;
+        if same_folder {
+            assert_eq!((status, &answer["error"]), (StatusCode::CONFLICT, &json!("project_busy")));
+            assert!(requested.is_dir());
+        } else {
+            assert_eq!((status, &answer["deleted"]), (StatusCode::OK, &json!("ab12")));
+            assert!(!requested.exists());
+        }
+        assert!(registered.is_dir());
+    }
+
+    #[tokio::test]
+    async fn deleting_a_project_before_task_admission_refuses_prechecked_recipes() {
+        use art_engine_api::Pixels;
+        use crate::library::{tests::new_work, Parent};
+
+        let root = tempfile::tempdir().unwrap();
+        let state = state_in(root.path());
+        let router = studio(&state);
+        let mut original = new_work("source", 7);
+        original.image = Pixels::filled(128, 128, 4, 255);
+        original.task = None;
+        let source = state.library.add(original).unwrap().id;
+        let upscale = json!({
+            "kind": "image_upscale", "source_work": source, "mode": "fast", "scale": { "kind": "factor", "factor": 2 },
+        });
+        let mut enlarged = new_work("upscale result", 7);
+        enlarged.image = Pixels::filled(256, 256, 4, 255);
+        enlarged.operation = "upscale".into();
+        enlarged.recipe = upscale.clone();
+        enlarged.parent = Some(Parent { work: source.clone(), relation: "upscale".into() });
+        enlarged.task = None;
+        let saved = state.library.add(enlarged).unwrap().id;
+
+        let mask = image::GrayImage::from_fn(128, 128, |x, y| {
+            image::Luma([if (60..68).contains(&x) && (60..68).contains(&y) { 255 } else { 0 }])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        mask.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let selection = state.library.add_input(png.get_ref()).unwrap().id;
+        state.jobs.set_paused(true).await;
+        let tasks = root.path().join("data").join("tasks");
+        let recipes = [
+            json!({ "model": "mock", "prompt": "kite", "width": 64, "height": 64, "steps": 2 }),
+            upscale,
+            json!({ "kind": "image_upscale_replay", "work_id": saved }),
+            json!({
+                "kind": "region_edit", "source_work": source, "mask_input": selection, "operation": "fill",
+                "options": { "model": "mock", "strength": 1, "steps": 1, "seed": 7 },
+            }),
+        ];
+        for mut recipe in recipes {
+            let project = state.projects.create(Some("Kites")).unwrap();
+            let pid = &project.id;
+            recipe["project"] = json!(pid);
+            let path = format!("/projects/{pid}");
+            let hold = state.jobs.hold_queue_for_test().await;
+            let deletion = call(&router, Method::DELETE, &path, &[], None);
+            let submission = call(&router, Method::POST, "/tasks", &[], Some(recipe));
+            tokio::pin!(deletion, submission);
+            assert!(futures_util::poll!(deletion.as_mut()).is_pending());
+            tokio::select! {
+                response = submission.as_mut() => panic!("submission did not reach admission: {response:?}"),
+                inserting = tokio::time::timeout(Duration::from_secs(10), state.jobs.test_inserting.notified()) => inserting.unwrap(),
+            }
+            drop(hold);
+
+            let (status, _, deleted) = deletion.await;
+            assert_eq!((status, &deleted["deleted"]), (StatusCode::OK, &json!(pid)), "{deleted}");
+            let (status, _, refused) = submission.await;
+            assert_eq!((status, &refused["error"]), (StatusCode::NOT_FOUND, &json!("project_not_found")), "{refused}");
+            assert!(refused["detail"].as_str().unwrap().contains(pid.as_str()), "{refused}");
+            assert!(!state.workspace.join(pid).exists());
+            assert!(state.jobs.list(None).await.is_empty());
+            assert!(std::fs::read_dir(&tasks).unwrap().next().is_none());
+            let (status, _, works) = call(&router, Method::GET, &format!("/works?project={pid}"), &[], None).await;
+            assert_eq!(status, StatusCode::OK, "{works}");
+            assert!(works["works"].as_array().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn deleting_a_project_and_restoring_its_job_follow_admission_order() {
+        for delete_first in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            let state = state_in(root.path());
+            let router = studio(&state);
+            let pid = state.projects.create(Some("Kites")).unwrap().id;
+            let path = format!("/projects/{pid}");
+            let recipe = json!({ "model": "mock", "prompt": "kite", "width": 64, "height": 64, "steps": 2, "project": pid });
+            state.jobs.set_paused(true).await;
+            let (status, _, task) = call(&router, Method::POST, "/tasks", &[], Some(recipe)).await;
+            assert_eq!(status, StatusCode::OK, "{task}");
+            let job = task["units"][0]["job_id"].as_str().unwrap();
+            let (status, _, removed) = call(&router, Method::POST, &format!("/jobs/{job}/remove"), &[], None).await;
+            assert_eq!(status, StatusCode::OK, "{removed}");
+            assert_eq!((&removed["queue"]["waiting"], &removed["queue"]["removed"]), (&json!(0), &json!(1)));
+
+            let hold = state.jobs.hold_queue_for_test().await;
+            let restore_path = format!("/jobs/{job}/restore");
+            let restoration = call(&router, Method::POST, &restore_path, &[], None);
+            let deletion = call(&router, Method::DELETE, &path, &[], None);
+            tokio::pin!(restoration, deletion);
+            if delete_first {
+                assert!(futures_util::poll!(deletion.as_mut()).is_pending());
+                assert!(futures_util::poll!(restoration.as_mut()).is_pending());
+            } else {
+                assert!(futures_util::poll!(restoration.as_mut()).is_pending());
+                assert!(futures_util::poll!(deletion.as_mut()).is_pending());
+            }
+            drop(hold);
+            let ((delete_status, _, deleted), (restore_status, _, restored)) = tokio::join!(deletion, restoration);
+            if delete_first {
+                assert_eq!((delete_status, &deleted["deleted"]), (StatusCode::OK, &json!(pid)), "{deleted}");
+                assert_eq!((restore_status, &restored["error"]), (StatusCode::NOT_FOUND, &json!("project_not_found")), "{restored}");
+                assert!(!state.workspace.join(&pid).exists());
+                let queue = state.jobs.state().await;
+                assert_eq!((&queue["waiting"], &queue["removed"]), (&json!(0), &json!(1)));
+                let (status, _, works) = call(&router, Method::GET, &format!("/works?project={pid}"), &[], None).await;
+                assert_eq!(status, StatusCode::OK, "{works}");
+                assert!(works["works"].as_array().unwrap().is_empty());
+            } else {
+                assert_eq!(restore_status, StatusCode::OK, "{restored}");
+                assert_eq!((&restored["queue"]["waiting"], &restored["queue"]["removed"]), (&json!(1), &json!(0)));
+                assert_eq!((delete_status, &deleted["error"]), (StatusCode::CONFLICT, &json!("project_busy")), "{deleted}");
+                assert!(state.workspace.join(&pid).is_dir());
+            }
+        }
     }
 
     #[tokio::test]

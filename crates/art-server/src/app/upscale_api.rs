@@ -161,8 +161,8 @@ fn invalid_json(error: JsonRejection, code: &'static str, fields: &str) -> Respo
 
 fn failed(error: Failure) -> Response {
     let status = match error.code {
-        "work_not_found" => StatusCode::NOT_FOUND,
-        "upscale_request_failed" | "library_io" | "library_index" | "library_image" | "work_file_missing" => StatusCode::INTERNAL_SERVER_ERROR,
+        "work_not_found" | "project_not_found" => StatusCode::NOT_FOUND,
+        "upscale_request_failed" | "library_io" | "library_index" | "library_image" | "work_file_missing" | "project_io" => StatusCode::INTERNAL_SERVER_ERROR,
         _ => StatusCode::BAD_REQUEST,
     };
     refuse(status, error.code, error.detail)
@@ -170,8 +170,8 @@ fn failed(error: Failure) -> Response {
 
 async fn check_project(state: &AppState, project: Option<&str>) -> Result<(), Fail> {
     if let Some(pid) = project.map(str::to_owned) {
-        let projects = state.projects.clone();
-        match tokio::task::spawn_blocking(move || projects.check(&pid)).await {
+        let check = state.clone();
+        match tokio::task::spawn_blocking(move || check.check_project(&pid)).await {
             Ok(Ok(_)) => {}
             Ok(Err(error)) => return Err(Fail::of(projects_api::failed(&error))),
             Err(_) => return Err(Fail::of(failed(UpscaleError::new("upscale_request_failed", "pid").into()))),

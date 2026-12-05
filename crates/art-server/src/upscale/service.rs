@@ -902,7 +902,7 @@ async fn enqueue_job(deps: Deps, asked: RequestKind, feed: Option<StoredUnit>) -
     };
     let queue = deps.jobs.clone();
     let tasks = deps.tasks.clone();
-    let result = queue.enqueue(meta, Box::new(move |progress| {
+    let result = queue.enqueue_with_admission(meta, Box::new(move |progress| {
         let work = || {
             check_cancel()?;
             if let Planned::Zones(zones) = &plan {
@@ -951,7 +951,10 @@ async fn enqueue_job(deps: Deps, asked: RequestKind, feed: Option<StoredUnit>) -
             jobs::fail_details(error.details);
             error.detail
         })
-    })).await.map_err(|_| failed("queue").into());
+    })).await.map_err(|error| match error {
+        jobs::AdmissionError::Project(error) => CreateError::Project(error.into()).into(),
+        jobs::AdmissionError::Queue(_) => failed("queue").into(),
+    });
     if let Some(unit) = feed {
         match &result {
             Ok(job) => tasks.set_upscale_job(&unit.task, job),

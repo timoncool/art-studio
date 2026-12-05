@@ -55,6 +55,7 @@ pub(crate) enum CreateError {
     Assets(AssetError),
     /// The words of the prompt cannot be written: its syntax, a wildcard, a style, the ways it can be read.
     Prompt(PromptError),
+    Project(crate::projects::ProjectError),
     Queue(String),
 }
 
@@ -88,6 +89,7 @@ impl CreateError {
             CreateError::Library(error) => error.code(),
             CreateError::Assets(error) => error.code(),
             CreateError::Prompt(error) => error.code(),
+            CreateError::Project(error) => error.code(),
             CreateError::Queue(_) => "queue",
         }
     }
@@ -150,7 +152,7 @@ impl CreateError {
             ),
             CreateError::Library(error) => matches!(error, LibraryError::NotFound(_)),
             CreateError::Prompt(error) => error.is_refusal(),
-            CreateError::Assets(_) | CreateError::Queue(_) => false,
+            CreateError::Assets(_) | CreateError::Project(_) | CreateError::Queue(_) => false,
         }
     }
 }
@@ -174,6 +176,7 @@ impl Localize for CreateError {
             CreateError::Library(error) => error.localize(),
             CreateError::Assets(error) => error.localize(),
             CreateError::Prompt(error) => error.localize(),
+            CreateError::Project(error) => error.localize(),
             CreateError::Queue(detail) => detail.clone(),
         }
     }

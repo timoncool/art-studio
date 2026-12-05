@@ -44,8 +44,8 @@ pub(super) struct Review {
 
 pub(super) fn failed(error: &RegionError) -> Response {
     let status = match error.code {
-        "work_not_found" | "unknown_model" | "lora_not_installed" => StatusCode::NOT_FOUND,
-        "region_failed" | "library_io" | "library_index" | "work_file_missing" => StatusCode::INTERNAL_SERVER_ERROR,
+        "work_not_found" | "unknown_model" | "lora_not_installed" | "project_not_found" => StatusCode::NOT_FOUND,
+        "region_failed" | "library_io" | "library_index" | "work_file_missing" | "project_io" => StatusCode::INTERNAL_SERVER_ERROR,
         _ => StatusCode::BAD_REQUEST,
     };
     refuse(status, error.code, error.localize())
@@ -103,11 +103,11 @@ pub(super) async fn repeat(state: &AppState, mut recipe: Value, project: Option<
 async fn queue(state: &AppState, asked: Edit, feed_task: Option<String>) -> Result<String, Fail> {
     let Edit { source_work, source_input, mask_input, pid, operation, options, area, point, ladder_lora } = asked;
     let library = state.library.clone();
-    let projects = state.projects.clone();
+    let check = state.clone();
     let requested_project = pid.clone();
     let selection = tokio::task::spawn_blocking(super::carry(move || {
         if let Some(pid) = &requested_project {
-            projects.check(pid).map_err(|error| Fail::of(super::projects_api::failed(&error)))?;
+            check.check_project(pid).map_err(|error| Fail::of(super::projects_api::failed(&error)))?;
         }
         region::read_selection(&library, mask_input)
             .map(|selection| selection.with_source_input(source_input))

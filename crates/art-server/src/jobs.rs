@@ -17,6 +17,19 @@ use tokio::sync::{broadcast, oneshot, Mutex};
 
 use crate::jobs::store as job_store;
 
+#[cfg(unix)]
+pub(crate) type ProjectIdentity = (u64, u64);
+#[cfg(windows)]
+pub(crate) type ProjectIdentity = PathBuf;
+
+type ProjectLookup = Arc<dyn Fn(&str) -> Result<ProjectIdentity, ProjectAdmissionError> + Send + Sync>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectAdmissionError {
+    NotFound(String),
+    Io(String),
+}
+
 /// A job body: takes the progress callback (msg plus any fields) and returns a JSON result.
 pub type JobFn = Box<dyn FnOnce(ProgressFn) -> Result<Value, String> + Send + 'static>;
 
@@ -127,6 +140,7 @@ pub enum QueueError {
     NotFound(String),
     NotWaiting(String),
     NotRemoved(String),
+    Project(ProjectAdmissionError),
     /// The order found nothing it could act on.
     Nothing,
 }
@@ -272,6 +286,23 @@ pub enum EnqueueError {
     Conflict { job_id: String, kind: JobKind },
     /// job.json не записался — джобу, которую нельзя сохранить, не запускаем.
     Store(String),
+}
+
+#[derive(Debug)]
+pub(crate) enum AdmissionError {
+    Queue(EnqueueError),
+    Project(ProjectAdmissionError),
+}
+
+impl From<AdmissionError> for EnqueueError {
+    fn from(error: AdmissionError) -> Self {
+        use crate::app::Localize;
+
+        match error {
+            AdmissionError::Queue(error) => error,
+            AdmissionError::Project(error) => Self::Store(crate::projects::ProjectError::from(error).localize()),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -643,6 +674,7 @@ struct Job {
     kind: JobKind,
     pid: Option<String>,
     info: Option<Value>,
+    project_folders: Vec<ProjectIdentity>,
     ahead: bool,
     task: Option<String>,
     unit: Option<u32>,
@@ -836,6 +868,9 @@ pub struct Subscription {
 #[derive(Clone)]
 pub struct JobQueue {
     inner: Arc<Mutex<Inner>>,
+    project_lookup: Option<ProjectLookup>,
+    #[cfg(test)]
+    pub(crate) test_inserting: Arc<tokio::sync::Notify>,
     wake: Arc<tokio::sync::Notify>,
     admission_held: Arc<AtomicBool>,
     stall: Arc<std::sync::Mutex<StallFn>>,
@@ -1048,7 +1083,43 @@ impl JobQueue {
             }
         });
 
-        JobQueue { inner, wake, admission_held, stall, units }
+        JobQueue {
+            inner, project_lookup: None, wake, admission_held, stall, units,
+            #[cfg(test)]
+            test_inserting: Arc::new(tokio::sync::Notify::new()),
+        }
+    }
+
+    pub(crate) fn set_project_lookup(&mut self, lookup: impl Fn(&str) -> Result<ProjectIdentity, ProjectAdmissionError> + Send + Sync + 'static) {
+        self.project_lookup = Some(Arc::new(lookup));
+    }
+
+    fn project_folders(&self, pid: Option<&str>, info: Option<&Value>) -> Result<Vec<ProjectIdentity>, ProjectAdmissionError> {
+        let Some(lookup) = &self.project_lookup else { return Ok(Vec::new()) };
+        let project = info.and_then(|info| info.get("project")).and_then(Value::as_str);
+        [pid, project.filter(|project| Some(*project) != pid)].into_iter().flatten().map(|id| lookup(id)).collect()
+    }
+
+    pub(crate) async fn with_project_activity<T: Send + 'static>(
+        &self,
+        pid: String,
+        operation: impl FnOnce(&str, bool) -> Result<T, crate::projects::ProjectError> + Send + 'static,
+    ) -> Result<Result<T, crate::projects::ProjectError>, tokio::task::JoinError> {
+        let lookup = self.project_lookup.as_ref().expect("project activity requires a project lookup").clone();
+        // Keep admission locked through the move even if the HTTP request is dropped.
+        let guard = self.inner.clone().lock_owned().await;
+        tokio::task::spawn_blocking(crate::app::carry(move || {
+            let folder = lookup(&pid)?;
+            let busy = guard.jobs.values().any(|job| {
+                !job.removed && !job.status.terminal() && job.project_folders.contains(&folder)
+            });
+            operation(&pid, busy)
+        })).await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn hold_queue_for_test(&self) -> impl Sized + '_ {
+        self.inner.lock().await
     }
 
     async fn insert(
@@ -1056,19 +1127,22 @@ impl JobQueue {
         meta: JobMeta,
         result_sender: Option<oneshot::Sender<Result<Value, String>>>,
         body: JobFn,
-    ) -> Result<String, EnqueueError> {
+    ) -> Result<String, AdmissionError> {
+        #[cfg(test)]
+        self.test_inserting.notify_one();
         let mut g = self.inner.lock().await;
+        let project_folders = self.project_folders(meta.pid.as_deref(), meta.info.as_ref()).map_err(AdmissionError::Project)?;
         g.prune();
         if let (Some(pid), Some(class)) = (meta.pid.as_deref(), meta.kind.class()) {
             if let Some((job_id, kind)) = g.conflict(pid, class) {
-                return Err(EnqueueError::Conflict { job_id, kind });
+                return Err(AdmissionError::Queue(EnqueueError::Conflict { job_id, kind }));
             }
         }
         let job_id = new_job_id();
         let store_dir = match meta.store {
             Some((dir, args)) => {
                 job_store::write_queued(&dir, meta.kind.as_str(), &args, &job_id)
-                    .map_err(EnqueueError::Store)?;
+                    .map_err(|detail| AdmissionError::Queue(EnqueueError::Store(detail)))?;
                 Some((dir, job_id.clone()))
             }
             None => None,
@@ -1080,6 +1154,7 @@ impl JobQueue {
                 kind: meta.kind,
                 pid: meta.pid,
                 info: meta.info,
+                project_folders,
                 ahead: meta.ahead,
                 task: meta.task,
                 unit: meta.unit,
@@ -1118,6 +1193,10 @@ impl JobQueue {
     /// Поставить джобу в очередь; вернуть job_id. Персистентная джоба сначала пишет job.json. Её сохранения
     /// проекта — автора запроса, который её поставил (app::context::carry_job).
     pub async fn enqueue(&self, meta: JobMeta, fn_: JobFn) -> Result<String, EnqueueError> {
+        self.enqueue_with_admission(meta, fn_).await.map_err(EnqueueError::from)
+    }
+
+    pub(crate) async fn enqueue_with_admission(&self, meta: JobMeta, fn_: JobFn) -> Result<String, AdmissionError> {
         self.insert(meta, None, Box::new(crate::app::carry_job(fn_))).await
     }
 
@@ -1346,12 +1425,16 @@ impl JobQueue {
             return Err(QueueError::Nothing);
         }
         back.sort();
-        for (at, id) in &back {
+        let folders = back.iter().map(|(_, id)| {
+            let job = &g.jobs[id];
+            self.project_folders(job.pid.as_deref(), job.info.as_ref())
+        }).collect::<Result<Vec<_>, _>>().map_err(QueueError::Project)?;
+        for ((at, id), folders) in back.iter().zip(folders) {
             let place = (*at).min(g.queue.len());
             g.queue.insert(place, id.clone());
-            if let Some(j) = g.jobs.get_mut(id) {
-                j.removed = false;
-            }
+            let job = g.jobs.get_mut(id).expect("restoring a known job");
+            job.project_folders = folders;
+            job.removed = false;
         }
         g.announce_positions();
         drop(g);

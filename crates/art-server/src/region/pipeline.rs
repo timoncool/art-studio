@@ -619,7 +619,7 @@ async fn enqueue(
         }
         publish(&deps.library, source_work, pid, spec, run, feed_task, &progress)
     };
-    queue.enqueue(meta, Box::new(crate::app::carry_job(move |progress| {
+    queue.enqueue_with_admission(meta, Box::new(crate::app::carry_job(move |progress| {
         work(progress).map_err(|error: RegionError| {
             if error.code == EngineError::Cancelled.code() {
                 jobs::CANCELLED.to_owned()
@@ -628,7 +628,10 @@ async fn enqueue(
                 error.localize()
             }
         })
-    }))).await.map_err(|_| RegionError::failed("queue"))
+    }))).await.map_err(|error| match error {
+        jobs::AdmissionError::Project(error) => crate::create::CreateError::Project(error.into()).into(),
+        jobs::AdmissionError::Queue(_) => RegionError::failed("queue"),
+    })
 }
 
 fn publish(

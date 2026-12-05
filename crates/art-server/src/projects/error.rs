@@ -31,6 +31,17 @@ pub(crate) enum ProjectError {
     ExportExists(String),
 }
 
+impl From<crate::jobs::ProjectAdmissionError> for ProjectError {
+    fn from(error: crate::jobs::ProjectAdmissionError) -> Self {
+        use crate::jobs::ProjectAdmissionError;
+
+        match error {
+            ProjectAdmissionError::NotFound(pid) => Self::NotFound(pid),
+            ProjectAdmissionError::Io(detail) => Self::Io(detail),
+        }
+    }
+}
+
 impl ProjectError {
     pub(crate) fn code(&self) -> &'static str {
         match self {

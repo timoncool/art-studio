@@ -1,6 +1,6 @@
 use super::{models_root, runtime::UI_LANG_FILE};
 use crate::app::{hub, spa, Downloads};
-use crate::jobs::store as job_store;
+use crate::jobs::{store as job_store, ProjectAdmissionError, ProjectIdentity};
 use crate::{i18n, setup, JobQueue};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
@@ -42,6 +42,35 @@ pub struct AppState {
     pub(super) autosaves: super::documents_api::Autosaves,
     /// The wildcards and the styles: `<root>/data/prompts`.
     pub(crate) prompts: std::sync::Arc<crate::prompts::Prompts>,
+}
+
+pub(super) fn project_identity(root: &Path, pid: &str) -> Result<ProjectIdentity, ProjectAdmissionError> {
+    let missing = || ProjectAdmissionError::NotFound(pid.to_owned());
+    if !crate::platform::workspace::is_pid(pid) {
+        return Err(missing());
+    }
+    let path = root.join(pid);
+    let unreadable = |error: std::io::Error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            missing()
+        } else {
+            ProjectAdmissionError::Io(format!("{}: {error}", path.display()))
+        }
+    };
+    let metadata = std::fs::metadata(&path).map_err(unreadable)?;
+    if !metadata.is_dir() {
+        return Err(missing());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+
+        Ok((metadata.dev(), metadata.ino()))
+    }
+    #[cfg(windows)]
+    {
+        std::fs::canonicalize(&path).map_err(unreadable)
+    }
 }
 
 /// Ties the engines and the downloads: a picture is refused while a build of its engine downloads, and a download
@@ -112,7 +141,9 @@ impl AppState {
         if unfinished > 0 {
             tracing::info!("[jobs] interrupted pictures of tasks: {unfinished} (they can be continued)");
         }
-        let jobs = JobQueue::with_completion_observer(hub::job_ended);
+        let mut jobs = JobQueue::with_completion_observer(hub::job_ended);
+        let project_root = workspace.clone();
+        jobs.set_project_lookup(move |pid| project_identity(&project_root, pid));
         tasks.attach(&jobs);
         let stall_root = mroot.clone();
         jobs.set_stall(move || crate::engines::selection::stall_limit(&stall_root));
@@ -167,6 +198,11 @@ impl AppState {
     pub(crate) fn set_assets(&mut self, assets: crate::assets::Assets) {
         self.assets = std::sync::Arc::new(assets);
         self.downloads.set_file_hooks(super::assets_api::installer(&self.catalog, &self.assets));
+    }
+
+    pub(super) fn check_project(&self, pid: &str) -> Result<(), crate::projects::ProjectError> {
+        project_identity(&self.workspace, pid)?;
+        self.projects.check(pid)
     }
 
     pub(super) fn proj_dir(&self, pid: &str) -> Result<PathBuf, super::fail::Fail> {

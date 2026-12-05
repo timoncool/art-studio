@@ -23,6 +23,9 @@ pub(super) fn deps(state: &AppState) -> create::Deps {
 
 /// A refusal as the window reads it: the code, the words in its language, and what it can offer instead.
 pub(super) fn refused(error: &CreateError) -> Response {
+    if let CreateError::Project(error) = error {
+        return super::projects_api::failed(error);
+    }
     let status = match error {
         CreateError::Library(LibraryError::NotFound(_)) | CreateError::UnknownModel(_) | CreateError::LoraNotInstalled(_) => StatusCode::NOT_FOUND,
         CreateError::Prompt(error) if error.is_missing() => StatusCode::NOT_FOUND,
@@ -128,8 +131,8 @@ pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): J
         Err(fail) => return fail.into_response(),
     };
     if let Some(pid) = project.clone() {
-        let projects = state.projects.clone();
-        match joined(tokio::task::spawn_blocking(move || projects.check(&pid)).await) {
+        let check = state.clone();
+        match joined(tokio::task::spawn_blocking(move || check.check_project(&pid)).await) {
             Ok(Ok(())) => {}
             Ok(Err(error)) => return super::projects_api::failed(&error),
             Err(response) => return response,
