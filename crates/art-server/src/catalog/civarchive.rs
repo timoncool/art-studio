@@ -154,6 +154,10 @@ fn number(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
+fn slug(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+}
+
 fn target(id: &str) -> Option<Target<'_>> {
     if let Some(hash) = normalize_sha256(id.strip_prefix("/sha256/").unwrap_or(id)) {
         return Some(Target::Hash(hash));
@@ -168,8 +172,8 @@ fn target(id: &str) -> Option<Target<'_>> {
             };
             (*id, version)
         }
-        ["", "tensorart" | "tensorhub", "models", id, "versions", version]
-            if query.is_none() && number(id) && number(version) => (*id, Some(*version)),
+        ["", provider, "models", id, "versions", version]
+            if query.is_none() && slug(provider) && slug(id) && slug(version) => (*id, Some(*version)),
         _ => return None,
     };
     Some(Target::Model { id, version })

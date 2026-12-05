@@ -136,7 +136,7 @@ export default function StatusChips({ ready = true }: { ready?: boolean }) {
     return chip.gb ? `${said} · ${chip.gb} ${t("units.gb")}` : said;
   };
   return (
-    <div role="status" aria-label={t("frame.chip.label")} className="flex min-w-0 items-center gap-3">
+    <div role="status" aria-label={t("frame.chip.label")} className="flex min-w-0 items-center gap-3 overflow-hidden">
       {chips.map((chip, at) => {
         const key = TITLE[chip.id];
         const title = chip.id === "connection" ? `${t("frame.chip.offlineTitle")} (${OFFLINE_CODE}). ${t("frame.chip.offlineAgain")}` : key && t(key);

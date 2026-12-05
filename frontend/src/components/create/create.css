@@ -490,9 +490,14 @@
 }
 
 @media (max-width: 600px) {
-  .cr-center { padding-inline: 12px; }
+  .cr-center { padding-inline: 12px; padding-block: 12px; overflow-y: auto; }
   .cr-screen .cr-composer .pf textarea { min-height: 72px; }
   .cr-under { align-self: stretch; min-width: 0; position: relative; }
+}
+
+@media (max-width: 480px) {
+  .cr-rail { padding: 8px 0; }
+  .cr-rail .cr-icon { width: 36px; height: 36px; }
 }
 
 @container create-center (width <= 560px) {

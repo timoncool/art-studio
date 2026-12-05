@@ -28,8 +28,34 @@ static SPEC: Spec = Spec {
 pub(crate) struct OpenModelDb;
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum AuthorField {
+    One(String),
+    Many(Vec<String>),
+}
+
+fn deserialize_author<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<AuthorField>::deserialize(deserializer)?;
+    Ok(match value {
+        None => None,
+        Some(AuthorField::One(one)) => {
+            let trimmed = one.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        }
+        Some(AuthorField::Many(many)) => {
+            let names: Vec<_> = many.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+            (!names.is_empty()).then(|| names.join(", "))
+        }
+    })
+}
+
+#[derive(Deserialize)]
 struct Record {
     name: String,
+    #[serde(default, deserialize_with = "deserialize_author")]
     author: Option<String>,
     architecture: String,
     description: Option<String>,
