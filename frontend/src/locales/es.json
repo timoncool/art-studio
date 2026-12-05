@@ -106,7 +106,7 @@
     },
     "help": {
       "rollbackTitle": "Volver a una versión anterior",
-      "rollbackBody": "Antes de que una actualización cambie el índice de la biblioteca, el estudio lo copia a su lado como library.db.schema-N.bak (en la carpeta de datos, en su subcarpeta data) y nunca borra esa copia. Para volver: cierre el estudio, instale la versión anterior, borre library.db y los archivos library.db-wal y library.db-shm que están a su lado, y cambie el nombre de la copia a library.db. La actualización no toca las imágenes ni sus registros."
+      "rollbackBody": "Antes de modificar el índice de la biblioteca, el estudio guarda una copia de seguridad junto a library.db, en la subcarpeta data de la carpeta de datos del estudio. La primera copia del esquema N se llama library.db.schema-N.bak; las siguientes del mismo esquema se numeran, por ejemplo, library.db.schema-N-2.bak. El estudio conserva todas las copias. Para volver a una versión anterior, cierre por completo el estudio e instale la versión anterior sin iniciarla. En la subcarpeta data, elija la copia hecha antes de la actualización que quiere deshacer. Mueva el archivo library.db actual y, si existen, los archivos library.db-wal y library.db-shm a otro lugar. Copie el archivo elegido en la subcarpeta data con el nombre library.db y deje intacta la copia de seguridad original. Solo entonces inicie la versión anterior. Las actualizaciones no modifican las imágenes ni sus registros."
     },
     "hub": {
       "engineFields": "Además, el informe lleva los segundos que el motor tardó en cada tipo de trabajo, el conjunto de modelos con el que se hizo una imagen (los nombres de archivo de sus partes, nunca rutas) y el idioma de la ventana.",

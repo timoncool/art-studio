@@ -106,7 +106,7 @@
     },
     "help": {
       "rollbackTitle": "Voltar a uma versão anterior",
-      "rollbackBody": "Antes de uma atualização mudar o índice da biblioteca, o estúdio o copia ao lado como library.db.schema-N.bak (na pasta de dados, na subpasta data dela) e nunca apaga essa cópia. Para voltar: feche o estúdio, instale a versão anterior, apague library.db e os arquivos library.db-wal e library.db-shm ao lado dele e renomeie a cópia para library.db. As imagens e os registros delas não são tocados por uma atualização."
+      "rollbackBody": "Antes de alterar o índice da biblioteca, o estúdio salva uma cópia de segurança ao lado de library.db, na subpasta data da pasta de dados do estúdio. A primeira cópia do esquema N se chama library.db.schema-N.bak; as seguintes do mesmo esquema são numeradas, por exemplo, library.db.schema-N-2.bak. O estúdio mantém todas as cópias. Para voltar a uma versão anterior, feche completamente o estúdio e instale a versão anterior sem iniciá-la. Na subpasta data, escolha a cópia feita antes da atualização que deseja desfazer. Mova o arquivo library.db atual e, se existirem, os arquivos library.db-wal e library.db-shm para outro local. Copie o arquivo escolhido para a subpasta data com o nome library.db, mantendo a cópia original no lugar. Só então inicie a versão anterior. As atualizações não alteram as imagens nem seus registros."
     },
     "hub": {
       "engineFields": "Além disso, o relatório leva os segundos que o motor gastou em cada tipo de trabalho, o conjunto de modelos de uma imagem (os nomes dos arquivos das partes, nunca caminhos) e o idioma da janela.",

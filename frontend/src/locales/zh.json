@@ -106,7 +106,7 @@
     },
     "help": {
       "rollbackTitle": "回退到旧版本",
-      "rollbackBody": "在更新修改图库索引之前，工作室会把它复制到旁边，命名为 library.db.schema-N.bak（位于数据文件夹的 data 子文件夹中），并且从不删除这份副本。要回退：关闭工作室，安装旧版本，删除 library.db 以及旁边的 library.db-wal 和 library.db-shm 文件，再把副本改名为 library.db。更新不会改动图片及其记录。"
+      "rollbackBody": "修改图库索引前，工作室会在其数据文件夹的 data 子文件夹中创建备份，放在 library.db 旁边。数据库架构版本 N 的第一份备份名为 library.db.schema-N.bak，同一架构版本的后续备份会编号，例如 library.db.schema-N-2.bak。工作室会保留所有备份。要回退，请彻底退出工作室，安装旧版本，但先不要启动。在 data 子文件夹中，选择要撤销的那次更新之前创建的备份。将当前的 library.db 以及可能存在的 library.db-wal 和 library.db-shm 一起移到其他位置。将选中的备份复制到 data 子文件夹中，命名为 library.db，保留原始备份不动，然后再启动旧版本。更新不会改动图片及其记录。"
     },
     "hub": {
       "engineFields": "此外，报告还包含引擎在各类工作上所用的秒数、图片所用的模型组合（其各部分的文件名，绝不含路径）以及窗口的语言。",

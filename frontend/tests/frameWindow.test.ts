@@ -8,6 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryStatus } from "../src/lib/art";
 import type { PanelGeometry } from "../src/lib/layouts";
 import en from "../src/locales/en.json";
+import es from "../src/locales/es.json";
+import fr from "../src/locales/fr.json";
+import pt from "../src/locales/pt.json";
+import zh from "../src/locales/zh.json";
 
 vi.stubGlobal("fetch", () => new Promise(() => {}));
 vi.stubGlobal("__APP_VERSION__", "0.0.0");
@@ -44,6 +48,7 @@ async function mount(...parts: FunctionComponent[]) {
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(createElement(I18nextProvider, { i18n }, ...parts.map((part, at) => createElement(part, { key: at })))));
+  return i18n;
 }
 
 const click = (element: Element | null | undefined) => act(async () => {
@@ -383,6 +388,27 @@ it("loads saved Settings geometry and saves and restores it from the menu on the
 
 describe("the help beside the work", () => {
   const topics = () => Array.from(document.querySelectorAll("[data-help-topic]")).map((row) => row.getAttribute("data-help-topic"));
+
+  it.each([
+    { language: "zh", translations: zh, copy: "将选中的备份复制到", keep: "保留原始备份不动" },
+    { language: "es", translations: es, copy: "Copie el archivo elegido", keep: "deje intacta la copia de seguridad original" },
+    { language: "fr", translations: fr, copy: "Copiez la sauvegarde choisie", keep: "en laissant la sauvegarde d’origine en place" },
+    { language: "pt", translations: pt, copy: "Copie o arquivo escolhido", keep: "mantendo a cópia original no lugar" },
+  ])("explains numbered backups and keeps the original in $language rollback help", async ({ language, translations, copy, keep }) => {
+    const i18n = await mount(HelpPanel);
+    i18n.addResourceBundle(language, "t", translations);
+    await act(async () => {
+      await i18n.changeLanguage(language);
+      useFrame.getState().openHelp();
+    });
+    const rollback = document.querySelector('[data-help-part="rollback"] p')?.textContent;
+    expect(rollback).toContain("library.db.schema-N.bak");
+    expect(rollback).toContain("library.db.schema-N-2.bak");
+    expect(rollback).toContain("library.db-wal");
+    expect(rollback).toContain("library.db-shm");
+    expect(rollback).toContain(copy);
+    expect(rollback).toContain(keep);
+  });
 
   it("is closed until asked for, then lists its topics at the side, not over the page", async () => {
     await mount(HelpPanel);
