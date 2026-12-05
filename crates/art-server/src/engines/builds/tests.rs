@@ -1,5 +1,5 @@
 use super::*;
-use crate::engines::registry::SDCPP_VULKAN_DIR;
+use crate::engines::registry::{published_runtimes, SDCPP_VULKAN_DIR};
 use crate::families::Store;
 
 fn build_in(root: &Path, text: &str) -> PathBuf {
@@ -208,6 +208,243 @@ fn a_staged_rollback_is_done_once_at_the_next_start_and_holds_the_older_build() 
     assert!(after.rollback.is_empty() && after.held.contains("sd-engine-vulkan"));
     assert_eq!(after.active.get("sd-engine-vulkan").map(String::as_str), Some("aaaaaaa"));
     assert_eq!(apply_pending(root.path(), &current).unwrap(), Vec::<String>::new(), "done once");
+}
+
+const RUNTIME_PLATFORM: &str = "windows-x86_64";
+const OLDER_REVISION: &str = "abcdef10";
+const OLD_ARCHIVE: &str = "models/engine/sd-vulkan/old.zip";
+const NEW_ARCHIVE: &str = "models/engine/sd-vulkan/new.zip";
+const CURRENT_BUILD: Build = Build {
+    engine: art_engine_sdcpp::ENGINE_ID,
+    component: "sd-engine-vulkan",
+    backend: BackendId::Vulkan,
+    dir: SDCPP_VULKAN_DIR,
+    beside: &["models/new-runtime"],
+    version: "12345678",
+};
+const ALTERNATE_BUILD: Build = Build {
+    component: "sd-engine-cuda12",
+    backend: BackendId::Cuda12,
+    dir: crate::engines::registry::SDCPP_CUDA12_DIR,
+    beside: &["models/alternate-runtime"],
+    version: OLDER_REVISION,
+    ..CURRENT_BUILD
+};
+
+fn runtime_catalogue() -> Doc {
+    use serde_json::json;
+
+    let program = |id: &str, dir: &str, revision: &str| json!({
+        "id": id,
+        "label": {"en": id},
+        "purpose": {"en": "Test fixture"},
+        "url": format!("https://example.test/releases/download/{revision}/{id}.zip"),
+        "bytes": 3,
+        "sha256": "a".repeat(64),
+        "dest": format!("{dir}/{id}.zip"),
+        "unpack": "flat",
+        "marker": format!("{dir}/fixture.dll"),
+    });
+    let build = |identity: &Build, accelerator: &str, revision: &str, needs: &[&str]| {
+        let mut entry = program(identity.component, identity.dir, revision);
+        entry["platform"] = json!(RUNTIME_PLATFORM);
+        entry["accelerator"] = json!(accelerator);
+        entry["needs"] = json!(needs);
+        entry
+    };
+    let runtime = |id: &str| program(id, &format!("models/{id}"), "fixture");
+    let mut doc: Doc = serde_json::from_value(json!({
+        "schema_version": 1,
+        "product": "art-studio",
+        "sequence": 1,
+        "files": [],
+        "families": [],
+        "engines": {
+            (CURRENT_BUILD.engine): {
+                "releases": [
+                    {"version": CURRENT_BUILD.version, "protocol": "sdcpp-c-1", "builds": [
+                        build(&CURRENT_BUILD, "vulkan", CURRENT_BUILD.version, &["new-runtime"]),
+                    ]},
+                    {"version": OLDER_REVISION, "protocol": "sdcpp-c-1", "builds": [
+                        build(&CURRENT_BUILD, "vulkan", OLDER_REVISION, &["old-runtime", "helper-runtime"]),
+                        build(&ALTERNATE_BUILD, "cuda12", OLDER_REVISION, &["alternate-runtime"]),
+                    ]},
+                ],
+                "runtimes": [runtime("new-runtime"), runtime("old-runtime"), runtime("helper-runtime"), runtime("alternate-runtime")],
+            }
+        }
+    })).unwrap();
+    let releases = &mut doc.engines.get_mut(CURRENT_BUILD.engine).unwrap().releases;
+    releases[0].builds[0].program.dest = NEW_ARCHIVE.into();
+    releases[1].builds[0].program.dest = OLD_ARCHIVE.into();
+    doc
+}
+
+fn runtime_for_revision(
+    doc: &Doc,
+    platform: &str,
+    build: &Build,
+    root: &Path,
+    installed: Option<&str>,
+) -> Result<(PathBuf, Vec<PathBuf>), String> {
+    let mut settings = Settings::default();
+    if let Some(revision) = installed {
+        settings.active.insert(build.component.into(), revision.into());
+    }
+    runtime_installation(doc, platform, build, root, &settings)
+}
+
+#[test]
+fn staged_rollback_preserves_revision_runtime_folders_and_hold_across_restarts() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let doc = runtime_catalogue();
+    let build = CURRENT_BUILD;
+    let resolve = |build: &Build, installed: Option<&str>| {
+        runtime_for_revision(&doc, RUNTIME_PLATFORM, build, root, installed).unwrap().1
+    };
+    assert_eq!(resolve(&build, None), [root.join("models/new-runtime")]);
+    assert_eq!(resolve(&build, Some(build.version)), [root.join("models/new-runtime")]);
+
+    let dir = build_in(root, "old");
+    keep_previous(&dir, "abcdef1").unwrap();
+    std::fs::write(dir.join("engine.txt"), "new").unwrap();
+    let mut settings = Settings::default();
+    settings.rollback.push(build.component.to_string());
+    settings.save(root).unwrap();
+    let current = |_: &str, _: &Settings| Some(CURRENT_BUILD.version.to_string());
+    let published = [build, ALTERNATE_BUILD];
+    assert_eq!(apply_pending_builds(root, &published, &current).unwrap(), [CURRENT_BUILD.component]);
+    for _ in 0..2 {
+        assert!(apply_pending_builds(root, &published, &current).unwrap().is_empty());
+        let settings = Settings::load(root).unwrap();
+        let installed = installed_commit(root, CURRENT_BUILD.component, &settings);
+        assert_eq!(installed.as_deref(), Some("abcdef1"));
+        assert!(settings.held.contains(CURRENT_BUILD.component));
+        assert!(!settings.held.contains(ALTERNATE_BUILD.component));
+        assert_eq!(std::fs::read_to_string(dir.join("engine.txt")).unwrap(), "old");
+        let listed = published_runtimes(root, &doc, RUNTIME_PLATFORM, &published);
+        assert_eq!(listed[0].backend, CURRENT_BUILD.backend);
+        assert_eq!(listed[0].dir, dir);
+        assert_eq!(listed[0].beside, [root.join("models/old-runtime"), root.join("models/helper-runtime")]);
+        assert_eq!(resolve(&published[1], Some(OLDER_REVISION)), [root.join("models/alternate-runtime")]);
+    }
+}
+
+#[test]
+fn unresolved_installed_runtime_metadata_never_uses_current_folders() {
+    let root = tempfile::tempdir().unwrap();
+    let mut doc = runtime_catalogue();
+    let resolve = |doc: &Doc, platform, revision| {
+        runtime_for_revision(doc, platform, &CURRENT_BUILD, root.path(), Some(revision)).unwrap_err()
+    };
+    assert!(resolve(&doc, RUNTIME_PLATFORM, "deadbeef").contains("no compatible published build"));
+    assert!(resolve(&doc, "linux-x86_64", OLDER_REVISION).contains("no compatible published build"));
+    for mismatched in [
+        Build { component: ALTERNATE_BUILD.component, ..CURRENT_BUILD },
+        Build { backend: ALTERNATE_BUILD.backend, ..CURRENT_BUILD },
+    ] {
+        let error = runtime_for_revision(&doc, RUNTIME_PLATFORM, &mismatched, root.path(), Some(OLDER_REVISION)).unwrap_err();
+        assert!(error.contains("no compatible published build"), "{error}");
+    }
+
+    let engine = doc.engines.get_mut(CURRENT_BUILD.engine).unwrap();
+    let mut collision = engine.releases[1].clone();
+    collision.version = "abcdef100".into();
+    engine.releases.push(collision);
+    assert!(resolve(&doc, RUNTIME_PLATFORM, "abcdef1").contains("ambiguous"));
+    let (_, beside) = runtime_for_revision(&doc, RUNTIME_PLATFORM, &CURRENT_BUILD, root.path(), Some(OLDER_REVISION)).unwrap();
+    assert_eq!(beside, [root.path().join("models/old-runtime"), root.path().join("models/helper-runtime")]);
+
+    let engine = doc.engines.get_mut(CURRENT_BUILD.engine).unwrap();
+    engine.releases[1].withdrawn = true;
+    assert!(resolve(&doc, RUNTIME_PLATFORM, OLDER_REVISION).contains("no compatible published build"));
+
+    let engine = doc.engines.get_mut(CURRENT_BUILD.engine).unwrap();
+    engine.releases[1].withdrawn = false;
+    let protocol = std::mem::replace(&mut engine.releases[1].protocol, "unsupported".into());
+    assert!(resolve(&doc, RUNTIME_PLATFORM, OLDER_REVISION).contains("no compatible published build"));
+
+    let engine = doc.engines.get_mut(CURRENT_BUILD.engine).unwrap();
+    engine.releases[1].protocol = protocol;
+    engine.runtimes.retain(|runtime| runtime.id != "helper-runtime");
+    assert!(resolve(&doc, RUNTIME_PLATFORM, OLDER_REVISION).contains("runtime helper-runtime is absent"));
+}
+
+#[test]
+fn listing_refuses_an_abbreviated_rollback_that_collides_with_an_ineligible_release() {
+    for withdrawn in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let dir = build_in(root, "old");
+        keep_previous(&dir, "abcdef1").unwrap();
+        std::fs::write(dir.join("engine.txt"), "new").unwrap();
+        let mut settings = Settings::default();
+        settings.rollback.push(CURRENT_BUILD.component.into());
+        settings.save(root).unwrap();
+
+        let mut doc = runtime_catalogue();
+        let releases = &mut doc.engines.get_mut(CURRENT_BUILD.engine).unwrap().releases;
+        let mut collision = releases[1].clone();
+        collision.version = "abcdef11".into();
+        collision.builds[0].needs = vec!["new-runtime".into()];
+        releases.push(collision);
+        if withdrawn {
+            releases[1].withdrawn = true;
+        } else {
+            releases[1].protocol = "unsupported".into();
+        }
+
+        let published = [CURRENT_BUILD];
+        let current = |_: &str, _: &Settings| Some(CURRENT_BUILD.version.to_string());
+        assert_eq!(apply_pending_builds(root, &published, &current).unwrap(), [CURRENT_BUILD.component]);
+        let settings = Settings::load(root).unwrap();
+        assert_eq!(settings.active[CURRENT_BUILD.component], "abcdef1");
+        let error = runtime_installation(&doc, RUNTIME_PLATFORM, &published[0], root, &settings).unwrap_err();
+        assert!(error.contains("ambiguous"), "{error}");
+        assert!(published_runtimes(root, &doc, RUNTIME_PLATFORM, &published).is_empty());
+    }
+}
+
+#[test]
+fn listing_reads_historical_archive_records_and_binds_them_to_their_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let mut doc = runtime_catalogue();
+    let dir = build_in(root, "old");
+    let marker = dir.join("fixture.dll");
+    std::fs::write(&marker, b"old binary").unwrap();
+    let releases = &doc.engines[CURRENT_BUILD.engine].releases;
+    let old = &releases[1].builds[0].program;
+    crate::setup::write_install_record(root, OLD_ARCHIVE, &old.url, &old.sha256, &[marker], false).unwrap();
+    assert!(!root.join(format!("{NEW_ARCHIVE}.json")).exists());
+
+    let published = [CURRENT_BUILD];
+    let listed = published_runtimes(root, &doc, RUNTIME_PLATFORM, &published);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].dir, dir);
+    let old_runtimes = [root.join("models/old-runtime"), root.join("models/helper-runtime")];
+    assert_eq!(listed[0].beside, old_runtimes);
+
+    const MOVED_DIR: &str = "models/engine/sd-vulkan-moved";
+    let moved = root.join(MOVED_DIR);
+    std::fs::create_dir_all(&moved).unwrap();
+    std::fs::write(moved.join("fixture.dll"), b"unrelated binary").unwrap();
+    let current = &mut doc.engines.get_mut(CURRENT_BUILD.engine).unwrap().releases[0].builds[0].program;
+    current.dest = format!("{MOVED_DIR}/new.zip");
+    current.marker = format!("{MOVED_DIR}/fixture.dll");
+    let published = [Build { dir: MOVED_DIR, ..CURRENT_BUILD }];
+    let listed = published_runtimes(root, &doc, RUNTIME_PLATFORM, &published);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].dir, dir);
+    assert_eq!(listed[0].beside, old_runtimes);
+
+    let mut settings = Settings::default();
+    settings.active.insert(CURRENT_BUILD.component.into(), OLDER_REVISION.into());
+    settings.save(root).unwrap();
+    let error = runtime_installation(&doc, RUNTIME_PLATFORM, &published[0], root, &settings).unwrap_err();
+    assert!(error.contains("installation directory"), "{error}");
+    assert!(published_runtimes(root, &doc, RUNTIME_PLATFORM, &published).is_empty());
 }
 
 #[test]

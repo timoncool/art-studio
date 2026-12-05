@@ -7,6 +7,9 @@ use std::time::Duration;
 
 use art_engine_api::{BackendId, Engine, ModelSet};
 
+use super::builds::{self, Build, Settings};
+use crate::families::Doc;
+
 /// Where the shipped catalogue puts the engine's builds, under the root: what the tests lay out.
 #[cfg(test)]
 pub(crate) const SDCPP_CUDA12_DIR: &str = "models/engine/sd-cuda12";
@@ -36,20 +39,23 @@ pub(super) fn build(root: &Path) -> Vec<Entry> {
 /// The engines of `build` as the folders hold them now, without swapping back a build a rollback waits for: what
 /// a question about the engines asks while they may be running.
 pub(super) fn listed(root: &Path) -> Vec<Entry> {
-    let settings = super::builds::Settings::load(root).unwrap_or_else(|e| {
-        tracing::error!("[ERROR] the engines' settings were not read, the engines stay on their own folders: {e}");
-        super::builds::Settings::default()
-    });
-    let own = settings.folders.get(art_engine_sdcpp::ENGINE_ID).map(|own| (own.backend, PathBuf::from(&own.dir)));
+    let own = match Settings::load(root) {
+        Ok(settings) => settings.folders.get(art_engine_sdcpp::ENGINE_ID).map(|own| (own.backend, PathBuf::from(&own.dir))),
+        Err(e) => {
+            tracing::error!("[ERROR] the engines' own folders could not be read: {e}");
+            None
+        }
+    };
     let at = root.to_path_buf();
     // the catalogue in use lists an engine's builds in the order they are tried: the first whose library is on the
     // disk; a person's own folder comes first
     let listing = move || -> Vec<art_engine_sdcpp::Runtime> {
-        let published = super::builds::builds()
-            .iter()
-            .filter(|build| build.engine == art_engine_sdcpp::ENGINE_ID)
-            .map(|build| art_engine_sdcpp::Runtime { backend: build.backend, dir: at.join(build.dir), beside: build.beside.iter().map(|folder| at.join(folder)).collect() });
-        own.iter().map(|(backend, dir)| own_runtime(&at, *backend, dir)).chain(published).collect()
+        let catalogue = crate::families::current();
+        let mut runtimes: Vec<_> = own.iter()
+            .map(|(backend, dir)| own_runtime(&at, *backend, dir, &catalogue.builds))
+            .collect();
+        runtimes.extend(published_runtimes(&at, catalogue.doc, &crate::families::platform(), &catalogue.builds));
+        runtimes
     };
     let runtimes = listing();
     let home = root.to_path_buf();
@@ -80,9 +86,29 @@ pub(super) fn any_on_a_card(entries: &[Entry]) -> bool {
     entries.iter().any(|entry| super::arbiter::computes_on_a_card(&entry.engine.describe()))
 }
 
-fn own_runtime(root: &Path, backend: BackendId, dir: &Path) -> art_engine_sdcpp::Runtime {
+pub(super) fn published_runtimes(root: &Path, doc: &Doc, platform: &str, published: &[Build]) -> Vec<art_engine_sdcpp::Runtime> {
+    let settings = match Settings::load(root) {
+        Ok(settings) => settings,
+        Err(e) => {
+            tracing::error!("[ERROR] published engine runtimes are not listed because the engines' settings could not be read: {e}");
+            return Vec::new();
+        }
+    };
+    published.iter()
+        .filter(|build| build.engine == art_engine_sdcpp::ENGINE_ID)
+        .filter_map(|build| match builds::runtime_installation(doc, platform, build, root, &settings) {
+            Ok((dir, beside)) => Some(art_engine_sdcpp::Runtime { backend: build.backend, dir, beside }),
+            Err(e) => {
+                tracing::error!("[ERROR] published engine runtime is not listed: {e}");
+                None
+            }
+        })
+        .collect()
+}
+
+fn own_runtime(root: &Path, backend: BackendId, dir: &Path, published: &[Build]) -> art_engine_sdcpp::Runtime {
     // a folder of the person's own takes the runtimes the published build of its kind of computing takes
-    let beside = super::builds::builds()
+    let beside = published
         .iter()
         .find(|build| build.engine == art_engine_sdcpp::ENGINE_ID && build.backend == backend)
         .map(|build| build.beside.iter().map(|folder| root.join(folder)).collect())
@@ -126,7 +152,7 @@ pub(crate) fn probe_folder(root: &Path, engine: &str, backend: BackendId, dir: &
     if engine != art_engine_sdcpp::ENGINE_ID {
         return Err(art_engine_api::Unavailable { code: "engine_not_registered".into(), detail: engine.to_string() });
     }
-    let probe = art_engine_sdcpp::SdcppEngine::new(vec![own_runtime(root, backend, dir)]).accepting(super::compat::is_accepted);
+    let probe = art_engine_sdcpp::SdcppEngine::new(vec![own_runtime(root, backend, dir, builds::builds())]).accepting(super::compat::is_accepted);
     match probe.describe().backends.into_iter().find_map(|found| found.unavailable) {
         Some(reason) => Err(reason),
         None => Ok(()),

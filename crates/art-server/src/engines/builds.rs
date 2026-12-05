@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use art_engine_api::BackendId;
 use serde::{Deserialize, Serialize};
 
+use crate::families::Doc;
+
 
 pub(crate) const FILE: &str = "engines.json";
 
@@ -177,6 +179,117 @@ pub(crate) fn installed_commit(root: &Path, component: &str, settings: &Settings
     })
 }
 
+pub(super) fn runtime_installation(
+    doc: &Doc,
+    platform: &str,
+    build: &Build,
+    root: &Path,
+    settings: &Settings,
+) -> Result<(PathBuf, Vec<PathBuf>), String> {
+    let context = |reason: &str| format!("{} on {platform}: {reason}", build.component);
+    let engine = doc.engines.get(build.engine).ok_or_else(|| context("engine is absent from the catalogue"))?;
+    let candidates = engine.releases.iter().flat_map(|release| {
+        release.builds.iter().map(move |candidate| (release, candidate))
+    }).filter(|(_, candidate)| {
+        candidate.platform == platform
+            && candidate.program.id == build.component
+            && backend_of(&candidate.accelerator) == Some(build.backend)
+    });
+    let current_dir = Path::new(build.dir);
+    let (revision, dir) = if let Some(active) = settings.active.get(build.component) {
+        // Legacy overrides store only a revision: they are usable only when both releases agree on placement.
+        (active.clone(), current_dir)
+    } else {
+        let dirs: BTreeSet<_> = candidates.clone()
+            .filter_map(|(_, candidate)| Path::new(&candidate.program.dest).parent())
+            .chain(std::iter::once(current_dir))
+            .collect();
+        let Some((dir, url)) = install_record(root, dirs).map_err(|e| context(&e))? else {
+            return Ok((root.join(current_dir), build.beside.iter().map(|folder| root.join(folder)).collect()));
+        };
+        let mut versions = candidates.clone()
+            .filter(|(_, candidate)| candidate.program.url == url)
+            .map(|(release, _)| release.version.as_str());
+        let revision = match versions.next() {
+            Some(version) => version,
+            None => revision_in_url(&url).ok_or_else(|| context(&format!("unknown install record URL {url:?}")))?,
+        };
+        if versions.any(|version| version != revision) {
+            return Err(context("ambiguous published revision for the install record URL"));
+        }
+        (revision.to_owned(), dir)
+    };
+
+    let revision = revision.as_str();
+    let error = |reason: &str| context(&format!("revision {revision:?}: {reason}"));
+    if revision.is_empty() || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(error("invalid installed revision"));
+    }
+    let exact = candidates.clone().any(|(release, _)| release.version == revision);
+    let mut matches = candidates.filter(|(release, _)| {
+        let version = release.version.as_str();
+        if exact {
+            version == revision
+        } else {
+            version.starts_with(revision) || revision.starts_with(version)
+        }
+    });
+    let (release, matched) = matches.next().ok_or_else(|| error("no compatible published build"))?;
+    if matches.next().is_some() {
+        return Err(error("ambiguous published build or revision"));
+    }
+    if release.withdrawn || !protocols(build.engine).contains(&release.protocol.as_str()) {
+        return Err(error("no compatible published build: identified release is withdrawn or uses an unsupported protocol"));
+    }
+    if Path::new(&matched.program.dest).parent() != Some(dir) {
+        return Err(error(&format!("installation directory {} does not match catalogue destination {}", dir.display(), matched.program.dest)));
+    }
+    let beside = matched.needs.iter()
+        .map(|need| {
+            let runtime = engine.runtimes.iter().find(|runtime| &runtime.id == need)
+                .ok_or_else(|| error(&format!("runtime {need} is absent from the catalogue")))?;
+            let folder = Path::new(&runtime.dest).parent().filter(|folder| !folder.as_os_str().is_empty())
+                .ok_or_else(|| error(&format!("runtime {need} has no destination folder")))?;
+            Ok(root.join(folder))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok((root.join(dir), beside))
+}
+
+fn install_record<'a>(root: &Path, dirs: BTreeSet<&'a Path>) -> Result<Option<(&'a Path, String)>, String> {
+    #[derive(Deserialize)]
+    struct InstallRecord {
+        url: String,
+    }
+
+    let mut record = None;
+    for dir in dirs {
+        let folder = root.join(dir);
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(format!("{}: {e}", folder.display())),
+        };
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("{}: {e}", folder.display()))?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if ![".zip.json", ".whl.json", ".tar.gz.json", ".tar.xz.json"].iter().any(|suffix| name.ends_with(*suffix)) {
+                continue;
+            }
+            let path = entry.path();
+            let json = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let found: InstallRecord = serde_json::from_str(&json).map_err(|e| format!("{}: {e}", path.display()))?;
+            let evidence = (dir, found.url);
+            if record.as_ref().is_some_and(|prior| prior != &evidence) {
+                return Err(format!("conflicting install records at {}", path.display()));
+            }
+            record = Some(evidence);
+        }
+    }
+    Ok(record)
+}
+
 /// An engine build of this release that replaces an earlier one on the disk.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Pending {
@@ -259,8 +372,12 @@ pub(crate) fn commit_of_url(url: &str) -> Option<String> {
     if let Some(release) = listed {
         return Some(release.version.clone());
     }
+    revision_in_url(url).map(str::to_owned)
+}
+
+fn revision_in_url(url: &str) -> Option<&str> {
     let tag = url.split('/').find_map(|part| part.strip_prefix("engine-"))?;
-    (!tag.is_empty() && tag.chars().all(|c| c.is_ascii_hexdigit())).then(|| tag.to_string())
+    (!tag.is_empty() && tag.chars().all(|c| c.is_ascii_hexdigit())).then_some(tag)
 }
 
 fn sibling(dir: &Path, suffix: &str) -> PathBuf {
@@ -334,13 +451,17 @@ pub(crate) fn swap_with_previous(dir: &Path, current: &str) -> Result<(), String
 /// Does the swaps the settings stage, once. `current` gives the revision of the build in a component's folder.
 /// A swap that failed stays staged and its error is returned.
 pub(crate) fn apply_pending(root: &Path, current: &dyn Fn(&str, &Settings) -> Option<String>) -> Result<Vec<String>, String> {
+    apply_pending_builds(root, builds(), current)
+}
+
+fn apply_pending_builds(root: &Path, builds: &[Build], current: &dyn Fn(&str, &Settings) -> Option<String>) -> Result<Vec<String>, String> {
     let mut settings = Settings::load(root)?;
     if settings.rollback.is_empty() {
         return Ok(Vec::new());
     }
     let (mut done, mut failed) = (Vec::new(), Vec::new());
     for component in std::mem::take(&mut settings.rollback) {
-        let Some(build) = build_of(&component) else { continue };
+        let Some(build) = builds.iter().find(|build| build.component == component) else { continue };
         let dir = root.join(build.dir);
         let now = current(&component, &settings).unwrap_or_default();
         let back_to = previous_commit(&dir);
