@@ -148,7 +148,10 @@
 .cr-composer-progress { position: absolute; left: 0; top: 0; height: 2px; background: var(--color-accent-fill); transition: width 360ms linear, opacity var(--base); }
 .cr-ctx { display: flex; align-items: center; font-size: 13px; max-height: 0; opacity: 0; overflow: hidden; margin-bottom: -12px; border-bottom: 1px solid transparent; transition: max-height var(--slow) var(--out), opacity var(--base), margin var(--slow) var(--out), padding var(--slow) var(--out); }
 .cr-ctx.on { max-height: 48px; opacity: 1; margin-bottom: 0; padding-bottom: 12px; border-bottom-color: var(--color-border); }
+.cr-ctx.on:has(> .cr-cx-refine) { max-height: none; overflow: visible; }
 .cr-cx { display: flex; align-items: center; gap: 12px; width: 100%; white-space: nowrap; }
+.cr-cx-refine { flex-wrap: wrap; }
+.cr-cx-refine > .cr-icon { margin-inline-start: auto; }
 .cr-cx b { font-weight: 500; }
 .cr-composer textarea { width: 100%; height: 48px; background: none; border: 0; outline: 0; resize: none; color: var(--color-text); font: 15px/1.5 var(--font-ui); caret-color: var(--color-accent); }
 .cr-composer textarea::placeholder { color: var(--color-muted); }
@@ -334,9 +337,13 @@
 .cr-guide b { font-weight: 500; color: var(--color-text); }
 .cr-guide ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .cr-start { width: 32px; height: 32px; flex: none; border-radius: 6px; object-fit: cover; }
-.cr-strength { display: inline-flex; align-items: center; gap: 8px; color: var(--color-muted); }
-.cr-strength input[type="range"] { width: 120px; accent-color: var(--color-accent); }
-.cr-strength .cr-input { width: 60px; height: 28px; padding: 0 6px; }
+.cr-strength { display: inline-flex; flex: 1 1 min-content; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; color: var(--color-muted); }
+.cr-strength input[type="range"] { width: 120px; max-width: 100%; accent-color: var(--color-accent); }
+.cr-strength-number { display: inline-grid; grid-template-columns: auto auto; align-items: center; gap: 8px; }
+.cr-strength .cr-input { grid-area: 1 / 1; width: 76px; height: 28px; padding: 0 6px; }
+.cr-strength-value { grid-area: 1 / 1; z-index: 1; padding-inline: 7px; font-size: 13px; color: var(--color-text); pointer-events: none; }
+.cr-strength-value + .cr-input:not(:focus) { color: transparent; }
+.cr-strength-number:focus-within .cr-strength-value { visibility: hidden; }
 .cr-picture.cr-held { opacity: 0.55; animation: none; }
 .cr-held + .cr-grain { opacity: 0.35; }
 

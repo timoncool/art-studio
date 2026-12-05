@@ -1,10 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Copy, Dices, ImageUp, ListRestart, Shuffle, SlidersHorizontal, Sparkles } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { useCreate } from "./createStore";
-import { connectLaunchInputs, fillMaskRequirement, isModelInput, keptStrength, REFINE, refineMax, typedStrength, VARIATIONS, wordsStops } from "./launch";
+import { useKept } from "./form/kept";
+import { settingsPart } from "./form/settings";
+import { connectLaunchInputs, fillMaskRequirement, heldStrength, isModelInput, keptStrength, nearestRefineStrength, REFINE, refineMax, refineStrengthPositions, typedStrength, VARIATIONS, wordsStops } from "./launch";
 import { fourVariants, openVariations, pickStartFile, refineHiRes, refineShown, repeatExactly, repeatSettings } from "./launchActions";
 import { contributed, openSection, useSections } from "./sections";
 import { shownOf } from "./taskViews";
@@ -16,12 +18,50 @@ connectLaunchInputs({
 
 /** The strength of a refinement: a slider and a number field. The field keeps what is typed as a draft, so "40" can be typed through "4". */
 export function StrengthField() {
-  const { t } = useTranslation();
-  const max = useCreate((s) => refineMax(s.models.find((card) => card.id === s.modelId)));
+  const { t, i18n } = useTranslation();
+  const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
+  const kept = useKept((s) => model && s.defaults[model.id]);
+  const steps = useCreate((s) => model ? settingsPart(s, model, kept).steps ?? model.defaults.steps : undefined);
+  const max = refineMax(model);
   const strength = useCreate((s) => s.strength);
-  const shown = Math.min(strength, max);
+  const shown = heldStrength(strength, model);
   const set = useCreate((s) => s.set);
   const [draft, setDraft] = useState<string | null>(null);
+  const compact = Number(shown.toFixed(2));
+  const number = compact.toLocaleString(i18n.resolvedLanguage);
+  const fractional = draft === null && !Number.isInteger(compact);
+  const label = t("create.launch.strength");
+  const positions = steps === undefined ? [] : refineStrengthPositions(steps, max);
+  const slide = (value: number | undefined) => {
+    if (value === undefined) return;
+    setDraft(null);
+    set({ strength: value });
+  };
+  const slideWithKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    // A reopened recipe and its slider position can differ as doubles but encode the same f32 strength.
+    const current = Math.fround(shown / 100);
+    let value: number | undefined;
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowUp":
+        value = positions.find((position) => Math.fround(position / 100) > current) ?? positions.at(-1);
+        break;
+      case "ArrowLeft":
+      case "ArrowDown":
+        value = positions.findLast((position) => Math.fround(position / 100) < current) ?? positions[0];
+        break;
+      case "Home":
+        value = positions[0];
+        break;
+      case "End":
+        value = positions.at(-1);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    slide(value);
+  };
   const typed = (text: string) => {
     setDraft(text);
     const value = typedStrength(text, max);
@@ -34,20 +74,26 @@ export function StrengthField() {
     setDraft(null);
   };
   return (
-    <label className="cr-strength">
-      <span>{t("create.launch.strength")}</span>
+    <div className="cr-strength">
+      <span>{label}</span>
       <input
-        type="range" min={REFINE.min} max={max} step={REFINE.step} value={shown}
-        onChange={(event) => { setDraft(null); set({ strength: keptStrength(Number(event.target.value), max) }); }}
+        type="range" min={REFINE.min} max={max} step="any" value={shown} disabled={positions.length === 0}
+        aria-label={label} aria-valuetext={number}
+        onChange={(event) => slide(nearestRefineStrength(positions, event.currentTarget.valueAsNumber))}
+        onKeyDown={slideWithKey}
       />
-      <input
-        className="cr-input mono" type="number" inputMode="numeric" min={REFINE.min} max={max} step={1} value={draft ?? String(shown)} aria-label={t("create.launch.strength")}
-        onChange={(event) => typed(event.target.value)} onBlur={settle}
-        // Enter also launches from the window's listener, which runs after this one: the strength is settled first
-        onKeyDown={(event) => { if (event.key === "Enter") settle(); }}
-      />
-      <span className="cr-muted" aria-hidden="true">%</span>
-    </label>
+      <span className="cr-strength-number">
+        {fractional && <span className="cr-strength-value mono" aria-hidden="true">{number}</span>}
+        <input
+          className="cr-input mono" type="number" inputMode="numeric" min={REFINE.min} max={max} step={fractional ? "any" : 1}
+          value={draft ?? String(compact)} aria-label={label} lang={i18n.resolvedLanguage}
+          onChange={(event) => typed(event.target.value)} onBlur={settle}
+          // Enter also launches from the window's listener, which runs after this one: the strength is settled first
+          onKeyDown={(event) => { if (event.key === "Enter") settle(); }}
+        />
+        <span className="cr-muted" aria-hidden="true">%</span>
+      </span>
+    </div>
   );
 }
 
@@ -78,12 +124,11 @@ export function LaunchModeRow({ leave }: { leave: ReactNode }) {
   if (mode !== "refine") return null;
   const picture = start ? art.inputUrl(start.input) : shown ? art.thumbUrl(shown, 96) : null;
   return (
-    <div className="cr-cx">
+    <div className="cr-cx cr-cx-refine">
       <b>{t("create.launch.refine")}</b>
       {picture && <img className="cr-start" src={picture} alt={t("create.launch.startPicture")} />}
       <button type="button" className="cr-chip cr-small" onClick={pickStartFile}><ImageUp size={14} />{t("create.launch.otherPicture")}</button>
       <StrengthField />
-      <span className="cr-grow" />
       {leave}
     </div>
   );

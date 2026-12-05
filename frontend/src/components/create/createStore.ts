@@ -729,7 +729,7 @@ export const useCreate = create<State>((set, get) => {
       else get().setMode(operation);
       if (get().mode !== operation) return { why: "mode", model: card.name };
       if (operation === "refine") {
-        const percent = Math.round((recipe.source?.strength ?? REFINE.initial / 100) * 100);
+        const percent = (recipe.source?.strength ?? REFINE.initial / 100) * 100;
         set({ strength: Math.min(REFINE.max, Math.max(REFINE.min, percent)) });
       } else if (recipe.extend) set({ sides: recipe.extend });
       return null;
