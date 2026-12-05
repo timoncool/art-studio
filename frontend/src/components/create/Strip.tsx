@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Clock, Link2, PanelLeftClose, PanelLeftDashed, PanelLeftOpen, PictureInPicture2, RotateCcw, Rows2, Rows3, Search, TriangleAlert, X } from "lucide-react";
+import { Check, CircleHelp, Clock, Link2, ListOrdered, PanelRightDashed, PictureInPicture2, RotateCcw, Rows2, Rows3, Search, TriangleAlert, X } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
+import { useFrame } from "../../lib/frame";
 import { useKeyAction, useKeymap, withKey } from "../../lib/keyStore";
 import { pageZoom } from "../../lib/uiScale";
 import { useFloatable } from "../../lib/useFloatable";
@@ -59,7 +60,9 @@ function Cell({ item: { task, work }, id, order, active, selected, picking, rovi
     if (!shown || (cell && cell.phase !== "done")) return onPeek(null);
     const box = target.getBoundingClientRect();
     const zoom = pageZoom();
-    onPeek({ work: shown, top: Math.max(8, Math.min(window.innerHeight / zoom - 280, (box.top + box.height / 2) / zoom - 136)), left: (box.right + 16) / zoom });
+    const right = box.right / zoom + 16;
+    const left = right + 256 <= window.innerWidth / zoom ? right : Math.max(8, box.left / zoom - 272);
+    onPeek({ work: shown, top: Math.max(8, Math.min(window.innerHeight / zoom - 280, (box.top + box.height / 2) / zoom - 136)), left });
   };
   return (
     <li className={`cr-cell${selected ? " picked" : ""}${picking ? " picking" : ""}`} data-cell={id} data-mcp-row={title}>
@@ -142,6 +145,7 @@ export default function Strip({
   const set = useCreate((s) => s.set);
   const tasksOpen = useCreate((s) => s.tasksOpen);
   const toggleTasks = useCreate((s) => s.toggleTasks);
+  const helpOpen = useFrame((s) => s.helpOpen);
   const selection = useFeed((s) => s.selection);
   const density = useFeed((s) => s.density);
   const toggleDensity = useFeed((s) => s.toggleDensity);
@@ -164,7 +168,6 @@ export default function Strip({
   const [peek, setPeek] = useState<Peek | null>(null);
   const float = useFloatable("create.tasks", { x: 16, y: 72 });
   const floatButton = useRef<HTMLButtonElement>(null);
-  const tasksButton = useRef<HTMLButtonElement>(null);
   const lastFocusedCell = useRef<string | null>(null);
   const dockEntry = useRef<string | null>(null);
   const restoreHostFocus = useRef(false);
@@ -181,9 +184,13 @@ export default function Strip({
   const roving = focusId && order.includes(focusId) ? focusId : active && order.includes(active) ? active : order[0] ?? null;
   const chosen = new Set(selection.cells);
   const floatLabel = t(float.floating ? "frame.panel.dock" : "frame.panel.detach");
+  const zoom = pageZoom();
+  const floatWidth = density === "compact" ? 288 : 304;
+  const left = Math.max(4, Math.min(float.pos.x, window.innerWidth / zoom - floatWidth - 4));
+  const top = Math.max(4, Math.min(float.pos.y, window.innerHeight / zoom - 120));
 
   const showSearch = () => {
-    if (searchInput.current) {
+    if (searchVisible && searchInput.current) {
       searchInput.current.focus();
       return;
     }
@@ -217,7 +224,7 @@ export default function Strip({
   };
   const focusCell = useCallback((id: string): boolean => {
     const button = list.current?.querySelector<HTMLButtonElement>(`[data-cell="${CSS.escape(id)}"] .cr-cell-main`);
-    if (!button) return false;
+    if (!button || !useCreate.getState().tasksOpen) return false;
     setFocusId(id);
     button.focus();
     return true;
@@ -229,7 +236,7 @@ export default function Strip({
     if (!float.floating) dockEntry.current = null;
     if (entry && focusCell(entry)) return;
     if (roving && focusCell(roving)) return;
-    (floatButton.current ?? tasksButton.current)?.focus();
+    floatButton.current?.focus();
   }, [float.floating, focusCell, roving]);
 
   const switchHost = () => {
@@ -314,34 +321,38 @@ export default function Strip({
       case "clear": clearSelection(); break;
     }
   };
-  return (
-    <aside ref={strip} className={`cr-strip${density === "compact" ? " dense" : ""}${float.floating ? " glass-panel fixed z-[45] h-[min(72vh,640px)] max-w-[calc(100vw-8px)] rounded-xl" : ""}`}
-      data-feed-host={float.floating ? "floating" : "docked"} style={float.floating ? { left: float.pos.x, top: float.pos.y } : undefined}
-      aria-label={t("create.tasks")} onKeyDown={(event) => {
+  const feed = (
+    <aside ref={strip} className={`cr-strip${density === "compact" ? " dense" : ""}${float.floating ? " glass-panel cr-strip-float" : ""}`}
+      data-feed-host={float.floating ? "floating" : "docked"}
+      style={float.floating && tasksOpen ? { left, top, maxHeight: `calc(100% - ${top + 4}px)` } : undefined}
+      aria-label={t("create.tasks")} aria-hidden={!tasksOpen} inert={!tasksOpen} onKeyDown={(event) => {
         if (!float.floating || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
         event.preventDefault();
         event.stopPropagation();
         switchHost();
       }}>
-      <div className={`cr-sh${tasksOpen ? "" : " cr-sh-search-collapsed"}${float.floating ? " cursor-grab" : ""}${float.floating && !tasksOpen ? " !h-auto flex-wrap" : ""}`}
-        onPointerDown={float.floating ? (event) => { if (!(event.target as Element).closest("button")) float.onDragStart(event); } : undefined}>
-        <span className="cr-kick cr-st2">{t("create.tasks")}</span>
+      <div className={`cr-sh${float.floating ? " cursor-grab" : ""}`}
+        onPointerDown={float.floating ? (event) => {
+          if ((event.target as Element).closest("button")) return;
+          // Drag from the displayed origin even when the saved header was clamped.
+          float.onDragStart({
+            ...event, preventDefault: () => event.preventDefault(),
+            clientX: event.clientX + (float.pos.x - left) * zoom,
+            clientY: event.clientY + (float.pos.y - top) * zoom,
+          });
+        } : undefined}>
+        <span className="cr-kick">{t("create.tasks")}</span>
         <span className="cr-grow" />
         <button type="button" className="cr-icon" title={withKey(searchLabel, "feed-search", keymap.overrides)} aria-label={searchLabel}
           aria-expanded={searchVisible} onClick={searchVisible ? closeSearch : showSearch}>
           {searchVisible ? <X size={16} aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
         </button>
         {tasksOpen && <PanelHelp topic="panels" />}
-        <button type="button" className="cr-icon cr-st2" title={t("create.feed.density")} aria-label={t("create.feed.density")} aria-pressed={density === "compact"} onClick={toggleDensity}>
+        <button type="button" className="cr-icon" title={t("create.feed.density")} aria-label={t("create.feed.density")} aria-pressed={density === "compact"} onClick={toggleDensity}>
           {density === "compact" ? <Rows2 size={16} /> : <Rows3 size={16} />}
         </button>
-        {(tasksOpen || float.floating) && (
-          <button ref={floatButton} type="button" className="cr-icon" title={floatLabel} aria-label={floatLabel} aria-pressed={float.floating} onClick={switchHost}>
-            {float.floating ? <PanelLeftDashed size={16} /> : <PictureInPicture2 size={16} />}
-          </button>
-        )}
-        <button ref={tasksButton} type="button" className="cr-icon" title={t("create.tasksToggle")} aria-label={t("create.tasksToggle")} aria-expanded={tasksOpen} onClick={toggleTasks}>
-          {tasksOpen ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+        <button ref={floatButton} type="button" className="cr-icon" title={floatLabel} aria-label={floatLabel} aria-pressed={float.floating} onClick={switchHost}>
+          {float.floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
         </button>
       </div>
       {searchVisible && (
@@ -387,7 +398,30 @@ export default function Strip({
       </ul>
       {searchVisible && searching && <SearchMore store={useFeedSearch} onAdded={focusAdded}
         command={{ id: "create-feed-search-more", group: t("palette.groups.create") }} />}
-      {peek && <div className="cr-peek" style={{ top: peek.top, left: peek.left }} aria-hidden="true"><img src={art.thumbUrl(peek.work, 384)} alt="" /></div>}
+      {tasksOpen && peek && <div className="cr-peek" style={{ top: peek.top, left: peek.left }} aria-hidden="true"><img src={art.thumbUrl(peek.work, 384)} alt="" /></div>}
     </aside>
+  );
+  return (
+    <>
+      {feed}
+      <div className="cr-rail cr-rail-right">
+        <button type="button" className="cr-icon" title={t("create.tasksToggle")} aria-label={t("create.tasks")}
+          aria-expanded={tasksOpen} onClick={toggleTasks}>
+          <ListOrdered size={18} aria-hidden="true" />
+        </button>
+        <button type="button" className="cr-icon"
+          title={withKey(t("create.search.open"), "feed-search", keymap.overrides)} aria-label={t("create.search.open")}
+          aria-expanded={searchVisible} onClick={showSearch}>
+          <Search size={18} aria-hidden="true" />
+        </button>
+        <button type="button" className="cr-icon" title={t("frame.help.title")} aria-label={t("frame.help.title")}
+          aria-expanded={helpOpen} onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            useFrame.getState().toggleHelp();
+          }}>
+          <CircleHelp size={18} aria-hidden="true" />
+        </button>
+      </div>
+    </>
   );
 }

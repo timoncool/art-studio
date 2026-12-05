@@ -196,7 +196,7 @@ it("lets the focused references, launch menu, and inspector handle Escape before
   expect(caret.getAttribute("aria-expanded")).toBe("false");
   expect(problems()).toBe(refusal);
 
-  const settings = element<HTMLButtonElement>(".cr-edge");
+  const settings = element<HTMLButtonElement>(".cr-rail-left .cr-icon");
   activate(settings);
   const chooseModel = element<HTMLButtonElement>(`.cr-panel button[aria-label="${en.create.chooseModel}"]`);
   activate(chooseModel);
@@ -332,7 +332,7 @@ it("budgets the launch and Grid scrollports from the central width and compact s
   expect(style(compact, gridStageWithError).getPropertyValue("grid-template-rows")).toBe("auto auto var(--cr-grid-viewport) auto");
 
   act(() => useGrids.setState({ shown: null, failure: null }));
-  activate(element<HTMLButtonElement>(".cr-edge"));
+  activate(element<HTMLButtonElement>(".cr-rail-left .cr-icon"));
   resize(center, 416, 480);
   expect(center.hasAttribute("data-tight-launch")).toBe(true);
   expect(element(".cr-sum").hasAttribute("inert")).toBe(true);
@@ -528,7 +528,7 @@ it("restores the focused draft and rebinds caret and reference handlers after re
 
   activate(extend);
   const finishingField = prompt();
-  const settings = element<HTMLButtonElement>(".cr-edge");
+  const settings = element<HTMLButtonElement>(".cr-rail-left .cr-icon");
   window.addEventListener("keydown", () => {
     expect(finishingField.isConnected).toBe(true);
     expect(useCreate.getState().mode).toBeNull();

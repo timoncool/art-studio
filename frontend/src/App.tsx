@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
 import { api, SetupError } from "./lib/api";
@@ -36,6 +36,7 @@ import { listenForCanvasClose, liveCanvasStroke, type CanvasCloseBlock } from ".
 import { useCanvas } from "./components/canvas/canvasStore";
 import { stageOf } from "./lib/firstRunStage";
 import { bindKeyAction, pressed } from "./lib/keyStore";
+import { modalOpen } from "./lib/modal";
 import { applyUiScale, scaleForKey, setUiScale, storedUiScale, UI_SCALE_EVENT } from "./lib/uiScale";
 
 const FirstRun = lazy(() => import("./components/setup/FirstRun"));
@@ -55,6 +56,24 @@ const closeMessage = {
 
 export default function App() {
   const helpOpen = useFrame((s) => s.helpOpen);
+  const helpShell = useRef<HTMLDivElement>(null);
+  const helpOpener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => useFrame.subscribe((next, previous) => {
+    const active = document.activeElement;
+    if (next.helpFocus && !previous.helpFocus && active instanceof HTMLElement &&
+      active !== document.body && !active.closest("[data-help-panel]")) {
+      helpOpener.current = active;
+    }
+  }), []);
+  useLayoutEffect(() => {
+    if (helpOpen) return;
+    const opener = helpOpener.current;
+    helpOpener.current = null;
+    if (!opener?.isConnected || opener.closest('[hidden], [inert], [aria-hidden="true"], :disabled') || modalOpen()) return;
+    if (document.activeElement !== document.body || getComputedStyle(opener).visibility === "hidden") return;
+    if (opener.checkVisibility?.({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) === false) return;
+    opener.focus({ preventScroll: true });
+  }, [helpOpen]);
   const { t, i18n } = useTranslation();
   const stage = useStore((s) => s.stage);
   const section = useStore((s) => s.section);
@@ -173,11 +192,12 @@ export default function App() {
       {popup && <HubPopup item={popup} onClose={() => closePopup(popup.id)} />}
       <TopBar />
       {stage === "ready" && <ShellNotices />}
-      <div className="flex-1 min-h-0 flex">
+      <ResourceMonitor />
+      <div ref={helpShell} data-help-shell className="flex-1 min-h-0 flex">
         {stage === "ready" ? (
           <>
             <Rail />
-            <main data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
+            <main data-help-workspace data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
               <ProjectBars />
               <GettingStarted />
               {section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LazyPart><LibraryScreen /></LazyPart> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : section === "scenarios" ? <LazyPart><PipelineIndex /></LazyPart> : section === "plugins" ? <LazyPart><PluginsScreen /></LazyPart> : (
@@ -213,7 +233,7 @@ export default function App() {
         )}
         {helpOpen && (
           <LazyPart floating onClose={() => useFrame.getState().closeHelp()}>
-            <HelpPanel />
+            <HelpPanel shell={helpShell} workspaceKey={ready ? section : stage} />
           </LazyPart>
         )}
       </div>
@@ -240,7 +260,6 @@ export default function App() {
       {stage === "ready" && <QueueWatch />}
       <Hotkeys />
       <FirstRunCommands />
-      <ResourceMonitor />
       {closeBlock && <Problem className="fixed inset-x-4 bottom-10 z-[85] mx-auto max-w-lg bg-[var(--color-overlay)] shadow-xl"
         problem={{ text: t(closeMessage[closeBlock.reason]), code: closeBlock.code ?? null }}
         actions={[{ label: t("a11y.close"), run: () => setCloseBlock(null) }]} />}

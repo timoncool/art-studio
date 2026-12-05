@@ -110,12 +110,22 @@ function openPalette(label: string) {
 }
 
 describe("searching within the Create feed", () => {
-  it("opens from the search button in an empty session and closes back to the prompt", async () => {
+  it.each([true, false])("opens search in an empty session and closes back to the prompt (feed open: %s)", async (tasksOpen) => {
+    useCreate.setState({ tasksOpen });
     await mount([]);
-    expect(host.querySelector("aside")?.hasAttribute("inert")).toBe(false);
-    expect(headerSearch().getAttribute("aria-label")).toBe(en.create.search.open);
-    act(() => headerSearch().click());
+    const feed = host.querySelector<HTMLElement>("[data-feed-host]")!;
+    const opener = tasksOpen ? headerSearch() :
+      host.querySelector<HTMLButtonElement>(`.cr-rail-right button[aria-label="${en.create.search.open}"]`)!;
+    expect(feed.hasAttribute("inert")).toBe(!tasksOpen);
+    expect(feed.getAttribute("aria-hidden")).toBe(String(!tasksOpen));
+    expect(opener.closest('[inert], [aria-hidden="true"]')).toBeNull();
+    expect(opener.getAttribute("aria-label")).toBe(en.create.search.open);
+    act(() => { opener.focus(); });
+    expect(document.activeElement).toBe(opener);
+    act(() => opener.click());
     expect(useCreate.getState().tasksOpen).toBe(true);
+    expect(feed.hasAttribute("inert")).toBe(false);
+    expect(feed.getAttribute("aria-hidden")).toBe("false");
     expect(headerSearch().getAttribute("aria-label")).toBe(en.create.search.close);
     expect(document.activeElement).toBe(input());
     press(input(), "Escape");

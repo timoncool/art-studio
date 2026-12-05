@@ -112,6 +112,29 @@ describe("the help's focus and F1", () => {
     expect(document.activeElement).toBe(search());
   });
 
+  it("leaves IME Escape alone and handles query, topic and close on separate presses", async () => {
+    await mount();
+    act(() => {
+      useFrame.getState().openHelp("memory");
+      useFrame.getState().setHelpQuery("nvidia-smi");
+    });
+    expect(document.activeElement).toBe(search());
+    expect(press({ key: "Escape", isComposing: true }).defaultPrevented).toBe(false);
+    expect(search()?.value).toBe("nvidia-smi");
+
+    expect(press({ key: "Escape" }).defaultPrevented).toBe(true);
+    expect(search()?.value).toBe("");
+    expect(document.querySelector("[data-help-panel] article h3")?.textContent).toBe(en.frame.help.memory.title);
+    press({ key: "Escape", repeat: true });
+    expect(useFrame.getState().helpTopic).toBe("memory");
+    act(() => document.querySelector<HTMLButtonElement>("[data-help-panel] article button")!.focus());
+    expect(press({ key: "Escape" }).defaultPrevented).toBe(true);
+    expect(document.querySelector("[data-help-panel] article")).toBeNull();
+    expect(document.activeElement).toBe(search());
+    expect(press({ key: "Escape" }).defaultPrevented).toBe(true);
+    expect(useFrame.getState().helpOpen).toBe(false);
+  });
+
   it("is toggled in the header by the store's own action", () => {
     const topBar = readFileSync(join(import.meta.dirname, "..", "src", "components", "shell", "TopBar.tsx"), "utf8");
     expect(topBar).toContain("useFrame.getState().toggleHelp()");

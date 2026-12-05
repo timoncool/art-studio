@@ -228,11 +228,13 @@ export default function CreateScreen() {
         set({ panelOpen: false });
       }
     }}>
-      <Strip tasks={tasks} active={gridShown ? null : activeTask} grids={grids} order={feedOrder} found={found}
-        projectId={project} projectName={projectName} hiddenCount={hiddenCount} onOpenFound={(id) => {
-          set({ viewing: null, viewingCompare: false });
-          useFeedSearch.getState().view(id);
-        }} />
+      <div className="cr-rail cr-rail-left">
+        <button ref={settingsButton} type="button" className="cr-icon" title={t("create.settings")} aria-label={t("create.settings")}
+          aria-expanded={panelOpen} onClick={() => set({ panelOpen: !panelOpen })}>
+          <SlidersHorizontal size={18} aria-hidden="true" />
+        </button>
+      </div>
+      <Panel model={model} open={panelOpen} install={install} />
       <section ref={center} className="cr-center" onDragOver={(event) => {
         if (canDropWork && !event.defaultPrevented && event.dataTransfer.types.includes(WORK_DRAG)) {
           event.preventDefault();
@@ -243,7 +245,6 @@ export default function CreateScreen() {
         const work = event.dataTransfer.getData(WORK_DRAG);
         if (work) { event.preventDefault(); openCanvasWork(work); }
       }}>
-        <button ref={settingsButton} type="button" className="cr-chip cr-edge" aria-expanded={panelOpen} inert={panelOpen} onClick={() => set({ panelOpen: true })}><SlidersHorizontal size={16} />{t("create.settings")}</button>
         <LayoutTabs />
         {loadError && <div className="cr-failure">{loadError}</div>}
         <BatchBar tasks={tasks} order={feedOrder} found={found} />
@@ -261,10 +262,14 @@ export default function CreateScreen() {
         <InstallTrouble />
         <Composer model={model} task={task} busy={busy} busyPct={running ? running.pct : null} />
       </section>
+      <Strip tasks={tasks} active={gridShown ? null : activeTask} grids={grids} order={feedOrder} found={found}
+        projectId={project} projectName={projectName} hiddenCount={hiddenCount} onOpenFound={(id) => {
+          set({ viewing: null, viewingCompare: false });
+          useFeedSearch.getState().view(id);
+        }} />
       <FeedCommands tasks={tasks} unit={unit} order={feedOrder} found={found} />
       <PictureContext />
       <FieldMenu />
-      <Panel model={model} open={panelOpen} install={install} />
       <ModelSwitchNotice />
       <ConsentDialog onStarted={install.reload} />
       {viewing && task && (

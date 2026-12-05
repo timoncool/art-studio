@@ -5,8 +5,10 @@ import { createInstance } from "i18next";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MemoryStatus } from "../src/lib/art";
+import type { MemoryStatus, WorkSummary } from "../src/lib/art";
 import type { PanelGeometry } from "../src/lib/layouts";
+import type { Command } from "../src/lib/commands";
+import type { TaskView } from "../src/components/create/createStore";
 import en from "../src/locales/en.json";
 import es from "../src/locales/es.json";
 import fr from "../src/locales/fr.json";
@@ -384,6 +386,182 @@ it("loads saved Settings geometry and saves and restores it from the menu on the
       useCreate.getState().set({ panelOpen, prompt });
     });
   }
+});
+
+describe("the Create panel rails", () => {
+  const tasks: TaskView[] = ["First rail task", "Second rail task"].map((prompt, at) => ({
+    id: `rail-${at}`, prompt, operation: "create", model: "test", units: [],
+  }));
+  let CreateScreen: FunctionComponent;
+  let useCreate: typeof import("../src/components/create/createStore").useCreate;
+  let useFeed: typeof import("../src/components/create/feedStore").useFeed;
+  let useFeedSearch: typeof import("../src/components/create/search/feedSearch").useFeedSearch;
+  let previousCreate: ReturnType<typeof useCreate.getState>;
+  let previousFeed: ReturnType<typeof useFeed.getState>;
+  let previousSearch: ReturnType<typeof useFeedSearch.getState>;
+
+  beforeEach(async () => {
+    ({ default: CreateScreen } = await import("../src/components/create/CreateScreen"));
+    ({ useCreate } = await import("../src/components/create/createStore"));
+    ({ useFeed } = await import("../src/components/create/feedStore"));
+    ({ useFeedSearch } = await import("../src/components/create/search/feedSearch"));
+    previousCreate = useCreate.getState();
+    previousFeed = useFeed.getState();
+    previousSearch = useFeedSearch.getState();
+    useFeedSearch.getState().closeSearch();
+    useCreate.setState({ tasks, activeTask: tasks[0].id, panelOpen: true, tasksOpen: true });
+    useFeed.setState({ density: "compact", selection: { cells: [], anchor: null } });
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      useFeedSearch.getState().closeSearch();
+      useFeedSearch.setState(previousSearch, true);
+      useCreate.setState(previousCreate, true);
+      useFeed.setState(previousFeed, true);
+    });
+  });
+
+  it("toggles each panel from its own rail without replacing its content or disturbing its neighbor", async () => {
+    const style = document.createElement("style");
+    style.textContent = readFileSync(join(import.meta.dirname, "..", "src", "components", "create", "create.css"), "utf8");
+    document.body.append(style);
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(1280);
+    try {
+      await mount(CreateScreen, HelpPanel);
+      const settings = document.querySelector<HTMLElement>(".cr-panel")!;
+      const strip = document.querySelector<HTMLElement>(".cr-strip")!;
+      const settingsButton = document.querySelector(`.cr-rail-left button[aria-label="${en.create.settings}"]`);
+      const tasksButton = document.querySelector(`.cr-rail-right button[aria-label="${en.create.tasks}"]`);
+      const helpButton = document.querySelector(`.cr-rail-right button[aria-label="${en.frame.help.title}"]`);
+      const task = strip.querySelector('[aria-current="true"]');
+      const widths = () => [getComputedStyle(settings).width, getComputedStyle(strip).width];
+      await click(named(en.create.form.presets));
+      const draft = named(en.create.form.presetName) as HTMLInputElement;
+      await type(draft, "Unfinished preset");
+      expect(task?.getAttribute("aria-label")).toBe(tasks[0].prompt);
+      expect(widths()).toEqual(["344px", "288px"]);
+
+      await click(settingsButton);
+      expect(settingsButton?.getAttribute("aria-expanded")).toBe("false");
+      expect(settings.hasAttribute("inert")).toBe(true);
+      expect(tasksButton?.getAttribute("aria-expanded")).toBe("true");
+      expect(widths()).toEqual(["0px", "288px"]);
+      await click(settingsButton);
+      expect(settingsButton?.getAttribute("aria-expanded")).toBe("true");
+      expect(document.querySelector(".cr-panel")).toBe(settings);
+      expect(named(en.create.form.presetName)).toBe(draft);
+      expect(draft.value).toBe("Unfinished preset");
+      expect(widths()).toEqual(["344px", "288px"]);
+
+      await click(tasksButton);
+      expect(tasksButton?.getAttribute("aria-expanded")).toBe("false");
+      expect(strip.getAttribute("aria-hidden")).toBe("true");
+      expect(getComputedStyle(strip).visibility).toBe("hidden");
+      expect(settingsButton?.getAttribute("aria-expanded")).toBe("true");
+      expect(widths()).toEqual(["344px", "0px"]);
+      await click(tasksButton);
+      expect(tasksButton?.getAttribute("aria-expanded")).toBe("true");
+      expect(document.querySelector(".cr-strip")).toBe(strip);
+      expect(strip.querySelector('[aria-current="true"]')).toBe(task);
+      expect(widths()).toEqual(["344px", "288px"]);
+
+      await click(helpButton);
+      expect(helpButton?.getAttribute("aria-expanded")).toBe("true");
+      expect(document.querySelector('[data-help-panel="docked"]')).not.toBeNull();
+      await click(helpButton);
+      expect(helpButton?.getAttribute("aria-expanded")).toBe("false");
+      expect(document.querySelector("[data-help-panel]")).toBeNull();
+      expect(widths()).toEqual(["344px", "288px"]);
+    } finally {
+      width.mockRestore();
+    }
+  });
+
+  it("opens search from the collapsed right rail and suspends load-more without losing the filter or selection", async () => {
+    const { useAllCommands } = await import("../src/lib/commands");
+    const commands: { more?: Command } = {};
+    const Commands = () => {
+      commands.more = useAllCommands().find(({ id }) => id === "create-feed-search-more");
+      return null;
+    };
+    const more = vi.fn().mockResolvedValue(undefined);
+    const work: WorkSummary = {
+      id: "forest", created_at: 10, width: 512, height: 512, prompt: "Forest", operation: "create", model: "test", seed: 10,
+      parent: null, task: null, favorite: false, disliked: false,
+    };
+    useCreate.setState({ tasksOpen: false });
+    await mount(CreateScreen, Commands);
+    const strip = document.querySelector<HTMLElement>(".cr-strip")!;
+    const rail = document.querySelector(".cr-rail-right")!;
+    const searchButton = rail.querySelector(`button[aria-label="${en.create.search.open}"]`)!;
+    const tasksButton = rail.querySelector(`button[aria-label="${en.create.tasks}"]`)!;
+    const search = () => strip.querySelector<HTMLInputElement>('[role="searchbox"]');
+    expect(strip.getAttribute("aria-hidden")).toBe("true");
+    expect(searchButton.closest('[aria-hidden="true"], [inert]')).toBeNull();
+    await click(searchButton);
+    expect(searchButton.getAttribute("aria-expanded")).toBe("true");
+    expect(search()).not.toBeNull();
+    expect(document.activeElement).toBe(search());
+    act(() => useFeedSearch.setState(({ state }) => ({
+      state: { ...state, words: "forest" }, next: 9, found: [work], phase: "ready", more,
+    })));
+    await click(strip.querySelector('[data-cell="work:forest"] [role="checkbox"]'));
+    const selection = useFeed.getState().selection;
+    expect(selection.cells).toEqual(["work:forest"]);
+    expect(commands.more?.label).toBe(en.create.search.showMore);
+    const offered = commands.more!;
+
+    await click(tasksButton);
+    expect(strip.getAttribute("aria-hidden")).toBe("true");
+    expect(search()).toBeNull();
+    expect(commands.more).toBeUndefined();
+    act(() => offered.run());
+    expect(more).not.toHaveBeenCalled();
+    expect(useFeedSearch.getState().state.words).toBe("forest");
+    expect(useFeedSearch.getState().next).toBe(9);
+    expect(useFeed.getState().selection).toEqual(selection);
+
+    await click(searchButton);
+    expect(search()?.value).toBe("forest");
+    expect(document.activeElement).toBe(search());
+    expect(commands.more?.label).toBe(en.create.search.showMore);
+    await click(strip.querySelector(`button[aria-label="${en.create.search.close}"]`));
+    expect(search()).toBeNull();
+  });
+
+  it("clamps a saved floating task header and docks the same host with the selected task", async () => {
+    localStorage.setItem("fl:create.tasks:on", "1");
+    localStorage.setItem("fl:create.tasks:pos", JSON.stringify({ x: 900, y: 580 }));
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(500);
+    const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(400);
+    try {
+      await mount(CreateScreen);
+      const strip = document.querySelector<HTMLElement>(".cr-strip")!;
+      const title = byText(".cr-sh .cr-kick", en.create.tasks)!;
+      expect(strip.dataset.feedHost).toBe("floating");
+      expect([strip.style.left, strip.style.top]).toEqual(["208px", "280px"]);
+      await act(async () => {
+        title.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 228, clientY: 300 }));
+      });
+      await act(async () => {
+        window.dispatchEvent(new MouseEvent("pointermove", { clientX: 140, clientY: 180 }));
+        window.dispatchEvent(new MouseEvent("pointerup"));
+      });
+      expect([strip.style.left, strip.style.top]).toEqual(["120px", "160px"]);
+      const second = strip.querySelector(`button[aria-label="${tasks[1].prompt}"]`);
+      await click(second);
+      await click(strip.querySelector(`button[aria-label="${en.frame.panel.dock}"]`));
+      expect(document.querySelector(".cr-strip")).toBe(strip);
+      expect(strip.dataset.feedHost).toBe("docked");
+      expect(strip.querySelector('[aria-current="true"]')).toBe(second);
+      expect(localStorage.getItem("fl:create.tasks:on")).toBe("0");
+      expect(localStorage.getItem("fl:create.tasks:pos")).toBe('{"x":120,"y":160}');
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
+  });
 });
 
 describe("the help beside the work", () => {

@@ -82,7 +82,16 @@ function pressF1() {
   act(() => { (document.activeElement ?? window).dispatchEvent(new KeyboardEvent("keydown", { key: "F1", code: "F1", bubbles: true, cancelable: true })); });
 }
 
-const panel = () => document.querySelector("[data-help-panel]");
+const panel = () => document.querySelector<HTMLElement>("[data-help-panel]");
+const shell = () => document.querySelector<HTMLElement>("[data-help-shell]")!;
+const helpButton = (label: string) => panel()!.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+const clientRects = (...rects: DOMRect[]): DOMRectList =>
+  Object.assign(rects, { item: (index: number) => rects[index] ?? null });
+const press = (key: string, init: KeyboardEventInit = {}, target: EventTarget = document.activeElement ?? window) => {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+  act(() => { target.dispatchEvent(event); });
+  return event;
+};
 
 // The panel's file loads lazily; awaiting the same module inside act lets React take it in there.
 async function panelShown() {
@@ -282,6 +291,9 @@ describe("the help in every stage of the window", () => {
   it("opens by F1 on the first-run screen", async () => {
     await mount();
     await toStage("setup");
+    const width = Math.min(window.innerWidth, 1280);
+    Object.defineProperty(shell(), "clientWidth", { value: width });
+    vi.spyOn(shell(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 56, width, 640));
     pressF1();
     expect(useFrame.getState().helpOpen).toBe(true);
     await panelShown();
@@ -334,5 +346,497 @@ describe("the help in every stage of the window", () => {
       expect(answers).toEqual([{ id: `h${at}`, result: { open: "help" } }]);
       await panelShown();
     }
+  });
+});
+
+describe("Help placement and ownership", () => {
+  it("docks only when measured workspace chrome leaves enough room, without replacing Help or its contents", async () => {
+    const originalObserver = globalThis.ResizeObserver;
+    const observed = new Map<Element, () => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      private readonly callback: () => void;
+      private readonly targets = new Set<Element>();
+      constructor(callback: () => void) { this.callback = callback; }
+      observe(target: Element) { this.targets.add(target); observed.set(target, this.callback); }
+      unobserve(target: Element) { this.targets.delete(target); observed.delete(target); }
+      disconnect() { for (const target of this.targets) observed.delete(target); }
+    });
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(1280);
+    try {
+      await mount();
+      await toStage("ready");
+      const row = shell();
+      const rail = row.querySelector<HTMLElement>("[data-rail]")!;
+      const inspector = row.querySelector<HTMLElement>(".cr-panel")!;
+      const workspace = row.querySelector("[data-help-workspace]");
+      let inspectorWidth = 344;
+      Object.defineProperty(row, "clientWidth", { value: 1000 });
+      Object.defineProperty(rail, "offsetWidth", { value: 56 });
+      Object.defineProperty(inspector, "offsetWidth", { get: () => inspectorWidth });
+      vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 56, 1000, 720));
+      act(() => {
+        useFrame.getState().openHelp("memory");
+        useFrame.getState().setHelpQuery("nvidia-smi");
+      });
+      await panelShown();
+      const help = panel()!;
+      const search = help.querySelector("input")!;
+      const scroll = help.querySelector(".overflow-y-auto")!;
+      expect(help.dataset.helpPanel).toBe("drawer");
+      expect(observed.has(row)).toBe(true);
+      expect(observed.has(rail)).toBe(true);
+      inspectorWidth = 0;
+      act(() => observed.get(inspector)!());
+      expect(help.dataset.helpPanel).toBe("docked");
+      expect(help.style.width).toBe("360px");
+      expect(panel()).toBe(help);
+      expect(help.querySelector("input")).toBe(search);
+      expect(row.querySelector("[data-help-workspace]")).toBe(workspace);
+      expect(document.activeElement).toBe(search);
+      expect(search.value).toBe("nvidia-smi");
+      expect(useFrame.getState().helpTopic).toBe("memory");
+      inspectorWidth = 344;
+      act(() => observed.get(rail)!());
+      expect(help.dataset.helpPanel).toBe("drawer");
+      expect(help.querySelector(".overflow-y-auto")).toBe(scroll);
+      expect(localStorage.getItem("fl:help:on")).toBeNull();
+    } finally {
+      width.mockRestore();
+      vi.stubGlobal("ResizeObserver", originalObserver);
+    }
+  });
+
+  it("pins Help to the visible shell after Create has already scrolled at 500×800 and keeps the monitor's actions underneath", async () => {
+    localStorage.setItem("fl:monitor:on", "1");
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(500);
+    const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(800);
+    try {
+      await mount();
+      await toStage("ready");
+      const row = shell();
+      Object.defineProperty(row, "clientWidth", { value: 500 });
+      const bounds = vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -179, 500, 720));
+      const monitor = document.querySelector<HTMLElement>("[data-resource-monitor].fixed")!;
+      const opener = monitor.querySelector<HTMLButtonElement>("button.hint-mark")!;
+      const dock = monitor.querySelector<HTMLButtonElement>(`button[aria-label="${en.float.dock}"]`)!;
+      act(() => { opener.focus(); opener.click(); });
+      await panelShown();
+      const help = panel()!;
+      const search = help.querySelector("input")!;
+      const scroll = help.querySelector(".overflow-y-auto")!;
+      const detach = helpButton(en.frame.help.detach);
+      const close = helpButton(en.frame.help.close);
+      expect(help.dataset.helpPanel).toBe("drawer");
+      expect(help.classList.contains("fixed")).toBe(true);
+      expect([help.style.left, help.style.top, help.style.width, help.style.height]).toEqual(["136px", "4px", "360px", "533px"]);
+      expect(scroll.classList.contains("overscroll-contain")).toBe(true);
+      expect(monitor.classList.contains("z-50")).toBe(true);
+      expect(help.classList.contains("z-50")).toBe(true);
+      expect(monitor.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(document.activeElement).toBe(search);
+
+      bounds.mockReturnValue(new DOMRect(0, 56, 500, 720));
+      act(() => { window.dispatchEvent(new Event("scroll")); });
+      expect([help.style.top, help.style.height]).toEqual(["60px", "712px"]);
+      expect(panel()).toBe(help);
+      expect(help.querySelector(".overflow-y-auto")).toBe(scroll);
+
+      act(() => useFrame.getState().setHelpQuery("nvidia-smi"));
+      const result = help.querySelector<HTMLButtonElement>('[data-help-topic="memory"]')!;
+      act(() => detach.focus());
+      expect(press("Tab", { shiftKey: true }).defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(result);
+      expect(press("Tab").defaultPrevented).toBe(true);
+      expect(document.activeElement).toBe(detach);
+      expect(press("Tab").defaultPrevented).toBe(false);
+
+      const backgroundKey = vi.fn();
+      window.addEventListener("keydown", backgroundKey);
+      try {
+        expect(press("Enter", {}, result).defaultPrevented).toBe(false);
+        expect(backgroundKey).not.toHaveBeenCalled();
+      } finally {
+        window.removeEventListener("keydown", backgroundKey);
+      }
+
+      const hitTest = Object.getOwnPropertyDescriptor(document, "elementsFromPoint");
+      Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: vi.fn(() => [close, dock]) });
+      const dockBounds = vi.spyOn(dock, "getClientRects").mockReturnValue(clientRects(new DOMRect(460, 68, 13, 13)));
+      try {
+        act(() => dock.focus());
+        expect(document.activeElement).toBe(search);
+        expect(press("Enter", {}, dock).defaultPrevented).toBe(true);
+      } finally {
+        dockBounds.mockRestore();
+        if (hitTest) Object.defineProperty(document, "elementsFromPoint", hitTest);
+        else Reflect.deleteProperty(document, "elementsFromPoint");
+      }
+      press("Escape");
+      expect(search.value).toBe("");
+      expect(help.querySelector("article h3")?.textContent).toBe(en.frame.help.memory.title);
+      press("Escape");
+      expect(help.querySelector("article")).toBeNull();
+      press("Escape");
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+      expect(document.querySelector("[data-resource-monitor].fixed")).toBe(monitor);
+      expect(localStorage.getItem("fl:monitor:on")).toBe("1");
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
+  });
+
+  it.each([500, 600, 601])("keeps the drawer usable when the shell is outside the visible viewport at %ipx", async (size) => {
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(size);
+    const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(800);
+    const visual = Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 0, width: size, height: 800 });
+    const saved = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: visual });
+    try {
+      await mount();
+      await toStage("ready");
+      const row = shell();
+      Object.defineProperty(row, "clientWidth", { value: size });
+      const bounds = vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -760, size, 720));
+      pressF1();
+      await panelShown();
+      const help = panel()!;
+      const search = help.querySelector("input")!;
+      const body = help.querySelector(".overflow-y-auto");
+      const geometry = () => [help.style.left, help.style.top, help.style.width, help.style.height];
+      expect(geometry()).toEqual([`${size - 364}px`, "4px", "360px", "792px"]);
+      expect(document.activeElement).toBe(search);
+
+      bounds.mockReturnValue(new DOMRect(0, -715, size, 720));
+      act(() => { window.dispatchEvent(new Event("scroll")); });
+      expect(geometry()).toEqual([`${size - 364}px`, "4px", "360px", "792px"]);
+
+      bounds.mockReturnValue(new DOMRect(size + 30, 20, size, 720));
+      act(() => {
+        Object.assign(visual, { offsetLeft: 31, offsetTop: 40, width: 320, height: 450 });
+        visual.dispatchEvent(new Event("resize"));
+      });
+      expect(geometry()).toEqual(["35px", "44px", "312px", "442px"]);
+      act(() => {
+        visual.offsetTop = 100;
+        visual.dispatchEvent(new Event("scroll"));
+      });
+      expect(geometry()).toEqual(["35px", "104px", "312px", "442px"]);
+      expect(panel()).toBe(help);
+      expect(help.querySelector("input")).toBe(search);
+      expect(help.querySelector(".overflow-y-auto")).toBe(body);
+
+      press("Escape");
+      expect(panel()).toBeNull();
+      bounds.mockClear();
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+        window.dispatchEvent(new Event("resize"));
+        visual.dispatchEvent(new Event("scroll"));
+        visual.dispatchEvent(new Event("resize"));
+      });
+      expect(bounds).not.toHaveBeenCalled();
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+      if (saved) Object.defineProperty(window, "visualViewport", saved);
+      else Reflect.deleteProperty(window, "visualViewport");
+    }
+  });
+
+  it("uses the same Help at 1280px when the shell is offscreen and restores its dock when the shell returns", async () => {
+    const saved = '{"x":900,"y":500}';
+    localStorage.setItem("fl:help:on", "0");
+    localStorage.setItem("fl:help:pos", saved);
+    localStorage.setItem("fl:monitor:on", "1");
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(1280);
+    const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(800);
+    try {
+      await mount();
+      await toStage("ready");
+      const row = shell();
+      Object.defineProperty(row, "clientWidth", { value: 1280 });
+      const bounds = vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -760, 1280, 720));
+      const opener = document.querySelector<HTMLButtonElement>("[data-resource-monitor].fixed button.hint-mark")!;
+      act(() => { opener.focus(); opener.click(); });
+      await panelShown();
+      const help = panel()!;
+      const search = help.querySelector("input")!;
+      const body = help.querySelector(".overflow-y-auto")!;
+      const close = helpButton(en.frame.help.close);
+      act(() => useFrame.getState().setHelpQuery("nvidia-smi"));
+      expect(help.dataset.helpPanel).toBe("drawer");
+      expect([help.style.left, help.style.top, help.style.width, help.style.height]).toEqual(["916px", "4px", "360px", "792px"]);
+      expect(document.activeElement).toBe(search);
+      expect(body.classList.contains("overscroll-contain")).toBe(true);
+
+      bounds.mockReturnValue(new DOMRect(1310, 56, 1280, 720));
+      act(() => window.dispatchEvent(new Event("scroll")));
+      expect(help.dataset.helpPanel).toBe("drawer");
+
+      bounds.mockReturnValue(new DOMRect(0, 56, 1280, 720));
+      act(() => window.dispatchEvent(new Event("scroll")));
+      expect(help.dataset.helpPanel).toBe("docked");
+      expect(help.style.top).toBe("");
+      expect(panel()).toBe(help);
+      expect(help.querySelector("input")).toBe(search);
+      expect(help.querySelector(".overflow-y-auto")).toBe(body);
+      expect(helpButton(en.frame.help.close)).toBe(close);
+      expect(search.value).toBe("nvidia-smi");
+      expect(useFrame.getState().helpTopic).toBe("memory");
+      expect(document.activeElement).toBe(search);
+      expect(localStorage.getItem("fl:help:on")).toBe("0");
+      expect(localStorage.getItem("fl:help:pos")).toBe(saved);
+      act(() => close.click());
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
+  });
+
+  it("redirects an already-focused lower action only when changed geometry covers it, not a modal's focus", async () => {
+    localStorage.setItem("fl:monitor:on", "1");
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(500);
+    const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(800);
+    const hitTest = Object.getOwnPropertyDescriptor(document, "elementsFromPoint");
+    try {
+      await mount();
+      await toStage("ready");
+      const row = shell();
+      Object.defineProperty(row, "clientWidth", { value: 500 });
+      const bounds = vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 56, 500, 720));
+      const dock = document.querySelector<HTMLButtonElement>(`[data-resource-monitor].fixed button[aria-label="${en.float.dock}"]`)!;
+      vi.spyOn(dock, "getClientRects").mockReturnValue(clientRects(new DOMRect(460, 36, 28, 28)));
+      Object.defineProperty(document, "elementsFromPoint", {
+        configurable: true,
+        value: (_x: number, y: number) => {
+          const help = panel();
+          return help && y >= parseFloat(help.style.top) ? [help, dock] : [dock];
+        },
+      });
+      act(() => { dock.focus(); useFrame.getState().setHelpOpen(true); });
+      await panelShown();
+      const help = panel()!;
+      const search = help.querySelector("input")!;
+      expect(document.activeElement).toBe(dock);
+
+      bounds.mockReturnValue(new DOMRect(0, 52, 500, 720));
+      act(() => window.dispatchEvent(new Event("scroll")));
+      expect(document.activeElement).toBe(dock);
+
+      bounds.mockReturnValue(new DOMRect(0, -80, 500, 720));
+      act(() => window.dispatchEvent(new Event("scroll")));
+      expect(panel()).toBe(help);
+      expect(help.style.top).toBe("4px");
+      expect(document.activeElement).toBe(search);
+      expect(press("Escape").defaultPrevented).toBe(true);
+      expect(panel()).toBeNull();
+      expect(localStorage.getItem("fl:monitor:on")).toBe("1");
+
+      await act(async () => useFrame.getState().setHelpOpen(true));
+      await panelShown();
+      act(() => openSettings("cloud"));
+      await act(async () => { await import("../src/components/settings/SettingsHost"); });
+      const dialog = document.querySelector('[role="dialog"][aria-modal="true"]')!;
+      const active = document.activeElement as HTMLElement;
+      expect(dialog.contains(active)).toBe(true);
+      vi.spyOn(active, "getClientRects").mockReturnValue(clientRects(new DOMRect(460, 36, 28, 28)));
+      const modalHits = vi.fn(() => [helpButton(en.frame.help.close), active]);
+      Object.defineProperty(document, "elementsFromPoint", {
+        configurable: true,
+        value: modalHits,
+      });
+      bounds.mockReturnValue(new DOMRect(0, -100, 500, 720));
+      act(() => window.dispatchEvent(new Event("resize")));
+      expect(document.activeElement).toBe(active);
+      expect(modalHits).not.toHaveBeenCalled();
+      press("Escape");
+      expect(dialog.isConnected).toBe(false);
+      expect(panel()).not.toBeNull();
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+      if (hitTest) Object.defineProperty(document, "elementsFromPoint", hitTest);
+      else Reflect.deleteProperty(document, "elementsFromPoint");
+    }
+  });
+
+  it("moves focus after scrolling covers the last visible strip of a clipped button", async () => {
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(500);
+    const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(800);
+    const hitTest = Object.getOwnPropertyDescriptor(document, "elementsFromPoint");
+    const activate = vi.fn();
+    try {
+      await mount(createElement("div", { "data-clip": "", style: { overflowY: "auto" } },
+        createElement("button", { onClick: activate }, "Lower action")));
+      const row = shell();
+      Object.defineProperty(row, "clientWidth", { value: 500 });
+      const bounds = vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 56, 500, 720));
+      const clip = document.querySelector<HTMLElement>("[data-clip]")!;
+      const lower = clip.querySelector("button")!;
+      Object.defineProperties(clip, { clientTop: { value: 2 }, clientHeight: { value: 26 } });
+      vi.spyOn(clip, "getBoundingClientRect").mockReturnValue(new DOMRect(430, 54, 70, 30));
+      const buttonRect = new DOMRect(460, 44, 28, 1600);
+      vi.spyOn(lower, "getClientRects").mockReturnValue(clientRects(buttonRect));
+      vi.spyOn(lower, "getBoundingClientRect").mockReturnValue(buttonRect);
+      const hits = vi.fn((x: number, y: number) => {
+        if (x < 460 || x >= 488 || y < 56 || y >= 82) return [];
+        const help = panel()!;
+        return y >= Number.parseFloat(help.style.top) ? [help, lower] : [lower];
+      });
+      Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: hits });
+      act(() => { lower.focus({ preventScroll: true }); useFrame.getState().setHelpOpen(true); });
+      await panelShown();
+      const help = panel()!;
+      vi.spyOn(help, "getBoundingClientRect").mockImplementation(() =>
+        new DOMRect(136, Number.parseFloat(help.style.top), 360, Number.parseFloat(help.style.height)));
+      const search = help.querySelector("input")!;
+      expect(help.style.top).toBe("60px");
+      expect(hits(474, buttonRect.top + buttonRect.height / 2)).toEqual([]);
+      expect(document.activeElement).toBe(lower);
+      expect(press("Enter").defaultPrevented).toBe(false);
+      expect(press(" ").defaultPrevented).toBe(false);
+
+      const lowerFocus = vi.fn();
+      const lowerKeys = vi.fn();
+      lower.addEventListener("focusin", lowerFocus);
+      lower.addEventListener("keydown", lowerKeys);
+      lower.addEventListener("keyup", lowerKeys);
+      hits.mockClear();
+      bounds.mockReturnValue(new DOMRect(0, -80, 500, 720));
+      act(() => clip.dispatchEvent(new Event("scroll")));
+      expect(panel()).toBe(help);
+      expect(help.style.top).toBe("4px");
+      expect(lowerFocus).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(search);
+      expect(hits).toHaveBeenCalled();
+      expect(hits.mock.calls.every(([, y]) => y >= 56 && y < 82)).toBe(true);
+
+      expect(press("Enter", {}, lower).defaultPrevented).toBe(true);
+      expect(press(" ", {}, lower).defaultPrevented).toBe(true);
+      const spaceUp = new KeyboardEvent("keyup", { key: " ", bubbles: true, cancelable: true });
+      act(() => { lower.dispatchEvent(spaceUp); });
+      expect(spaceUp.defaultPrevented).toBe(true);
+      expect(lowerKeys).not.toHaveBeenCalled();
+      expect(activate).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(search);
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+      if (hitTest) Object.defineProperty(document, "elementsFromPoint", hitTest);
+      else Reflect.deleteProperty(document, "elementsFromPoint");
+    }
+  });
+
+  it("clamps detached Help without rewriting coordinates and returns to the saved position on a larger viewport", async () => {
+    const saved = '{"x":900,"y":500}';
+    localStorage.setItem("fl:help:on", "1");
+    localStorage.setItem("fl:help:pos", saved);
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(280);
+    const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(300);
+    try {
+      await mount();
+      Object.defineProperty(shell(), "clientWidth", { get: () => window.innerWidth });
+      vi.spyOn(shell(), "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 56, window.innerWidth, 720));
+      pressF1();
+      await panelShown();
+      const help = panel()!;
+      expect(help.dataset.helpPanel).toBe("floating");
+      expect(help.style.width).toBe("272px");
+      expect([help.style.left, help.style.top]).toEqual(["4px", "136px"]);
+      act(() => helpButton(en.frame.help.dock).click());
+      expect(panel()).toBe(help);
+      expect(help.dataset.helpPanel).toBe("drawer");
+      expect(localStorage.getItem("fl:help:on")).toBe("0");
+      width.mockReturnValue(1280);
+      height.mockReturnValue(800);
+      act(() => { window.dispatchEvent(new Event("resize")); });
+      expect(help.dataset.helpPanel).toBe("docked");
+      act(() => helpButton(en.frame.help.detach).click());
+      expect(panel()).toBe(help);
+      expect(help.dataset.helpPanel).toBe("floating");
+      expect([help.style.left, help.style.top]).toEqual(["900px", "500px"]);
+      expect(localStorage.getItem("fl:help:pos")).toBe(saved);
+      act(() => helpButton(en.frame.help.dock).click());
+      expect(panel()).toBe(help);
+      expect(help.dataset.helpPanel).toBe("docked");
+      expect(localStorage.getItem("fl:help:pos")).toBe(saved);
+    } finally {
+      width.mockRestore();
+      height.mockRestore();
+    }
+  });
+
+  it.each([
+    { position: "{", preference: "1", placement: "floating" },
+    { position: '{"x":"no","y":72}', preference: "0", placement: "docked" },
+  ])("recovers from invalid Help coordinates ($position) without clearing placement", async ({ position, preference, placement }) => {
+    localStorage.setItem("fl:help:on", preference);
+    localStorage.setItem("fl:help:pos", position);
+    await mount();
+    const width = Math.min(window.innerWidth, 1280);
+    Object.defineProperty(shell(), "clientWidth", { value: width });
+    vi.spyOn(shell(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 56, width, 640));
+    pressF1();
+    await panelShown();
+    const help = panel()!;
+    const warning = help.querySelector('[role="alert"]')!;
+    expect(warning.textContent).toContain("help.position_invalid");
+    const reset = warning.querySelector("button")!;
+    expect(reset.textContent).toBe(en.canvasRegion.reset);
+    expect(document.activeElement).toBe(reset);
+    expect(localStorage.getItem("fl:help:pos")).toBe(position);
+    act(() => reset.click());
+    expect(panel()).toBe(help);
+    expect(help.dataset.helpPanel).toBe(placement);
+    expect(help.querySelector('[role="alert"]')).toBeNull();
+    expect(document.activeElement).toBe(help.querySelector("input"));
+    expect(localStorage.getItem("fl:help:pos")).toBeNull();
+    expect(localStorage.getItem("fl:help:on")).toBe(preference);
+    press("Escape");
+    pressF1();
+    await panelShown();
+    expect(panel()!.dataset.helpPanel).toBe(placement);
+  });
+
+  it("returns to the live rail opener but leaves a newer Settings dialog in control", async () => {
+    await mount();
+    await toStage("ready");
+    Object.defineProperty(shell(), "clientWidth", { value: 500 });
+    const rail = document.querySelector(".cr-rail-right")!;
+    const opener = rail.querySelector<HTMLButtonElement>(`button[aria-label="${en.frame.help.title}"]`)!;
+    act(() => opener.click());
+    await panelShown();
+    press("Escape");
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(opener);
+
+    act(() => opener.click());
+    await panelShown();
+    rail.setAttribute("inert", "");
+    press("Escape");
+    expect(panel()).toBeNull();
+    expect(document.activeElement).not.toBe(opener);
+    rail.removeAttribute("inert");
+
+    act(() => opener.click());
+    await panelShown();
+    act(() => openSettings("cloud"));
+    await act(async () => { await import("../src/components/settings/SettingsHost"); });
+    const settings = document.querySelector('[role="dialog"][aria-modal="true"]')!;
+    expect(settings.contains(document.activeElement)).toBe(true);
+    press("Escape");
+    expect(settings.isConnected).toBe(false);
+    expect(panel()).not.toBeNull();
+
+    await act(async () => openSettings("cloud"));
+    const focus = document.activeElement;
+    expect(document.querySelector('[role="dialog"][aria-modal="true"]')!.contains(focus)).toBe(true);
+    act(() => useFrame.getState().closeHelp());
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(focus);
   });
 });
