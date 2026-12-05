@@ -1,15 +1,17 @@
-import { lazy, useCallback, useEffect, useId, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, MoreVertical, ScrollText, Search, Settings, Sparkles, type LucideIcon } from "lucide-react";
+import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, MoreVertical, ScrollText, Search, Settings, Sparkles, X, type LucideIcon } from "lucide-react";
 import { SWATCHES, pickSwatch, setAccent } from "../../lib/accent";
 import { useFrame } from "../../lib/frame";
 import { COMPACT_BELOW, headerLevel, inMenu, placeOf, type HeaderItem } from "../../lib/headerLevels";
 import { useEscapeLayer } from "../../lib/escape";
-import { openNews } from "../../lib/studioHub";
+import { onOpenNews, openNews } from "../../lib/studioHub";
+import { useModalTab } from "../../lib/modalTab";
+import { isVisibleLayerElement, topModal, useSettingsAboveViewer } from "../../lib/modal";
 import { HELP_TOPICS } from "../../lib/helpTopics";
 import { pageZoom, UI_SCALE_EVENT } from "../../lib/uiScale";
 import LayoutMenu from "./LayoutMenu";
-import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS, openKeys } from "../../lib/settingsNav";
+import { OPEN_HELP_EVENT, OPEN_SETTINGS_EVENT, SECTION_LABEL, SETTINGS_SECTIONS, openKeys, parseSettingsTarget } from "../../lib/settingsNav";
 import { isPaletteOpen, keyLabel, runHandler, useKeymap, withKey } from "../../lib/keyStore";
 import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useChanged } from "../../lib/mcpBridge";
 import { errorText } from "../../lib/errorText";
@@ -22,39 +24,159 @@ import WhatsNew from "../WhatsNew";
 import DownloadsMark from "../models/DownloadsMark";
 import ProjectChip from "../projects/ProjectChip";
 import LazyPart from "../LazyPart";
+import type { MonitorFocus } from "../ResourceMonitor";
 
 const SettingsHost = lazy(() => import("../settings/SettingsHost"));
 
-type SettingsRequest = { target: string; request: number; opener: HTMLElement | null };
+type SettingsRequest = {
+  target: string;
+  request: number;
+  opener: HTMLElement | null;
+  overNews: boolean;
+};
+type MonitorHandoff = { request: number; focus: MonitorFocus | null; scrollTop: number | undefined };
 
-function FocusedSettings({ target, request, opener, onClose }: SettingsRequest & { onClose: () => void }) {
+type SettingsFocusIntent = {
+  request: number;
+  dialog: HTMLDivElement | null;
+  loadingDialog: HTMLDivElement | null;
+  status: "pending" | "fulfilled" | "cancelled";
+  initialFocus: Element | null;
+  initialModal: HTMLElement | null;
+  automaticFocus: HTMLElement | null;
+  revealedPart: HTMLElement | null;
+};
+
+function SettingsLayer({ target, request, opener, overNews, getFocusIntent, onClose, restoreFocus }: SettingsRequest & {
+  getFocusIntent: (request: number) => SettingsFocusIntent | null;
+  onClose: () => void;
+  restoreFocus: (opener: HTMLElement | null) => void;
+}) {
   const { t } = useTranslation();
-  const root = useRef<HTMLDivElement>(null);
-  const closeLabel = t("prefs.close");
-  useEffect(() => {
-    const dialog = root.current?.querySelector('[role="dialog"]');
-    // A requested part gets the first chance to take focus.
-    queueMicrotask(() => {
-      if (!dialog?.isConnected || document.querySelector("[data-command-palette]")) return;
-      const focused = document.activeElement;
-      if (dialog.contains(focused) || root.current?.querySelector('[role="alertdialog"][aria-modal="true"]') ||
-          focused?.closest('[aria-modal="true"]')) return;
-      dialog.querySelector<HTMLButtonElement>(`button[aria-label="${CSS.escape(closeLabel)}"]`)?.focus({ preventScroll: true });
+  const [dialog, setDialog] = useState<HTMLDivElement | null>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  const monitorScope = useId();
+  const handoffRef = useRef<MonitorHandoff | null>(null);
+  const pendingOverNews = overNews && !dialog;
+  const attachDialog = useCallback((nextDialog: HTMLDivElement | null) => {
+    const pendingSlot = surface.current?.querySelector<HTMLElement>("[data-pending-monitor-slot]");
+    if (nextDialog && pendingSlot) {
+      const readings = pendingSlot.querySelector<HTMLElement>('[data-monitor-focus="readings"]');
+      const chip = pendingSlot.querySelector('[data-monitor-focus="chip"]');
+      const active = document.activeElement;
+      handoffRef.current = {
+        request: Number(pendingSlot.dataset.pendingMonitorSlot),
+        focus: readings && active === readings ? "readings" : chip && active === chip ? "chip" : null,
+        scrollTop: readings?.scrollTop,
+      };
+    }
+    setDialog(nextDialog);
+  }, []);
+  useModalTab(surface, pendingOverNews);
+  useEscapeLayer(onClose, pendingOverNews, true, surface);
+  useSettingsAboveViewer(pendingOverNews);
+  useLayoutEffect(() => {
+    const loading = surface.current;
+    const intent = getFocusIntent(request);
+    if (!pendingOverNews || !loading || !intent) return;
+    intent.loadingDialog = loading;
+    if (intent.status === "pending" && !loading.contains(document.activeElement) && topModal(document) === loading) {
+      close.current?.focus({ preventScroll: true });
+    }
+    return () => { intent.loadingDialog = null; };
+  }, [getFocusIntent, pendingOverNews, request]);
+  useLayoutEffect(() => {
+    const intent = getFocusIntent(request);
+    if (!dialog || !intent) return;
+    const closeButton = dialog.querySelector<HTMLButtonElement>("[data-settings-close]");
+    const slot = dialog.querySelector("[data-settings-monitor-slot]");
+    const part = parseSettingsTarget(target, SETTINGS_SECTIONS)?.part;
+    const partSelector = part ? `[data-settings-part="${CSS.escape(part)}"]` : null;
+    const handoff = handoffRef.current;
+    const monitorFocus = handoff?.request === request ? handoff.focus : null;
+    if (intent.dialog && intent.dialog !== dialog && intent.status === "pending") intent.status = "cancelled";
+    intent.dialog = dialog;
+    let disposed = false;
+
+    const update = () => {
+      if (disposed || !dialog.isConnected) return;
+      const readings = slot?.querySelector<HTMLElement>('[data-monitor-focus="readings"]');
+      if (readings && handoff?.scrollTop !== undefined) {
+        readings.scrollTop = handoff.scrollTop;
+        handoff.scrollTop = undefined;
+      }
+      if (intent.status === "pending") {
+        const focused = document.activeElement;
+        const unclaimed = focused === document.body || focused === intent.automaticFocus ||
+          (focused === intent.initialFocus && !dialog.contains(focused));
+        const canFocus = topModal(document) === dialog && (unclaimed || (part && focused === intent.initialFocus));
+        const partBlock = partSelector ? dialog.querySelector<HTMLElement>(partSelector) : null;
+        const explicit = partBlock?.querySelector<HTMLElement>("input, select, textarea, button");
+        if (!canFocus) {
+          intent.status = "cancelled";
+        } else {
+          if (partBlock && partBlock !== intent.revealedPart && isVisibleLayerElement(partBlock)) {
+            partBlock.scrollIntoView({ block: "center" });
+            intent.revealedPart = partBlock;
+          }
+          if (explicit && !explicit.matches(":disabled, input[type=hidden]") && isVisibleLayerElement(explicit)) {
+            intent.automaticFocus = explicit;
+            explicit.focus({ preventScroll: true });
+            if (document.activeElement === explicit && intent.status === "pending") intent.status = "fulfilled";
+          } else {
+            const monitor = monitorFocus ? slot?.querySelector<HTMLElement>(`[data-monitor-focus="${monitorFocus}"]`) : null;
+            const fallback = monitor ?? closeButton;
+            if (unclaimed && fallback && focused !== fallback) {
+              intent.automaticFocus = fallback;
+              fallback.focus({ preventScroll: true });
+            }
+            if (!part && (!monitorFocus || monitor) && document.activeElement === fallback &&
+                intent.status === "pending") intent.status = "fulfilled";
+          }
+        }
+      }
+      if (handoff?.scrollTop === undefined && handoffRef.current === handoff) handoffRef.current = null;
+      if (intent.status !== "pending" && handoff?.scrollTop === undefined) observer.disconnect();
+    };
+    // A requested control can mount disabled and become focusable after its data loads.
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ["disabled", "role", "aria-modal", "aria-hidden", "hidden", "inert", "class", "style"],
     });
-  }, [closeLabel, request]);
+    queueMicrotask(update);
+    return () => {
+      disposed = true;
+      observer.disconnect();
+    };
+  }, [dialog, getFocusIntent, request, target]);
   useEffect(() => {
-    const surface = root.current;
+    if (overNews) return;
+    const layer = surface.current;
     return () => {
       const focused = document.activeElement;
-      if (opener?.isConnected && (focused === document.body || surface?.contains(focused))) {
-        opener.focus({ preventScroll: true });
-      }
+      if (layer?.isConnected || (focused !== document.body && !layer?.contains(focused))) return;
+      restoreFocus(opener);
     };
-  }, [opener]);
+  }, [opener, overNews, restoreFocus]);
 
   return (
-    <div ref={root}>
-      <SettingsHost target={target} request={request} onClose={onClose} />
+    <div data-settings-monitor-scope={monitorScope}
+      className={pendingOverNews ? "fixed inset-0 z-[68] grid place-items-center glass-scrim anim-fade" : undefined}>
+      <div ref={surface} role={pendingOverNews ? "dialog" : undefined}
+        aria-modal={pendingOverNews ? true : undefined} aria-label={pendingOverNews ? t("prefs.title") : undefined}
+        className={pendingOverNews ? "w-[min(92vw,24rem)] rounded-xl glass-panel p-4" : undefined}>
+        {pendingOverNews && <div className="flex items-center justify-between gap-2">
+          <span className="font-semibold">{t("prefs.title")}</span>
+          <button ref={close} type="button" data-settings-loading-close onClick={onClose} aria-label={t("lazy.close")}
+            className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><X size={16} /></button>
+        </div>}
+        <LazyPart floating={!overNews} onClose={overNews ? undefined : onClose}>
+          <SettingsHost target={target} request={request} managePartFocus={false} onDialog={attachDialog} onClose={onClose} />
+        </LazyPart>
+        {pendingOverNews && <div data-resource-monitor-slot data-settings-monitor-slot data-pending-monitor-slot={request} className="mt-2 flex justify-end empty:hidden" />}
+      </div>
     </div>
   );
 }
@@ -154,18 +276,14 @@ function StatusBar({ narrow }: { narrow: boolean }) {
   );
 }
 
-function settingsRequest(target: string) {
-  const focused = document.activeElement;
-  const opener = focused instanceof HTMLElement && focused !== document.body ? focused : null;
-  return (current: SettingsRequest | null): SettingsRequest => current
-    ? { ...current, target, request: current.request + 1 }
-    : { target, request: 1, opener };
-}
-
-function MoreMenu({ items, onHelp, onSettings }: { items: HeaderItem[]; onHelp: () => void; onSettings: () => void }) {
+function MoreMenu({ items, onHelp, onSettings, trigger }: {
+  items: HeaderItem[];
+  onHelp: () => void;
+  onSettings: () => void;
+  trigger: RefObject<HTMLButtonElement | null>;
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const close = () => {
@@ -237,13 +355,86 @@ export default function TopBar() {
   useKeymap();
   // The open settings: the target "section[:part]" and a request number, so asking for the same target again leads to it again.
   const [settings, setSettings] = useState<SettingsRequest | null>(null);
+  const settingsIntent = useRef<SettingsFocusIntent | null>(null);
+  const nextSettingsRequest = useRef(0);
+  const getFocusIntent = useCallback((request: number) => {
+    const intent = settingsIntent.current;
+    return intent?.request === request ? intent : null;
+  }, []);
+  const [news, setNews] = useState<{ opener: HTMLElement | null; request: number } | null>(null);
+  const overlay = settings ? "settings" : news ? "news" : null;
   const setOverlay = useStore((s) => s.setOverlay);
-  const settingsOpen = settings !== null;
-  useEffect(() => { setOverlay(settingsOpen ? "settings" : null); }, [settingsOpen, setOverlay]);
-  const openSettingsAt = (target: string) => setSettings(settingsRequest(target));
+  useLayoutEffect(() => { setOverlay(overlay); }, [overlay, setOverlay]);
+  useLayoutEffect(() => () => setOverlay(null), [setOverlay]);
+  const openNewsFrom = useCallback((opener: HTMLElement | null) => {
+    setNews((current) => current ? { ...current, request: current.request + 1 } : { opener, request: 1 });
+  }, []);
+  useEffect(() => onOpenNews(() => {
+    const focused = document.activeElement;
+    openNewsFrom(focused instanceof HTMLElement && focused !== document.body && !focused.closest('[aria-modal="true"]') ? focused : null);
+  }), [openNewsFrom]);
+  const openSettingsAt = useCallback((target: string) => {
+    const previous = settingsIntent.current;
+    if (previous?.status === "pending") previous.status = "cancelled";
+    const focused = document.activeElement;
+    const opener = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+    const overNews = useStore.getState().overlay === "news";
+    const request = ++nextSettingsRequest.current;
+    settingsIntent.current = {
+      request, dialog: null, loadingDialog: null, status: "pending", initialFocus: focused,
+      initialModal: topModal(document), automaticFocus: null, revealedPart: null,
+    };
+    setSettings((current) => current
+      ? { ...current, target, request }
+      : { target, request, opener, overNews });
+  }, []);
+  const closeSettings = () => {
+    const intent = settingsIntent.current;
+    if (intent?.status === "pending") intent.status = "cancelled";
+    settingsIntent.current = null;
+    setSettings(null);
+  };
+  useLayoutEffect(() => {
+    const trackFocus = (event: FocusEvent) => {
+      const intent = settingsIntent.current;
+      const focused = event.target;
+      if (intent?.status !== "pending" || !(focused instanceof HTMLElement) || focused === intent.automaticFocus) return;
+      if (intent.loadingDialog?.contains(focused) && focused.matches("[data-settings-loading-close], [data-monitor-focus]")) {
+        intent.automaticFocus = focused;
+      } else {
+        intent.status = "cancelled";
+      }
+    };
+    document.addEventListener("focusin", trackFocus, true);
+    return () => document.removeEventListener("focusin", trackFocus, true);
+  }, []);
+  const settingsRequest = settings?.request;
+  useLayoutEffect(() => {
+    if (settingsRequest === undefined) return;
+    const checkCover = () => {
+      const intent = settingsIntent.current;
+      if (!intent || intent.request !== settingsRequest || intent.status !== "pending" || intent.dialog) {
+        observer.disconnect();
+        return;
+      }
+      const top = topModal(document);
+      if (top && top !== intent.initialModal && top !== intent.loadingDialog && !top.contains(intent.initialFocus) &&
+          !(top.closest("[data-settings-monitor-scope]") && top.querySelector("[data-settings-close]"))) {
+        intent.status = "cancelled";
+        observer.disconnect();
+      }
+    };
+    const observer = new MutationObserver(checkCover);
+    observer.observe(document.body, {
+      subtree: true, childList: true, attributes: true,
+      attributeFilter: ["aria-modal", "aria-hidden", "hidden", "inert", "class", "style"],
+    });
+    checkCover();
+    return () => observer.disconnect();
+  }, [settingsRequest]);
   const showHelp = () => useFrame.getState().openHelp();
   useEffect(() => {
-    const open = (e: Event) => setSettings(settingsRequest((e as CustomEvent<string>).detail));
+    const open = (e: Event) => openSettingsAt((e as CustomEvent<string>).detail);
     const toggleHelp = () => useFrame.getState().toggleHelp();
     window.addEventListener(OPEN_SETTINGS_EVENT, open);
     window.addEventListener(OPEN_HELP_EVENT, toggleHelp);
@@ -251,9 +442,17 @@ export default function TopBar() {
       window.removeEventListener(OPEN_SETTINGS_EVENT, open);
       window.removeEventListener(OPEN_HELP_EVENT, toggleHelp);
     };
-  }, []);
+  }, [openSettingsAt]);
   // The header's own width, not the screen's: the interface scale narrows it as a smaller window does.
   const bar = useRef<HTMLElement>(null);
+  const moreTrigger = useRef<HTMLButtonElement>(null);
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const restoreSettingsFocus = useCallback((opener: HTMLElement | null) => {
+    const top = topModal(document);
+    const target = [opener, settingsTrigger.current, moreTrigger.current].find((element) =>
+      element && (!top || top.contains(element)) && !element.matches(":disabled") && isVisibleLayerElement(element));
+    target?.focus({ preventScroll: true });
+  }, []);
   const width = useFrame((s) => s.width);
   useEffect(() => {
     const element = bar.current;
@@ -316,7 +515,9 @@ export default function TopBar() {
             <Search size={13} />{!wrapping && <kbd className="mono">{keyLabel("palette")}</kbd>}
           </button>
         )}
-        <div className={placeOf(level, "news") === "menu" ? "contents [&>button]:hidden" : "contents"}><WhatsNew /></div>
+        <WhatsNew showTrigger={placeOf(level, "news") !== "menu"} moreTrigger={moreTrigger}
+          request={news?.request ?? 0} active={overlay === "news"} opener={news?.opener ?? null}
+          onOpen={openNewsFrom} onClose={() => setNews(null)} />
         {placeOf(level, "shortcuts") === "icon" && (
           <button onClick={openKeys} title={withKey(t("hotkeys.title"), "shortcuts")} aria-label={t("hotkeys.title")}
             className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Keyboard size={18} /></button>
@@ -326,15 +527,13 @@ export default function TopBar() {
             className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><HelpCircle size={18} /></button>
         )}
         {placeOf(level, "settings") === "icon" && (
-          <button onClick={() => openSettingsAt("models")} title={withKey(t("prefs.title"), "settings")} aria-label={t("prefs.title")}
+          <button ref={settingsTrigger} onClick={() => openSettingsAt("models")} title={withKey(t("prefs.title"), "settings")} aria-label={t("prefs.title")}
             className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Settings size={18} /></button>
         )}
-        {more.length > 0 && <MoreMenu items={more} onHelp={showHelp} onSettings={() => openSettingsAt("models")} />}
+        {more.length > 0 && <MoreMenu items={more} onHelp={showHelp} onSettings={() => openSettingsAt("models")} trigger={moreTrigger} />}
       </div>
       {settings !== null && (
-        <LazyPart floating onClose={() => setSettings(null)}>
-          <FocusedSettings {...settings} onClose={() => setSettings(null)} />
-        </LazyPart>
+        <SettingsLayer {...settings} getFocusIntent={getFocusIntent} restoreFocus={restoreSettingsFocus} onClose={closeSettings} />
       )}
     </header>
   );

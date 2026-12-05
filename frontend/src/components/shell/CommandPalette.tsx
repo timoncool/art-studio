@@ -6,6 +6,7 @@ import { useAllCommands, type Command } from "../../lib/commands";
 import { actionOf, filterCommands, keysIn, mustAction, showKey } from "../../lib/keymap";
 import { useKeymap } from "../../lib/keyStore";
 import { useEscapeLayer } from "../../lib/escape";
+import { captureModalReturn, confirmationReturns, isLiveLayerFocus, MODAL, paletteOpeners, topModal } from "../../lib/modal";
 
 /** Ctrl+K: every action of the window by its name, picked with the arrows and Enter. */
 export default function CommandPalette({ onClose }: { onClose: () => void }) {
@@ -17,18 +18,46 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const executed = useRef(false);
-  useEscapeLayer(onClose);
+  const commandFocus = useRef<HTMLElement | null>(null);
+  useEscapeLayer(onClose, true, true, dialog);
   useEffect(() => {
-    const previous = document.activeElement;
-    opener.current = previous instanceof HTMLElement && previous !== document.body ? previous : null;
     const surface = dialog.current;
+    if (!surface) return;
+    const active = document.activeElement;
+    const intent = captureModalReturn(surface.contains(active) ? null : active);
+    const previous = intent.opener;
+    opener.current = previous;
+    paletteOpeners.set(surface, previous);
     input.current?.focus();
     return () => {
-      if (!opener.current?.isConnected) return;
+      paletteOpeners.delete(surface);
+      const remaining = topModal(document, surface);
+      const confirmation = remaining && confirmationReturns.get(remaining);
       const focused = document.activeElement;
-      if (executed.current && focused &&
-          focused !== document.body && !surface?.contains(focused)) return;
-      opener.current.focus({ preventScroll: true });
+      const liveOutside = isLiveLayerFocus(focused) && !surface.contains(focused);
+      if (confirmation?.intent.owner === surface) {
+        confirmation.intent = {
+          ...intent,
+          commandFocus: liveOutside && focused === commandFocus.current ? focused : null,
+        };
+      }
+
+      const canRestoreOpener = isLiveLayerFocus(previous) && previous.closest(MODAL) === remaining;
+      if (liveOutside && (executed.current ||
+          (remaining && focused.closest(MODAL) === remaining && !canRestoreOpener))) return;
+
+      if (canRestoreOpener) {
+        previous.focus({ preventScroll: true });
+        return;
+      }
+      const target = confirmation ? null : intent.loadingTarget?.(remaining);
+      if (isLiveLayerFocus(target)) {
+        target.focus({ preventScroll: true });
+      } else if (remaining && (confirmation || (!executed.current && !liveOutside))) {
+        const entry = remaining.matches("[data-modal-focus-entry]")
+          ? remaining : remaining.querySelector<HTMLElement>("[data-modal-focus-entry]");
+        if (isLiveLayerFocus(entry) && entry.closest(MODAL) === remaining) entry.focus({ preventScroll: true });
+      }
     };
   }, []);
   const { overrides } = useKeymap();
@@ -45,7 +74,11 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
     if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
     else input.current?.focus({ preventScroll: true });
     onClose();
+    const beforeCommand = document.activeElement;
     c.run();
+    const afterCommand = document.activeElement;
+    commandFocus.current = afterCommand !== beforeCommand && isLiveLayerFocus(afterCommand) &&
+      !dialog.current?.contains(afterCommand) ? afterCommand : null;
   };
   const keys = useRef({ shown, at, run });
   useEffect(() => {

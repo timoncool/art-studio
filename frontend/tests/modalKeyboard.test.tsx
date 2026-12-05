@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ConfirmDialog from "../src/components/ConfirmDialog";
 import SettingsModal from "../src/components/settings/SettingsModal";
+import { topModal } from "../src/lib/modal";
 import { useUnsaved } from "../src/lib/unsaved";
 
 vi.mock("react-i18next", async (importOriginal) => ({
@@ -47,7 +48,6 @@ it("wraps around only the current rendered, enabled confirmation controls", () =
         <div style={{ display: "none" }}><button>CSS hidden</button></div>
         <div hidden><button>Hidden</button></div>
         <button disabled>Disabled</button>
-        {showExtra && <div role="dialog" aria-modal="true"><button>Nested</button></div>}
         {showExtra && <button>Extra</button>}
       </>} />,
   ));
@@ -58,14 +58,45 @@ it("wraps around only the current rendered, enabled confirmation controls", () =
   expect(press("Tab", true)).toBe(true);
   expect(document.activeElement).toBe(button("Proceed"));
   expect(press("ArrowLeft")).toBe(false);
-  button("Nested").focus();
-  expect(press("Tab")).toBe(false);
 
-  button("Proceed").focus();
   render(false);
   expect(press("Tab")).toBe(true);
   expect(document.activeElement).toBe(button("common.cancel"));
   expect(press("Tab")).toBe(false);
+  expect(document.activeElement).toBe(button("common.cancel"));
+});
+
+it("leaves both confirmation boundaries alone while the nested modal owns Tab", () => {
+  act(() => root.render(
+    <ConfirmDialog title="Confirm" message="Continue?" confirmLabel="Proceed"
+      onConfirm={vi.fn()} onCancel={vi.fn()} extra={<>
+        <div role="dialog" aria-modal="true"><button>Nested</button></div>
+        <button>Extra</button>
+      </>} />,
+  ));
+  const nested = button("Nested");
+  const proceed = button("Proceed");
+  const extra = button("Extra");
+  expect(topModal(document)).toBe(nested.parentElement);
+
+  proceed.focus();
+  const focusExtra = vi.spyOn(extra, "focus");
+  expect(press("Tab")).toBe(false);
+  expect(document.activeElement).toBe(proceed);
+  expect(focusExtra).not.toHaveBeenCalled();
+  focusExtra.mockRestore();
+
+  extra.focus();
+  const focusProceed = vi.spyOn(proceed, "focus");
+  expect(press("Tab", true)).toBe(false);
+  expect(document.activeElement).toBe(extra);
+  expect(focusProceed).not.toHaveBeenCalled();
+  focusProceed.mockRestore();
+
+  nested.focus();
+  expect(press("Tab")).toBe(false);
+  expect(press("Tab", true)).toBe(false);
+  expect(document.activeElement).toBe(nested);
 });
 
 it("focuses Cancel for danger, contains pending focus on the dialog, and restores the opener", async () => {

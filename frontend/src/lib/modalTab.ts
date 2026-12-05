@@ -1,4 +1,5 @@
 import { useLayoutEffect, type RefObject } from "react";
+import { topModal } from "./modal";
 
 const MODAL = '[aria-modal="true"]:is([role="dialog"], [role="alertdialog"])';
 const CONTROLS = 'a[href], button, input, select, textarea, summary, [contenteditable="true"], [tabindex]';
@@ -17,11 +18,15 @@ function isTabStop(control: HTMLElement): boolean {
   return true;
 }
 
-function containModalTab(modal: HTMLDivElement, event: KeyboardEvent): void {
-  if (event.key !== "Tab" || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+function containModalTab(modal: HTMLDivElement, event: KeyboardEvent, entering = false): void {
+  if (event.key !== "Tab" || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+    event.altKey || event.ctrlKey || event.metaKey) return;
 
-  const target = event.target;
-  if (!(target instanceof Element) || target.closest(MODAL) !== modal) return;
+  const path = event.composedPath();
+  if (entering) {
+    if (path.includes(modal)) return;
+  } else if (path.find((node) => node instanceof Element && node.matches(MODAL)) !== modal) return;
+  if (topModal(modal.ownerDocument) !== modal) return;
 
   const controls = Array.from(modal.querySelectorAll<HTMLElement>(CONTROLS))
     .filter((control) => control.closest(MODAL) === modal && isTabStop(control))
@@ -30,9 +35,10 @@ function containModalTab(modal: HTMLDivElement, event: KeyboardEvent): void {
   const last = controls[controls.length - 1];
   const active = modal.ownerDocument.activeElement;
   const boundary = event.shiftKey ? first : last;
-  if (active !== boundary && controls.some((control) => control === active)) return;
+  if (!entering && active !== boundary && controls.some((control) => control === active)) return;
 
   event.preventDefault();
+  if (entering) event.stopPropagation();
   (event.shiftKey ? last ?? modal : first ?? modal).focus();
 }
 
@@ -42,7 +48,14 @@ export function useModalTab(ref: RefObject<HTMLDivElement | null>, enabled = tru
     if (!enabled || !modal) return;
     // Portaled controls can belong to a different React subtree.
     const keydown = (event: KeyboardEvent) => containModalTab(modal, event);
+    // The foreground dialog owns entry before background controls can consume Tab.
+    const enter = (event: KeyboardEvent) => containModalTab(modal, event, true);
+    const ownerDocument = modal.ownerDocument;
     modal.addEventListener("keydown", keydown);
-    return () => modal.removeEventListener("keydown", keydown);
+    ownerDocument.addEventListener("keydown", enter, true);
+    return () => {
+      ownerDocument.removeEventListener("keydown", enter, true);
+      modal.removeEventListener("keydown", keydown);
+    };
   }, [ref, enabled]);
 }

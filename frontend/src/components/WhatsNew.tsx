@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Sparkles, X, ExternalLink } from "lucide-react";
 import newsData from "../data/news.json";
-import { HUB_GRADIENTS, HUB_TEXT, hubMediaUrl, hubText, onOpenNews, openHubTarget, reportNotice, useHubState, type HubButton, type HubState } from "../lib/studioHub";
-import { useStore } from "../store";
+import { HUB_GRADIENTS, HUB_TEXT, hubMediaUrl, hubText, openHubTarget, reportNotice, useHubState, type HubButton, type HubState } from "../lib/studioHub";
 import changelogRaw from "../../../CHANGELOG.md?raw";
 import { useEscapeLayer } from "../lib/escape";
+import { useModalTab } from "../lib/modalTab";
+import { topModal } from "../lib/modal";
+import type { MonitorFocus } from "./ResourceMonitor";
 
 type Localized = Record<string, string>;
 interface NewsItem {
@@ -117,7 +119,7 @@ export function NewsBody({ text }: { text: string }) {
   );
 }
 
-function NewsTab({ lang, news: NEWS, onLeave }: { lang: string; news: NewsItem[]; onLeave: () => void }) {
+function NewsTab({ lang, news: NEWS }: { lang: string; news: NewsItem[] }) {
   const { t } = useTranslation();
   // the hub's news count as its notices do: seen once a launch, clicks by button or link
   const hubIds = NEWS.filter((n) => n.id.startsWith("hub:")).map((n) => n.id.slice(4)).join(",");
@@ -130,10 +132,7 @@ function NewsTab({ lang, news: NEWS, onLeave }: { lang: string; news: NewsItem[]
     reportNotice(id, button.action === "dismiss" ? "dismissed" : "clicked", button.action === "dismiss" ? undefined : `b${index}`)
       .catch((err: Error) => console.warn("[hub] news button not recorded:", err.message));
     if (button.action === "url" && button.url) window.open(button.url, "_blank", "noreferrer");
-    if (button.action === "open" && button.target) {
-      onLeave();
-      openHubTarget(button.target);
-    }
+    if (button.action === "open" && button.target) openHubTarget(button.target);
   };
   return (
     <div className="space-y-3">
@@ -210,56 +209,150 @@ function ChangelogTab() {
 
 type Tab = "news" | "changelog";
 
-function WhatsNewModal({ onClose, news }: { onClose: () => void; news: NewsItem[] }) {
+function WhatsNewModal({ active, onClose, news, restoreFocus }: {
+  active: boolean;
+  onClose: () => void;
+  news: NewsItem[];
+  restoreFocus: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const [tab, setTab] = useState<Tab>(news.length ? "news" : "changelog");
-  useEscapeLayer(onClose);
+  const dialog = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const monitorSlot = useRef<HTMLDivElement>(null);
+  const monitorScope = useId();
+  const scrollTop = useRef(0);
+  const lastFocused = useRef<HTMLElement | MonitorFocus | null>(null);
+  const dismiss = () => {
+    if (!active) return;
+    const focused = document.activeElement;
+    if (topModal(document) === dialog.current && (focused === document.body || dialog.current?.contains(focused))) restoreFocus();
+    onClose();
+  };
+  useEscapeLayer(dismiss, active, true, dialog);
+  useModalTab(dialog, active);
+  useLayoutEffect(() => {
+    const surface = dialog.current!;
+    const trackFocus = (event: FocusEvent) => {
+      if (!(event.target instanceof HTMLElement) || event.target === surface) return;
+      const control = event.target.dataset.monitorFocus;
+      lastFocused.current = control === "chip" || control === "readings" ? control : event.target;
+    };
+    surface.addEventListener("focusin", trackFocus);
+    return () => surface.removeEventListener("focusin", trackFocus);
+  }, []);
+  useLayoutEffect(() => {
+    if (!active) return;
+    const surface = dialog.current!;
+    const pane = content.current!;
+    const slot = monitorSlot.current!;
+    const offset = scrollTop.current;
+    const previous = lastFocused.current;
+    const control = typeof previous === "string" ? previous : null;
+    const canRestoreFocus = () => topModal(document) === surface;
+    pane.scrollTop = offset;
+
+    const restoreMonitor = () => {
+      const chip = slot.querySelector<HTMLElement>('[data-monitor-focus="chip"]');
+      if (!chip) return false;
+      const target = control === "readings" ? slot.querySelector<HTMLElement>('[data-monitor-focus="readings"]') : chip;
+      if (!target) return false;
+      if (control && document.activeElement === surface && canRestoreFocus()) {
+        target.focus({ preventScroll: true });
+      }
+      return true;
+    };
+    if (canRestoreFocus()) {
+      if (control) surface.focus({ preventScroll: true });
+      else if (previous instanceof HTMLElement && surface.contains(previous)) previous.focus({ preventScroll: true });
+      else close.current?.focus({ preventScroll: true });
+    }
+    let observer: MutationObserver | undefined;
+    // The portal can attach after this layout effect, changing both the controls and the scroll range.
+    if ((control || offset !== 0) && !restoreMonitor()) {
+      observer = new MutationObserver(() => {
+        if (!restoreMonitor()) return;
+        pane.scrollTop = offset;
+        observer?.disconnect();
+      });
+      observer.observe(slot, { childList: true, subtree: true });
+    }
+    return () => {
+      scrollTop.current = pane.scrollTop;
+      observer?.disconnect();
+    };
+  }, [active]);
+  useLayoutEffect(() => {
+    const previous = lastFocused.current;
+    if (active && document.activeElement === document.body && previous instanceof HTMLElement &&
+        !previous.isConnected && topModal(document) === dialog.current) {
+      close.current?.focus({ preventScroll: true });
+    }
+  }, [active, news]);
   const tabCls = (on: boolean) =>
     `px-3 py-1.5 rounded-md text-[13px] transition-colors ${on ? "bg-[var(--color-surface-2)] text-[var(--color-text)] border border-[var(--color-border)]" : "text-[var(--color-muted)] hover:text-[var(--color-text)] border border-transparent"}`;
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center glass-scrim anim-fade" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={t("news.title")}
-        className="w-[min(92vw,680px)] max-h-[86vh] overflow-y-auto rounded-xl glass-panel anim-pop p-5" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-3">
+    <div inert={!active} className={`fixed inset-0 z-50 grid place-items-center glass-scrim anim-fade ${active ? "" : "invisible"}`} onClick={dismiss}>
+      <div ref={dialog} role="dialog" aria-modal={active ? true : undefined} aria-label={t("news.title")} tabIndex={-1}
+        className="w-[min(92vw,680px)] max-h-[86dvh] flex flex-col overflow-hidden rounded-xl glass-panel anim-pop px-5 py-[min(1.25rem,3dvh)]" onClick={(e) => e.stopPropagation()}>
+        <div className="flex shrink-0 items-center justify-between mb-[min(0.75rem,2dvh)]">
           <span className="flex items-center gap-2 font-semibold"><Sparkles size={17} className="text-[var(--color-accent)]" />{t("news.title")}</span>
-          <button onClick={onClose} aria-label={t("news.close")} className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><X size={16} /></button>
+          <button ref={close} type="button" onClick={dismiss} aria-label={t("news.close")} className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><X size={16} /></button>
         </div>
-        <div className="flex gap-1.5 mb-4">
-          <button onClick={() => setTab("news")} className={tabCls(tab === "news")}>{t("news.tabNews")}</button>
-          <button onClick={() => setTab("changelog")} className={tabCls(tab === "changelog")}>{t("news.tabChangelog")}</button>
+        <div className="flex min-h-0 flex-col overflow-y-auto">
+          <div className="flex shrink-0 gap-1.5 mb-[min(1rem,2dvh)]">
+            <button type="button" onClick={() => setTab("news")} className={tabCls(tab === "news")}>{t("news.tabNews")}</button>
+            <button type="button" onClick={() => setTab("changelog")} className={tabCls(tab === "changelog")}>{t("news.tabChangelog")}</button>
+          </div>
+          <div ref={content} tabIndex={0} className="min-h-0 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent)]">
+            {tab === "news" ? <NewsTab lang={i18n.language} news={news} /> : <ChangelogTab />}
+          </div>
+          <div ref={monitorSlot} data-resource-monitor-slot data-news-monitor-slot={monitorScope}
+            className="flex shrink-0 justify-end border-t border-[var(--color-border)] mt-[min(0.75rem,2dvh)] pt-[min(0.75rem,2dvh)] empty:hidden" />
         </div>
-        {tab === "news" ? <NewsTab lang={i18n.language} news={news} onLeave={onClose} /> : <ChangelogTab />}
       </div>
     </div>
   );
 }
 
-export default function WhatsNew() {
+export default function WhatsNew({ showTrigger, moreTrigger, request, active, opener, onOpen, onClose }: {
+  showTrigger: boolean;
+  moreTrigger: RefObject<HTMLButtonElement | null>;
+  request: number;
+  active: boolean;
+  opener: HTMLElement | null;
+  onOpen: (opener: HTMLElement) => void;
+  onClose: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const NEWS = useNews(i18n.language);
   const latest = NEWS.length ? NEWS[0].id : null;
   const [seen, setSeen] = useState<string | null>(readSeen);
-  const [open, setOpen] = useState(false);
-  const unseen = latest !== null && seen !== latest;
-  const show = useCallback(() => {
-    setOpen(true);
-    if (latest) { writeSeen(latest); setSeen(latest); }
-  }, [latest]);
-  useEffect(() => onOpenNews(show), [show]);
-  const setOverlay = useStore((s) => s.setOverlay);
+  const [shownRequest, setShownRequest] = useState(0);
+  const trigger = useRef<HTMLButtonElement>(null);
+  if (active && request !== shownRequest) {
+    setShownRequest(request);
+    if (latest !== null) setSeen(latest);
+  } else if (request === 0 && shownRequest !== 0) {
+    setShownRequest(0);
+  }
   useEffect(() => {
-    if (!open) return;
-    setOverlay("news");
-    return () => setOverlay(null);
-  }, [open, setOverlay]);
+    if (seen !== null) writeSeen(seen);
+  }, [seen]);
+  const unseen = latest !== null && seen !== latest;
+  const restoreFocus = () => {
+    const target = opener?.isConnected ? opener : trigger.current ?? moreTrigger.current;
+    target?.focus({ preventScroll: true });
+  };
   return (
     <>
-      <button onClick={show} title={t("news.title")} aria-label={t("news.title")}
+      {showTrigger && <button ref={trigger} type="button" onClick={(event) => onOpen(event.currentTarget)} title={t("news.title")} aria-label={t("news.title")}
         className="relative p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors">
         <Sparkles size={16} />
         {unseen && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--color-accent)]" />}
-      </button>
-      {open && <WhatsNewModal onClose={() => setOpen(false)} news={NEWS} />}
+      </button>}
+      {shownRequest !== 0 && <WhatsNewModal active={active} onClose={onClose} news={NEWS} restoreFocus={restoreFocus} />}
     </>
   );
 }

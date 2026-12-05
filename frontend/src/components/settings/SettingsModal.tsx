@@ -1,8 +1,9 @@
-import { lazy, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Boxes, Cloud, Cpu, Gauge, Globe, Info, Keyboard, Languages, Plug, X, type LucideIcon, BarChart3 } from "lucide-react";
 import { parseSettingsTarget, SECTION_LABEL, type SettingsSection } from "../../lib/settingsNav";
-import { useEscapeLayer } from "../../lib/escape";
+import { LocalEscapeScope, useEscapeLayer } from "../../lib/escape";
+import { useSettingsAboveViewer } from "../../lib/modal";
 import { useModalTab } from "../../lib/modalTab";
 import { dropUnsaved, hasUnsaved } from "../../lib/unsaved";
 import ConfirmDialog from "../ConfirmDialog";
@@ -34,7 +35,14 @@ const SECTIONS: { id: SettingsSection; icon: LucideIcon }[] = [
 const LABEL = SECTION_LABEL;
 
 // Settings by section: navigation on the left (a row of chips on a narrow window), the header of the active section; Escape and a click on the backdrop close. target is "section" or "section:part"; a part is a block with data-settings-part that the window scrolls to and focuses. request changes with every new ask to open a target, even the same one.
-export default function SettingsModal({ target, request, panes, onClose: closeNow }: { target: string; request: number; panes: SettingsPanes; onClose: () => void }) {
+export default function SettingsModal({ target, request, panes, managePartFocus = true, onDialog, onClose: closeNow }: {
+  target: string;
+  request: number;
+  panes: SettingsPanes;
+  managePartFocus?: boolean;
+  onDialog?: (dialog: HTMLDivElement | null) => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   // what leaves the settings or their section asks first while an edit is not saved
   const [asking, setAsking] = useState<(() => void) | null>(null);
@@ -48,6 +56,10 @@ export default function SettingsModal({ target, request, panes, onClose: closeNo
   const [seenRequest, setSeenRequest] = useState(request);
   const body = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const attachDialog = useCallback((dialog: HTMLDivElement | null) => {
+    dialogRef.current = dialog;
+    onDialog?.(dialog);
+  }, [onDialog]);
   const titleId = useId();
 
   if (request !== seenRequest) {
@@ -56,13 +68,14 @@ export default function SettingsModal({ target, request, panes, onClose: closeNo
     if (next) { setSection(next.section); setFocus(next.part ? { part: next.part } : null); }
   }
 
-  useEscapeLayer(onClose);
+  useEscapeLayer(onClose, true, true, dialogRef);
   useModalTab(dialogRef, !asking);
+  useSettingsAboveViewer();
 
   // A section may be drawn later (it waits for the server): wait for the block to appear, not for one frame.
   useEffect(() => {
     const root = body.current;
-    if (!focus || !root) return;
+    if (!managePartFocus || !focus || !root) return;
     const reveal = () => {
       const el = root.querySelector<HTMLElement>(`[data-settings-part="${focus.part}"]`);
       if (!el) return false;
@@ -74,14 +87,14 @@ export default function SettingsModal({ target, request, panes, onClose: closeNo
     const watch = new MutationObserver(() => { if (reveal()) watch.disconnect(); });
     watch.observe(root, { childList: true, subtree: true });
     return () => watch.disconnect();
-  }, [focus, section]);
+  }, [focus, managePartFocus, section]);
 
   const choose = (id: SettingsSection) => guarded(() => { dropUnsaved(); setSection(id); setFocus(null); });
   const [label, hint] = LABEL[section];
 
   return (
     <div className="fixed inset-0 z-[68] grid place-items-center glass-scrim anim-fade" onClick={onClose}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId}
+      <div ref={attachDialog} role="dialog" aria-modal="true" aria-labelledby={titleId}
         tabIndex={-1}
         className="w-[min(94vw,900px)] h-[min(88vh,760px)] flex rounded-xl glass-panel anim-pop overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <nav aria-label={t("prefs.title")} className="hidden sm:flex w-56 shrink-0 flex-col gap-1 border-r border-[var(--color-border)] p-3 overflow-y-auto">
@@ -101,7 +114,7 @@ export default function SettingsModal({ target, request, panes, onClose: closeNo
               <h3 id={titleId} className="truncate font-semibold">{t(label)}</h3>
               <p className="text-[11px] text-[var(--color-muted)]">{t(hint)}</p>
             </div>
-            <button type="button" onClick={onClose} aria-label={t("prefs.close")} title={t("prefs.close")}
+            <button type="button" data-settings-close onClick={onClose} aria-label={t("prefs.close")} title={t("prefs.close")}
               className="shrink-0 p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)] transition-colors"><X size={16} /></button>
           </div>
 
@@ -115,19 +128,21 @@ export default function SettingsModal({ target, request, panes, onClose: closeNo
           </div>
 
           <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-            {section === "models" && panes.models}
-            {section === "cloud" && panes.cloud}
-            {section === "network" && panes.network}
-            {section === "engines" && <EnginesSection />}
-            {section === "interface" && <InterfaceSection />}
-            {section === "keys" && <LazyPart><KeysSection /></LazyPart>}
-            {section === "agent" && panes.agent}
-            {section === "privacy" && <PrivacySection />}
-            {section === "quality" && <><DiagnosticsPanel /><RunJournal /></>}
-            {section === "about" && <AboutSection />}
+            <LocalEscapeScope.Provider value={dialogRef}>
+              {section === "models" && panes.models}
+              {section === "cloud" && panes.cloud}
+              {section === "network" && panes.network}
+              {section === "engines" && <EnginesSection />}
+              {section === "interface" && <InterfaceSection />}
+              {section === "keys" && <LazyPart><KeysSection /></LazyPart>}
+              {section === "agent" && panes.agent}
+              {section === "privacy" && <PrivacySection />}
+              {section === "quality" && <><DiagnosticsPanel /><RunJournal /></>}
+              {section === "about" && <AboutSection />}
+            </LocalEscapeScope.Provider>
           </div>
 
-          <div data-resource-monitor-slot className="flex justify-end border-t border-[var(--color-border)] px-5 py-3">
+          <div data-resource-monitor-slot data-settings-monitor-slot className="flex justify-end border-t border-[var(--color-border)] px-5 py-3">
             <button type="button" onClick={onClose}
               className="px-5 py-1.5 rounded-lg bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] text-[13px] font-semibold hover:brightness-105 transition">
               {t("prefs.done")}

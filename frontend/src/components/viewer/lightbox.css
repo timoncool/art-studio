@@ -1,4 +1,5 @@
 .lx-overlay { position: fixed; inset: 0; z-index: 70; display: flex; background: rgba(0, 0, 0, 0.92); color: var(--color-text); animation: lx-fade 160ms var(--ease-out) both; outline: 0; }
+body[data-settings-layer] > .lx-overlay { z-index: 67; }
 @keyframes lx-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes lx-scale { from { transform: scale(0.98); } to { transform: none; } }
 .lx-overlay :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }

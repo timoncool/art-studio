@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { Move, PictureInPicture2, Minimize2 } from "lucide-react";
@@ -43,29 +43,31 @@ function Bar({ label, pct, right }: { label: string; pct: number; right: string 
   );
 }
 
-const MODAL = '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]';
+export type MonitorFocus = "chip" | "readings";
 
 function useMonitorSlots() {
-  const settingsOpen = useStore((s) => s.overlay === "settings");
+  const overlay = useStore((s) => s.overlay);
   const [slots, setSlots] = useState<{ dock: HTMLElement | null; actions: HTMLElement | null }>({ dock: null, actions: null });
 
   useLayoutEffect(() => {
     const slot = dockSlot();
     const header = slot?.closest("header");
+    const selector = overlay === "news" ? "[data-news-monitor-slot]" : "[data-settings-monitor-scope] [data-settings-monitor-slot]";
     let mounted = true;
     const update = () => {
       if (!mounted) return;
-      const dialog = settingsOpen && header ? Array.from(header.querySelectorAll<HTMLElement>(MODAL)).at(-1) : undefined;
-      const actions = dialog?.querySelector<HTMLElement>("[data-resource-monitor-slot]") ?? null;
+      const actions = overlay && header ? header.querySelector<HTMLElement>(selector) : null;
       setSlots((previous) => previous.dock === slot && previous.actions === actions ? previous : { dock: slot, actions });
     };
     queueMicrotask(update);
     const observer = new MutationObserver(update);
-    if (settingsOpen && header) observer.observe(header, { childList: true, subtree: true });
+    if (overlay && header) observer.observe(header, { childList: true, subtree: true });
     return () => { mounted = false; observer.disconnect(); };
-  }, [settingsOpen]);
+  }, [overlay]);
 
-  return slots;
+  const { dock, actions } = slots;
+  const owner = actions?.hasAttribute("data-news-monitor-slot") ? "news" : "settings";
+  return { dock, actions: actions?.isConnected && overlay === owner ? actions : null };
 }
 
 export default function ResourceMonitor() {
@@ -76,8 +78,22 @@ export default function ResourceMonitor() {
   const [offline, setOffline] = useState(false);
   const [peak, setPeak] = useState<RunPeak>(null);
   const { dock, actions } = useMonitorSlots();
-  const [openedIn, setOpenedIn] = useState<HTMLElement | null>(null);
-  const modalOpen = actions !== null && openedIn === actions;
+  const newsScope = actions?.getAttribute("data-news-monitor-slot") ?? null;
+  const pending = actions?.hasAttribute("data-pending-monitor-slot") === true;
+  const inlinePanel = newsScope !== null || pending;
+  const settingsScope = actions?.closest<HTMLElement>("[data-settings-monitor-scope]")?.dataset.settingsMonitorScope;
+  const [openedSettings, setOpenedSettings] = useState<string | null>(null);
+  const [openedNews, setOpenedNews] = useState<string | null>(null);
+  const modalOpen = newsScope !== null ? openedNews === newsScope : openedSettings === settingsScope;
+  const newsOffset = useRef<{ scope: string; top: number } | null>(null);
+  const readingsRef = useCallback((readings: HTMLDivElement | null) => {
+    if (!readings || newsScope === null) return;
+    const offset = newsOffset.current;
+    if (offset?.scope === newsScope) readings.scrollTop = offset.top;
+    return () => {
+      if (readings.isConnected) newsOffset.current = { scope: newsScope, top: readings.scrollTop };
+    };
+  }, [newsScope]);
   const panelId = useId();
   const chipButton = useRef<HTMLButtonElement>(null);
   const dockButton = useRef<HTMLButtonElement>(null);
@@ -88,7 +104,15 @@ export default function ResourceMonitor() {
   const snapshotFailing = useRef(false);
   const words = useFrame((s) => placeOf(headerLevel(s.width ?? COMPACT_BELOW), "monitor") === "words");
 
-  useEscapeLayer(() => setOpenedIn(null), modalOpen, false);
+  const collapse = () => {
+    const chip = chipButton.current;
+    if (chip?.parentElement?.contains(document.activeElement)) chip.focus({ preventScroll: true });
+    if (newsScope !== null) setOpenedNews(null);
+    else setOpenedSettings(null);
+  };
+  // Ready Settings registers its own Escape handler when it replaces the loading dialog.
+  useEscapeLayer(collapse, modalOpen && pending, false, chipButton);
+  useEscapeLayer(collapse, modalOpen && !pending, false, chipButton);
   useLayoutEffect(() => {
     if (!moveFocus.current) return;
     moveFocus.current = false;
@@ -165,7 +189,9 @@ export default function ResourceMonitor() {
             className="text-[var(--color-muted)] hover:text-[var(--color-text)]"><Minimize2 size={13} /></button>
         </div>
       )}
-      <div className="px-3 pb-3 pt-2 space-y-2.5 max-h-[min(48vh,18rem)] overflow-y-auto">
+      <div ref={newsScope !== null ? readingsRef : undefined} tabIndex={actions ? 0 : undefined}
+        data-monitor-focus={actions ? "readings" : undefined}
+        className={`px-3 pb-3 pt-2 space-y-2.5 overflow-y-auto ${actions ? "max-h-[min(32dvh,18rem)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent)]" : "max-h-[min(48vh,18rem)]"}`}>
         {lead === null && <p className="text-[11px] text-[var(--color-muted)]">{unavailable}</p>}
         {gpu && (
           <>
@@ -205,12 +231,16 @@ export default function ResourceMonitor() {
   const slot = actions ?? dock;
   if (!slot) return null;
   const toggle = () => {
-    if (actions) setOpenedIn(modalOpen ? null : actions);
+    if (modalOpen) collapse();
+    else if (newsScope !== null) {
+      newsOffset.current = null;
+      setOpenedNews(newsScope);
+    } else if (settingsScope !== undefined) setOpenedSettings(settingsScope);
     else { moveFocus.current = true; fl.pop(); }
   };
   return createPortal(
-    <div data-resource-monitor className={actions ? "relative shrink-0 ml-2" : "shrink-0"}>
-      <button ref={chipButton} type="button" onClick={toggle}
+    <div data-resource-monitor className={inlinePanel ? "flex flex-col items-end gap-2" : actions ? "relative shrink-0 ml-2" : "shrink-0"}>
+      <button ref={chipButton} type="button" onClick={toggle} data-monitor-focus="chip"
         title={actions ? status : `${status} · ${t("monitor.popOut")}`} aria-label={status}
         aria-expanded={actions ? modalOpen : undefined} aria-controls={modalOpen ? panelId : undefined}
         className="inline-flex h-8 w-8 sm:w-auto justify-center whitespace-nowrap items-center gap-1 sm:gap-2 px-1 sm:px-2.5 rounded-md bg-[var(--color-surface-2)] border border-[var(--color-border)] hover:border-[var(--color-accent)] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)] transition-colors">
@@ -219,7 +249,7 @@ export default function ResourceMonitor() {
         {!actions && words && memoryText && <span aria-hidden="true" className="hidden sm:inline mono text-[10px] text-[var(--color-muted)] tabular-nums">{memoryText}</span>}
         <PictureInPicture2 aria-hidden="true" size={13} className="shrink-0 text-[var(--color-muted)]" />
       </button>
-      {modalOpen && <div className="absolute bottom-full right-0 z-10 mb-2 w-[min(248px,70vw)]">{panel}</div>}
+      {modalOpen && <div className={inlinePanel ? "w-[min(248px,70vw)]" : "absolute bottom-full right-0 z-10 mb-2 w-[min(248px,70vw)]"}>{panel}</div>}
     </div>,
     slot,
   );

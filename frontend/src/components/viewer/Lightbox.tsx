@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight, Columns2, Copy, Expand, Film, Maximize, Maxi
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from "react-zoom-pan-pinch";
 import { art, type Work } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
-import { useEscapeLayer } from "../../lib/escape";
+import { LocalEscapeScope, useEscapeLayer } from "../../lib/escape";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import { openCanvasWork, useCanvasAvailability } from "../canvas/canvasStore";
@@ -366,7 +366,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
       }
       setCompare(false);
     } else onClose();
-  });
+  }, !missing, true, root);
 
   useEffect(() => {
     if (missing) onClose();
@@ -610,7 +610,9 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           )}
           {(steps?.replayUpscale || announcement) && <p className={announcement ? "lx-say" : "sr-only"} role="status">{announcement}</p>}
           <div className="lx-toolbar">
-            {!item.remote && <WorkDownload key={item.id} id={item.id} />}
+            {!item.remote && <LocalEscapeScope.Provider value={root}>
+              <WorkDownload key={item.id} id={item.id} />
+            </LocalEscapeScope.Provider>}
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomOut"), "viewer-zoom-out")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>
             <button type="button" className="lx-btn lx-pct" title={withKey(scaleLabel, scaleAction)} aria-label={scaleLabel} onClick={() => scale.zoomed ? picture.current?.fit() : picture.current?.actual()}>{`${Math.round(scale.value * 100)}%`}</button>
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomIn"), "viewer-zoom-in")} aria-label={t("viewer.zoomIn")} onClick={() => picture.current?.zoomIn()}><ZoomIn size={18} /></button>

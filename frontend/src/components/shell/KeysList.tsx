@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Keyboard, Search, Settings, X } from "lucide-react";
 import { named } from "../../lib/a11y";
-import { useEscapeLayer } from "../../lib/escape";
+import { interceptEscape, useEscapeLayer } from "../../lib/escape";
 import { actionName } from "../../lib/keyNames";
+import { isLiveLayerFocus, MODAL, paletteOpeners, topModal } from "../../lib/modal";
 import { openSettings } from "../../lib/settingsNav";
 import { ACTIONS, AREAS, showKey } from "../../lib/keymap";
 import { keyLabels, useKeymap } from "../../lib/keyStore";
@@ -13,7 +14,32 @@ export default function KeysList({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const { overrides } = useKeymap();
   const [query, setQuery] = useState("");
-  useEscapeLayer(onClose);
+  const dialog = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const returnTo = useRef<{ opener: HTMLElement | null } | null>(null);
+  useEscapeLayer(onClose, true, true, dialog);
+  useEffect(() => interceptEscape((event) => (
+    event.repeat && dialog.current !== null && topModal(document) === dialog.current
+  )), []);
+  useLayoutEffect(() => {
+    const surface = dialog.current;
+    if (!surface) return;
+    const foreground = topModal(document);
+    if (!returnTo.current) {
+      const paletteOpener = foreground ? paletteOpeners.get(foreground) : undefined;
+      const opener = paletteOpener === undefined ? document.activeElement : paletteOpener;
+      returnTo.current = { opener: isLiveLayerFocus(opener) ? opener : null };
+    }
+    const { opener } = returnTo.current;
+    if (foreground === surface) search.current?.focus({ preventScroll: true });
+    return () => {
+      const active = document.activeElement;
+      if ((active === document.body || surface.contains(active)) &&
+          isLiveLayerFocus(opener) && opener.closest(MODAL) === topModal(document, surface)) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, []);
   const groups = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return AREAS.map((area) => ({
@@ -24,7 +50,7 @@ export default function KeysList({ onClose }: { onClose: () => void }) {
   }, [overrides, query, t]);
   return (
     <div className="fixed inset-0 z-[60] grid place-items-center glass-scrim anim-fade" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby="hotkeys-title" className="w-[min(92vw,560px)] max-h-[86vh] flex flex-col rounded-xl glass-panel anim-pop overflow-hidden" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="hotkeys-title" className="w-[min(92vw,560px)] max-h-[86vh] flex flex-col rounded-xl glass-panel anim-pop overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 px-4 py-3 border-b border-[var(--color-border)]">
           <Keyboard size={16} className="text-[var(--color-accent)]" />
           <span id="hotkeys-title" className="text-[14px] font-semibold">{t("hotkeys.title")}</span>
@@ -33,7 +59,7 @@ export default function KeysList({ onClose }: { onClose: () => void }) {
         </div>
         <div className="flex items-center gap-2 px-4 py-2 border-b border-[var(--color-border)]">
           <Search size={14} className="text-[var(--color-muted)]" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("keys.search")} aria-label={t("keys.search")} autoFocus
+          <input ref={search} data-modal-focus-entry value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("keys.search")} aria-label={t("keys.search")}
             className="flex-1 bg-transparent text-[13px] focus:outline-none" />
         </div>
         <div className="overflow-y-auto p-2">
