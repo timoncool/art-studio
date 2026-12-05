@@ -1,0 +1,540 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { createInstance } from "i18next";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { I18nextProvider } from "react-i18next";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import CreateScreen from "../src/components/create/CreateScreen";
+import { useCreate, type TaskView } from "../src/components/create/createStore";
+import { useFeed } from "../src/components/create/feedStore";
+import { useGrids } from "../src/components/create/grid/gridsStore";
+import { useReferences } from "../src/components/create/sections/references/store";
+import HomeScreen from "../src/components/home/HomeScreen";
+import { useProjects } from "../src/components/projects/projectStore";
+import type { ModelCard } from "../src/lib/art";
+import en from "../src/locales/en.json";
+import { useStore } from "../src/store";
+
+const previousCreate = useCreate.getState();
+const previousFeed = useFeed.getState();
+const previousGrids = useGrids.getState();
+const previousReferences = useReferences.getState();
+const previousProjects = useProjects.getState();
+const previousShell = useStore.getState();
+let host: HTMLDivElement;
+let root: Root;
+const observed = new Map<Element, Set<ResizeObserverCallback>>();
+
+function Workspace() {
+  const section = useStore((state) => state.section);
+  return section === "home" ? <HomeScreen /> : <CreateScreen />;
+}
+
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  vi.stubGlobal("ResizeObserver", class {
+    private elements = new Set<Element>();
+    private callback: ResizeObserverCallback;
+
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = callback;
+    }
+
+    observe(target: Element) {
+      this.elements.add(target);
+      const callbacks = observed.get(target) ?? new Set<ResizeObserverCallback>();
+      callbacks.add(this.callback);
+      observed.set(target, callbacks);
+    }
+
+    unobserve(target: Element) {
+      this.elements.delete(target);
+      observed.get(target)?.delete(this.callback);
+    }
+
+    disconnect() {
+      for (const target of this.elements) this.unobserve(target);
+    }
+  });
+  useCreate.setState({
+    models: [], modelId: null, prompt: "", mode: null, panelOpen: false, tasks: [],
+    submitting: false, submitError: null, load: vi.fn().mockResolvedValue(undefined),
+  });
+  useFeed.setState({ flush: vi.fn().mockResolvedValue(undefined) });
+  useGrids.setState({ load: vi.fn().mockResolvedValue(undefined) });
+  useReferences.setState({
+    slots: ["one", "two"].map((id) => ({
+      id, source: { input: id }, width: 512, height: 512, enabled: true, meaning: "none",
+      crop: null, pad: null, offer: false, sent: { state: "ready", ref: { input: id } },
+    })),
+  });
+  useStore.setState({ stage: "ready", section: "create" });
+  const i18n = createInstance();
+  await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><Workspace /></I18nextProvider>));
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  useCreate.setState(previousCreate, true);
+  useFeed.setState(previousFeed, true);
+  useGrids.setState(previousGrids, true);
+  useReferences.setState(previousReferences, true);
+  useProjects.setState(previousProjects, true);
+  useStore.setState(previousShell, true);
+  observed.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function element<T extends HTMLElement>(selector: string): T {
+  const found = host.querySelector<T>(selector);
+  if (!found) throw new Error(`Missing Create control: ${selector}`);
+  return found;
+}
+
+function activate(button: HTMLButtonElement) {
+  act(() => {
+    button.focus();
+    button.click();
+  });
+}
+
+function press(target: HTMLElement, key: string, init: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true, ...init });
+  act(() => { target.dispatchEvent(event); });
+  return event.defaultPrevented;
+}
+
+function resize(target: HTMLElement, width: number, height: number) {
+  const callbacks = observed.get(target);
+  if (!callbacks?.size) throw new Error(`No resize observer for ${target.className}`);
+  const size = { inlineSize: width, blockSize: height };
+  const entry: ResizeObserverEntry = {
+    target, contentRect: new DOMRect(0, 0, width, height),
+    borderBoxSize: [size], contentBoxSize: [size], devicePixelContentBoxSize: [size],
+  };
+  act(() => { for (const callback of callbacks) callback([entry], new ResizeObserver(callback)); });
+}
+
+const prompt = () => element<HTMLTextAreaElement>(".cr-composer textarea");
+const main = () => element<HTMLButtonElement>(".cr-main");
+const problems = () => host.querySelector(".cr-problems");
+const mentions = () => host.querySelector(".cr-ref-mention");
+const selectedMention = () => mentions()?.querySelector('[aria-selected="true"]')?.textContent;
+
+function typePrompt(field: HTMLTextAreaElement, value: string) {
+  const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  act(() => {
+    if (document.activeElement !== field) field.focus();
+    setValue.call(field, value);
+    field.setSelectionRange(value.length, value.length);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function typeMention() {
+  const field = prompt();
+  typePrompt(field, "Use @");
+  expect(field.value).toBe("Use @");
+  expect(selectedMention()).toContain("@1");
+  return field;
+}
+
+it("edits the real Home prompt, inserts a reference, and keeps the draft on Create", () => {
+  act(() => useStore.setState({ section: "home" }));
+  const homeField = element<HTMLTextAreaElement>(".hm-ask textarea");
+  typePrompt(homeField, "A Home draft");
+  expect(useCreate.getState().prompt).toBe("A Home draft");
+  expect(typeMention()).toBe(homeField);
+  expect(press(homeField, "ArrowDown")).toBe(true);
+  expect(selectedMention()).toContain("@2");
+  expect(press(homeField, "Tab")).toBe(true);
+  expect(homeField.value).toBe("Use @2 ");
+  expect(mentions()).toBeNull();
+
+  act(() => useStore.setState({ section: "create" }));
+  expect(homeField.isConnected).toBe(false);
+  expect(element<HTMLTextAreaElement>(".cr-composer-body textarea").value).toBe("Use @2 ");
+  const createField = typeMention();
+  expect(createField).not.toBe(homeField);
+  expect(press(createField, "Enter")).toBe(true);
+  expect(useCreate.getState().prompt).toBe("Use @1 ");
+});
+
+it("lets the focused references, launch menu, and inspector handle Escape before the refusal", () => {
+  activate(main());
+  expect(document.activeElement).toBe(prompt());
+  expect(element(".cr-composer > [role='status']").textContent).toBe(en.create.launch.problem.emptyPrompt);
+  const refusal = problems();
+  expect(refusal).not.toBeNull();
+
+  const field = typeMention();
+  expect(press(field, "Escape")).toBe(true);
+  expect(mentions()).toBeNull();
+  expect(problems()).toBe(refusal);
+  expect(document.activeElement).toBe(field);
+  expect(field.selectionStart).toBe(5);
+
+  const caret = element<HTMLButtonElement>(".cr-caret");
+  activate(caret);
+  const menuItem = element<HTMLButtonElement>(".cr-split [role='menuitemradio']:not(:disabled)");
+  act(() => { menuItem.focus(); });
+  expect(press(menuItem, "Escape", { isComposing: true })).toBe(false);
+  expect(caret.getAttribute("aria-expanded")).toBe("true");
+  menuItem.addEventListener("keydown", (event) => event.preventDefault(), { once: true });
+  expect(press(menuItem, "Escape")).toBe(true);
+  expect(document.activeElement).toBe(menuItem);
+  expect(caret.getAttribute("aria-expanded")).toBe("true");
+  expect(press(menuItem, "Escape")).toBe(true);
+  expect(document.activeElement).toBe(caret);
+  expect(caret.getAttribute("aria-expanded")).toBe("false");
+  expect(problems()).toBe(refusal);
+
+  const settings = element<HTMLButtonElement>(".cr-edge");
+  activate(settings);
+  const chooseModel = element<HTMLButtonElement>(`.cr-panel button[aria-label="${en.create.chooseModel}"]`);
+  activate(chooseModel);
+  press(chooseModel, "Escape");
+  expect(chooseModel.getAttribute("aria-expanded")).toBe("false");
+  expect(useCreate.getState().panelOpen).toBe(true);
+  press(chooseModel, "Escape");
+  expect(useCreate.getState().panelOpen).toBe(false);
+  expect(document.activeElement).toBe(settings);
+  expect(problems()).toBe(refusal);
+
+  const close = element<HTMLButtonElement>(".cr-problems-head button");
+  act(() => { close.focus(); });
+  expect(press(close, "Escape", { isComposing: true })).toBe(false);
+  expect(problems()).toBe(refusal);
+  close.addEventListener("keydown", (event) => event.preventDefault(), { once: true });
+  press(close, "Escape");
+  expect(problems()).toBe(refusal);
+  expect(press(close, "Escape")).toBe(true);
+  expect(problems()).toBeNull();
+  expect(document.activeElement).toBe(main());
+});
+
+it.each(["Enter", "Tab"])("leaves composition to the textarea and inserts a reference with %s afterwards", (key) => {
+  activate(main());
+  const field = typeMention();
+  const refusal = problems();
+  for (const composingKey of ["ArrowDown", "ArrowUp", "Enter", "Escape"]) {
+    expect(press(field, composingKey, { isComposing: true })).toBe(false);
+    expect(field.value).toBe("Use @");
+    expect(selectedMention()).toContain("@1");
+    expect(problems()).toBe(refusal);
+    expect(document.activeElement).toBe(field);
+  }
+  expect(press(field, "ArrowDown")).toBe(true);
+  expect(selectedMention()).toContain("@2");
+  expect(press(field, "ArrowUp")).toBe(true);
+  expect(selectedMention()).toContain("@1");
+  press(field, "ArrowDown");
+  expect(press(field, key)).toBe(true);
+  expect(field.value).toBe("Use @2 ");
+  expect(mentions()).toBeNull();
+  expect(problems()).toBe(refusal);
+});
+
+it.each(["ctrlKey", "metaKey"] as const)("passes %s+Enter from the references to the launch shortcut", (modifier) => {
+  const field = typeMention();
+  expect(press(field, "Enter", { [modifier]: true, isComposing: true })).toBe(false);
+  expect(problems()).toBeNull();
+  expect(press(field, "Enter", { [modifier]: true })).toBe(true);
+  expect(problems()?.textContent).toContain(en.create.launch.problem.noModel);
+  expect(selectedMention()).toContain("@1");
+  expect(field.value).toBe("Use @");
+});
+
+it("budgets the launch and Grid scrollports from the central width and compact styles", () => {
+  const styles = resolve(process.cwd(), "src", "components", "create");
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(readFileSync(resolve(styles, "create.css"), "utf8"));
+  const gridSheet = new CSSStyleSheet();
+  gridSheet.replaceSync(readFileSync(resolve(styles, "grid", "grid.css"), "utf8"));
+  const media = (condition: string) => {
+    const rule = Array.from(sheet.cssRules).find((rule): rule is CSSMediaRule =>
+      rule instanceof CSSMediaRule && rule.conditionText.replace(/\s+/g, "") === condition.replace(/\s+/g, ""));
+    if (!rule) throw new Error(`Missing Create media rule: ${condition}`);
+    return rule.cssRules;
+  };
+  const style = (rules: CSSRuleList, selector: string) => {
+    const rule = Array.from(rules).find((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.selectorText === selector);
+    if (!rule) throw new Error(`Missing Create style: ${selector}`);
+    return rule.style;
+  };
+  const narrow = style(media("(max-width: 600px)"), ".cr-center").getPropertyValue("padding-inline");
+  const wide = style(media("(width > 600px) and (max-height: 800px)"), ".cr-center").getPropertyValue("padding-inline");
+  expect(narrow).toBe("12px");
+  expect(wide).toBe("24px");
+  const center = element<HTMLElement>(".cr-center");
+  resize(center, 440 - Number.parseFloat(narrow) * 2, 640);
+  expect(center.hasAttribute("data-tight-launch")).toBe(false);
+
+  resize(center, 441 - Number.parseFloat(wide) * 2, 640);
+  expect(center.hasAttribute("data-tight-launch")).toBe(true);
+  const compact = media("(max-height: 800px)");
+  const tight = ".cr-center[data-tight-launch]";
+  expect(element(".cr-composer").matches(`${tight} .cr-composer`)).toBe(true);
+  const grid = style(sheet.cssRules, ".cr-screen .cr-composer");
+  expect(grid.display).toBe("grid");
+  expect(grid.getPropertyValue("grid-template-rows").replace(/\s+/g, "")).toContain("var(--cr-launch-options-track,)");
+  expect(grid.getPropertyValue("grid-auto-rows")).toBe("max-content");
+  expect(style(compact, `${tight} .cr-composer`).getPropertyValue("--cr-launch-options-track")).toBe("minmax(44px, max-content)");
+  expect(style(compact, `${tight} .cr-launch-row`).display).toBe("contents");
+  expect(style(compact, `${tight} .cr-launch-options`).overflow).toBe("auto");
+  expect(style(sheet.cssRules, ".cr-launch-row .cr-main").minHeight).toBe("44px");
+  const caret = style(sheet.cssRules, ".cr-launch-row .cr-caret");
+  expect([caret.width, caret.minHeight]).toEqual(["44px", "44px"]);
+  const options = element(".cr-launch-options");
+  expect(options.contains(element(".cr-sum"))).toBe(true);
+  expect(options.contains(main())).toBe(false);
+  expect(options.contains(element(".cr-caret"))).toBe(false);
+  expect(options.contains(element(".cr-route"))).toBe(false);
+
+  act(() => useGrids.setState({
+    shown: "comparison",
+    views: { comparison: {
+      id: "comparison", created_at: 0, project: null, base: { model: "mock" },
+      axes: [{ kind: "matrix", fragments: ["cat", "dog"] }], labels: [["cat", "dog"]], reset: [],
+      live: false, counts: { done: 1 }, cells: [{ at: [0], task: "grid-task", status: "done", work: "grid-work" }],
+    } },
+  }));
+  resize(center, 416, 640);
+  expect(center.hasAttribute("data-tight-launch")).toBe(true);
+  const gridStage = ".cr-center > .gs-stage:has(> .gs-scroll)";
+  const gridStageWithError = '.cr-center > .gs-stage:has(> .gs-head + [role="alert"])';
+  const scrollport = element(".gs-scroll");
+  const stage = element(".gs-stage");
+  const head = element(".gs-head");
+  expect(stage.parentElement).toBe(center);
+  expect(head.parentElement).toBe(stage);
+  expect(scrollport.parentElement).toBe(stage);
+  expect(head.nextElementSibling).toBe(scrollport);
+  expect(stage.querySelector('[role="alert"]')).toBeNull();
+  const stageStyle = style(compact, gridStage);
+  expect(stageStyle.minHeight).toBe("min-content");
+  expect(stageStyle.getPropertyValue("--cr-grid-viewport")).toBe("minmax(min(96px, 14dvh), 1fr)");
+  expect(stageStyle.getPropertyValue("grid-template-rows")).toBe("auto var(--cr-grid-viewport) auto");
+  expect(style(gridSheet.cssRules, ".gs-scroll").overflow).toBe("auto");
+
+  act(() => useGrids.setState({ failure: "Could not refresh the grid" }));
+  const alert = element('.gs-stage > [role="alert"]');
+  expect(head.nextElementSibling).toBe(alert);
+  expect(alert.nextElementSibling).toBe(scrollport);
+  expect(alert.textContent).toBe("Could not refresh the grid");
+  expect(style(compact, gridStageWithError).getPropertyValue("grid-template-rows")).toBe("auto auto var(--cr-grid-viewport) auto");
+
+  act(() => useGrids.setState({ shown: null, failure: null }));
+  activate(element<HTMLButtonElement>(".cr-edge"));
+  resize(center, 416, 480);
+  expect(center.hasAttribute("data-tight-launch")).toBe(true);
+  expect(element(".cr-sum").hasAttribute("inert")).toBe(true);
+});
+
+it("keeps the selected reference in the feedback viewport until the mention closes", async () => {
+  const field = typeMention();
+  press(field, "ArrowDown");
+  await act(async () => {});
+  expect(selectedMention()).toContain("@2");
+  const feedback = element(".cr-composer-feedback");
+  const choice = element(".cr-ref-mention [aria-selected='true']");
+  const viewport = new DOMRect(0, 300, 358, 84);
+  vi.spyOn(feedback, "getBoundingClientRect").mockReturnValue(viewport);
+  vi.spyOn(feedback, "clientHeight", "get").mockReturnValue(84);
+  vi.spyOn(feedback, "scrollHeight", "get").mockReturnValue(300);
+  Object.defineProperty(feedback, "scrollTop", { value: 0, writable: true });
+  vi.spyOn(choice, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 396 - feedback.scrollTop, 358, 36));
+  const otherBounds = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.classList.contains("cr-problems")) return new DOMRect(0, 450 - feedback.scrollTop, 358, 100);
+    return otherBounds.call(this);
+  });
+
+  expect(press(field, "Enter", { ctrlKey: true })).toBe(true);
+  const selected = choice.getBoundingClientRect();
+  expect(problems()).not.toBeNull();
+  expect(document.activeElement).toBe(field);
+  expect(selected.top).toBeGreaterThanOrEqual(viewport.top);
+  expect(selected.bottom).toBeLessThanOrEqual(viewport.bottom);
+
+  expect(press(field, "Escape")).toBe(true);
+  await act(async () => {});
+  expect(mentions()).toBeNull();
+  expect(element(".cr-problems").getBoundingClientRect().top).toBe(viewport.top + 4);
+  expect(document.activeElement).toBe(field);
+});
+
+it("restores the focused draft and rebinds caret and reference handlers after repeated Extend cancellations", () => {
+  const model: ModelCard = {
+    id: "m", name: "Model", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
+    caps: { create: true, refine: true, mask: "native", edit_by_words: false, references: 2, lora: false, negative_prompt: true, preview: false, cancel: true, upscale: true },
+    defaults: { width: 768, height: 512, steps: 20, guidance: null, sampler: null, scheduler: null },
+    size: { min_side: 256, max_side: 2048, multiple: 8, max_pixels: 4194304 }, params: [],
+  };
+  const task: TaskView = {
+    id: "task", model: model.id, prompt: "An earlier result", operation: "create",
+    units: [{
+      jobId: null, index: 0, seed: 1, status: "done", position: null, stage: null, step: 0, steps: 0,
+      pct: 100, frame: 0, work: "selected-work", size: { width: 768, height: 512 }, error: null, refusal: {},
+    }],
+  };
+  const draftRow = "Keep this original draft\n";
+  const draft = draftRow.repeat(8) + "Last main line";
+  const selection = [4 * draftRow.length + 2, draft.length, "backward"] as const;
+  act(() => useCreate.setState({ models: [model], modelId: model.id, tasks: [task], activeTask: task.id, activeUnit: 0 }));
+  const body = element(".cr-composer-body");
+  const value = "A long prompt\n".repeat(8) + "Last line";
+  const viewport = new DOMRect(0, 200, 384, 76);
+  vi.spyOn(body, "getBoundingClientRect").mockReturnValue(viewport);
+  vi.spyOn(body, "clientHeight", "get").mockReturnValue(76);
+  vi.spyOn(body, "scrollHeight", "get").mockReturnValue(330);
+  Object.defineProperty(body, "scrollTop", { value: 0, writable: true });
+
+  const bounds = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (body.contains(this) && this.matches(".pf textarea, .pf-back > div")) {
+      return new DOMRect(0, 220 - body.scrollTop, 384, 240);
+    }
+    return bounds.call(this);
+  });
+  vi.spyOn(HTMLTextAreaElement.prototype, "clientHeight", "get").mockReturnValue(240);
+  const range = document.createRange();
+  const lastLine = new DOMRect(0, 400, 8, 22);
+  const backwardLine = new DOMRect(0, 312, 8, 22);
+  Object.defineProperty(range, "getBoundingClientRect", {
+    value: () => {
+      const mirror = element(".cr-composer-body .pf-back > div");
+      const text = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+      let offset = range.startOffset;
+      let node = text.nextNode();
+      while (node && node !== range.startContainer) {
+        offset += (node as Text).length;
+        node = text.nextNode();
+      }
+      if (!node) throw new Error("Caret Range is outside the current prompt mirror");
+      const lineIndex = prompt().value.slice(0, offset).split("\n").length - 1;
+      return new DOMRect(0, 224 + lineIndex * 22 - body.scrollTop, 8, 22);
+    },
+  });
+  vi.spyOn(document, "createRange").mockReturnValue(range);
+
+  const extend = Array.from(host.querySelectorAll<HTMLButtonElement>(".cr-result-actions button"))
+    .find((button) => button.textContent === en.create.extend);
+  if (!extend) throw new Error("Missing Extend action");
+  const cell = element<HTMLButtonElement>('[data-cell="task"] .cr-cell-main');
+
+  for (const key of ["Enter", "Tab"]) {
+    const original = prompt();
+    typePrompt(original, draft);
+    act(() => original.setSelectionRange(...selection));
+    expect(problems()).toBeNull();
+
+    activate(extend);
+    const field = prompt();
+    expect(useCreate.getState().mode).toBe("extend");
+    expect(document.activeElement).toBe(field);
+    expect(original.isConnected).toBe(false);
+    expect(observed.get(original)?.size).toBe(0);
+    typePrompt(field, value);
+    expect(useCreate.getState()).toMatchObject({ prompt: draft, modePrompt: value });
+
+    body.scrollTop = 0;
+    resize(field, 384, 240);
+    expect(body.scrollTop).toBe(150);
+    expect(lastLine.top - body.scrollTop).toBeGreaterThanOrEqual(viewport.top);
+    expect(lastLine.bottom - body.scrollTop).toBeLessThanOrEqual(viewport.bottom);
+    expect(field.selectionStart).toBe(value.length);
+    expect(document.activeElement).toBe(field);
+
+    body.scrollTop = 0;
+    act(() => { field.dispatchEvent(new Event("selectionchange")); });
+    expect(body.scrollTop).toBe(150);
+
+    expect(press(field, "Escape", { isComposing: true })).toBe(false);
+    expect(useCreate.getState().mode).toBe("extend");
+    act(() => { cell.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })); });
+    const context = element('.cr-context[role="menu"]');
+    expect(context.querySelector('[role="menuitem"]')).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+    expect(press(field, "Escape", { isComposing: true })).toBe(false);
+    expect(context.isConnected).toBe(true);
+    expect(press(field, "Escape")).toBe(true);
+    expect(context.isConnected).toBe(false);
+    expect(useCreate.getState()).toMatchObject({ mode: "extend", prompt: draft, modePrompt: value });
+    expect(document.activeElement).toBe(field);
+
+    const selectionAtFocus = vi.fn();
+    body.addEventListener("focusin", (event) => {
+      const target = event.target;
+      if (target instanceof HTMLTextAreaElement) {
+        selectionAtFocus(target.selectionStart, target.selectionEnd, target.selectionDirection);
+      }
+    }, { once: true });
+    body.scrollTop = 0;
+    expect(press(field, "Escape")).toBe(true);
+    expect(useCreate.getState().mode).toBeNull();
+    expect(field.isConnected).toBe(false);
+    expect(observed.get(field)?.size).toBe(0);
+    const restored = prompt();
+    expect(document.activeElement).toBe(restored);
+    expect(restored.value).toBe(draft);
+    expect([restored.selectionStart, restored.selectionEnd, restored.selectionDirection]).toEqual(selection);
+    expect(selectionAtFocus).toHaveBeenCalledExactlyOnceWith(...selection);
+    expect(body.scrollTop).toBe(62);
+    expect(backwardLine.top - body.scrollTop).toBeGreaterThanOrEqual(viewport.top);
+    expect(backwardLine.bottom - body.scrollTop).toBeLessThanOrEqual(viewport.bottom);
+    expect(lastLine.top - body.scrollTop).toBeGreaterThan(viewport.bottom);
+    expect(typeMention()).toBe(restored);
+    expect(press(restored, "ArrowDown", { isComposing: true })).toBe(false);
+    expect(press(restored, "Enter", { isComposing: true })).toBe(false);
+    expect(press(restored, "Escape", { isComposing: true })).toBe(false);
+    host.addEventListener("keydown", (event) => event.preventDefault(), { capture: true, once: true });
+    expect(press(restored, "ArrowDown")).toBe(true);
+    expect(selectedMention()).toContain("@1");
+    expect(press(restored, "ArrowDown")).toBe(true);
+    expect(selectedMention()).toContain("@2");
+    expect(press(restored, key)).toBe(true);
+    expect(restored.value).toBe("Use @2 ");
+    expect(mentions()).toBeNull();
+  }
+
+  activate(extend);
+  const caret = element<HTMLButtonElement>(".cr-caret");
+  const extendField = prompt();
+  act(() => { caret.click(); });
+  expect(document.activeElement).toBe(extendField);
+  expect(caret.getAttribute("aria-expanded")).toBe("true");
+  press(extendField, "Escape");
+  expect(caret.getAttribute("aria-expanded")).toBe("false");
+  expect(useCreate.getState().mode).toBe("extend");
+  expect(document.activeElement).toBe(extendField);
+
+  activate(caret);
+  const menuItem = element<HTMLButtonElement>(".cr-split [role='menuitemradio']:not(:disabled)");
+  act(() => { menuItem.focus(); });
+  expect(press(menuItem, "Escape")).toBe(true);
+  expect(useCreate.getState().mode).toBe("extend");
+  expect(document.activeElement).toBe(caret);
+  expect(press(caret, "Escape")).toBe(true);
+  expect(useCreate.getState().mode).toBeNull();
+  expect(document.activeElement).toBe(caret);
+
+  activate(extend);
+  const finishingField = prompt();
+  const settings = element<HTMLButtonElement>(".cr-edge");
+  window.addEventListener("keydown", () => {
+    expect(finishingField.isConnected).toBe(true);
+    expect(useCreate.getState().mode).toBeNull();
+    settings.focus();
+  }, { once: true });
+  expect(press(finishingField, "Escape")).toBe(true);
+  expect(finishingField.isConnected).toBe(false);
+  expect(document.activeElement).toBe(settings);
+});

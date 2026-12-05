@@ -36,8 +36,9 @@ const LATER = [
 ] as const;
 
 /** The prompt of the Create screen: its toolbar, the box with the syntax and the suggestions, the camera card, "Avoid" and the guide. */
-export default function PromptBlock({ boxRef, model, mode, value, onChange, placeholder }: {
+export default function PromptBlock({ boxRef, onFieldChange, model, mode, value, onChange, placeholder }: {
   boxRef: RefObject<HTMLTextAreaElement | null>;
+  onFieldChange?: (field: HTMLTextAreaElement | null) => void;
   model: ModelCard | undefined;
   mode: boolean;
   value: string;
@@ -78,6 +79,27 @@ export default function PromptBlock({ boxRef, model, mode, value, onChange, plac
 
   const diceRevision = useRef(0);
   const modelId = model?.id;
+  const draftSelection = useRef<{
+    text: string;
+    start: number;
+    end: number;
+    direction: HTMLTextAreaElement["selectionDirection"];
+  } | null>(null);
+  useLayoutEffect(() => {
+    const field = boxRef.current;
+    if (!field) return;
+    const saved = draftSelection.current;
+    if (!mode && saved?.text === field.value) field.setSelectionRange(saved.start, saved.end, saved.direction);
+    onFieldChange?.(field);
+    return () => {
+      if (!mode) {
+        draftSelection.current = {
+          text: field.value, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection,
+        };
+      }
+      onFieldChange?.(null);
+    };
+  }, [boxRef, mode, onFieldChange]);
   useLayoutEffect(() => () => {
     diceRevision.current += 1;
   }, [value, modelId, mode, boxRef]);

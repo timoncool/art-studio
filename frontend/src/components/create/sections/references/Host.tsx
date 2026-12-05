@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ImagePlus, X } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
@@ -50,14 +50,15 @@ type Clip = { files: File[] };
  * Everything of the references that lives with the prompt field: the strip of numbered chips, dropping and
  * pasting pictures, the `@` suggestion, the cut after a model switch and the palette commands.
  */
-export default function ReferencesHost({ box, model }: { box: RefObject<HTMLTextAreaElement | null>; model: ModelCard | undefined }) {
+export default function ReferencesHost({ field, model }: { field: HTMLTextAreaElement | null; model: ModelCard | undefined }) {
   const { t, i18n } = useTranslation();
   const slots = useReferences((s) => s.slots);
   const detail = useReferences((s) => s.detail);
   const target = useSize(model);
   const [over, setOver] = useState<"work" | "file" | null>(null);
   const [clip, setClip] = useState<Clip | null>(null);
-  const [mention, setMention] = useState<Mention | null>(null);
+  const [match, setMatch] = useState<{ field: HTMLTextAreaElement; mention: Mention } | null>(null);
+  const mention = match && match.field === field ? match.mention : null;
   const [chosen, setChosen] = useState(0);
   const notice = useReferences((s) => s.notice);
   const undo = useReferences((s) => s.undo !== null);
@@ -81,7 +82,6 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
   ]);
 
   useEffect(() => {
-    const field = box.current;
     const composer = field?.closest(".cr-composer");
     if (!field || !composer) return;
     let pending: AbortController | undefined;
@@ -112,14 +112,14 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
       composer.removeEventListener("dragleave", onLeave);
       composer.removeEventListener("drop", onDrop);
     };
-  }, [box]);
+  }, [field]);
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       if (document.querySelector('[aria-modal="true"]')) return;
       const files = pictures(Array.from(event.clipboardData?.files ?? []));
       const target = event.target;
-      const inField = target === box.current;
+      const inField = target === field;
       if (!pasteIsPicture(inField, (event.clipboardData?.getData("text/plain") ?? "") !== "", files.length)) return;
       const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
       if (typing && !inField) return;
@@ -129,7 +129,7 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
-  }, [box]);
+  }, [field]);
 
   useEffect(() => {
     if (!clip) return;
@@ -139,27 +139,30 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
   }, [clip]);
 
   const insert = (number: number) => {
-    const field = box.current;
     const now = live.current.mention;
     if (!field || !now) return;
     const made = withMention(field.value, now, number);
     useCreate.getState().set({ prompt: made.text });
-    setMention(null);
-    requestAnimationFrame(() => { field.focus(); field.setSelectionRange(made.caret, made.caret); });
+    setMatch(null);
+    requestAnimationFrame(() => {
+      if (!field.isConnected) return;
+      field.focus();
+      field.setSelectionRange(made.caret, made.caret);
+    });
   };
   const insertRef = useRef(insert);
   useEffect(() => { insertRef.current = insert; });
 
-  useEffect(() => {
-    const field = box.current;
+  useLayoutEffect(() => {
     if (!field) return;
     const look = () => {
-      if (useCreate.getState().mode) return setMention(null);
+      if (useCreate.getState().mode) return setMatch(null);
       const found = mentionAt(field.value, field.selectionStart ?? 0);
-      setMention(found);
+      setMatch(found ? { field, mention: found } : null);
       setChosen(0);
     };
     const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented) return;
       const { mention: open, choices: list, chosen: at } = live.current;
       if (!open || list.length === 0) return;
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -172,11 +175,11 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
         insertRef.current(list[at]);
       } else if (event.key === "Escape") {
         event.preventDefault();
-        setMention(null);
+        setMatch(null);
       }
     };
     const onUp = (event: KeyboardEvent) => { if (!["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(event.key)) look(); };
-    const onBlur = () => setMention(null);
+    const onBlur = () => setMatch(null);
     field.addEventListener("input", look);
     field.addEventListener("click", look);
     field.addEventListener("keyup", onUp);
@@ -189,7 +192,7 @@ export default function ReferencesHost({ box, model }: { box: RefObject<HTMLText
       field.removeEventListener("keydown", onKey, true);
       field.removeEventListener("blur", onBlur);
     };
-  }, [box]);
+  }, [field]);
 
   return (
     <>

@@ -1,9 +1,11 @@
-import { useEffect, type ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Columns2, Download, Ellipsis, Expand, FilePlus, Hash, ImagePlus, LayoutTemplate, Maximize2, Pencil, Quote, Ruler, Search, Shuffle, SlidersHorizontal,
   TextCursorInput, Trash2, ZoomIn, type LucideIcon,
 } from "lucide-react";
+import { isPaletteOpen } from "../../lib/keyStore";
+import { modalOpen } from "../../lib/modal";
 import { pageZoom } from "../../lib/uiScale";
 import type { MenuItemId } from "./feedLogic";
 import { useFeed } from "./feedStore";
@@ -65,14 +67,25 @@ export default function PictureMenu({ work }: { work: string }) {
 export function PictureContext() {
   const context = useFeed((s) => s.context);
   const closeContext = useFeed((s) => s.closeContext);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!context) return;
     const away = (event: MouseEvent) => { if (!(event.target as HTMLElement).closest(".cr-context")) closeContext(); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") closeContext(); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || modalOpen() || isPaletteOpen()
+        || useFeed.getState().context !== context) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeContext();
+    };
     window.addEventListener("mousedown", away);
-    window.addEventListener("keydown", escape);
+    // The pointer menu can own Escape even while the field or task rail keeps focus.
+    window.addEventListener("keydown", escape, true);
     window.addEventListener("blur", closeContext);
-    return () => { window.removeEventListener("mousedown", away); window.removeEventListener("keydown", escape); window.removeEventListener("blur", closeContext); };
+    return () => {
+      window.removeEventListener("mousedown", away);
+      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("blur", closeContext);
+    };
   }, [context, closeContext]);
   if (!context) return null;
   const zoom = pageZoom();

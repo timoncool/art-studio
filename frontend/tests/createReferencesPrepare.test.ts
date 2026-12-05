@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createElement, createRef } from "react";
+import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
@@ -250,8 +250,7 @@ describe("sending a work to the references", () => {
     const prior = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
     actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
     try {
-      const box = createRef<HTMLTextAreaElement>();
-      await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(Host, { box, model }))));
+      await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(Host, { field: null, model }))));
       const buttons = [...container.querySelectorAll(".cr-ref-offer button")];
       expect(buttons.map((button) => button.textContent)).toEqual([
         "Crop to the form", "Fit 600 × 1,000", "Extend canvas 480 × 800", "Keep as it is",
@@ -290,9 +289,8 @@ describe("sending a work to the references", () => {
     const prior = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
     actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
     try {
-      const box = createRef<HTMLTextAreaElement>();
       await act(async () => root.render(createElement(I18nextProvider, { i18n },
-        createElement("div", null, createElement(Host, { box, model }), createElement(Body, { model })),
+        createElement("div", null, createElement(Host, { field: null, model }), createElement(Body, { model })),
       )));
       const buttons = [...container.querySelectorAll(".cr-ref-offer button")];
       expect(buttons.map((button) => button.textContent)).toEqual(["Crop to the form", fit, extend, "Keep as it is"]);

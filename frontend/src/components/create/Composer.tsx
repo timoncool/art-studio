@@ -1,15 +1,17 @@
-import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, Maximize2, Mic, WandSparkles, X } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { EXTEND_ASPECTS, type Mode } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
+import { useFeed } from "./feedStore";
 import { LaunchRouteLine, MainButton, ProblemList } from "./LaunchButton";
 import { useLaunchEstimate } from "./launchEstimate";
 import { useLaunch, useLaunchCommands } from "./useLaunch";
 import { LaunchModeRow } from "./LaunchParts";
 import { takePromptFocus } from "./promptFocus";
-import { heard } from "../../lib/keyStore";
+import { heard, isPaletteOpen } from "../../lib/keyStore";
+import { modalOpen } from "../../lib/modal";
 import PromptBlock from "./prompt/PromptBlock";
 import ReferencesHost, { ReferenceButton } from "./sections/references/Host";
 import UpscalePopover from "../upscale/UpscalePopover";
@@ -19,6 +21,46 @@ import { shownOf } from "./taskViews";
 const PLACEHOLDER_KEYS = {
   upscale: "create.placeholderUpscale", extend: "create.placeholderExtend", vary: "create.launch.placeholderVary", refine: "create.launch.placeholderRefine",
 } as const satisfies Record<NonNullable<Mode>, string>;
+
+function revealIn(scrollport: HTMLElement, item: DOMRect) {
+  const viewport = scrollport.getBoundingClientRect();
+  const top = item.top - viewport.top - scrollport.clientTop - 4;
+  const bottom = item.bottom - viewport.top - scrollport.clientTop - scrollport.clientHeight + 4;
+  if (top < 0 || (bottom > 0 && item.height > scrollport.clientHeight - 8)) scrollport.scrollTop += top;
+  else if (bottom > 0) scrollport.scrollTop += bottom;
+}
+
+function revealPrompt(scrollport: HTMLElement, field: HTMLTextAreaElement) {
+  if (scrollport.scrollHeight <= scrollport.clientHeight) return;
+  const box = field.getBoundingClientRect();
+  if (box.height <= scrollport.clientHeight - 8 || field.value === "") {
+    revealIn(scrollport, box);
+    return;
+  }
+
+  const mirror = field.parentElement?.querySelector<HTMLElement>(".pf-back > div");
+  if (!mirror) return;
+  const text = document.createTreeWalker(mirror, NodeFilter.SHOW_TEXT);
+  let offset = field.selectionDirection === "backward" ? field.selectionStart : field.selectionEnd;
+  let node = text.nextNode() as Text | null;
+  while (node && offset >= node.length) {
+    const next = text.nextNode() as Text | null;
+    if (!next) break;
+    offset -= node.length;
+    node = next;
+  }
+  if (!node || offset > node.length) return;
+  const range = document.createRange();
+  range.setStart(node, offset === node.length ? Math.max(0, offset - 1) : offset);
+  range.setEnd(node, Math.min(offset + 1, node.length));
+  const line = range.getBoundingClientRect();
+  const lineTop = line.top - mirror.getBoundingClientRect().top;
+  if (lineTop < field.scrollTop) field.scrollTop = lineTop;
+  else if (lineTop + line.height > field.scrollTop + field.clientHeight) {
+    field.scrollTop = lineTop + line.height - field.clientHeight;
+  }
+  revealIn(scrollport, new DOMRect(box.x, box.top + lineTop - field.scrollTop, box.width, line.height));
+}
 
 function ModeRow() {
   const { t } = useTranslation();
@@ -89,6 +131,11 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   const set = useCreate((s) => s.set);
   const setMode = useCreate((s) => s.setMode);
   const box = useRef<HTMLTextAreaElement>(null);
+  const [field, setField] = useState<HTMLTextAreaElement | null>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const returnExtendFocus = useRef(false);
+  const feedback = useRef<HTMLDivElement>(null);
+  const launchRow = useRef<HTMLDivElement>(null);
   const [shaking, setShaking] = useState(false);
   const [upscale, setUpscale] = useState<{ workId: string; project: string | null } | null>(null);
   const upscaleButton = useRef<HTMLButtonElement>(null);
@@ -111,7 +158,64 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   useEffect(() => {
     if (mode && mode !== "upscale") box.current?.focus();
   }, [mode]);
-  const launch = useLaunch({ model, task, busy, canvas: true, focusPrompt: () => box.current?.focus(), shake: () => setShaking(true) });
+  useLayoutEffect(() => {
+    if (!returnExtendFocus.current) return;
+    returnExtendFocus.current = false;
+    if (mode !== null || modalOpen() || isPaletteOpen() || useFeed.getState().context || document.querySelector('[role="menu"]')) return;
+    const active = document.activeElement;
+    if (active?.isConnected && active !== document.body && active !== document.documentElement && !active.closest("[hidden], [inert]")) {
+      const { display, visibility } = getComputedStyle(active);
+      if (display !== "none" && visibility !== "hidden" && visibility !== "collapse") return;
+    }
+    // PromptBlock has restored the selection before focus reveals its caret row.
+    box.current?.focus({ preventScroll: true });
+  }, [mode]);
+  const launch = useLaunch({ model, task, busy, canvas: true, focusPrompt: () => {
+    const field = box.current;
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    if (body.current) revealPrompt(body.current, field);
+  }, shake: () => setShaking(true) });
+  const { listOpen } = launch;
+  const emptyPromptAt = launch.problems.findIndex((problem) => problem.id === "empty-prompt");
+  const announced = listOpen ? launch.stops.find((problem) => problem.id === "empty-prompt") ?? launch.stops[0] : undefined;
+  const showingUpscale = mode === "upscale" && shown !== null;
+  useLayoutEffect(() => {
+    const promptBody = body.current;
+    const details = feedback.current;
+    if (!promptBody || !details || !field?.isConnected) return;
+
+    const revealFeedback = () => {
+      if (details.scrollHeight <= details.clientHeight) return;
+      const active = document.activeElement;
+      const activeChoice = details.querySelector<HTMLElement>('.cr-ref-mention [aria-selected="true"]');
+      const problems = details.querySelector<HTMLElement>(".cr-problems");
+      const correction = listOpen && emptyPromptAt >= 0
+        ? problems?.querySelectorAll("li")[emptyPromptAt]?.querySelector("button")
+        : undefined;
+      const target = active === field && activeChoice ? activeChoice
+        : active instanceof HTMLElement && details.contains(active) ? active
+          : correction ?? details.querySelector<HTMLElement>(".cr-failure") ?? problems;
+      if (target) revealIn(details, target.getBoundingClientRect());
+    };
+    const revealFocusedPrompt = () => { if (field === document.activeElement) revealPrompt(promptBody, field); };
+    const resize = new ResizeObserver(() => {
+      revealFocusedPrompt();
+      revealFeedback();
+    });
+    resize.observe(promptBody);
+    resize.observe(details);
+    resize.observe(field);
+    field.addEventListener("selectionchange", revealFocusedPrompt);
+    const choices = new MutationObserver(revealFeedback);
+    choices.observe(details, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-selected"] });
+    revealFeedback();
+    return () => {
+      resize.disconnect();
+      choices.disconnect();
+      field.removeEventListener("selectionchange", revealFocusedPrompt);
+    };
+  }, [emptyPromptAt, field, listOpen, submitError]);
   const estimate = useLaunchEstimate(model);
   const formulaId = useId();
   useLaunchCommands(launch);
@@ -119,10 +223,13 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   useEffect(() => { goRef.current = launch.go; });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
+      if (event.defaultPrevented || event.isComposing || modalOpen()) return;
       const inMode = useCreate.getState().mode;
       if (event.key === "Escape" && inMode) {
+        if (isPaletteOpen() || launchRow.current?.querySelector('.cr-caret[aria-expanded="true"]')) return;
         event.preventDefault();
+        const active = document.activeElement;
+        returnExtendFocus.current = inMode === "extend" && event.target === active && body.current?.contains(active) === true;
         setMode(null);
         return;
       }
@@ -142,7 +249,7 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [setMode]);
-  if (mode === "upscale" && shown) {
+  if (showingUpscale) {
     const restore = upscaleRestore?.workId === shown ? upscaleRestore : undefined;
     const dialogKey = restore ? JSON.stringify(restore) : shown;
     return <ResultUpscale key={dialogKey} workId={shown} models={refiners} initialModel={model?.id} initialFactor={factor} restore={restore}
@@ -155,36 +262,52 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   return (
     <div className={`cr-composer${shaking ? " shake" : ""}${mode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
       {busyPct != null && <div className="cr-composer-clip"><div className="cr-composer-progress" style={{ width: `${busyPct}%` }} /></div>}
-      <ModeRow />
-      <PromptBlock
-        boxRef={box}
-        model={model}
-        mode={!!mode}
-        value={mode ? modePrompt : prompt}
-        placeholder={placeholder}
-        onChange={(text) => set(mode ? { modePrompt: text } : { prompt: text })}
-      />
-      <ReferencesHost box={box} model={model} />
-      {submitError && <div className="cr-failure">{submitError}</div>}
-      <ProblemList launch={launch} />
-      <div className="cr-row cr-launch-row">
-        <div className="cr-prompt-actions">
-          <ReferenceButton />
-          {shown && !mode && (
-            <button ref={upscaleButton} type="button" className="cr-chip" aria-haspopup="dialog" aria-expanded={upscale !== null}
-              onClick={() => setUpscale({ workId: shown, project: currentProjectId() })}>
-              <Maximize2 size={16} aria-hidden="true" />{t("create.upscale")}
+      <div ref={body} className="cr-composer-body" onFocusCapture={(event) => {
+        const target = event.target;
+        if (target instanceof HTMLTextAreaElement && target === box.current) revealPrompt(event.currentTarget, target);
+      }}>
+        <ModeRow />
+        <PromptBlock
+          boxRef={box}
+          onFieldChange={setField}
+          model={model}
+          mode={!!mode}
+          value={mode ? modePrompt : prompt}
+          placeholder={placeholder}
+          onChange={(text) => set(mode ? { modePrompt: text } : { prompt: text })}
+        />
+      </div>
+      <div ref={feedback} className="cr-composer-feedback">
+        <ReferencesHost field={field} model={model} />
+        {submitError && <div className="cr-failure" role="alert">{submitError}</div>}
+        <ProblemList launch={{ ...launch, closeList: () => {
+          if (feedback.current?.querySelector(".cr-problems")?.contains(document.activeElement)) {
+            launchRow.current?.querySelector<HTMLButtonElement>(".cr-main")?.focus({ preventScroll: true });
+          }
+          launch.closeList();
+        } }} />
+      </div>
+      <div className="sr-only" role="status">{announced && t(announced.words.key, announced.words.values ?? {})}</div>
+      <div ref={launchRow} className="cr-row cr-launch-row">
+        <div className="cr-launch-options">
+          <div className="cr-prompt-actions">
+            <ReferenceButton />
+            {shown && !mode && (
+              <button ref={upscaleButton} type="button" className="cr-chip" aria-haspopup="dialog" aria-expanded={upscale !== null}
+                onClick={() => setUpscale({ workId: shown, project: currentProjectId() })}>
+                <Maximize2 size={16} aria-hidden="true" />{t("create.upscale")}
+              </button>
+            )}
+            <button type="button" className="cr-chip gh" disabled title={t("create.soon")}><WandSparkles size={16} />{t("create.improve")}</button>
+            <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.dictation")}><Mic size={16} /></button>
+          </div>
+          <div className={`cr-sum${panelOpen || mode ? " off" : ""}`} inert={panelOpen || !!mode}>
+            <button type="button" className="cr-chip" title={t("create.openSettings")} aria-expanded={panelOpen} onClick={() => set({ panelOpen: true })}>
+              <Box size={16} aria-hidden="true" />
+              <span>{model?.name ?? t("create.noModel")}</span>
+              <span className="cr-muted mono">· {exactSize ? `${exactSize.width}×${exactSize.height}` : aspect} · ×{count}</span>
             </button>
-          )}
-          <button type="button" className="cr-chip gh" disabled title={t("create.soon")}><WandSparkles size={16} />{t("create.improve")}</button>
-          <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.dictation")}><Mic size={16} /></button>
-        </div>
-        <div className={`cr-sum${panelOpen || mode ? " off" : ""}`} inert={panelOpen || !!mode}>
-          <button type="button" className="cr-chip" title={t("create.openSettings")} aria-expanded={panelOpen} onClick={() => set({ panelOpen: true })}>
-            <Box size={16} aria-hidden="true" />
-            <span>{model?.name ?? t("create.noModel")}</span>
-            <span className="cr-muted mono">· {exactSize ? `${exactSize.width}×${exactSize.height}` : aspect} · ×{count}</span>
-          </button>
+          </div>
         </div>
         <MainButton launch={launch} formula={{ text: estimate.formula, id: formulaId }} />
       </div>

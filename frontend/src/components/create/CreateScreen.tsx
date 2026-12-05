@@ -99,6 +99,27 @@ export default function CreateScreen() {
   const activeUnit = useCreate((s) => s.activeUnit);
   const panelOpen = useCreate((s) => s.panelOpen);
   const tasksOpen = useCreate((s) => s.tasksOpen);
+  const screen = useRef<HTMLDivElement>(null);
+  const center = useRef<HTMLElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const settingsOpener = useRef<HTMLElement | null>(null);
+  const lastFocused = useRef<HTMLElement | null>(null);
+  const wasPanelOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasPanelOpen.current === panelOpen) return;
+    wasPanelOpen.current = panelOpen;
+    const panel = screen.current?.querySelector(":scope > .cr-panel");
+    if (!panel || modalOpen()) return;
+    const active = document.activeElement;
+    if (panelOpen) {
+      settingsOpener.current = lastFocused.current;
+      if (!panel.contains(active)) panel.querySelector<HTMLButtonElement>(".cr-panel-head > button:last-child")?.focus();
+    } else if (panel.contains(active) || (active === document.body && panel.contains(lastFocused.current))) {
+      const opener = settingsOpener.current;
+      if (opener?.isConnected && !opener.closest("[inert], [hidden]") && !opener.matches(":disabled")) opener.focus();
+      else settingsButton.current?.focus();
+    }
+  }, [panelOpen]);
   const mode = useCreate((s) => s.mode);
   const viewing = useCreate((s) => s.viewing);
   const viewingCompare = useCreate((s) => s.viewingCompare);
@@ -156,6 +177,17 @@ export default function CreateScreen() {
   if (preview !== null && preview !== previewKey) setPreview(null);
   const showResult = preview !== null && preview === previewKey;
   const showCanvas = (canvasTab || canvasOpening) && !showResult;
+  const gridOnStage = !showCanvas && gridShown !== null;
+  useLayoutEffect(() => {
+    const column = center.current;
+    if (!column) return;
+    const resize = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      column.toggleAttribute("data-tight-launch", width <= 400 || ((panelOpen || gridOnStage) && width <= 560));
+    });
+    resize.observe(column);
+    return () => resize.disconnect();
+  }, [gridOnStage, panelOpen]);
   useLayoutEffect(() => {
     if (previewKey === null) return;
     const toggle = (event: KeyboardEvent) => {
@@ -186,13 +218,22 @@ export default function CreateScreen() {
     mode && "editing", mode === "upscale" && "m-up", mode === "extend" && "m-out",
   ].filter(Boolean).join(" ");
   return (
-    <div className={`cr-screen ${state}`}>
+    <div ref={screen} className={`cr-screen ${state}`} onFocusCapture={(event) => {
+      if (event.target instanceof HTMLElement) lastFocused.current = event.target;
+    }} onKeyDown={(event) => {
+      if (panelOpen && event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing && !modalOpen()
+        && event.target instanceof Element && event.target.closest(".cr-panel")) {
+        event.preventDefault();
+        event.stopPropagation();
+        set({ panelOpen: false });
+      }
+    }}>
       <Strip tasks={tasks} active={gridShown ? null : activeTask} grids={grids} order={feedOrder} found={found}
         projectId={project} projectName={projectName} hiddenCount={hiddenCount} onOpenFound={(id) => {
           set({ viewing: null, viewingCompare: false });
           useFeedSearch.getState().view(id);
         }} />
-      <section className="cr-center" onDragOver={(event) => {
+      <section ref={center} className="cr-center" onDragOver={(event) => {
         if (canDropWork && !event.defaultPrevented && event.dataTransfer.types.includes(WORK_DRAG)) {
           event.preventDefault();
           event.dataTransfer.dropEffect = "copy";
@@ -202,7 +243,7 @@ export default function CreateScreen() {
         const work = event.dataTransfer.getData(WORK_DRAG);
         if (work) { event.preventDefault(); openCanvasWork(work); }
       }}>
-        <button type="button" className="cr-chip cr-edge" aria-expanded={panelOpen} inert={panelOpen} onClick={() => set({ panelOpen: true })}><SlidersHorizontal size={16} />{t("create.settings")}</button>
+        <button ref={settingsButton} type="button" className="cr-chip cr-edge" aria-expanded={panelOpen} inert={panelOpen} onClick={() => set({ panelOpen: true })}><SlidersHorizontal size={16} />{t("create.settings")}</button>
         <LayoutTabs />
         {loadError && <div className="cr-failure">{loadError}</div>}
         <BatchBar tasks={tasks} order={feedOrder} found={found} />
@@ -212,7 +253,9 @@ export default function CreateScreen() {
         {!showCanvas && (gridShown ? <GridStage id={gridShown} /> : (
           <>
             <Stage task={task} unit={unit} />
-            <Actions task={task} unit={unit} />
+            <div className="cr-stage-actions">
+              <Actions task={task} unit={unit} />
+            </div>
           </>
         ))}
         <InstallTrouble />

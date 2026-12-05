@@ -3,12 +3,12 @@
 .pf-bar .cr-icon { width: 32px; height: 32px; }
 .pf-bar .pf-sp { flex: 1; }
 .pf-bar .cr-icon.on { color: var(--color-accent); }
-.pf { position: relative; border-radius: 8px; transition: box-shadow var(--base) var(--out); }
+.pf { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: 8px; transition: box-shadow var(--base) var(--out); }
 .pf.lit { animation: pf-lit 900ms var(--out); }
 @keyframes pf-lit { 0% { box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-accent) 30%, transparent); } 100% { box-shadow: 0 0 0 4px transparent; } }
-.pf-back { position: absolute; inset: 0; overflow: hidden; pointer-events: none; color: var(--color-text); font: 15px/1.5 var(--font-ui); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pf-back { position: absolute; inset: 0; grid-area: 1 / 1; overflow: hidden; pointer-events: none; color: var(--color-text); font: 15px/1.5 var(--font-ui); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pf-back > div { will-change: transform; }
-.cr-composer .pf textarea { position: relative; display: block; color: transparent; background: transparent; overflow-y: auto; min-height: 48px; max-height: 240px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0; scrollbar-width: none; }
+.cr-composer .pf textarea { position: relative; display: block; grid-area: 1 / 1; color: transparent; background: transparent; overflow-y: auto; min-height: 48px; max-height: 240px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0; scrollbar-width: none; }
 .cr-composer .pf textarea::selection { background: color-mix(in oklab, var(--color-accent) 35%, transparent); color: transparent; }
 .cr-composer .pf textarea::placeholder { color: var(--color-muted); }
 .pf-comment { color: var(--color-muted); }
@@ -86,8 +86,6 @@
 .st-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 
 @media (max-height: 800px) {
-  .cr-composer .pf { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .cr-composer .pf textarea { grid-area: 1 / 1; max-height: 72px; }
-  .cr-composer .pf-back { grid-area: 1 / 1; }
+  .cr-composer .pf textarea { max-height: 72px; }
   .cr-composer .pf-avoid textarea { max-height: 64px; }
 }

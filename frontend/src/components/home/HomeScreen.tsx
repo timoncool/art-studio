@@ -78,6 +78,8 @@ function HomeStart() {
   const unopened = useProjects((s) => s.unopened);
   const setSection = useStore((s) => s.setSection);
   const box = useRef<HTMLTextAreaElement>(null);
+  const [field, setField] = useState<HTMLTextAreaElement | null>(null);
+  const launchButton = useRef<HTMLButtonElement>(null);
   const [shaking, setShaking] = useState(false);
   const [starting, setStarting] = useState(false);
   const started = useRef<string | null>(null);
@@ -125,7 +127,7 @@ function HomeStart() {
     }
   };
   const onKey = (event: KeyboardEvent) => {
-    if (document.querySelector('[aria-modal="true"]')) return;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || document.querySelector('[aria-modal="true"]')) return;
     const ahead = pressed(event, "create-first");
     if (ahead || pressed(event, "prompt-create") || pressed(event, "create-go")) {
       event.preventDefault();
@@ -166,16 +168,19 @@ function HomeStart() {
           : <div className="cr-kick">{runMode ? t(`home.kicker.${modeKicker(runMode)}`) : ""}</div>}
         <h1 className="hm-title">{t("home.title")}</h1>
         <div className={`cr-composer hm-ask${shaking ? " shake" : ""}`} onKeyDown={onKey} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
-          <PromptBlock boxRef={box} model={model} mode={false} value={prompt} placeholder={t("create.placeholder")} onChange={(text) => set({ prompt: text })} />
-          <ReferencesHost box={box} model={model} />
+          <PromptBlock boxRef={box} onFieldChange={setField} model={model} mode={false} value={prompt} placeholder={t("create.placeholder")} onChange={(text) => set({ prompt: text })} />
+          <ReferencesHost field={field} model={model} />
           {submitError && <div className="cr-failure">{submitError}</div>}
           {loadError && <div className="cr-failure">{loadError}</div>}
-          <ProblemList launch={launch} />
+          <ProblemList launch={{ ...launch, closeList: () => {
+            if (document.activeElement?.closest(".cr-problems")) launchButton.current?.focus({ preventScroll: true });
+            launch.closeList();
+          } }} />
           <div className="cr-row">
             <ReferenceButton />
             <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.dictation")}><Mic size={16} /></button>
             <span className="cr-grow" />
-            <button type="button" className={`cr-main${launch.stops.length ? " off" : ""}`} disabled={starting || submitting} aria-label={launch.name}
+            <button ref={launchButton} type="button" className={`cr-main${launch.stops.length ? " off" : ""}`} disabled={starting || submitting} aria-label={launch.name}
               aria-expanded={launch.stops.length ? launch.listOpen : undefined} onClick={(event) => void go(event.shiftKey)}>
               <span>{launch.label}</span>
             </button>

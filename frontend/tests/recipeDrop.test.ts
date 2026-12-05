@@ -1,11 +1,12 @@
 import { crc32, deflateSync } from "node:zlib";
-import { act, createElement, useRef } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 import { art, type ModelCard } from "../src/lib/art";
 import { useCreate } from "../src/components/create/createStore";
+import HomeScreen from "../src/components/home/HomeScreen";
 import { setCurrentProjectId } from "../src/components/projects/current";
 import ReferencesHost from "../src/components/create/sections/references/Host";
 import { useReferences } from "../src/components/create/sections/references/store";
@@ -125,7 +126,7 @@ describe("PNG dropped on the Create prompt", () => {
   };
   const fileOf = (source: Blob) => new File([source], "work.png", { type: "image/png" });
 
-  async function mounted(run: (drop: (file: File, work?: string) => void) => Promise<void>) {
+  async function mounted(run: (drop: (file: File, work?: string) => void) => Promise<void>, screen: "Create" | "Home" = "Create") {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     useCreate.setState(useCreate.getInitialState(), true);
     useCreate.setState({ models: [model], modelId: model.id, prompt: "Current draft" });
@@ -134,16 +135,18 @@ describe("PNG dropped on the Create prompt", () => {
     await i18n.init({ lng: "en", resources: { en: { translation: en } } });
 
     function Composer() {
-      const box = useRef<HTMLTextAreaElement>(null);
+      const [field, setField] = useState<HTMLTextAreaElement | null>(null);
       return createElement("div", { className: "cr-composer" },
-        createElement("textarea", { ref: box }),
-        createElement(ReferencesHost, { box, model }),
+        createElement("textarea", { ref: setField }),
+        createElement(ReferencesHost, { field, model }),
       );
     }
     const mount = document.body.appendChild(document.createElement("div"));
     const root = createRoot(mount);
     try {
-      act(() => root.render(createElement(I18nextProvider, { i18n }, createElement(Composer))));
+      if (screen === "Home") vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(() => {}));
+      const Screen = screen === "Home" ? HomeScreen : Composer;
+      act(() => root.render(createElement(I18nextProvider, { i18n }, createElement(Screen))));
       await run((file, work) => {
         const transfer = new Event("drop", { bubbles: true, cancelable: true });
         Object.defineProperty(transfer, "dataTransfer", { value: {
@@ -159,7 +162,7 @@ describe("PNG dropped on the Create prompt", () => {
     }
   }
 
-  it("restores native settings and the exact seed once without a reference upload", async () => {
+  it.each(["Create", "Home"] as const)("restores native settings and the exact seed once on %s without a reference upload", async (screen) => {
     await mounted(async (drop) => {
       const upload = vi.spyOn(art, "addInput");
       const recall = vi.spyOn(useCreate.getState(), "recallRecipe");
@@ -168,7 +171,7 @@ describe("PNG dropped on the Create prompt", () => {
       expect(useCreate.getState()).toMatchObject({ prompt: recipe.prompt, modelId: "mock", steps: "20", guidance: "3.5", seed: "0", seedMode: "locked" });
       expect(useReferences.getState().slots).toEqual([]);
       expect(upload).not.toHaveBeenCalled();
-    });
+    }, screen);
   });
 
   it("keeps the reference upload behavior for ordinary PNG files", async () => {

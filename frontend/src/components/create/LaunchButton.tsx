@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowRight, Check, ChevronDown, Dices, Expand, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
+import { modalOpen } from "../../lib/modal";
 import { Tip } from "../Hint";
 import { useCreate } from "./createStore";
 import { buttonMenu, countdown, ownsRecipe, remaining, requiredAction, span, type MenuEntry } from "./launch";
@@ -15,21 +16,14 @@ import { useNow, type Launch } from "./useLaunch";
 export function ProblemList({ launch }: { launch: Launch }) {
   const { t } = useTranslation();
   const { listOpen, closeList } = launch;
-  useEffect(() => {
-    if (!listOpen) return;
-    const escape = (event: KeyboardEvent) => {
-      // an overlay above the composer takes its own Escape first
-      if (event.key !== "Escape" || document.querySelector('[aria-modal="true"]')) return;
-      event.stopPropagation();
-      closeList();
-    };
-    window.addEventListener("keydown", escape, true);
-    return () => window.removeEventListener("keydown", escape, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listOpen]);
   if (!listOpen) return null;
   return (
-    <div className="cr-problems" role="group" aria-label={t("create.launch.problemList")}>
+    <div className="cr-problems" role="group" aria-label={t("create.launch.problemList")} onKeyDown={(event) => {
+      if (event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented || modalOpen()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeList();
+    }}>
       <div className="cr-problems-head">
         <TriangleAlert size={15} aria-hidden="true" />
         <b>{t("create.launch.problemList")}</b>
@@ -82,10 +76,13 @@ function ModeMenu({ off }: { off: boolean }) {
   useKeymap();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const away = (event: MouseEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented && !modalOpen()) setOpen(false);
+    };
     window.addEventListener("mousedown", away);
     window.addEventListener("keydown", escape);
     return () => { window.removeEventListener("mousedown", away); window.removeEventListener("keydown", escape); };
@@ -113,8 +110,15 @@ function ModeMenu({ off }: { off: boolean }) {
   };
   return (
     // Escape inside the menu closes the menu only: the composer's own Escape would also leave the mode
-    <span className="cr-more" ref={box} onKeyDown={(event) => { if (open && event.key === "Escape") { event.stopPropagation(); setOpen(false); } }}>
+    <span className="cr-more" ref={box} onKeyDown={(event) => {
+      if (!open || event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented || modalOpen()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      trigger.current?.focus({ preventScroll: true });
+      setOpen(false);
+    }}>
       <button
+        ref={trigger}
         type="button" className={`cr-caret${off ? " off" : ""}`} title={t("create.launch.modeMenu")} aria-label={t("create.launch.modeMenu")}
         aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
       >

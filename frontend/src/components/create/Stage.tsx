@@ -27,7 +27,7 @@ const TOOLS = [
 function Tools() {
   const { t } = useTranslation();
   return (
-    <div className="cr-tools" role="toolbar" aria-orientation="vertical" aria-label={t("create.tools")}>
+    <div className="cr-tools" role="toolbar" aria-orientation="vertical" aria-label={t("create.tools")} tabIndex={-1}>
       {TOOLS.map(([key, Icon]) => (
         <button key={key} type="button" className="cr-tool" disabled aria-label={t(`create.tool.${key}`)} title={t("create.soon")}><Icon size={16} /></button>
       ))}
@@ -255,7 +255,7 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
     );
   }
   return (
-    <div className="cr-hero" onDragOver={over} onDrop={drop}>
+    <div className={unit ? "cr-hero" : "cr-hero cr-hero-empty"} onDragOver={over} onDrop={drop}>
       {!unit && <Empty />}
       {activity && busy && !finished && (
         <>
