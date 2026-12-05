@@ -309,7 +309,7 @@ impl Projects {
         picture: impl FnMut(usize) -> Result<Vec<u8>, ProjectError>,
     ) -> Result<Brought, ProjectError> {
         let mut made = Vec::new();
-        let settled = self.create_locked(Some(&name), |dir, project| {
+        let settled: Result<_, ProjectError> = self.create_locked(Some(&name), |dir, project| {
             let mut budget = CANVAS_BYTES_MAX;
             for (hash, dimensions) in canvas_assets(source)? {
                 let canvas_source = canvas_source.ok_or_else(|| ProjectError::ArchiveInvalid(canvas_entry(hash)))?;

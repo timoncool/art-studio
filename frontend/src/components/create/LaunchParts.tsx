@@ -21,7 +21,7 @@ export function StrengthField() {
   const { t, i18n } = useTranslation();
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
   const kept = useKept((s) => model && s.defaults[model.id]);
-  const steps = useCreate((s) => model ? settingsPart(s, model, kept).steps ?? model.defaults.steps : undefined);
+  const steps = useCreate((s) => model?.defaults ? settingsPart(s, model, kept).steps ?? model.defaults.steps : undefined);
   const max = refineMax(model);
   const strength = useCreate((s) => s.strength);
   const shown = heldStrength(strength, model);

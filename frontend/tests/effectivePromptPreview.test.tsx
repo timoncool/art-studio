@@ -45,9 +45,9 @@ it("shows the service's exact effective text without editing the draft or accept
         const ask = JSON.parse(init.body as string) as PromptAsk;
         requests.push(ask);
         switch (requests.length) {
-          case 1: return Response.json({ prompt: initial, seed: ask.seed });
+          case 1: return Response.json({ prompt: initial, seed: ask.seed, style_ranges: { prompt: [[0, 8], [18, 27]], negative: [] } });
           case 2: return delayed;
-          case 3: return Response.json({ prompt: live, seed: ask.seed });
+          case 3: return Response.json({ prompt: live, seed: ask.seed, style_ranges: { prompt: [[0, 8]], negative: [] } });
         }
       }
     }
