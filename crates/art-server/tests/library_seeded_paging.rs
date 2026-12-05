@@ -1,4 +1,5 @@
 use std::cmp::Reverse;
+use std::path::Path;
 
 use art_server::{build_router, AppState};
 use axum::{
@@ -6,6 +7,7 @@ use axum::{
     http::{header, Method, Request, StatusCode},
     Router,
 };
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
@@ -16,12 +18,16 @@ const WORK_IDS: [&str; 9] = ["oak", "birch", "érable", "pine", "cedar", "ash", 
 const RANDOM: &str = "/works?sort=random&random_seed=305419896&limit=2";
 
 async fn request(router: &Router, method: Method, uri: &str, body: Option<Value>, expected: StatusCode) -> Value {
+    request_raw(router, method, uri, body.map(|value| value.to_string()), expected).await
+}
+
+async fn request_raw(router: &Router, method: Method, uri: &str, body: Option<String>, expected: StatusCode) -> Value {
     let request = Request::builder()
         .method(method)
         .uri(uri)
         .header(header::HOST, "127.0.0.1:8798")
         .header(header::CONTENT_TYPE, "application/json")
-        .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+        .body(body.map_or_else(Body::empty, Body::from))
         .unwrap();
     let response = router.clone().oneshot(request).await.unwrap();
     let status = response.status();
@@ -39,6 +45,48 @@ async fn mcp(router: &Router, arguments: Value) -> Value {
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": { "name": "works_list", "arguments": arguments },
     })), StatusCode::OK).await["result"].clone()
+}
+
+#[tokio::test]
+async fn raw_mcp_rejects_repeated_color_arguments_for_either_tool() {
+    let (_root, router, _db) = fixture().await;
+    for name in ["works_list", "works_duplicates_list"] {
+        for (field, arguments) in [
+            ("color", r##"{"color":false,"col\u006fr":"#FF0000"}"##),
+            ("color_distance", r##"{"color":"#FF0000","color_distance":101,"color_distance":24}"##),
+            ("color", r##"{"color":"#FF0000","color":"#FF0000"}"##),
+        ] {
+            let body = format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{name}","arguments":{arguments}}}}}"#);
+            let reply = request_raw(&router, Method::POST, "/mcp", Some(body), StatusCode::OK).await;
+            assert_eq!(reply["result"]["isError"], true, "{reply}");
+            let error: Value = serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+            assert_eq!(error, json!({"error":"bad_works_parameter", "detail": format!("{field}: one value")}));
+        }
+    }
+}
+
+#[tokio::test]
+async fn raw_mcp_batch_rejects_only_the_repeated_color_call_in_execution_order() {
+    let (_root, router, _db) = fixture().await;
+    for keep_going in [true, false] {
+        let body = format!(r##"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{
+            "name":"studio_batch","arguments":{{"keep_going":{keep_going},"calls":[
+                {{"name":"works_list","arguments":{{"model":"mock","limit":1}}}},
+                {{"name":"works_list","arguments":{{"color":"#000000","color":"#FF0000"}}}},
+                {{"name":"works_list","arguments":{{"model":"other","limit":1}}}}
+            ]}}}}}}"##);
+        let reply = request_raw(&router, Method::POST, "/mcp", Some(body), StatusCode::OK).await;
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        let calls = reply["result"]["structuredContent"]["calls"].as_array().unwrap();
+        assert_eq!(calls.len(), if keep_going { 3 } else { 2 });
+        assert_eq!(ids(&calls[0]["result"]).collect::<Vec<_>>(), ["spruce"]);
+        assert!(calls[1].get("result").is_none());
+        let error: Value = serde_json::from_str(calls[1]["error"].as_str().unwrap()).unwrap();
+        assert_eq!(error, json!({"error":"bad_works_parameter","detail":"color: one value"}));
+        if keep_going {
+            assert_eq!(ids(&calls[2]["result"]).collect::<Vec<_>>(), ["willow"]);
+        }
+    }
 }
 
 fn generation_seed(index: usize) -> i64 {
@@ -198,4 +246,292 @@ async fn seeded_result_pages_match_through_rest_and_mcp() {
         "sort": "random", "random_seed": 9, "limit": 2, "cursor": cursor,
     })).await;
     assert_eq!(refusal["isError"], true, "{refusal}");
+}
+
+fn managed_png(id: &str, rgba: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut bytes, (rgba.len() / 4) as u32, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.add_itxt_chunk("art-studio".into(), json!({ "id": id }).to_string()).unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(rgba).unwrap();
+        writer.finish().unwrap();
+    }
+    bytes
+}
+
+fn legacy_color_work(db: &Connection, dir: &Path, id: &str, project: &str, rgba: &[u8]) {
+    let relative = format!("2026-12-01/{id}.png");
+    std::fs::write(dir.join(&relative), managed_png(id, rgba)).unwrap();
+    let n: i64 = db.query_row(
+        "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, project)
+         VALUES (?1, 1, ?2, ?3, 1, 'river', 'create', 'mock', 42, ?4) RETURNING n",
+        params![id, relative, (rgba.len() / 4) as i64, project], |row| row.get(0),
+    ).unwrap();
+    db.execute("INSERT INTO works_text (rowid, prompt, negative) VALUES (?1, 'river', 'cloud')", [n]).unwrap();
+}
+
+fn tool_error(result: &Value) -> Value {
+    assert_eq!(result["isError"], true, "{result}");
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn color_matches_visible_weighted_means_and_filters_pages_and_facets_in_both_transports() {
+    let (root, router, db) = fixture().await;
+    let dir = root.path().join("data/works");
+    std::fs::create_dir_all(dir.join("2026-12-01")).unwrap();
+    legacy_color_work(&db, &dir, "partial", "local", &[255, 0, 0, 96, 0, 0, 0, 0]);
+    legacy_color_work(&db, &dir, "invisible", "local", &[255, 0, 0, 0, 0, 0, 0, 0]);
+    legacy_color_work(&db, &dir, "solid", "local", &[255, 0, 0, 255]);
+    legacy_color_work(&db, &dir, "mixed", "local", &[240, 0, 0, 240, 255, 0, 0, 16, 0, 0, 0, 0]);
+    legacy_color_work(&db, &dir, "blue", "local", &[0, 0, 255, 255]);
+    legacy_color_work(&db, &dir, "facet-only", "local", &[0, 255, 0, 96]);
+    db.execute("UPDATE works SET model = 'alternate' WHERE id = 'facet-only'", []).unwrap();
+    legacy_color_work(&db, &dir, "sixth", "local", &[
+        255, 0, 0, 96, 255, 0, 0, 96, 0, 255, 0, 255, 0, 0, 255, 255,
+        255, 255, 0, 255, 255, 0, 255, 255, 0, 255, 255, 255,
+    ]);
+    legacy_color_work(&db, &dir, "other-red", "other", &[255, 0, 0, 255]);
+
+    let filter = "/works?project=local&facets=1&color=%23FF0000&color_distance=0&limit=1";
+    let mut args = json!({ "project": "local", "facets": true, "color": "#FF0000", "color_distance": 0, "limit": 1 });
+    let first = get(&router, filter, StatusCode::OK).await;
+    assert_eq!(ids(&first).collect::<Vec<_>>(), ["solid"]);
+    assert_eq!(first["facets"]["total"], 2);
+    assert_eq!(first["facets"]["project"], json!([{ "value": "local", "count": 2 }]));
+    assert_eq!(mcp(&router, args.clone()).await["structuredContent"], first);
+    args["before"] = first["next"].clone();
+    let second = get(&router, &format!("{filter}&before={}", args["before"]), StatusCode::OK).await;
+    assert_eq!(ids(&second).collect::<Vec<_>>(), ["partial"]);
+    assert_eq!(mcp(&router, args).await["structuredContent"], second);
+
+    let facet_only = get(&router, "/works?project=local&q=cloud&model=mock&facets=1&color=%2300FF00&color_distance=0", StatusCode::OK).await;
+    assert_eq!(facet_only["facets"]["total"], 0);
+    assert_eq!(facet_only["facets"]["model"], json!([{ "value": "alternate", "count": 1 }]));
+    assert_eq!(mcp(&router, json!({
+        "project": "local", "q": "cloud", "model": "mock", "facets": true,
+        "color": "#00FF00", "color_distance": 0,
+    })).await["structuredContent"], facet_only);
+
+    for (hex, distance, expected) in [("F10000", 1, &["mixed"][..]), ("000000", 0, &[][..])] {
+        let page = get(&router, &format!("/works?project=local&color=%23{hex}&color_distance={distance}"), StatusCode::OK).await;
+        assert_eq!(ids(&page).collect::<Vec<_>>(), expected);
+        assert_eq!(mcp(&router, json!({ "project": "local", "color": format!("#{hex}"), "color_distance": distance })).await["structuredContent"], page);
+    }
+    let transparent: String = db.query_row("SELECT color_palette FROM works WHERE id = 'invisible'", [], |row| row.get(0)).unwrap();
+    assert_eq!(transparent, "[]");
+
+    for (suffix, args) in [
+        ("color=%23f00", json!({ "color": "#f00" })),
+        ("color_distance=24", json!({ "color_distance": 24 })),
+        ("color=%23FF0000&color_distance=101", json!({ "color": "#FF0000", "color_distance": 101 })),
+        ("color=%23FF0000&color_distance=24.5", json!({ "color": "#FF0000", "color_distance": 24.5 })),
+    ] {
+        let refusal = get(&router, &format!("/works?{suffix}"), StatusCode::BAD_REQUEST).await;
+        assert_eq!(refusal["error"], "bad_works_parameter");
+        assert_eq!(tool_error(&mcp(&router, args).await), refusal);
+    }
+    for suffix in ["color=%23FF0000&color=%23FF0000", "color=%23FF0000&color_distance=0&color_distance=0"] {
+        assert_eq!(get(&router, &format!("/works?{suffix}"), StatusCode::BAD_REQUEST).await["error"], "bad_works_parameter");
+    }
+    for args in [json!({ "color": ["#FF0000", "#FF0000"] }), json!({ "color": "#FF0000", "color_distance": "24" })] {
+        assert_eq!(tool_error(&mcp(&router, args).await)["error"], "bad_works_parameter");
+    }
+
+    let random = format!("{RANDOM}&project=local&color=%23FF0000");
+    let head = get(&router, &random, StatusCode::OK).await;
+    let cursor = head["next_cursor"].as_str().unwrap();
+    let tail = get(&router, &format!("{random}&color_distance=48&cursor={cursor}"), StatusCode::OK).await;
+    assert_eq!(mcp(&router, json!({ "project": "local", "sort": "random", "random_seed": 0x1234_5678u32,
+        "limit": 2, "color": "#ff0000", "cursor": cursor })).await["structuredContent"], tail);
+    let mismatch = get(&router, &format!("{random}&color_distance=47&cursor={cursor}"), StatusCode::CONFLICT).await;
+    assert_eq!(mismatch["error"], "works_cursor_mismatch");
+}
+
+#[tokio::test]
+async fn schema_six_seven_and_eight_preserve_the_old_cursor_and_durable_color_progress() {
+    const FILTER: &str = "/works?project=local&q=cloud&color=%23FF0000&color_distance=0&facets=1&limit=1";
+    let args = json!({ "project": "local", "q": "cloud", "color": "#FF0000", "color_distance": 0, "facets": true, "limit": 1 });
+    let red = [255, 0, 0, 96];
+    for (from, first_via_mcp) in [(6, false), (7, false), (8, false), (8, true)] {
+        let root = tempfile::tempdir().unwrap();
+        let db_file = root.path().join("data/library.db");
+        let dir = root.path().join("data/works");
+        let router = build_router(AppState::new(root.path()));
+        get(&router, "/works", StatusCode::OK).await;
+        drop(router);
+        let db = Connection::open(&db_file).unwrap();
+        db.execute_batch(
+            "DROP TRIGGER color_work_insert; DROP TRIGGER color_work_delete;
+             DROP TRIGGER color_work_selectors; DROP TRIGGER color_work_palette;
+             DROP TABLE color_changes; DROP TABLE color_scopes; DROP TABLE color_members;
+             DROP INDEX works_uncolored; DROP INDEX works_uncolored_project;
+             ALTER TABLE works DROP COLUMN color_palette;
+             ALTER TABLE works DROP COLUMN color_error;",
+        ).unwrap();
+        if from < 8 {
+            db.execute_batch(
+                "DROP INDEX works_sort_rating; DROP INDEX works_sort_name; DROP INDEX works_sort_size;
+                 DROP INDEX works_sort_last_viewed; ALTER TABLE works DROP COLUMN last_viewed_at;",
+            ).unwrap();
+        }
+        if from < 7 {
+            db.execute_batch("DROP INDEX works_pending_fingerprint_id; DROP INDEX works_pending_fingerprint_project_id;").unwrap();
+        }
+        db.pragma_update(None, "user_version", from).unwrap();
+
+        let count: usize = if from == 8 { 161 } else { 33 };
+        std::fs::create_dir_all(dir.join("2026-12-01")).unwrap();
+        legacy_color_work(&db, &dir, "bad", "local", &red);
+        for number in 1..count {
+            legacy_color_work(&db, &dir, &format!("row{number:04}"), "local", &red);
+        }
+        legacy_color_work(&db, &dir, "unrelated", "other", &red);
+        let bad_file = dir.join("2026-12-01/bad.png");
+        std::fs::write(&bad_file, b"corrupt PNG").unwrap();
+        std::fs::remove_file(dir.join("2026-12-01/unrelated.png")).unwrap();
+        let digest = "a".repeat(64);
+        db.execute("UPDATE works SET exact_pixel_digest = ?1 WHERE id IN ('bad', 'row0001')", [&digest]).unwrap();
+        if from == 8 {
+            db.execute("UPDATE works SET last_viewed_at = 123 WHERE id = 'bad'", []).unwrap();
+        }
+
+        let mut old_order = db.prepare("SELECT id, n FROM works WHERE project = 'local'").unwrap()
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+            .unwrap().map(|row| {
+                let (id, n) = row.unwrap();
+                let input = [8u32.to_be_bytes().as_slice(), id.as_bytes()].concat();
+                let hash = Sha256::digest(input);
+                let rank: [u8; 8] = hash[..8].try_into().unwrap();
+                (rank, Reverse(n), id)
+            }).collect::<Vec<_>>();
+        old_order.sort_unstable();
+        let (rank, Reverse(boundary), _) = &old_order[0];
+        let legacy_scope = Sha256::digest(
+            br#"[8," WHERE purpose IS NULL AND n IN (SELECT rowid FROM works_text WHERE works_text MATCH ?) AND project = ?",["\"cloud\"*","local"]]"#,
+        );
+        let cursor = URL_SAFE_NO_PAD.encode([
+            &[1], legacy_scope.as_slice(), rank.as_slice(), boundary.to_be_bytes().as_slice(),
+        ].concat());
+        drop(db);
+
+        let router = build_router(AppState::new(root.path()));
+        let random = "/works?project=local&q=cloud&sort=random&random_seed=8&limit=1";
+        let head = get(&router, random, StatusCode::OK).await;
+        assert_eq!(head["next_cursor"], cursor);
+        assert_eq!(ids(&head).collect::<Vec<_>>(), [old_order[0].2.as_str()]);
+        let first = if first_via_mcp {
+            tool_error(&mcp(&router, args.clone()).await)
+        } else {
+            get(&router, FILTER, StatusCode::CONFLICT).await
+        };
+        let diagnostic = json!([{ "id": "bad", "code": "not_a_picture", "retryable": true }]);
+        assert_eq!(first["error"], "color_index_pending");
+        let discovered = count <= 128;
+        assert_eq!(first["indexing"], json!({
+            "scope_complete": discovered,
+            "pending": discovered.then_some(count - 32), "failed": discovered.then_some(1),
+            "complete": false, "examined": 32, "errors": diagnostic,
+        }));
+        for field in ["works", "facets", "next_cursor"] {
+            assert!(first.get(field).is_none());
+        }
+        drop(router);
+
+        let router = build_router(AppState::new(root.path()));
+        let next = get(&router, &format!("{random}&cursor={cursor}"), StatusCode::OK).await;
+        assert_eq!(ids(&next).collect::<Vec<_>>(), [old_order[1].2.as_str()]);
+        assert_eq!(mcp(&router, json!({
+            "project": "local", "q": "cloud", "sort": "random", "random_seed": 8, "limit": 1, "cursor": cursor
+        })).await["structuredContent"], next);
+        let db = Connection::open(&db_file).unwrap();
+        let backup = Connection::open_with_flags(
+            db_file.with_file_name(format!("library.db.schema-{from}.bak")),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        ).unwrap();
+        assert_eq!(backup.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), from);
+        assert_eq!(db.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 9);
+        assert_eq!(db.query_row("SELECT COUNT(color_palette) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 31);
+        let viewed: Option<i64> = db.query_row("SELECT last_viewed_at FROM works WHERE id = 'bad'", [], |row| row.get(0)).unwrap();
+        assert_eq!(viewed, (from == 8).then_some(123));
+        let readiness = get(&router, "/works/duplicates/readiness?project=local&limit=1", StatusCode::OK).await;
+        assert_eq!(readiness, json!({ "remaining": 1, "has_more": true }));
+        let exact = get(&router, "/works/duplicates?project=local", StatusCode::OK).await;
+        assert_eq!(exact["groups"][0]["digest"], digest);
+        assert_eq!(exact["groups"][0]["work_ids"], json!(["bad", "row0001"]));
+
+        let mut untouched = count - 32;
+        while untouched != 0 {
+            let indexed = untouched.min(32);
+            let retry = if indexed < 32 { 1 } else { 0 };
+            untouched -= indexed;
+            let reply = tool_error(&mcp(&router, args.clone()).await);
+            assert_eq!(reply["error"], if untouched > 0 { "color_index_pending" } else { "color_index_failed" });
+            assert_eq!(reply["indexing"], json!({
+                "scope_complete": true, "pending": untouched, "failed": 1, "examined": indexed + retry,
+                "complete": false, "errors": diagnostic,
+            }));
+        }
+        let failure = get(&router, FILTER, StatusCode::CONFLICT).await;
+        assert_eq!(failure["indexing"]["examined"], 1);
+        assert_eq!(tool_error(&mcp(&router, args.clone()).await), failure);
+        std::fs::write(&bad_file, managed_png("bad", &red)).unwrap();
+        let complete = get(&router, FILTER, StatusCode::OK).await;
+        assert_eq!(complete["facets"]["total"], count);
+        assert_eq!(mcp(&router, args.clone()).await["structuredContent"], complete);
+        assert_eq!(get(&router, "/works/duplicates?project=local&color=%23FF0000", StatusCode::OK).await, exact);
+        let unrelated_untouched: bool = db.query_row(
+            "SELECT color_error IS NULL AND color_palette IS NULL FROM works WHERE id = 'unrelated'", [], |row| row.get(0),
+        ).unwrap();
+        assert!(unrelated_untouched);
+    }
+}
+
+#[tokio::test]
+async fn color_retries_rotate_and_overlapping_scopes_reconcile_repairs_and_filter_changes() {
+    let (root, router, db) = fixture().await;
+    let dir = root.path().join("data/works");
+    std::fs::create_dir_all(dir.join("2026-12-01")).unwrap();
+    let red = [255, 0, 0, 96];
+    for number in 0..65 {
+        let id = format!("broken{number:02}");
+        legacy_color_work(&db, &dir, &id, "local", &red);
+        std::fs::remove_file(dir.join(format!("2026-12-01/{id}.png"))).unwrap();
+    }
+    let broad = "/works?project=local&color=%23FF0000";
+    for (pending, failed) in [(33, 32), (1, 64), (0, 65)] {
+        let reply = get(&router, broad, StatusCode::CONFLICT).await;
+        assert_eq!(reply["indexing"]["scope_complete"], true);
+        assert_eq!(reply["indexing"]["pending"], pending);
+        assert_eq!(reply["indexing"]["failed"], failed);
+        assert_eq!(reply["indexing"]["examined"], 32);
+        assert_eq!(reply["indexing"]["errors"].as_array().unwrap().len(), 32);
+    }
+
+    db.execute("UPDATE works SET model = 'rare' WHERE id = 'broken64'", []).unwrap();
+    let narrow = "/works?project=local&model=rare&color=%23FF0000";
+    let refusal = get(&router, narrow, StatusCode::CONFLICT).await;
+    assert_eq!(refusal["indexing"]["errors"], json!([
+        { "id": "broken64", "code": "work_file_missing", "retryable": true },
+    ]));
+
+    for number in [63, 64] {
+        let id = format!("broken{number:02}");
+        std::fs::write(dir.join(format!("2026-12-01/{id}.png")), managed_png(&id, &red)).unwrap();
+    }
+    let still_failed = get(&router, broad, StatusCode::CONFLICT).await;
+    assert_eq!(still_failed["indexing"]["failed"], 65);
+    let after = get(&router, broad, StatusCode::CONFLICT).await;
+    assert_eq!(after["indexing"]["failed"], 63);
+    let repaired = get(&router, narrow, StatusCode::OK).await;
+    assert_eq!(ids(&repaired).collect::<Vec<_>>(), ["broken64"]);
+
+    db.execute("UPDATE works SET model = 'rare' WHERE id = 'broken00'", []).unwrap();
+    let refusal = get(&router, narrow, StatusCode::CONFLICT).await;
+    assert_eq!(refusal["indexing"]["scope_complete"], true);
+    assert_eq!(refusal["indexing"]["failed"], 1);
+    assert_eq!(refusal["indexing"]["errors"][0]["id"], "broken00");
 }

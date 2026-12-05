@@ -550,7 +550,18 @@ mod tests {
         let works = data.join("works");
         let conn = index::open(data, &works).unwrap();
         conn.execute_batch(
-            "DROP INDEX works_pending_fingerprint_id;
+            "DROP TRIGGER color_work_insert;
+             DROP TRIGGER color_work_delete;
+             DROP TRIGGER color_work_selectors;
+             DROP TRIGGER color_work_palette;
+             DROP TABLE color_changes;
+             DROP TABLE color_scopes;
+             DROP TABLE color_members;
+             DROP INDEX works_uncolored;
+             DROP INDEX works_uncolored_project;
+             ALTER TABLE works DROP COLUMN color_palette;
+             ALTER TABLE works DROP COLUMN color_error;
+             DROP INDEX works_pending_fingerprint_id;
              DROP INDEX works_pending_fingerprint_project_id;
              DROP INDEX works_sort_rating;
              DROP INDEX works_sort_name;
@@ -573,6 +584,10 @@ mod tests {
                     ('c', 1, 'missing.png', 8, 8, '', 'create', 'mock', 1, 'y', NULL),
                     ('b', 1, 'missing.png', 8, 8, '', 'create', 'mock', 1, 'y', 'private');",
         ).unwrap();
+        let query = index::Query { limit: 1, project: Some("x".into()), ..Default::default() };
+        let (first, cursor) = index::list_sorted(&conn, &query, index::SortOrder::Date, None, true).unwrap();
+        assert_eq!(first[0].id, "B");
+        let cursor = cursor.unwrap();
         drop(conn);
 
         let library = Library::new(data.to_path_buf());
@@ -583,7 +598,9 @@ mod tests {
         let conn = index::open(data, &works).unwrap();
         let backup = Connection::open_with_flags(backup, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(backup.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 6);
-        assert_eq!(conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 8);
+        assert_eq!(conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 9);
+        let (second, _) = index::list_sorted(&conn, &query, index::SortOrder::Date, Some(&cursor), true).unwrap();
+        assert_eq!(second[0].id, "a");
 
         for (project, ids) in [
             (None, &["B", "a", "c"][..]),

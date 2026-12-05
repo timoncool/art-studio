@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use super::art_tools::{works_list_query_pairs, works_list_tool};
+use super::art_tools::{color_query_pairs, works_color_list_schema, works_list_query_pairs};
 use super::{get, given, post, query, Call, Tool};
 
 const FORBIDDEN_FIELDS: &[&str] = &["before", "facets", "purpose", "sort", "random_seed"];
@@ -109,7 +109,7 @@ fn validate_maintenance_args(args: &Value, backfill: bool) -> Result<(), String>
 }
 
 fn schema() -> Value {
-    let mut schema = (works_list_tool().schema)();
+    let mut schema = works_color_list_schema();
     schema["additionalProperties"] = json!(false);
     let fields = schema["properties"]
         .as_object_mut()
@@ -136,9 +136,13 @@ fn schema() -> Value {
 
 fn call(args: &Value) -> Result<Call, String> {
     let fields = args.as_object().ok_or("expected an argument object")?;
+    let color = color_query_pairs(args)?;
     let schema = schema();
     let properties = &schema["properties"];
     for (name, value) in fields {
+        if matches!(name.as_str(), "color" | "color_distance") {
+            continue;
+        }
         let property = properties
             .get(name)
             .ok_or_else(|| format!("{name}: unavailable for duplicate groups"))?;
@@ -179,6 +183,7 @@ fn call(args: &Value) -> Result<Call, String> {
         ),
     };
     let mut pairs = works_list_query_pairs(args)?;
+    pairs.extend(color);
     pairs.push(("cursor", cursor));
     get(format!("/works/duplicates{}", query(&pairs)))
 }
@@ -313,7 +318,7 @@ mod tests {
     fn duplicate_groups_inherit_work_selectors_and_encode_the_cursor() {
         let tool = tool("works_duplicates_list");
         let schema = (tool.schema)();
-        let base = (works_list_tool().schema)();
+        let base = works_color_list_schema();
         let properties = schema["properties"].as_object().unwrap();
         for (name, selector) in base["properties"].as_object().unwrap() {
             if FORBIDDEN_FIELDS.contains(&name.as_str()) {

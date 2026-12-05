@@ -198,7 +198,51 @@ fn raw_name(object: &RawObject<'_>, field: &str) -> Option<String> {
     serde_json::from_str(object.get(field)?.get()).ok()
 }
 
-fn validate_pose_calls(body: &[u8]) -> Option<PoseValidation> {
+#[derive(Default)]
+struct RawValidation {
+    pose: PoseValidation,
+    repeated_color: Option<&'static str>,
+    batch_colors: Vec<Option<&'static str>>,
+}
+
+pub(crate) fn repeated_color_error(field: &str) -> String {
+    json!({ "error": "bad_works_parameter", "detail": format!("{field}: {}", t!("works-color-single")) }).to_string()
+}
+
+fn repeated_color_argument(name: &str, arguments: Option<&RawValue>) -> Option<&'static str> {
+    use serde::de::{IgnoredAny, MapAccess, Visitor};
+
+    struct ColorFields;
+
+    impl<'de> Visitor<'de> for ColorFields {
+        type Value = Option<&'static str>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a tool argument object")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+            let mut seen = [false; 2];
+            let mut duplicate = None;
+            while let Some((key, _)) = map.next_entry::<String, IgnoredAny>()? {
+                for (index, field) in ["color", "color_distance"].into_iter().enumerate() {
+                    if key == field && std::mem::replace(&mut seen[index], true) {
+                        duplicate.get_or_insert(field);
+                    }
+                }
+            }
+            Ok(duplicate)
+        }
+    }
+
+    if !matches!(name, "works_list" | "works_duplicates_list") {
+        return None;
+    }
+    let mut deserializer = serde_json::Deserializer::from_str(arguments?.get());
+    serde::Deserializer::deserialize_map(&mut deserializer, ColorFields).ok().flatten()
+}
+
+fn validate_raw_calls(body: &[u8]) -> Option<RawValidation> {
     let message: RawObject<'_> = serde_json::from_slice(body).ok()?;
     if raw_name(&message, "method")?.as_str() != "tools/call" {
         return None;
@@ -207,20 +251,25 @@ fn validate_pose_calls(body: &[u8]) -> Option<PoseValidation> {
     let name = raw_name(&params, "name")?;
     let arguments = params.get("arguments").copied();
     if name != "studio_batch" {
-        return validate_mcp_scene(&name, arguments).map(PoseValidation::Scene);
+        return Some(RawValidation {
+            pose: validate_mcp_scene(&name, arguments).map(PoseValidation::Scene).unwrap_or_default(),
+            repeated_color: repeated_color_argument(&name, arguments),
+            ..RawValidation::default()
+        });
     }
 
     let batch: RawObject<'_> = serde_json::from_str(arguments?.get()).ok()?;
     let calls: Vec<&RawValue> = serde_json::from_str(batch.get("calls")?.get()).ok()?;
-    let errors = calls
-        .into_iter()
-        .map(|call| {
+    let (pose_errors, batch_colors) = calls.into_iter().map(|call| {
+        let validate = || {
             let call: RawObject<'_> = serde_json::from_str(call.get()).ok()?;
             let name = raw_name(&call, "name")?;
-            validate_mcp_scene(&name, call.get("arguments").copied())
-        })
-        .collect();
-    Some(PoseValidation::Batch(errors))
+            let arguments = call.get("arguments").copied();
+            Some((validate_mcp_scene(&name, arguments), repeated_color_argument(&name, arguments)))
+        };
+        validate().unwrap_or_default()
+    }).unzip();
+    Some(RawValidation { pose: PoseValidation::Batch(pose_errors), repeated_color: None, batch_colors })
 }
 
 fn calls_local_plugin_tool(params: &Value) -> bool {
@@ -243,8 +292,8 @@ pub async fn handle(Extension(api): Extension<Router>, headers: HeaderMap, body:
 
 async fn handle_message(headers: HeaderMap, body: axum::body::Bytes) -> Response {
     // The outer guard checks Host. The plugin registry also requires a local Origin before tool dispatch.
-    // Value would discard duplicate joint names before the pose routes see the arguments.
-    let pose_validation = validate_pose_calls(&body).unwrap_or_default();
+    // Value would discard duplicate argument and joint names before tool dispatch.
+    let validation = validate_raw_calls(&body).unwrap_or_default();
     let Ok(message) = serde_json::from_slice::<Value>(&body) else {
         return rpc_failure(StatusCode::BAD_REQUEST, Value::Null, -32700, "Parse error".into(), None);
     };
@@ -358,7 +407,10 @@ async fn handle_message(headers: HeaderMap, body: axum::body::Bytes) -> Response
             let Some(tool) = tools().iter().find(|tool| tool.name == name) else {
                 return rpc_error(id, -32602, format!("Unknown tool: {name}; tools/list names them all."));
             };
-            let answer = run_for_agent(tool, &args, &pose_validation).await;
+            let answer = match validation.repeated_color {
+                Some(field) => Err(repeated_color_error(field)),
+                None => run_for_agent(tool, &args, &validation.pose, &validation.batch_colors).await,
+            };
             match answer {
                 Ok(Answer::Json(value)) => tool_json_for(name, id, value),
                 Ok(Answer::Text(text)) => tool_result(id, text, None, false),

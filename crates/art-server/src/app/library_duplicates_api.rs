@@ -6,7 +6,7 @@ use axum::Json;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::json;
 
-use super::create_api::{bad_works_parameter, lost, works_query};
+use super::create_api::{bad_works_parameter, color_index_response, lost, works_color_query};
 use super::fail::Fail;
 use super::http::joined;
 use crate::{library, AppState};
@@ -63,7 +63,7 @@ fn duplicate_query(
             ));
         }
     }
-    let (mut query, _) = works_query(asked)?;
+    let (mut query, _) = works_color_query(asked)?;
     query.limit = match asked.iter().find(|(name, _)| name == "limit") {
         None => 30,
         Some((_, value)) => value
@@ -101,15 +101,16 @@ pub(super) async fn list(
     };
     let library = state.library.clone();
     match joined(
-        tokio::task::spawn_blocking(move || library.exact_duplicate_groups(&query, after.as_ref()))
+        tokio::task::spawn_blocking(move || library.query_duplicate_groups(&query, after.as_ref()))
             .await,
     ) {
-        Ok(Ok(page)) => {
+        Ok(Ok(Ok(page))) => {
             let next = page.groups.last().filter(|_| page.has_more).map(|group| {
                 URL_SAFE_NO_PAD.encode(json!([1, key, group.project, group.digest]).to_string())
             });
             Json(json!({ "groups": page.groups, "next_cursor": next })).into_response()
         }
+        Ok(Ok(Err(indexing))) => color_index_response(indexing),
         Ok(Err(error)) => lost(error),
         Err(response) => response,
     }

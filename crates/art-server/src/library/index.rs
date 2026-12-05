@@ -5,9 +5,10 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::fs::{self, File};
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
+use art_engine_api::Pixels;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rusqlite::types::{FromSql, Value};
 use rusqlite::{ffi, params, params_from_iter, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
@@ -20,7 +21,9 @@ use super::search_expression::MATCH_MEMBERSHIP;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
 
-const SCHEMA: i32 = 8;
+const SCHEMA: i32 = 9;
+const COLOR_BATCH: usize = 32;
+const COLOR_DISCOVERY_BATCH: usize = 128;
 pub(super) const FILE: &str = "library.db";
 const PENDING_BACKUP: &str = "library.db.backup-pending";
 
@@ -230,6 +233,53 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
             )).map_err(failed)?;
         }
     }
+    if from < 9 {
+        conn.execute_batch(
+            "ALTER TABLE works ADD COLUMN color_palette TEXT;
+             ALTER TABLE works ADD COLUMN color_error TEXT;
+             CREATE INDEX works_uncolored ON works(n) WHERE color_palette IS NULL;
+             CREATE INDEX works_uncolored_project ON works(project, n) WHERE color_palette IS NULL;
+             CREATE TABLE color_changes (
+                 seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                 n INTEGER NOT NULL UNIQUE
+             );
+             CREATE TABLE color_scopes (
+                 scope BLOB PRIMARY KEY,
+                 frontier INTEGER NOT NULL DEFAULT 0,
+                 discovered INTEGER NOT NULL DEFAULT 0,
+                 changes_through INTEGER NOT NULL,
+                 retry_after INTEGER NOT NULL DEFAULT 0,
+                 pending INTEGER NOT NULL DEFAULT 0,
+                 failed INTEGER NOT NULL DEFAULT 0
+             ) WITHOUT ROWID;
+             CREATE INDEX color_scope_changes ON color_scopes(changes_through);
+             CREATE TABLE color_members (
+                 scope BLOB NOT NULL,
+                 n INTEGER NOT NULL,
+                 error TEXT,
+                 PRIMARY KEY (scope, n)
+             ) WITHOUT ROWID;
+             CREATE INDEX color_members_pending ON color_members(scope, n) WHERE error IS NULL;
+             CREATE INDEX color_members_failed ON color_members(scope, n) WHERE error IS NOT NULL;
+             CREATE TRIGGER color_work_insert AFTER INSERT ON works WHEN new.color_palette IS NULL BEGIN
+                 INSERT OR REPLACE INTO color_changes(n) VALUES (new.n);
+             END;
+             CREATE TRIGGER color_work_delete AFTER DELETE ON works WHEN old.color_palette IS NULL BEGIN
+                 INSERT OR REPLACE INTO color_changes(n) VALUES (old.n);
+             END;
+             CREATE TRIGGER color_work_selectors AFTER UPDATE OF
+                 id, file, width, height, created_at, prompt, operation, model, seed, parent, task, project,
+                 purpose, favorite, disliked, recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest
+             ON works WHEN old.color_palette IS NULL OR new.color_palette IS NULL BEGIN
+                 INSERT OR REPLACE INTO color_changes(n) VALUES (new.n);
+             END;
+             CREATE TRIGGER color_work_palette AFTER UPDATE OF color_palette, color_error ON works
+             WHEN (old.color_palette IS NULL) <> (new.color_palette IS NULL)
+                 OR old.color_error IS NOT new.color_error BEGIN
+                 INSERT OR REPLACE INTO color_changes(n) VALUES (new.n);
+             END;",
+        ).map_err(failed)?;
+    }
     conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
     Ok(())
 }
@@ -324,29 +374,37 @@ pub(super) fn open(data: &Path, works: &Path) -> Result<Connection, LibraryError
     Ok(conn)
 }
 
-/// Opens an existing current index without migrating, rebuilding or scanning sidecars.
+/// Opens an existing index with fingerprint maintenance, without migrating or scanning sidecars.
 pub(super) fn open_for_maintenance(data: &Path) -> Result<Connection, LibraryError> {
     let conn = Connection::open_with_flags(data.join(FILE), OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(failed)?;
     conn.busy_timeout(Duration::from_secs(5)).map_err(failed)?;
-    if version(&conn)? != SCHEMA {
+    if !(8..=SCHEMA).contains(&version(&conn)?) {
         return Err(LibraryError::Index("maintenance requires a current library index".into()));
     }
     Ok(conn)
 }
 
 /// Writes a work's row, keeping what the person marked on a row that is already there.
-pub(super) fn upsert(conn: &Connection, work: &Work, exact_pixel_digest: Option<&str>) -> Result<(), LibraryError> {
+pub(super) fn upsert(
+    conn: &Connection,
+    work: &Work,
+    exact_pixel_digest: Option<&str>,
+    image: Option<&Pixels>,
+) -> Result<(), LibraryError> {
     let negative = work.negative_prompt()?;
     let fields = work.recipe_search_fields();
+    let palette = image.map(color_palette).transpose()?;
     let transaction = conn.unchecked_transaction().map_err(failed)?;
     let n: i64 = transaction.query_row(
         "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, parent, task, project, purpose,
-            recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+            recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest, color_palette)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
          ON CONFLICT(id) DO UPDATE SET created_at = ?2, file = ?3, width = ?4, height = ?5, prompt = ?6, operation = ?7,
             model = ?8, seed = ?9, parent = ?10, task = ?11, project = ?12, purpose = ?13,
-            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16, exact_pixel_digest = ?17
+            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16, exact_pixel_digest = ?17,
+            color_palette = CASE WHEN ?18 IS NULL AND file = ?3 AND width = ?4 AND height = ?5 THEN color_palette ELSE ?18 END,
+            color_error = CASE WHEN ?18 IS NULL AND file = ?3 AND width = ?4 AND height = ?5 THEN color_error END
          RETURNING n",
         params![
             work.id,
@@ -366,6 +424,7 @@ pub(super) fn upsert(conn: &Connection, work: &Work, exact_pixel_digest: Option<
             fields.sampler,
             fields.cfg,
             exact_pixel_digest,
+            palette,
         ],
         |row| row.get(0),
     )
@@ -386,7 +445,7 @@ pub(super) fn rescan(conn: &Connection, works: &Path) -> Result<usize, LibraryEr
     }
     read.sort_by(|(a, _), (b, _)| (a.created_at, &a.file).cmp(&(b.created_at, &b.file)));
     for (work, digest) in &read {
-        upsert(conn, work, digest.as_deref())?;
+        upsert(conn, work, digest.as_deref(), None)?;
     }
     Ok(read.len())
 }
@@ -430,7 +489,7 @@ pub(super) fn remove(conn: &Connection, id: &str) -> Result<(), LibraryError> {
 }
 
 /// Which works a list shows.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Query {
     /// At most this many works per page.
     pub(crate) limit: u32,
@@ -458,6 +517,92 @@ pub(crate) struct Query {
     pub(crate) purpose: Option<String>,
     /// Also the works the program made for its own sake (style previews).
     pub(crate) with_purposes: bool,
+    pub(crate) color: Option<ColorFilter>,
+}
+
+impl std::fmt::Debug for Query {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Duplicate v1 tokens hash the original Debug fields in this exact order.
+        let mut query = formatter.debug_struct("Query");
+        query.field("limit", &self.limit)
+            .field("before", &self.before)
+            .field("task", &self.task)
+            .field("project", &self.project)
+            .field("text", &self.text)
+            .field("expression", &self.expression)
+            .field("prompt_exact", &self.prompt_exact)
+            .field("model", &self.model)
+            .field("operation", &self.operation)
+            .field("favorite", &self.favorite)
+            .field("disliked", &self.disliked)
+            .field("since", &self.since)
+            .field("until", &self.until)
+            .field("seed", &self.seed)
+            .field("size", &self.size)
+            .field("steps", &self.steps)
+            .field("sampler", &self.sampler)
+            .field("cfg", &self.cfg)
+            .field("min_width", &self.min_width)
+            .field("min_height", &self.min_height)
+            .field("parent", &self.parent)
+            .field("purpose", &self.purpose)
+            .field("with_purposes", &self.with_purposes);
+        if let Some(color) = &self.color {
+            query.field("color", color);
+        }
+        query.finish()
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ColorFilter {
+    pub(crate) rgb: [u8; 3],
+    pub(crate) distance: u8,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ColorIndexing {
+    complete: bool,
+    pub(crate) scope_complete: bool,
+    pub(crate) pending: Option<u64>,
+    failed: Option<u64>,
+    examined: usize,
+    errors: Vec<ColorIndexError>,
+}
+
+#[derive(Debug, Serialize)]
+struct ColorIndexError {
+    id: String,
+    code: String,
+    retryable: bool,
+}
+
+fn color_palette(image: &Pixels) -> Result<String, LibraryError> {
+    let mut bins = vec![[0u64; 4]; 4096];
+    for pixel in image.data.chunks_exact(usize::from(image.channels)) {
+        let (rgb, alpha) = match pixel {
+            [gray] => ([*gray; 3], 255),
+            [red, green, blue] => ([*red, *green, *blue], 255),
+            [red, green, blue, alpha] => ([*red, *green, *blue], *alpha),
+            _ => return Err(LibraryError::Image("unsupported palette pixel format".into())),
+        };
+        if alpha == 0 {
+            continue;
+        }
+        let [red, green, blue] = rgb.map(|channel| usize::from(channel >> 4));
+        let bin = &mut bins[(red << 8) | (green << 4) | blue];
+        let weight = u64::from(alpha);
+        bin[0] += weight;
+        for (sum, channel) in bin[1..].iter_mut().zip(rgb) {
+            *sum += weight * u64::from(channel);
+        }
+    }
+    let mut occupied: Vec<_> = bins.into_iter().enumerate().filter(|(_, bin)| bin[0] != 0).collect();
+    occupied.sort_unstable_by_key(|(key, bin)| (Reverse(bin[0]), *key));
+    let colors: Vec<_> = occupied.into_iter().take(5).map(|(_, [weight, red, green, blue])| {
+        [red, green, blue].map(|sum| sum as f64 / weight as f64)
+    }).collect();
+    serde_json::to_string(&colors).map_err(|error| LibraryError::Index(error.to_string()))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -609,14 +754,7 @@ impl Query {
             }
         }
         let (clause, values) = conditions(&normalized, None, None)?;
-        let bindings: Vec<serde_json::Value> = values.into_iter().map(|value| match value {
-            Value::Integer(value) => value.into(),
-            Value::Real(value) => value.into(),
-            Value::Text(value) => value.into(),
-            _ => unreachable!("work filters bind only integers, reals and text"),
-        }).collect();
-        let binding = serde_json::to_vec(&(mode, clause, bindings))
-            .map_err(|error| LibraryError::Index(error.to_string()))?;
+        let binding = serialize_scope(mode, &clause, &values)?;
         Ok(Sha256::digest(binding).into())
     }
 
@@ -764,7 +902,9 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
         (None, "recipe_sampler = ?", query.sampler.clone().map(Value::from)),
         (None, "recipe_cfg = ?", query.cfg.map(Value::from)),
     ] {
-        if let Some(value) = value.filter(|_| facet.is_none() || facet != except) {
+        if let Some(value) = value.filter(|_| {
+            facet.is_none() || facet != except || (facet == Some(Facet::Project) && query.color.is_some())
+        }) {
             clauses.push(clause);
             values.push(value);
         }
@@ -789,8 +929,307 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
             SizeFilter::Square => clauses.push("width = height"),
         }
     }
+    if let Some(ColorFilter { rgb: [red, green, blue], distance }) = query.color {
+        clauses.push(
+            "EXISTS (SELECT 1 FROM json_each(color_palette) AS swatch
+             CROSS JOIN (SELECT ? AS red, ? AS green, ? AS blue) AS target
+             WHERE ((swatch.value ->> 0) - red) * ((swatch.value ->> 0) - red)
+                 + ((swatch.value ->> 1) - green) * ((swatch.value ->> 1) - green)
+                 + ((swatch.value ->> 2) - blue) * ((swatch.value ->> 2) - blue) <= ?)"
+        );
+        values.extend([red, green, blue].map(|channel| Value::from(i64::from(channel))));
+        values.push(i64::from(distance).pow(2).into());
+    }
     let where_clause = if clauses.is_empty() { String::new() } else { format!(" WHERE {}", clauses.join(" AND ")) };
     Ok((where_clause, values))
+}
+
+struct ColorPreparation {
+    frontier: i64,
+    discovered: bool,
+    changes_through: i64,
+    retry_after: i64,
+    pending: u64,
+    failed: u64,
+}
+
+fn serialize_scope(mode: impl Serialize, clause: &str, values: &[Value]) -> Result<Vec<u8>, LibraryError> {
+    let bindings: Vec<serde_json::Value> = values.iter().map(|value| match value {
+        Value::Integer(value) => (*value).into(),
+        Value::Real(value) => (*value).into(),
+        Value::Text(value) => value.as_str().into(),
+        _ => unreachable!("work filters bind only integers, reals and text"),
+    }).collect();
+    serde_json::to_vec(&(mode, clause, bindings)).map_err(|error| LibraryError::Index(error.to_string()))
+}
+
+impl ColorPreparation {
+    fn refresh_member(
+        &mut self,
+        conn: &Connection,
+        scope: &[u8],
+        n: i64,
+        membership_sql: &str,
+        bindings: &mut Vec<Value>,
+    ) -> Result<(), LibraryError> {
+        bindings.push(n.into());
+        let error: Option<Option<String>> = conn.prepare_cached(membership_sql).map_err(failed)?
+            .query_row(params_from_iter(bindings.iter()), |row| row.get(0))
+            .optional().map_err(failed)?;
+        bindings.pop();
+        let previous: Option<Option<String>> = conn.prepare_cached(
+            "SELECT error FROM color_members WHERE scope = ?1 AND n = ?2"
+        ).map_err(failed)?.query_row(params![scope, n], |row| row.get(0)).optional().map_err(failed)?;
+
+        if previous == error {
+            return Ok(());
+        }
+        match previous {
+            Some(None) => self.pending -= 1,
+            Some(Some(_)) => self.failed -= 1,
+            None => {}
+        }
+        match error {
+            Some(error) => {
+                if error.is_some() {
+                    self.failed += 1;
+                } else {
+                    self.pending += 1;
+                }
+                conn.prepare_cached(
+                    "INSERT INTO color_members(scope, n, error) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(scope, n) DO UPDATE SET error = excluded.error"
+                ).map_err(failed)?.execute(params![scope, n, error]).map_err(failed)?;
+            }
+            None => {
+                conn.prepare_cached("DELETE FROM color_members WHERE scope = ?1 AND n = ?2")
+                    .map_err(failed)?.execute(params![scope, n]).map_err(failed)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn uncolored_scope(query: &Query, with_facets: bool, duplicates: bool) -> Result<(String, Vec<Value>), LibraryError> {
+    let mut query = Query { color: None, ..query.clone() };
+    query.model.sort_unstable();
+    query.model.dedup();
+    query.operation.sort_unstable();
+    query.operation.dedup();
+    let mut facets = vec![None];
+    if with_facets {
+        facets.extend([
+            (Facet::Model, !query.model.is_empty()),
+            (Facet::Operation, !query.operation.is_empty()),
+            (Facet::Favorite, query.favorite.is_some()),
+            (Facet::Disliked, query.disliked.is_some()),
+        ].into_iter().filter_map(|(facet, selected)| selected.then_some(Some(facet))));
+    }
+    let mut alternatives = Vec::new();
+    let mut bindings = Vec::new();
+    for facet in facets {
+        let (clause, values) = conditions(&query, facet, None)?;
+        let Some(predicate) = clause.strip_prefix(" WHERE ") else {
+            alternatives.clear();
+            bindings.clear();
+            break;
+        };
+        // FTS must seek this candidate's rowid, not materialize the matching posting list.
+        alternatives.push(format!("({})", predicate.replace(
+            MATCH_MEMBERSHIP,
+            "EXISTS (SELECT 1 FROM works_text WHERE rowid = works.n AND works_text MATCH ?)",
+        )));
+        bindings.extend(values);
+    }
+    let mut sql = "SELECT color_error FROM works WHERE color_palette IS NULL".to_string();
+    if duplicates {
+        sql.push_str(" AND purpose IS NULL AND exact_pixel_digest IS NOT NULL");
+    }
+    if !alternatives.is_empty() {
+        sql.push_str(&format!(" AND ({})", alternatives.join(" OR ")));
+    }
+    sql.push_str(" AND works.n = ?");
+    Ok((sql, bindings))
+}
+
+fn color_change_tail(conn: &Connection) -> Result<i64, LibraryError> {
+    conn.query_row("SELECT coalesce(max(seq), 0) FROM color_changes", [], |row| row.get(0))
+        .map_err(failed)
+}
+
+pub(super) fn advance_color_index(
+    conn: &Connection,
+    works: &Path,
+    query: &Query,
+    with_facets: bool,
+    duplicates: bool,
+) -> Result<Option<ColorIndexing>, LibraryError> {
+    let candidates_sql = match query.project {
+        Some(_) => "SELECT n FROM works INDEXED BY works_uncolored_project
+                    WHERE project = ?2 AND n > ?1 AND color_palette IS NULL ORDER BY n LIMIT ?3",
+        None => "SELECT n FROM works INDEXED BY works_uncolored
+                 WHERE n > ?1 AND ?2 IS NULL AND color_palette IS NULL ORDER BY n LIMIT ?3",
+    };
+    let (membership_sql, mut bindings) = uncolored_scope(query, with_facets, duplicates)?;
+    let scope_data = serialize_scope(&query.project, &membership_sql, &bindings)?;
+    let scope = blake3::hash(&scope_data);
+    let scope: &[u8] = scope.as_bytes();
+
+    conn.execute(
+        "INSERT OR IGNORE INTO color_scopes(scope, changes_through) VALUES (?1, ?2)",
+        params![scope, color_change_tail(conn)?],
+    ).map_err(failed)?;
+    let mut preparation = conn.query_row(
+        "SELECT frontier, discovered, changes_through, retry_after, pending, failed FROM color_scopes WHERE scope = ?1",
+        [scope], |row| Ok(ColorPreparation {
+            frontier: row.get(0)?, discovered: row.get(1)?, changes_through: row.get(2)?,
+            retry_after: row.get(3)?, pending: row.get(4)?, failed: row.get(5)?,
+        }),
+    ).map_err(failed)?;
+
+    // A change records the latest state of one work. Each scope reconciles only its already visited keys.
+    let changes = {
+        let mut statement = conn.prepare_cached(
+            "SELECT seq, n FROM color_changes WHERE seq > ?1 ORDER BY seq LIMIT ?2"
+        ).map_err(failed)?;
+        let rows = statement.query_map(params![preparation.changes_through, COLOR_DISCOVERY_BATCH + 1], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+        }).map_err(failed)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(failed)?
+    };
+    let caught_up = changes.len() <= COLOR_DISCOVERY_BATCH;
+    for (seq, n) in changes.into_iter().take(COLOR_DISCOVERY_BATCH) {
+        if preparation.discovered || n <= preparation.frontier {
+            preparation.refresh_member(conn, scope, n, &membership_sql, &mut bindings)?;
+        }
+        preparation.changes_through = seq;
+    }
+
+    let mut examined = 0;
+    let mut errors = Vec::new();
+    if caught_up {
+        if !preparation.discovered {
+            // The LIMIT is on the index walk, before any sparse model, text, or facet test.
+            let mut statement = conn.prepare_cached(candidates_sql).map_err(failed)?;
+            let candidates = statement.query_map(
+                params![preparation.frontier, query.project, COLOR_DISCOVERY_BATCH + 1],
+                |row| row.get::<_, i64>(0),
+            ).map_err(failed)?.collect::<Result<Vec<_>, _>>().map_err(failed)?;
+            preparation.discovered = candidates.len() <= COLOR_DISCOVERY_BATCH;
+            for n in candidates.into_iter().take(COLOR_DISCOVERY_BATCH) {
+                preparation.refresh_member(conn, scope, n, &membership_sql, &mut bindings)?;
+                preparation.frontier = n;
+            }
+        }
+
+        let mut pending = conn.prepare_cached(
+            "SELECT n FROM color_members INDEXED BY color_members_pending
+             WHERE scope = ?1 AND error IS NULL ORDER BY n LIMIT ?2"
+        ).map_err(failed)?;
+        let mut candidates = pending.query_map(params![scope, COLOR_BATCH], |row| row.get::<_, i64>(0))
+            .map_err(failed)?.collect::<Result<Vec<_>, _>>().map_err(failed)?;
+        let retry_budget = COLOR_BATCH - candidates.len();
+        if preparation.discovered && retry_budget > 0 && preparation.failed > 0 {
+            let mut retry = conn.prepare_cached(
+                "SELECT n FROM color_members INDEXED BY color_members_failed
+                 WHERE scope = ?1 AND n > ?2 AND error IS NOT NULL ORDER BY n LIMIT ?3"
+            ).map_err(failed)?;
+            let retries = retry.query_map(params![scope, preparation.retry_after, retry_budget + 1], |row| {
+                row.get::<_, i64>(0)
+            }).map_err(failed)?.collect::<Result<Vec<_>, _>>().map_err(failed)?;
+            preparation.retry_after = if retries.len() > retry_budget { retries[retry_budget - 1] } else { 0 };
+            candidates.extend(retries.into_iter().take(retry_budget));
+        }
+        examined = candidates.len();
+        for n in candidates {
+            if let Some(error) = index_work_color(conn, works, n)? {
+                errors.push(error);
+            }
+            preparation.refresh_member(conn, scope, n, &membership_sql, &mut bindings)?;
+        }
+        if examined > 0 {
+            // The same transaction already applied these palette changes to this scope.
+            preparation.changes_through = preparation.changes_through.max(color_change_tail(conn)?);
+        }
+    }
+
+    conn.execute(
+        "UPDATE color_scopes SET frontier = ?2, discovered = ?3, changes_through = ?4,
+             retry_after = ?5, pending = ?6, failed = ?7 WHERE scope = ?1",
+        params![scope, preparation.frontier, preparation.discovered, preparation.changes_through,
+            preparation.retry_after, preparation.pending, preparation.failed],
+    ).map_err(failed)?;
+    conn.execute(
+        "DELETE FROM color_changes WHERE seq IN (
+             SELECT seq FROM color_changes WHERE seq <= (SELECT min(changes_through) FROM color_scopes)
+             ORDER BY seq LIMIT ?1
+         )",
+        [COLOR_DISCOVERY_BATCH],
+    ).map_err(failed)?;
+
+    let scope_complete = caught_up && preparation.discovered;
+    if scope_complete && preparation.pending == 0 && preparation.failed == 0 {
+        return Ok(None);
+    }
+    if caught_up && errors.len() < COLOR_BATCH && preparation.failed > 0 {
+        let mut statement = conn.prepare_cached(
+            "SELECT works.id, member.error
+             FROM color_members AS member INDEXED BY color_members_failed
+             CROSS JOIN works ON works.n = member.n
+             WHERE member.scope = ?1 AND member.error IS NOT NULL ORDER BY member.n LIMIT ?2"
+        ).map_err(failed)?;
+        let rows = statement.query_map(params![scope, COLOR_BATCH], |row| {
+            Ok(ColorIndexError { id: row.get(0)?, code: row.get(1)?, retryable: true })
+        }).map_err(failed)?;
+        for error in rows {
+            let error = error.map_err(failed)?;
+            if !errors.iter().any(|reported| reported.id == error.id) {
+                errors.push(error);
+                if errors.len() == COLOR_BATCH {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(Some(ColorIndexing {
+        complete: false, scope_complete, pending: scope_complete.then_some(preparation.pending),
+        failed: scope_complete.then_some(preparation.failed), examined, errors,
+    }))
+}
+
+fn index_work_color(conn: &Connection, works: &Path, n: i64) -> Result<Option<ColorIndexError>, LibraryError> {
+    let (id, file, width, height): (String, String, u32, u32) = conn.prepare_cached(
+        "SELECT id, file, width, height FROM works WHERE n = ?1"
+    ).map_err(failed)?.query_row([n], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+        .map_err(failed)?;
+    let (palette, error) = match color_pixels(works, &id, &file, (width, height)) {
+        Ok(image) => (Some(color_palette(&image)?), None),
+        Err(error) => (None, Some(error.code())),
+    };
+    conn.prepare_cached("UPDATE works SET color_palette = ?1, color_error = ?2 WHERE n = ?3")
+        .map_err(failed)?.execute(params![palette, error, n]).map_err(failed)?;
+    Ok(error.map(|code| ColorIndexError { id, code: code.to_owned(), retryable: true }))
+}
+
+fn color_pixels(works: &Path, id: &str, file: &str, size: (u32, u32)) -> Result<Pixels, LibraryError> {
+    let relative = Path::new(file);
+    if relative.as_os_str().is_empty() || !relative.components().all(|part| matches!(part, Component::Normal(_))) {
+        return Err(LibraryError::NotPicture("invalid managed image path".into()));
+    }
+    let missing_or_io = |error: std::io::Error| match error.kind() {
+        ErrorKind::NotFound => LibraryError::FileMissing(id.to_owned()),
+        _ => LibraryError::Io(error.to_string()),
+    };
+    let root = works.canonicalize().map_err(missing_or_io)?;
+    let path = root.join(relative).canonicalize().map_err(missing_or_io)?;
+    if !path.starts_with(&root) || !path.is_file() {
+        return Err(LibraryError::NotPicture("invalid managed image path".into()));
+    }
+    let image = files::decode_managed_png(File::open(path).map_err(missing_or_io)?, id)?;
+    if (image.width, image.height) != size {
+        return Err(LibraryError::NotPicture("managed image dimensions do not match the index".into()));
+    }
+    Ok(image)
 }
 
 fn counts<T: FromSql>(conn: &Connection, query: &Query, facet: Facet) -> Result<Vec<Count<T>>, LibraryError> {
@@ -981,12 +1420,11 @@ pub(super) fn list_random(
 ) -> Result<(Vec<Summary>, Option<String>), LibraryError> {
     let (conditions, values) = conditions(query, None, None)?;
     let limit = query.limit as usize;
-    let transaction = conn.unchecked_transaction().map_err(failed)?;
     let mut heap = BinaryHeap::new();
     let mut prefix = Sha256::new();
     prefix.update(order.seed.to_be_bytes());
     {
-        let mut scan = transaction.prepare(&format!("SELECT id, n FROM works{conditions}")).map_err(failed)?;
+        let mut scan = conn.prepare(&format!("SELECT id, n FROM works{conditions}")).map_err(failed)?;
         let mut rows = scan.query(params_from_iter(values)).map_err(failed)?;
         while let Some(row) = rows.next().map_err(failed)? {
             let id = row.get_ref(0).map_err(failed)?.as_str()
@@ -1012,12 +1450,11 @@ pub(super) fn list_random(
     ranked.truncate(limit);
     let next_cursor = if more { ranked.last().map(|&key| order.cursor(key)) } else { None };
     let works = {
-        let mut load = transaction.prepare_cached(&format!("SELECT {SUMMARY_COLUMNS} FROM works WHERE n = ?"))
+        let mut load = conn.prepare_cached(&format!("SELECT {SUMMARY_COLUMNS} FROM works WHERE n = ?"))
             .map_err(failed)?;
         ranked.into_iter().map(|(_, Reverse(n))| load.query_row([n], summary))
             .collect::<Result<Vec<_>, _>>().map_err(failed)?
     };
-    transaction.commit().map_err(failed)?;
     Ok((works, next_cursor))
 }
 
@@ -1108,6 +1545,101 @@ pub(super) fn list(conn: &Connection, query: &Query) -> Result<(Vec<Summary>, Op
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn color_preparation_bounds_vm_steps_for_dense_and_sparse_scopes() {
+        use std::ffi::c_void;
+
+        unsafe extern "C" fn profile(
+            _event: u32,
+            context: *mut c_void,
+            statement: *mut c_void,
+            _elapsed: *mut c_void,
+        ) -> i32 {
+            let statement = statement.cast::<ffi::sqlite3_stmt>();
+            // The callback is installed only while the connection and counters are both alive.
+            unsafe {
+                let counters = &mut *context.cast::<[u64; 2]>();
+                let bucket = if ffi::sqlite3_stmt_readonly(statement) != 0 { 0 } else { 1 };
+                counters[bucket] += ffi::sqlite3_stmt_status(statement, ffi::SQLITE_STMTSTATUS_VM_STEP, 1) as u64;
+            }
+            0
+        }
+
+        for selector in ["dense", "model", "text", "expression"] {
+            let mut baseline = [0; 2];
+            for size in [256usize, 4096] {
+                let root = tempfile::tempdir().unwrap();
+                let works = root.path().join("works");
+                let mut conn = open(root.path(), &works).unwrap();
+                conn.execute(
+                    "WITH RECURSIVE rows(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM rows WHERE n < ?1)
+                     INSERT INTO works(id, created_at, file, width, height, prompt, operation, model, seed, project)
+                     SELECT printf('row%04d', n), n, 'missing.png', 1, 1,
+                            CASE WHEN n = ?1 THEN 'needle' ELSE 'hay' END, 'create',
+                            CASE WHEN n = ?1 THEN 'rare' ELSE 'common' END, 0, 'local' FROM rows",
+                    [size],
+                ).unwrap();
+                conn.execute("INSERT INTO works_text(rowid, prompt) SELECT n, prompt FROM works", []).unwrap();
+                let mut query = Query {
+                    color: Some(ColorFilter { rgb: [255, 0, 0], distance: 0 }),
+                    project: Some("local".into()),
+                    ..Query::default()
+                };
+                match selector {
+                    "model" => query.model.push("rare".into()),
+                    "text" => query.text = Some("needle".into()),
+                    "expression" => query.expression = Some(WorksExpression::parse("(needle | absent) -hay").unwrap()),
+                    _ => {}
+                }
+
+                for request in 0..size.div_ceil(COLOR_DISCOVERY_BATCH) {
+                    let mut steps = [0u64; 2];
+                    let status = unsafe {
+                        ffi::sqlite3_trace_v2(conn.handle(), ffi::SQLITE_TRACE_PROFILE as u32,
+                            Some(profile), (&mut steps as *mut [u64; 2]).cast())
+                    };
+                    assert_eq!(status, ffi::SQLITE_OK);
+                    let result = (|| {
+                        let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failed)?;
+                        let result = advance_color_index(&transaction, &works, &query, false, false)?;
+                        transaction.commit().map_err(failed)?;
+                        Ok::<_, LibraryError>(result)
+                    })();
+                    let status = unsafe { ffi::sqlite3_trace_v2(conn.handle(), 0, None, std::ptr::null_mut()) };
+                    assert_eq!(status, ffi::SQLITE_OK);
+                    let progress = result.unwrap().unwrap();
+                    assert!(steps[0] > 0 && steps[1] > 0, "{selector}, {size}, {steps:?}");
+                    assert!(steps[0] < 20_000 && steps[1] < 22_000, "{selector}, {size}, {steps:?}");
+                    assert!(progress.examined <= COLOR_BATCH);
+                    if request == 0 {
+                        assert!(!progress.scope_complete);
+                        assert_eq!((progress.pending, progress.failed), (None, None));
+                        if size == 256 {
+                            baseline = steps;
+                        } else {
+                            for (large, small) in steps.into_iter().zip(baseline) {
+                                assert!(large <= small + 1_500, "{selector}, {baseline:?}, {steps:?}");
+                            }
+                        }
+                    }
+                    if selector == "dense" {
+                        assert_eq!(progress.examined, 32);
+                        break;
+                    }
+                    if progress.scope_complete {
+                        assert_eq!((progress.pending, progress.failed, progress.examined), (Some(0), Some(1), 1));
+                        assert_eq!(progress.errors.len(), 1);
+                        assert_eq!(progress.errors[0].id, format!("row{size:04}"));
+                    } else {
+                        assert!(progress.errors.is_empty());
+                        assert_eq!(progress.examined, 0);
+                    }
+                    assert_eq!(progress.scope_complete, request + 1 == size.div_ceil(COLOR_DISCOVERY_BATCH));
+                }
+            }
+        }
+    }
 
     fn schema_one(path: &Path) {
         let conn = Connection::open(path).unwrap();

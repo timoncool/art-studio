@@ -50,6 +50,30 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
     `after_count` and `next.prompt` as `after_prompt`. Keep the same work filters.
   - `work_prompt_groups_similar` compares local prompt templates using Unicode trigram overlap.
   - `works_duplicates_list` groups pixel-identical images by project under the active Library filters. Reuse `next_cursor` with the same filters.
+  - To filter by visible color, use `GET /works?color=%23FF0000&color_distance=24` or
+    `GET /works/duplicates?color=%23FF0000&color_distance=24`. For `works_list` and `works_duplicates_list`,
+    use `{"color":"#FF0000","color_distance":24}`. The format is `#RRGGBB` (hex case is immaterial). The
+    optional distance is an integer from 0 to 100, defaults to 48 only when a color is supplied, and is measured
+    as Euclidean distance in RGB. Malformed or repeated values, or distance without color, are rejected.
+  - A work matches when any of its five heaviest RGB groups has a mean within that distance. Both each
+    group's weight and its mean are weighted by pixel alpha; only alpha zero is excluded. A fully transparent
+    work is indexed but matches no color. Color changes eligibility before grouping, facets and pages, not rank
+    or order. Facets still omit their own filters, except that with color a selected project bounds the
+    project facet as well as all indexing diagnostics.
+  - While a color query is incomplete, HTTP returns 409 and MCP returns a tool error with the same JSON in
+    its text content. No partial page, facets, or continuation cursor is returned. Repeat the search to advance
+    the saved scope preparation and decode up to 32 images per request, including retries.
+    `indexing.complete` is false on these errors. If `indexing.scope_complete` is false, discovery or
+    reconciliation of the scope is unfinished and `pending` and `failed` are both null, not zero.
+    Once `scope_complete` is true, those counts are exact for the current scope. `color_index_pending`
+    means discovery/reconciliation is unfinished or untouched works remain. `color_index_failed` means
+    only failed works remain. `indexing.examined` is the number attempted in this request; `indexing.errors`
+    shows up to 32 scoped examples, with work `id`, machine `code`, and `retryable: true`, but no path.
+    Restore the original images for reported IDs and repeat the same search; retries rotate through failed
+    works and do not require a restart or rebuild.
+  - Existing colorless cursors remain valid with their original filters. With an opaque color-filtered
+    cursor, keep the same RGB and effective distance (omitting 48 is equivalent to supplying it); if either
+    changes, restart from the first page.
   - `works_duplicates_readiness_status` counts older works with no exact pixel fingerprint under the chosen project scope.
   - `works_duplicates_backfill` explicitly checks one batch of up to 32 older works. It returns a cursor for an optional next batch and leaves image files intact.
     Supply an exact `anchor` and optionally `min_score` from 0 to 10000 (default 8000). Results

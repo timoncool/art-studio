@@ -236,7 +236,25 @@ pub(super) async fn input_file(State(state): State<AppState>, AxPath(id): AxPath
 }
 
 pub(super) fn bad_works_parameter(key: &str, expected: &str) -> Fail {
+    if matches!(key, "color" | "color_distance") {
+        return Fail::of((StatusCode::BAD_REQUEST, Json(color_parameter_error(key, expected))).into_response());
+    }
     Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_request", format!("{key}: {expected}")))
+}
+
+pub(super) fn color_parameter_error(key: &str, expected: &str) -> Value {
+    json!({ "error": "bad_works_parameter", "detail": format!("{key}: {expected}") })
+}
+
+pub(super) fn color_index_response(indexing: library::ColorIndexing) -> Response {
+    let (code, detail) = if !indexing.scope_complete || indexing.pending != Some(0) {
+        ("color_index_pending", t!("works-color-index-pending"))
+    } else {
+        ("color_index_failed", t!("works-color-index-failed"))
+    };
+    (StatusCode::CONFLICT, Json(json!({
+        "error": code, "detail": detail, "indexing": indexing,
+    }))).into_response()
 }
 
 fn invalid_works_expression(error: library::SearchExpressionError) -> Fail {
@@ -267,12 +285,51 @@ fn single_works_parameter<'a>(asked: &'a [(String, String)], key: &str) -> Resul
     let mut values = asked.iter().filter(|(name, _)| name == key).map(|(_, value)| value.as_str());
     let value = values.next();
     if values.next().is_some() {
+        if matches!(key, "color" | "color_distance") {
+            return Err(bad_works_parameter(key, &t!("works-color-single")));
+        }
         return Err(bad_works_parameter(key, "one value"));
     }
     Ok(value)
 }
 
 pub(super) fn works_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fail> {
+    for field in ["color", "color_distance"] {
+        if asked.iter().any(|(name, _)| name == field) {
+            return Err(bad_works_parameter(field, &t!("works-color-unavailable")));
+        }
+    }
+    parse_works_query(asked, None)
+}
+
+pub(super) fn works_color_query(asked: &[(String, String)]) -> Result<(library::Query, bool), Fail> {
+    let raw_color = single_works_parameter(asked, "color")?;
+    let distance = single_works_parameter(asked, "color_distance")?;
+    let color = match raw_color {
+        Some(raw) => {
+            let packed = raw.strip_prefix('#')
+                .filter(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+                .ok_or_else(|| bad_works_parameter("color", &t!("works-color-format")))?;
+            let [_, red, green, blue] = packed.to_be_bytes();
+            let distance = match distance {
+                None => 48,
+                Some(value) => value.parse::<u8>().ok()
+                    .filter(|parsed| *parsed <= 100 && value.bytes().all(|byte| byte.is_ascii_digit()))
+                    .ok_or_else(|| bad_works_parameter("color_distance", &t!("works-color-distance")))?,
+            };
+            Some(library::ColorFilter { rgb: [red, green, blue], distance })
+        }
+        None if distance.is_some() => return Err(bad_works_parameter("color_distance", &t!("works-color-required"))),
+        None => None,
+    };
+    parse_works_query(asked, color)
+}
+
+fn parse_works_query(
+    asked: &[(String, String)],
+    color: Option<library::ColorFilter>,
+) -> Result<(library::Query, bool), Fail> {
     let single = |key: &str| single_works_parameter(asked, key);
     let id = |key: &str| match single(key)? {
         Some(value) if value.trim().is_empty() || value.contains('\0') => Err(bad_works_parameter(key, "a nonempty id")),
@@ -390,11 +447,12 @@ pub(super) fn works_query(asked: &[(String, String)]) -> Result<(library::Query,
         parent: id("parent")?,
         purpose: None,
         with_purposes,
+        color,
     }, with_facets))
 }
 
 fn works_page_query(asked: &[(String, String)]) -> Result<(library::Query, bool, Option<RandomOrder>), Fail> {
-    let (query, with_facets) = works_query(asked)?;
+    let (query, with_facets) = works_color_query(asked)?;
     let single = |key: &str| single_works_parameter(asked, key);
     let sort = single("sort")?;
     let random_seed = single("random_seed")?;
@@ -438,16 +496,10 @@ pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Quer
     };
     let library = state.library.clone();
     match joined(tokio::task::spawn_blocking(move || {
-        let mut page = match random {
-            Some(order) => library.list_random(&query, &order)?,
-            None => library.list(&query)?,
-        };
-        if with_facets {
-            page.facets = Some(library.facets(&query)?);
-        }
-        Ok(page)
+        library.query_works(&query, random.as_ref(), with_facets)
     }).await) {
-        Ok(Ok(page)) => Json(page).into_response(),
+        Ok(Ok(Ok(page))) => Json(page).into_response(),
+        Ok(Ok(Err(indexing))) => color_index_response(indexing),
         Ok(Err(error)) => lost(error),
         Err(response) => response,
     }

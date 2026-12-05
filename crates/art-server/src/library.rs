@@ -23,14 +23,14 @@ use std::sync::{Mutex, MutexGuard};
 
 #[cfg(test)]
 use art_engine_api::Pixels;
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use serde::Serialize;
 
 pub(crate) use exact_duplicates::{ExactDuplicateCursor, ExactDuplicateGroupsPage};
 #[cfg_attr(not(test), allow(unused_imports, reason = "wired by art-r26-work-format-extensions"))]
 pub(crate) use export_name::{render as render_export_name, ExportFormat, ExportNameError};
 pub(crate) use files::read_pixels;
-pub(crate) use index::{Facets, Query, RandomOrder, RandomPagingError, SortOrder};
+pub(crate) use index::{ColorFilter, ColorIndexing, Facets, Query, RandomOrder, RandomPagingError, SortOrder};
 pub(crate) use inputs::Input;
 pub(crate) use legacy_fingerprints::{LegacyFingerprintPage, LegacyFingerprintReadiness};
 #[cfg_attr(not(test), allow(unused_imports, reason = "wired by art-library-svc"))]
@@ -185,7 +185,7 @@ impl Library {
         };
         work.negative_prompt()?;
         let digest = files::write_work(&self.works(), &work, &new.image, &new.shared_text)?;
-        index::upsert(conn, &work, digest.as_deref())?;
+        index::upsert(conn, &work, digest.as_deref(), Some(&new.image))?;
         Ok(work)
     }
 
@@ -218,7 +218,7 @@ impl Library {
         work.height = image.height;
         work.negative_prompt()?;
         let digest = files::write_work(&self.works(), &work, &image, &shared_text)?;
-        index::upsert(conn, &work, digest.as_deref())?;
+        index::upsert(conn, &work, digest.as_deref(), Some(&image))?;
         Ok(work)
     }
 
@@ -288,10 +288,53 @@ impl Library {
         Ok(Page { works, next, next_cursor: None, facets: None })
     }
 
-    pub(crate) fn list_random(&self, query: &Query, order: &RandomOrder) -> Result<Page, LibraryError> {
-        let guard = self.index()?;
-        let (works, next_cursor) = index::list_random(guard.as_ref().expect("opened above"), query, order)?;
-        Ok(Page { works, next: None, next_cursor: Some(next_cursor), facets: None })
+    pub(crate) fn query_works(
+        &self,
+        query: &Query,
+        random: Option<&RandomOrder>,
+        with_facets: bool,
+    ) -> Result<Result<Page, ColorIndexing>, LibraryError> {
+        self.with_work_colors(query, with_facets, false, |conn| {
+            let mut page = match random {
+                Some(order) => {
+                    let (works, next_cursor) = index::list_random(conn, query, order)?;
+                    Page { works, next: None, next_cursor: Some(next_cursor), facets: None }
+                }
+                None => {
+                    let (works, next) = index::list(conn, query)?;
+                    Page { works, next, next_cursor: None, facets: None }
+                }
+            };
+            if with_facets {
+                page.facets = Some(index::facets(conn, query)?);
+            }
+            Ok(page)
+        })
+    }
+
+    fn with_work_colors<T>(
+        &self,
+        query: &Query,
+        with_facets: bool,
+        duplicates: bool,
+        read: impl FnOnce(&Connection) -> Result<T, LibraryError>,
+    ) -> Result<Result<T, ColorIndexing>, LibraryError> {
+        let mut guard = self.index()?;
+        let conn = guard.as_mut().expect("opened above");
+        let active = query.color.is_some();
+        let behavior = if active { TransactionBehavior::Immediate } else { TransactionBehavior::Deferred };
+        let transaction = conn.transaction_with_behavior(behavior).map_err(index::failed)?;
+        let indexing = if active {
+            index::advance_color_index(&transaction, &self.works(), query, with_facets, duplicates)?
+        } else {
+            None
+        };
+        let response = match indexing {
+            Some(indexing) => Err(indexing),
+            None => Ok(read(&transaction)?),
+        };
+        transaction.commit().map_err(index::failed)?;
+        Ok(response)
     }
 
     #[cfg_attr(not(test), expect(dead_code, reason = "internal date paging is not wired to a route"))]
@@ -328,6 +371,7 @@ impl Library {
         index::prompt_groups(guard.as_ref().expect("opened above"), query, after)
     }
 
+    #[cfg(test)]
     pub(crate) fn exact_duplicate_groups(
         &self,
         query: &Query,
@@ -335,6 +379,14 @@ impl Library {
     ) -> Result<ExactDuplicateGroupsPage, LibraryError> {
         let guard = self.index()?;
         index::exact_duplicate_groups(guard.as_ref().expect("opened above"), query, after)
+    }
+
+    pub(crate) fn query_duplicate_groups(
+        &self,
+        query: &Query,
+        after: Option<&ExactDuplicateCursor>,
+    ) -> Result<Result<ExactDuplicateGroupsPage, ColorIndexing>, LibraryError> {
+        self.with_work_colors(query, false, true, |conn| index::exact_duplicate_groups(conn, query, after))
     }
 
     pub(crate) fn similar_prompt_groups(
@@ -366,11 +418,6 @@ impl Library {
                 .then_with(|| a.prompt.as_bytes().cmp(b.prompt.as_bytes()))
         });
         Ok(ranked)
-    }
-
-    pub(crate) fn facets(&self, query: &Query) -> Result<Facets, LibraryError> {
-        let guard = self.index()?;
-        index::facets(guard.as_ref().expect("opened above"), query)
     }
 
     /// The pixels of a work, as an engine takes a source picture.
@@ -481,7 +528,7 @@ pub(crate) mod tests {
         ));
         {
             let guard = library.index().unwrap();
-            index::upsert(guard.as_ref().unwrap(), &work, None).unwrap();
+            index::upsert(guard.as_ref().unwrap(), &work, None, None).unwrap();
         }
         assert_eq!(library.metadata_overlay(&work).unwrap(), cleared);
     }
@@ -587,6 +634,26 @@ pub(crate) mod tests {
         drop(reopened);
         std::fs::remove_file(data.join(index::FILE)).unwrap();
         assert_index(&Library::new(data));
+    }
+
+    #[test]
+    fn generated_and_imported_works_commit_color_with_their_index_rows() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let mut draft = new_work("partly visible red", 1);
+        draft.image = Pixels::new(2, 1, 4, vec![255, 0, 0, 96, 0, 0, 0, 0]).unwrap();
+        let work = library.add(draft).unwrap();
+        let mut copy = work.clone();
+        copy.id = uuid::Uuid::new_v4().simple().to_string();
+        let bytes = std::fs::read(library.image(&work.id).unwrap()).unwrap();
+        let imported = library.import(copy, &bytes).unwrap();
+        let guard = library.index().unwrap();
+        for id in [work.id, imported.id] {
+            let palette: String = guard.as_ref().unwrap().query_row(
+                "SELECT color_palette FROM works WHERE id = ?1", [id], |row| row.get(0),
+            ).unwrap();
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&palette).unwrap(), json!([[255.0, 0.0, 0.0]]));
+        }
     }
 
     #[test]
@@ -718,7 +785,7 @@ pub(crate) mod tests {
                 ).unwrap();
             }
             let random = RandomOrder::for_query(&filters, 3, None).ok().unwrap();
-            let random_token = library.list_random(&filters, &random).unwrap().next_cursor.unwrap().unwrap();
+            let random_token = library.query_works(&filters, Some(&random), false).unwrap().unwrap().next_cursor.unwrap().unwrap();
             assert!(matches!(
                 library.list_date(&filters, Some(&random_token)), Err(DatePagingError::InvalidCursor)
             ));
@@ -957,7 +1024,7 @@ pub(crate) mod tests {
         let backup = Connection::open_with_flags(data.join(format!("{}.schema-3.bak", index::FILE)), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(backup.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 3);
         assert_eq!(backup.query_row("SELECT COUNT(*) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 2);
-        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 8);
+        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 9);
         let legacy_digests: i64 = old.query_row("SELECT COUNT(exact_pixel_digest) FROM works", [], |row| row.get(0)).unwrap();
         assert_eq!(legacy_digests, 0);
     }
@@ -976,7 +1043,7 @@ pub(crate) mod tests {
         work.recipe["negative"] = json!("rabbit");
         {
             let guard = library.index().unwrap();
-            index::upsert(guard.as_ref().unwrap(), &work, None).unwrap();
+            index::upsert(guard.as_ref().unwrap(), &work, None, None).unwrap();
         }
         assert!(library.list(&query("cat")).unwrap().works.is_empty());
         assert!(library.list(&query("kit")).unwrap().works.is_empty());

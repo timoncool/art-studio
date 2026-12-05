@@ -286,6 +286,7 @@ pub(super) fn works_list_tool() -> Tool {
         }), &[]),
         call: |args| {
             let mut pairs = works_list_query_pairs(args)?;
+            pairs.extend(color_query_pairs(args)?);
             for name in ["sort", "cursor"] {
                 if args.get(name).is_some_and(|value| !value.is_string()) {
                     return Err(format!("{name}: expected text"));
@@ -299,6 +300,34 @@ pub(super) fn works_list_tool() -> Tool {
             get(format!("/works{}", query(&pairs)))
         },
     }
+}
+
+pub(super) fn works_color_list_schema() -> Value {
+    let mut schema = (works_list_tool().schema)();
+    schema["properties"]["color"] = json!({
+        "type": "string", "pattern": "^#[0-9a-fA-F]{6}$",
+        "description": t!("works-color-selector-help")
+    });
+    schema["properties"]["color_distance"] = json!({
+        "type": "integer", "minimum": 0, "maximum": 100,
+        "description": t!("works-color-distance-help")
+    });
+    schema
+}
+
+pub(super) fn color_query_pairs(args: &Value) -> Result<[(&'static str, Option<String>); 2], String> {
+    use super::super::create_api::color_parameter_error;
+
+    if args.get("color").is_some_and(|value| !value.is_string()) {
+        return Err(color_parameter_error("color", &t!("works-color-format")).to_string());
+    }
+    if args.get("color_distance").is_some() && args.get("color").is_none() {
+        return Err(color_parameter_error("color_distance", &t!("works-color-required")).to_string());
+    }
+    if args.get("color_distance").is_some_and(|value| value.as_u64().is_none()) {
+        return Err(color_parameter_error("color_distance", &t!("works-color-distance")).to_string());
+    }
+    Ok([("color", given(args, "color")), ("color_distance", given(args, "color_distance"))])
 }
 
 pub(super) fn works_list_query_pairs(args: &Value) -> Result<Vec<(&'static str, Option<String>)>, String> {
@@ -632,7 +661,7 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |args| get(format!("/inputs/{}", segment(&text(args, "id")?))),
         },
         // ---------------------------------------------------------------- the library
-        works_list_tool(),
+        Tool { schema: works_color_list_schema, ..works_list_tool() },
         Tool {
             name: "work_get",
             description: "One work in full: its recipe (enough to repeat it with image_create), where and on what it was made, the seed and settings the engine used, timings, and the work it was made from.",
@@ -944,5 +973,8 @@ mod tests {
         assert_eq!(random.path, "/works?sort=random&cursor=v1%3Alast&random_seed=4294967295");
         assert!((tool.call)(&json!({ "random_seed": 4294967296u64 })).is_err());
         assert!((tool.call)(&json!({ "cursor": false })).is_err());
+        assert_eq!(schema["properties"]["color_distance"]["maximum"], 100);
+        let color = (tool.call)(&json!({ "color": "#FF0000", "color_distance": 24 })).unwrap();
+        assert_eq!(color.path, "/works?color=%23FF0000&color_distance=24");
     }
 }

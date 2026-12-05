@@ -332,6 +332,7 @@ fn batch<'a>(
     args: &'a Value,
     caller: Caller,
     validation: &'a PoseValidation,
+    repeated_colors: &'a [Option<&'static str>],
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send + 'a>> {
     Box::pin(async move {
         let calls = args
@@ -347,17 +348,22 @@ fn batch<'a>(
         for (index, call) in calls.iter().enumerate() {
             let name = call.get("name").and_then(Value::as_str).unwrap_or_default();
             let arguments = call.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            let answer = match tools().iter().find(|tool| tool.name == name) {
-                None => Err(format!("Unknown tool: {name}; tools/list names them all.")),
-                Some(tool) if tool.name == "studio_batch" => Err("studio_batch does not run inside itself.".into()),
-                Some(tool) => {
+            let tool = tools().iter().find(|tool| tool.name == name);
+            let repeated_color = repeated_colors.get(index).copied().flatten();
+            let answer = match (tool, repeated_color) {
+                (None, _) => Err(format!("Unknown tool: {name}; tools/list names them all.")),
+                (Some(tool), _) if tool.name == "studio_batch" => Err("studio_batch does not run inside itself.".into()),
+                (Some(_), Some(field)) => {
+                    Err(crate::mcp::repeated_color_error(field))
+                }
+                (Some(tool), None) => {
                     let validation = pose_errors
                         .get(index)
                         .copied()
                         .flatten()
                         .map(PoseValidation::Scene)
                         .unwrap_or_default();
-                    run_tool(tool, &arguments, caller, &validation).await
+                    run_tool(tool, &arguments, caller, &validation, &[]).await
                 }
             };
             let failed = answer.is_err();
@@ -391,6 +397,7 @@ async fn run_tool(
     args: &Value,
     caller: Caller,
     validation: &PoseValidation,
+    repeated_colors: &[Option<&'static str>],
 ) -> Result<Answer, String> {
     let name = tool.name;
     if !caller.allows(name) {
@@ -424,7 +431,7 @@ async fn run_tool(
         call if call.path == "composite:windows" => Answer::Json(window::watch(args).await),
         call if call.path == "composite:window_focus" => Answer::Json(window::focus(args)?),
         call if call.path == "composite:window_drop" => Answer::Json(window::drop_command(args)?),
-        call if call.path == "composite:batch" => Answer::Json(batch(args, caller, validation).await?),
+        call if call.path == "composite:batch" => Answer::Json(batch(args, caller, validation, repeated_colors).await?),
         call if call.path == "composite:guide" => {
             let topic = text(args, "topic")?;
             Answer::Text(guides::guide(&topic).ok_or_else(|| {
@@ -493,6 +500,7 @@ pub(crate) async fn run_for_agent(
     tool: &'static Tool,
     args: &Value,
     validation: &PoseValidation,
+    repeated_colors: &[Option<&'static str>],
 ) -> Result<Answer, String> {
-    run_tool(tool, args, Caller::Agent, validation).await
+    run_tool(tool, args, Caller::Agent, validation, repeated_colors).await
 }
