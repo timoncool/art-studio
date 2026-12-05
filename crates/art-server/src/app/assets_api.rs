@@ -2,6 +2,7 @@
 //! the download job, the installed files with their pictures, a scan of the folders, deletion to the bin.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -18,6 +19,7 @@ use super::setup_api::install_error_response;
 use super::{serve_file_range, Localize};
 use crate::assets::{self, AssetError, Assets, Filter, Install, InstalledIndex, Origin, Picture, Pictures, Place};
 use crate::catalog::{Catalog, CatalogError, Example, Kind, MediaKind, Picked};
+use crate::models::{self, FileConsumer};
 use crate::setup::{DlError, Fetched, LooseFile};
 use crate::AppState;
 
@@ -286,22 +288,28 @@ pub(super) async fn install(State(state): State<AppState>, Json(body): Json<Valu
     }
 }
 
-/// An asset as it is answered: with whether it works here (`compat`).
-fn asset_answer(state: &AppState, asset: &assets::Asset) -> Value {
-    let runs = super::families_api::EngineRuns::of(&state.engines);
-    with_compat(asset, &runs)
-}
-
-fn with_compat(asset: &assets::Asset, runs: &dyn crate::families::Runs) -> Value {
+fn asset_answer(
+    state: &AppState,
+    asset: &assets::Asset,
+    runs: &dyn crate::families::Runs,
+    consumers: &HashMap<PathBuf, Vec<FileConsumer>>,
+) -> Value {
     let name = asset.file.rsplit('/').next().unwrap_or(&asset.file);
+    let used_by = consumers.get(&state.assets.file(asset)).map_or(&[][..], Vec::as_slice);
     let mut answer = json!(asset);
     answer["compat"] = json!(crate::families::file_compat(crate::families::doc(), name, asset.kind, asset.family.as_deref(), runs));
+    answer["used_by"] = json!(used_by);
+    answer["read_only"] = json!(Assets::is_component_id(&asset.id));
     answer
 }
 
 fn assets_answer(state: &AppState, found: &[assets::Asset]) -> Vec<Value> {
+    if found.is_empty() {
+        return Vec::new();
+    }
     let runs = super::families_api::EngineRuns::of(&state.engines);
-    found.iter().map(|asset| with_compat(asset, &runs)).collect()
+    let consumers = models::file_consumers(&state.engines);
+    found.iter().map(|asset| asset_answer(state, asset, &runs, &consumers)).collect()
 }
 
 /// `GET /assets/{id}/updates?adult=`: the versions of the model an installed file came from, asked from its
@@ -389,18 +397,32 @@ pub(super) async fn list(State(state): State<AppState>, Query(pairs): Query<Hash
         Err(error) => return site_failed(&error),
     };
     let filter = Filter { kind, family: given("family"), text: given("text") };
-    let assets = state.assets.clone();
-    match joined(tokio::task::spawn_blocking(move || assets.list(&filter)).await) {
-        Ok(Ok(found)) => Json(json!({ "assets": assets_answer(&state, &found) })).into_response(),
+    let list = tokio::task::spawn_blocking(move || {
+        let mut found = state.assets.list(&filter)?;
+        found.extend(state.assets.image_components(&filter)?);
+        Ok(assets_answer(&state, &found))
+    });
+    match joined(list.await) {
+        Ok(Ok(answer)) => Json(json!({ "assets": answer })).into_response(),
         Ok(Err(error)) => failed(&error),
         Err(response) => response,
     }
 }
 
 pub(super) async fn get(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Response {
-    let assets = state.assets.clone();
-    match joined(tokio::task::spawn_blocking(move || assets.get(&id)).await) {
-        Ok(Ok(asset)) => Json(asset_answer(&state, &asset)).into_response(),
+    let get = tokio::task::spawn_blocking(move || {
+        let asset = if Assets::is_component_id(&id) {
+            state.assets.image_components(&Filter::default())?.into_iter()
+                .find(|asset| asset.id == id).ok_or_else(|| AssetError::NotFound(id))?
+        } else {
+            state.assets.get(&id)?
+        };
+        let runs = super::families_api::EngineRuns::of(&state.engines);
+        let consumers = models::file_consumers(&state.engines);
+        Ok(asset_answer(&state, &asset, &runs, &consumers))
+    });
+    match joined(get.await) {
+        Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err(error)) => failed(&error),
         Err(response) => response,
     }
@@ -443,6 +465,9 @@ pub(super) async fn example(State(state): State<AppState>, AxPath((id, n)): AxPa
 
 /// Moves an asset to the system's recycle bin with its sidecar and pictures.
 pub(super) async fn delete(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Response {
+    if Assets::is_component_id(&id) {
+        return failed(&AssetError::NotFound(id));
+    }
     let assets = state.assets.clone();
     match joined(tokio::task::spawn_blocking(move || assets.delete(&id)).await) {
         Ok(Ok(deleted)) => {
@@ -456,11 +481,15 @@ pub(super) async fn delete(State(state): State<AppState>, AxPath(id): AxPath<Str
 
 /// Looks through the folders now: files put there by hand become assets once their length stopped changing.
 pub(super) async fn scan(State(state): State<AppState>) -> Response {
-    let assets = state.assets.clone();
-    match joined(tokio::task::spawn_blocking(move || assets.scan()).await) {
-        Ok(Ok(found)) => {
+    let scan = tokio::task::spawn_blocking(move || {
+        let mut found = state.assets.scan()?;
+        found.assets.extend(state.assets.image_components(&Filter::default())?);
+        Ok(json!({ "assets": assets_answer(&state, &found.assets), "pending": found.pending }))
+    });
+    match joined(scan.await) {
+        Ok(Ok(answer)) => {
             super::publish(json!({ "changed": "assets" }));
-            Json(json!({ "assets": assets_answer(&state, &found.assets), "pending": found.pending })).into_response()
+            Json(answer).into_response()
         }
         Ok(Err(error)) => failed(&error),
         Err(response) => response,

@@ -118,15 +118,25 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
                   <small>
                     <span className="mono">{fmtBytes(asset.bytes)}</span>
                     {date && <span>{date}</span>}
-                    <span className="mono" title={asset.sha256}>{asset.sha256.slice(0, HASH_SHOWN)}</span>
+                    {asset.sha256 && <span className="mono" title={asset.sha256}>{asset.sha256.slice(0, HASH_SHOWN)}</span>}
                   </small>
-                  <small className={asset.verified ? "good" : "warn"}>
+                  {!asset.read_only && <small className={asset.verified ? "good" : "warn"}>
                     {asset.verified ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}{asset.verified ? t("models.own.verified") : t("models.own.unverified")}
-                  </small>
+                  </small>}
                   {asset.copies.length > 0 && <small title={asset.copies.join("\n")}>{t("models.own.copies", { count: asset.copies.length })}</small>}
                 </span>
               </div>
               {asset.problems.map((problem) => <p key={problem} className="md-missing"><TriangleAlert size={14} />{problem}</p>)}
+            </section>
+            <section className="md-block">
+              <span className="md-kick">{t("models.own.sets")}</span>
+              {asset.used_by && asset.used_by.length > 0 ? (
+                <div className="md-chips">
+                  {asset.used_by.map(({ id, name }) => <span key={id} className="md-chip">{name}</span>)}
+                </div>
+              ) : (
+                <p className="md-quiet">{t(asset.used_by == null ? "create.unavailable.other" : "pluginRegistry.scopeNone")}</p>
+              )}
             </section>
             {words.length > 0 && (
               <section className="md-block">
@@ -150,9 +160,11 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
                 </div>
               </section>
             )}
-            <section className="md-block">
-              <button type="button" className="md-btn danger" onClick={() => useAssets.getState().askDelete([asset])}><Trash2 size={14} />{t("models.delete.ask", { size: fmtBytes(asset.bytes) })}</button>
-            </section>
+            {!asset.read_only && (
+              <section className="md-block">
+                <button type="button" className="md-btn danger" onClick={() => useAssets.getState().askDelete([asset])}><Trash2 size={14} />{t("models.delete.ask", { size: fmtBytes(asset.bytes) })}</button>
+              </section>
+            )}
           </div>
         </div>
         {viewing !== null && <Lightbox items={shown} currentId={viewing} onChange={setViewing} onClose={() => setViewing(null)} />}

@@ -54,6 +54,10 @@ export type KeptExample = {
 /** An installed file of a model as `/assets` answers it. */
 export type Asset = {
   id: string; name: string; kind: Kind; sub_kind: string | null; family: string | null; base: string | null;
+  /** Families that resolve to this path. An empty array means none; null or omission means unavailable. */
+  used_by?: { id: string; name: string }[] | null;
+  /** Studio components are listed for inspection only and do not have a content hash in this view. */
+  read_only?: boolean;
   /** Under the data folder, with `/`. */
   file: string;
   bytes: number; sha256: string; verified: boolean; origin: Origin | null; triggers: Trigger[]; licence: Licence | null;

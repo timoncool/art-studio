@@ -2,6 +2,7 @@
 //! a card. A set comes from the catalogue of families (`families`: files the downloads put on the disk) or from
 //! the engine itself (the test engine, which has no files).
 
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use art_engine_api::{Capabilities, Defaults, EngineError, EngineManifest, Family, ModelPart, ModelSet, ParamSpec, Place, Role, SizeRule, Unavailable};
@@ -410,6 +411,28 @@ pub(crate) fn cards(engines: &Engines) -> Vec<Card> {
     all(engines, true).into_iter().map(|(card, _)| card).collect()
 }
 
+#[derive(Serialize)]
+pub(crate) struct FileConsumer {
+    id: String,
+    name: String,
+}
+
+pub(crate) fn file_consumers(engines: &Engines) -> HashMap<PathBuf, Vec<FileConsumer>> {
+    let mut consumers: HashMap<PathBuf, Vec<FileConsumer>> = HashMap::new();
+    for (card, resolved) in all(engines, false) {
+        if resolved.place != Place::Local {
+            continue;
+        }
+        for part in resolved.model.set.parts {
+            let families = consumers.entry(part.path).or_default();
+            if !families.iter().any(|family| family.id == card.family) {
+                families.push(FileConsumer { id: card.family.clone(), name: card.name.clone() });
+            }
+        }
+    }
+    consumers
+}
+
 /// The model a recipe names; `None` when there is no such model.
 pub(crate) fn resolve(engines: &Engines, id: &str) -> Option<Resolved> {
     all(engines, false).into_iter().find(|(card, _)| card.id == id).map(|(_, resolved)| resolved)
@@ -516,8 +539,9 @@ mod tests {
         let models_root = state.models_root.clone();
         crate::engines::selection::set_selection(&models_root, "quant.flux3-klein", "Q4_K_M").unwrap();
         let app = crate::build_router(state);
-        let call = |method: &'static str, path: &'static str, value: Option<Value>| {
+        let call = |method: &'static str, path: &str, value: Option<Value>| {
             let app = app.clone();
+            let path = path.to_owned();
             async move {
                 let builder = Request::builder().method(method).uri(path).header(header::HOST, "127.0.0.1:8798");
                 let request = match value {
@@ -543,6 +567,8 @@ mod tests {
         let wrong_width_token = llm_choices("qwen-image-21-turbo").iter()
             .find(|part| part["name"] == wrong_width_name).unwrap()["selection_id"].as_str().unwrap();
         let selected = choices.iter().find(|part| part["name"] == "selected.safetensors").unwrap()["selection_id"].as_str().unwrap();
+        let selected_for_krea = llm_choices("krea2-turbo").iter()
+            .find(|part| part["name"] == "selected.safetensors").unwrap()["selection_id"].as_str().unwrap();
         assert!(selected.starts_with("part:") && !selected.contains("selected"));
         let key = "part.flux3-klein.llm";
         for (key, value, code) in [
@@ -562,12 +588,49 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(settings[key], selected);
         assert_eq!(settings["quant.flux3-klein"], "Q4_K_M");
+        let (status, _) = call("POST", "/engine/select", Some(json!({ "key": "part.krea2-turbo.llm", "value": selected_for_krea }))).await;
+        assert_eq!(status, StatusCode::OK);
         let reopened = Engines::new(root.path());
         assert_eq!(crate::engines::selection::load_selection(&models_root)[key], selected);
         let used = |engines: &Engines| {
             resolve(engines, "flux3-klein").unwrap().model.set.parts.into_iter().find(|part| part.slot == "llm").map(|part| part.path)
         };
         assert_eq!(used(&reopened), Some(chosen_path.clone()));
+
+        let copy = root.path().join("models/other/krea2-turbo/selected.safetensors");
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::copy(&chosen_path, &copy).unwrap();
+        assert_eq!(call("GET", "/assets", None).await.0, StatusCode::OK);
+        let (status, listed) = call("GET", "/assets", None).await;
+        assert_eq!(status, StatusCode::OK);
+        let listed = listed["assets"].as_array().unwrap();
+        let expected_consumers = json!([
+            { "id": "flux3-klein", "name": "FLUX.3 Image Klein" },
+            { "id": "krea2-turbo", "name": "Krea 2 Turbo" },
+        ]);
+        for (file, consumers, read_only) in [
+            ("models/image/selected.safetensors", expected_consumers, true),
+            ("models/other/krea2-turbo/selected.safetensors", json!([]), false),
+        ] {
+            let asset = listed.iter().find(|asset| asset["file"] == file).unwrap();
+            assert_eq!(asset["used_by"], consumers, "{file}");
+            assert_eq!(asset["read_only"], read_only, "{file}");
+            let uri = format!("/assets/{}", asset["id"].as_str().unwrap());
+            let (status, detail) = call("GET", &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{file}");
+            assert_eq!(detail["file"], file);
+            assert_eq!(detail["used_by"], consumers, "{file}");
+            assert_eq!(detail["read_only"], read_only, "{file}");
+            if read_only {
+                let (status, refusal) = call("DELETE", &uri, None).await;
+                assert_eq!(status, StatusCode::NOT_FOUND);
+                assert_eq!(refusal["error"], "asset_not_found");
+                assert!(chosen_path.is_file());
+            }
+        }
+
+        let incompatible = listed.iter().find(|asset| asset["name"] == wrong_width_name).unwrap();
+        assert!(!incompatible["used_by"].as_array().unwrap().iter().any(|family| family["id"] == "flux3-klein"));
 
         std::fs::remove_file(chosen_path).unwrap();
         assert!(used(&reopened).is_none());
