@@ -720,7 +720,8 @@ describe("manual tools with a focused mock canvas host", () => {
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(50);
     let notifyInspectorResize: (() => void) | undefined;
     vi.stubGlobal("ResizeObserver", class {
-      constructor(private readonly notify: () => void) {}
+      private readonly notify: () => void;
+      constructor(notify: () => void) { this.notify = notify; }
       observe(target: Element) {
         if (target === inspector) notifyInspectorResize = this.notify;
       }

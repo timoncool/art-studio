@@ -50,7 +50,7 @@ export default function CommandPalette({ onClose }: { onClose: () => void }) {
         previous.focus({ preventScroll: true });
         return;
       }
-      const target = confirmation ? null : intent.loadingTarget?.(remaining);
+      const target = confirmation ? null : (intent.loadingTarget?.(remaining) ?? null);
       if (isLiveLayerFocus(target)) {
         target.focus({ preventScroll: true });
       } else if (remaining && (confirmation || (!executed.current && !liveOutside))) {

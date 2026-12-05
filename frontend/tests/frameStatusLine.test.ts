@@ -734,90 +734,6 @@ describe("the resource monitor", () => {
       destination === "independent opener" ? confirmationOpener : opener);
   });
 
-  it("closes the foreground palette before the cold shortcuts list and restores the opener", async () => {
-    vi.resetModules();
-    let startImport!: () => void;
-    let releaseImport!: () => void;
-    const started = new Promise<void>((resolve) => { startImport = resolve; });
-    const gate = new Promise<void>((resolve) => { releaseImport = resolve; });
-    vi.doMock("../src/components/shell/KeysList", async (importOriginal) => {
-      startImport();
-      await gate;
-      return importOriginal<typeof import("../src/components/shell/KeysList")>();
-    });
-
-    const keysList = () => document.querySelector('[role="dialog"][aria-labelledby="hotkeys-title"]');
-    const palette = () => document.querySelector("[data-command-palette]");
-    const keydown = async (key: string, options: KeyboardEventInit = {}) => {
-      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
-      await act(async () => { document.activeElement!.dispatchEvent(event); });
-      return event.defaultPrevented;
-    };
-    const openKeys = () => keydown("?", { code: "Slash", shiftKey: true });
-
-    try {
-      const { default: Hotkeys } = await import("../src/components/shell/Hotkeys");
-      // Happy DOM does not receive the Tailwind stacking utilities.
-      await mount(createElement(StrictMode, null,
-        createElement("style", null, '.fixed { position: fixed; } [class~="z-[60]"] { z-index: 60; } [class~="z-[80]"] { z-index: 80; }'),
-        createElement("button", { id: "shortcuts-opener" }, "Shortcuts opener"),
-        createElement(Hotkeys)));
-      const opener = document.querySelector<HTMLButtonElement>("#shortcuts-opener")!;
-      opener.focus();
-      expect(await openKeys()).toBe(true);
-      await started;
-      expect(keysList()).toBeNull();
-
-      expect(await keydown("k", { code: "KeyK", ctrlKey: true })).toBe(true);
-      const paletteInput = palette()?.querySelector("input");
-      expect(paletteInput).toBeInstanceOf(HTMLInputElement);
-      expect(document.activeElement).toBe(paletteInput);
-      expect(keysList()).toBeNull();
-
-      await act(async () => { releaseImport(); await vi.dynamicImportSettled(); });
-      const shortcuts = keysList()!;
-      expect(shortcuts).not.toBeNull();
-      expect(topModal(document)).toBe(palette());
-      expect(document.activeElement).toBe(paletteInput);
-
-      expect(await keydown("Escape")).toBe(true);
-      expect(palette()).toBeNull();
-      expect(topModal(document)).toBe(shortcuts);
-      expect(document.activeElement).toBe(shortcuts.querySelector("input"));
-      expect(await keydown("Escape", { repeat: true })).toBe(true);
-      expect(keysList()).toBe(shortcuts);
-      await act(async () => {
-        document.activeElement!.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true }));
-      });
-      expect(await keydown("Escape")).toBe(true);
-      expect(keysList()).toBeNull();
-      expect(document.activeElement).toBe(opener);
-
-      expect(await openKeys()).toBe(true);
-      const ordinary = keysList()!;
-      expect(document.activeElement).toBe(ordinary.querySelector("input"));
-      expect(await keydown("Escape")).toBe(true);
-      expect(keysList()).toBeNull();
-      expect(document.activeElement).toBe(opener);
-
-      const addListener = vi.spyOn(window, "addEventListener");
-      const removeListener = vi.spyOn(window, "removeEventListener");
-      expect(await openKeys()).toBe(true);
-      expect(keysList()).not.toBeNull();
-      act(() => root!.unmount());
-      root = undefined;
-      for (const type of ["keydown", "keyup", "blur"]) {
-        const registration = addListener.mock.calls.find(([name]) => name === type);
-        expect(registration).toBeDefined();
-        expect(removeListener).toHaveBeenCalledWith(...registration!);
-      }
-      expect(await keydown("Escape")).toBe(false);
-    } finally {
-      releaseImport();
-      vi.doUnmock("../src/components/shell/KeysList");
-    }
-  });
-
   it("keeps Settings-owned Escape above the real picture viewer, even under a nondismissible Hub", async () => {
     const lightboxCss = readFileSync(new NodeURL("../src/components/viewer/lightbox.css", import.meta.url), "utf8");
     const { default: Lightbox } = await import("../src/components/viewer/Lightbox");
@@ -1433,6 +1349,90 @@ describe("the resource monitor", () => {
       expect(samples()).toBe(2);
     } finally {
       vi.doUnmock("../src/components/settings/SettingsHost");
+    }
+  });
+
+  it("closes the foreground palette before the cold shortcuts list and restores the opener", async () => {
+    vi.resetModules();
+    let startImport!: () => void;
+    let releaseImport!: () => void;
+    const started = new Promise<void>((resolve) => { startImport = resolve; });
+    const gate = new Promise<void>((resolve) => { releaseImport = resolve; });
+    vi.doMock("../src/components/shell/KeysList", async (importOriginal) => {
+      startImport();
+      await gate;
+      return importOriginal<typeof import("../src/components/shell/KeysList")>();
+    });
+
+    const keysList = () => document.querySelector('[role="dialog"][aria-labelledby="hotkeys-title"]');
+    const palette = () => document.querySelector("[data-command-palette]");
+    const keydown = async (key: string, options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
+      await act(async () => { document.activeElement!.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    const openKeys = () => keydown("?", { code: "Slash", shiftKey: true });
+
+    try {
+      const { default: Hotkeys } = await import("../src/components/shell/Hotkeys");
+      // Happy DOM does not receive the Tailwind stacking utilities.
+      await mount(createElement(StrictMode, null,
+        createElement("style", null, '.fixed { position: fixed; } [class~="z-[60]"] { z-index: 60; } [class~="z-[80]"] { z-index: 80; }'),
+        createElement("button", { id: "shortcuts-opener" }, "Shortcuts opener"),
+        createElement(Hotkeys)));
+      const opener = document.querySelector<HTMLButtonElement>("#shortcuts-opener")!;
+      opener.focus();
+      expect(await openKeys()).toBe(true);
+      await started;
+      expect(keysList()).toBeNull();
+
+      expect(await keydown("k", { code: "KeyK", ctrlKey: true })).toBe(true);
+      const paletteInput = palette()?.querySelector("input");
+      expect(paletteInput).toBeInstanceOf(HTMLInputElement);
+      expect(document.activeElement).toBe(paletteInput);
+      expect(keysList()).toBeNull();
+
+      await act(async () => { releaseImport(); await vi.dynamicImportSettled(); });
+      const shortcuts = keysList()!;
+      expect(shortcuts).not.toBeNull();
+      expect(topModal(document)).toBe(palette());
+      expect(document.activeElement).toBe(paletteInput);
+
+      expect(await keydown("Escape")).toBe(true);
+      expect(palette()).toBeNull();
+      expect(topModal(document)).toBe(shortcuts);
+      expect(document.activeElement).toBe(shortcuts.querySelector("input"));
+      expect(await keydown("Escape", { repeat: true })).toBe(true);
+      expect(keysList()).toBe(shortcuts);
+      await act(async () => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true }));
+      });
+      expect(await keydown("Escape")).toBe(true);
+      expect(keysList()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+
+      expect(await openKeys()).toBe(true);
+      const ordinary = keysList()!;
+      expect(document.activeElement).toBe(ordinary.querySelector("input"));
+      expect(await keydown("Escape")).toBe(true);
+      expect(keysList()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+
+      const addListener = vi.spyOn(window, "addEventListener");
+      const removeListener = vi.spyOn(window, "removeEventListener");
+      expect(await openKeys()).toBe(true);
+      expect(keysList()).not.toBeNull();
+      act(() => root!.unmount());
+      root = undefined;
+      for (const type of ["keydown", "keyup", "blur"]) {
+        const registration = addListener.mock.calls.find(([name]) => name === type);
+        expect(registration).toBeDefined();
+        expect(removeListener).toHaveBeenCalledWith(...registration!);
+      }
+      expect(await keydown("Escape")).toBe(false);
+    } finally {
+      releaseImport();
+      vi.doUnmock("../src/components/shell/KeysList");
     }
   });
 });
