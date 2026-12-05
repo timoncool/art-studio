@@ -182,6 +182,7 @@
       "title": "实际使用的文本",
       "another": "重新抽取",
       "loading": "正在生成文本……",
+      "invalidResponse": "服务返回了无效的提示词预览。",
       "prompt": "提示词",
       "negative": "避免",
       "empty": "提示词为空。",

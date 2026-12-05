@@ -305,16 +305,18 @@ impl Styles {
         self.shown(style, &stored)
     }
 
-    pub(crate) fn update(&self, id: &str, patch: StylePatch) -> Result<Shown, PromptError> {
+    pub(crate) fn update(&self, id: &str, patch: StylePatch) -> Result<(Shown, bool), PromptError> {
         let _write = self.locked();
         let mut stored = self.load()?;
         let builtin = builtin_all().iter().any(|builtin| builtin.id == id);
         if builtin && (patch.name.is_some() || patch.prompt.is_some() || patch.negative.is_some() || patch.params.is_some() || patch.loras.is_some()) {
             return Err(PromptError::StyleBuiltin(id.to_string()));
         }
+        let mut composition = false;
         if !builtin {
             let at = stored.styles.iter().position(|style| style.id == id).ok_or_else(|| PromptError::StyleNotFound(id.to_string()))?;
-            let mut style = stored.styles[at].clone();
+            let before = &stored.styles[at];
+            let mut style = before.clone();
             if let Some(name) = patch.name {
                 style.name = name.trim().to_string();
             }
@@ -331,6 +333,10 @@ impl Styles {
                 style.loras = loras;
             }
             Self::checked(&stored, Some(id), &style)?;
+            let guidance = |style: &Style| style.params.get("guidance").and_then(Value::as_f64).map(|value| value as f32);
+            composition = before.prompt != style.prompt
+                || before.negative != style.negative
+                || guidance(before) != guidance(&style);
             stored.styles[at] = style;
         }
         if let Some(favorite) = patch.favorite {
@@ -341,7 +347,7 @@ impl Styles {
         }
         self.save(&stored)?;
         let style = self.all(&stored).into_iter().find(|style| style.id == id).expect("the style was just found");
-        self.shown(style, &stored)
+        Ok((self.shown(style, &stored)?, composition))
     }
 
     /// Deletes a style of the person's with its cover; the cover goes to the system's bin.
@@ -635,13 +641,15 @@ mod tests {
         assert!(!made.builtin && !made.favorite && !made.has_cover);
         assert_eq!(styles.get(&made.style.id).unwrap().style, made.style);
 
-        let changed = styles.update(&made.style.id, StylePatch { name: Some("Ink".into()), negative: Some(None), favorite: Some(true), ..Default::default() }).unwrap();
+        let (changed, composition) = styles.update(&made.style.id, StylePatch { name: Some("Ink".into()), negative: Some(None), favorite: Some(true), ..Default::default() }).unwrap();
         assert_eq!((changed.style.name.as_str(), changed.style.negative.clone(), changed.favorite), ("Ink", None, true));
+        assert!(composition);
         assert_eq!(styles.list(None, true).unwrap().len(), 1);
         assert_eq!(styles.list(Some("black ink"), false).unwrap().len(), 1);
 
-        let liked = styles.update("builtin-anime", StylePatch { favorite: Some(true), ..Default::default() }).unwrap();
+        let (liked, composition) = styles.update("builtin-anime", StylePatch { favorite: Some(true), ..Default::default() }).unwrap();
         assert!(liked.builtin && liked.favorite);
+        assert!(!composition);
         assert_eq!(styles.update("builtin-anime", StylePatch { name: Some("x".into()), ..Default::default() }).unwrap_err().code(), "style_builtin");
         assert_eq!(styles.delete("builtin-anime").unwrap_err().code(), "style_builtin");
         assert_eq!(styles.list(None, true).unwrap().len(), 2);

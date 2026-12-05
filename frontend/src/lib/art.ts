@@ -389,6 +389,17 @@ export const art = {
     post<{ style: string; task: Task }>(`/prompts/styles/${encodeURIComponent(id)}/preview`, ask),
   compose: (ask: PromptAsk, options?: { automatic: boolean }) => call<Composed>("/prompts/compose", {
     method: "POST", body: JSON.stringify(ask), ...(options?.automatic ? POLLED : undefined),
+  }).then((answer) => {
+    const ranges = answer?.style_ranges;
+    if (typeof answer?.prompt !== "string"
+      || (answer.negative != null && typeof answer.negative !== "string")
+      || (ranges !== undefined && (
+        !validStyleRanges(ranges?.prompt, answer.prompt)
+        || !validStyleRanges(ranges?.negative, answer.negative ?? "")
+      ))) {
+      throw new ArtError("compose_response_invalid", "/prompts/compose: invalid style_ranges or text", {});
+    }
+    return answer;
   }),
   variants: (ask: PromptAsk & { mode?: "all" | "random"; first?: number; count?: number }) => post<VariantList>("/prompts/variants", ask),
 };
@@ -416,7 +427,23 @@ export type PromptStyle = {
 };
 /** What a text is asked of the service with: the typed prompt, its negative part, the styles and the model that will make it. */
 export type PromptAsk = { prompt: string; negative?: string; styles?: string[]; model?: string; guidance?: number; seed?: number };
-export type Composed = { seed: number; prompt: string; negative?: string; template?: string; negative_dropped?: string[] };
+/** A half-open span in the final text, measured in UTF-16 code units. */
+export type StyleRange = [start: number, end: number];
+export type Composed = {
+  seed: number; prompt: string; negative?: string | null; template?: string | null; negative_dropped?: string[];
+  style_ranges?: { prompt: StyleRange[]; negative: StyleRange[] };
+};
+
+function validStyleRanges(ranges: unknown, text: string): boolean {
+  const splitsPair = (offset: number) => (text.codePointAt(offset - 1) ?? 0) > 0xffff;
+  return Array.isArray(ranges) && ranges.every((range: unknown) => {
+    if (!Array.isArray(range) || range.length !== 2) return false;
+    const [start, end] = range;
+    return Number.isInteger(start) && Number.isInteger(end) && 0 <= start && start < end && end <= text.length
+      && !splitsPair(start) && !splitsPair(end);
+  });
+}
+
 export type VariantList = { total: number; capped: boolean; variants: { n: number; prompt: string; negative?: string }[]; negative_dropped?: string[] };
 
 /** Follows a job's events until it ends. Returns the function that stops following. */

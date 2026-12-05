@@ -3,13 +3,17 @@ import { createInstance } from "i18next";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { art, type ModelCard } from "../src/lib/art";
+import { art, type Composed, type ModelCard, type PromptStyle } from "../src/lib/art";
+import { useCreate } from "../src/components/create/createStore";
+import EyePanel from "../src/components/create/prompt/EyePanel";
 import PromptBlock from "../src/components/create/prompt/PromptBlock";
 import { bundledSource, rollWithBundled, serviceSource } from "../src/components/create/prompt/dice";
 import { usePromptUi } from "../src/components/create/prompt/promptUi";
 import { useWildcardNames, type WildcardNames } from "../src/components/create/prompt/wildcardNames";
-import { WILDCARDS_CHANGED } from "../src/lib/mcpBridge";
+import { useStyle } from "../src/components/create/sections/style/store";
+import { PROMPTS_CHANGED, WILDCARDS_CHANGED } from "../src/lib/mcpBridge";
 import en from "../src/locales/en.json";
+import ru from "../src/locales/ru.json";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -27,10 +31,16 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("the prompt clients of the studio", () => {
   it("asks for ready prompts, composes, counts variants and lists wildcards on the service's routes", async () => {
-    service((url) => json(url.includes("/prompts/random") ? { language: "ru", prompts: ["a"], syntax: [] } : url.includes("/prompts/wildcards") ? { wildcards: [{ name: "colors", count: 3 }], total: 1 } : { total: 2, capped: false, variants: [] }));
+    const composed: Composed = { seed: 3, prompt: "😀 ink", negative: "blur", style_ranges: { prompt: [[3, 6]], negative: [[0, 4]] } };
+    service((url) => {
+      if (url.endsWith("/prompts/compose")) return json(composed);
+      if (url.includes("/prompts/random")) return json({ language: "ru", prompts: ["a"], syntax: [] });
+      if (url.includes("/prompts/wildcards")) return json({ wildcards: [{ name: "colors", count: 3 }], total: 1 });
+      return json({ total: 2, capped: false, variants: [] });
+    });
     expect((await art.randomPrompts({ count: 4, lang: "ru" })).prompts).toEqual(["a"]);
     expect(asked[0].url).toMatch(/\/prompts\/random\?count=4&lang=ru$/);
-    await art.compose({ prompt: "{a|b}", seed: 3 });
+    expect(await art.compose({ prompt: "{a|b}", seed: 3 })).toEqual(composed);
     expect(asked[1].url).toMatch(/\/prompts\/compose$/);
     expect(asked[1].init.method).toBe("POST");
     expect(JSON.parse(asked[1].init.body as string)).toEqual({ prompt: "{a|b}", seed: 3 });
@@ -40,6 +50,174 @@ describe("the prompt clients of the studio", () => {
     expect(asked[3].url).toMatch(/\/prompts\/wildcards\?text=col&limit=10$/);
     await art.wildcard("a/b");
     expect(asked[4].url).toMatch(/\/prompts\/wildcards\/one\?name=a%2Fb$/);
+  });
+
+  it("accepts an older compose response without adding style ranges", async () => {
+    const composed: Composed = { seed: 0, prompt: "ink", negative: null, template: null };
+    service(() => json(composed));
+    expect(await art.compose({ prompt: "ink" })).toStrictEqual(composed);
+  });
+
+  it.each([
+    { label: "null style_ranges", style_ranges: null },
+    { label: "missing negative array", style_ranges: { prompt: [] } },
+    { label: "null prompt array", style_ranges: { prompt: null, negative: [] } },
+    { label: "malformed pair", style_ranges: { prompt: [[0, 3, 4]], negative: [] } },
+    { label: "fractional offset", style_ranges: { prompt: [[0, 1.5]], negative: [] } },
+    { label: "negative offset", style_ranges: { prompt: [[-1, 2]], negative: [] } },
+    { label: "empty span", style_ranges: { prompt: [[2, 2]], negative: [] } },
+    { label: "reversed span", style_ranges: { prompt: [[2, 1]], negative: [] } },
+    { label: "out-of-bounds span", style_ranges: { prompt: [[0, 7]], negative: [] } },
+    { label: "range without negative text", style_ranges: { prompt: [], negative: [[0, 1]] } },
+    { label: "end inside a surrogate pair", style_ranges: { prompt: [[0, 1]], negative: [] } },
+    { label: "start inside a surrogate pair", style_ranges: { prompt: [[1, 2]], negative: [] } },
+    { label: "negative boundary inside a surrogate pair", style_ranges: { prompt: [], negative: [[1, 2]] }, negative: "😀 blur" },
+  ])("rejects a compose response with $label", async ({ style_ranges, negative = null }) => {
+    service(() => json({ seed: 0, prompt: "😀 ink", negative, style_ranges }));
+    await expect(art.compose({ prompt: "ink" })).rejects.toMatchObject({ name: "ArtError", code: "compose_response_invalid" });
+  });
+});
+
+describe("the final prompt preview", () => {
+  const ink: PromptStyle = {
+    id: "ink", name: "Ink", prompt: "{prompt}, ink", negative: "{prompt}, blur",
+    builtin: false, favorite: false, has_cover: false,
+  };
+  const legacy: Composed = { seed: 0, prompt: "ink, ink", negative: "blur, blur", template: "ink" };
+  const ranged: Composed = { ...legacy, style_ranges: { prompt: [[5, 8]], negative: [[6, 10]] } };
+
+  async function mountEye(language: "en" | "ru", draft = "ink") {
+    const i18n = createInstance();
+    await i18n.init({ lng: language, resources: { en: { translation: en }, ru: { translation: ru } } });
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    const anchor = createRef<HTMLButtonElement>();
+    const { prompt } = useCreate.getState();
+    const { chosen, list } = useStyle.getState();
+    useCreate.setState({ prompt: draft });
+    useStyle.setState({ chosen: [ink.id], list: [ink] });
+    await act(async () => root.render(createElement(I18nextProvider, { i18n, children: createElement("div", null,
+      createElement("button", { ref: anchor }),
+      createElement(EyePanel, { anchor, model: undefined, onClose: () => {} }),
+    ) })));
+    return {
+      dialog: document.querySelector("[role=dialog]")!,
+      stop: async () => {
+        await act(async () => root.unmount());
+        host.remove();
+        useCreate.setState({ prompt });
+        useStyle.setState({ chosen, list });
+      },
+    };
+  }
+
+  function styleNotice(style: string, composition?: boolean) {
+    window.dispatchEvent(new CustomEvent(PROMPTS_CHANGED, { detail: { changed: "styles", style, composition } }));
+  }
+
+  it("localizes a split surrogate error and recovers on retry", async () => {
+    let answer: Composed = { seed: 0, prompt: "😀 ink", style_ranges: { prompt: [[0, 1]], negative: [] } };
+    service(() => json(answer));
+    const { dialog, stop } = await mountEye("ru", "😀 ink");
+    try {
+      const alert = dialog.querySelector("[role=alert]")!;
+      expect(alert.textContent).toContain(`${ru.prompts.eye.invalidResponse} [compose_response_invalid]`);
+      expect(dialog.querySelector(".pf-final")).toBeNull();
+      const retry = alert.querySelector("button")!;
+      expect(retry.textContent).toBe(ru.create.prompt.retry);
+      expect(retry.tabIndex).toBe(0);
+      retry.focus();
+      expect(document.activeElement).toBe(retry);
+      answer = { ...answer, style_ranges: { prompt: [[0, 2]], negative: [] } };
+      await act(async () => retry.click());
+      expect(asked).toHaveLength(2);
+      expect(dialog.querySelector("[role=alert]")).toBeNull();
+      expect(dialog.querySelector(".pf-final")?.textContent).toBe("😀 ink");
+      expect(dialog.querySelector("mark")?.textContent).toBe("😀");
+    } finally {
+      await stop();
+    }
+  });
+
+  it("retains both highlights after the selected style is renamed", async () => {
+    let answer = ranged;
+    service(() => json(answer));
+    const { dialog, stop } = await mountEye("en");
+    const highlights = () => [...dialog.querySelectorAll(".pf-final")].map((part) => [
+      part.firstChild?.nodeValue, part.querySelector("mark")?.textContent,
+    ]);
+    try {
+      expect(highlights()).toEqual([["ink, ", "ink"], ["blur, ", "blur"]]);
+      answer = legacy;
+      await act(async () => styleNotice(ink.id, false));
+      expect(asked).toHaveLength(2);
+      expect(highlights()).toEqual([["ink, ", "ink"], ["blur, ", "blur"]]);
+      await act(async () => useStyle.setState({ list: [{ ...ink, name: "Renamed" }] }));
+      expect(asked).toHaveLength(2);
+      expect(highlights()).toEqual([["ink, ", "ink"], ["blur, ", "blur"]]);
+    } finally {
+      await stop();
+    }
+  });
+
+  it("does not reuse the suffix ranges after the template becomes a prefix with the same final text", async () => {
+    let answer = ranged;
+    service(() => json(answer));
+    const { dialog, stop } = await mountEye("en");
+    try {
+      expect(dialog.querySelector(".pf-final")?.firstChild?.nodeValue).toBe("ink, ");
+      expect(dialog.querySelector(".pf-final mark")?.textContent).toBe("ink");
+      answer = legacy;
+      await act(async () => styleNotice(ink.id, true));
+      expect(asked).toHaveLength(2);
+      expect(dialog.querySelector(".pf-final")?.textContent).toBe(legacy.prompt);
+      expect(dialog.querySelector("mark")).toBeNull();
+      answer = { ...legacy, style_ranges: { prompt: [[0, 3]], negative: [[6, 10]] } };
+      await act(async () => useStyle.setState({ list: [{ ...ink, prompt: "ink, {prompt}" }] }));
+      expect(dialog.querySelector(".pf-final")?.firstChild).toBe(dialog.querySelector(".pf-final mark"));
+      expect(dialog.querySelector(".pf-final mark")?.textContent).toBe("ink");
+      answer = { ...legacy, style_ranges: { prompt: [], negative: [] } };
+      await act(async () => styleNotice(ink.id, false));
+      expect(dialog.querySelector(".pf-final")?.textContent).toBe(legacy.prompt);
+      expect(dialog.querySelector("mark")).toBeNull();
+    } finally {
+      await stop();
+    }
+  });
+
+  it("invalidates ranges on unknown changes, changed responses and changed input", async () => {
+    let answer = ranged;
+    service(() => json(answer));
+    const { dialog, stop } = await mountEye("en");
+    const refresh = async (next: Composed, style = "other") => {
+      answer = next;
+      const before = asked.length;
+      await act(async () => styleNotice(style));
+      expect(asked).toHaveLength(before + 1);
+      expect(dialog.querySelector(".pf-final")?.textContent).toBe(next.prompt);
+    };
+    try {
+      await refresh(legacy);
+      expect(dialog.querySelectorAll("mark")).toHaveLength(2);
+      for (const changed of [{ ...legacy, template: "other" }, { ...legacy, prompt: "ink, pen" }]) {
+        await refresh(ranged);
+        expect(dialog.querySelectorAll("mark")).toHaveLength(2);
+        await refresh(changed);
+        expect(dialog.querySelector("mark")).toBeNull();
+      }
+
+      await refresh(ranged);
+      await refresh(legacy, ink.id);
+      expect(dialog.querySelector("mark")).toBeNull();
+      await refresh(ranged);
+      answer = legacy;
+      await act(async () => useCreate.setState({ prompt: "changed input" }));
+      expect(JSON.parse(asked[asked.length - 1].init.body as string).prompt).toBe("changed input");
+      expect(dialog.querySelector(".pf-final")?.textContent).toBe(legacy.prompt);
+      expect(dialog.querySelector("mark")).toBeNull();
+    } finally {
+      await stop();
+    }
   });
 });
 

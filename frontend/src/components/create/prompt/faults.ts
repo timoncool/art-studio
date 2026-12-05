@@ -1,4 +1,4 @@
-import type { ArtError, PromptStyle } from "../../../lib/art";
+import type { ArtError, StyleRange } from "../../../lib/art";
 import { tokenize, type TokenKind } from "./syntax";
 
 const SYNTAX = /[{}$\\]|__/;
@@ -67,25 +67,11 @@ export function countBadge(total: number, capped: boolean, formatted: (value: nu
   return capped ? `${formatted(total)}+` : formatted(total);
 }
 
-/** A style's own words that stand whole in a final text, for the eye to mark. A style that has syntax of its own is not found by its letters and is left alone. */
-export function styleWords(final: string, styles: Pick<PromptStyle, "prompt" | "negative">[], part: "prompt" | "negative"): [number, number][] {
-  const found: [number, number][] = [];
-  for (const style of styles) {
-    const own = part === "prompt" ? style.prompt : style.negative ?? "";
-    for (const piece of own.split("{prompt}")) {
-      const words = piece.replace(/^[\s,]+|[\s,]+$/g, "");
-      if (words === "" || SYNTAX.test(words) || /(^|\s)(#|\/\/)/.test(words)) continue;
-      const from = final.indexOf(words);
-      if (from >= 0) found.push([from, from + words.length]);
-    }
-  }
-  return found.sort((a, b) => a[0] - b[0]);
-}
-
 /** A final text cut at the ranges the eye marks; overlapping ranges are merged first. */
-export function marked(text: string, ranges: [number, number][]): { text: string; style: boolean }[] {
-  const merged: [number, number][] = [];
-  for (const range of ranges) {
+export function marked(text: string, ranges?: StyleRange[]): { text: string; style: boolean }[] {
+  if (!ranges?.length) return text === "" ? [] : [{ text, style: false }];
+  const merged: StyleRange[] = [];
+  for (const range of [...ranges].sort((a, b) => a[0] - b[0])) {
     const last = merged[merged.length - 1];
     if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
     else merged.push([range[0], range[1]]);

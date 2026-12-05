@@ -184,6 +184,7 @@
       "title": "El texto tal como se usará",
       "another": "Otro sorteo",
       "loading": "Escribiendo el texto...",
+      "invalidResponse": "El servicio devolvió una vista previa del prompt no válida.",
       "prompt": "Prompt",
       "negative": "Evitar",
       "empty": "El prompt está vacío.",

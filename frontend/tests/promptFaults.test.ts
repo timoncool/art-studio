@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ArtError } from "../src/lib/art";
-import { countBadge, errorRange, faultOf, fixOf, inField, marked, refusesText, slices, styleWords, usesSyntax, utf16At } from "../src/components/create/prompt/faults";
+import { countBadge, errorRange, faultOf, fixOf, inField, marked, refusesText, slices, usesSyntax, utf16At } from "../src/components/create/prompt/faults";
 
 describe("when the service has anything to check", () => {
   it("asks only for a text with syntax or with styles", () => {
@@ -74,19 +74,24 @@ describe("the count on the variants button", () => {
 });
 
 describe("the words the styles add", () => {
-  const ink = { prompt: "ink drawing of {prompt}, sharp focus", negative: "color" };
-  it("finds the plain words of a style in the final text", () => {
-    const final = "ink drawing of a cat, sharp focus";
-    const ranges = styleWords(final, [ink], "prompt");
-    expect(ranges.map(([from, to]) => final.slice(from, to))).toEqual(["ink drawing of", "sharp focus"]);
-    expect(marked(final, ranges).map((part) => [part.text, part.style])).toEqual([["ink drawing of", true], [" a cat, ", false], ["sharp focus", true]]);
+  it("marks only the specified occurrence of repeated text", () => {
+    expect(marked("ink, ink", [[5, 8]])).toEqual([
+      { text: "ink, ", style: false },
+      { text: "ink", style: true },
+    ]);
   });
-  it("leaves a style with syntax of its own and one that is not in the text unmarked", () => {
-    expect(styleWords("a cat", [{ prompt: "{golden|silver} light", negative: undefined }], "prompt")).toEqual([]);
-    expect(styleWords("a cat", [ink], "prompt")).toEqual([]);
-    expect(styleWords("a cat, color", [ink], "negative")).toEqual([[7, 12]]);
+  it("uses UTF-16 offsets and leaves text alone without ranges", () => {
+    expect(marked("😀 silver", [[3, 9]])).toEqual([
+      { text: "😀 ", style: false },
+      { text: "silver", style: true },
+    ]);
+    expect(marked("a cat", [])).toEqual([{ text: "a cat", style: false }]);
+    expect(marked("a cat")).toEqual([{ text: "a cat", style: false }]);
   });
-  it("merges ranges that touch", () => {
-    expect(marked("abcdef", [[0, 3], [2, 4]]).map((part) => part.text)).toEqual(["abcd", "ef"]);
+  it("merges touching and overlapping ranges in text order", () => {
+    expect(marked("abcdef", [[4, 5], [2, 4], [0, 3]])).toEqual([
+      { text: "abcde", style: true },
+      { text: "f", style: false },
+    ]);
   });
 });

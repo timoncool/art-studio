@@ -1,19 +1,19 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Dices } from "lucide-react";
-import { art, type Composed, type ModelCard, type PromptAsk } from "../../../lib/art";
+import { art, type Composed, type ModelCard, type PromptAsk, type StyleRange } from "../../../lib/art";
 import { PROMPTS_CHANGED, useChanged } from "../../../lib/mcpBridge";
 import { useStyle } from "../sections/style/store";
 import { useCreate } from "../createStore";
 import FaultNote from "./FaultNote";
-import { faultOf, marked, refusesText, styleWords, type Fault } from "./faults";
+import { faultOf, marked, refusesText, type Fault } from "./faults";
 import { locate } from "./variantsStore";
 import { syntaxFix } from "../sections/style";
 import Popover from "./Popover";
 import { useAway } from "./useAway";
 import { useEffectivePromptRequest } from "./usePromptTools";
 
-function Words({ text, ranges }: { text: string; ranges: [number, number][] }) {
+function Words({ text, ranges }: { text: string; ranges?: StyleRange[] }) {
   return (
     <p className="pf-final mono">
       {marked(text, ranges).map((part, at) => (part.style ? <mark key={at} className="pf-styled">{part.text}</mark> : part.text))}
@@ -29,15 +29,27 @@ export default function EyePanel({ anchor, model, onClose }: { anchor: RefObject
   const list = useStyle((s) => s.list);
   const [seed, setSeed] = useState<number | undefined>(undefined);
   const [round, setRound] = useState(0);
-  const [result, setResult] = useState<{ key: string; shown: Composed | null; fault: Fault | null } | null>(null);
+  const [revision, setRevision] = useState(0);
+  const request = useEffectivePromptRequest(model, prompt, seed);
+  const styleInputs = JSON.stringify(chosen.map((id) => {
+    const style = list.find((one) => one.id === id);
+    if (!style) return null;
+    const guidance = style.params?.guidance;
+    return [style.prompt, style.negative, typeof guidance === "number" ? Math.fround(guidance) : null];
+  }));
+  const context = useMemo(() => ({ request, prompt, revision, styleInputs }), [request, prompt, revision, styleInputs]);
+  const [result, setResult] = useState<{ context: typeof context; round: number; shown: Composed | null; fault: Fault | null } | null>(null);
   useAway(anchor, ".pf-eye", onClose);
   useChanged(PROMPTS_CHANGED, (notice) => {
-    if (!notice.preview) setRound((previous) => previous + 1);
+    if (notice.preview) return;
+    const unchangedStyles = notice.changed === "styles" && "style" in notice && typeof notice.style === "string"
+      && (!chosen.includes(notice.style) || (!notice.deleted && "composition" in notice && notice.composition === false));
+    if (!unchangedStyles) setRevision((previous) => previous + 1);
+    setRound((previous) => previous + 1);
   });
-  const request = useEffectivePromptRequest(model, prompt, seed);
-  const key = JSON.stringify([request, prompt, round]);
   useEffect(() => {
     let alive = true;
+    const { request, prompt } = context;
     const ask = JSON.parse(request) as PromptAsk;
     const refused = async (problem: unknown): Promise<Fault> => {
       const fault = faultOf(problem);
@@ -56,20 +68,31 @@ export default function EyePanel({ anchor, model, onClose }: { anchor: RefObject
       return locate(ask, fault).catch(faultOf);
     };
     art.compose(ask)
-      .then((made) => { if (alive) setResult({ key, shown: made, fault: null }); }, async (problem: unknown) => {
+      .then((made) => {
+        if (!alive) return;
+        setResult((previous) => {
+          const prior = previous?.context === context ? previous.shown : null;
+          const keepRanges = made.style_ranges === undefined && prior?.style_ranges !== undefined
+            && prior.seed === made.seed && prior.prompt === made.prompt
+            && (prior.negative ?? null) === (made.negative ?? null)
+            && (prior.template ?? null) === (made.template ?? null)
+            && JSON.stringify(prior.negative_dropped) === JSON.stringify(made.negative_dropped);
+          const shown = keepRanges ? { ...made, style_ranges: prior.style_ranges } : made;
+          return { context, round, shown, fault: null };
+        });
+      }, async (problem: unknown) => {
         const fault = await refused(problem);
-        if (alive) setResult({ key, shown: null, fault });
+        if (alive) setResult((previous) => ({
+          context, round, shown: previous?.context === context ? previous.shown : null, fault,
+        }));
       });
     return () => { alive = false; };
-  }, [key, request, prompt]);
-  const retry = () => {
-    setResult(null);
-    setRound(round + 1);
-  };
-  const current = result?.key === key ? result : null;
-  const shown = current?.shown ?? null;
+  }, [context, round]);
+  const retry = () => setRound((previous) => previous + 1);
+  const current = result?.context === context && result.round === round ? result : null;
   const fault = current?.fault ?? null;
-  const styles = chosen.flatMap((id) => list.find((one) => one.id === id) ?? []);
+  const shown = fault ? null : current?.shown;
+  const ranges = shown?.style_ranges;
   return (
     <Popover anchor={anchor} className="pf-guide pf-eye" role="dialog" label={t("prompts.eye.title")} align="right" focus>
       <div className="pf-head">
@@ -78,22 +101,22 @@ export default function EyePanel({ anchor, model, onClose }: { anchor: RefObject
       </div>
       {fault && (refusesText(fault)
         ? <FaultNote fault={fault} action={{ label: t(syntaxFix(fault.field).words.key), run: () => { onClose(); syntaxFix(fault.field).run(); } }} />
-        : <FaultNote fault={fault} why={t("prompts.fix.other")} action={{ label: t("create.prompt.retry"), run: retry }} />)}
+        : <FaultNote fault={fault} what={fault.code === "compose_response_invalid" ? t("prompts.eye.invalidResponse") : undefined} why={t("prompts.fix.other")} action={{ label: t("create.prompt.retry"), run: retry }} />)}
       {!fault && !shown && <p>{t("prompts.eye.loading")}</p>}
       {shown && (
         <>
           <div>
             <h4>{t("prompts.eye.prompt")}</h4>
-            {shown.prompt === "" ? <p className="pf-why">{t("prompts.eye.empty")}</p> : <Words text={shown.prompt} ranges={styleWords(shown.prompt, styles, "prompt")} />}
+            {shown.prompt === "" ? <p className="pf-why">{t("prompts.eye.empty")}</p> : <Words text={shown.prompt} ranges={ranges?.prompt} />}
           </div>
           {shown.negative && (
             <div>
               <h4>{t("prompts.eye.negative")}</h4>
-              <Words text={shown.negative} ranges={styleWords(shown.negative, styles, "negative")} />
+              <Words text={shown.negative} ranges={ranges?.negative} />
             </div>
           )}
           {shown.negative_dropped && shown.negative_dropped.length > 0 && <p className="pf-why">{t("prompts.eye.dropped", { names: shown.negative_dropped.map((id) => list.find((one) => one.id === id)?.name ?? id).join(", ") })}</p>}
-          {chosen.length > 0 && <p className="pf-why">{t("prompts.eye.marked")}</p>}
+          {ranges && (ranges.prompt.length > 0 || ranges.negative.length > 0) && <p className="pf-why">{t("prompts.eye.marked")}</p>}
         </>
       )}
     </Popover>

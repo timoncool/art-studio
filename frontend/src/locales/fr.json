@@ -184,6 +184,7 @@
       "title": "Le texte tel qu'il sera utilisé",
       "another": "Autre tirage",
       "loading": "Écriture du texte...",
+      "invalidResponse": "Le service a renvoyé un aperçu de prompt non valide.",
       "prompt": "Prompt",
       "negative": "À éviter",
       "empty": "Le prompt est vide.",

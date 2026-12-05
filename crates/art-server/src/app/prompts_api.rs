@@ -226,8 +226,8 @@ pub(super) async fn style_update(State(state): State<AppState>, AxPath(id): AxPa
     };
     let (prompts, changed) = (state.prompts.clone(), id.clone());
     match joined(tokio::task::spawn_blocking(move || prompts.styles.update(&changed, patch)).await) {
-        Ok(Ok(shown)) => {
-            publish(json!({ "changed": "styles", "style": id }));
+        Ok(Ok((shown, composition))) => {
+            publish(json!({ "changed": "styles", "style": id, "composition": composition }));
             Json(shown).into_response()
         }
         Ok(Err(error)) => refused(&error),

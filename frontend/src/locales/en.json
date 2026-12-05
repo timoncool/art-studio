@@ -183,6 +183,7 @@
       "title": "The text as it will run",
       "another": "Another draw",
       "loading": "Writing the text...",
+      "invalidResponse": "The service returned an invalid prompt preview.",
       "prompt": "Prompt",
       "negative": "Avoid",
       "empty": "The prompt is empty.",

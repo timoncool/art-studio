@@ -142,17 +142,23 @@ async fn compose_marks_expanded_style_words_by_their_utf16_origin() {
     let root = tempfile::tempdir().unwrap();
     let app = app(root.path());
     let (status, ink) = call(&app, local("POST", "/prompts/styles", Some(json!({
-        "name": "Ink suffix", "prompt": "{prompt}, ink"
+        "name": "Ink suffix", "prompt": "{prompt}, ink", "negative": "{prompt}, blur"
     })))).await;
     assert_eq!(status, StatusCode::OK, "{ink}");
-    let (status, text) = call(&app, local("POST", "/prompts/compose", Some(json!({
-        "prompt": "ink", "styles": [ink["id"]], "seed": 41
-    })))).await;
+    let request = json!({ "prompt": "😀 ink", "negative": "blur", "styles": [ink["id"]], "seed": 41 });
+    let (status, text) = call(&app, local("POST", "/prompts/compose", Some(request.clone()))).await;
     assert_eq!(status, StatusCode::OK, "{text}");
     assert_eq!(text, json!({
-        "seed": 41, "prompt": "ink, ink", "negative": null, "template": "ink",
-        "style_ranges": { "prompt": [[5, 8]], "negative": [] }
+        "seed": 41, "prompt": "😀 ink, ink", "negative": "blur, blur", "template": "😀 ink",
+        "style_ranges": { "prompt": [[8, 11]], "negative": [[6, 10]] }
     }));
+    let (status, answer) = call(&app, local("POST", "/mcp", Some(json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "prompt_compose", "arguments": request }
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let composed: Value = serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(composed, text);
 
     let (status, wildcard) = call(&app, local("PUT", "/prompts/wildcards/one", Some(json!({
         "name": "accent", "values": ["${t}彩"]
@@ -190,6 +196,69 @@ async fn compose_marks_expanded_style_words_by_their_utf16_origin() {
     for field in ["prompt", "negative", "template", "style_ranges"] {
         assert!(refused.get(field).is_none(), "{refused}");
     }
+}
+
+#[tokio::test]
+async fn style_update_notices_distinguish_metadata_from_composition() {
+    let root = tempfile::tempdir().unwrap();
+    let app = app(root.path());
+    let (status, style) = call(&app, local("POST", "/prompts/styles", Some(json!({
+        "name": "Ink", "prompt": "{prompt}, ink", "negative": "blur",
+        "params": { "steps": 20, "guidance": 3 }
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{style}");
+    let id = style["id"].as_str().unwrap();
+    let route = format!("/prompts/styles/{id}");
+    let request = json!({ "prompt": "ink", "styles": [id], "seed": 41 });
+    let (status, before) = call(&app, local("POST", "/prompts/compose", Some(request.clone()))).await;
+    assert_eq!(status, StatusCode::OK, "{before}");
+    assert_eq!(before["style_ranges"]["prompt"], json!([[5, 8]]));
+
+    let mut events = crate::app::subscribe_events();
+    let (status, renamed) = call(&app, local("PATCH", &route, Some(json!({
+        "name": "Ink renamed", "prompt": " {prompt}, ink ", "negative": "blur",
+        "params": { "steps": 20, "guidance": 3 }
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["name"], "Ink renamed");
+    assert_eq!(renamed["prompt"], style["prompt"]);
+    assert!(renamed.get("composition").is_none(), "{renamed}");
+
+    for params in [json!({ "steps": 25, "guidance": 3.0 }), json!({ "steps": 25, "guidance": 1 })] {
+        let (status, updated) = call(&app, local("PATCH", &route, Some(json!({ "params": params })))).await;
+        assert_eq!(status, StatusCode::OK, "{updated}");
+    }
+    let (status, edited) = call(&app, local("PATCH", &route, Some(json!({ "prompt": "ink, {prompt}" })))).await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    let (status, after) = call(&app, local("POST", "/prompts/compose", Some(request))).await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert_eq!(after["prompt"], before["prompt"]);
+    assert_eq!(after["style_ranges"]["prompt"], json!([[0, 3]]));
+
+    let builtin = "builtin-ink-drawing";
+    let (status, liked) = call(&app, local("POST", "/mcp", Some(json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "style_update", "arguments": { "id": builtin, "favorite": true } }
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{liked}");
+    let liked: Value = serde_json::from_str(liked["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(liked["id"], builtin);
+    assert_eq!(liked["builtin"], true);
+    assert_eq!(liked["favorite"], true);
+
+    let mut custom_notices = Vec::new();
+    let mut builtin_notices = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        let event: Value = serde_json::from_str(&event).unwrap();
+        if event["changed"] == "styles" && event["style"] == id {
+            custom_notices.push(event["composition"].clone());
+        }
+        if event["changed"] == "styles" && event["style"] == builtin && event.get("preview").is_none() {
+            builtin_notices.push(event["composition"].clone());
+        }
+    }
+    assert_eq!(custom_notices, vec![json!(false), json!(false), json!(true), json!(true)]);
+    assert_eq!(builtin_notices, vec![json!(false)]);
 }
 
 #[tokio::test]
