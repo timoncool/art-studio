@@ -1,3 +1,5 @@
+#![allow(clippy::result_large_err)]
+
 use axum::body::{to_bytes, Body, Bytes};
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;

@@ -291,7 +291,7 @@ fn an_explicit_replacement_is_atomic_pinned_and_disabled() {
         replace("0.1.1", newer, &old_pin)
     };
     let (first, second) = std::thread::scope(|scope| {
-        let first = scope.spawn(&upgrade);
+        let first = scope.spawn(upgrade);
         let second = upgrade();
         (first.join().unwrap(), second)
     });

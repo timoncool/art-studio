@@ -740,6 +740,7 @@ pub(crate) fn replay(recipe: &Value, project: Option<String>, seed: Option<u64>)
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 enum Planned {
     Enlarge(Enlargement, Size, Option<Tiled>),
     Zones(ZonePlan),
@@ -747,6 +748,7 @@ enum Planned {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", content = "request", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum UpscaleRecord {
     ImageUpscale(RecordedEnlargement),
     ImageDetailZones(ZoneReplay),
@@ -1268,7 +1270,7 @@ fn detail_zones(deps: &Deps, mut source: Pixels, plan: ZonePlan, progress: &Prog
         };
         let report = progress.clone();
         let zone_progress: ProgressFn = Arc::new(move |mut update| {
-            let local = update.get("pct").and_then(Value::as_f64).map_or(0.0, |pct| pct);
+            let local = update.get("pct").and_then(Value::as_f64).unwrap_or(0.0);
             update["pct"] = json!((100.0 * index as f64 + local) / count as f64);
             update["zone"] = json!(zone);
             update["zones"] = json!(count);

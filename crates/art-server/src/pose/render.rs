@@ -70,7 +70,7 @@ pub(crate) fn render_png(scene: &PoseScene) -> Result<Vec<u8>, PoseError> {
         for (hand, part) in [(&person.left_hand, Part::Left), (&person.right_hand, Part::Right)] {
             let Some(hand) = hand else { continue };
             let color = color(part);
-            for finger in hand[1..].chunks_exact(4) {
+            for finger in hand[1..].as_chunks::<4>().0 {
                 let chain = std::iter::once(hand[0]).chain(finger.iter().copied());
                 let mut previous = None;
                 for current in chain.map(|point| point.filter(|point| point.visible())) {

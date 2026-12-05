@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use art_engine_api::Pixels;
 
 use super::{require_rgba, require_size, Mask, RegionError};

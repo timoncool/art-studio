@@ -46,7 +46,7 @@ fn hash_opaque_rgba(hasher: &mut blake3::Hasher, channels: u8, samples: &[u8]) {
     let channels = usize::from(channels);
     let mut rgba = [255; 4096];
     for batch in samples.chunks(rgba.len() / 4 * channels) {
-        for (source, target) in batch.chunks_exact(channels).zip(rgba.chunks_exact_mut(4)) {
+        for (source, target) in batch.chunks_exact(channels).zip(rgba.as_chunks_mut::<4>().0) {
             match source {
                 [gray] => target[..3].fill(*gray),
                 rgb => target[..3].copy_from_slice(rgb),

@@ -123,7 +123,7 @@ async fn detail_is_one_refine_and_huge_preserves_uniform_overlaps_and_crops_padd
     assert_eq!(output.origin.seed, 7);
     assert_eq!(output.recipe["options"]["raw"]["detail"], 2);
     assert_eq!(output.recipe["passes"].as_array().unwrap().len(), 1);
-    assert!(output.image.data.chunks_exact(4).all(|pixel| pixel[3] == 42));
+    assert!(output.image.data.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 42));
 
     asked["mode"] = json!("huge");
     asked["options"]["strength"] = json!(0.0001);
@@ -750,8 +750,8 @@ async fn a_later_zone_failing_quality_checks_does_not_publish_earlier_zones() {
     let root = tempfile::tempdir().unwrap();
     let deps = deps(root.path());
     let mut edge = Pixels::filled(128, 128, 4, 255);
-    for row in edge.data.chunks_exact_mut(128 * 4) {
-        for pixel in row.chunks_exact_mut(4).take(65) {
+    for row in edge.data.as_chunks_mut::<{ 128 * 4 }>().0 {
+        for pixel in row.as_chunks_mut::<4>().0.iter_mut().take(65) {
             pixel[..3].fill(0);
         }
     }

@@ -196,6 +196,7 @@ pub(super) struct ReplacementContext {
     #[cfg(test)]
     download_url: Option<String>,
     #[cfg(test)]
+    #[allow(clippy::type_complexity)]
     after_stage: Arc<dyn Fn(&Path, &Replacement) + Send + Sync>,
     #[cfg(test)]
     before_record: Arc<dyn Fn() -> Result<(), DlError> + Send + Sync>,
@@ -261,8 +262,6 @@ fn publish_current_replacement(
 }
 
 fn selected_for_replacement(doc: &Doc, family: &families::Family, replacement: &Replacement, root: &Path, models_root: &Path) -> Result<bool, DlError> {
-    use crate::engines::selection;
-
     let settings = match std::fs::read_to_string(models_root.join("active.json")) {
         Ok(text) => serde_json::from_str::<Value>(&text).ok().filter(Value::is_object).ok_or_else(|| replacement.changed())?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),

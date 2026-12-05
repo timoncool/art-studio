@@ -1596,7 +1596,7 @@ mod tests {
                 for request in 0..size.div_ceil(COLOR_DISCOVERY_BATCH) {
                     let mut steps = [0u64; 2];
                     let status = unsafe {
-                        ffi::sqlite3_trace_v2(conn.handle(), ffi::SQLITE_TRACE_PROFILE as u32,
+                        ffi::sqlite3_trace_v2(conn.handle(), ffi::SQLITE_TRACE_PROFILE,
                             Some(profile), (&mut steps as *mut [u64; 2]).cast())
                     };
                     assert_eq!(status, ffi::SQLITE_OK);

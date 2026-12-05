@@ -199,6 +199,7 @@ fn canvas_entry(hash: &str) -> String {
     format!("canvas/{hash}.png")
 }
 
+#[allow(clippy::type_complexity)]
 fn canvas_assets(source: &Project) -> Result<BTreeMap<&str, Option<(u32, u32)>>, ProjectError> {
     check_canvas_index(source).map_err(|_| ProjectError::ArchiveInvalid("canvas index size".into()))?;
     let media = canvas_media(source).map_err(|_| ProjectError::ArchiveInvalid("canvas documents".into()))?;

@@ -19,6 +19,7 @@ use serde_json::{json, Map, Value};
 use crate::catalog::{Installed, Kind, Licence};
 
 pub(crate) use previews::{Picture, Pictures};
+#[cfg(test)]
 pub(crate) use safetensors::{check_export_header_for_known_home_roots, ExportHeaderError, ExportHomeRoot};
 pub(crate) use safetensors::{complete as header_complete, header_of as tensor_header, Facts, HeaderError, MOST_HEADER};
 pub(crate) use sidecar::Origin;

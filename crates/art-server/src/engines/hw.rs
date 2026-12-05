@@ -746,7 +746,7 @@ mod tests {
                 shared_used_bytes: Some(768 * MIB),
             }]),
         };
-        let wire = serde_json::to_value(map_gpu_segments(&integrated, &[igpu.clone()])).unwrap();
+        let wire = serde_json::to_value(map_gpu_segments(&integrated, std::slice::from_ref(&igpu))).unwrap();
         assert_eq!(wire["sharedUsedBytes"], json!(1408 * MIB));
         assert_eq!(wire["processes"][0]["sharedUsedBytes"], json!(768 * MIB));
 

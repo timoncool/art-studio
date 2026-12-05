@@ -311,6 +311,7 @@ impl Family {
 }
 
 impl Overview {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn add_selection(
         &mut self, doc: &Doc, cards: Cards, disk: &dyn Disk, runs: &dyn Runs,
         chosen: &dyn Fn(&str) -> Option<String>, full_weights: bool, fixture: Option<&str>,

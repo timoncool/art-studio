@@ -66,7 +66,7 @@ impl Engine for PathEngine {
         let toggle = request.raw.remove("flash_attention").unwrap().as_bool().unwrap();
         let mut requested = self.requested.lock().unwrap();
         requested.push(toggle);
-        let warmed = requested.len() % 2 == 0;
+        let warmed = requested.len().is_multiple_of(2);
         let mut output = self.mock.run(&request, cancel, sink)?;
         output.timings.steps_ms = if toggle { 2000 } else { 400 };
         output.settings.insert("test_build".into(), json!("test-build"));

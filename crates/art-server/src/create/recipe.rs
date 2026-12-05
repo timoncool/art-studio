@@ -601,7 +601,7 @@ impl ExtendAlpha {
         }
         let mut image = Pixels::new(width, height, image.channels, image.data).ok_or_else(invalid)?;
         if image.channels == 3 {
-            image.data = image.data.chunks_exact(3).flat_map(|rgb| [rgb[0], rgb[1], rgb[2], 255]).collect();
+            image.data = image.data.as_chunks::<3>().0.iter().flat_map(|rgb| [rgb[0], rgb[1], rgb[2], 255]).collect();
             image.channels = 4;
         }
         let row_bytes = self.source.width as usize * 4;
@@ -646,7 +646,7 @@ pub(super) fn request(prepared: &Prepared, library: &Library) -> Result<(Request
                 width: *width,
                 height: *height,
                 channels: 3,
-                data: data.chunks_exact(4).flat_map(|rgba| [rgba[0], rgba[1], rgba[2]]).collect(),
+                data: data.as_chunks::<4>().0.iter().flat_map(|rgba| [rgba[0], rgba[1], rgba[2]]).collect(),
             }
         } else {
             read_pixels(&file_of(library, "source", asked.work.as_deref(), asked.input.as_deref())?, 3)?

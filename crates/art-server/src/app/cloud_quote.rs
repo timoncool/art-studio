@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use std::{
     collections::{hash_map::Entry, HashMap},
     sync::Mutex,
@@ -208,8 +210,8 @@ mod tests {
             book.consume(id, &binding)
         };
         let (first, second) = std::thread::scope(|scope| {
-            let first = scope.spawn(&consume);
-            let second = scope.spawn(&consume);
+            let first = scope.spawn(consume);
+            let second = scope.spawn(consume);
             (first.join().unwrap(), second.join().unwrap())
         });
         assert!(matches!(

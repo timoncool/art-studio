@@ -374,6 +374,7 @@ async fn official_pin_replacement_reports_catalogue_refusals_before_a_busy_engin
     use crate::engines::LibraryHeld;
     use crate::families::Doc;
 
+    #[allow(clippy::type_complexity)]
     let cases: [(fn(&mut Doc), &str); 2] = [
         (add_second_set, "replacement_shared"),
         (|doc| {

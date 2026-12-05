@@ -1,3 +1,5 @@
+#![allow(clippy::result_large_err)]
+
 use std::sync::Arc;
 
 use art_engine_api::{EngineError, Pixels};

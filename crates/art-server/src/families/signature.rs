@@ -24,6 +24,7 @@ pub(crate) fn check(text: &[u8], signed: &[u8]) -> Result<(), Refused> {
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn check_package_bytes<R: Read>(
     input: R,
     expected_bytes: u64,

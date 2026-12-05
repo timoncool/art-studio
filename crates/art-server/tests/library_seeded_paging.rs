@@ -90,7 +90,7 @@ async fn raw_mcp_batch_rejects_only_the_repeated_color_call_in_execution_order()
 }
 
 fn generation_seed(index: usize) -> i64 {
-    if index % 3 == 0 { 17 } else { 42 }
+    if index.is_multiple_of(3) { 17 } else { 42 }
 }
 
 async fn fixture() -> (tempfile::TempDir, Router, Connection) {

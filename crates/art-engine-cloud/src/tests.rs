@@ -191,10 +191,11 @@ async fn respond(
     }
     let body = if length == 0 { Value::Null } else { serde_json::from_slice(&bytes[header_end..header_end + length]).unwrap() };
     let seen = Seen { method, path, headers, body };
-    let mut requests = capture.lock().unwrap();
-    requests.push(seen);
-    let reply = answer(requests.last().unwrap());
-    drop(requests);
+    let reply = {
+        let mut requests = capture.lock().unwrap();
+        requests.push(seen);
+        answer(requests.last().unwrap())
+    };
     let (body, framing) = match &reply.body {
         ReplyBody::Bytes(bytes) => (bytes.as_slice(), format!("Content-Length: {}", bytes.len())),
         ReplyBody::Chunked(bytes) => (bytes.as_slice(), "Transfer-Encoding: chunked".into()),

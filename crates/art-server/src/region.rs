@@ -13,7 +13,6 @@ pub(crate) use self::{
     area::{area, blend_weights, extent, grow, AreaSettings, Mask, Weights},
     checks::{removed, seamless, untouched_outside, CheckResult},
     cut::{crop, plan_cut, uncrop, Context, Cut},
-    object_edit::{plan_object_placement, ObjectPlacement},
     stitch::{match_colour, stitch},
 };
 pub(crate) use pipeline::{enqueue_region, enqueue_region_for_feed, read_selection, run_region, REVIEW_PURPOSE};

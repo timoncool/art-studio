@@ -14,6 +14,7 @@ mod store;
 
 pub(crate) use canvas::CanvasVersion;
 
+#[allow(dead_code)]
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct CanvasWorkUse {
     pub(crate) pid: String,

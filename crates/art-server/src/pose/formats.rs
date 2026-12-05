@@ -144,7 +144,7 @@ fn keypoints<const N: usize>(
         return Err(PoseError::Invalid);
     }
     let mut points = [None; N];
-    for (point, values) in points.iter_mut().zip(values.chunks_exact(3)) {
+    for (point, values) in points.iter_mut().zip(values.as_chunks::<3>().0) {
         let x = values[0].as_f64().ok_or(PoseError::Invalid)?;
         let y = values[1].as_f64().ok_or(PoseError::Invalid)?;
         let confidence = values[2].as_f64().ok_or(PoseError::Invalid)?;

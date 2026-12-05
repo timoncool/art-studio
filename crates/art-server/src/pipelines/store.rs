@@ -138,10 +138,12 @@ impl PipelineStore {
         write(&file, record)
     }
 
+    #[allow(dead_code)]
     pub(crate) fn delete(&self, id: &str, expected: u64) -> Result<(), PipelineError> {
         self.delete_with(id, expected, |file| trash::delete(file))
     }
 
+    #[allow(dead_code)]
     fn delete_with<E: std::fmt::Display>(
         &self,
         id: &str,

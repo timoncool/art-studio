@@ -52,7 +52,7 @@ impl Library {
         };
         let dir = self.data.join("cache").join("thumbs");
         let path = dir.join(name);
-        if self.thumb_dir_exists(&dir)? && touch_thumb(&path, &validate_source)? {
+        if self.thumb_dir_exists(&dir)? && touch_thumb(&path, validate_source)? {
             return Ok(path);
         }
 

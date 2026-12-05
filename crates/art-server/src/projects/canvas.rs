@@ -19,6 +19,7 @@ pub(super) const CANVAS_MEDIA_MAX: usize = 32_768;
 pub(super) const CANVAS_BYTES_MAX: u64 = 2 << 30;
 pub(super) const CANVAS_INDEX_MAX: u64 = 16 << 20;
 
+#[allow(dead_code)]
 #[derive(Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum WorkUse {
@@ -113,6 +114,7 @@ pub(super) fn validate_canvas(project: &Project) -> Result<(), DocumentError> {
     Ok(())
 }
 
+#[allow(clippy::type_complexity)]
 pub(super) fn canvas_media(project: &Project) -> Result<BTreeMap<&str, Option<(u32, u32)>>, DocumentError> {
     validate_canvas(project)?;
     let mut needed = BTreeMap::new();
@@ -535,6 +537,7 @@ impl Projects {
         Ok(documents::write(&ora)?)
     }
 
+    #[allow(dead_code)]
     pub(crate) fn work_uses(&self, work_id: &str) -> Result<Vec<WorkUse>, ProjectError> {
         let _guard = self.guard();
         let mut uses = BTreeSet::new();

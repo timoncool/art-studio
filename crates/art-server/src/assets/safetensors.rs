@@ -41,6 +41,7 @@ pub(crate) fn header(bytes: &[u8]) -> Result<Map<String, Value>, HeaderError> {
     serde_json::from_slice(json).map_err(|error| HeaderError::NotSafetensors(error.to_string()))
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExportHeaderError {
     InvalidHomeRoots,
@@ -48,6 +49,7 @@ pub(crate) enum ExportHeaderError {
     KnownHomeRoot,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExportHomeRoot<'a> {
     Posix(&'a str),
@@ -55,6 +57,7 @@ pub(crate) enum ExportHomeRoot<'a> {
 }
 
 /// Checks literal occurrences of configured home roots, not whether the artifact is safe to publish.
+#[allow(dead_code)]
 pub(crate) fn check_export_header_for_known_home_roots(
     bytes: &[u8],
     home_roots: &[ExportHomeRoot<'_>],
@@ -85,11 +88,13 @@ pub(crate) fn check_export_header_for_known_home_roots(
     Ok(())
 }
 
+#[allow(dead_code)]
 struct HomeRoot {
     path: String,
     windows: bool,
 }
 
+#[allow(dead_code)]
 impl HomeRoot {
     fn parse(root: ExportHomeRoot<'_>) -> Result<Self, ExportHeaderError> {
         let invalid = ExportHeaderError::InvalidHomeRoots;

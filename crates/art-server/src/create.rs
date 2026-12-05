@@ -480,6 +480,7 @@ fn memory_details(deps: &Deps, prepared: &Prepared, request: &art_engine_api::Re
 }
 
 /// Makes one picture of a task and keeps it as a work.
+#[allow(clippy::too_many_arguments)]
 fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>, index: u32, slot: &preview::Slot, progress: ProgressFn, loopback: bool) -> Result<Value, String> {
     let recipe = &prepared.recipe;
     let cancel = CancelFlag::new();

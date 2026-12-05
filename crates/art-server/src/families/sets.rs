@@ -623,6 +623,7 @@ pub(crate) fn plan(files: &[PartFile], only: Option<&[String]>, update: bool) ->
 /// Reads the files an update would replace, through a `disk` that reads (`Folder::reading`): an earlier
 /// revision is one by its hash, so a file of the person's that only has its length is told apart before the
 /// plan sends anything to the recycle bin.
+#[allow(dead_code)]
 pub(crate) fn read_outdated(doc: &Doc, files: &mut [PartFile], only: Option<&[String]>, disk: &dyn Disk) {
     for file in files.iter_mut().filter(|file| file.presence == Presence::Outdated && only.is_none_or(|only| only.contains(&file.id))) {
         if let Some(entry) = doc.file(&file.id) {

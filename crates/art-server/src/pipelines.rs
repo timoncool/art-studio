@@ -103,6 +103,7 @@ impl Pipeline {
         Ok(())
     }
 
+    #[allow(dead_code)]
     fn bind_pin_answers(&self, answers: &Map<String, Value>) -> Result<Vec<Step>, PipelineError> {
         validate_definition(
             &self.name,

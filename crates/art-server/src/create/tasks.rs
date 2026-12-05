@@ -812,6 +812,7 @@ fn decode_queue_transfer(bytes: &[u8]) -> Result<Vec<(BatchRecipe, bool)>, Queue
     Ok(recipes)
 }
 
+#[allow(dead_code)]
 pub(crate) fn preview_queue_transfer(bytes: &[u8]) -> Result<Value, QueueTransferError> {
     let entries = decode_queue_transfer(bytes)?;
     let tasks: Vec<Value> = entries.into_iter().map(|(recipe, first)| {

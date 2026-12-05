@@ -413,7 +413,7 @@ pub(super) async fn get(State(state): State<AppState>, AxPath(id): AxPath<String
     let get = tokio::task::spawn_blocking(move || {
         let asset = if Assets::is_component_id(&id) {
             state.assets.image_components(&Filter::default())?.into_iter()
-                .find(|asset| asset.id == id).ok_or_else(|| AssetError::NotFound(id))?
+                .find(|asset| asset.id == id).ok_or(AssetError::NotFound(id))?
         } else {
             state.assets.get(&id)?
         };

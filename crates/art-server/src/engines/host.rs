@@ -778,6 +778,7 @@ impl Engines {
         Key { engine: model.engine.clone(), set: model.set.id.clone(), files_bytes: files_bytes(&model.set), backend: backend_of(&checked.manifest), offload }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn advise(&self, checked: &Checked<'_>, model: &Model, request: &Request, rules: &Rules, machine: &Machine, budget: MemoryBudget, purpose: AdviceFor) -> Result<Advised, EngineError> {
         if rules.mode == Mode::Disk {
             return Err(EngineError::Unsupported { family: checked.family.id.clone(), feature: "disk_weight_reads".into() });

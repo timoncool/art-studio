@@ -437,7 +437,7 @@ fn prune_and_trash_handle_thumbnails_with_attribute_reads_denied() {
     drop(expired_acl);
     let remaining = fs::read_dir(recent.parent().unwrap()).unwrap()
         .map(|entry| entry.unwrap().path()).collect::<Vec<_>>();
-    assert_eq!(remaining, [recent.clone()]);
+    assert_eq!(remaining, std::slice::from_ref(&recent));
     library.trash(&work.id).unwrap();
     drop(recent_acl);
     for path in [recent, image, sidecar] {
