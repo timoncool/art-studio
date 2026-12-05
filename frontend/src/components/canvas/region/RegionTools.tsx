@@ -182,7 +182,7 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
     };
     const inside = ({ x, y }: Point) => x >= 0 && y >= 0 && x < doc.width && y < doc.height;
     const limit = ({ x, y }: Point) => ({ x: Math.max(0, Math.min(doc.width - 1, x)), y: Math.max(0, Math.min(doc.height - 1, y)) });
-    const skip = (event: PointerEvent) => live.current.temporaryPan ||
+    const skip = (event: PointerEvent) => event.defaultPrevented || live.current.temporaryPan ||
       (event.target instanceof Element && event.target.closest("[data-region-ui]") !== null);
     const clearHover = () => {
       if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);
@@ -860,8 +860,9 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   });
   useEffect(() => {
     const handle = (event: KeyboardEvent) => keys.current(event);
-    window.addEventListener("keydown", handle, true);
-    return () => window.removeEventListener("keydown", handle, true);
+    // Window capture gives the eyedropper first refusal, even after a tool switch.
+    document.addEventListener("keydown", handle, true);
+    return () => document.removeEventListener("keydown", handle, true);
   }, []);
 
   const shown = state.waiting?.run.bounds ?? item?.bounds;

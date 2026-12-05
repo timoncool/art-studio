@@ -2123,6 +2123,7 @@
       "eraser": "Borracha",
       "eyedropper": "Conta-gotas",
       "sampleTransparent": "Este pixel é transparente. Escolha um pixel visível.",
+      "sampleRgb": "RGB ({{red}}, {{green}}, {{blue}})",
       "sampleUnavailable": "Não foi possível captar a cor neste ponto. Tente um pixel visível na tela.",
       "selectionFailed": "Não foi possível criar a seleção. Tente selecionar de novo.",
       "selectionSizeMismatch": "A máscara de seleção mede {{actualWidth, number}} × {{actualHeight, number}}, mas a tela mede {{expectedWidth, number}} × {{expectedHeight, number}}. Limpe a seleção e selecione a área novamente."

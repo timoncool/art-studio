@@ -22,6 +22,8 @@ const addons = Object.entries(import.meta.glob<ComponentType<CanvasAddonProps>>(
 ));
 
 type Slots = CanvasAddonProps["slots"];
+type SamplingHost = { sampleNeighborhood: SurfaceApi["sample"] };
+type ToolSlots = Slots & { inspector: Element | null };
 type Problem = NonNullable<CanvasTab["problem"]>;
 function CanvasProblem({ problem }: { problem: Problem }) {
   const { t } = useTranslation();
@@ -40,8 +42,8 @@ function CanvasProblem({ problem }: { problem: Problem }) {
 
 function Addon({ Component, base, slots, tab, setBusy }: {
   Component: ComponentType<CanvasAddonProps>;
-  base: Omit<CanvasHost, "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy" | "readCompositeStamp" | "captureComposite" | "acceptComposite">;
-  slots: Slots; tab: CanvasTab; setBusy(active: boolean): void;
+  base: SamplingHost & Omit<CanvasHost, "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy" | "readCompositeStamp" | "captureComposite" | "acceptComposite">;
+  slots: ToolSlots; tab: CanvasTab; setBusy(active: boolean): void;
 }) {
   const { t } = useTranslation();
   const receipt = useRef<number | null>(null);
@@ -236,8 +238,9 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace }: {
       actual: () => getSurface().actual(),
       toDocument: (x, y) => getSurface().toDocument(x, y),
       toViewport: (point) => getSurface().toViewport(point),
-      sample: (point) => getSurface().sample(point),
-    } satisfies Omit<CanvasHost, "doc" | "viewport" | "selection" | "tool" | "settings" | "activeLayerId" | "temporaryPan" | "tools"
+      sample: async (point) => (await getSurface().sample(point)).color,
+      sampleNeighborhood: (point) => getSurface().sample(point),
+    } satisfies SamplingHost & Omit<CanvasHost, "doc" | "viewport" | "selection" | "tool" | "settings" | "activeLayerId" | "temporaryPan" | "tools"
       | "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy" | "readCompositeStamp" | "captureComposite" | "acceptComposite">;
   }, [key, incarnation, surface]);
 
@@ -257,12 +260,12 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace }: {
       store.report(key, error);
     }
   };
-  const inspector = properties?.closest(".cv-inspector");
+  const inspector = properties?.closest(".cv-inspector") ?? null;
   const zoomLabel = new Intl.NumberFormat(i18n.language, {
     style: "percent", maximumFractionDigits: zoom < 0.01 ? 3 : 1,
   }).format(zoom);
   const complete = rail && options && viewport && properties && results && finishing
-    ? { rail, options, viewport, properties, results, finishing } : null;
+    ? { rail, options, viewport, properties, results, finishing, inspector } : null;
   return (
     <div ref={editor} id={panelId} className="cv-editor" role="tabpanel" aria-label={tab.doc.name} data-inspector={panel}>
       <div className="cv-view">

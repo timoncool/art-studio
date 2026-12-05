@@ -8,6 +8,8 @@ import { resolveKey } from "../../../lib/keymap";
 import { currentOverrides, hasHandler, isPaletteOpen, isRecording, useKeyAction, useKeymap, withKey } from "../../../lib/keyStore";
 import { modalOpen } from "../../../lib/modal";
 import { comboOf, typingIn } from "../../../lib/shortcuts";
+import type { PixelSample } from "../CanvasSurface";
+import { visibleStageWidth } from "../canvasPixels";
 import { brushRange, brushValue, lassoSelection, rectSelection, sampleTransparency, selectionMask, SelectionMaskSizeError, type BrushSettings, type CanvasSelection, type Point } from "./toolsInput";
 import "./tools.css";
 
@@ -33,10 +35,10 @@ type CanvasHost = {
   actual(): void;
   toDocument(clientX: number, clientY: number): Point;
   toViewport(point: Point): Point;
-  sample(point: Point): Promise<string>;
+  sampleNeighborhood(point: Point): Promise<PixelSample>;
 };
 
-type CanvasAddonProps = { host: CanvasHost; slots: { rail: HTMLElement; options: HTMLElement; viewport: HTMLElement } };
+type CanvasAddonProps = { host: CanvasHost; slots: { rail: HTMLElement; options: HTMLElement; viewport: HTMLElement; inspector: Element | null } };
 
 const GROUPS = [
   [{ id: "move", action: "tool-move", Icon: Move }, { id: "hand", action: "tool-hand", Icon: Hand }],
@@ -45,18 +47,26 @@ const GROUPS = [
 ] as const;
 
 type ManualTool = (typeof GROUPS)[number][number];
-type GestureTool = "rect" | "lasso" | "eyedropper";
-type Preview = { tool: "rect" | "lasso"; points: readonly Point[] };
+type GestureTool = "rect" | "lasso";
+type Preview = { tool: GestureTool; points: readonly Point[] };
+type Loupe = { at: Point; pixels: PixelSample };
+type Pick = { foreground: string; pointer: number | null; pending: boolean; color: string | null };
 const STATUS = {
   sampleTransparent: "canvas.tool.sampleTransparent",
   sampleUnavailable: "canvas.tool.sampleUnavailable",
 } as const;
-type Status = (typeof STATUS)[keyof typeof STATUS] | { selectionError: unknown } | { sampleError: unknown };
+type SampleStatus = (typeof STATUS)[keyof typeof STATUS] | { sampleError: unknown };
+type Status = { selectionError: unknown };
 type SelectionWork = { coverage: CanvasSelection | null };
 type BrushField = keyof typeof brushRange;
 const BRUSH_FIELDS: readonly BrushField[] = ["size", "hardness", "opacity"];
 const COLORS = ["foreground", "background"] as const;
 const CONTROLS = "button,input,select,textarea,a,[contenteditable],[role=button],[data-canvas-tools-ui]";
+
+function viewportFocus(viewport: HTMLElement, focus: EventTarget | null) {
+  return focus instanceof Element && viewport.contains(focus) && !typingIn(focus) && !focus.closest(CONTROLS)
+    && focus.closest("[data-key-area]")?.getAttribute("data-key-area") === "canvas";
+}
 
 function selectionFailure(error: unknown): Status {
   console.error(error);
@@ -86,11 +96,15 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
   const { t } = useTranslation();
   useKeymap();
   const latest = useRef(host);
-  const versions = useRef({ sample: 0 });
   const selectionWork = useRef<SelectionWork>({ coverage: host.selection });
   const pendingInvert = useRef<{ work: SelectionWork; tail: Promise<void> } | null>(null);
   const cancelGesture = useRef<(() => void) | null>(null);
+  const cancelSample = useRef<(() => void) | null>(null);
+  const pointerAt = useRef<Point | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [loupe, setLoupe] = useState<Loupe | null>(null);
+  const [tentativeColor, setTentativeColor] = useState<string | null>(null);
+  const [sampleStatus, setSampleStatus] = useState<{ tool: string; status: SampleStatus; hover: boolean } | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const { width, height } = host.doc;
   const { tool, temporaryPan, viewport } = host;
@@ -104,6 +118,7 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
   useLayoutEffect(() => {
     return () => { selectionWork.current = { coverage: latest.current.selection }; };
   }, [viewport, width, height, host.setSelection]);
+  useLayoutEffect(() => () => setSampleStatus(null), [tool]);
 
   function replaceSelectionWork() {
     const work: SelectionWork = { coverage: selectionWork.current.coverage };
@@ -129,14 +144,16 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
   }
 
   function swapColors() {
-    versions.current.sample++;
+    cancelSample.current?.();
+    setSampleStatus(null);
     setStatus(null);
     const { settings, setBrush } = latest.current;
     setBrush({ foreground: settings.background, background: settings.foreground });
   }
 
   function resetColors() {
-    versions.current.sample++;
+    cancelSample.current?.();
+    setSampleStatus(null);
     setStatus(null);
     latest.current.setBrush({ foreground: "#000000", background: "#ffffff" });
   }
@@ -188,9 +205,6 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
 
   useLayoutEffect(() => {
     let heldPan: { key: string; release: () => void } | null = null;
-    const viewportFocus = (focus: EventTarget | null) => focus instanceof Element && viewport.contains(focus)
-      && !typingIn(focus) && !focus.closest(CONTROLS)
-      && focus.closest("[data-key-area]")?.getAttribute("data-key-area") === "canvas";
     const stop = () => {
       const held = heldPan;
       heldPan = null;
@@ -198,7 +212,7 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
     };
     const down = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || isRecording() || isPaletteOpen() || modalOpen() || document.querySelector(".lx-overlay")) return;
-      if (!viewportFocus(document.activeElement)) return;
+      if (!viewportFocus(viewport, document.activeElement)) return;
       const physicalKey = event.code || event.key;
       if (heldPan?.key === physicalKey) {
         event.preventDefault();
@@ -213,14 +227,14 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
       if (event.repeat || heldPan) return;
       const current = latest.current;
       cancelGesture.current?.();
-      versions.current.sample++;
+      cancelSample.current?.();
       heldPan = { key: physicalKey, release: () => current.setTemporaryPan(false) };
       current.setTemporaryPan(true);
     };
     const up = (event: KeyboardEvent) => {
       if (heldPan?.key === (event.code || event.key)) stop();
     };
-    const focusout = (event: FocusEvent) => { if (!viewportFocus(event.relatedTarget)) stop(); };
+    const focusout = (event: FocusEvent) => { if (!viewportFocus(viewport, event.relatedTarget)) stop(); };
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up, true);
     window.addEventListener("blur", stop);
@@ -235,7 +249,6 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
   }, [viewport]);
 
   useLayoutEffect(() => {
-    const requests = versions.current;
     let active: { pointerId: number; tool: GestureTool; points: Point[] } | null = null;
     const clear = () => {
       if (!active) return;
@@ -247,7 +260,7 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
     cancelGesture.current = clear;
 
     const down = (event: PointerEvent) => {
-      if (tool !== "rect" && tool !== "lasso" && tool !== "eyedropper") return;
+      if (tool !== "rect" && tool !== "lasso") return;
       if (active || temporaryPan || event.defaultPrevented || event.button !== 0 || !event.isPrimary) return;
       if (event.target instanceof Element && event.target.closest(CONTROLS)) return;
       if (document.activeElement !== viewport) viewport.focus({ preventScroll: true });
@@ -257,11 +270,10 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
       viewport.setPointerCapture(event.pointerId);
       active = { pointerId: event.pointerId, tool, points: [point] };
       setStatus(null);
-      if (tool === "eyedropper") requests.sample++;
-      else setPreview({ tool, points: [point] });
+      setPreview({ tool, points: [point] });
     };
     const move = (event: PointerEvent) => {
-      if (!active || active.pointerId !== event.pointerId || active.tool === "eyedropper") return;
+      if (!active || active.pointerId !== event.pointerId) return;
       const point = latest.current.toDocument(event.clientX, event.clientY);
       if (active.tool === "rect") active.points[1] = point;
       else active.points.push(point);
@@ -274,24 +286,6 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
       clear();
       const current = latest.current;
       const point = current.toDocument(event.clientX, event.clientY);
-      if (gesture.tool === "eyedropper") {
-        const request = ++requests.sample;
-        const matches = () => request === requests.sample && latest.current.settings.foreground === current.settings.foreground;
-        try {
-          if (!(point.x >= 0 && point.x < width && point.y >= 0 && point.y < height)) {
-            setStatus(STATUS.sampleUnavailable);
-            return;
-          }
-          const color = await current.sample(point);
-          if (!matches()) return;
-          if (sampleTransparency(color)) setStatus(STATUS.sampleTransparent);
-          else latest.current.setBrush({ foreground: color });
-        } catch (error) {
-          if (matches()) setStatus({ sampleError: error });
-        }
-        return;
-      }
-
       const work = replaceSelectionWork();
       try {
         const result = gesture.tool === "rect"
@@ -313,12 +307,184 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
     return () => {
       clear();
       cancelGesture.current = null;
-      requests.sample++;
       viewport.removeEventListener("pointerdown", down);
       viewport.removeEventListener("pointermove", move);
       viewport.removeEventListener("pointerup", up);
       viewport.removeEventListener("pointercancel", cancel);
       viewport.removeEventListener("lostpointercapture", cancel);
+    };
+  }, [viewport, tool, temporaryPan, width, height]);
+
+  useLayoutEffect(() => {
+    let heldAlt: string | null = null;
+    let pick: Pick | null = null;
+    let request = 0;
+    let hovering = false;
+    const reportSample = (status: SampleStatus, hover = false) => setSampleStatus((previous) =>
+      hover && previous?.tool === tool && !previous.hover ? previous : { tool, status, hover });
+    const begin = (): Pick => ({ foreground: latest.current.settings.foreground, pointer: null, pending: false, color: null });
+    const release = () => {
+      if (!pick || pick.pointer === null) return;
+      const pointer = pick.pointer;
+      pick.pointer = null;
+      if (viewport.hasPointerCapture(pointer)) viewport.releasePointerCapture(pointer);
+    };
+    const hide = () => {
+      hovering = false;
+      request++;
+      setLoupe(null);
+      setSampleStatus((previous) => previous?.hover ? null : previous);
+    };
+    const cancel = () => {
+      release();
+      pick = null;
+      hide();
+      setTentativeColor(null);
+      viewport.removeAttribute("data-eyedropper");
+    };
+    cancelSample.current = cancel;
+
+    const commitSample = (session: Pick) => {
+      cancel();
+      if (session.color !== null && latest.current.settings.foreground === session.foreground) {
+        try {
+          latest.current.setBrush({ foreground: session.color });
+          setSampleStatus(null);
+        } catch (error) {
+          reportSample({ sampleError: error });
+        }
+      }
+    };
+
+    async function read(at: Point, finish: Pick | null = null) {
+      const version = ++request;
+      const current = latest.current;
+      if (finish) finish.pending = true;
+      else hovering = true;
+      try {
+        const point = current.toDocument(at.x, at.y);
+        if (!(point.x >= 0 && point.x < width && point.y >= 0 && point.y < height)) {
+          setLoupe(null);
+          if (finish) reportSample(STATUS.sampleUnavailable);
+          return;
+        }
+        const pixels = await current.sampleNeighborhood(point);
+        if (version !== request) return;
+        if (!finish || heldAlt) setLoupe({ at: current.toViewport(point), pixels });
+        if (!finish) setSampleStatus((previous) => previous?.hover ? null : previous);
+        else {
+          if (sampleTransparency(pixels.color)) reportSample(STATUS.sampleTransparent);
+          else {
+            finish.color = pixels.color;
+            setSampleStatus(null);
+            if (heldAlt) setTentativeColor(pixels.color);
+          }
+        }
+      } catch (error) {
+        if (version === request) {
+          setLoupe(null);
+          reportSample({ sampleError: error }, !finish);
+        }
+      } finally {
+        if (finish && version === request) {
+          finish.pending = false;
+          if (!heldAlt) commitSample(finish);
+        }
+      }
+    }
+
+    const keydown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || isRecording() || isPaletteOpen() || modalOpen()
+        || document.querySelector(".lx-overlay") || !viewportFocus(viewport, document.activeElement)) return;
+      if (event.key === "Escape" && (pick || hovering || heldAlt !== null)) {
+        if (pick) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        cancel();
+        setSampleStatus(null);
+      } else if (event.key === "Alt" && tool !== "smart" && !temporaryPan && !event.ctrlKey && !event.shiftKey && !event.metaKey) {
+        event.preventDefault();
+        if (event.repeat || heldAlt !== null) return;
+        cancelGesture.current?.();
+        cancel();
+        heldAlt = event.code || event.key;
+        pick = begin();
+        viewport.setAttribute("data-eyedropper", "");
+        if (pointerAt.current) void read(pointerAt.current);
+      }
+    };
+    const keyup = (event: KeyboardEvent) => {
+      if (heldAlt !== (event.code || event.key)) return;
+      event.preventDefault();
+      heldAlt = null;
+      viewport.removeAttribute("data-eyedropper");
+      if (pick?.pending) setLoupe(null);
+      else if (pick && pick.pointer === null) commitSample(pick);
+      else cancel();
+    };
+    const stop = () => {
+      heldAlt = null;
+      cancel();
+    };
+    const focusout = (event: FocusEvent) => { if (!viewportFocus(viewport, event.relatedTarget)) stop(); };
+    const leave = () => {
+      pointerAt.current = null;
+      if (pick?.pointer == null && !pick?.pending) hide();
+    };
+    const down = (event: PointerEvent) => {
+      if (temporaryPan || (!heldAlt && tool !== "eyedropper") || event.defaultPrevented || event.button !== 0 || !event.isPrimary
+        || (event.target instanceof Element && event.target.closest(CONTROLS))) return;
+      event.preventDefault();
+      const session = heldAlt ? pick : begin();
+      if (!session || pick?.pointer != null) return;
+      viewport.focus({ preventScroll: true });
+      viewport.setPointerCapture(event.pointerId);
+      request++;
+      pick = session;
+      session.pending = false;
+      session.pointer = event.pointerId;
+      session.color = null;
+      setStatus(null);
+      setTentativeColor(null);
+    };
+    const move = (event: PointerEvent) => {
+      if (!event.isPrimary) return;
+      pointerAt.current = { x: event.clientX, y: event.clientY };
+      const enabled = !temporaryPan && (heldAlt ? pick !== null : tool === "eyedropper");
+      if (enabled && !pick?.pending && (pick?.pointer === event.pointerId || event.buttons === 0)) void read(pointerAt.current);
+    };
+    const up = (event: PointerEvent) => {
+      if (!pick || pick.pointer !== event.pointerId) return;
+      const session = pick;
+      release();
+      if (!heldAlt) setLoupe(null);
+      void read({ x: event.clientX, y: event.clientY }, session);
+    };
+    const cancelPointer = (event: PointerEvent) => { if (pick?.pointer === event.pointerId) cancel(); };
+    window.addEventListener("keydown", keydown, true);
+    window.addEventListener("keyup", keyup, true);
+    window.addEventListener("blur", stop);
+    document.addEventListener("focusout", focusout);
+    viewport.addEventListener("pointerdown", down, true);
+    viewport.addEventListener("pointermove", move);
+    viewport.addEventListener("pointerup", up);
+    viewport.addEventListener("pointerleave", leave);
+    viewport.addEventListener("pointercancel", cancelPointer);
+    viewport.addEventListener("lostpointercapture", cancelPointer);
+    return () => {
+      stop();
+      cancelSample.current = null;
+      window.removeEventListener("keydown", keydown, true);
+      window.removeEventListener("keyup", keyup, true);
+      window.removeEventListener("blur", stop);
+      document.removeEventListener("focusout", focusout);
+      viewport.removeEventListener("pointerdown", down, true);
+      viewport.removeEventListener("pointermove", move);
+      viewport.removeEventListener("pointerup", up);
+      viewport.removeEventListener("pointerleave", leave);
+      viewport.removeEventListener("pointercancel", cancelPointer);
+      viewport.removeEventListener("lostpointercapture", cancelPointer);
     };
   }, [viewport, tool, temporaryPan, width, height]);
 
@@ -330,14 +496,8 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
     if (locked) message = t("canvas.brush.locked", { name });
     else if (!visible || !["raster", "edit", "stroke"].includes(kind)) message = t("canvas.brush.unsupported", { name });
   } else if (tool === "eraser") message = t("canvas.brush.chooseLayer");
-  if (status && typeof status !== "string") {
-    if ("sampleError" in status) {
-      const { sampleError } = status;
-      message = t("canvas.error", {
-        code: sampleError instanceof ArtError ? sampleError.code : "canvas_operation_failed",
-        detail: sampleError instanceof Error ? sampleError.message : String(sampleError),
-      });
-    } else if (status.selectionError instanceof SelectionMaskSizeError) {
+  if (status) {
+    if (status.selectionError instanceof SelectionMaskSizeError) {
       const { selectionError } = status;
       const { actual, expected } = selectionError;
       message = t("canvas.tool.selectionSizeMismatch", {
@@ -345,7 +505,18 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
         expectedWidth: expected.width, expectedHeight: expected.height,
       });
     } else message = t("canvas.tool.selectionFailed");
-  } else if (status && tool === "eyedropper") message = t(status);
+  }
+  if (sampleStatus?.tool === tool) {
+    const { status: result } = sampleStatus;
+    if (typeof result === "string") message = t(result);
+    else {
+      const { sampleError } = result;
+      message = t("canvas.error", {
+        code: sampleError instanceof ArtError ? sampleError.code : "canvas_operation_failed",
+        detail: sampleError instanceof Error ? sampleError.message : String(sampleError),
+      });
+    }
+  }
 
   return (
     <>
@@ -371,14 +542,15 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
               </div>
             );
           })}
-          {(tool === "brush" || tool === "eyedropper") && (
+          {(tool === "brush" || tool === "eyedropper" || tentativeColor !== null) && (
             <div className="canvas-manual-colors">
               {COLORS.map((field) => {
                 const name = t(`canvas.brush.${field}`);
                 return <Tip text={name} key={field}>
-                  <label className="canvas-manual-swatch" style={{ backgroundColor: host.settings[field] }}>
+                  <label className="canvas-manual-swatch" style={{ backgroundColor: field === "foreground" && tentativeColor !== null ? tentativeColor : host.settings[field] }}>
                     <input type="color" aria-label={name} value={host.settings[field]} onChange={(event) => {
-                      versions.current.sample++;
+                      cancelSample.current?.();
+                      setSampleStatus(null);
                       setStatus(null);
                       latest.current.setBrush({ [field]: event.currentTarget.value });
                     }} />
@@ -397,7 +569,54 @@ function DocumentTools({ host, slots }: CanvasAddonProps) {
         </div>, options)}
       {preview && preview.tool === tool && !temporaryPan && createPortal(
         <SelectionPreview preview={preview} toViewport={host.toViewport} />, slots.viewport)}
+      {loupe && createPortal(<PixelLoupe loupe={loupe} viewport={viewport} inspector={slots.inspector} />, slots.viewport)}
     </>
+  );
+}
+
+function PixelLoupe({ loupe: { at, pixels }, viewport, inspector }: {
+  loupe: Loupe; viewport: HTMLElement; inspector: Element | null;
+}) {
+  const { t, i18n } = useTranslation();
+  const number = new Intl.NumberFormat(i18n.resolvedLanguage);
+  const element = useRef<HTMLDivElement>(null);
+  const { size, rgba, inside, rgb } = pixels;
+  const center = Math.floor(inside.length / 2);
+  useLayoutEffect(() => {
+    const loupe = element.current;
+    if (!loupe) return;
+    const position = () => {
+      const gap = 16;
+      const width = inspector
+        ? visibleStageWidth(viewport.getBoundingClientRect(), viewport.clientWidth, inspector.getBoundingClientRect())
+        : viewport.clientWidth;
+      loupe.style.maxWidth = `${width}px`;
+      const maxLeft = Math.max(0, width - loupe.offsetWidth);
+      const maxTop = Math.max(0, viewport.clientHeight - loupe.offsetHeight);
+      const top = at.y + gap <= maxTop ? at.y + gap : at.y - gap - loupe.offsetHeight;
+      loupe.style.left = `${Math.max(0, Math.min(at.x + gap, maxLeft))}px`;
+      loupe.style.top = `${Math.max(0, Math.min(top, maxTop))}px`;
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(viewport);
+    observer.observe(loupe);
+    if (inspector) observer.observe(inspector);
+    return () => observer.disconnect();
+  }, [viewport, inspector, at.x, at.y]);
+
+  return (
+    <div className="canvas-pixel-loupe" ref={element}>
+      <div className="canvas-pixel-grid" style={{ gridTemplateColumns: `repeat(${size}, 1fr)` }} aria-hidden="true">
+        {Array.from(inside, (inDocument, index) => {
+          const offset = index * 4;
+          const backgroundColor = inDocument
+            ? `rgba(${rgba[offset]}, ${rgba[offset + 1]}, ${rgba[offset + 2]}, ${rgba[offset + 3] / 255})` : undefined;
+          return <span key={index} data-outside={!inDocument} data-center={index === center} style={{ backgroundColor }} />;
+        })}
+      </div>
+      <span>{t("canvas.tool.sampleRgb", { red: number.format(rgb[0]), green: number.format(rgb[1]), blue: number.format(rgb[2]) })}</span>
+    </div>
   );
 }
 

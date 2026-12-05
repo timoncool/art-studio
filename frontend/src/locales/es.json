@@ -2123,6 +2123,7 @@
       "eraser": "Borrador",
       "eyedropper": "Cuentagotas",
       "sampleTransparent": "Este píxel es transparente. Elige un píxel visible.",
+      "sampleRgb": "RGB ({{red}}, {{green}}, {{blue}})",
       "sampleUnavailable": "No se pudo tomar el color aquí. Prueba con un píxel visible del lienzo.",
       "selectionFailed": "No se pudo crear la selección. Intenta seleccionar de nuevo.",
       "selectionSizeMismatch": "La máscara de selección mide {{actualWidth, number}} × {{actualHeight, number}}, pero el lienzo mide {{expectedWidth, number}} × {{expectedHeight, number}}. Quita la selección y vuelve a seleccionar el área."

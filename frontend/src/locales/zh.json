@@ -2087,6 +2087,7 @@
       "eraser": "橡皮擦",
       "eyedropper": "吸管",
       "sampleTransparent": "此像素是透明的。请选择可见的像素。",
+      "sampleRgb": "RGB（{{red}}，{{green}}，{{blue}}）",
       "sampleUnavailable": "无法在此处取色。请尝试选择画布上可见的像素。",
       "selectionFailed": "无法创建选区。请重新选择。",
       "selectionSizeMismatch": "选区蒙版的尺寸为 {{actualWidth, number}} × {{actualHeight, number}}，但画布尺寸为 {{expectedWidth, number}} × {{expectedHeight, number}}。请取消选区，再重新选择区域。"

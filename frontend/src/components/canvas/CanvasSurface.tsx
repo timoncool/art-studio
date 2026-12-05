@@ -13,8 +13,17 @@ import { useCanvas, type CanvasTab } from "./canvasStore";
 import type { BrushSettings, CanvasBounds, CanvasSelection, Point } from "./canvasTypes";
 import { SelectionMaskSizeError } from "./tools/toolsInput";
 
+export type PixelSample = {
+  size: number;
+  rgba: Uint8ClampedArray;
+  inside: Uint8Array;
+  rgb: readonly [number, number, number];
+  color: string;
+};
+
 export type SurfaceApi = {
-  fit(): void; actual(): void; toDocument(x: number, y: number): Point; toViewport(point: Point): Point; sample(point: Point): Promise<string>;
+  fit(): void; actual(): void; toDocument(x: number, y: number): Point; toViewport(point: Point): Point;
+  sample(point: Point): Promise<PixelSample>;
 };
 
 type InkGesture = {
@@ -34,6 +43,20 @@ type MaskedStroke = TiledStroke & {
   scratch?: CanvasRenderingContext2D;
 };
 type PanGesture = { kind: "pan"; pointer: number; start: Point; view: CanvasView };
+
+function activeInk(tab: CanvasTab, gesture: InkGesture | PanGesture | null): InkGesture | null {
+  return gesture?.kind === "ink" && gesture.generation === tab.generation && !tab.transitioning ? gesture : null;
+}
+
+function strokePreview(tab: CanvasTab, ink: InkGesture | null): Parameters<typeof renderDocument>[6] {
+  if (ink) {
+    const { id, above, x, y } = ink;
+    if (ink.mode === "plain") return { id, above, x, y, raster: ink.raster.canvas };
+    if (ink.masked.changed.size) return { id, above, x, y, tiled: ink.masked };
+  }
+  return tab.pendingStroke ?? undefined;
+}
+
 type Pixels = { bitmap: ImageBitmap; coverage?: HTMLCanvasElement };
 type SelectionFailure = "bounds" | "decode" | SelectionMaskSizeError;
 type SelectionPreparation = {
@@ -229,19 +252,13 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
     if (!guides) throw canvasError("canvas_no_context");
     const current = latest.current;
     const transform = view.current;
-    const active = gesture.current;
-    const ink = active?.kind === "ink" && active.generation === current.generation && !current.transitioning ? active : null;
+    const ink = activeInk(current, gesture.current);
     const style = getComputedStyle(viewport);
     const muted = style.getPropertyValue("--color-muted");
     const accent = style.getPropertyValue("--color-accent");
     let damage: CanvasBounds[] | undefined;
     if (status.current === "ready") {
-      let preview: Parameters<typeof renderDocument>[6] = current.pendingStroke ?? undefined;
-      if (ink) {
-        const { id, above, x, y } = ink;
-        if (ink.mode === "plain") preview = { id, above, x, y, raster: ink.raster.canvas };
-        else if (ink.masked.changed.size) preview = { id, above, x, y, tiled: ink.masked };
-      }
+      const preview = strokePreview(current, ink);
       if (ink?.mode === "masked" && previous && !backingChanged && !frameNeedsRestore.current
         && previous.view === transform && previous.dpr === dpr && previous.width === width && previous.height === height
         && previous.muted === muted && previous.accent === accent && (previous.ink === null || previous.ink === ink)
@@ -369,16 +386,27 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
       const current = latest.current;
       const x = Math.floor(point.x);
       const y = Math.floor(point.y);
-      if (!inBounds({ x: 0, y: 0, width: current.doc.width, height: current.doc.height }, { x, y })) throw canvasError("canvas_outside");
+      const documentBounds = { x: 0, y: 0, width: current.doc.width, height: current.doc.height };
+      if (!inBounds(documentBounds, { x, y })) throw canvasError("canvas_outside");
       if (status.current !== "ready") throw canvasError("canvas_missing_pixels");
-      const sample = drawing(1, 1);
+      const radius = 3;
+      const size = radius * 2 + 1;
+      const left = x - radius;
+      const top = y - radius;
+      const sample = drawing(size, size);
+      const ink = activeInk(current, gesture.current);
       renderDocument(sample, current.descriptor, current.tags, (media, id, coverage) => {
         const entry = cache.current.get(current.previews.get(id) ?? (media instanceof Blob ? media : media.hash));
         return coverage ? entry?.coverage : entry?.bitmap;
-      }, { scale: 1, x: -x, y: -y });
-      const data = sample.getImageData(0, 0, 1, 1).data;
-      if (data[3] === 0) return "transparent";
-      return `#${Array.from(data.slice(0, 3), (channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+      }, { scale: 1, x: -left, y: -top }, 1, strokePreview(current, ink));
+      const rgba = sample.getImageData(0, 0, size, size).data;
+      const inside = Uint8Array.from({ length: size * size }, (_, index) =>
+        Number(inBounds(documentBounds, { x: left + index % size, y: top + Math.floor(index / size) })));
+      const center = (radius * size + radius) * 4;
+      const rgb = [rgba[center], rgba[center + 1], rgba[center + 2]] as const;
+      const color = rgba[center + 3] === 0 ? "transparent"
+        : `#${rgb.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+      return { size, rgba, inside, rgb, color };
     },
   }));
 
@@ -558,7 +586,7 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
   });
 
   const start = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (gesture.current || tab.transitioning || (event.button !== 0 && event.button !== 1)) return;
+    if (event.defaultPrevented || gesture.current || tab.transitioning || (event.button !== 0 && event.button !== 1)) return;
     const { tool } = tab;
     const pan = event.button === 1 || tool === "hand" || tab.temporaryPan;
     if (!pan && tool !== "brush" && tool !== "eraser") return;

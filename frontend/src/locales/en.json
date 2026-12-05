@@ -2105,6 +2105,7 @@
       "eraser": "Eraser",
       "eyedropper": "Eyedropper",
       "sampleTransparent": "This pixel is transparent. Choose a visible pixel.",
+      "sampleRgb": "RGB({{red}}, {{green}}, {{blue}})",
       "sampleUnavailable": "No color could be sampled here. Try a visible pixel on the canvas.",
       "selectionFailed": "The selection could not be created. Try selecting again.",
       "selectionSizeMismatch": "The selection mask is {{actualWidth, number}} × {{actualHeight, number}}, but the canvas is {{expectedWidth, number}} × {{expectedHeight, number}}. Clear the selection and select the area again."
