@@ -63,9 +63,10 @@ function PluginExecution({ plugin, trigger, heading, onClose }: Selection & {
     { kind: "idle" | "running" } | { kind: "done"; result: unknown } | { kind: "error"; code: string; detail?: unknown }
   >({ kind: "idle" });
 
-  useEscapeLayer(onClose);
+  useEscapeLayer(onClose, true, true, dialog);
   useEffect(() => {
     const panel = dialog.current;
+    const headingNode = heading.current;
     panel?.showModal();
     tool.current?.focus();
     return () => {
@@ -73,7 +74,7 @@ function PluginExecution({ plugin, trigger, heading, onClose }: Selection & {
       operation.current = null;
       panel?.close();
       if (trigger.isConnected && !trigger.disabled) trigger.focus();
-      else heading.current?.focus();
+      else headingNode?.focus();
     };
   }, [trigger, heading]);
 

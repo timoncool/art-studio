@@ -173,12 +173,13 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace }: {
   const { key, incarnation } = tab;
   useLayoutEffect(() => {
     const element = editor.current;
+    const host = workspace.current;
     return () => {
       const state = useCanvas.getState();
       const next = state.tabs[key];
       if (state.active === key && next && next.incarnation !== incarnation &&
           element?.contains(element.ownerDocument.activeElement)) {
-        workspace.current?.focus({ preventScroll: true });
+        host?.focus({ preventScroll: true });
       }
     };
   }, [editor, key, incarnation, workspace]);

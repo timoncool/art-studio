@@ -426,6 +426,36 @@ pub(super) const REGION_EDIT: Tool = Tool {
     call: |args| post("/region/edit".into(), body_without(args, &[])),
 };
 
+fn recipe_schema(properties: Value) -> Value {
+    let mut schema = object(properties, &["model"]);
+    schema["allOf"] = json!([
+        {
+            "if": { "required": ["operation"], "properties": {
+                "operation": { "enum": ["refine", "fill", "edit", "upscale", "extend"] }
+            }},
+            "then": { "oneOf": [{ "required": ["source_work"] }, { "required": ["source_input"] }] }
+        },
+        {
+            "if": { "required": ["operation"], "properties": { "operation": { "const": "fill" } } },
+            "then": { "oneOf": [{ "required": ["mask_work"] }, { "required": ["mask_input"] }] }
+        },
+        {
+            "if": { "required": ["operation"], "properties": { "operation": { "const": "upscale" } } },
+            "then": { "required": ["upscale_factor"] }
+        },
+        {
+            "if": { "required": ["operation"], "properties": { "operation": { "const": "extend" } } },
+            "then": { "anyOf": [
+                { "required": ["extend_left"], "properties": { "extend_left": { "minimum": 1 } } },
+                { "required": ["extend_right"], "properties": { "extend_right": { "minimum": 1 } } },
+                { "required": ["extend_top"], "properties": { "extend_top": { "minimum": 1 } } },
+                { "required": ["extend_bottom"], "properties": { "extend_bottom": { "minimum": 1 } } }
+            ]}
+        }
+    ]);
+    schema
+}
+
 pub(super) fn tools() -> Vec<Tool> {
     vec![
         // ---------------------------------------------------------------- engines and models
@@ -458,7 +488,7 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "image_plan",
             description: "Check a picture before making it: answers the recipe with every default filled and the plan - whether it fits the memory (fits, with_offload, does_not_fit), the memory it takes and the seconds it should take (time_source: measured on this computer, measured_other_start when only runs that started otherwise answer the size (runs of a loaded model for a picture that loads it first, or the reverse; a loaded model is also timed by the steps after the first of the run that loaded it), engine, journal (from the pictures made here, for a recipe the engine and the measures do not time), or unknown; time_stale when measured on another driver; with weights off the card, peak_overrun_bytes is the memory the engine takes above its budget, counted in the plan, and peak_overrun_source says whether it was measured on this model or is the recorded figure). problems lists what stops the launch for lack of memory: which memory (card or ram) and when (loading, drawing, decoding), the bytes needed and allowed, and the exits - weights_to_ram and weights_from_disk change the setting memory_mode (settings_set with exit.setting), smaller_size names a size that fits, smaller_quant a smaller quantization of the catalogue (settings_set with exit.setting, quant.<family>=<quant>, chooses it; when exit.quant.installed is false, families_install with its family and quant downloads it, and the model keeps its quantization until the files are on disk), tiled_decode a raw setting of the recipe. Nothing of these is ever applied by itself: a model larger than the card stops under memory_mode auto until a person or an agent chooses. memory is what the plan was made against (the card the engine computes on), weights_layout where the model lies (card, memory, disk) for a plan that runs. A recipe the model cannot honour is refused with the reason; a refused size comes with the size the model takes instead.",
-            schema: || object(recipe_properties(), &["model"]),
+            schema: || recipe_schema(recipe_properties()),
             call: |args| post("/tasks/plan".into(), recipe(args)?),
         },
         Tool {
@@ -468,33 +498,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 let mut properties = recipe_properties();
                 properties["project"] = json!({ "type": "string", "description": "the project the pictures belong to (projects_list): they become its works and the prompt goes into its history; none leaves them outside any project" });
                 properties["first"] = json!({ "type": "boolean", "description": "put the pictures of this task first in the queue, before the jobs that wait (not a part of the recipe)" });
-                let mut schema = object(properties, &["model"]);
-                schema["allOf"] = json!([
-                    {
-                        "if": { "required": ["operation"], "properties": {
-                            "operation": { "enum": ["refine", "fill", "edit", "upscale", "extend"] }
-                        }},
-                        "then": { "oneOf": [{ "required": ["source_work"] }, { "required": ["source_input"] }] }
-                    },
-                    {
-                        "if": { "required": ["operation"], "properties": { "operation": { "const": "fill" } } },
-                        "then": { "oneOf": [{ "required": ["mask_work"] }, { "required": ["mask_input"] }] }
-                    },
-                    {
-                        "if": { "required": ["operation"], "properties": { "operation": { "const": "upscale" } } },
-                        "then": { "required": ["upscale_factor"] }
-                    },
-                    {
-                        "if": { "required": ["operation"], "properties": { "operation": { "const": "extend" } } },
-                        "then": { "anyOf": [
-                            { "required": ["extend_left"], "properties": { "extend_left": { "minimum": 1 } } },
-                            { "required": ["extend_right"], "properties": { "extend_right": { "minimum": 1 } } },
-                            { "required": ["extend_top"], "properties": { "extend_top": { "minimum": 1 } } },
-                            { "required": ["extend_bottom"], "properties": { "extend_bottom": { "minimum": 1 } } }
-                        ]}
-                    }
-                ]);
-                schema
+                recipe_schema(properties)
             },
             call: |args| {
                 let mut body = recipe(args)?;

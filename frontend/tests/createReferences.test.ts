@@ -1,4 +1,4 @@
-import { act, createElement, createRef } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
@@ -475,19 +475,20 @@ describe("a work dropped on a reference slot", () => {
   async function renderReferences(activeModel = card) {
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: en } } });
-    const box = createRef<HTMLTextAreaElement>();
     const outerDrop = vi.fn();
     const view = createRoot(mount);
     root = view;
-    act(() => view.render(createElement(I18nextProvider, { i18n },
-      createElement("div", { onDrop: outerDrop },
+    function Harness() {
+      const [field, setField] = useState<HTMLTextAreaElement | null>(null);
+      return createElement("div", { onDrop: outerDrop },
         createElement(ReferencesBody, { model: activeModel }),
         createElement("div", { className: "cr-composer" },
-          createElement("textarea", { ref: box }),
-          createElement(ReferencesHost, { box, model: activeModel }),
+          createElement("textarea", { ref: setField }),
+          createElement(ReferencesHost, { field, model: activeModel }),
         ),
-      ),
-    )));
+      );
+    }
+    act(() => view.render(createElement(I18nextProvider, { i18n }, createElement(Harness))));
     return outerDrop;
   }
 

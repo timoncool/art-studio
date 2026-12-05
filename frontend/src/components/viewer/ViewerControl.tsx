@@ -50,18 +50,19 @@ export default function ViewerControl({ source, lightbox, onClose }: {
   const [busy, setBusy] = useState(false);
   const [queued, setQueued] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEscapeLayer(onClose);
+  useEscapeLayer(onClose, true, true, dialog);
 
   const { workId, projectId, projectVersion } = source;
   useLayoutEffect(() => {
     const panel = dialog.current;
+    const viewerRef = lightbox;
     const opener = document.activeElement;
     panel?.showModal();
     live.current = true;
     return () => {
       live.current = false;
       panel?.close();
-      const viewer = lightbox.current;
+      const viewer = viewerRef.current;
       if (!viewer?.isConnected) return;
       if (opener instanceof HTMLElement && viewer.contains(opener)) {
         if (document.activeElement !== opener) opener.focus({ preventScroll: true });
