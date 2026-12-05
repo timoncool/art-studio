@@ -1645,6 +1645,8 @@
       "repeated": "Os ajustes estão no formulário.", "cannotRepeat": "Esta imagem não tem esse ajuste para repetir.", "cannotUpscale": "Esta imagem não pode ser ampliada agora.",
       "openInCreate": "Abra a imagem em Criar para ampliá-la.", "stage5": "Chega junto com a tela de edição.", "stage6": "Chega junto com o controle por imagem.",
       "referenceSoon": "A seção de referências ainda não está pronta.", "repeatWait": "O registro da imagem ainda está sendo lido.",
+      "modelAmbiguous": "Não foi possível identificar o modelo salvo sem ambiguidade: vários modelos instalados têm o mesmo nome.",
+      "modelIdentityUnverified": "Não foi possível confirmar a identidade do modelo salvo. Os ajustes não foram aplicados.",
       "modelsFailed": "Não foi possível ler a lista de modelos, então as configurações desta imagem não podem ser repetidas. Abra Criar e tente de novo.", "modelMissing": "O modelo desta imagem não está instalado. Instale-o ou repita só o texto, a semente ou o tamanho.", "modelCannotUpscale": "O modelo escolhido não consegue ampliar imagens. Escolha outro modelo em Criar.", "repeatFailed": "Não foi possível ler o registro da imagem, então suas configurações não podem ser repetidas. Abra a imagem de novo."
     },
     "compare": {

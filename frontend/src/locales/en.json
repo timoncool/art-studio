@@ -1630,6 +1630,8 @@
       "repeated": "The settings are in the form.", "cannotRepeat": "This picture has no such setting to repeat.", "cannotUpscale": "This picture cannot be enlarged now.",
       "openInCreate": "Open the picture in Create to enlarge it.", "stage5": "Comes with the canvas.", "stage6": "Comes with picture control.",
       "referenceSoon": "The reference section is not built yet.", "repeatWait": "The record of the picture is still being read.",
+      "modelAmbiguous": "The saved model cannot be identified unambiguously: several installed models have the same name.",
+      "modelIdentityUnverified": "The saved model’s identity could not be verified. The settings were not applied.",
       "modelsFailed": "The list of models could not be read, so the settings of this picture cannot be repeated. Open Create and try again.", "modelMissing": "The model of this picture is not installed. Install it or repeat only the prompt, the seed or the size.", "modelCannotUpscale": "The chosen model cannot enlarge pictures. Pick another model in Create.", "repeatFailed": "The record of the picture could not be read, so its settings cannot be repeated. Reopen the picture."
     },
     "compare": {

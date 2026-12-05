@@ -1615,6 +1615,8 @@
       "repeated": "设置已填入表单。", "cannotRepeat": "这张图片没有可重复的此项设置。", "cannotUpscale": "现在无法放大这张图片。",
       "openInCreate": "请在“创作”中打开图片后再放大。", "stage5": "随画布一同提供。", "stage6": "随图片控制一同提供。",
       "referenceSoon": "参考图部分尚未完成。", "repeatWait": "仍在读取图片记录。",
+      "modelAmbiguous": "有多个已安装的模型与记录中的名称相同，无法确定使用的是哪一个。",
+      "modelIdentityUnverified": "无法确认记录中使用的是哪个模型，未应用这些设置。",
       "modelsFailed": "无法读取模型列表，因此无法重复这张图片的设置。请打开创建页面后重试。", "modelMissing": "这张图片使用的模型未安装。请安装它，或只重复提示词、种子或尺寸。", "modelCannotUpscale": "所选模型无法放大图片。请在“创建”中换一个模型。", "repeatFailed": "无法读取这张图片的记录，因此不能重复它的设置。请重新打开图片。"
     },
     "compare": {

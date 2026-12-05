@@ -3,12 +3,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formRecipe, useCreate, type UnitView } from "../src/components/create/createStore";
+import { useStyle } from "../src/components/create/sections/style/store";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch, useLibraryTrash } from "../src/components/library/librarySearch";
 import Lightbox from "../src/components/viewer/Lightbox";
 import { itemOfWork } from "../src/components/viewer/lightboxLogic";
-import { art, ArtError, type IndexedWork, type Work } from "../src/lib/art";
+import { art, ArtError, type IndexedWork, type ModelCard, type Work } from "../src/lib/art";
 import en from "../src/locales/en.json";
+import { useStore } from "../src/store";
 
 const language = "de-DE";
 const captured = 1_735_689_600;
@@ -27,6 +30,9 @@ let host: HTMLDivElement;
 
 beforeEach(() => {
   useLibrarySearch.setState(useLibrarySearch.getInitialState());
+  useCreate.setState(useCreate.getInitialState(), true);
+  useStyle.setState(useStyle.getInitialState(), true);
+  useStore.setState({ section: "library" });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("fetch", () => new Promise(() => {}));
@@ -39,6 +45,7 @@ afterEach(async () => {
   });
   root = undefined;
   host?.remove();
+  useStore.setState({ section: useStore.getInitialState().section });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -48,18 +55,18 @@ function page(works: IndexedWork[]) {
   return { works: ordered, next: null, facets: { total: works.length, model: [], operation: [], project: [], favorite: [], disliked: [] } };
 }
 
-async function mount(narrow: boolean, parent?: Work["parent"]) {
+async function mount(narrow: boolean, parent?: Work["parent"], works = [a, b, c]) {
   vi.spyOn(window, "matchMedia").mockImplementation((media) => ({
     media, matches: narrow && media === "(max-width: 1099px)", onchange: null,
     addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn(),
     addListener: vi.fn(), removeListener: vi.fn(),
   }));
-  const list = vi.spyOn(art, "works").mockResolvedValue(page([a, b, c]));
+  const list = vi.spyOn(art, "works").mockResolvedValue(page(works));
   const read = vi.spyOn(art, "work").mockImplementation(async (id) => {
-    const item = [a, b, c].find((work) => work.id === id);
+    const item = works.find((work) => work.id === id);
     if (!item) throw new Error(`Unexpected work read: ${id}`);
     return {
-      ...item, parent: id === b.id ? parent : undefined, file: `${id}.png`, task: undefined, project: undefined,
+      ...item, parent: id === b.id ? parent : undefined, file: `${id}.png`, task: item.task ?? undefined, project: undefined,
       recipe: { model: item.model },
       origin: { engine: "test", engine_version: "", model: item.model, family: "", place: "", seed: item.seed, settings: {} },
       timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 },
@@ -119,6 +126,163 @@ function deferredWork() {
   const promise = new Promise<Work>((accept, refuse) => { resolve = accept; reject = refuse; });
   return { promise, resolve, reject };
 }
+
+const savedModel: ModelCard = {
+  id: "saved", name: "Saved model", engine: "mock", engine_name: "Mock", family: "f", place: "local",
+  unavailable: null, components: [], params: [],
+  caps: { create: true, refine: false, mask: "none", edit_by_words: false, references: 0, lora: false,
+    negative_prompt: true, preview: false, cancel: true, upscale: false },
+  defaults: { width: 1024, height: 1024, steps: 20, guidance: 4, sampler: null, scheduler: null },
+  size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 1024 * 1024 },
+};
+const otherModel = { ...savedModel, id: "other", name: "Other model" };
+const draft = { modelId: otherModel.id, prompt: "Current draft", aspect: "1:1", steps: "12", seed: "4242" };
+const savedSize = { width: 1280, height: 736 };
+const legacyRecipe = { model: savedModel.id, prompt: "Saved prompt", steps: 31, guidance: 6, seed: 7 };
+const savedRecipe = { ...legacyRecipe, ...savedSize };
+const oldUnit: UnitView = {
+  work: a.id, index: 0, jobId: null, seed: 2, status: "done", position: null, stage: null, step: 0,
+  steps: 12, pct: 100, frame: 0, size: { width: a.width, height: a.height }, error: null, refusal: {},
+};
+const again = () => Array.from(panel()!.querySelectorAll("button")).find((button) => button.textContent === en.library.again);
+const recallAlert = () => panel()?.querySelector(".pf-fault[role='alert']");
+
+describe("Create a version from the Library", () => {
+  it.each([
+    { record: "outside the feed", inFeed: false, loaded: true, recipe: savedRecipe },
+    { record: "in a loaded batch", inFeed: true, loaded: true, recipe: savedRecipe },
+    { record: "without recipe dimensions", inFeed: false, loaded: false, recipe: legacyRecipe },
+    { record: "with only one recipe dimension", inFeed: false, loaded: true, recipe: { ...legacyRecipe, width: 1024 } },
+  ])("restores the selected work $record", async ({ inFeed, loaded, recipe }) => {
+    if (!loaded) vi.spyOn(art, "models").mockResolvedValue([otherModel, savedModel]);
+    useCreate.setState(loaded ? { ...draft, loaded, models: [otherModel, savedModel] } : draft);
+    if (inFeed) {
+      useCreate.setState({
+        tasks: [{ id: "batch", model: otherModel.id, prompt: a.prompt, operation: "create",
+          units: [oldUnit, { ...oldUnit, index: 1, work: b.id }],
+          recipe: { model: otherModel.id, prompt: a.prompt, width: a.width, height: a.height, steps: 12 } }],
+      });
+    }
+    const { read } = await mount(false, undefined, [a, { ...b, task: inFeed ? "batch" : null }, c]);
+    const original = await read.mock.results[0].value;
+    read.mockClear().mockResolvedValueOnce({ ...original, ...savedSize, recipe });
+    await click(again());
+
+    expect(read.mock.calls).toEqual([[b.id]]);
+    const form = useCreate.getState();
+    expect(form).toMatchObject({ modelId: savedModel.id, prompt: recipe.prompt, steps: "31", guidance: "6", seed: "" });
+    expect(formRecipe(form, savedModel)).toMatchObject({ ...savedSize, seed: undefined });
+    expect(useStore.getState().section).toBe("create");
+    expect(viewer()).toBeNull();
+  });
+
+  it("caches a late task recipe without overwriting the Library version of the same model", async () => {
+    const oldTask = { id: "old-task", model: savedModel.id, prompt: a.prompt, operation: "create", units: [oldUnit] };
+    useCreate.setState({ ...draft, modelId: savedModel.id, loaded: true, models: [savedModel], tasks: [oldTask] });
+    const { read } = await mount(false);
+    const original = await read.mock.results[0].value;
+    const older = deferredWork();
+    read.mockClear().mockReturnValueOnce(older.promise).mockResolvedValueOnce({ ...original, ...savedSize, recipe: savedRecipe });
+    let pending!: Promise<void>;
+    await act(async () => {
+      const form = useCreate.getState();
+      form.select(oldTask.id);
+      pending = form.recall(oldTask.id);
+    });
+    expect(useCreate.getState().prompt).toBe(oldTask.prompt);
+    await click(again());
+    expect(read.mock.calls).toEqual([[a.id], [b.id]]);
+    expect(useStore.getState().section).toBe("create");
+
+    const oldRecipe = { model: savedModel.id, prompt: a.prompt, width: a.width, height: a.height, steps: 12, guidance: 2 };
+    await act(async () => {
+      older.resolve({ ...original, id: a.id, recipe: oldRecipe });
+      await pending;
+    });
+    const form = useCreate.getState();
+    expect(form.activeTask).toBe(oldTask.id);
+    expect(form.tasks.find((task) => task.id === oldTask.id)?.recipe).toEqual(oldRecipe);
+    expect(formRecipe(form, savedModel)).toMatchObject({ ...savedSize, prompt: savedRecipe.prompt, steps: 31, guidance: 6, seed: undefined });
+  });
+
+  it("takes the typed prompt and sections from a refinement outside the feed", async () => {
+    useCreate.setState({ ...draft, loaded: true, models: [otherModel, savedModel] });
+    const { read } = await mount(false, undefined, [a, { ...b, operation: "refine", task: "archived-refinement" }, c]);
+    const original = await read.mock.results[0].value;
+    const recipe = { ...savedRecipe, template: "Refinement template", styles: ["saved-style"] };
+    read.mockClear().mockResolvedValueOnce({ ...original, recipe });
+    await click(again());
+
+    expect(read.mock.calls).toEqual([[b.id]]);
+    expect(useCreate.getState()).toMatchObject({ ...draft, prompt: recipe.template });
+    expect(useStyle.getState().chosen).toEqual(recipe.styles);
+    expect(useStore.getState().section).toBe("create");
+    expect(viewer()).toBeNull();
+  });
+
+  it.each([
+    { reason: "modelAmbiguous", identity: {} },
+    { reason: "modelIdentityUnverified", identity: { model_hash: "legacy-hash" } },
+  ] as const)("shows the reason $reason and leaves the draft and viewer intact", async ({ reason, identity }) => {
+    useCreate.setState({ ...draft, loaded: true, models: [savedModel, { ...otherModel, name: savedModel.name }] });
+    const { read } = await mount(false);
+    const original = await read.mock.results[0].value;
+    read.mockResolvedValueOnce({
+      ...original,
+      recipe: { ...savedRecipe, model: "legacy-id" },
+      origin: {
+        ...original.origin,
+        settings: { ...identity, resolved: { models: { diffusion: savedModel.name } } },
+      },
+    });
+    await click(again());
+
+    expect(recallAlert()?.textContent).toContain(en.viewer.steps[reason]);
+    expect(recallAlert()?.textContent).not.toContain(en.viewer.steps.cannotRepeat);
+    expect(useCreate.getState()).toMatchObject(draft);
+    expect(useStore.getState().section).toBe("library");
+  });
+
+  it("ignores a late record after moving to another work and reports the current 404", async () => {
+    useCreate.setState({ ...draft, loaded: true, models: [otherModel, savedModel] });
+    const { read } = await mount(false);
+    const original = await read.mock.results[0].value;
+    const older = deferredWork();
+    read.mockReturnValueOnce(older.promise);
+    await click(again());
+    await click(control(en.viewer.previous));
+    await act(async () => older.resolve({ ...original, ...savedSize, recipe: savedRecipe }));
+    expect(useCreate.getState()).toMatchObject(draft);
+    expect(useStore.getState().section).toBe("library");
+    expect(recallAlert()).toBeNull();
+
+    read.mockClear().mockRejectedValueOnce(new ArtError("work_not_found", "The current work is gone", {}, {}, 404));
+    await click(again());
+
+    expect(read.mock.calls).toEqual([[a.id]]);
+    expect(recallAlert()?.textContent).toContain("The current work is gone");
+    expect(recallAlert()?.textContent).toContain("[work_not_found]");
+    expect(useCreate.getState()).toMatchObject(draft);
+    expect(useStore.getState().section).toBe("library");
+  });
+
+  it("does not apply settings if the viewer closes while the model list is loading", async () => {
+    useCreate.setState(draft);
+    const { read } = await mount(false);
+    const original = await read.mock.results[0].value;
+    read.mockResolvedValueOnce({ ...original, ...savedSize, recipe: savedRecipe });
+    let showModels!: (models: ModelCard[]) => void;
+    const models = vi.spyOn(art, "models").mockReturnValue(new Promise((resolve) => { showModels = resolve; }));
+    await click(again());
+    expect(models).toHaveBeenCalledTimes(1);
+    await click(control(en.a11y.close));
+    await act(async () => showModels([otherModel, savedModel]));
+
+    expect(viewer()).toBeNull();
+    expect(useCreate.getState()).toMatchObject({ ...draft, loaded: false });
+    expect(useStore.getState().section).toBe("library");
+  });
+});
 
 it("deduplicates a deferred details retry for the current frame", async () => {
   const { read, i18n } = await mount(false);

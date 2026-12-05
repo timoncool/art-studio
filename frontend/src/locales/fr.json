@@ -1645,6 +1645,8 @@
       "repeated": "Les réglages sont dans le formulaire.", "cannotRepeat": "Cette image n'a pas ce réglage à répéter.", "cannotUpscale": "Cette image ne peut pas être agrandie maintenant.",
       "openInCreate": "Ouvrez l'image dans Créer pour l'agrandir.", "stage5": "Arrive avec le canevas.", "stage6": "Arrive avec le contrôle par image.",
       "referenceSoon": "La section des références n'est pas encore prête.", "repeatWait": "L'enregistrement de l'image est encore en cours de lecture.",
+      "modelAmbiguous": "Impossible d’identifier le modèle enregistré sans ambiguïté : plusieurs modèles installés portent le même nom.",
+      "modelIdentityUnverified": "L’identité du modèle enregistré n’a pas pu être vérifiée. Les réglages n’ont pas été appliqués.",
       "modelsFailed": "La liste des modèles n'a pas pu être lue, donc les réglages de cette image ne peuvent pas être repris. Ouvrez Créer et réessayez.", "modelMissing": "Le modèle de cette image n'est pas installé. Installez-le ou reprenez seulement le texte, la graine ou la taille.", "modelCannotUpscale": "Le modèle choisi ne peut pas agrandir les images. Choisissez un autre modèle dans Créer.", "repeatFailed": "L'enregistrement de l'image n'a pas pu être lu, ses réglages ne peuvent donc pas être répétés. Rouvrez l'image."
     },
     "compare": {

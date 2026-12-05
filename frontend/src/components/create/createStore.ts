@@ -752,6 +752,7 @@ export const useCreate = create<State>((set, get) => {
     recallWork: (work, part) => {
       const given = recalledOfWork(work, part, get().models);
       if (!given) return false;
+      recallAsk += 1;
       take(given, part === "all" || part === "noSeed" ? work.recipe : null);
       return true;
     },

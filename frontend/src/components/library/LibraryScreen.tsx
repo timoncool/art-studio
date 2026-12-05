@@ -35,9 +35,6 @@ import { itemOfWork } from "../viewer/lightboxLogic";
 import { repeatSavedUpscale, repeatSettings } from "../viewer/repeat";
 import "./library.css";
 
-// Only the latest "use its prompt" press of any row may fill the form.
-let recalls = 0;
-
 const WIDE_LIBRARY = "(min-width: 1280px)";
 
 function subscribeLibraryWidth(onChange: () => void) {
@@ -53,37 +50,15 @@ function wideLibrary() {
 type Viewing = { id: string; works: WorkSummary[]; awaitsFirstPage?: boolean };
 type DuplicateOpen = { key: string; signal: AbortSignal; button: HTMLButtonElement | null };
 
-function LibraryActions({ work }: { work: WorkSummary }) {
+function LibraryActions({ work, again, recallFault }: {
+  work: WorkSummary;
+  again: () => void;
+  recallFault: Fault | null;
+}) {
   const { t } = useTranslation();
-  const setSection = useStore((s) => s.setSection);
-  const [recallFault, setRecallFault] = useState<Fault | null>(null);
-  const again = () => {
-    const mine = (recalls += 1);
-    setRecallFault(null);
-    const form = useCreate.getState();
-    const open = () => {
-      askPromptFocus();
-      setSection("create");
-    };
-    if (work.task && form.tasks.some((task) => task.id === work.task)) {
-      form.select(work.task);
-      void form.recall(work.task);
-      open();
-      return;
-    }
-    art.work(work.id).then((found) => {
-      if (mine !== recalls) return;
-      useCreate.getState().set({ prompt: typedOf(found.recipe, found.prompt) });
-      recallSections(found.recipe);
-      if (work.task) useCreate.getState().select(work.task);
-      open();
-    }, (error: unknown) => {
-      if (mine === recalls) setRecallFault(faultOf(error));
-    });
-  };
   return (
     <>
-      {recallFault && <FaultNote fault={recallFault} what={t("library.recallFailed", { detail: recallFault.detail })} why={t("prompts.fix.other")} action={{ label: t("create.prompt.retry"), run: again }} />}
+      {recallFault && <FaultNote fault={recallFault} action={{ label: t("create.prompt.retry"), run: again }} />}
       {work.prompt && <button type="button" className="lb-act" onClick={again}><Sparkles size={16} />{t("library.again")}</button>}
       <button type="button" className="lb-act" onClick={(event) => {
         event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
@@ -132,6 +107,11 @@ export default function LibraryScreen() {
   const models = useCreate((state) => state.models);
   const modelName = (id: string) => models.find((model) => model.id === id)?.name ?? id;
   const [viewing, setViewing] = useState<Viewing | null>(null);
+  const viewedId = viewing?.id;
+  const recallScope = useMemo(() => ({ id: viewedId }), [viewedId]);
+  const recallRequest = useRef(0);
+  const [recallFailure, setRecallFailure] = useState<{ scope: typeof recallScope; fault: Fault } | null>(null);
+  useLayoutEffect(() => () => { recallRequest.current += 1; }, [recallScope]);
   const [duplicateRevision, setDuplicateRevision] = useState(0);
   const [added, setAdded] = useState<{ id: string } | null>(null);
   const screen = useRef<HTMLDivElement>(null);
@@ -225,13 +205,60 @@ export default function LibraryScreen() {
     setViewing({ id, works: visibleWorks });
   };
   const selectWork = (id: string) => {
+    if (id !== viewedId) recallRequest.current += 1;
     setViewing((current) => current ? { ...current, id } : current);
   };
   const close = useCallback(() => {
     openRequest.current += 1;
+    recallRequest.current += 1;
     setAskFault(null);
     setViewing(null);
   }, []);
+  const again = async (id: string) => {
+    if (id !== recallScope.id) return;
+    const request = ++recallRequest.current;
+    const isCurrent = () => request === recallRequest.current && useStore.getState().section === "library";
+    setRecallFailure(null);
+    try {
+      const work = await art.work(id);
+      if (!isCurrent()) return;
+      const form = useCreate.getState();
+      if (work.operation !== "create") {
+        const task = work.task;
+        if (task && form.tasks.some((one) => one.id === task)) {
+          form.select(task);
+          void form.recall(task);
+        } else {
+          form.set({ prompt: typedOf(work.recipe, work.prompt) });
+          recallSections(work.recipe);
+          if (task) form.select(task);
+        }
+      } else {
+        if (!form.loaded || form.loadError !== null) {
+          const models = await art.models();
+          if (!isCurrent()) return;
+          // Loading the catalogue alone leaves the draft unchanged if recall is refused.
+          useCreate.setState({ models, loaded: true, loadError: null });
+        }
+        const { recipe, width, height } = work;
+        const recalled = (recipe.width == null || recipe.height == null) && width > 0 && height > 0
+          ? { ...work, recipe: { ...recipe, width, height } }
+          : work;
+        const reason = await repeatSettings(recalled, "noSeed");
+        if (!isCurrent()) return;
+        if (reason !== null) {
+          const fault = { ...faultOf(t(reason)), code: reason.slice("viewer.steps.".length) };
+          setRecallFailure({ scope: recallScope, fault });
+          return;
+        }
+      }
+      close();
+      askPromptFocus();
+      setSection("create");
+    } catch (error: unknown) {
+      if (isCurrent()) setRecallFailure({ scope: recallScope, fault: faultOf(error) });
+    }
+  };
   const forgetViewed = useCallback((ids: string[]) => {
     const gone = new Set(ids);
     setViewing((current) => {
@@ -620,7 +647,8 @@ export default function LibraryScreen() {
           }}
           actions={(item) => {
             const work = viewing.works.find((one) => one.id === item.id);
-            return work ? <LibraryActions key={work.id} work={work} /> : null;
+            return work ? <LibraryActions key={work.id} work={work} again={() => void again(work.id)}
+              recallFault={recallFailure?.scope === recallScope ? recallFailure.fault : null} /> : null;
           }}
         />
       )}
