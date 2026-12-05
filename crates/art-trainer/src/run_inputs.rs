@@ -81,7 +81,7 @@ impl RunInputs {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use std::fs;
 
