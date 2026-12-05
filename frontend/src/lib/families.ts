@@ -29,11 +29,30 @@ export type Pick = { quant: string; reason: string; text: string; fit: Fit; need
 export type Blocking = { slot: string; text: string };
 export type Defaults = { steps: number | null; guidance: number | null; sampler: string | null; width: number | null; height: number | null; size_multiple: number | null };
 
+export type PlatformSelection = {
+  platform: string; release: string; build: string; status: "published_match" | "unverified";
+};
+
+export type RecordedSelection = Omit<PlatformSelection, "status"> & {
+  components: string[]; modes: string[]; source: string; hardware: string; width: number; height: number;
+  identity: { component_ids: Record<string, string> } | null;
+  step_range: { min: number; max: number } | null;
+};
+
+export type SelectionRow = {
+  quant: string | null; bytes: number | null; need: Need | null;
+  configuration: "selected" | "plan" | null; parts: PartFile[];
+  licence: Licence; access: Access; original_access: Access | null; default_steps: number | null;
+  edit_claims: string[]; control_claims: string[]; lora_enabled_here: boolean; lora_weight: number;
+  platforms: PlatformSelection[]; recorded: RecordedSelection[];
+};
+
 export type FamilyView = {
   id: string; name: string; engine: string; compat: Compat; licence: Licence; access: Access; original_access: Access | null;
   can: string[]; defaults: Defaults; lora_weight: number;
   memory_min_bytes: number | null;
   variants: Variant[]; slots: Slot[]; pick: Pick | null;
+  selection?: SelectionRow[];
   files: PartFile[]; files_total: number; files_on_disk: number; complete: boolean;
   missing: PartFile[]; missing_bytes: number; blocking: Blocking[];
 };

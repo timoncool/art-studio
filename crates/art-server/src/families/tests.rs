@@ -52,6 +52,64 @@ impl Runs for Engines {
 }
 
 #[test]
+fn selection_rows_keep_catalogue_criteria_and_historical_evidence_on_the_same_variant() {
+    let loaded = Store::shipped().current();
+    let doc = loaded.doc;
+    let family = doc.family("krea2-turbo").unwrap();
+    let disk = Lengths::default();
+    let runs = Engines(&["krea2-turbo"], &["krea2-turbo"]);
+    let cards = super::Cards::from(12 * GIB);
+    let chosen = |_: &str| None;
+    let mut answer = view::overview(loaded, Default::default(), cards, &disk, &runs, &chosen);
+    answer.add_selection(doc, cards, &disk, &runs, &chosen, false, None).unwrap();
+    let krea = answer.families.iter().find(|family| family.id == "krea2-turbo").unwrap();
+    let serialized = serde_json::to_value(krea).unwrap();
+    let rows = serialized["selection"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row["quant"], "Q4_K_M");
+    assert_eq!(row["bytes"], doc.file("image-krea2-turbo").unwrap().bytes);
+    assert_eq!(row["need"], serde_json::to_value(krea.variants[0].need).unwrap());
+    assert!(row["need"]["resident_bytes"].as_u64().unwrap() > row["need"]["swap_bytes"].as_u64().unwrap());
+    assert_eq!(row["licence"], serde_json::to_value(&family.licence).unwrap());
+    assert_eq!(row["access"], "open");
+    assert_eq!(row["original_access"], "on_request");
+    assert_eq!(row["default_steps"], 8);
+    assert_eq!(row["edit_claims"], serde_json::json!(["edit_by_references"]));
+    assert_eq!(row["control_claims"], serde_json::json!([]));
+    assert_eq!(row["lora_enabled_here"], true);
+    assert_eq!(row["lora_weight"], 1.5);
+    assert_eq!(krea.lora_weight, 1.5);
+    let platforms = row["platforms"].as_array().unwrap();
+    for version in ["b0d4b74", "4da3dd9"] {
+        let build = platforms.iter().find(|build| build["release"] == version && build["build"] == "sd-engine-cuda12").unwrap();
+        assert_eq!(build["status"], "unverified");
+    }
+    let records = row["recorded"].as_array().unwrap();
+    assert_eq!(records.len(), 1);
+    let measured = &records[0];
+    assert_eq!(measured["platform"], "windows-x86_64");
+    assert_eq!(measured["release"], "b0d4b74");
+    assert_eq!(measured["build"], "sd-engine-cuda12");
+    assert_eq!(measured["modes"], serde_json::json!(["create"]));
+    assert_eq!(measured["components"], serde_json::json!(["Qwen3-VL 4B Q4_K_M", "Wan 2.1 VAE"]));
+    assert!(measured["identity"].is_null());
+    assert!(measured["step_range"].is_null());
+    assert!(measured["source"].as_str().unwrap().ends_with("docs/DECISIONS.md#L541-L549"));
+}
+
+#[test]
+fn selection_evidence_rejects_unknown_variants_and_unpinned_sources() {
+    let evidence = include_str!("../../../../docs/components/1/selection-evidence.json");
+    let doc = shipped();
+    let invalid = evidence.replacen("\"quant\": \"Q4_K_M\"", "\"quant\": \"not-in-catalogue\"", 1);
+    let error = view::parse_selection_evidence(&doc, &invalid).unwrap_err();
+    assert!(error.starts_with("unknown selection variant") && error.contains("not-in-catalogue"));
+    let invalid = evidence.replacen("/blob/5c5b575a0e099d2329d1111075c73d61c6bffadd/", "/blob/main/", 1);
+    assert!(view::parse_selection_evidence(&doc, &invalid).unwrap_err().starts_with("invalid or duplicate selection evidence"));
+}
+
+#[test]
 fn the_shipped_catalogue_names_every_file_with_its_revision_size_and_hash() {
     let doc = shipped();
     assert_eq!(doc.schema_version, doc::SCHEMA_VERSION);

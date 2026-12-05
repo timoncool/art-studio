@@ -3,10 +3,10 @@ import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, ChevronRight, Download, ExternalLink, RefreshCw, SlidersHorizontal, Star } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { fmtBytes } from "../../lib/format";
-import { setSizes, type FamilyView, type Overview, type SetView, type Variant } from "../../lib/families";
+import { setSizes, type FamilyView, type Overview, type SelectionRow, type SetView, type Variant } from "../../lib/families";
 import { checkProgram, shellChanged, useUpdateCheck } from "../../lib/shell";
 import { applySettings } from "./applySettings";
-import { catalogueLine, chosenVariant, criteriaOf, engineBytes, engineNeed, engineOf, fitOf, formatText, leastGb, membersOf, quantMark, slotChoices, statusOf, usableCard, wantedOf, type StatusView } from "./familiesLogic";
+import { catalogueLine, chosenVariant, engineBytes, engineNeed, engineOf, fitOf, formatText, leastGb, membersOf, quantMark, slotChoices, statusOf, usableCard, wantedOf, type StatusView } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
 import { PartsList } from "./FamilyBits";
 import Failure from "./Failure";
@@ -66,11 +66,82 @@ export function FamilyAccess({ family }: { family: Pick<FamilyView, "licence" | 
   );
 }
 
+const criterionKeys = [
+  ["edit", "runs.operation.edit"],
+  ["edit_by_words", "models.families.selection.editWords"],
+  ["edit_by_references", "models.families.selection.editReferences"],
+  ["mask", "models.families.selection.mask"],
+  ["references", "models.families.selection.references"],
+  ["composition", "models.families.selection.composition"],
+  ["control", "create.layer.control"],
+  ["controlnet", "models.families.selection.controlnet"],
+] as const;
+const criterionLabels = new Map<string, (typeof criterionKeys)[number][1]>(criterionKeys);
+
+const modeKeys = [
+  ["create", "runs.operation.create"],
+  ["edit", "runs.operation.edit"],
+  ["fill", "runs.operation.fill"],
+  ["refine", "runs.operation.refine"],
+  ["upscale", "runs.operation.upscale"],
+  ["extend", "runs.operation.extend"],
+] as const;
+const modeLabels = new Map<string, (typeof modeKeys)[number][1]>(modeKeys);
+
+export function SelectionPlatforms({ row }: { row: SelectionRow }) {
+  const { t, i18n } = useTranslation();
+  const unknown = t("runs.source.none");
+  const number = new Intl.NumberFormat(i18n.language);
+  const list = new Intl.ListFormat(i18n.language);
+  return (
+    <li className="w-full min-w-0 max-w-full [overflow-wrap:anywhere]">
+      {t("runs.col.build")}{row.platforms.length === 0 && <>: {unknown}</>}
+      {row.platforms.length > 0 && (
+        <ul>
+          {row.platforms.map((build) => (
+            <li key={JSON.stringify([build.platform, build.release, build.build])}>
+              {build.platform} · {build.build} · {build.release}: {t(build.status === "published_match"
+                ? "models.families.selection.publishedMatch" : "models.families.selection.unverified")}
+            </li>
+          ))}
+        </ul>
+      )}
+      {row.recorded.length > 0 && (
+        <>
+          {t("models.families.selection.recorded")}
+          <ul>
+            {row.recorded.map((entry) => (
+              <li key={JSON.stringify([entry.platform, entry.release, entry.build])}>
+                {list.format([row.quant, ...(entry.identity ? Object.values(entry.identity.component_ids) : entry.components)]
+                  .filter((part): part is string => part !== null))}
+                {" · "}{entry.platform} · {entry.build} · {entry.release}
+                {" · "}{list.format(entry.modes.map((mode) => t(modeLabels.get(mode) ?? "runs.source.none")))}
+                {" · "}{entry.hardware} · {number.format(entry.width)} × {number.format(entry.height)}
+                {" · "}{t("create.steps")}: {entry.step_range
+                  ? t("create.form.help.range", { min: number.format(entry.step_range.min), max: number.format(entry.step_range.max) })
+                  : unknown}
+                {" · "}<a href={entry.source} target="_blank" rel="noopener noreferrer" className="underline focus-visible:outline-2 focus-visible:outline-offset-2">
+                  {t("runs.activity.source")}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </li>
+  );
+}
+
 function Detail({ overview, status }: { overview: Overview; status: Extract<StatusView, { kind: "family" }> }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { family, wanted } = status;
   const cards = useFamilies((s) => s.cards);
-  const criteria = criteriaOf(family, wanted.variant?.quant ?? null);
+  const row = family.selection?.find((row) => row.quant === (wanted.variant?.quant ?? null));
+  const unknown = t("runs.source.none");
+  const number = new Intl.NumberFormat(i18n.language);
+  const list = new Intl.ListFormat(i18n.language);
+  const claims = (codes: string[]) => codes.length === 0 ? unknown
+    : list.format(codes.map((code) => t(criterionLabels.get(code) ?? "runs.source.none")));
   const quantException = statusOf({ ...fitOf(family, wanted.variant), compat: null }).exception;
   const compatException = statusOf({ kind: "fit", fit: null, fitText: null, compat: family.compat }).exception;
   const gb = leastGb(family.memory_min_bytes);
@@ -102,11 +173,26 @@ function Detail({ overview, status }: { overview: Overview; status: Extract<Stat
       </section>
       <section className="fm-section">
         <span className="md-kick">{t("models.families.criteria")}</span>
-        <ul className="fm-criteria">
-          {criteria.bytes !== null && <li>{t("models.families.size", { size: fmtBytes(criteria.bytes), quant: criteria.quant ?? "" })}</li>}
-          {criteria.steps !== null && <li>{t("models.families.steps", { count: criteria.steps })}</li>}
-          <FamilyAccess family={family} />
-        </ul>
+        {row ? (
+          <ul className="fm-criteria min-w-0 [overflow-wrap:anywhere]">
+            <li>{row.bytes !== null ? t("models.families.size", { size: fmtBytes(row.bytes), quant: row.quant }) : t("models.families.noFilesShort")}</li>
+            <FamilyAccess family={row} />
+            <li>{row.default_steps !== null ? t("models.families.steps", { count: row.default_steps }) : <>{t("create.steps")}: {unknown}</>}</li>
+            <li>{row.need ? (
+              <>{t("models.families.selection.resident")}: {fmtBytes(row.need.resident_bytes)} · {t("models.families.selection.swap")}: {fmtBytes(row.need.swap_bytes)}</>
+            ) : <>{t("models.families.selection.resident")}: {unknown}</>}</li>
+            <li>{t("runs.operation.edit")}: {claims(row.edit_claims)}</li>
+            <li>{t("create.layer.control")}: {claims(row.control_claims)}</li>
+            <li>{t("create.layer.lora")}: {row.lora_enabled_here ? t("models.compat.works") : unknown} · {t("lora.defaultWeight", { value: number.format(row.lora_weight) })}</li>
+            {row.configuration && (
+              <li className="w-full">
+                {t(row.configuration === "plan" ? "models.families.selection.plan" : "models.families.selection.localUnverified")}
+                {row.parts.length > 0 && <> · {list.format(row.parts.map((part) => part.name))}</>}
+              </li>
+            )}
+            <SelectionPlatforms row={row} />
+          </ul>
+        ) : <p className="md-quiet">{t("models.families.selection.unavailable")}</p>}
       </section>
       <p className="md-quiet">{overview.lora_any_format}</p>
       <StatusReason exception={compatException} />

@@ -40,13 +40,28 @@ impl Runs for EngineRuns {
     }
 }
 
-fn overview(state: &AppState) -> Value {
+#[cfg(test)]
+pub(super) struct SelectionFixture {
+    doc: Doc,
+    evidence: String,
+}
+
+fn overview(state: &AppState, #[cfg(test)] fixture: Option<&SelectionFixture>) -> Result<Value, String> {
     let network = families::network(&state.models_root);
     let store = families::store();
+    let loaded = store.current();
     let disk = Folder::new(&state.repo_root);
     let selection = crate::engines::selection::load_selection(&state.models_root);
     let chosen = |family: &str| crate::models::chosen_quant(&selection, family);
-    let view = families::overview(store.current(), store.refreshes(), families::Cards { choice: state.engines.card_for_choice(), fit: state.engines.card_for_fit() }, &disk, &EngineRuns::of(&state.engines), &chosen);
+    let cards = families::Cards { choice: state.engines.card_for_choice(), fit: state.engines.card_for_fit() };
+    let runs = EngineRuns::of(&state.engines);
+    let mut view = families::overview(loaded, store.refreshes(), cards, &disk, &runs, &chosen);
+    let configured = Folder::new(&state.repo_root).with_selection(&selection);
+    let doc = loaded.doc;
+    let evidence = None;
+    #[cfg(test)]
+    let (doc, evidence) = fixture.map_or((doc, evidence), |fixture| (&fixture.doc, Some(fixture.evidence.as_str())));
+    view.add_selection(doc, cards, &configured, &runs, &chosen, state.engines.rules().weights == crate::engines::rules::Weights::Full, evidence)?;
     let mut answer = json!(view);
     for family in answer["families"].as_array_mut().into_iter().flatten() {
         let measured = family["id"].as_str().and_then(|id| crate::models::resolve(&state.engines, id)).and_then(|model| {
@@ -60,14 +75,21 @@ fn overview(state: &AppState) -> Value {
     answer["free_bytes"] = json!(crate::setup::free_bytes(&state.models_root));
     answer["url"] = json!(families::bare_address(&network.url));
     answer["offline"] = json!(network.offline);
-    answer
+    Ok(answer)
 }
 
 /// GET /families — the catalogue: every family with its quantizations, parts, files on disk and missing, the
 /// quantization for this card with the reason, the sets with "N of M files", the weight formats in plain words.
-pub(super) async fn list(State(state): State<AppState>) -> Response {
-    match joined(tokio::task::spawn_blocking(move || overview(&state)).await) {
-        Ok(answer) => Json(answer).into_response(),
+pub(super) async fn list(
+    State(state): State<AppState>,
+    #[cfg(test)] fixture: Option<axum::Extension<Arc<SelectionFixture>>>,
+) -> Response {
+    match joined(tokio::task::spawn_blocking(move || overview(&state, #[cfg(test)] fixture.as_ref().map(|fixture| fixture.0.as_ref()))).await) {
+        Ok(Ok(answer)) => Json(answer).into_response(),
+        Ok(Err(detail)) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
+            "error": "selection_evidence_invalid", "code": "selection_evidence_invalid",
+            "detail": t!("families-refused", code = "selection_evidence_invalid", detail = detail),
+        }))).into_response(),
         Err(response) => response,
     }
 }
@@ -485,3 +507,159 @@ pub(super) fn keep_fresh(models_root: std::path::PathBuf) {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod selection_tests {
+    use axum::{body::Body, http::Request, Extension, Router};
+    use tower::ServiceExt;
+
+    use super::*;
+
+    async fn krea_rows(app: &Router) -> Vec<Value> {
+        let response = app.clone().oneshot(Request::builder().uri("/families")
+            .header("host", "127.0.0.1:8798").body(Body::empty()).unwrap()).await.unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let catalogue: Value = serde_json::from_slice(&body).unwrap();
+        catalogue["families"].as_array().unwrap().iter().find(|family| family["id"] == "krea2-turbo")
+            .unwrap()["selection"].as_array().unwrap().clone()
+    }
+
+    fn published_status(row: &Value) -> &str {
+        row["platforms"].as_array().unwrap().iter().find(|build| {
+            build["release"] == "b0d4b74" && build["build"] == "sd-engine-cuda12"
+        }).unwrap()["status"].as_str().unwrap()
+    }
+
+    #[tokio::test]
+    async fn get_families_matches_only_the_saved_parts_and_published_archive_identity() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("models/image")).unwrap();
+        let mut doc = families::Store::shipped().current().doc.clone();
+        let family_id = "krea2-turbo";
+        let measured_encoder = "image-encoder-qwen3-vl-4b";
+        let auto_encoder = "image-encoder-qwen3-vl-4b-q5_k_s";
+        let decoder = "image-vae-wan21";
+        let components = [("diffusion_model", "image-krea2-turbo"), ("llm", measured_encoder), ("vae", decoder)];
+        let family = doc.families.iter_mut().find(|family| family.id == family_id).unwrap();
+        let mut alternate = family.variants[0].clone();
+        alternate.quant = "Q5_K_S".into();
+        family.variants.push(alternate);
+        for (id, bytes) in [
+            ("image-krea2-turbo", "diffusion"), (measured_encoder, "small encoder"),
+            (auto_encoder, "larger encoder fixture"), (decoder, "decoder"),
+        ] {
+            let pin = doc.files.iter_mut().find(|pin| pin.id == id).unwrap();
+            std::fs::write(root.path().join(&pin.dest), bytes).unwrap();
+            pin.bytes = bytes.len() as u64;
+            pin.sha256 = setup::read_and_keep_sha256(root.path(), &pin.dest, &pin.url).unwrap();
+        }
+        let family = doc.family(family_id).unwrap();
+        let family_engine = family.engine.clone();
+        let disk = Folder::new(root.path());
+        let picked = families::pick(&doc, family, 0, &disk, Some("Q4_K_M")).unwrap();
+        let automatic = families::files_of(&doc, family, &picked.chosen, &disk);
+        let auto = automatic.iter().find(|part| part.slot.as_deref() == Some("llm")).unwrap();
+        assert_eq!(auto.id, auto_encoder);
+        let token = |id| {
+            let pin = doc.file(id).unwrap();
+            let mut part = auto.clone();
+            part.id = pin.id.clone();
+            part.bytes = pin.bytes;
+            part.token(family_id, "llm", pin.sha256.as_bytes())
+        };
+        let measured_token = token(measured_encoder);
+        let auto_token = token(auto_encoder);
+        let encoder_path = root.path().join(&doc.file(measured_encoder).unwrap().dest);
+        let decoder_path = root.path().join(&doc.file(decoder).unwrap().dest);
+        let encoder_dest = doc.file(measured_encoder).unwrap().dest.clone();
+        let no_hash_path = root.path().join(format!("{encoder_dest}.json"));
+        let engine = &doc.engines[&family_engine];
+        let release = engine.releases.iter().find(|release| release.version == "b0d4b74").unwrap();
+        let build = release.builds.iter().find(|build| build.program.id == "sd-engine-cuda12").unwrap();
+        let runtimes: std::collections::BTreeMap<_, _> = build.needs.iter().map(|id| {
+            (id, &engine.runtimes.iter().find(|runtime| &runtime.id == id).unwrap().sha256)
+        }).collect();
+        let files: std::collections::BTreeMap<_, _> = components.iter().map(|&(slot, id)| (slot, &doc.file(id).unwrap().sha256)).collect();
+        let evidence = json!([{
+            "family": family_id, "quant": "Q4_K_M", "files": files,
+            "platform": build.platform, "release": release.version, "build": build.program.id,
+            "modes": ["create"], "hardware": "Fixture only", "width": 64, "height": 64,
+            "source": "https://github.com/timoncool/art-studio/blob/0000000000000000000000000000000000000001/docs/DECISIONS.md#L1-L2",
+            "identity": {
+                "engine": family_engine, "protocol": release.protocol, "archive_sha256": build.program.sha256,
+                "runtimes": runtimes, "component_ids": components.into_iter().collect::<std::collections::BTreeMap<_, _>>()
+            }
+        }]).to_string();
+        let state = AppState::new(root.path());
+        let models_root = state.models_root.clone();
+        let route = |state: AppState, doc: Doc, evidence: String| {
+            crate::build_router(state).layer(Extension(Arc::new(SelectionFixture { doc, evidence })))
+        };
+        let app = route(state.clone(), doc.clone(), evidence.clone());
+        let save = |key, value| crate::engines::selection::set_selection(&models_root, key, value).unwrap();
+        save("quant.krea2-turbo", "Q4_K_M");
+        let key = "part.krea2-turbo.llm";
+        save(key, &measured_token);
+        let rows = krea_rows(&app).await;
+        let row = &rows[0];
+        assert_eq!(row["quant"], "Q4_K_M");
+        assert_eq!(row["configuration"], "selected");
+        assert!(row["parts"].as_array().unwrap().iter().any(|part| part["id"] == measured_encoder));
+        assert_eq!(published_status(row), "published_match", "no local build is installed");
+        let plan = &rows[1];
+        assert_eq!(plan["quant"], "Q5_K_S");
+        assert_eq!(plan["configuration"], "plan");
+        assert_eq!(published_status(plan), "unverified");
+
+        let own = root.path().join("custom-engine");
+        std::fs::create_dir(&own).unwrap();
+        let mut settings = crate::engines::builds::Settings::default();
+        settings.folders.insert(family_engine.clone(), crate::engines::builds::OwnFolder {
+            backend: art_engine_api::BackendId::Cuda12, dir: own.to_str().unwrap().into(),
+        });
+        settings.save(root.path()).unwrap();
+        let custom = route(AppState::new(root.path()), doc.clone(), evidence.clone());
+        assert_eq!(published_status(&krea_rows(&custom).await[0]), "published_match", "a custom folder is not a verified build");
+
+        for pin in ["engine", "runtime", "protocol"] {
+            let mut changed = doc.clone();
+            let engine = changed.engines.get_mut(&family_engine).unwrap();
+            let release = engine.releases.iter_mut().find(|release| release.version == "b0d4b74").unwrap();
+            match pin {
+                "engine" => release.builds.iter_mut().find(|build| build.program.id == "sd-engine-cuda12").unwrap().program.sha256 = "0".repeat(64),
+                "runtime" => engine.runtimes.iter_mut().find(|runtime| build.needs.contains(&runtime.id)).unwrap().sha256 = "0".repeat(64),
+                _ => release.protocol = "other-protocol".into(),
+            }
+            let changed = route(state.clone(), changed, evidence.clone());
+            assert_eq!(published_status(&krea_rows(&changed).await[0]), "unverified", "{pin}");
+        }
+
+        let mut retired = doc.clone();
+        retired.engines.get_mut(&family_engine).unwrap().releases.retain(|release| release.version != "b0d4b74");
+        let historical = include_str!("../../../../docs/components/1/selection-evidence.json");
+        let retired = route(state, retired, historical.into());
+        let retired_rows = krea_rows(&retired).await;
+        assert_eq!(retired_rows[0]["recorded"][0]["release"], "b0d4b74");
+        assert!(retired_rows[0]["platforms"].as_array().unwrap().iter().all(|build| {
+            build["release"] != "b0d4b74" && build["status"] == "unverified"
+        }));
+
+        save(key, &auto_token);
+        assert_eq!(published_status(&krea_rows(&app).await[0]), "unverified");
+        save(key, &measured_token);
+        std::fs::write(&decoder_path, "changed").unwrap();
+        let decoder_pin = doc.file(decoder).unwrap();
+        setup::read_and_keep_sha256(root.path(), &decoder_pin.dest, &decoder_pin.url).unwrap();
+        assert_eq!(published_status(&krea_rows(&app).await[0]), "unverified", "replacement decoder");
+        std::fs::write(decoder_path, "decoder").unwrap();
+        setup::read_and_keep_sha256(root.path(), &decoder_pin.dest, &decoder_pin.url).unwrap();
+        std::fs::remove_file(no_hash_path).unwrap();
+        assert_eq!(published_status(&krea_rows(&app).await[0]), "unverified", "no retained digest for the saved encoder");
+        std::fs::remove_file(encoder_path).unwrap();
+        let missing = krea_rows(&app).await;
+        assert_eq!(published_status(&missing[0]), "unverified", "saved encoder must not fall back to Auto");
+        assert!(missing[0]["parts"].as_array().unwrap().iter().all(|part| part["slot"] != "llm"));
+    }
+}

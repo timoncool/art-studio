@@ -227,23 +227,6 @@ pub(crate) fn chosen_quant(selection: &serde_json::Value, family: &str) -> Optio
     (!chosen.is_empty() && chosen != "auto").then(|| chosen.to_string())
 }
 
-/// What a family runs with: the quantization a person chose for it (`quant.<family>`) once on disk, which
-/// outranks the global `full` weights setting since it names this model; else full weights when `full` and all
-/// their files are on disk; else `families::in_use`.
-fn running<'a>(doc: &'a Doc, listed: &'a families::Family, vram: u64, disk: &dyn families::Disk, chosen: Option<&str>, full: bool) -> Option<families::Pick<'a>> {
-    let in_use = families::in_use(doc, listed, vram, disk, chosen);
-    if !full || in_use.as_ref().is_some_and(|picked| picked.reason == "chosen") {
-        return in_use;
-    }
-    listed
-        .variants
-        .iter()
-        .filter(|variant| families::format_of(Some(&variant.quant)) == "full")
-        .find_map(|variant| families::pick(doc, listed, vram, disk, Some(&variant.quant)))
-        .filter(|picked| picked.chosen.variant.files.values().all(|id| doc.file(id).is_some_and(|file| families::presence(file, disk) != Presence::Missing)))
-        .or(in_use)
-}
-
 #[derive(Clone, Copy)]
 struct ModelFiles<'a> {
     root: &'a Path,
@@ -261,11 +244,11 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, source: Mo
     let entry = engines.entries().iter().find(|entry| entry.id == listed.engine)?;
     let manifest = entry.engine.describe();
     let family = manifest.family(&listed.id)?;
-    let picked = running(doc, listed, vram, disk, chosen, engines.rules().weights == crate::engines::rules::Weights::Full)?;
+    let picked = listed.running(doc, vram, disk, chosen, engines.rules().weights == crate::engines::rules::Weights::Full)?;
     // a file of the set that takes no slot of the engine is not a part of the model
     let mut files: Vec<PartFile> = families::files_of(doc, listed, &picked.chosen, disk).into_iter().filter(|file| file.slot.is_some()).collect();
     let local = local_expectations(listed, &mut files, root);
-    let explicitly_missing = missing_selected_parts(listed, &files, disk);
+    let explicitly_missing = listed.missing_selected_parts(&files, disk);
     let blocked = families::blocking(listed, &files);
     let quant = &picked.chosen.variant.quant;
     let mut missing: Vec<String> = blocked
@@ -299,17 +282,6 @@ fn of_listed(doc: &Doc, listed: &families::Family, engines: &Engines, source: Mo
         card.model_parts = Some(ModelParts { quant: quant.clone(), missing: missing_parts(doc, listed, &files, &blocked, &explicitly_missing, offer) });
     }
     Some((card, resolved(&manifest, family, model, Some(quant.clone()))))
-}
-
-fn missing_selected_parts<'a>(listed: &'a families::Family, files: &[PartFile], disk: &dyn families::Disk) -> Vec<&'a str> {
-    listed.slots.iter().filter_map(|slot| {
-        let selected = disk.chosen_part(&listed.id, &slot.slot)?;
-        let present = files.iter().any(|file| {
-            file.slot.as_deref() == Some(slot.slot.as_str()) && file.selection_id.as_deref() == Some(selected)
-                && matches!(file.presence, Presence::Installed | Presence::Outdated)
-        });
-        (!present).then_some(slot.slot.as_str())
-    }).collect()
 }
 
 fn missing_parts(doc: &Doc, listed: &families::Family, files: &[PartFile], blocked: &[String], explicitly_missing: &[&str], offer: impl Fn(&PartFile) -> Option<PartDownload>) -> Vec<MissingPart> {
@@ -458,7 +430,7 @@ pub(crate) fn smaller_quant(engines: &Engines, family: &str) -> Option<crate::en
 /// the card `choice_vram`, the person's `chosen` and the `full` weights setting), the candidates are judged
 /// against `fit_vram` (the card under the limit).
 fn smaller_quant_of(doc: &Doc, listed: &families::Family, disk: &dyn families::Disk, choice_vram: u64, fit_vram: u64, chosen: Option<&str>, full: bool) -> Option<crate::engines::Quant> {
-    let now = running(doc, listed, choice_vram, disk, chosen, full)?;
+    let now = listed.running(doc, choice_vram, disk, chosen, full)?;
     let bytes_of = |picked: &families::Pick<'_>| -> u64 { picked.chosen.variant.files.values().filter_map(|id| doc.file(id)).map(|file| file.bytes).sum() };
     let in_use = bytes_of(&now);
     listed
@@ -1005,7 +977,7 @@ mod tests {
         let disk = Holding(doc.files.iter().filter(|file| !quantized(&file.id)).map(|file| (file.dest.clone(), file.bytes)).collect());
 
         // full weights chosen in the settings and on disk: the model runs them
-        let runs = |disk: &Holding, chosen: Option<&str>| running(&doc, listed, 48 * GIB, disk, chosen, true).unwrap().chosen.variant.quant.clone();
+        let runs = |disk: &Holding, chosen: Option<&str>| listed.running(&doc, 48 * GIB, disk, chosen, true).unwrap().chosen.variant.quant.clone();
         assert_eq!(runs(&disk, None), "F16");
         let bytes_of = |quant: &str| listed.variants.iter().find(|variant| variant.quant == quant).unwrap().files.values().filter_map(|id| doc.file(id)).map(|file| file.bytes).sum::<u64>();
         let holds = |vram: u64, quant: &str| families::pick(&doc, listed, vram, &disk, Some(quant)).is_some_and(|picked| matches!(picked.fit, families::Fit::Fits | families::Fit::FitsWithSwap));

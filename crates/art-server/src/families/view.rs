@@ -1,10 +1,13 @@
 //! The catalogue as the window and an agent read it: every family with its quantizations, parts, what is on
 //! disk and what is missing, the choice for this card, and the sets.
 
-use serde::Serialize;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
 
 use super::compat::{self, Compat, Runs};
-use super::doc::{Access, Defaults, Doc, Encoder, Family, ForGb, Licence, PartRole, Refused, Set};
+use super::doc::{Access, Build, Defaults, Doc, Encoder, Family, ForGb, Licence, PartRole, Refused, Release, Set};
 use super::sets::{self, Disk, Fit, Need, Offload, PartFile, Pick, Presence};
 use super::store::Origin;
 use super::words;
@@ -57,6 +60,143 @@ pub(crate) struct Blocking {
 }
 
 #[derive(Debug, Clone, Serialize)]
+struct SelectionRow {
+    quant: Option<String>,
+    bytes: Option<u64>,
+    need: Option<Need>,
+    configuration: Option<Configuration>,
+    parts: Vec<PartFile>,
+    licence: Licence,
+    access: Access,
+    original_access: Option<Access>,
+    default_steps: Option<u32>,
+    edit_claims: Vec<String>,
+    control_claims: Vec<String>,
+    lora_enabled_here: bool,
+    lora_weight: f32,
+    platforms: Vec<PlatformSelection>,
+    recorded: Vec<SelectionEvidence>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Configuration {
+    Selected,
+    Plan,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct PlatformSelection {
+    platform: String,
+    release: String,
+    build: String,
+    status: &'static str,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StepRange {
+    min: u32,
+    max: u32,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SelectionIdentity {
+    engine: String,
+    protocol: String,
+    archive_sha256: String,
+    runtimes: BTreeMap<String, String>,
+    component_ids: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SelectionEvidence {
+    family: String,
+    quant: String,
+    files: BTreeMap<String, String>,
+    platform: String,
+    release: String,
+    build: String,
+    modes: Vec<String>,
+    hardware: String,
+    width: u32,
+    height: u32,
+    step_range: Option<StepRange>,
+    source: String,
+    #[serde(default)]
+    components: Vec<String>,
+    identity: Option<SelectionIdentity>,
+}
+
+impl SelectionEvidence {
+    fn matches_published(&self, doc: &Doc, family: &Family, release: &Release, build: &Build) -> bool {
+        let Some(identity) = &self.identity else { return false };
+        self.platform == build.platform && self.release == release.version && self.build == build.program.id
+            && identity.engine == family.engine && identity.protocol == release.protocol
+            && identity.archive_sha256.eq_ignore_ascii_case(&build.program.sha256)
+            && identity.runtimes.len() == build.needs.len()
+            && build.needs.iter().all(|id| {
+                doc.engines[&family.engine].runtimes.iter().find(|runtime| &runtime.id == id)
+                    .zip(identity.runtimes.get(id))
+                    .is_some_and(|(runtime, expected)| expected.eq_ignore_ascii_case(&runtime.sha256))
+            })
+    }
+
+    fn matches_parts(&self, doc: &Doc, parts: &[PartFile], disk: &dyn Disk) -> bool {
+        let Some(identity) = &self.identity else { return false };
+        let mut slots = HashSet::new();
+        parts.len() == self.files.len() && parts.iter().all(|part| {
+            let Some(slot) = &part.slot else { return false };
+            slots.insert(slot) && identity.component_ids.get(slot) == Some(&part.id)
+                && part.presence == Presence::Installed
+                && self.files.get(slot).is_some_and(|expected| {
+                    disk.sha256(&part.file).is_some_and(|observed| expected.eq_ignore_ascii_case(&observed))
+                        && doc.file(&part.id).is_some_and(|entry| expected.eq_ignore_ascii_case(&entry.sha256))
+                })
+        })
+    }
+}
+
+pub(super) fn parse_selection_evidence(doc: &Doc, json: &str) -> Result<Vec<SelectionEvidence>, String> {
+    let evidence: Vec<SelectionEvidence> = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    let mut keys = HashSet::new();
+    let is_hash = |hash: &String| hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
+    for entry in &evidence {
+        let key = (&entry.family, &entry.quant, &entry.platform, &entry.release, &entry.build);
+        let family = doc.family(&entry.family).ok_or_else(|| format!("unknown selection family: {key:?}"))?;
+        if !family.variants.iter().any(|variant| entry.quant == variant.quant) {
+            return Err(format!("unknown selection variant: {key:?}"));
+        }
+        let pinned_source = entry.source.strip_prefix("https://github.com/timoncool/art-studio/blob/")
+            .and_then(|source| source.split_once('/'))
+            .is_some_and(|(commit, path)| {
+                commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    && path.strip_prefix("docs/DECISIONS.md#L").and_then(|lines| lines.split_once("-L")).is_some_and(|(first, last)| {
+                        first.parse::<u32>().ok().zip(last.parse::<u32>().ok())
+                            .is_some_and(|(first, last)| first > 0 && first <= last)
+                    })
+            });
+        if !keys.insert(key) || !pinned_source || entry.modes.is_empty() || entry.platform.is_empty()
+            || entry.release.is_empty() || entry.build.is_empty()
+            || entry.hardware.trim().is_empty() || entry.width == 0 || entry.height == 0
+            || entry.files.is_empty() || !entry.files.values().all(is_hash)
+            || entry.step_range.as_ref().is_some_and(|range| range.min == 0 || range.min > range.max)
+            || entry.identity.as_ref().is_some_and(|identity| {
+                identity.engine != family.engine || identity.protocol.is_empty() || !is_hash(&identity.archive_sha256)
+                    || !identity.runtimes.values().all(is_hash)
+                    || !identity.component_ids.keys().eq(entry.files.keys())
+                    || identity.component_ids.values().any(String::is_empty)
+            })
+        {
+            return Err(format!("invalid or duplicate selection evidence: {key:?}"));
+        }
+    }
+    Ok(evidence)
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct FamilyView {
     pub(crate) id: String,
     pub(crate) name: String,
@@ -74,6 +214,8 @@ pub(crate) struct FamilyView {
     pub(crate) memory_min_bytes: Option<u64>,
     /// Smallest first.
     pub(crate) variants: Vec<VariantView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selection: Option<Vec<SelectionRow>>,
     pub(crate) slots: Vec<SlotView>,
     /// The quantization for this card; none for a family that lists no files.
     pub(crate) pick: Option<PickView>,
@@ -138,6 +280,113 @@ pub(crate) struct Overview {
     pub(crate) lora_any_format: String,
     pub(crate) families: Vec<FamilyView>,
     pub(crate) sets: Vec<SetView>,
+}
+
+impl Family {
+    /// An installed explicit quant outranks the global full-weights preference.
+    pub(crate) fn running<'a>(&'a self, doc: &'a Doc, vram: u64, disk: &dyn Disk, chosen: Option<&str>, full: bool) -> Option<Pick<'a>> {
+        let in_use = sets::in_use(doc, self, vram, disk, chosen);
+        if !full || in_use.as_ref().is_some_and(|picked| picked.reason == "chosen") {
+            return in_use;
+        }
+        self.variants.iter()
+            .filter(|variant| sets::format_of(Some(&variant.quant)) == "full")
+            .find_map(|variant| sets::pick(doc, self, vram, disk, Some(&variant.quant)))
+            .filter(|picked| picked.chosen.variant.files.values().all(|id| {
+                doc.file(id).is_some_and(|file| sets::presence(file, disk) != Presence::Missing)
+            }))
+            .or(in_use)
+    }
+
+    pub(crate) fn missing_selected_parts(&self, files: &[PartFile], disk: &dyn Disk) -> Vec<&str> {
+        self.slots.iter().filter_map(|slot| {
+            let selected = disk.chosen_part(&self.id, &slot.slot)?;
+            let present = files.iter().any(|file| {
+                file.slot.as_deref() == Some(slot.slot.as_str()) && file.selection_id.as_deref() == Some(selected)
+                    && matches!(file.presence, Presence::Installed | Presence::Outdated)
+            });
+            (!present).then_some(slot.slot.as_str())
+        }).collect()
+    }
+}
+
+impl Overview {
+    pub(crate) fn add_selection(
+        &mut self, doc: &Doc, cards: Cards, disk: &dyn Disk, runs: &dyn Runs,
+        chosen: &dyn Fn(&str) -> Option<String>, full_weights: bool, fixture: Option<&str>,
+    ) -> Result<(), String> {
+        static EVIDENCE: OnceLock<Result<Vec<SelectionEvidence>, String>> = OnceLock::new();
+        let shipped = || {
+            let catalogue = super::store::Store::shipped().current().doc;
+            parse_selection_evidence(catalogue, include_str!("../../../../docs/components/1/selection-evidence.json"))
+        };
+        let fixture = fixture.map(|json| parse_selection_evidence(doc, json)).transpose()?;
+        let evidence = match &fixture {
+            Some(evidence) => evidence,
+            None => EVIDENCE.get_or_init(shipped).as_ref().map_err(String::clone)?,
+        };
+        for card in &mut self.families {
+            let family = doc.family(&card.id).ok_or_else(|| format!("missing selection family: {}", card.id))?;
+            let picked = family.running(doc, cards.choice, disk, chosen(&family.id).as_deref(), full_weights);
+            card.selection = Some(selection(doc, family, cards.fit, disk, runs, evidence, picked.as_ref()));
+        }
+        Ok(())
+    }
+}
+
+fn selection(
+    doc: &Doc, family: &Family, vram: u64, disk: &dyn Disk, runs: &dyn Runs,
+    evidence: &[SelectionEvidence], picked: Option<&Pick<'_>>,
+) -> Vec<SelectionRow> {
+    let claims = |matches: fn(&str) -> bool| family.can.iter().filter(|claim| matches(claim)).cloned().collect();
+    let variants = family.variants.iter().map(Some).chain(family.variants.is_empty().then_some(None));
+    variants.map(|variant| {
+        let quant = variant.map(|variant| variant.quant.as_str());
+        let selected = picked.filter(|picked| Some(picked.chosen.variant.quant.as_str()) == quant);
+        let plan = variant.filter(|_| selected.is_none()).and_then(|variant| sets::pick(doc, family, vram, disk, Some(&variant.quant)));
+        let configuration = selected.or(plan.as_ref());
+        let parts: Vec<_> = configuration.into_iter()
+            .flat_map(|pick| sets::files_of(doc, family, &pick.chosen, disk))
+            .filter(|part| part.slot.is_some()).collect();
+        let recorded: Vec<_> = evidence.iter()
+            .filter(|entry| entry.family == family.id && Some(entry.quant.as_str()) == quant)
+            .cloned().collect();
+        let complete = selected.is_some() && sets::blocking(family, &parts).is_empty()
+            && family.missing_selected_parts(&parts, disk).is_empty();
+        let matching: Vec<_> = recorded.iter().filter(|entry| complete && entry.matches_parts(doc, &parts, disk)).collect();
+        let platforms = doc.engines.get(&family.engine).into_iter()
+            .flat_map(|engine| &engine.releases)
+            .filter(|release| !release.withdrawn)
+            .flat_map(|release| release.builds.iter().map(move |build| (release, build)))
+            .map(|(release, build)| PlatformSelection {
+                platform: build.platform.clone(),
+                release: release.version.clone(),
+                build: build.program.id.clone(),
+                // The loader does not attest to the archives behind the library and protocol actually used.
+                status: if matching.iter().any(|entry| entry.matches_published(doc, family, release, build)) {
+                    "published_match"
+                } else {
+                    "unverified"
+                },
+            }).collect();
+        SelectionRow {
+            quant: quant.map(str::to_owned),
+            bytes: variant.map(|variant| variant.files.values().filter_map(|id| doc.file(id)).map(|file| file.bytes).sum()),
+            need: configuration.map(|pick| pick.need),
+            configuration: configuration.map(|_| if selected.is_some() { Configuration::Selected } else { Configuration::Plan }),
+            parts,
+            licence: family.licence.clone(),
+            access: family.access,
+            original_access: family.original_access,
+            default_steps: family.defaults.steps,
+            edit_claims: claims(|claim| claim == "edit" || claim.starts_with("edit_")),
+            control_claims: claims(|claim| matches!(claim, "mask" | "references" | "composition" | "control" | "controlnet")),
+            lora_enabled_here: runs.lora(&family.id),
+            lora_weight: family.defaults.lora_weight.unwrap_or(1.0),
+            platforms,
+            recorded,
+        }
+    }).collect()
 }
 
 fn missing(files: &[PartFile]) -> Vec<PartFile> {
@@ -231,6 +480,7 @@ pub(crate) fn family(doc: &Doc, family: &Family, cards: impl Into<Cards>, disk: 
         defaults: family.defaults.clone(),
         lora_weight: family.defaults.lora_weight.unwrap_or(1.0),
         variants,
+        selection: None,
         slots: slots(doc, family, disk),
         pick: picked.as_ref().map(|picked| PickView { quant: picked.chosen.variant.quant.clone(), reason: picked.reason, text: words::pick(picked.reason), fit: picked.fit, need: picked.need, offload: picked.offload }),
         files_total: files.len(),
