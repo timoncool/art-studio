@@ -63,13 +63,18 @@ export const ordinaryBlend = "svg:src-over";
 export const isAttachedFilter = (layer: Pick<LayerTag, "kind" | "meta">): boolean =>
   layer.kind === "filter" && typeof layer.meta?.parentId === "string";
 
+export function pixelContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+  // Keep pixel rounding independent of when Chromium would otherwise switch backends after readback.
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw canvasError("canvas_no_context");
+  return context;
+}
+
 export function drawing(width: number, height: number): CanvasRenderingContext2D {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext("2d");
-  if (!context) throw canvasError("canvas_no_context");
-  return context;
+  return pixelContext(canvas);
 }
 
 export function encodePng(canvas: HTMLCanvasElement): Promise<Blob> {

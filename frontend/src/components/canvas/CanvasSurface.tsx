@@ -6,7 +6,7 @@ import { canvasError, documentApi } from "./canvasApi";
 import { canvasDrop, type CanvasDropPreview, type CanvasDropTextKey } from "./canvasDrop";
 import {
   brushDabs, brushPressure, centeredView, compositeOps, coversBounds, deviceTransform, drawBrush, drawing, drawStrokeRegion,
-  inBounds, intersectBounds, isAttachedFilter, maskCoverage, maskStrokeTile, paintDab, renderDocument, strokeTilePadding,
+  inBounds, intersectBounds, isAttachedFilter, maskCoverage, maskStrokeTile, paintDab, pixelContext, renderDocument, strokeTilePadding,
   strokeTileSize, toDocument, toViewport, visibleStageWidth, zoomAt, type CanvasView, type TiledStroke,
 } from "./canvasPixels";
 import { useCanvas, type CanvasTab } from "./canvasStore";
@@ -224,9 +224,9 @@ export default function CanvasSurface({ tab, viewport, inspector, onZoom, ref }:
     for (const canvas of [picture, overlay]) {
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     }
-    const context = picture.getContext("2d");
+    const context = pixelContext(picture);
     const guides = overlay.getContext("2d");
-    if (!context || !guides) throw canvasError("canvas_no_context");
+    if (!guides) throw canvasError("canvas_no_context");
     const current = latest.current;
     const transform = view.current;
     const active = gesture.current;
