@@ -978,7 +978,7 @@
       "copied": "{{tag}} is copied. Paste it into the prompt.",
       "notCopied": "{{tag}} was not copied: the browser refused to write to the clipboard ({{code}}). Click inside the window and try again, or type the tag by hand.",
       "mention": "References",
-      "meaning": { "label": "Meaning of the reference", "none": "Plain", "composition": "Composition", "object": "Object" },
+      "meaning": { "label": "Meaning of the reference", "none": "Plain", "composition": "Composition", "object": "Object", "character": "Character", "style": "Style" },
       "detail": { "label": "Detail of references", "normal": "Normal", "full": "Full size", "help": "Normal hands the model about 1 MP of each picture, which is much faster. Full size hands it the whole picture." },
       "preparing": "Preparing the picture…",
       "margins": "Set on margins of the form's shape.",
