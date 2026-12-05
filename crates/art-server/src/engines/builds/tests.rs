@@ -220,6 +220,7 @@ const CURRENT_BUILD: Build = Build {
     backend: BackendId::Vulkan,
     dir: SDCPP_VULKAN_DIR,
     beside: &["models/new-runtime"],
+    needs: &[],
     version: "12345678",
 };
 const ALTERNATE_BUILD: Build = Build {

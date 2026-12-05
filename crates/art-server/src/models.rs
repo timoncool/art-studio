@@ -159,24 +159,43 @@ fn engine_role(role: PartRole) -> Role {
     }
 }
 
-/// The downloads of the engine build a listed model runs on at this computer, ahead of the model's own. The
-/// CUDA 12 build is taken when the manifest of downloads has it and the card is an NVIDIA one the build and the
-/// driver run on (`hw::cuda_build`; a card the CUDA 13 build would take runs the CUDA 12 one too, which is the only
-/// one there is); else the Vulkan build, which runs on any card with a driver.
+/// The downloads of the engine build a listed model runs on at this computer, ahead of the model's own. Picks the
+/// best backend published for this platform and hardware from the active catalogue (`cuda13`/`cuda12` on a compatible
+/// NVIDIA GPU, else `metal` on Apple Silicon, `vulkan`, or `cpu`) along with every runtime `needs` lists for it.
 pub(crate) fn engine_downloads(engine: &str) -> Vec<&'static str> {
     let listed: Vec<&str> = crate::setup::manifest().iter().map(|component| component.id).collect();
-    engine_downloads_for(engine, &listed, crate::engines::hw::gpu_report().cuda_build.is_some())
+    engine_downloads_from(engine, crate::engines::builds::builds(), &listed, crate::engines::hw::gpu_report().cuda_build)
 }
 
-fn engine_downloads_for(engine: &str, listed: &[&str], runs_cuda: bool) -> Vec<&'static str> {
-    if engine != art_engine_sdcpp::ENGINE_ID {
-        return Vec::new();
+fn engine_downloads_from(
+    engine: &str,
+    builds: &[crate::engines::builds::Build],
+    listed: &[&str],
+    cuda: Option<crate::engines::hw::CudaBuild>,
+) -> Vec<&'static str> {
+    use art_engine_api::BackendId;
+    use crate::engines::hw::CudaBuild;
+
+    let preference: &[BackendId] = match cuda {
+        Some(CudaBuild::Cuda13) => &[BackendId::Cuda13, BackendId::Cuda12, BackendId::Metal, BackendId::Vulkan, BackendId::Cpu],
+        Some(CudaBuild::Cuda12) => &[BackendId::Cuda12, BackendId::Metal, BackendId::Vulkan, BackendId::Cpu],
+        None => &[BackendId::Metal, BackendId::Vulkan, BackendId::Cpu],
+    };
+    for &backend in preference {
+        let Some(found) = builds.iter().find(|build| {
+            build.engine == engine
+                && build.backend == backend
+                && listed.contains(&build.component)
+                && build.needs.iter().all(|need| listed.contains(need))
+        }) else {
+            continue;
+        };
+        let mut ids = Vec::with_capacity(1 + found.needs.len());
+        ids.push(found.component);
+        ids.extend_from_slice(found.needs);
+        return ids;
     }
-    if listed.contains(&"sd-engine-cuda12") && runs_cuda {
-        vec!["sd-engine-cuda12", "cuda12-runtime"]
-    } else {
-        vec!["sd-engine-vulkan"]
-    }
+    Vec::new()
 }
 
 fn engine_unavailable(manifest: &EngineManifest) -> Option<Unavailable> {
@@ -1066,11 +1085,27 @@ mod tests {
 
     #[test]
     fn an_nvidia_card_the_cuda_build_runs_on_takes_it_and_every_other_card_takes_vulkan() {
-        let with_cuda = ["sd-engine-vulkan", "sd-engine-cuda12", "cuda12-runtime"];
+        use art_engine_api::BackendId;
+        use crate::engines::builds::Build;
+        use crate::engines::hw::CudaBuild;
+
         let id = art_engine_sdcpp::ENGINE_ID;
-        assert_eq!(engine_downloads_for(id, &with_cuda, true), ["sd-engine-cuda12", "cuda12-runtime"]);
-        assert_eq!(engine_downloads_for(id, &with_cuda, false), ["sd-engine-vulkan"]);
-        assert_eq!(engine_downloads_for(id, &["sd-engine-vulkan"], true), ["sd-engine-vulkan"]);
-        assert!(engine_downloads_for("another", &with_cuda, true).is_empty());
+        let builds = [
+            Build { engine: id, component: "sd-engine-cuda12", backend: BackendId::Cuda12, dir: "models/engine/sd-cuda12", beside: &["models/cuda12-runtime"], needs: &["cuda12-cudart-linux", "cuda12-cublas-linux"], version: "4da3dd9" },
+            Build { engine: id, component: "sd-engine-vulkan", backend: BackendId::Vulkan, dir: "models/engine/sd-vulkan", beside: &[], needs: &[], version: "4da3dd9" },
+            Build { engine: id, component: "sd-engine-cpu", backend: BackendId::Cpu, dir: "models/engine/sd-cpu", beside: &[], needs: &[], version: "4da3dd9" },
+        ];
+        let with_cuda = ["sd-engine-vulkan", "sd-engine-cuda12", "cuda12-cudart-linux", "cuda12-cublas-linux", "sd-engine-cpu"];
+        assert_eq!(engine_downloads_from(id, &builds, &with_cuda, Some(CudaBuild::Cuda13)), ["sd-engine-cuda12", "cuda12-cudart-linux", "cuda12-cublas-linux"]);
+        assert_eq!(engine_downloads_from(id, &builds, &with_cuda, Some(CudaBuild::Cuda12)), ["sd-engine-cuda12", "cuda12-cudart-linux", "cuda12-cublas-linux"]);
+        assert_eq!(engine_downloads_from(id, &builds, &with_cuda, None), ["sd-engine-vulkan"]);
+        assert_eq!(engine_downloads_from(id, &builds, &["sd-engine-vulkan"], Some(CudaBuild::Cuda12)), ["sd-engine-vulkan"]);
+        assert_eq!(engine_downloads_from(id, &builds, &["sd-engine-cpu"], None), ["sd-engine-cpu"]);
+        assert!(engine_downloads_from("another", &builds, &with_cuda, Some(CudaBuild::Cuda12)).is_empty());
+
+        let mac_builds = [
+            Build { engine: id, component: "sd-engine-metal", backend: BackendId::Metal, dir: "models/engine/sd-metal", beside: &[], needs: &[], version: "4da3dd9" },
+        ];
+        assert_eq!(engine_downloads_from(id, &mac_builds, &["sd-engine-metal"], None), ["sd-engine-metal"]);
     }
 }

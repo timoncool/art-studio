@@ -22,6 +22,7 @@ pub(crate) struct Build {
     pub(crate) backend: BackendId,
     pub(crate) dir: &'static str,
     pub(crate) beside: &'static [&'static str],
+    pub(crate) needs: &'static [&'static str],
     /// The release of the catalogue this build is of.
     pub(crate) version: &'static str,
 }
