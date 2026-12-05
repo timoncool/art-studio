@@ -20,8 +20,16 @@ fn the_revision_is_read_from_the_address_of_a_build() {
 #[test]
 fn every_engine_build_of_the_manifest_is_of_a_release_the_adapter_accepts() {
     let builds = builds();
-    if cfg!(windows) {
-        assert_eq!(builds.iter().map(|build| (build.component, build.backend, build.dir)).collect::<Vec<_>>(), [("sd-engine-cuda12", BackendId::Cuda12, crate::engines::registry::SDCPP_CUDA12_DIR), ("sd-engine-vulkan", BackendId::Vulkan, SDCPP_VULKAN_DIR)], "the shipped catalogue's builds, CUDA first");
+    if cfg!(windows) || cfg!(target_os = "linux") {
+        assert_eq!(
+            builds.iter().map(|build| (build.component, build.backend, build.dir)).collect::<Vec<_>>(),
+            [
+                ("sd-engine-cuda12", BackendId::Cuda12, crate::engines::registry::SDCPP_CUDA12_DIR),
+                ("sd-engine-vulkan", BackendId::Vulkan, SDCPP_VULKAN_DIR),
+                ("sd-engine-cpu", BackendId::Cpu, "models/engine/sd-cpu"),
+            ],
+            "the shipped catalogue's builds, CUDA first"
+        );
         assert_eq!(builds[0].beside, ["models/cuda12-runtime"]);
     }
     for build in builds {
