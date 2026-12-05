@@ -2000,7 +2000,8 @@ mod tests {
         assert_schema_one(&restored, "first");
     }
 
-    #[cfg(unix)]
+    // APFS on macOS rejects non-UTF-8 filenames at the filesystem layer with EILSEQ.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_non_utf8_data_directory_can_be_backed_up_and_migrated() {
         use std::ffi::OsStr;

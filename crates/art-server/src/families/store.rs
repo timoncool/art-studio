@@ -136,7 +136,14 @@ fn engines_of(doc: &'static Doc) -> (Vec<ProgramDownload>, Vec<Build>, Vec<(&'st
                 continue;
             };
             let needs: Vec<&'static Program> = build.needs.iter().filter_map(|id| published.runtimes.iter().find(|runtime| runtime.id == *id)).collect();
-            let beside: &'static [&'static str] = Box::leak(needs.iter().map(|runtime| folder_of(&runtime.dest)).collect::<Vec<_>>().into_boxed_slice());
+            let mut beside_dirs: Vec<&'static str> = Vec::new();
+            for runtime in &needs {
+                let dir = folder_of(&runtime.dest);
+                if !beside_dirs.contains(&dir) {
+                    beside_dirs.push(dir);
+                }
+            }
+            let beside: &'static [&'static str] = Box::leak(beside_dirs.into_boxed_slice());
             let need_ids: &'static [&'static str] = Box::leak(needs.iter().map(|runtime| runtime.id.as_str()).collect::<Vec<_>>().into_boxed_slice());
             builds.push(Build { engine: engine.as_str(), component: build.program.id.as_str(), backend, dir: folder_of(&build.program.dest), beside, needs: need_ids, version: release.version.as_str() });
             for program in std::iter::once(&build.program).chain(needs) {
