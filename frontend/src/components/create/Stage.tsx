@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Brush, Download, Eraser, Heart, Image as ImageIcon, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
-import { art, type MemoryExit, type Refusal, type Size } from "../../lib/art";
+import { art, type MemoryExit, type ModelCard, type Refusal, type Size } from "../../lib/art";
 import { MEMORY_CONSENT, readPrivacy, setConsent } from "../../lib/consents";
+import { useEscapeLayer } from "../../lib/escape";
 import ConfirmDialog from "../ConfirmDialog";
 import { useQueue } from "../queue/queueStore";
 import Compare, { type CompareOption } from "../viewer/Compare";
@@ -15,7 +16,10 @@ import ExtendFrame from "./ExtendFrame";
 import { replacementOf, useCreate, type TaskView, type UnitView } from "./createStore";
 import { contextOf, dragWork } from "./feedDrag";
 import { referencesReady, useFeed } from "./feedStore";
+import { accepts, canonicalSizes, reduced } from "./form/size";
 import { countdown, loadingSpeed, progressLine, remaining, startOnStage } from "./launch";
+import { stripComments } from "./prompt/syntax";
+import { shownOf } from "./taskViews";
 import { useNow } from "./useLaunch";
 
 const working = (unit: UnitView | null) => unit?.status === "queued" || unit?.status === "running";
@@ -350,9 +354,99 @@ function Thumbs({ task, active }: { task: TaskView; active: number | null }) {
   );
 }
 
+function Reframe({ work, source, model, busy }: { work: string; source: Size; model: ModelCard; busy: boolean }) {
+  const { t, i18n } = useTranslation();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const [open, setOpen] = useState(false);
+  const [aspect, setAspect] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const submitting = useCreate((s) => s.submitting);
+  const close = () => {
+    dialog.current?.close();
+    setOpen(false);
+  };
+  const cancel = () => {
+    if (!useCreate.getState().submitting) close();
+  };
+  useEscapeLayer(cancel, open);
+
+  const sourceAspect = reduced(source);
+  const formats = canonicalSizes(model).filter(({ aspect, size }) =>
+    aspect !== sourceAspect && reduced(size) !== sourceAspect && accepts(model.size, size));
+  const target = formats.find((format) => format.aspect === aspect)?.size;
+  const words = stripComments(prompt).trim();
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const state = useCreate.getState();
+    if (!target || !words || busy || state.submitting) return;
+    if (shownOf(state).unit?.work !== work || state.modelId !== model.id) {
+      setError(t("canvas.stale"));
+      return;
+    }
+    setError(null);
+    const queued = await state.enqueue({
+      model: model.id, operation: "edit", source: { work }, prompt: words,
+      width: target.width, height: target.height, count: 1,
+    }, target);
+    if (queued) close();
+    else setError(useCreate.getState().submitError ?? t("viewer.error.unexpected"));
+  };
+
+  if (!formats.length) return null;
+  return (
+    <>
+      <button type="button" className="cr-chip max-w-full shrink-0 whitespace-normal break-words"
+        aria-haspopup="dialog" aria-expanded={open} onClick={() => {
+          dialog.current?.showModal();
+          setOpen(true);
+        }}>{t("create.reframe.action")}</button>
+      <dialog ref={dialog} aria-labelledby={title} aria-modal={open ? true : undefined}
+        onCancel={(event) => { event.preventDefault(); cancel(); }}
+        className="m-auto max-h-[90dvh] w-[min(24rem,calc(100%-2rem))] overflow-y-auto rounded-xl border border-border bg-overlay p-4 text-text backdrop:bg-[color-mix(in_srgb,var(--color-bg)_70%,transparent)]">
+        <h2 id={title} className="mb-3 break-words font-semibold">{t("create.reframe.action")}</h2>
+        <form className="grid gap-3" onSubmit={(event) => void submit(event)}>
+          <label className="grid gap-1">
+            {t("create.form.aspects")}
+            <select className="cr-input min-w-0" value={aspect} disabled={submitting}
+              onChange={(event) => setAspect(event.target.value)} required>
+              <option value="" disabled>{t("grid.what.choose")}</option>
+              {formats.map(({ aspect, size }) => (
+                <option key={aspect} value={aspect}>
+                  {`${aspect} · ${size.width.toLocaleString(i18n.language)} × ${size.height.toLocaleString(i18n.language)}`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1">
+            {t("create.reframe.prompt")}
+            <textarea className="min-h-24 w-full resize-y rounded-lg border border-border bg-surface p-2"
+              value={prompt} disabled={submitting} onChange={(event) => setPrompt(event.target.value)} required />
+          </label>
+          {error && <p className="cr-failure break-words" role="alert">{error}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="cr-chip" disabled={submitting} onClick={cancel}>{t("common.cancel")}</button>
+            <button type="submit" className="cr-chip" disabled={!target || !words || submitting || busy}>
+              {t(error ? "create.feed.retry" : "create.go")}
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </>
+  );
+}
+
 export default function Stage({ task, unit }: { task: TaskView | null; unit: UnitView | null }) {
   const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
   const replacement = useCreate((s) => replacementOf(s, unit));
+  const editModel = useCreate((s) => !s.mode && !s.loadError
+    ? s.models.find((card) => card.id === s.modelId && card.caps.edit_by_words && !card.unavailable)
+    : undefined);
+  const currentWork = useCreate((s) => {
+    const current = shownOf(s).unit;
+    return current?.status === "done" ? current.work : null;
+  });
   const thumbTask = replacement?.operation === "create" && replacement.units.length > 1 ? replacement : task;
   const last = unit?.status === "error" || unit?.status === "cancelled"
     ? task?.units.filter((picture) => picture.status === "done" && picture.work).at(-1)
@@ -363,10 +457,16 @@ export default function Stage({ task, unit }: { task: TaskView | null; unit: Uni
   const thumbs = thumbTask && thumbTask.units.length > 1;
   const room = { "--cr-ratio": ratio, "--cr-thumbs": thumbs ? "108px" : "0px" } as CSSProperties;
   return (
-    <div className="cr-stage" style={room}>
-      <Tools />
-      <Hero task={task} unit={unit} previous={previous} />
-      {thumbs && <Thumbs key={thumbTask.id} task={thumbTask} active={thumbTask.id === task?.id ? unit?.index ?? 0 : null} />}
-    </div>
+    <>
+      <div className="cr-stage" style={room}>
+        <Tools />
+        <Hero task={task} unit={unit} previous={previous} />
+        {thumbs && <Thumbs key={thumbTask.id} task={thumbTask} active={thumbTask.id === task?.id ? unit?.index ?? 0 : null} />}
+      </div>
+      {editModel && unit?.status === "done" && unit.work && unit.work === currentWork && (
+        <Reframe key={JSON.stringify([unit.work, editModel.id])} work={unit.work} source={unit.size} model={editModel}
+          busy={working(replacement?.units[0] ?? null)} />
+      )}
+    </>
   );
 }

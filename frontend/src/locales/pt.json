@@ -1218,6 +1218,10 @@
       "cancel": "cancelar",
       "drag": "as bordas da moldura se arrastam com o mouse"
     },
+    "reframe": {
+      "action": "Recompor em outro formato",
+      "prompt": "Como você quer mudar a composição sem perder a cena original?"
+    },
     "search": {
       "field": "Pesquisar no texto do prompt",
       "placeholder": "Palavras do prompt",

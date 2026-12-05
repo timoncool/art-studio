@@ -1204,6 +1204,10 @@
       "cancel": "取消",
       "drag": "可用鼠标拖动边框边缘"
     },
+    "reframe": {
+      "action": "换个比例重新构图",
+      "prompt": "如何重新构图并保留原有场景？"
+    },
     "search": {
       "field": "搜索提示词文本",
       "placeholder": "提示词中的文字",

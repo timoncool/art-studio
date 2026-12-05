@@ -1218,6 +1218,10 @@
       "cancel": "cancelar",
       "drag": "los bordes del marco se arrastran con el ratón"
     },
+    "reframe": {
+      "action": "Recomponer en otro formato",
+      "prompt": "¿Cómo quieres cambiar la composición sin perder la escena original?"
+    },
     "search": {
       "field": "Buscar en el texto de las instrucciones",
       "placeholder": "Palabras de las instrucciones",

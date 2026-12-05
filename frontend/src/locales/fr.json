@@ -1218,6 +1218,10 @@
       "cancel": "annuler",
       "drag": "les bords du cadre se tirent à la souris"
     },
+    "reframe": {
+      "action": "Recomposer dans un autre format",
+      "prompt": "Comment modifier la composition tout en conservant la scène d’origine ?"
+    },
     "search": {
       "field": "Rechercher dans le texte de la consigne",
       "placeholder": "Mots de la consigne",

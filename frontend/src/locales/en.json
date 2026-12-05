@@ -1211,6 +1211,10 @@
       "cancel": "cancel",
       "drag": "the frame's edges drag with the mouse"
     },
+    "reframe": {
+      "action": "Recompose for a new aspect ratio",
+      "prompt": "How should the composition change while keeping the original scene?"
+    },
     "search": {
       "field": "Search prompt text",
       "placeholder": "Words from the prompt",
