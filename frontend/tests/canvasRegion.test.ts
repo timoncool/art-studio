@@ -428,8 +428,8 @@ describe("canvas region request", () => {
       expect(tab().activeLayerId).toBe("first");
       await act(async () => releaseCoverageRun());
       coverageRunRead.mockRestore();
+      await vi.waitFor(() => expect(state().error).toMatchObject({ code: "source_changed" }));
       expect(posts()).toEqual([]);
-      expect(state().error).toMatchObject({ code: "source_changed" });
       await act(async () => { previous.patchLayer(tabKey, "first", { meta: { width: size.width } }); });
 
       let releaseRetry!: () => void;
@@ -443,8 +443,8 @@ describe("canvas region request", () => {
       await act(async () => { previous.patchLayer(tabKey, "C", { opacity: 0.5 }); });
       await act(async () => releaseRetry());
       retryRead.mockRestore();
+      await vi.waitFor(() => expect(state().error).toMatchObject({ code: "source_changed" }));
       expect(posts()).toEqual([]);
-      expect(state().error).toMatchObject({ code: "source_changed" });
 
       for (const id of ["empty", "stale"]) {
         await select(id);
