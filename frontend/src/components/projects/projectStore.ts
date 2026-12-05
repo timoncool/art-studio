@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import { api } from "../../lib/api";
+import { api, getCoded, type JobSnapshot } from "../../lib/api";
 import { ArtError } from "../../lib/art";
-import { codedText } from "../../lib/errorText";
+import { codedText, shown } from "../../lib/errorText";
 import i18n from "../../lib/i18n";
 import { JOBS_CHANGED, QUEUE_CHANGED, WORKS_CHANGED, type ChangeNotice } from "../../lib/mcpBridge";
 import { projectsApi, ProjectChangedError, type Board, type Project, type ProjectSort, type ProjectSummary } from "../../lib/projectsApi";
@@ -39,6 +39,8 @@ type State = {
   resume: string | null;
   listed: boolean;
   listError: string | null;
+  switcherProjects: ProjectSummary[];
+  switcherError: string | null;
   query: string;
   sort: ProjectSort;
   /** The project of the last session that did not open, said once on Home. */
@@ -60,6 +62,7 @@ type State = {
   boardsOpen: boolean;
   boot: () => Promise<void>;
   refresh: () => Promise<void>;
+  refreshSwitcher: () => Promise<void>;
   setQuery: (query: string) => void;
   setSort: (sort: ProjectSort) => void;
   set: (patch: Partial<Pick<State, "switcher" | "page" | "renaming" | "notice" | "problem" | "again" | "unopened" | "boardsOpen" | "lost">>) => void;
@@ -161,6 +164,9 @@ export function inProject<T extends { project?: string | null }>(tasks: T[], pid
 
 let undoTimer: ReturnType<typeof setTimeout> | undefined;
 let listAsk = 0;
+let switcherAsk = 0;
+let switcherAccepted = 0;
+let queueVersion = 0;
 let booting: Promise<void> | null = null;
 // true while a project's own settings are being put into the form: that is no edit of the person
 let applying = false;
@@ -174,52 +180,140 @@ let heldElsewhere: { pid: string; revision: number } | null = null;
 let touchForm: () => void = () => {};
 
 export const useProjects = create<State>((set, get) => {
+  let session = 0;
+  let formVersion = 0;
+  // An implicit exit must not bypass an in-flight manual close's queue check.
+  let manualCloseSession: number | null = null;
   const adopt = (project: Project) => {
     if (get().current?.id === project.id) set({ current: currentOf(project) });
   };
   const save = async (form: ProjectForm): Promise<SaveOutcome> => {
     const current = get().current;
     if (!current) return { kind: "saved" };
+    const saving = session;
     try {
-      adopt(await projectsApi.save(current.id, { settings: { ...otherSettings, form } }, current.revision));
+      const project = await projectsApi.save(current.id, { settings: { ...otherSettings, form } }, current.revision);
+      if (saving === session) adopt(project);
       return { kind: "saved" };
     } catch (problem) {
+      if (saving !== session) return { kind: "failed", reason: codedText(problem) };
       if (problem instanceof ProjectChangedError) {
         set({ conflict: { revision: problem.revision, changedBy: problem.changedBy } });
         return { kind: "conflict" };
       }
       // awaited, so a switch that flushed this save starts only once the window is out of the gone project
-      if (gone(problem)) await lose(codedText(problem));
+      if (gone(problem) && manualCloseSession !== saving) await lose(codedText(problem));
       return { kind: "failed", reason: codedText(problem) };
     }
   };
   const saver = createAutosave<ProjectForm>({ delay: AUTOSAVE_MS, save, onStatus: (status, failure) => set({ status, failure }) });
-  touchForm = () => {
+  const saveForm = () => {
     if (!currentProjectId() || applying || held) return;
     const now = formNow();
     if (now) saver.touch(now);
+  };
+  touchForm = () => {
+    if (!currentProjectId() || applying) return;
+    formVersion++;
+    saveForm();
   };
   /** True when the open project holds no change that a save left behind; else says so, and the bar under the header offers the ways out. */
   const settled = async (): Promise<boolean> => {
     const current = get().current;
     if (!current) return true;
+    const settling = session;
     await saver.flush();
+    if (settling !== session) return get().current === null;
     const status = saver.status();
     if (status !== "conflict" && status !== "failed") return true;
     set({ notice: { key: "projects.unsavedFirst", values: { name: current.name } } });
     return false;
   };
-  /** The pictures of the open project being made now: those the service counts and those this window follows. */
-  const runningHere = (): number => {
-    const current = get().current;
-    return current ? runningOf(current.id, get().projects, useCreate.getState().tasks) : 0;
+  const listOpened = () => projectsApi.list({ sort: "opened" });
+  const refuseRunning = (current: Current, count: number): boolean => {
+    if (count === 0) return false;
+    set({ notice: { key: "projects.leaveRunning", values: { name: current.name, count } } });
+    return true;
+  };
+  const closeAfterQueueCheck = async (current: Current, stillLeaving: () => boolean, close: () => Promise<void>, withoutSaving: boolean): Promise<boolean> => {
+    if (!stillLeaving()) return false;
+    const leaving = session;
+    const again = () => {
+      if (get().again !== again || leaving !== session) return;
+      set({ problem: null, again: null });
+      if (!withoutSaving) void get().leave();
+      else if (get().status === "failed") void get().leaveUnsaved();
+      else set({ problem: i18n.t("create.changed") });
+    };
+    set({ problem: null, again: null, notice: null });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const observedQueue = queueVersion;
+      const observedSwitcher = switcherAsk;
+      const queueChanged = () => observedQueue !== queueVersion || switcherAccepted > observedSwitcher;
+      let running: number;
+      try {
+        const { projects } = await listOpened();
+        if (!stillLeaving()) return false;
+        if (queueChanged()) continue;
+        const row = projects.find((project) => project.id === current.id);
+        if (row && !row.broken) {
+          running = runningOf(current.id, projects, useCreate.getState().tasks);
+        } else if (withoutSaving) {
+          // Filtering GET /jobs by pid also reads the project's on-disk job record.
+          const { jobs } = await getCoded<{ jobs: (Pick<JobSnapshot, "status"> & { info?: { project?: string } })[] }>("/jobs");
+          if (!stillLeaving()) return false;
+          if (queueChanged()) continue;
+          const active = jobs.filter((job) => job.info?.project === current.id && (job.status === "queued" || job.status === "running")).length;
+          running = Math.max(active, runningOf(current.id, [], useCreate.getState().tasks));
+        } else {
+          const error = row?.broken;
+          const problem = error ? new ArtError(error.code, error.detail, {})
+            : new ArtError("project_not_found", i18n.t("projects.broken.title", { id: current.id }), {});
+          set({ problem: codedText(problem) });
+          return false;
+        }
+      } catch (problem) {
+        if (!stillLeaving()) return false;
+        if (queueChanged()) continue;
+        const { text, code } = shown(problem);
+        set({ problem: i18n.t("queue.problem", { text, code: code ?? "queue_read_failed" }), again });
+        return false;
+      }
+      if (refuseRunning(current, running)) return false;
+      await close();
+      return true;
+    }
+    set({ problem: i18n.t("queue.problem", { text: i18n.t("create.changed"), code: "queue_changed" }), again });
+    return false;
+  };
+  const refreshPage = async (listing: ReturnType<typeof listOpened>) => {
+    const mine = ++listAsk;
+    try {
+      const reply = await listing;
+      if (mine === listAsk) set({ projects: reply.projects, total: reply.total, resume: reply.continue, listed: true, listError: null });
+    } catch (problem) {
+      if (mine === listAsk) set({ listed: true, listError: codedText(problem) });
+    }
+  };
+  const refreshSwitcher = async (listing = listOpened()) => {
+    const mine = ++switcherAsk;
+    try {
+      const reply = await listing;
+      if (mine === switcherAsk) {
+        switcherAccepted = mine;
+        set({ switcherProjects: reply.projects, switcherError: null });
+      }
+    } catch (problem) {
+      if (mine === switcherAsk) set({ switcherError: codedText(problem) });
+    }
   };
   /** Goes on outside any project at once: what the project held is settled or gone. */
   const exit = async () => {
+    session++;
     setCurrentProjectId(null);
     remember(null);
     saver.reset(null);
-    set({ current: null, conflict: null, failure: null });
+    set({ current: null, conflict: null, failure: null, problem: null, again: null });
     await useCreate.getState().load();
     showFirst(null);
     void usePromptHistory.getState().refresh();
@@ -252,12 +346,13 @@ export const useProjects = create<State>((set, get) => {
     return true;
   };
   const enter = async (project: Project, entry: Entry) => {
+    session++;
     applying = true;
     try {
       setCurrentProjectId(project.id);
       remember(project.id);
       otherSettings = Object.fromEntries(Object.entries(project.settings).filter(([key]) => key !== "form"));
-      set({ current: currentOf(project), conflict: null, failure: null, problem: null, unopened: null });
+      set({ current: currentOf(project), conflict: null, failure: null, problem: null, again: null, unopened: null });
       saver.reset(null);
       await useCreate.getState().load();
       const kept = entry === "apply" && giveForm(project);
@@ -308,6 +403,7 @@ export const useProjects = create<State>((set, get) => {
   };
   return {
     current: null, status: "saved", failure: null, conflict: null, projects: [], total: 0, resume: null, listed: false, listError: null,
+    switcherProjects: [], switcherError: null,
     query: "", sort: "opened", unopened: null, notice: null, problem: null, again: null, undo: null, lost: null, switcher: false, page: false, renaming: null, boardsOpen: false,
     set: (patch) => set(patch),
     boot: () => {
@@ -336,22 +432,20 @@ export const useProjects = create<State>((set, get) => {
       return booting;
     },
     refresh: async () => {
-      const mine = ++listAsk;
       const { query, sort } = get();
-      try {
-        const listing = await projectsApi.list({ q: query.trim() || undefined, sort });
-        if (mine === listAsk) set({ projects: listing.projects, total: listing.total, resume: listing.continue, listed: true, listError: null });
-      } catch (problem) {
-        if (mine === listAsk) set({ listed: true, listError: codedText(problem) });
-      }
+      const q = query.trim();
+      const opened = listOpened();
+      const page = q || sort !== "opened" ? projectsApi.list({ q: q || undefined, sort }) : opened;
+      await Promise.all([refreshPage(page), refreshSwitcher(opened)]);
     },
+    refreshSwitcher,
     setQuery: (query) => {
       set({ query });
-      void get().refresh();
+      void refreshPage(projectsApi.list({ q: query.trim() || undefined, sort: get().sort }));
     },
     setSort: (sort) => {
       set({ sort });
-      void get().refresh();
+      void refreshPage(projectsApi.list({ q: get().query.trim() || undefined, sort }));
     },
     open: async (pid) => {
       if (get().current?.id === pid) return true;
@@ -364,14 +458,21 @@ export const useProjects = create<State>((set, get) => {
     leave: async () => {
       const current = get().current;
       if (!current) return true;
-      const running = runningHere();
-      if (running > 0) {
-        set({ notice: { key: "projects.leaveRunning", values: { name: current.name, count: running } } });
-        return false;
+      const leaving = session;
+      if (applying || manualCloseSession === leaving) return false;
+      if (refuseRunning(current, runningOf(current.id, [], useCreate.getState().tasks))) return false;
+      const version = formVersion;
+      manualCloseSession = leaving;
+      try {
+        if (!(await settled())) {
+          if (leaving === session) refuseRunning(current, runningOf(current.id, [], useCreate.getState().tasks));
+          return false;
+        }
+        const stillLeaving = () => leaving === session && !applying && version === formVersion && saver.status() === "saved";
+        return await closeAfterQueueCheck(current, stillLeaving, exit, false);
+      } finally {
+        if (manualCloseSession === leaving) manualCloseSession = null;
       }
-      if (!(await settled())) return false;
-      if (get().current) await exit();
-      return true;
     },
     holdSaves: (on) => {
       held = on;
@@ -379,7 +480,7 @@ export const useProjects = create<State>((set, get) => {
       const waiting = heldElsewhere;
       heldElsewhere = null;
       // what stays in the field when Home closes without a new project is the open project's form: saved where it shows
-      touchForm();
+      saveForm();
       const current = get().current;
       if (!waiting || current?.id !== waiting.pid || waiting.revision <= current.revision) return;
       // nothing typed on Home differs from what was saved: the newer saved version is simply taken; a difference is
@@ -450,15 +551,23 @@ export const useProjects = create<State>((set, get) => {
     takeSaved: async () => {
       const pid = get().current?.id;
       if (!pid) return;
+      const taking = session;
+      const duringManualClose = manualCloseSession === taking;
+      const version = formVersion;
+      const stillTaking = () => taking === session && version === formVersion && !applying;
       set({ problem: null, again: null, notice: null });
       let project: Project;
       try {
         project = await projectsApi.get(pid);
       } catch (problem) {
-        if (gone(problem)) await lose(codedText(problem));
-        else set({ problem: codedText(problem), again: () => void get().takeSaved() });
+        if (!stillTaking()) return;
+        if (gone(problem)) {
+          if (!duringManualClose && manualCloseSession !== taking) await lose(codedText(problem));
+        } else set({ problem: codedText(problem), again: () => void get().takeSaved() });
         return;
       }
+      if (!stillTaking()) return;
+      formVersion++;
       applying = true;
       try {
         otherSettings = Object.fromEntries(Object.entries(project.settings).filter(([key]) => key !== "form"));
@@ -496,13 +605,18 @@ export const useProjects = create<State>((set, get) => {
       const current = get().current;
       const failure = get().failure;
       if (!current || get().status !== "failed" || failure === null) return false;
-      const running = runningHere();
-      if (running > 0) {
-        set({ notice: { key: "projects.leaveRunning", values: { name: current.name, count: running } } });
-        return false;
+      const leaving = session;
+      if (applying || manualCloseSession === leaving) return false;
+      const version = formVersion;
+      const draft = saver.draft();
+      const stillLeaving = () => leaving === session && !applying && version === formVersion
+        && get().status === "failed" && get().failure === failure && saver.draft() === draft;
+      manualCloseSession = leaving;
+      try {
+        return await closeAfterQueueCheck(current, stillLeaving, () => lose(failure), true);
+      } finally {
+        if (manualCloseSession === leaving) manualCloseSession = null;
       }
-      await lose(failure);
-      return true;
     },
     retrySave: () => void saver.flush(),
     takeBack: () => {
@@ -533,15 +647,21 @@ useCreate.subscribe((state, before) => {
   if (state.tasks !== before.tasks) {
     const settled = settledByProject(before.tasks, state.tasks);
     if (settled.size > 0) {
-      useProjects.setState((projects) => ({ projects: lowered(projects.projects, settled, state.tasks) }));
+      useProjects.setState((projects) => ({
+        projects: lowered(projects.projects, settled, state.tasks),
+        switcherProjects: lowered(projects.switcherProjects, settled, state.tasks),
+      }));
       void useProjects.getState().refresh();
     }
   }
 });
 useSections.subscribe(() => touchForm());
-// the counts of pictures being made move with the queue (a task added, a job started or ended, a task discarded) and with each picture a task makes
+const refreshQueue = () => {
+  queueVersion++;
+  void useProjects.getState().refresh();
+};
 window.addEventListener(WORKS_CHANGED, (event) => {
-  if ((event as CustomEvent<ChangeNotice>).detail.task) void useProjects.getState().refresh();
+  if ((event as CustomEvent<ChangeNotice>).detail.task) refreshQueue();
 });
-window.addEventListener(JOBS_CHANGED, () => void useProjects.getState().refresh());
-window.addEventListener(QUEUE_CHANGED, () => void useProjects.getState().refresh());
+window.addEventListener(JOBS_CHANGED, refreshQueue);
+window.addEventListener(QUEUE_CHANGED, refreshQueue);

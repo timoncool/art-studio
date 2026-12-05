@@ -21,7 +21,7 @@ export default function ProjectChip() {
   const switcher = useProjects((s) => s.switcher);
   const boardsOpen = useProjects((s) => s.boardsOpen);
   const setSection = useStore((s) => s.setSection);
-  const projects = useProjects((s) => s.projects);
+  const projects = useProjects((s) => s.switcherProjects);
   const tasks = useCreate((s) => s.tasks);
   const running = current ? runningOf(current.id, projects, tasks) : 0;
   useKeymap();

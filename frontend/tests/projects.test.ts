@@ -1,9 +1,9 @@
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ModelCard } from "../src/lib/art";
 import i18n from "../src/lib/i18n";
-import { JOBS_CHANGED, QUEUE_CHANGED, WORKS_CHANGED } from "../src/lib/mcpBridge";
+import { JOBS_CHANGED, PROJECT_CHANGED, QUEUE_CHANGED, WORKS_CHANGED } from "../src/lib/mcpBridge";
 import type { Project, ProjectSummary } from "../src/lib/projectsApi";
 import { useStore } from "../src/store";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
@@ -15,9 +15,12 @@ import HomeScreen from "../src/components/home/HomeScreen";
 import { createAutosave, type SaveOutcome, type SaveStatus } from "../src/components/projects/autosave";
 import { currentProjectId } from "../src/components/projects/current";
 import { usePromptHistory } from "../src/components/projects/historyStore";
+import ProjectBars from "../src/components/projects/ProjectBars";
+import ProjectChip from "../src/components/projects/ProjectChip";
 import { continueCards, grouped, modeKicker, nameFromPrompt, nameMatches, ringOf, stepOver, switcherRows } from "../src/components/projects/projectsLogic";
 import { AUTOSAVE_MS, formOf, inProject, useProjects } from "../src/components/projects/projectStore";
 import ProjectsPage from "../src/components/projects/ProjectsPage";
+import Hotkeys from "../src/components/shell/Hotkeys";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -206,6 +209,7 @@ const project = (id: string, change: Partial<Project> = {}): Project => ({
 });
 
 type Call = { method: string; path: string; body: Record<string, unknown> | null; rev: string | null };
+type ServiceError = { status: number; body: { error: string; detail: string } };
 
 /** A stand-in for the service: the projects it holds, what it was asked, and how it answers the next saves. */
 function service(projects: Record<string, Project>) {
@@ -213,6 +217,13 @@ function service(projects: Record<string, Project>) {
   const state = {
     refuse: null as null | { status: number; body: Record<string, unknown> },
     broken: {} as Record<string, { status: number; body: Record<string, unknown> }>,
+    brokenRows: {} as Record<string, NonNullable<ProjectSummary["broken"]>>,
+    missingRows: new Set<string>(),
+    listGate: null as Promise<ServiceError | null> | null,
+    projectRead: null as Promise<Project | ServiceError> | null,
+    saveGate: null as Promise<ServiceError> | null,
+    jobs: [] as { status: string; info: { project: string } }[],
+    jobsError: null as ServiceError | null,
     historyError: null as null | { code: string; detail: string },
     historyRead: null as null | { status: number; body: Record<string, unknown> },
     /** The pictures of each project the service counts as queued or being made. */
@@ -227,6 +238,7 @@ function service(projects: Record<string, Project>) {
     if (path === "/models") return json({ models: [card] });
     if (path.startsWith("/works")) return json({ works: [], next: null });
     if (path.startsWith("/prompts/history")) return state.historyRead ? json(state.historyRead.body, state.historyRead.status) : json({ history: [], kept: 100 });
+    if (path === "/jobs") return state.jobsError ? json(state.jobsError.body, state.jobsError.status) : json({ jobs: state.jobs });
     if (path.startsWith("/projects?") || path === "/projects") {
       if (method === "POST") {
         const made = project(`new${Object.keys(projects).length}`, { name: String(body?.name ?? "Project 1") });
@@ -234,15 +246,40 @@ function service(projects: Record<string, Project>) {
         return json(made);
       }
       const query = new URL(path, "http://stand.in").searchParams.get("q");
-      const matches = Object.values(projects).filter((one) => query === null || nameMatches(one.name, query));
-      return json({ projects: matches.map((one) => summary(one.id, { name: one.name, revision: one.revision, running: state.running[one.id] ?? 0 })), total: matches.length, continue: null });
+      const rows = Object.values(projects)
+        .filter((one) => !state.missingRows.has(one.id) && (query === null || nameMatches(one.name, query)))
+        .map((one) => {
+          const broken = state.brokenRows[one.id];
+          return broken
+            ? summary(one.id, { broken })
+            : summary(one.id, { name: one.name, revision: one.revision, running: state.running[one.id] ?? 0 });
+        });
+      const gate = state.listGate;
+      state.listGate = null;
+      if (gate) {
+        const error = await gate;
+        if (error) return json(error.body, error.status);
+      }
+      return json({ projects: rows, total: rows.length, continue: null });
     }
     if (path === "/tasks") return json({ id: `t${calls.length}`, recipe: body, units: [], ...(state.historyError ? { history_error: state.historyError } : {}) });
     const pid = /^\/projects\/([^/]+)/.exec(path)?.[1] ?? "";
+    if (method === "GET" && path === `/projects/${pid}` && state.projectRead) {
+      const gate = state.projectRead;
+      state.projectRead = null;
+      const reply = await gate;
+      return "status" in reply ? json(reply.body, reply.status) : json(reply);
+    }
     if (state.broken[pid]) return json(state.broken[pid].body, state.broken[pid].status);
     const found = projects[pid];
     if (!found) return json({ error: "project_not_found", detail: `no project ${pid}` }, 404);
     if (method === "PUT") {
+      if (state.saveGate) {
+        const gate = state.saveGate;
+        state.saveGate = null;
+        const error = await gate;
+        return json(error.body, error.status);
+      }
       if (state.refuse) return json(state.refuse.body, state.refuse.status);
       projects[pid] = { ...found, settings: (body?.settings ?? found.settings) as Record<string, unknown>, revision: found.revision + 1 };
     }
@@ -259,7 +296,10 @@ describe("the open project", () => {
     localStorage.clear();
     useCreate.setState(useCreate.getInitialState(), true);
     useKept.setState({ defaults: {} });
-    useProjects.setState({ conflict: null, notice: null, problem: null, again: null, unopened: null, boardsOpen: false, lost: null });
+    useProjects.setState({
+      conflict: null, notice: null, problem: null, again: null, unopened: null, boardsOpen: false, lost: null,
+      query: "", sort: "opened", page: false, switcher: false, switcherProjects: [], switcherError: null,
+    });
     useStore.setState({ section: "create" });
   });
   afterEach(async () => {
@@ -472,12 +512,16 @@ describe("the open project", () => {
   });
 
   it("does not leave a project while its pictures are being made", async () => {
-    service({ r1: project("r1") });
+    const fake = service({ r1: project("r1") });
     await useProjects.getState().open("r1");
     await vi.advanceTimersByTimeAsync(0);
-    useProjects.setState({ projects: [summary("r1", { running: 2 })] });
-    expect(await useProjects.getState().leave()).toBe(false);
-    expect([currentProjectId(), useProjects.getState().notice]).toEqual(["r1", { key: "projects.leaveRunning", values: { name: "Project r1", count: 2 } }]);
+    fake.state.running.r1 = 2;
+    try {
+      expect(await useProjects.getState().leave()).toBe(false);
+      expect([currentProjectId(), useProjects.getState().notice]).toEqual(["r1", { key: "projects.leaveRunning", values: { name: "Project r1", count: 2 } }]);
+    } finally {
+      fake.state.running.r1 = 0;
+    }
   });
 
   const unit = (n: number, status: UnitView["status"]): UnitView => ({
@@ -536,9 +580,9 @@ describe("the open project", () => {
         await vi.advanceTimersByTimeAsync(0);
       });
       const projectCalls = fake.calls.slice(before).filter((call) => call.path.startsWith("/projects"));
-      expect(projectCalls).toHaveLength(1);
-      expect(projectCalls[0].method).toBe("GET");
-      expect(new URL(projectCalls[0].path, "http://stand.in").searchParams.get("q")).toBe("kite");
+      expect(projectCalls.map(({ method, path }) => [method, new URL(path, "http://stand.in").searchParams.get("q")])).toEqual([
+        ["GET", null], ["GET", "kite"],
+      ]);
       expect(search()?.value).toBe("kite");
       expect(useProjects.getState().projects.map((one) => one.id)).toEqual(["kite"]);
       expect([useStore.getState().section, useProjects.getState().page, currentProjectId(), useCreate.getState().prompt]).toEqual(["home", true, "active", "a red kite"]);
@@ -597,8 +641,361 @@ describe("the open project", () => {
     fake.state.running.q1 = 0;
     window.dispatchEvent(new CustomEvent(QUEUE_CHANGED, { detail: { changed: "queue", why: "discarded", task: "t1" } }));
     await vi.advanceTimersByTimeAsync(0);
-    expect([reads(), runningOfQ1()]).toEqual([before + 2, 0]);
+    expect([reads(), runningOfQ1()]).toEqual([before + 3, 0]);
     expect(await useProjects.getState().leave()).toBe(true);
+  });
+
+  it.each([false, true])("keeps a project with local work when its folder disappears (work arrives during save: %s)", async (duringSave) => {
+    const fake = service({ sea: project("sea", { settings: saved }) });
+    const store = useProjects.getState();
+    await store.open("sea");
+    useCreate.getState().set({ prompt: "draft in the missing folder" });
+    const missing = { status: 404, body: { error: "project_not_found", detail: "missing sea" } };
+    let answerSave!: (error: ServiceError) => void;
+    if (duringSave) fake.state.saveGate = new Promise((resolve) => { answerSave = resolve; });
+    else {
+      fake.state.refuse = missing;
+      useCreate.setState({ tasks: [fourOf("sea", "running")] });
+    }
+    try {
+      const leaving = store.leave();
+      if (duringSave) {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fake.puts()).toHaveLength(1);
+        expect(fake.state.saveGate).toBeNull();
+        useCreate.setState({ tasks: [fourOf("sea", "running")] });
+        answerSave(missing);
+      } else expect(fake.puts()).toHaveLength(0);
+      expect(await leaving).toBe(false);
+      expect([currentProjectId(), useProjects.getState().lost, useCreate.getState().prompt]).toEqual(["sea", null, "draft in the missing folder"]);
+      if (duringSave) {
+        expect(useProjects.getState().status).toBe("failed");
+        expect(useProjects.getState().failure).toContain("project_not_found");
+      }
+      expect(useProjects.getState().notice?.key).toBe("projects.leaveRunning");
+    } finally {
+      fake.state.refuse = null;
+      useCreate.setState({ tasks: [] });
+    }
+  });
+
+  it("opens Ctrl+P from the prompt and shows external work hidden by the page search", async () => {
+    const fake = service({ sea: project("sea", { settings: saved }), kite: project("kite") });
+    const store = useProjects.getState();
+    await store.open("sea");
+    store.setQuery("kite");
+    fake.state.running.sea = 1;
+    await store.refresh();
+    expect(useProjects.getState().projects.map((row) => row.id)).toEqual(["kite"]);
+    expect(useCreate.getState().tasks).toEqual([]);
+    const stage = useStore.getState().stage;
+    useStore.setState({ stage: "ready" });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(Fragment, null,
+        createElement(Hotkeys), createElement(ProjectChip),
+        createElement("textarea", { "data-key-area": "prompt", defaultValue: useCreate.getState().prompt }))));
+      const field = host.querySelector("textarea")!;
+      field.focus();
+      expect(document.activeElement).toBe(field);
+      const key = new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, bubbles: true, cancelable: true });
+      await act(async () => field.dispatchEvent(key));
+      expect(key.defaultPrevented).toBe(true);
+      const dialog = host.querySelector('[role="dialog"]');
+      expect(dialog).not.toBeNull();
+      const options = [...dialog!.querySelectorAll('[role="option"]')];
+      const sea = options.find((row) => row.querySelector(".pj-row-name")?.textContent === "Project sea");
+      expect(sea?.querySelector(".pj-ring.turning")?.getAttribute("aria-label")).toBe(i18n.t("projects.running", { count: 1 }));
+      const close = options.find((row) => row.textContent === i18n.t("projects.switcher.noneRunning", { count: 1 }));
+      expect(close?.getAttribute("aria-disabled")).toBe("true");
+      expect([useProjects.getState().query, useProjects.getState().projects.map((row) => row.id), currentProjectId()]).toEqual(["kite", ["kite"], "sea"]);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      fake.state.running.sea = 0;
+      store.set({ switcher: false });
+      useStore.setState({ stage });
+    }
+  });
+
+  it.each([
+    { close: "leave", queued: "sea", update: "event" },
+    { close: "leave", queued: "kite", update: "event" },
+    { close: "leaveUnsaved", queued: "sea", update: "event" },
+    { close: "leaveUnsaved", queued: "kite", update: "event" },
+    { close: "leave", queued: "sea", update: "switcher" },
+    { close: "leaveUnsaved", queued: "sea", update: "switcher" },
+  ] as const)("$close rechecks after a queue update for $queued via $update", async ({ close, queued, update }) => {
+    const fake = service({ sea: project("sea", { settings: saved }), kite: project("kite") });
+    const store = useProjects.getState();
+    await store.open("sea");
+    store.setQuery("kite");
+    if (close === "leaveUnsaved") {
+      fake.state.refuse = { status: 507, body: { error: "project_write_failed", detail: "disk is full" } };
+      useCreate.getState().set({ prompt: "draft to keep" });
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+      expect(useProjects.getState().status).toBe("failed");
+    }
+    const stage = useStore.getState().stage;
+    useStore.setState({ stage: "ready" });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    let answerOld!: (error: ServiceError | null) => void;
+    let answerFresh!: (error: ServiceError | null) => void;
+    const oldSnapshot = new Promise<ServiceError | null>((resolve) => { answerOld = resolve; });
+    const freshSnapshot = new Promise<ServiceError | null>((resolve) => { answerFresh = resolve; });
+    try {
+      await act(async () => root.render(createElement(Fragment, null,
+        createElement(Hotkeys), createElement(ProjectChip), createElement(ProjectBars))));
+      if (close === "leave") {
+        await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, bubbles: true, cancelable: true })));
+        const dialog = host.querySelector('[role="dialog"]');
+        expect(dialog).not.toBeNull();
+        for (let row = 0; row < 3; row++) {
+          await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", cancelable: true })));
+        }
+        expect(dialog?.querySelector('[aria-selected="true"]')?.textContent).toBe(i18n.t("projects.switcher.none"));
+        fake.state.listGate = oldSnapshot;
+        await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true })));
+        expect(host.querySelector('[role="dialog"]')).toBeNull();
+      } else {
+        const button = [...host.querySelectorAll("button")].find((one) => one.textContent === i18n.t("projects.save.leaveUnsaved"));
+        expect(button).toBeDefined();
+        fake.state.listGate = oldSnapshot;
+        await act(async () => button?.click());
+      }
+      expect(fake.state.listGate).toBeNull();
+      expect(fake.calls.at(-1)?.path).toBe("/projects?sort=opened");
+
+      fake.state.running[queued] = 1;
+      await act(async () => {
+        if (update === "event") {
+          window.dispatchEvent(new CustomEvent(QUEUE_CHANGED, { detail: { changed: "queue", why: "queued", jobs: ["external"], project_id: queued } }));
+        } else {
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey: true, bubbles: true, cancelable: true }));
+        }
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      if (update === "switcher") {
+        const dialog = host.querySelector('[role="dialog"]');
+        expect(dialog?.querySelector(".pj-ring.turning")?.getAttribute("aria-label")).toBe(i18n.t("projects.running", { count: 1 }));
+        await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+        expect(host.querySelector('[role="dialog"]')).toBeNull();
+      }
+      expect(useProjects.getState().switcherProjects.find((row) => row.id === queued)?.running).toBe(1);
+      expect(useCreate.getState().tasks).toEqual([]);
+
+      const beforeRetry = fake.calls.length;
+      fake.state.listGate = freshSnapshot;
+      await act(async () => answerOld(null));
+      expect(fake.calls.slice(beforeRetry).map(({ method, path }) => [method, path])).toEqual([["GET", "/projects?sort=opened"]]);
+      expect([currentProjectId(), useProjects.getState().lost]).toEqual(["sea", null]);
+      await act(async () => answerFresh(null));
+
+      const refusal = i18n.t("projects.leaveRunning", { name: "Project sea", count: 1 });
+      if (queued === "sea") {
+        expect([currentProjectId(), useProjects.getState().lost]).toEqual(["sea", null]);
+        expect(host.querySelector('.pj-bar[role="status"]')?.textContent).toBe(refusal);
+      } else {
+        expect(currentProjectId()).toBeNull();
+        expect(host.textContent).not.toContain(refusal);
+        if (close === "leaveUnsaved") expect(useProjects.getState().lost?.draft?.prompt).toBe("draft to keep");
+        else expect(useProjects.getState().lost).toBeNull();
+      }
+    } finally {
+      fake.state.running[queued] = 0;
+      fake.state.refuse = null;
+      await act(async () => {
+        answerOld(null);
+        answerFresh(null);
+        root.unmount();
+      });
+      host.remove();
+      store.set({ switcher: false });
+      useStore.setState({ stage });
+    }
+  });
+
+  it.each(["invalidated", "failed"] as const)("retries saved leave after an edit when its second snapshot was %s", async (second) => {
+    const fake = service({ sea: project("sea", { settings: saved }), kite: project("kite", { settings: saved }) });
+    const store = useProjects.getState();
+    await store.open("sea");
+    let answerOld!: (error: ServiceError | null) => void;
+    fake.state.listGate = new Promise((resolve) => { answerOld = resolve; });
+    const leaving = store.leave();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.state.listGate).toBeNull();
+
+    const queueChanged = () => window.dispatchEvent(new CustomEvent(QUEUE_CHANGED, {
+      detail: { changed: "queue", why: "queued", jobs: ["external"], project_id: "kite" },
+    }));
+    queueChanged();
+    let answerFresh!: (error: ServiceError | null) => void;
+    fake.state.listGate = new Promise((resolve) => { answerFresh = resolve; });
+    answerOld(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.state.listGate).toBeNull();
+    if (second === "invalidated") queueChanged();
+    const beforeAnswer = fake.calls.length;
+    answerFresh(second === "failed" ? { status: 503, body: { error: "project_list_failed", detail: "Projects are unavailable" } } : null);
+    expect(await leaving).toBe(false);
+    expect(fake.calls).toHaveLength(beforeAnswer);
+    const { problem, again } = useProjects.getState();
+    expect(currentProjectId()).toBe("sea");
+    expect(problem).toContain(second === "failed" ? "project_list_failed" : "queue_changed");
+    expect(again).not.toBeNull();
+    useCreate.getState().set({ prompt: "edited after the queue error" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect([useProjects.getState().status, fake.puts().length]).toEqual(["saved", 1]);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(createElement(ProjectBars)));
+      const retry = [...host.querySelectorAll("button")].find((button) => button.textContent === i18n.t("projects.save.retry"));
+      expect(retry).toBeDefined();
+      const beforeRetry = fake.calls.length;
+      await act(async () => retry?.click());
+      expect(fake.calls.slice(beforeRetry).some((call) => call.path === "/projects?sort=opened")).toBe(true);
+      expect(currentProjectId()).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+    }
+
+    await store.open("sea");
+    const beforeStaleRetry = fake.calls.length;
+    again?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.calls).toHaveLength(beforeStaleRetry);
+    expect(currentProjectId()).toBe("sea");
+  });
+
+  it("keeps the Home edit made while a close check is waiting and autosave is held", async () => {
+    const fake = service({ sea: project("sea", { settings: saved }) });
+    const store = useProjects.getState();
+    await store.open("sea");
+    useStore.setState({ section: "home" });
+    store.holdSaves(true);
+    let answerList!: (error: ServiceError | null) => void;
+    fake.state.listGate = new Promise((resolve) => { answerList = resolve; });
+    const leaving = store.leave();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.state.listGate).toBeNull();
+    useCreate.getState().set({ prompt: "typed while saves are held" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(fake.puts()).toHaveLength(0);
+    answerList(null);
+    expect(await leaving).toBe(false);
+    expect([currentProjectId(), useCreate.getState().prompt]).toEqual(["sea", "typed while saves are held"]);
+  });
+
+  it("does not show a stale close error in the next project", async () => {
+    const fake = service({ sea: project("sea", { settings: saved }), kite: project("kite", { settings: saved }) });
+    const store = useProjects.getState();
+    await store.open("sea");
+    let answerList!: (error: ServiceError | null) => void;
+    fake.state.listGate = new Promise((resolve) => { answerList = resolve; });
+    const leaving = store.leave();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.state.listGate).toBeNull();
+    expect(await store.open("kite")).toBe(true);
+    answerList({ status: 503, body: { error: "project_list_failed", detail: "Old request failed" } });
+    expect(await leaving).toBe(false);
+    expect([currentProjectId(), useProjects.getState().problem, useProjects.getState().again]).toEqual(["kite", null, null]);
+  });
+
+  it("keeps the project when takeSaved reports it missing before manual close checks its active work", async () => {
+    const fake = service({ sea: project("sea", { settings: saved }) });
+    const store = useProjects.getState();
+    await store.open("sea");
+    fake.state.running.sea = 1;
+    expect(useCreate.getState().tasks).toEqual([]);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    let answerList!: (error: ServiceError | null) => void;
+    let answerProject!: (value: Project | ServiceError) => void;
+    const listReply = new Promise<ServiceError | null>((resolve) => { answerList = resolve; });
+    const projectReply = new Promise<Project | ServiceError>((resolve) => { answerProject = resolve; });
+    const missing = { status: 404, body: { error: "project_not_found", detail: "missing sea" } };
+    try {
+      await act(async () => root.render(createElement(Fragment, null, createElement(ProjectChip), createElement(ProjectBars))));
+      fake.state.listGate = listReply;
+      let leaving!: Promise<boolean>;
+      await act(async () => {
+        leaving = store.leave();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(fake.state.listGate).toBeNull();
+
+      fake.state.projectRead = projectReply;
+      await act(async () => window.dispatchEvent(new CustomEvent(PROJECT_CHANGED, {
+        detail: { changed: "project", pid: "sea", rev: 8, by: "window:other" },
+      })));
+      expect(fake.state.projectRead).toBeNull();
+      fake.state.broken.sea = missing;
+      await act(async () => answerProject(missing));
+      expect([useProjects.getState().current?.id, currentProjectId(), localStorage.getItem("art-studio:project"), useProjects.getState().lost])
+        .toEqual(["sea", "sea", "sea", null]);
+
+      await act(async () => {
+        answerList(null);
+        expect(await leaving).toBe(false);
+      });
+      expect([currentProjectId(), useProjects.getState().lost]).toEqual(["sea", null]);
+      expect(host.querySelector('.pj-bar[role="status"]')?.textContent).toBe(i18n.t("projects.leaveRunning", { name: "Project sea", count: 1 }));
+
+      fake.state.running.sea = 0;
+      await act(async () => store.takeSaved());
+      expect(currentProjectId()).toBeNull();
+      expect(useProjects.getState().lost?.detail).toContain("project_not_found");
+    } finally {
+      fake.state.running.sea = 0;
+      await act(async () => {
+        answerList(null);
+        answerProject(missing);
+        root.unmount();
+      });
+    }
+  });
+
+  it.each([
+    { reply: "saved", next: "outside" },
+    { reply: "missing", next: "outside" },
+    { reply: "saved", next: "kite" },
+    { reply: "missing", next: "kite" },
+    { reply: "saved", next: "held edit" },
+    { reply: "missing", next: "held edit" },
+  ] as const)("ignores late takeSaved ($reply) after moving to $next", async ({ reply, next }) => {
+    const fake = service({ sea: project("sea", { settings: saved }), kite: project("kite", { settings: saved }) });
+    const store = useProjects.getState();
+    await store.open("sea");
+    let answerList!: (error: ServiceError | null) => void;
+    fake.state.listGate = new Promise((resolve) => { answerList = resolve; });
+    const leaving = store.leave();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.state.listGate).toBeNull();
+    let answerProject!: (value: Project | ServiceError) => void;
+    fake.state.projectRead = new Promise((resolve) => { answerProject = resolve; });
+    const taking = store.takeSaved();
+    expect(fake.state.projectRead).toBeNull();
+    if (next === "held edit") {
+      store.holdSaves(true);
+      useCreate.getState().set({ prompt: "held edit" });
+    }
+    answerList(null);
+    expect(await leaving).toBe(next !== "held edit");
+    if (next === "kite") expect(await store.open("kite")).toBe(true);
+    const prompt = useCreate.getState().prompt;
+    const pid = next === "kite" ? "kite" : next === "held edit" ? "sea" : null;
+    answerProject(reply === "missing"
+      ? { status: 404, body: { error: "project_not_found", detail: "missing sea" } }
+      : project("sea", { revision: 8, settings: { ...saved, form: { ...saved.form, prompt: "stale prompt" } } }));
+    await taking;
+    const { current, problem, again, lost } = useProjects.getState();
+    expect([current?.id ?? null, currentProjectId(), localStorage.getItem("art-studio:project")]).toEqual([pid, pid, pid]);
+    expect([useCreate.getState().prompt, problem, again, lost]).toEqual([prompt, null, null, null]);
   });
 
   it("raises no conflict while Home holds the saves, and takes the version saved elsewhere when Home lets go with nothing typed there", async () => {
@@ -780,6 +1177,7 @@ describe("the open project", () => {
     const fake = service({ x1: project("x1", { settings: saved }) });
     await useProjects.getState().open("x1");
     fake.state.broken.x1 = { status: 500, body: { error: "project_bad_json", detail: "project.json is not JSON" } };
+    fake.state.brokenRows.x1 = { code: "project_bad_json", detail: "project.json is not JSON" };
     useCreate.getState().set({ prompt: "work in a damaged project" });
     await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
     expect(useProjects.getState().status).toBe("failed");
@@ -787,11 +1185,82 @@ describe("the open project", () => {
     expect([useProjects.getState().status, useProjects.getState().problem]).toEqual(["failed", "project.json is not JSON (project_bad_json)"]);
     expect(await useProjects.getState().leave()).toBe(false);
     expect(await useProjects.getState().leaveUnsaved()).toBe(true);
+    expect(fake.calls.filter((call) => call.path === "/jobs").map((call) => call.method)).toEqual(["GET"]);
     const { current, status, lost } = useProjects.getState();
     expect([current, status, lost?.detail, lost?.draft?.prompt]).toEqual([null, "saved", "project.json is not JSON (project_bad_json)", "work in a damaged project"]);
     expect(await useProjects.getState().createProject("fresh")).toBe(true);
     expect(useProjects.getState().current?.name).toBe("fresh");
     useProjects.getState().set({ lost: null });
+  });
+
+  it.each(["broken", "missing"] as const)("retries saved leave when the %s list row is restored", async (row) => {
+    const fake = service({ sea: project("sea", { settings: saved }) });
+    const store = useProjects.getState();
+    await store.open("sea");
+    if (row === "broken") fake.state.brokenRows.sea = { code: "project_bad_json", detail: "project.json is not JSON" };
+    else fake.state.missingRows.add("sea");
+    try {
+      expect(await store.leave()).toBe(false);
+      expect(currentProjectId()).toBe("sea");
+      expect(useProjects.getState().problem).toContain(row === "broken" ? "project_bad_json" : "project_not_found");
+    } finally {
+      delete fake.state.brokenRows.sea;
+      fake.state.missingRows.delete("sea");
+    }
+    expect(await store.leave()).toBe(true);
+    expect([currentProjectId(), useProjects.getState().lost]).toEqual([null, null]);
+  });
+
+  it.each(["broken", "missing"] as const)("checks actual jobs before leaving a %s project without saving", async (row) => {
+    const fake = service({ sea: project("sea", { settings: saved }), kite: project("kite") });
+    const store = useProjects.getState();
+    await store.open("sea");
+    fake.state.refuse = { status: 507, body: { error: "project_write_failed", detail: "disk is full" } };
+    useCreate.getState().set({ prompt: "draft to keep" });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(useProjects.getState().status).toBe("failed");
+    if (row === "broken") fake.state.brokenRows.sea = { code: "project_bad_json", detail: "project.json is not JSON" };
+    else fake.state.missingRows.add("sea");
+
+    const sea = { project: "sea" };
+    fake.state.jobs = [
+      { status: "queued", info: sea }, { status: "running", info: sea },
+      { status: "done", info: sea }, { status: "running", info: { project: "kite" } },
+    ];
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      expect(useCreate.getState().tasks).toEqual([]);
+      expect(await store.leaveUnsaved()).toBe(false);
+      expect([currentProjectId(), useProjects.getState().lost]).toEqual(["sea", null]);
+      expect(useProjects.getState().notice).toEqual({ key: "projects.leaveRunning", values: { name: "Project sea", count: 2 } });
+
+      fake.state.jobsError = { status: 503, body: { error: "jobs_unavailable", detail: "Jobs are unavailable" } };
+      expect(await store.leaveUnsaved()).toBe(false);
+      const { problem, again, lost } = useProjects.getState();
+      expect([currentProjectId(), lost]).toEqual(["sea", null]);
+      expect(problem).toContain("jobs_unavailable");
+      expect(again).not.toBeNull();
+
+      fake.state.jobsError = null;
+      fake.state.jobs = fake.state.jobs.slice(2);
+      useCreate.getState().set({ prompt: "updated unsaved draft" });
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+      expect(useProjects.getState().status).toBe("failed");
+      await act(async () => root.render(createElement(ProjectBars)));
+      const queueAlert = [...host.querySelectorAll('[role="alert"]')].find((bar) => bar.textContent?.includes("jobs_unavailable"));
+      const retry = [...(queueAlert?.querySelectorAll("button") ?? [])].find((button) => button.textContent === i18n.t("projects.save.retry"));
+      expect(retry).toBeDefined();
+      const beforeRetry = fake.calls.length;
+      await act(async () => retry?.click());
+      expect(fake.calls.slice(beforeRetry).filter((call) => call.path === "/jobs").map((call) => call.method)).toEqual(["GET"]);
+      expect([currentProjectId(), useProjects.getState().lost?.draft?.prompt]).toEqual([null, "updated unsaved draft"]);
+    } finally {
+      await act(async () => root.unmount());
+      delete fake.state.brokenRows.sea;
+      fake.state.missingRows.delete("sea");
+      fake.state.refuse = null;
+    }
   });
 });
 

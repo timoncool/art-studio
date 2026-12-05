@@ -25,9 +25,9 @@ type Item =
 /** Ctrl+P: the projects whose pictures are being made, then the recent ones; typed text narrows the list, the arrows and Enter pick. */
 export default function ProjectSwitcher() {
   const { t } = useTranslation();
-  const projects = useProjects((s) => s.projects);
+  const projects = useProjects((s) => s.switcherProjects);
   const current = useProjects((s) => s.current);
-  const listError = useProjects((s) => s.listError);
+  const listError = useProjects((s) => s.switcherError);
   const tasks = useCreate((s) => s.tasks);
   const setSection = useStore((s) => s.setSection);
   const [query, setQuery] = useState("");
@@ -42,7 +42,7 @@ export default function ProjectSwitcher() {
   useEscapeLayer(close);
   useEffect(() => {
     input.current?.focus();
-    void useProjects.getState().refresh();
+    void useProjects.getState().refreshSwitcher();
   }, []);
   const items = useMemo((): Item[] => {
     const rows = switcherRows(projects, query).map((row): Item => ({ kind: "project", row }));
