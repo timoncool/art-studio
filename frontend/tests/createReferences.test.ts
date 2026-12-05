@@ -1,5 +1,9 @@
+import { act, createElement, createRef } from "react";
+import { createRoot } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ModelCard, Recipe } from "../src/lib/art";
+import type { ModelCard, Recipe, Work } from "../src/lib/art";
 import { SECTIONS } from "../src/components/create/sections";
 import { useCreate } from "../src/components/create/createStore";
 import {
@@ -8,8 +12,12 @@ import {
 } from "../src/components/create/sections/references/logic";
 import { art } from "../src/lib/art";
 import { useSwitchNotice } from "../src/components/create/modelSwitch";
-import { addFiles, addReference, copyTag, recallWork } from "../src/components/create/sections/references/actions";
-import { cutTo, keepFirst, move, recallRefs, remove, clear, undoRemoval, UNDO_MS, switchOffAll, toggle, useReferences } from "../src/components/create/sections/references/store";
+import { addFiles, addReference, copyTag, recallWork, WORK_TYPE } from "../src/components/create/sections/references/actions";
+import ReferencesBody from "../src/components/create/sections/references/Body";
+import ReferencesHost from "../src/components/create/sections/references/Host";
+import { cutTo, keepFirst, move, recallRefs, remove, clear, undoRemoval, UNDO_MS, switchOffAll, toggle, urlOf, useReferences } from "../src/components/create/sections/references/store";
+import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
+import en from "../src/locales/en.json";
 
 const slot = (id: string, change: Partial<Slot> = {}): Slot => ({
   id, source: { work: `w-${id}` }, width: 1000, height: 1000, enabled: true, meaning: "none", crop: null, pad: null, offer: false,
@@ -409,6 +417,425 @@ describe("what the person is told when a reference fails", () => {
 
   it("draws a reference that is on its way quietly", () => {
     expect(problemList([slot("a", { sent: { state: "pending" } })], 4, "")[0].quiet).toBe(true);
+  });
+});
+
+describe("a work dropped on a reference slot", () => {
+  const card = model("flux3-klein", 2);
+  const sizeChoice = { aspect: "1:1", budget: 0.5, exactSize: { width: 768, height: 768 } };
+  const makeWork = (id: string): Work => ({
+    id, created_at: 0, file: `${id}.png`, width: 1024, height: 1024, recipe: { model: card.id, prompt: "" },
+    prompt: "", operation: "create", favorite: false, disliked: false,
+    origin: { engine: "mock", engine_version: "1", model: card.id, family: card.family, place: "local", seed: 1, settings: {} },
+    timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 },
+  });
+  const mockWork = () => vi.spyOn(art, "work").mockImplementation(async (id) => makeWork(id));
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => { resolve = done; });
+    return { promise, resolve };
+  }
+
+  let previousForm: ReturnType<typeof useCreate.getState>;
+  let previousProject: string | null;
+  let mount: HTMLDivElement;
+  let root: ReturnType<typeof createRoot> | undefined;
+  let first: Slot;
+  let second: Slot;
+  let work: ReturnType<typeof mockWork>;
+
+  beforeEach(() => {
+    previousForm = useCreate.getState();
+    previousProject = currentProjectId();
+    useCreate.setState(useCreate.getInitialState(), true);
+    useCreate.setState({ models: [card], modelId: card.id, prompt: "@1 next to @2", ...sizeChoice });
+    first = slot("first");
+    second = slot("second", { meaning: "object" });
+    useReferences.setState({ slots: [first, second], undo: null });
+    work = mockWork();
+    vi.mocked(fetch).mockImplementation(async () => new Response("image"));
+    vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ width: 1024, height: 1024, close: vi.fn() }));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((callback) => callback(new Blob(["crop"])));
+    vi.spyOn(art, "addInput").mockResolvedValue({ id: "cropped", width: 980, height: 1000 });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    mount = document.body.appendChild(document.createElement("div"));
+  });
+
+  afterEach(() => {
+    if (root) act(() => root?.unmount());
+    root = undefined;
+    mount.remove();
+    useCreate.setState(previousForm, true);
+    useReferences.setState({ undo: null });
+    setCurrentProjectId(previousProject);
+    vi.useRealTimers();
+  });
+
+  async function renderReferences(activeModel = card) {
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+    const box = createRef<HTMLTextAreaElement>();
+    const outerDrop = vi.fn();
+    const view = createRoot(mount);
+    root = view;
+    act(() => view.render(createElement(I18nextProvider, { i18n },
+      createElement("div", { onDrop: outerDrop },
+        createElement(ReferencesBody, { model: activeModel }),
+        createElement("div", { className: "cr-composer" },
+          createElement("textarea", { ref: box }),
+          createElement(ReferencesHost, { box, model: activeModel }),
+        ),
+      ),
+    )));
+    return outerDrop;
+  }
+
+  function drop(surface: "card" | "chip", id: string) {
+    const selector = surface === "card" ? ".cr-ref-list li:nth-child(2) img" : ".cr-ref-strip li:nth-child(2) img";
+    const target = mount.querySelector(selector)!;
+    expect(target.closest("[data-reference-slot]")?.getAttribute("data-reference-slot")).toBe(second.id);
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: {
+      types: [WORK_TYPE], items: [], files: [], getData: (type: string) => type === WORK_TYPE ? id : "",
+    } });
+    target.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  }
+
+  const currentSlot = () => useReferences.getState().slots[1];
+  const notice = () => mount.querySelector(".cr-ref-notice");
+  const undoButton = () => mount.querySelector<HTMLButtonElement>(".cr-ref-notice button.cr-link");
+  const ready = (id: string) => expect(currentSlot().sent).toEqual({ state: "ready", ref: { work: id } });
+  const key = (name: string, shiftKey = false) => new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true });
+
+  it.each(["card", "chip"] as const)("replaces the second %s in order without recalling the form", async (surface) => {
+    const outerDrop = await renderReferences();
+    const chip = mount.querySelector<HTMLButtonElement>(".cr-ref-strip li:nth-child(2) button")!;
+    act(() => chip.focus());
+    const firstLoad = deferred<Work>();
+    work.mockReturnValueOnce(firstLoad.promise);
+    await act(async () => {
+      drop(surface, "old-drop");
+      try {
+        await vi.waitFor(() => expect(work).toHaveBeenCalledExactlyOnceWith("old-drop"));
+        expect(currentSlot()).toBe(second);
+        drop(surface, "new-drop");
+        await Promise.resolve();
+        expect(work).toHaveBeenCalledExactlyOnceWith("old-drop");
+      } finally {
+        firstLoad.resolve(makeWork("old-drop"));
+      }
+      await vi.waitFor(() => ready("new-drop"));
+    });
+    expect(outerDrop).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(chip);
+    expect(chip.querySelector("img")?.getAttribute("src")).toBe(urlOf({ work: "new-drop" }));
+    expect(useReferences.getState().slots[0]).toBe(first);
+    expect(currentSlot()).toMatchObject({ id: second.id, source: { work: "new-drop" }, meaning: "object", enabled: true, crop: null });
+    expect(useCreate.getState()).toMatchObject({ prompt: "@1 next to @2", ...sizeChoice });
+  });
+
+  it.each(["timer", "blur", "close", "failed-read", "failed-render"] as const)("protects the keyboard draft across replacement: %s", async (exercise) => {
+    const outerDrop = await renderReferences();
+    vi.useFakeTimers();
+    const secondCard = mount.querySelector(".cr-ref-list li:nth-child(2)")!;
+    const toggleCrop = secondCard.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    act(() => toggleCrop.click());
+    const frame = secondCard.querySelector<HTMLElement>(".cr-ref-frame")!;
+    act(() => {
+      frame.focus();
+      frame.dispatchEvent(key("ArrowLeft", true));
+    });
+    expect(frame.querySelector<HTMLElement>(".cr-ref-box")?.style.width).toBe("98%");
+    expect(currentSlot().crop).toBeNull();
+    if (exercise === "failed-read") vi.mocked(fetch).mockResolvedValueOnce(new Response("gone", { status: 404 }));
+    if (exercise === "failed-render") {
+      vi.mocked(createImageBitmap).mockResolvedValueOnce({ width: 4000, height: 3000, close: vi.fn() } as unknown as ImageBitmap);
+      vi.mocked(HTMLCanvasElement.prototype.toBlob).mockImplementationOnce((callback) => callback(null));
+    }
+    const failure = exercise === "failed-read" ? "picture_gone" : exercise === "failed-render" ? "canvas_not_encoded" : null;
+    await act(async () => {
+      drop(exercise === "failed-render" ? "chip" : "card", "replacement");
+      if (failure) await vi.waitFor(() => expect(useReferences.getState().notice?.values?.code).toBe(failure));
+      else await vi.waitFor(() => ready("replacement"));
+    });
+    expect(outerDrop).not.toHaveBeenCalled();
+    expect(secondCard.querySelector(".cr-ref-frame")).toBe(frame);
+    expect(document.activeElement).toBe(frame);
+    expect(frame.querySelector<HTMLElement>(".cr-ref-box")?.style.width).toBe(failure ? "98%" : "100%");
+    if (exercise === "blur") act(() => frame.blur());
+    if (exercise === "close") act(() => toggleCrop.click());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+      if (failure) await vi.waitFor(() => expect(currentSlot().sent).toEqual({ state: "ready", ref: { input: "cropped" } }));
+    });
+    if (failure) {
+      expect(currentSlot()).toMatchObject({ source: second.source, crop: { x: 0, y: 0, w: 0.98, h: 1 } });
+      expect(fetch).toHaveBeenLastCalledWith(urlOf(second.source));
+    } else {
+      expect(currentSlot().crop).toBeNull();
+      ready("replacement");
+    }
+  });
+
+  it.each([
+    ["Enter", false], ["Enter", true], ["blur", false], ["blur", true],
+  ] as const)("cancels a held pointer on %s (moves after reset: %s)", async (reset, moves) => {
+    await renderReferences();
+    vi.useFakeTimers();
+    const secondCard = mount.querySelector(".cr-ref-list li:nth-child(2)")!;
+    const toggleCrop = secondCard.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    act(() => toggleCrop.click());
+    const frame = secondCard.querySelector<HTMLElement>(".cr-ref-frame")!;
+    const width = () => frame.querySelector<HTMLElement>(".cr-ref-box")?.style.width;
+    vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+    Object.defineProperty(frame, "setPointerCapture", { value: vi.fn() });
+    const pointer = (type: string, pointerId: number, point: number) =>
+      act(() => { frame.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId, clientX: point, clientY: point })); });
+    act(() => frame.focus());
+    pointer("pointerdown", 1, 25);
+    pointer("pointermove", 1, 75);
+    expect(width()).toBe("50%");
+    await act(async () => {
+      drop("card", "replacement");
+      await vi.waitFor(() => ready("replacement"));
+    });
+    expect(secondCard.querySelector(".cr-ref-frame")).toBe(frame);
+    expect(document.activeElement).toBe(frame);
+    pointer("pointermove", 1, 76);
+    pointer("pointerup", 1, 76);
+    expect(width()).toBe("100%");
+    expect(currentSlot().crop).toBeNull();
+    pointer("pointerdown", 2, 25);
+    pointer("pointermove", 2, 75);
+    expect(width()).toBe("50%");
+    act(() => {
+      if (reset === "Enter") frame.dispatchEvent(key("Enter"));
+      else toggleCrop.focus();
+    });
+    expect(width()).toBe("100%");
+    act(() => {
+      frame.focus();
+      frame.dispatchEvent(key("ArrowLeft", true));
+    });
+    expect(width()).toBe("98%");
+    if (moves) {
+      pointer("pointermove", 2, 76);
+      expect(width()).toBe("98%");
+    }
+    pointer("pointerup", 2, moves ? 76 : 75);
+    expect(width()).toBe("98%");
+    expect(currentSlot().crop).toBeNull();
+    await act(async () => {
+      if (reset === "Enter") frame.dispatchEvent(key("Enter"));
+      else await vi.advanceTimersByTimeAsync(600);
+      await vi.waitFor(() => expect(currentSlot().sent).toEqual({ state: "ready", ref: { input: "cropped" } }));
+    });
+    expect(currentSlot().crop).toEqual({ x: 0, y: 0, w: 0.98, h: 1 });
+    pointer("pointerdown", 3, 25);
+    pointer("pointermove", 3, 75);
+    expect(width()).toBe("50%");
+    pointer("pointerup", 3, 75);
+    expect(currentSlot().crop).toEqual({ x: 0.25, y: 0.25, w: 0.5, h: 0.5 });
+    await act(async () => {
+      await vi.waitFor(() => expect(currentSlot().sent).toEqual({ state: "ready", ref: { input: "cropped" } }));
+    });
+    expect(fetch).toHaveBeenLastCalledWith(urlOf({ work: "replacement" }));
+  });
+
+  it.each(["error-expires", "retry-expires", "retry-undo", "undo"] as const)("keeps the removal deadline: %s", async (exercise) => {
+    const originalPrompt = "@1 next to @2 and @3";
+    const threeReferenceModel = model(card.id, 3);
+    useCreate.setState({ models: [threeReferenceModel], prompt: originalPrompt });
+    const removed = slot("removed");
+    useReferences.setState({ slots: [removed, first, second] });
+    await renderReferences(threeReferenceModel);
+    vi.useFakeTimers();
+    const deadline = Date.now() + UNDO_MS;
+    act(() => remove(removed.id));
+    const undo = useReferences.getState().undo;
+    expect(undoButton()?.textContent).toBe("Undo");
+    expect(useCreate.getState().prompt).toBe("@0 next to @1 and @2");
+    expect(currentSlot()).toBe(second);
+
+    if (exercise !== "undo") {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(UNDO_MS - (exercise === "error-expires" ? 10 : 1000));
+        vi.mocked(fetch).mockResolvedValueOnce(new Response("gone", { status: 404 }));
+        drop("chip", "replacement");
+        await vi.waitFor(() => expect(useReferences.getState().notice?.values?.code).toBe("picture_gone"), { interval: 1 });
+      });
+      expect(currentSlot()).toBe(second);
+      expect(useReferences.getState().undo).toBe(undo);
+      expect(undoButton()?.textContent).toBe("Undo");
+      expect(notice()?.textContent).toContain("picture_gone");
+    }
+    if (exercise === "error-expires") {
+      act(() => { vi.advanceTimersByTime(deadline - Date.now()); });
+      expect(useReferences.getState().undo).toBeNull();
+      expect(undoButton()).toBeNull();
+      expect(notice()?.textContent).toContain("picture_gone");
+    }
+    await act(async () => {
+      drop("chip", "replacement");
+      await vi.waitFor(() => ready("replacement"), { interval: 1 });
+    });
+    const replaced = currentSlot();
+    if (exercise === "error-expires") {
+      expect(useReferences.getState().undo).toBeNull();
+      expect(notice()).toBeNull();
+      return;
+    }
+    expect(useReferences.getState().undo).toBe(undo);
+    expect(notice()?.textContent).toContain("References removed: 1.");
+    if (exercise === "retry-expires") {
+      act(() => { vi.advanceTimersByTime(deadline - Date.now() - 1); });
+      expect(undoButton()?.textContent).toBe("Undo");
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(useReferences.getState().undo).toBeNull();
+      expect(notice()).toBeNull();
+      expect(currentSlot()).toBe(replaced);
+      expect(useCreate.getState().prompt).toBe("@0 next to @1 and @2");
+    } else {
+      act(() => undoButton()!.click());
+      expect(useReferences.getState().slots).toEqual([removed, first, replaced]);
+      expect(mount.querySelector(".cr-ref-strip li:nth-child(3) b")?.textContent).toBe("@3");
+      expect(mount.querySelector(".cr-ref-strip li:nth-child(3) img")?.getAttribute("src")).toBe(urlOf({ work: "replacement" }));
+      expect(useCreate.getState().prompt).toBe(originalPrompt);
+      expect(notice()).toBeNull();
+    }
+  });
+
+  it.each(["before-form", "after-form", "limit", "failed-render", "same-project"] as const)("checks the project at completion: %s", async (phase) => {
+    setCurrentProjectId("project-a");
+    const loading = deferred<Blob | null>();
+    vi.mocked(createImageBitmap).mockResolvedValue({ width: 4000, height: 3000, close: vi.fn() } as unknown as ImageBitmap);
+    const encode = vi.mocked(HTMLCanvasElement.prototype.toBlob);
+    encode.mockImplementationOnce((callback) => { void loading.promise.then(callback); });
+    const replacing = addReference("replacement", second.id);
+    try {
+      await vi.waitFor(() => expect(encode).toHaveBeenCalledOnce());
+    } catch (problem) {
+      loading.resolve(null);
+      await replacing;
+      throw problem;
+    }
+    const queued = phase === "before-form" ? addReference("queued", second.id) : undefined;
+
+    if (phase !== "same-project") setCurrentProjectId("project-b");
+    if (phase === "after-form" || phase === "failed-render" || phase === "same-project") {
+      useReferences.setState({ slots: [slot("different-slot")] });
+    }
+    if (phase === "limit") {
+      const reducedModel = model(card.id, 1);
+      useCreate.setState({ models: [reducedModel] });
+    }
+    const otherNotice = { key: "create.refs.notCopied" as const, values: { tag: "@1", code: "clipboard_denied" } };
+    useReferences.setState({ notice: otherNotice });
+    const slots = useReferences.getState().slots;
+    loading.resolve(phase === "failed-render" ? null : new Blob(["replacement"]));
+    await replacing;
+    await queued;
+    expect(work).toHaveBeenCalledExactlyOnceWith("replacement");
+    expect(useReferences.getState().slots).toBe(slots);
+    if (phase === "same-project") {
+      expect(art.addInput).toHaveBeenCalledOnce();
+      expect(useReferences.getState().notice).toMatchObject({ key: "create.refs.notKept", values: { code: "reference_slot_missing" } });
+    } else {
+      expect(art.addInput).not.toHaveBeenCalled();
+      expect(useReferences.getState().notice).toBe(otherNotice);
+    }
+  });
+
+  it("rechecks the reference limit after upload without changing projects", async () => {
+    const loading = deferred<Awaited<ReturnType<typeof art.addInput>>>();
+    vi.mocked(createImageBitmap).mockResolvedValue({ width: 4000, height: 3000, close: vi.fn() } as unknown as ImageBitmap);
+    vi.mocked(art.addInput).mockReturnValueOnce(loading.promise);
+    const slots = useReferences.getState().slots;
+    const replacing = addReference("replacement", second.id);
+    try {
+      await vi.waitFor(() => expect(art.addInput).toHaveBeenCalledOnce());
+      useCreate.setState({ models: [model(card.id, 1)] });
+    } finally {
+      loading.resolve({ id: "replacement-input", width: 1182, height: 886 });
+      await replacing;
+    }
+    expect(useReferences.getState().slots).toBe(slots);
+    expect(useReferences.getState().notice).toEqual({
+      key: "create.refs.limit.full", values: { limit: 1 }, replacementSlot: second.id,
+    });
+  });
+
+  it("keeps the later missing work ID visible until a successful retry on that slot", async () => {
+    const outerDrop = await renderReferences();
+    const loading = deferred<Work>();
+    work.mockReturnValueOnce(loading.promise);
+    await act(async () => {
+      drop("chip", "replacement");
+      try {
+        await vi.waitFor(() => expect(work).toHaveBeenCalledExactlyOnceWith("replacement"));
+        drop("chip", "");
+      } finally {
+        loading.resolve(makeWork("replacement"));
+      }
+      await vi.waitFor(() => {
+        ready("replacement");
+        expect(useReferences.getState().notice?.values?.code).toBe("work_id_missing");
+      });
+    });
+    expect(notice()?.textContent).toContain("work_id_missing");
+    expect(work).toHaveBeenCalledExactlyOnceWith("replacement");
+
+    await act(async () => {
+      drop("chip", "retry");
+      await vi.waitFor(() => ready("retry"));
+    });
+    expect(notice()).toBeNull();
+    expect(outerDrop).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("preserves an independent clipboard error during a retry (Undo: %s)", async (withUndo) => {
+    await renderReferences();
+    vi.useFakeTimers();
+    if (withUndo) {
+      const removed = slot("removed");
+      act(() => {
+        useReferences.setState({ slots: [removed, first, second] });
+        remove(removed.id);
+      });
+    }
+    const undo = useReferences.getState().undo;
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("gone", { status: 404 }));
+    await act(async () => { await addReference("replacement", second.id); });
+    expect(notice()?.textContent).toContain("picture_gone");
+
+    const loading = deferred<Work>();
+    work.mockReturnValueOnce(loading.promise);
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("clipboard_denied")) } });
+    await act(async () => {
+      const replacing = addReference("replacement", second.id);
+      let clipboardError;
+      try {
+        await vi.waitFor(() => expect(work).toHaveBeenCalledTimes(2));
+        await copyTag(1);
+        clipboardError = useReferences.getState().notice;
+        expect(clipboardError?.key).toBe("create.refs.notCopied");
+      } finally {
+        loading.resolve(makeWork("replacement"));
+      }
+      await replacing;
+      expect(useReferences.getState().notice).toBe(clipboardError);
+    });
+    ready("replacement");
+    expect(useReferences.getState().undo).toBe(undo);
+    expect(notice()?.textContent).toContain("clipboard_denied");
+    if (withUndo) {
+      expect(undoButton()?.textContent).toBe("Undo");
+      act(() => { vi.advanceTimersByTime(UNDO_MS); });
+      expect(undoButton()).toBeNull();
+      expect(notice()?.textContent).toContain("clipboard_denied");
+    }
   });
 });
 

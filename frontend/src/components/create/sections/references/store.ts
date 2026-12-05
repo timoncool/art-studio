@@ -1,15 +1,18 @@
 import { create } from "zustand";
 import { art, type ModelCard, type PictureRef, type Size } from "../../../../lib/art";
+import { currentProjectVersion } from "../../../projects/current";
 import { useCreate } from "../../createStore";
 import type { SwitchChange, SwitchLine, Words } from "../../sections";
 import { bitmapOf, rendered } from "./image";
-import { codeOf, cutCount, followLimit, limitOf, moved, orderMap, renderPlan, renumbered, unworded, type Detail, type Layout, type Meaning, type Rect, type Slot } from "./logic";
+import { addVerdict, codeOf, cutCount, followLimit, limitOf, moved, orderMap, PictureError, renderPlan, renumbered, unworded, type Detail, type Layout, type Meaning, type Rect, type Slot } from "./logic";
+
+type Notice = Words & { replacementSlot?: string };
 
 type State = {
   slots: Slot[];
   detail: Detail;
   /** What the person should know about the last change of the slots (a cut after a model switch, a refused file). */
-  notice: Words | null;
+  notice: Notice | null;
   /** Slots taken away a moment ago, with the places they had; null when there is nothing to take back. */
   undo: { removed: { at: number; slot: Slot }[]; token: number; promptBefore: string; promptAfter: string } | null;
 };
@@ -35,6 +38,11 @@ function patch(id: string, change: Partial<Slot>) {
 
 export const urlOf = (source: PictureRef): string => (source.work ? art.fileUrl(source.work) : art.inputUrl(source.input ?? ""));
 
+async function keepRendered(png: Blob): Promise<PictureRef> {
+  const input = await art.addInput(png);
+  return { input: input.id };
+}
+
 /** Makes the picture of a slot ready for the model: as it is, or drawn again (cropped, with margins, reduced) and kept as an input. */
 export async function prepare(id: string): Promise<void> {
   let slot = state().slots.find((one) => one.id === id);
@@ -55,8 +63,7 @@ export async function prepare(id: string): Promise<void> {
     const plan = renderPlan(slot, state().detail);
     let ref: PictureRef = slot.source;
     if (plan.kind === "render") {
-      const input = await art.addInput(await rendered(await bitmapOf(urlOf(slot.source)), plan));
-      ref = { input: input.id };
+      ref = await keepRendered(await rendered(await bitmapOf(urlOf(slot.source)), plan));
     }
     if (asked.get(id) === ask) patch(id, { sent: { state: "ready", ref } });
   } catch (problem) {
@@ -65,11 +72,15 @@ export async function prepare(id: string): Promise<void> {
   }
 }
 
-function open(source: PictureRef, size: Size, offer: boolean): Slot {
-  const slot: Slot = {
-    id: `ref-${++counter}`, source, width: size.width, height: size.height, enabled: true, meaning: "none", crop: null, pad: null, offer,
+function newSlot(id: string, source: PictureRef, size: Size, offer: boolean): Slot {
+  return {
+    id, source, width: size.width, height: size.height, enabled: true, meaning: "none", crop: null, pad: null, offer,
     sent: { state: "pending" },
   };
+}
+
+function open(source: PictureRef, size: Size, offer: boolean): Slot {
+  const slot = newSlot(`ref-${++counter}`, source, size, offer);
   useReferences.setState((now) => ({ slots: [...now.slots, slot], notice: null, undo: null }));
   void prepare(slot.id);
   return slot;
@@ -79,6 +90,61 @@ function open(source: PictureRef, size: Size, offer: boolean): Slot {
 export async function addWork(work: string, offer = false): Promise<Slot> {
   const found = await art.work(work);
   return open({ work }, { width: found.width, height: found.height }, offer);
+}
+
+export function refusesAdd(target?: Slot): boolean {
+  const form = useCreate.getState();
+  const model = form.models.find((card) => card.id === form.modelId);
+  // A disabled slot stays disabled, so replacement needs support but no capacity.
+  const used = target?.enabled === false ? [] : state().slots.filter((slot) => slot !== target);
+  const why = addVerdict(model, used);
+  if (why) setNotice(target ? { ...why, replacementSlot: target.id } : why);
+  return why !== null;
+}
+
+function replacementTarget(id: string): Slot {
+  const target = state().slots.find((slot) => slot.id === id);
+  if (!target) throw new PictureError("reference_slot_missing");
+  return target;
+}
+
+export async function replaceWork(id: string, work: string, project: number): Promise<void> {
+  if (currentProjectVersion() !== project || refusesAdd(replacementTarget(id))) return;
+  await art.work(work);
+  if (currentProjectVersion() !== project) return;
+  const source = { work };
+  const bitmap = await bitmapOf(urlOf(source));
+  try {
+    const slot = newSlot(id, source, bitmap, false);
+    let detail: Detail;
+    let ref: PictureRef;
+    do {
+      if (currentProjectVersion() !== project) return;
+      detail = state().detail;
+      const plan = renderPlan(slot, detail);
+      ref = source;
+      if (plan.kind === "render") {
+        const png = await rendered(bitmap, plan);
+        if (currentProjectVersion() !== project) return;
+        ref = await keepRendered(png);
+      }
+    } while (detail !== state().detail);
+
+    if (currentProjectVersion() !== project) return;
+    const target = replacementTarget(id);
+    if (refusesAdd(target)) return;
+    const replacement: Slot = {
+      ...slot, enabled: target.enabled, autoOff: target.autoOff, meaning: target.meaning, sent: { state: "ready", ref },
+    };
+    // Results from the old picture must not publish under the retained slot ID.
+    asked.delete(id);
+    useReferences.setState((now) => ({
+      slots: now.slots.map((one) => one === target ? replacement : one),
+      notice: now.notice?.replacementSlot !== id ? now.notice : now.undo ? removalNotice(now.undo.removed.length) : null,
+    }));
+  } finally {
+    bitmap.close();
+  }
 }
 
 /** Adds a picture given as a file; anything that is not a picture is refused with words. */
@@ -96,13 +162,17 @@ export async function addFile(file: Blob): Promise<Slot | null> {
   }
 }
 
-export function setNotice(notice: Words): void {
+export function setNotice(notice: Notice): void {
   useReferences.setState({ notice });
 }
 
-export function noticeNotKept(problem: unknown): void {
-  useReferences.setState({ notice: { key: "create.refs.notKept", values: { code: codeOf(problem, "add_failed") } } });
+export function noticeNotKept(problem: unknown, replacementSlot?: string): void {
+  const notice: Words = { key: "create.refs.notKept", values: { code: codeOf(problem, "add_failed") } };
+  setNotice(replacementSlot === undefined ? notice : { ...notice, replacementSlot });
 }
+
+const REMOVAL_NOTICE = "create.refs.removed";
+const removalNotice = (count: number): Words => ({ key: REMOVAL_NOTICE, values: { count } });
 
 function takeAway(ids: string[]): void {
   const before = state().slots;
@@ -112,11 +182,13 @@ function takeAway(ids: string[]): void {
   const token = ++counter;
   const after = before.filter((slot) => !ids.includes(slot.id));
   const promptBefore = useCreate.getState().prompt;
-  useReferences.setState({ slots: after, notice: { key: "create.refs.removed", values: { count: removed.length } } });
+  useReferences.setState({ slots: after, notice: removalNotice(removed.length) });
   renumberPrompt(before, after);
   useReferences.setState({ undo: { removed, token, promptBefore, promptAfter: useCreate.getState().prompt } });
   setTimeout(() => {
-    if (state().undo?.token === token) useReferences.setState({ undo: null, notice: null });
+    const { undo, notice } = state();
+    if (undo?.token !== token) return;
+    useReferences.setState({ undo: null, notice: notice?.key === REMOVAL_NOTICE ? null : notice });
   }, UNDO_MS);
 }
 
@@ -186,7 +258,9 @@ export function setMeaning(id: string, meaning: Meaning): void {
   patch(id, { meaning });
 }
 
-export function setCrop(id: string, crop: Rect | null): void {
+export function setCrop(id: string, crop: Rect | null, source?: PictureRef): void {
+  // Source identity distinguishes replacements even when the same work is dropped again.
+  if (source !== undefined && state().slots.find((slot) => slot.id === id)?.source !== source) return;
   patch(id, { crop, offer: false });
   void prepare(id);
 }

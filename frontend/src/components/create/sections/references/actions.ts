@@ -2,29 +2,23 @@ import { art } from "../../../../lib/art";
 import { currentProjectVersion } from "../../../projects/current";
 import { MAX_COUNT, recalled } from "../../createLogic";
 import { useCreate } from "../../createStore";
+import { WORK_DRAG } from "../../feedLogic";
 import { useKept } from "../../form/kept";
 import { fieldsOf } from "../../form/settings";
 import { accepts, canonicalSizes, choiceOf, reduced, sizeNow } from "../../form/size";
 import { recallSections, useSections } from "../../sections";
 import { fromWorks } from "../../taskViews";
-import { addVerdict, codeOf, cropToShape, nearestAspect, renderPlan, type Layout, type Slot } from "./logic";
-import { addFile, addWork, dismissOffer, noticeNotKept, setCrop, setLayout, setNotice, useReferences } from "./store";
+import { codeOf, cropToShape, nearestAspect, PictureError, renderPlan, type Layout, type Slot } from "./logic";
+import { addFile, addWork, dismissOffer, noticeNotKept, refusesAdd, replaceWork, setCrop, setLayout, setNotice, useReferences } from "./store";
 import { readPngRecipe } from "./recipeDrop";
 
 /** The data type a work of the feed or the library carries while it is dragged. */
-export const WORK_TYPE = "application/x-art-work";
+export const WORK_TYPE = WORK_DRAG;
 
 const formModel = () => {
   const form = useCreate.getState();
   return { form, model: form.models.find((card) => card.id === form.modelId) };
 };
-
-/** Says why a picture cannot be added now and returns true, or returns false when it can. */
-function refused(): boolean {
-  const why = addVerdict(formModel().model, useReferences.getState().slots);
-  if (why) setNotice(why);
-  return why !== null;
-}
 
 let turns: Promise<unknown> = Promise.resolve();
 
@@ -38,10 +32,14 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
 export const carriesPicture = (data: DataTransfer | null): boolean =>
   !!data && (data.types.includes(WORK_TYPE) || Array.from(data.items).some((item) => item.kind === "file" && item.type.startsWith("image/")));
 
-/** A drop on the references: a work or a picture file becomes a reference. */
-export function takeDrop(data: DataTransfer): void {
+export function workDropSlot(target: EventTarget | null, data: DataTransfer | null): string | undefined {
+  if (!data?.types.includes(WORK_TYPE) || !(target instanceof Element)) return undefined;
+  return target.closest<HTMLElement>("[data-reference-slot]")?.dataset.referenceSlot;
+}
+
+export function takeDrop(data: DataTransfer, slotId?: string): void {
   const work = data.getData(WORK_TYPE);
-  if (work) void addReference(work);
+  if (work || slotId !== undefined) void addReference(work, slotId);
   else void addFiles(Array.from(data.files).filter((file) => file.type.startsWith("image/")));
 }
 
@@ -141,9 +139,24 @@ export async function recallWork(work: string): Promise<void> {
 }
 
 /** Sends a work into the references and offers a conversion when neither the current size nor a preset matches its pixels. */
-export function addReference(work: string): Promise<void> {
+export function addReference(work: string, slotId?: string): Promise<void> {
+  if (slotId !== undefined) {
+    const project = currentProjectVersion();
+    return inTurn(async () => {
+      if (currentProjectVersion() !== project) return;
+      if (!work) {
+        noticeNotKept(new PictureError("work_id_missing"), slotId);
+        return;
+      }
+      try {
+        await replaceWork(slotId, work, project);
+      } catch (problem) {
+        if (currentProjectVersion() === project) noticeNotKept(problem, slotId);
+      }
+    });
+  }
   return inTurn(async () => {
-    if (refused()) return;
+    if (refusesAdd()) return;
     let slot: Slot;
     try {
       slot = await addWork(work, true);
@@ -191,7 +204,7 @@ export function insertTag(number: number): void {
 export async function addFiles(files: Iterable<Blob>): Promise<void> {
   for (const file of files) {
     const refusedNow = await inTurn(async () => {
-      if (refused()) return true;
+      if (refusesAdd()) return true;
       await addFile(file);
       return false;
     });
@@ -222,7 +235,7 @@ function formShape(): number | null {
 /** Crops the reference to the shape of the form. */
 export function cropToForm(slot: Slot): void {
   const shape = formShape();
-  if (shape !== null) setCrop(slot.id, cropToShape(slot.width, slot.height, shape));
+  if (shape !== null) setCrop(slot.id, cropToShape(slot.width, slot.height, shape), slot.source);
 }
 
 /** Fits to the form's pixels or extends the canvas to its proportions, with empty margins. */

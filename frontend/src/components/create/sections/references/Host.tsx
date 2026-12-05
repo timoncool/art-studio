@@ -5,7 +5,7 @@ import type { ModelCard } from "../../../../lib/art";
 import { useCommands } from "../../../../lib/commands";
 import { useCreate } from "../../createStore";
 import { useSize } from "../../form/hooks";
-import { addFiles, carriesPicture, copyTag, cropToForm, layOutToForm, takeComposerDrop, WORK_TYPE } from "./actions";
+import { addFiles, carriesPicture, copyTag, cropToForm, layOutToForm, takeComposerDrop, takeDrop, workDropSlot, WORK_TYPE } from "./actions";
 import { addVerdict, formatReferenceSize, layoutSize, limitOf, mentionAt, offered, pasteIsPicture, problemList, withMention, type Mention } from "./logic";
 import { applyFix, clear, cutTo, dismissNotice, dismissOffer, undoRemoval, urlOf, useReferences } from "./store";
 
@@ -89,7 +89,8 @@ export default function ReferencesHost({ field, model }: { field: HTMLTextAreaEl
       const data = (event as DragEvent).dataTransfer;
       if (!carriesPicture(data)) return;
       event.preventDefault();
-      setOver(data?.types.includes(WORK_TYPE) ? "work" : "file");
+      if (workDropSlot(event.target, data) !== undefined) setOver(null);
+      else setOver(data?.types.includes(WORK_TYPE) ? "work" : "file");
     };
     const onLeave = (event: Event) => {
       if (!composer.contains((event as DragEvent).relatedTarget as Node | null)) setOver(null);
@@ -100,6 +101,12 @@ export default function ReferencesHost({ field, model }: { field: HTMLTextAreaEl
       if (!carriesPicture(data) || !data) return;
       event.preventDefault();
       pending?.abort();
+      const slotId = workDropSlot(event.target, data);
+      if (slotId !== undefined) {
+        event.stopPropagation();
+        takeDrop(data, slotId);
+        return;
+      }
       pending = new AbortController();
       void takeComposerDrop(data, pending.signal);
     };
@@ -204,6 +211,7 @@ export default function ReferencesHost({ field, model }: { field: HTMLTextAreaEl
               <button
                 type="button"
                 className={`cr-ref-chip ${slot.sent.state}`}
+                data-reference-slot={slot.id}
                 title={t("create.refs.copy", { n: at + 1 })}
                 aria-label={t("create.refs.copy", { n: at + 1 })}
                 onClick={() => void copyTag(at + 1)}

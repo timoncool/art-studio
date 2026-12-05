@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, Copy, Crop, ImagePlus, AtSign, Ratio, X } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
-import { addFiles, carriesPicture, copyTag, cropToForm, insertTag, takeDrop, takeSizeFrom } from "./actions";
+import { addFiles, carriesPicture, copyTag, cropToForm, insertTag, takeDrop, takeSizeFrom, workDropSlot } from "./actions";
 import { addVerdict, cropFrame, dragged, formatReferenceSize, limitOf, nudged, renderPlan, whole, type Detail, type Meaning, type Rect, type Slot } from "./logic";
 import { move, remove, setCrop, setDetail, setLayout, setMeaning, toggle, urlOf, useReferences } from "./store";
 
@@ -13,8 +13,9 @@ const KEY_SETTLE_MS = 600;
 /** The picture with a frame the person draws by dragging; the frame is the part kept. */
 function CropEditor({ slot, n }: { slot: Slot; n: number }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<Rect | null>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
+  const { id, source } = slot;
+  const [preview, setPreview] = useState<{ source: Slot["source"]; input: "pointer" | "keyboard"; rect: Rect } | null>(null);
+  const gesture = useRef<{ pointerId: number; start: { x: number; y: number }; rect: Rect | null } | null>(null);
   const keyed = useRef<Rect | null>(null);
   const timer = useRef<number | null>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -23,17 +24,28 @@ function CropEditor({ slot, n }: { slot: Slot; n: number }) {
     if (!box || box.width === 0 || box.height === 0) return { x: 0, y: 0 };
     return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
   };
-  const settle = () => {
+  const settle = useCallback(() => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
-    if (keyed.current) setCrop(slot.id, keyed.current);
+    const rect = keyed.current;
     keyed.current = null;
+    if (rect) setCrop(id, rect, source);
+  }, [id, source]);
+  useLayoutEffect(() => () => {
+    gesture.current = null;
+    settle();
+  }, [settle]);
+  const reset = () => {
+    gesture.current = null;
+    settle();
+    setPreview(null);
   };
-  const settleRef = useRef(settle);
-  useEffect(() => { settleRef.current = settle; });
-  useEffect(() => () => settleRef.current(), []);
-  const cancel = () => { start.current = null; setDraft(null); };
-  const shown = draft ?? slot.crop ?? whole();
+  const cancel = (event: ReactPointerEvent) => {
+    if (gesture.current?.pointerId !== event.pointerId) return;
+    gesture.current = null;
+    setPreview((current) => current?.input === "pointer" ? null : current);
+  };
+  const shown = (preview?.source === source ? preview.rect : null) ?? slot.crop ?? whole();
   return (
     <div className="cr-ref-crop">
       <p className="cr-muted">{t("create.refs.cropHint")}</p>
@@ -43,19 +55,30 @@ function CropEditor({ slot, n }: { slot: Slot; n: number }) {
         tabIndex={0}
         role="group"
         aria-label={t("create.refs.cropFrame", { n })}
-        onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); start.current = at(event); setDraft(null); }}
-        onPointerMove={(event) => { if (start.current) setDraft(dragged(start.current, at(event))); }}
-        onPointerUp={() => {
-          if (start.current && draft) setCrop(slot.id, draft);
-          cancel();
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          gesture.current = { pointerId: event.pointerId, start: at(event), rect: null };
+          setPreview(null);
+        }}
+        onPointerMove={(event) => {
+          const current = gesture.current;
+          if (!current || current.pointerId !== event.pointerId) return;
+          const rect = dragged(current.start, at(event));
+          current.rect = rect;
+          setPreview({ source, input: "pointer", rect });
+        }}
+        onPointerUp={(event) => {
+          const current = gesture.current;
+          if (!current || current.pointerId !== event.pointerId) return;
+          cancel(event);
+          if (current.rect) setCrop(id, current.rect, source);
         }}
         onPointerCancel={cancel}
         onLostPointerCapture={cancel}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault();
-            settle();
-            setDraft(null);
+            reset();
             return;
           }
           const next = nudged(keyed.current ?? slot.crop ?? whole(), event.key, event.shiftKey);
@@ -65,18 +88,21 @@ function CropEditor({ slot, n }: { slot: Slot; n: number }) {
           }
           event.preventDefault();
           keyed.current = next;
-          setDraft(next);
+          setPreview({ source, input: "keyboard", rect: next });
           if (timer.current !== null) window.clearTimeout(timer.current);
-          timer.current = window.setTimeout(() => { settle(); setDraft(null); }, KEY_SETTLE_MS);
+          timer.current = window.setTimeout(() => {
+            settle();
+            setPreview((current) => current?.input === "keyboard" ? null : current);
+          }, KEY_SETTLE_MS);
         }}
-        onBlur={() => { settle(); setDraft(null); }}
+        onBlur={reset}
       >
         <img src={urlOf(slot.source)} alt="" draggable={false} />
         <span className="cr-ref-box" style={{ left: `${shown.x * 100}%`, top: `${shown.y * 100}%`, width: `${shown.w * 100}%`, height: `${shown.h * 100}%` }} />
       </div>
       <div className="cr-ref-actions">
         <button type="button" className="cr-chip cr-small" onClick={() => cropToForm(slot)}>{t("create.refs.cropForm")}</button>
-        <button type="button" className="cr-chip cr-small" disabled={slot.crop === null} onClick={() => setCrop(slot.id, null)}>{t("create.refs.cropWhole")}</button>
+        <button type="button" className="cr-chip cr-small" disabled={slot.crop === null} onClick={() => setCrop(id, null, source)}>{t("create.refs.cropWhole")}</button>
       </div>
     </div>
   );
@@ -92,7 +118,7 @@ function Card({ slot, at, last, detail }: { slot: Slot; at: number; last: boolea
   const size = plan?.kind === "render" ? plan.out : slot;
   const framed = slot.crop ? cropFrame(slot.crop, slot.width, slot.height) : null;
   return (
-    <li className={`cr-ref${slot.enabled ? "" : " off"}`}>
+    <li className={`cr-ref${slot.enabled ? "" : " off"}`} data-reference-slot={slot.id}>
       <div className="cr-ref-main">
         <span className="cr-ref-thumb">
           {preview
@@ -163,7 +189,9 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         setOver(false);
         if (!carriesPicture(event.dataTransfer)) return;
         event.preventDefault();
-        takeDrop(event.dataTransfer);
+        const slotId = workDropSlot(event.target, event.dataTransfer);
+        if (slotId !== undefined) event.stopPropagation();
+        takeDrop(event.dataTransfer, slotId);
       }}
     >
       <div className="cr-ref-bar">
