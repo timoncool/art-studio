@@ -5,9 +5,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ## Unreleased
 
-## 0.0.1 — 2026-12-05
-
-First public beta of Art Studio.
+## 2026-12-05 — 0.0.1
 
 ### Added
 
