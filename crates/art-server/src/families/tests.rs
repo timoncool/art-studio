@@ -750,6 +750,8 @@ fn one_signed_catalogue_refresh_updates_engine_and_model_pins_on_this_program() 
     let named_release = |version: &str| {
         let mut release = old_engine.clone();
         release.version = version.into();
+        let source_platform = release.builds[0].platform.clone();
+        release.builds.retain(|build| build.platform == source_platform);
         for build in &mut release.builds {
             build.platform.clone_from(&here);
             build.program.url = build.program.url.replace(
@@ -795,7 +797,7 @@ fn one_signed_catalogue_refresh_updates_engine_and_model_pins_on_this_program() 
             .map(|build| (build.component, build.version))
             .collect();
         builds.sort_unstable();
-        assert_eq!(builds, [("sd-engine-cuda12", compatible), ("sd-engine-vulkan", compatible)]);
+        assert_eq!(builds, [("sd-engine-cpu", compatible), ("sd-engine-cuda12", compatible), ("sd-engine-vulkan", compatible)]);
         assert!(catalogue.accepted.contains(&(engine, old_engine.version.as_str())));
         assert!(catalogue.accepted.contains(&(engine, compatible)));
         assert!(!catalogue.accepted.contains(&(engine, incompatible)));
@@ -823,6 +825,8 @@ fn each_kind_of_computing_comes_from_the_newest_release_that_has_it_and_a_docume
     let engine = next.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap();
     // the newest release of the shipped catalogue, whichever it is now
     let shipped = engine.releases[0].version.clone();
+    let source_platform = engine.releases[0].builds[0].platform.clone();
+    engine.releases[0].builds.retain(|build| build.platform == source_platform);
     let mut newer = engine.releases[0].clone();
     newer.version = "c0ffee1".into();
     newer.builds.retain(|build| build.accelerator == "cuda12");
@@ -836,8 +840,9 @@ fn each_kind_of_computing_comes_from_the_newest_release_that_has_it_and_a_docume
     engine.releases.insert(0, newer);
     let text = serde_json::to_string(&next).unwrap();
     assert_eq!(store.take(&text, crate::families::test_signature(text.as_bytes()).as_bytes()), Ok(Taken::Newer));
-    let builds: Vec<(&str, &str)> = store.current().builds.iter().map(|build| (build.component, build.version)).collect();
-    assert_eq!(builds, [("sd-engine-cuda12", "c0ffee1"), ("sd-engine-vulkan", shipped.as_str())]);
+    let mut builds: Vec<(&str, &str)> = store.current().builds.iter().map(|build| (build.component, build.version)).collect();
+    builds.sort_unstable();
+    assert_eq!(builds, [("sd-engine-cpu", shipped.as_str()), ("sd-engine-cuda12", "c0ffee1"), ("sd-engine-vulkan", shipped.as_str())]);
     assert!(store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, "c0ffee1")) && store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, shipped.as_str())));
 
     // a document that leaves this platform no build of the engine is refused, and the one in use stays (where the

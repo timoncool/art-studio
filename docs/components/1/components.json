@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "product": "art-studio",
-  "sequence": 3,
-  "published": "2026-11-23",
+  "sequence": 4,
+  "published": "2026-12-06",
   "files": [
     { "id": "image-qwen-image-21-turbo-q4_k_s", "name": "Qwen-Image 2.1 Turbo Q4_K_S", "role": "diffusion", "quant": "Q4_K_S", "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/bd53e520a64472adaff780da0b2f2d7eb1605e30/qwen-image-2.1-turbo-Q4_K_S.gguf", "bytes": 3906357056, "sha256": "2a8e536a9e615d1407a82a600d1e695f34acbe36c7c169fb4be7eb0ecfa56cbe", "dest": "models/image/qwen-image-2.1-turbo-Q4_K_S.gguf" },
     { "id": "image-qwen-image-21-turbo-q4_k_m", "name": "Qwen-Image 2.1 Turbo Q4_K_M", "role": "diffusion", "quant": "Q4_K_M", "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/bd53e520a64472adaff780da0b2f2d7eb1605e30/qwen-image-2.1-turbo-Q4_K_M.gguf", "bytes": 4199565120, "sha256": "8940e8b522af886e0c0f5afddf720e82dd223cb9a43580b5f61c4d740452ac20", "dest": "models/image/qwen-image-2.1-turbo-Q4_K_M.gguf" },
@@ -326,6 +326,42 @@
               "bytes": 29416670, "sha256": "396efc2f10caeeb5877c7822051afc950ad883fad8f6a89b6c40bb2a5134324e",
               "dest": "models/engine/sd-vulkan/_engine.zip", "unpack": "flat",
               "marker": "models/engine/sd-vulkan/stable-diffusion.dll", "marker_bytes": 82964992
+            },
+            {
+              "id": "sd-engine-cpu", "platform": "windows-x86_64", "accelerator": "cpu",
+              "label": { "en": "Picture engine, CPU", "ru": "Движок картинок, CPU", "zh": "图片引擎，CPU", "es": "Motor de imágenes, CPU", "fr": "Moteur d'images, CPU", "pt": "Motor de imagens, CPU" },
+              "purpose": { "en": "Makes the pictures on the processor when no compatible graphics card is available", "ru": "Создаёт картинки на процессоре, если подходящей видеокарты нет", "zh": "在没有兼容显卡时使用处理器生成图片", "es": "Crea las imágenes en el procesador cuando no hay una tarjeta gráfica compatible", "fr": "Crée les images sur le processeur lorsqu'aucune carte graphique compatible n'est disponible", "pt": "Cria as imagens no processador quando não há placa de vídeo compatível" },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-win-cpu-x64.zip",
+              "bytes": 16340385, "sha256": "54a3d7cb9f813d1b219bf9c0e5eeec07209db2ba9a3fa3e8a4de6da952ef36aa",
+              "dest": "models/engine/sd-cpu/_engine.zip", "unpack": "flat",
+              "marker": "models/engine/sd-cpu/stable-diffusion.dll", "marker_bytes": 40617984
+            },
+            {
+              "id": "sd-engine-cuda12", "platform": "linux-x86_64", "accelerator": "cuda12", "needs": ["cuda12-cudart-linux", "cuda12-cublas-linux"],
+              "label": { "en": "Picture engine, CUDA 12", "ru": "Движок картинок, CUDA 12", "zh": "图片引擎，CUDA 12", "es": "Motor de imágenes, CUDA 12", "fr": "Moteur d'images, CUDA 12", "pt": "Motor de imagens, CUDA 12" },
+              "purpose": { "en": "Makes the pictures: stable-diffusion.cpp for NVIDIA cards, the fastest build for them", "ru": "Создаёт картинки: stable-diffusion.cpp для видеокарт NVIDIA, самая быстрая для них сборка", "zh": "生成图片：适用于 NVIDIA 显卡的 stable-diffusion.cpp，对它们最快的版本", "es": "Crea las imágenes: stable-diffusion.cpp para tarjetas NVIDIA, la compilación más rápida para ellas", "fr": "Crée les images : stable-diffusion.cpp pour les cartes NVIDIA, la version la plus rapide pour elles", "pt": "Cria as imagens: stable-diffusion.cpp para placas NVIDIA, a versão mais rápida para elas" },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-linux-cuda12-x64.tar.gz",
+              "bytes": 192526162, "sha256": "df82edc23c07c037ab1fad55260aa3d0f97c8a32a4e95993c6fc5e936a452bed",
+              "dest": "models/engine/sd-cuda12/_engine.tar.gz", "unpack": "flat",
+              "marker": "models/engine/sd-cuda12/libstable-diffusion.so", "marker_bytes": 288488432
+            },
+            {
+              "id": "sd-engine-vulkan", "platform": "linux-x86_64", "accelerator": "vulkan",
+              "label": { "en": "Picture engine, Vulkan", "ru": "Движок картинок, Vulkan", "zh": "图片引擎，Vulkan", "es": "Motor de imágenes, Vulkan", "fr": "Moteur d'images, Vulkan", "pt": "Motor de imagens, Vulkan" },
+              "purpose": { "en": "Makes the pictures: stable-diffusion.cpp for any graphics card with a Vulkan driver", "ru": "Создаёт картинки: stable-diffusion.cpp для любой видеокарты с драйвером Vulkan", "zh": "生成图片：适用于任何带 Vulkan 驱动的显卡的 stable-diffusion.cpp", "es": "Crea las imágenes: stable-diffusion.cpp para cualquier tarjeta gráfica con controlador Vulkan", "fr": "Crée les images : stable-diffusion.cpp pour toute carte graphique avec un pilote Vulkan", "pt": "Cria as imagens: stable-diffusion.cpp para qualquer placa de vídeo com driver Vulkan" },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-linux-vulkan-x64.tar.gz",
+              "bytes": 32808437, "sha256": "c59f2871541eef91e32a741abe8c6e2d80e95360c37202737b597f14e28c6cef",
+              "dest": "models/engine/sd-vulkan/_engine.tar.gz", "unpack": "flat",
+              "marker": "models/engine/sd-vulkan/libstable-diffusion.so", "marker_bytes": 91860616
+            },
+            {
+              "id": "sd-engine-cpu", "platform": "linux-x86_64", "accelerator": "cpu",
+              "label": { "en": "Picture engine, CPU", "ru": "Движок картинок, CPU", "zh": "图片引擎，CPU", "es": "Motor de imágenes, CPU", "fr": "Moteur d'images, CPU", "pt": "Motor de imagens, CPU" },
+              "purpose": { "en": "Makes the pictures on the processor when no compatible graphics card is available", "ru": "Создаёт картинки на процессоре, если подходящей видеокарты нет", "zh": "在没有兼容显卡时使用处理器生成图片", "es": "Crea las imágenes en el procesador cuando no hay una tarjeta gráfica compatible", "fr": "Crée les images sur le processeur lorsqu'aucune carte graphique compatible n'est disponible", "pt": "Cria as imagens no processador quando não há placa de vídeo compatível" },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-linux-cpu-x64.tar.gz",
+              "bytes": 19357459, "sha256": "ce60175ab8cafba4a1a2c0c7e7e8cae19829bef8fb323c1c461efe2daf572ca6",
+              "dest": "models/engine/sd-cpu/_engine.tar.gz", "unpack": "flat",
+              "marker": "models/engine/sd-cpu/libstable-diffusion.so", "marker_bytes": 48630328
             }
           ]
         },
@@ -363,6 +399,24 @@
           "bytes": 553162896, "sha256": "623f43027d40d44ceadf0043f002bd25cf353e8f13ce90b9a87057019f560661",
           "dest": "models/cuda12-runtime/_cublas.whl", "unpack": "libs",
           "marker": "models/cuda12-runtime/cublas64_12.dll"
+        },
+        {
+          "id": "cuda12-cudart-linux",
+          "label": { "en": "CUDA 12 runtime (Linux)", "ru": "Библиотеки CUDA 12 (Linux)", "zh": "CUDA 12 运行库 (Linux)", "es": "Bibliotecas de CUDA 12 (Linux)", "fr": "Bibliothèques CUDA 12 (Linux)", "pt": "Bibliotecas CUDA 12 (Linux)" },
+          "purpose": { "en": "CUDA runtime library the picture engine needs on Linux NVIDIA cards", "ru": "Библиотека CUDA runtime для движка картинок на видеокартах NVIDIA под Linux", "zh": "图片引擎在 Linux NVIDIA 显卡上所需的 CUDA 运行库", "es": "Biblioteca de ejecución CUDA para el motor de imágenes en tarjetas NVIDIA en Linux", "fr": "Bibliothèque d'exécution CUDA nécessaire au moteur d'images sur cartes NVIDIA sous Linux", "pt": "Biblioteca de execução CUDA necessária ao motor de imagens em placas NVIDIA no Linux" },
+          "url": "https://files.pythonhosted.org/packages/bc/46/a92db19b8309581092a3add7e6fceb4c301a3fd233969856a8cbf042cd3c/nvidia_cuda_runtime_cu12-12.9.79-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+          "bytes": 3493179, "sha256": "25bba2dfb01d48a9b59ca474a1ac43c6ebf7011f1b0b8cc44f54eb6ac48a96c3",
+          "dest": "models/cuda12-runtime/_cudart_linux.whl", "unpack": "libs",
+          "marker": "models/cuda12-runtime/libcudart.so.12"
+        },
+        {
+          "id": "cuda12-cublas-linux",
+          "label": { "en": "CUDA 12 cuBLAS (Linux)", "ru": "Библиотеки CUDA 12 cuBLAS (Linux)", "zh": "CUDA 12 cuBLAS 运行库 (Linux)", "es": "Bibliotecas CUDA 12 cuBLAS (Linux)", "fr": "Bibliothèques CUDA 12 cuBLAS (Linux)", "pt": "Bibliotecas CUDA 12 cuBLAS (Linux)" },
+          "purpose": { "en": "CUDA math libraries the picture engine needs on Linux NVIDIA cards", "ru": "Математические библиотеки CUDA для движка картинок на видеокартах NVIDIA под Linux", "zh": "图片引擎在 Linux NVIDIA 显卡上所需的 CUDA 数学库", "es": "Bibliotecas matemáticas CUDA para el motor de imágenes en tarjetas NVIDIA en Linux", "fr": "Bibliothèques mathématiques CUDA nécessaires au moteur d'images sur cartes NVIDIA sous Linux", "pt": "Bibliotecas matemáticas CUDA necessárias ao motor de imagens em placas NVIDIA no Linux" },
+          "url": "https://files.pythonhosted.org/packages/cb/c0/0a517bfe63ccd3b92eb254d264e28fca3c7cab75d07daea315250fb1bf73/nvidia_cublas_cu12-12.9.2.10-py3-none-manylinux_2_27_x86_64.whl",
+          "bytes": 581240110, "sha256": "e4f53a8ca8c5d6e8c492d0d0a3d565ecb59a751b19cfdaa4f6da0ab2104c1702",
+          "dest": "models/cuda12-runtime/_cublas_linux.whl", "unpack": "libs",
+          "marker": "models/cuda12-runtime/libcublas.so.12"
         }
       ]
     }

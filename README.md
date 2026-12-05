@@ -138,6 +138,7 @@ The paths below are relative to the Art Studio data folder. On Windows it is the
 | Picture engine, CUDA 12 | optional | [sd-4da3dd9-win-cuda12-x64.zip](https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-win-cuda12-x64.zip) | 188 MB | unzip the files, without subfolders, into `models\engine\sd-cuda12\` |
 | CUDA 12 runtime | optional | [nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl](https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl) | 553 MB | take every .dll of the archive into `models\cuda12-runtime\` |
 | Picture engine, Vulkan | optional | [sd-4da3dd9-win-vulkan-x64.zip](https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-win-vulkan-x64.zip) | 29 MB | unzip the files, without subfolders, into `models\engine\sd-vulkan\` |
+| Picture engine, CPU | optional | [sd-4da3dd9-win-cpu-x64.zip](https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-win-cpu-x64.zip) | 16 MB | unzip the files, without subfolders, into `models\engine\sd-cpu\` |
 <!-- downloads:end -->
 
 ## Build from source

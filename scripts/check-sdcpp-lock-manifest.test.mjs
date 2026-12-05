@@ -16,7 +16,9 @@ test('accepts the checked-in SDCPP catalogue metadata', () => {
 
 test('requires the Windows targets on the active release and rejects duplicates within each release', () => {
     const { document, releases, builds } = fixture();
-    builds.pop();
+    const vulkanIndex = builds.findIndex(build => build.platform === 'windows-x86_64' && build.accelerator === 'vulkan');
+    assert.ok(vulkanIndex >= 0);
+    builds.splice(vulkanIndex, 1);
     releases[1].builds.push(releases[1].builds[0]);
     const errors = checkSdcppCatalogue(document);
     assert.equal(errors.length, 2);
@@ -26,9 +28,12 @@ test('requires the Windows targets on the active release and rejects duplicates 
 
 test('checks library names of declared Linux and macOS builds', () => {
     const { document, builds } = fixture();
-    const linux = { ...builds[0], platform: 'linux-x86_64', marker: 'engine/libstable-diffusion.so' };
-    const mac = { ...builds[0], platform: 'macos-aarch64', accelerator: 'metal', marker: 'engine/libstable-diffusion.dylib' };
-    builds.push(linux, mac);
+    const linux = builds.find(build => build.platform === 'linux-x86_64')
+        ?? { ...builds[0], platform: 'linux-x86_64', marker: 'engine/libstable-diffusion.so' };
+    if (!builds.includes(linux)) builds.push(linux);
+    const mac = builds.find(build => build.platform === 'macos-aarch64')
+        ?? { ...builds[0], platform: 'macos-aarch64', accelerator: 'metal', marker: 'engine/libstable-diffusion.dylib' };
+    if (!builds.includes(mac)) builds.push(mac);
     assert.deepEqual(checkSdcppCatalogue(document), []);
     linux.marker = mac.marker;
     mac.marker = builds[0].marker;

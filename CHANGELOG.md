@@ -9,6 +9,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Cross-platform engine catalogue:** Install and update Windows (CUDA 12, Vulkan, CPU) and Linux (CUDA 12, Vulkan, CPU) stable-diffusion.cpp engine builds and runtime libraries independently from the application.
 - **Model browser catalogs:** Browse and search real listings from CivArchive, ModelScope and OpenModelDB alongside Civitai and Hugging Face.
 - **Color palette search:** Filter the Library by dominant color swatches through the interface, REST API and MCP.
 - **Dual workspace rails:** Keep creation tools on the left rail and result/task panels on the right rail, with compact icon rails on narrow screens.
@@ -16,7 +17,6 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Preview comparison:** Compare two retained generation preview frames while their exact frame data is available.
 - **Seeded Library order:** REST and MCP can page through a repeatable random order using the same seed and filters.
 - **Random Library order:** Choose a random order in the Library and save that order with a search to revisit it later.
-
 - **Exact image duplicates:** Review groups of pixel-identical images by project in the Library, using the current search and filters.
 - **Saved Library searches:** Save a search and restore its query and filters together. The field includes examples for expressions, dates, seeds and sizes.
 - **Canvas text fonts:** Choose from the families the renderer can use. Open an existing text layer with its original family name intact.
@@ -36,7 +36,6 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Search in Create:** Find past works by prompt text or filter while keeping queued and running tasks in view.
 - **Model-specific settings:** Create shows the controls declared by the selected model and identifies required references and masks before launch.
 - **Region editing on the canvas:** Select an area, choose a contextual edit and review the generated variants before accepting one as a new layer.
-
 - **Vision tools for offline editing:** Select objects by clicks, a box or text, create background masks, and reuse a project's relative depth map. Available in debug builds with the CPU fixture enabled; live vision models are not yet available.
 - **Measured runs and live activity:** See generation times, measured peak VRAM, and the settings the engine actually used. Compare medians by model, quantization and installed engine build, or filter live activity by source and level. New pictures and runs record the build that made them.
 - **Checked region edits:** Redraw a selection without changing pixels outside the redraw area. Edits that fail quality checks are saved separately for review with the original pixels and the check measurements.
@@ -56,14 +55,12 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **First-run download size:** The setup strip shows the download size and available disk space before a user starts a download.
 - **Queue controls:** On narrow screens, the queue actions have larger touch targets.
 - **Read errors:** A failed model status or Library details read shows a localized message. Retrying scenario details keeps focus in the scenario.
-
 - **Canvas region results:** Extend the visible canvas while preserving the source layers, transparency and one-step undo. Canvas keeps the result and its clearing mask together.
 - **Queue messages:** Keep the latest action's refusal visible when the queue reconnects or an older action finishes.
 - **Scenario order:** Keep the list in registry order after renaming a scenario.
 - **Similar prompts:** Return keyboard focus to the originating control when closing results.
 - **Model access:** The prompt guide distinguishes the downloadable Krea 2 Turbo quant from the gated original weights. Failed component downloads show where to check access and terms.
 - **Queue cancellation:** A restored task that starts while cancellation is in flight shows that it will stop after the current picture.
-
 - **Missing model files:** After restoring a missing file, retry the generation check with the same prompt.
 - **Canvas fit:** The document fits in the visible workspace with the inspector open, and the toolbar displays the current zoom.
 - **Closing the studio window:** Art Studio waits for canvas changes to be saved. If the current stroke or a save needs attention, the window stays open.
@@ -73,18 +70,13 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Pausing model downloads:** Models pauses the selected download by its ID. After a busy response to Resume, Models refreshes the queue and keeps the refusal visible.
 - **Style previews:** The picker shows a picture when its model matches the model selected in Create.
 - **Image sizing:** The size menu starts with published Krea 2 Turbo and FLUX.3 Klein presets. Whole-image edits without an explicit size keep source proportions within about 4 MP and the model limits.
-
 - **Library viewer:** Keep the open image during refresh. After deletion, move to the next available image. When the window narrows, the image stays centered and the details panel folds away.
 - **Fullscreen through MCP:** The desktop shortcut and MCP control the same window. MCP reports the fullscreen state after the switch.
-
 - **Narrow workspace:** The header keeps core commands reachable and moves secondary actions into More. The Create form wraps its controls and keeps the prompt and launch button usable.
-
 - **Create results:** The current image and its actions remain available while the next task runs. A finished result replaces it once saved.
 - **Resource monitor:** View hardware readings during first run and from Settings. The setup status line also shows the device and loaded model.
-
 - **Keyboard shortcuts:** Reset one action or all shortcuts and undo the reset. The Create settings panel shows the current Help shortcut.
 - **Model status:** The model list and Create show the selected model's fit and explain missing components or compatibility restrictions.
-
 - **Command palette:** Closing it restores keyboard focus to its opener or keeps the focus set by the selected command.
 - **Desktop updates** refresh the interface from the installed package even when files have the same size and older timestamps.
 - **Negative prompts at CFG 1:** The Create form explains why the engine ignores the negative prompt and keeps the text for when guidance changes.

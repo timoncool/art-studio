@@ -114,6 +114,7 @@ async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
     assert_eq!((fast_work.width, fast_work.height), (128, 128));
     let end = state.jobs.wait(detail["job_id"].as_str().unwrap(), 10).await.unwrap();
     assert_eq!(end["status"], "done", "{end}");
+    assert_eq!(state.jobs.wait(&batch, 10).await.unwrap()["status"], "done");
     let detail_id = end["result"]["work"].as_str().unwrap();
     let detail_work = state.library.get(detail_id).unwrap().work;
     assert_eq!(detail_work.parent.unwrap().work, source);

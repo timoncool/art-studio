@@ -157,6 +157,7 @@ Las rutas son relativas a la carpeta de datos de Art Studio. En Windows se utili
 | Picture engine, CUDA 12 | opcional | [sd-4da3dd9-win-cuda12-x64.zip](https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-win-cuda12-x64.zip) | 188 MB | descomprimir los archivos, sin subcarpetas, en `models\engine\sd-cuda12\` |
 | CUDA 12 runtime | opcional | [nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl](https://files.pythonhosted.org/packages/20/e2/fc9a0e985249d873150276d5afb02e39a66817fedbf1a385724393e505ed/nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl) | 553 MB | tomar todos los .dll del archivo y ponerlos en `models\cuda12-runtime\` |
 | Picture engine, Vulkan | opcional | [sd-4da3dd9-win-vulkan-x64.zip](https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-win-vulkan-x64.zip) | 29 MB | descomprimir los archivos, sin subcarpetas, en `models\engine\sd-vulkan\` |
+| Picture engine, CPU | opcional | [sd-4da3dd9-win-cpu-x64.zip](https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-4da3dd9/sd-4da3dd9-win-cpu-x64.zip) | 16 MB | descomprimir los archivos, sin subcarpetas, en `models\engine\sd-cpu\` |
 <!-- downloads:end -->
 
 ## Cómo funciona
