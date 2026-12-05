@@ -210,6 +210,10 @@ pub(super) fn tools() -> &'static [Tool] {
         ];
         all.extend(window::tools());
         all.extend(art_tools::tools());
+        all.extend([
+            Tool { name: "models_list", ..art_tools::IMAGE_MODELS },
+            Tool { name: "image_edit", ..art_tools::REGION_EDIT },
+        ]);
         all.extend(prompt_groups_tools::tools());
         all.extend(library_duplicates_tools::tools());
         all.extend(control_tools::tools());

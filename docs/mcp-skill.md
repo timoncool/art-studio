@@ -5,6 +5,34 @@ itself: every tool calls the same route as a control of its window, so an agent 
 
 Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` changes the port).
 
+## Discovery for neighboring desktop apps
+
+1. Probe `GET http://127.0.0.1:8798/health` directly over loopback, with a timeout and without a proxy or
+   redirects. Accept only HTTP 200 with a JSON object containing `app: "art-studio"` and `status: "ok"`.
+   A refused connection or timeout means Art Studio is unavailable; ask the user to open it and retry.
+   A different app, other HTTP status, or malformed reply means the listener is not a verified Art Studio:
+   show that error and do not send any MCP requests there. Use a different port only if explicitly configured
+   on both sides. This is service discovery, not authentication.
+2. Connect to `/mcp` on that same address. Use `tools/list` to find `models_list`, `image_create`, and
+   `image_edit` by exact name. If any are missing, report that the running studio does not support this
+   contract. Build the create and edit forms from the corresponding `inputSchema`, including nested
+   properties and operation-specific requirements. Use the `models` array from `models_list` for model IDs,
+   capabilities, defaults, allowed sizes, and model-specific parameters. Models with a non-null
+   `unavailable` cannot run; show its reason. If none can run the requested operation, report it instead of
+   switching models or starting an engine in the client.
+3. `image_create` requires a `model`; omitting `operation` makes a new picture. Other operations require
+   a source work or input ID. `image_edit` edits a masked region and requires `source_work`, `mask_input`,
+   `operation`, and `options` (including model and strength), just like `region_edit`. An optional
+   `source_input` supplies composite pixels, not a replacement for the required library work.
+   Register the mask with `input_add`. An edit missing its source work is refused with `region_invalid`.
+   Treat JSON-RPC errors, a tool result with `isError: true`, and job failures as explicit failures.
+4. Wait for each returned `job_id` with `studio_wait`. A successful job names the saved library work in
+   `state.result.work`. To keep a client-side copy, save the image bytes from `work_image` with
+   `size: "full"` and get its recipe and applied settings from `work_get`. A region result marked
+   `to_check` needs review; do not treat it as accepted. The original result remains in Art Studio's library.
+
+`image_models` remains an alias of `models_list`; `region_edit` and `image_edit` use the same region editor.
+
 ## Ground rules
 
 - Start with `studio_status`: what runs, what waits, whether the required components are installed.

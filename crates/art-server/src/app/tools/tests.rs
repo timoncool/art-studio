@@ -564,3 +564,96 @@ fn image_create_hands_first_to_the_route_as_it_was_given() {
     let Payload::Json(body) = call.payload else { panic!("a task is made with a JSON body") };
     assert!(body.get("first").is_none());
 }
+
+#[tokio::test]
+async fn neighboring_mcp_discovers_image_forms_and_refuses_edit_without_a_source() {
+    let root = tempfile::tempdir().unwrap();
+    let app = crate::build_router(crate::AppState::new(root.path()));
+    let health = app.clone().oneshot(
+        Request::builder()
+            .uri("/health")
+            .header(header::HOST, "127.0.0.1:8798")
+            .body(Body::empty())
+            .unwrap(),
+    ).await.unwrap();
+    assert_eq!(health.status(), StatusCode::OK);
+    let health: Value = serde_json::from_slice(&reply_of(health).await.unwrap().bytes).unwrap();
+    assert_eq!(crate::app::service::DEFAULT_PORT, 8798);
+    assert_eq!(health["app"], "art-studio");
+    assert_eq!(health["status"], "ok");
+
+    let rpc = |method: &'static str, params: Value| {
+        let app = app.clone();
+        async move {
+            let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+            let response = app.oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/mcp")
+                    .header(header::HOST, "127.0.0.1:8798")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            ).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            serde_json::from_slice::<Value>(&reply_of(response).await.unwrap().bytes).unwrap()
+        }
+    };
+
+    let listed = rpc("tools/list", json!({})).await;
+    let listed = listed["result"]["tools"].as_array().unwrap();
+    let tool = |name: &str| listed.iter().find(|tool| tool["name"] == name).unwrap();
+    assert_eq!(tool("models_list")["inputSchema"], tool("image_models")["inputSchema"]);
+    assert_eq!(tool("models_list")["annotations"]["readOnlyHint"], true);
+
+    let create = &tool("image_create")["inputSchema"];
+    assert_eq!(create["required"], json!(["model"]));
+    assert_eq!(create["properties"]["operation"]["default"], "create");
+    assert_eq!(create["properties"]["prompt"]["type"], "string");
+    assert_eq!(create["properties"]["width"]["type"], "integer");
+    assert_eq!(create["properties"]["height"]["type"], "integer");
+    assert_eq!(create["allOf"][0]["then"]["oneOf"], json!([
+        { "required": ["source_work"] },
+        { "required": ["source_input"] }
+    ]));
+
+    let edit = &tool("image_edit")["inputSchema"];
+    assert_eq!(edit, &tool("region_edit")["inputSchema"]);
+    assert_eq!(edit["required"], json!(["source_work", "mask_input", "operation", "options"]));
+    assert_eq!(edit["properties"]["options"]["required"], json!(["model", "strength"]));
+    assert_eq!(edit["properties"]["area"]["properties"]["context"]["default"], "auto");
+
+    for name in ["image_edit", "region_edit"] {
+        let response = rpc("tools/call", json!({
+            "name": name,
+            "arguments": { "mask_input": "mask", "operation": "fill", "options": { "model": "mock", "strength": 0.5 } }
+        })).await;
+        assert_eq!(response["result"]["isError"], true, "{response}");
+        let error: Value = serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(error["error"], "region_invalid");
+    }
+}
+
+#[test]
+fn neighboring_mcp_aliases_use_the_existing_routes_and_payloads() {
+    let tool = |name: &str| tools().iter().find(|tool| tool.name == name).unwrap();
+    for name in ["models_list", "image_models"] {
+        let call = (tool(name).call)(&json!({})).unwrap();
+        assert_eq!(call.method, Method::GET);
+        assert_eq!(call.path, "/models");
+        assert!(matches!(call.payload, Payload::None));
+    }
+
+    let args = json!({
+        "source_work": "original", "source_input": "composite", "mask_input": "mask", "pid": "project",
+        "operation": "fill", "options": { "model": "mock", "strength": 0.5, "prompt": "sky" },
+        "area": { "context": "selection_bounds" }
+    });
+    for name in ["image_edit", "region_edit"] {
+        let call = (tool(name).call)(&args).unwrap();
+        assert_eq!(call.method, Method::POST);
+        assert_eq!(call.path, "/region/edit");
+        let Payload::Json(body) = call.payload else { panic!("a region edit takes a JSON body") };
+        assert_eq!(body, args);
+    }
+}

@@ -15,7 +15,7 @@ fn recipe_properties() -> Value {
         "styles": { "type": "array", "items": { "type": "string" }, "description": "ids of styles (styles_list) put around the prompt and its negative part when the pictures are queued, the first innermost; their settings fill what is not given" },
         "variants": { "type": "string", "enum": ["random", "all"], "description": "random (default) writes each picture's text from its seed; all takes the first count ways the prompt can be written, in order (prompt_variants counts them)" },
         "negative": { "type": "string", "description": "what it must not show; only for a model whose caps say negative_prompt" },
-        "operation": { "type": "string", "enum": ["create", "refine", "fill", "edit", "upscale", "extend"], "description": "create (default) makes a picture from the prompt; the others change a source picture: refine redraws it by strength, fill redraws what the mask covers, upscale enlarges it, extend adds new edges around it" },
+        "operation": { "type": "string", "enum": ["create", "refine", "fill", "edit", "upscale", "extend"], "default": "create", "description": "create makes a picture from the prompt; the others change a source picture: refine redraws it by strength, fill redraws what the mask covers, edit changes it by prompt, upscale enlarges it, extend adds new edges around it" },
         "source_work": { "type": "string", "description": "the work to start from (works_list): every operation but create needs source_work or source_input" },
         "source_input": { "type": "string", "description": "an input picture to start from instead of a work (input_add)" },
         "source_of": { "type": "string", "description": "with source_input: the work that input was made from, kept as the parent of the result" },
@@ -397,6 +397,35 @@ pub(super) fn works_list_query_pairs(args: &Value) -> Result<Vec<(&'static str, 
     Ok(pairs)
 }
 
+pub(super) const IMAGE_MODELS: Tool = Tool {
+    name: "image_models",
+    description: "The models pictures are made with: id (what image_create takes), name, engine, family, whether it can run here (unavailable says why not), what it can do (caps), its default size and steps, the sizes it accepts and its own settings (params).",
+    schema: nothing,
+    call: |_| get("/models".into()),
+};
+
+pub(super) const REGION_EDIT: Tool = Tool {
+    name: "region_edit",
+    description: "Queue a crop, redraw and stitch of a white mask on a library work. Wait on job_id with studio_wait; the result names the new work and reports accepted or to_check, with attempts and measurements. Remove requires a detector; Extend takes an already padded work.",
+    schema: || {
+        let mut schema = object(json!({
+            "source_work": { "type": "string", "description": "the original library work; the new result keeps it as its parent" },
+            "source_input": { "type": "string", "description": "optional input_add id providing composite pixels, with the same dimensions as the original and mask" },
+            "mask_input": { "type": "string", "description": "input_add id of the white-coverage mask, the size of the source" },
+            "pid": pid(),
+            "operation": { "type": "string", "enum": ["remove", "fill", "add", "replace", "edit", "extend", "refine"] },
+            "options": region_options(),
+            "area": region_area(),
+            "point": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2,
+                "description": "Remove only: x, y of a pixel inside the selection" },
+            "ladder_lora": { "type": "string", "description": "local asset for an explicitly configured family-specific removal or inpaint step" }
+        }), &["source_work", "mask_input", "operation", "options"]);
+        schema["additionalProperties"] = json!(false);
+        schema
+    },
+    call: |args| post("/region/edit".into(), body_without(args, &[])),
+};
+
 pub(super) fn tools() -> Vec<Tool> {
     vec![
         // ---------------------------------------------------------------- engines and models
@@ -424,12 +453,7 @@ pub(super) fn tools() -> Vec<Tool> {
             schema: || id_only("model", "the model id (image_models)"),
             call: |args| post("/memory/calibrate".into(), json!({ "model": text(args, "model")? })),
         },
-        Tool {
-            name: "image_models",
-            description: "The models pictures are made with: id (what image_create takes), name, engine, family, whether it can run here (unavailable says why not), what it can do (caps), its default size and steps, the sizes it accepts and its own settings (params).",
-            schema: nothing,
-            call: |_| get("/models".into()),
-        },
+        IMAGE_MODELS,
         // ---------------------------------------------------------------- creating
         Tool {
             name: "image_plan",
@@ -444,7 +468,33 @@ pub(super) fn tools() -> Vec<Tool> {
                 let mut properties = recipe_properties();
                 properties["project"] = json!({ "type": "string", "description": "the project the pictures belong to (projects_list): they become its works and the prompt goes into its history; none leaves them outside any project" });
                 properties["first"] = json!({ "type": "boolean", "description": "put the pictures of this task first in the queue, before the jobs that wait (not a part of the recipe)" });
-                object(properties, &["model"])
+                let mut schema = object(properties, &["model"]);
+                schema["allOf"] = json!([
+                    {
+                        "if": { "required": ["operation"], "properties": {
+                            "operation": { "enum": ["refine", "fill", "edit", "upscale", "extend"] }
+                        }},
+                        "then": { "oneOf": [{ "required": ["source_work"] }, { "required": ["source_input"] }] }
+                    },
+                    {
+                        "if": { "required": ["operation"], "properties": { "operation": { "const": "fill" } } },
+                        "then": { "oneOf": [{ "required": ["mask_work"] }, { "required": ["mask_input"] }] }
+                    },
+                    {
+                        "if": { "required": ["operation"], "properties": { "operation": { "const": "upscale" } } },
+                        "then": { "required": ["upscale_factor"] }
+                    },
+                    {
+                        "if": { "required": ["operation"], "properties": { "operation": { "const": "extend" } } },
+                        "then": { "anyOf": [
+                            { "required": ["extend_left"], "properties": { "extend_left": { "minimum": 1 } } },
+                            { "required": ["extend_right"], "properties": { "extend_right": { "minimum": 1 } } },
+                            { "required": ["extend_top"], "properties": { "extend_top": { "minimum": 1 } } },
+                            { "required": ["extend_bottom"], "properties": { "extend_bottom": { "minimum": 1 } } }
+                        ]}
+                    }
+                ]);
+                schema
             },
             call: |args| {
                 let mut body = recipe(args)?;
@@ -556,23 +606,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 ])))
             },
         },
-        Tool {
-            name: "region_edit",
-            description: "Queue a crop, redraw and stitch of a white mask on a library work. Wait on job_id with studio_wait; the result names the new work and reports accepted or to_check, with attempts and measurements. Remove requires a detector; Extend takes an already padded work.",
-            schema: || object(json!({
-                "source_work": { "type": "string", "description": "the original library work; the new result keeps it as its parent" },
-                "source_input": { "type": "string", "description": "optional input_add id providing composite pixels, with the same dimensions as the original and mask" },
-                "mask_input": { "type": "string", "description": "input_add id of the white-coverage mask, the size of the source" },
-                "pid": pid(),
-                "operation": { "type": "string", "enum": ["remove", "fill", "add", "replace", "edit", "extend", "refine"] },
-                "options": region_options(),
-                "area": region_area(),
-                "point": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 2, "maxItems": 2,
-                    "description": "Remove only: x, y of a pixel inside the selection" },
-                "ladder_lora": { "type": "string", "description": "local asset for an explicitly configured family-specific removal or inpaint step" }
-            }), &["source_work", "mask_input", "operation", "options"]),
-            call: |args| post("/region/edit".into(), body_without(args, &[])),
-        },
+        REGION_EDIT,
         Tool {
             name: "vision_status",
             description: "Read the wired vision backend and its points, text, background and depth capabilities without loading a model.",
