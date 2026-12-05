@@ -1589,7 +1589,7 @@ mod tests {
                 match selector {
                     "model" => query.model.push("rare".into()),
                     "text" => query.text = Some("needle".into()),
-                    "expression" => query.expression = Some(WorksExpression::parse("(needle | absent) -hay").unwrap()),
+                    "expression" => query.expression = WorksExpression::parse("(needle | absent) -hay").unwrap(),
                     _ => {}
                 }
 

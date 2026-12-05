@@ -291,7 +291,7 @@ async fn color_matches_visible_weighted_means_and_filters_pages_and_facets_in_bo
     legacy_color_work(&db, &dir, "facet-only", "local", &[0, 255, 0, 96]);
     db.execute("UPDATE works SET model = 'alternate' WHERE id = 'facet-only'", []).unwrap();
     legacy_color_work(&db, &dir, "sixth", "local", &[
-        255, 0, 0, 96, 255, 0, 0, 96, 0, 255, 0, 255, 0, 0, 255, 255,
+        255, 0, 0, 96, 255, 0, 0, 96, 255, 128, 0, 255, 0, 0, 255, 255,
         255, 255, 0, 255, 255, 0, 255, 255, 0, 255, 255, 255,
     ]);
     legacy_color_work(&db, &dir, "other-red", "other", &[255, 0, 0, 255]);
