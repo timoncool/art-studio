@@ -105,7 +105,9 @@ export default function Hotkeys() {
     void toggleFullscreen(t).catch((problem: unknown) => console.warn("[hotkeys] fullscreen:", problem));
   };
   useTrackFocusArea();
-  useKeyAction("palette", () => setPalette(true));
+  useKeyAction("palette", () => {
+    if (!document.querySelector("dialog[open][data-block-command-palette]")) setPalette(true);
+  });
   useKeyAction("settings", () => openSettings("models"));
   useKeyAction("help", openHelp);
   useKeyAction("fullscreen", runFullscreen);

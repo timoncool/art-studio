@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type Ref, type SetStateAction } from "react";
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type Dispatch, type ReactNode, type Ref, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -10,9 +10,11 @@ import { LocalEscapeScope, useEscapeLayer } from "../../lib/escape";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import { openCanvasWork, useCanvasAvailability } from "../canvas/canvasStore";
-import { currentProjectId } from "../projects/current";
+import { currentProjectId, currentProjectVersion } from "../projects/current";
+import { useProjects } from "../projects/projectStore";
 import Compare, { type CompareOption } from "./Compare";
 import Details from "./Details";
+import ViewerControl, { type ControlSource } from "./ViewerControl";
 import WorkDownload from "./WorkDownload";
 import { nextSlideId, SLIDE_INTERVAL_MS } from "./slideshow";
 import { useWork } from "./useWork";
@@ -282,6 +284,9 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const index = items.findIndex((one) => one.id === currentId);
   const item = index >= 0 ? items[index] : undefined;
   const local = !!item?.id && !item.remote;
+  const projectVersion = useSyncExternalStore(useProjects.subscribe, currentProjectVersion);
+  const [control, setControl] = useState<ControlSource | null>(null);
+  if (control && (!local || control.workId !== currentId || control.projectVersion !== projectVersion)) setControl(null);
   const canEdit = useCanvasAvailability(local);
   const missing = item === undefined;
   const root = useRef<HTMLDivElement>(null);
@@ -309,6 +314,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const [menu, setMenu] = useState(false);
   const [playingFrom, setPlayingFrom] = useState<string | null>(null);
   const menuBox = useRef<HTMLDivElement>(null);
+  const repeatButton = useRef<HTMLButtonElement>(null);
   const { prev, next } = neighbours(index, items.length);
   const info = useWork(currentId, !!item?.remote);
   const parentId = info.work?.parent?.work ?? null;
@@ -441,6 +447,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   useEffect(() => {
     let heldCode: string | null = null;
     const down = (event: KeyboardEvent) => {
+      if (root.current?.querySelector("dialog[open][data-block-command-palette]")) return;
       if (!event.repeat && isOriginalKey(event) && !typingIn(event.target) && !(event.target instanceof HTMLSelectElement)) { event.preventDefault(); heldCode = event.code; setHolding(true); }
     };
     const up = (event: KeyboardEvent) => { if (event.code === heldCode) { heldCode = null; setHolding(false); } };
@@ -499,6 +506,20 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     if (reason != null) setSay(t(reason));
     else onClose();
   };
+  const openControl = () => {
+    const lightbox = root.current;
+    if (!item || !local || !steps || control || !lightbox) return;
+    const focused = document.activeElement;
+    if (menuBox.current?.contains(focused) && focused !== repeatButton.current) {
+      repeatButton.current?.focus({ preventScroll: true });
+    } else if (!lightbox.contains(focused)) {
+      lightbox.focus({ preventScroll: true });
+    }
+    setHolding(false);
+    setPlayingFrom(null);
+    setMenu(false);
+    setControl({ workId: item.id, projectId: currentProjectId(), projectVersion: currentProjectVersion() });
+  };
   const openCompare = (to?: CompareMode) => {
     if (to) setMode(to);
     setCompare(to ? true : (on) => !on);
@@ -507,7 +528,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   useLayoutEffect(() => {
     onKey.current = (event) => {
       const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (event.defaultPrevented || typingIn(target) || target instanceof HTMLSelectElement) return;
+      if (control || event.defaultPrevented || typingIn(target) || target instanceof HTMLSelectElement) return;
       const action = keyAction(event);
       if (!action) return;
       if (action === "prev" || action === "next") {
@@ -554,6 +575,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     { id: "viewer.panel.show", action: "viewer-panel", label: t("keys.showPanel", { name: t("viewer.parameters") }), group: t("viewer.title"), run: () => setPanel(true) },
     { id: "viewer.upscale", action: "viewer-upscale", label: t("create.upscale"), group: t("viewer.title"), run: upscale, disabled: !steps?.upscale || !!upscaleWhy },
     { id: "viewer.canvas", action: "viewer-to-canvas", label: t("viewer.steps.editCanvas"), group: t("viewer.title"), run: editCanvas, disabled: !canEdit },
+    { id: "viewer.control", label: t("viewer.steps.asControl"), group: t("viewer.title"), run: openControl, disabled: !local || !!control || !steps },
     ...REPEATS.map((one) => ({ id: `viewer.${one.action}`, action: one.id, label: t(one.label), group: t("viewer.title"), run: () => void repeat(one.part), disabled: !canRepeat })),
   ]);
 
@@ -587,7 +609,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
               {steps && <>
                 <button type="button" className="lx-step" aria-label={t("create.upscale")} aria-disabled={!steps.upscale || !!upscaleWhy} title={upscaleWhy ? t(upscaleWhy) : steps.upscale ? withKey(t("create.upscale"), "viewer-upscale") : t("viewer.steps.openInCreate")} onClick={upscale}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
                 <button type="button" className="lx-step" aria-label={t("viewer.steps.asReference")} aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
-                <button type="button" className="lx-step" aria-label={t("viewer.steps.asControl")} aria-disabled="true" title={t("viewer.steps.stage6")} onClick={refuse(t("viewer.steps.stage6"))}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>
+                <button type="button" className="lx-step" aria-haspopup="dialog" title={t("viewer.steps.asControl")} onClick={openControl}><Expand size={16} /><span>{t("viewer.steps.asControl")}</span></button>
                 {steps.replayUpscale && replayWork && (
                   <button type="button" className="lx-step" aria-label={t("create.launch.repeatExactly")} aria-disabled={replayPending}
                     title={t("create.launch.repeatExactly")} onClick={() => void replay()}
@@ -596,7 +618,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
                     }}><Copy size={16} aria-hidden="true" /><span>{t("create.launch.repeatExactly")}</span></button>
                 )}
                 <div className="lx-menu-wrap" ref={menuBox}>
-                  <button type="button" className="lx-step" aria-label={t("viewer.steps.repeat")} aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? t("viewer.steps.repeat") : repeatWhy} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(repeatWhy)}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
+                  <button ref={repeatButton} type="button" className="lx-step" aria-label={t("viewer.steps.repeat")} aria-haspopup="menu" aria-expanded={menu} aria-disabled={!canRepeat} title={canRepeat ? t("viewer.steps.repeat") : repeatWhy} onClick={canRepeat ? () => setMenu((open) => !open) : refuse(repeatWhy)}><Repeat2 size={16} /><span>{t("viewer.steps.repeat")}</span></button>
                   {menu && (
                     <div className="lx-menu" role="menu">
                       {REPEATS.map((one) => (
@@ -647,6 +669,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           },
         }}
       />}
+      {control && <ViewerControl source={control} lightbox={root} onClose={() => setControl(null)} />}
     </div>,
     document.body,
   );
