@@ -9,6 +9,8 @@ export type SourceInfo = {
   needs_key_for: string[];
   key_set: boolean; key_source: KeySource | null; environment_variable: string;
   adult_toggle: boolean; many_families: boolean; sorts: Sort[]; periods: boolean;
+  family_filter?: boolean;
+  kind_filter?: readonly Kind[] | null;
 };
 export type Media = { url: string; width: number | null; height: number | null; kind: "image" | "video"; preview_url: string | null; adult_level: number };
 export type Access = { kind: "open" } | { kind: "early_access"; until: string | null } | { kind: "paid" } | { kind: "gated" };

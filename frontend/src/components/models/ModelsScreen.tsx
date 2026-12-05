@@ -46,6 +46,25 @@ const SKELETONS = 8;
 const AHEAD = "600px";
 const NOTE_MS = 2500;
 
+function sourceTabKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
+  const current = tabs.findIndex((button) => button === event.target);
+  if (current < 0) return;
+  let next: number;
+  switch (event.key) {
+    case "ArrowLeft":
+    case "ArrowUp": next = (current + tabs.length - 1) % tabs.length; break;
+    case "ArrowRight":
+    case "ArrowDown": next = (current + 1) % tabs.length; break;
+    case "Home": next = 0; break;
+    case "End": next = tabs.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  tabs[next].focus();
+}
+
 function gridKey(event: ReactKeyboardEvent<HTMLDivElement>) {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const tiles = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-tile]")];
@@ -193,7 +212,7 @@ export default function ModelsScreen() {
 
   const text = tab === MINE ? mineText : filters?.text ?? "";
   const openFound = (typed: string): boolean => {
-    const found = recognise(typed);
+    const found = recognise(typed, source?.id);
     if (found.kind !== "entry") return false;
     void act.open({ source: found.source, id: found.id });
     return true;
@@ -276,12 +295,12 @@ export default function ModelsScreen() {
       <header className="md-head">
         <div className="md-row">
           <span className="md-kick">{t("models.title")}</span>
-          <div className="md-seg" role="tablist" aria-label={t("models.sources")}>
-            <button type="button" role="tab" aria-selected={tab === MINE} className={tab === MINE ? "on" : ""} onClick={(event) => toTab(MINE, event.detail > 0)}>{t("models.mine")}</button>
-            <button type="button" role="tab" aria-selected={tab === RECOMMENDED} className={tab === RECOMMENDED ? "on" : ""} onClick={(event) => toTab(RECOMMENDED, event.detail > 0)}>{t("models.recommended")}</button>
+          <div className="md-seg md-source-tabs" role="tablist" aria-label={t("models.sources")} onKeyDown={sourceTabKey}>
+            <button type="button" role="tab" id={`md-source-${MINE}`} aria-controls="md-source-panel" tabIndex={tab === MINE ? 0 : -1} aria-selected={tab === MINE} className={tab === MINE ? "on" : ""} onClick={(event) => toTab(MINE, event.detail > 0)}>{t("models.mine")}</button>
+            <button type="button" role="tab" id={`md-source-${RECOMMENDED}`} aria-controls="md-source-panel" tabIndex={tab === RECOMMENDED ? 0 : -1} aria-selected={tab === RECOMMENDED} className={tab === RECOMMENDED ? "on" : ""} onClick={(event) => toTab(RECOMMENDED, event.detail > 0)}>{t("models.recommended")}</button>
             {sources.map((one) => (
               <span key={one.id} className="md-tab">
-                <button type="button" role="tab" aria-selected={tab === one.id} className={tab === one.id ? "on" : ""} onClick={(event) => toTab(one.id, event.detail > 0)}>{one.name}</button>
+                <button type="button" role="tab" id={`md-source-${one.id}`} aria-controls="md-source-panel" tabIndex={tab === one.id ? 0 : -1} aria-selected={tab === one.id} className={tab === one.id ? "on" : ""} onClick={(event) => toTab(one.id, event.detail > 0)}>{one.name}</button>
                 {wantsKey(one) && (
                   <button type="button" className={`md-keymark${one.key_set ? " set" : ""}`} {...named(t("models.keys.open", { site: one.name }))} onClick={() => act.setKeysOf(one.id)}>
                     <KeyRound size={13} />
@@ -312,14 +331,14 @@ export default function ModelsScreen() {
         </div>
         {source && filters && (
           <div className="md-row md-filters">
-            <div className="md-seg" role="group" aria-label={t("models.kindFilter")}>
-              {KINDS.map((kind) => (
+            {source.kind_filter?.length !== 0 && <div className="md-seg" role="group" aria-label={t("models.kindFilter")}>
+              {KINDS.filter((kind) => !kind || !source.kind_filter || source.kind_filter.includes(kind)).map((kind) => (
                 <button key={kind ?? "all"} type="button" aria-pressed={filters.kind === kind} className={filters.kind === kind ? "on" : ""} onClick={() => act.setFilters({ kind })}>
                   {t(`models.kinds.${kind ?? "all"}`)}
                 </button>
               ))}
-            </div>
-            <div className="md-bases" role="group" aria-label={t("models.base")}>
+            </div>}
+            {source.family_filter !== false && <div className="md-bases" role="group" aria-label={t("models.base")}>
               <div className="md-base-chips">
                 {chosenFamily && chosenSet && (
                   <button type="button" className={`md-pick${onlyChosen ? " on" : ""}`} aria-pressed={onlyChosen} title={t("models.forChosenHint")} onClick={() => (onlyChosen ? act.anyBase() : act.onlyBase(chosenFamily))}>
@@ -333,7 +352,7 @@ export default function ModelsScreen() {
                 })}
               </div>
               {families.length > 0 && <BasesMenu families={families} />}
-            </div>
+            </div>}
             <FiltersMenu source={source.id} />
             <PresetsMenu source={source.id} />
             <AuthorsMenu source={source.id} />
@@ -352,7 +371,7 @@ export default function ModelsScreen() {
         )}
       </header>
 
-      <div ref={body} className="md-body" tabIndex={-1}>
+      <div ref={body} className="md-body" id="md-source-panel" role="tabpanel" aria-labelledby={`md-source-${tab}`} tabIndex={0}>
         {sourcesProblem && <Failure row view={sourcesProblem} onRetry={() => { void act.loadSources(); }} />}
         <ConsentDialog onStarted={reload} />
         <InstallTrouble />
@@ -398,9 +417,9 @@ export default function ModelsScreen() {
             {searched && moreProblem && <Failure row view={moreProblem} onRetry={() => { void act.retryMore(); }} />}
             {searched && loadingMore && <div className="md-rowline" role="status"><Loader2 size={16} className="animate-spin" />{t("models.loadingMore")}</div>}
             {searched && !next && shownItems.length > 0 && <div className="md-rowline end">{t("models.end")}</div>}
-            {searched && <div ref={sentinel} className="md-sentinel" />}
           </>
         )}
+        {searched && phase === "ready" && <div ref={sentinel} className="md-sentinel" />}
       </div>
 
       <SelectionBar free={free} />

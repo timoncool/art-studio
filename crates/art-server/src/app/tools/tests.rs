@@ -321,6 +321,94 @@ fn the_install_tool_asks_for_one_file_or_for_several_of_a_version() {
     }
 }
 
+#[tokio::test]
+async fn catalog_tools_share_the_five_sources_and_the_file_boundaries() {
+    use crate::catalog::{Catalog, Fake, Reply};
+    use std::sync::Arc;
+
+    let ids = json!(["civitai", "hf", "civarchive", "modelscope", "openmodeldb"]);
+    let tool = |name| tools().iter().find(|tool| tool.name == name).unwrap();
+    for (name, path) in [
+        ("catalog_search", "/catalog/search"),
+        ("catalog_entry", "/catalog/entry"),
+        ("catalog_peek", "/catalog/peek"),
+        ("catalog_install", "/catalog/install"),
+    ] {
+        let tool = tool(name);
+        assert_eq!((tool.schema)()["properties"]["source"]["enum"], ids);
+        for source in ids.as_array().unwrap() {
+            let args = json!({ "source": source, "id": "one", "entry": "one", "version": "two", "name": "three.pth" });
+            let call = (tool.call)(&args).unwrap();
+            assert!(route_of(path, &call.path));
+            if let Payload::Json(body) = call.payload {
+                assert_eq!(&body["source"], source);
+            } else {
+                let url = reqwest::Url::parse(&format!("http://localhost{}", call.path)).unwrap();
+                assert_eq!(url.query_pairs().find(|(key, _)| key == "source").unwrap().1.as_ref(), source.as_str().unwrap());
+            }
+        }
+    }
+
+    let index = include_str!("../../../tests/fixtures/catalog/openmodeldb_live_1204.json");
+    let mut unknown: Value = serde_json::from_str(index).unwrap();
+    unknown["16x-ESRGAN"]["resources"][0]["sha256"] = Value::Null;
+    let fake = Fake::new(vec![
+        ("openmodeldb.info/api/v1/models.json", vec![
+            Ok(Reply::ok(index)), Ok(Reply::ok(index)), Ok(Reply::ok(index)), Ok(Reply::ok(&unknown.to_string())),
+        ]),
+        ("modelscope.cn/openapi/v1/models/AI-ModelScope/stable-diffusion-v1-5", vec![
+            Ok(Reply::ok(include_str!("../../../tests/fixtures/catalog/modelscope_entry_1204.json"))),
+        ]),
+        ("modelscope.cn/api/v1/models/AI-ModelScope/stable-diffusion-v1-5/revisions", vec![
+            Ok(Reply::ok(include_str!("../../../tests/fixtures/catalog/modelscope_revisions_1204.json"))),
+        ]),
+        ("modelscope.cn/api/v1/models/AI-ModelScope/stable-diffusion-v1-5/repo/files?Revision=dc983240dd78d8251f6bbad75fd837e54006b3cc&Recursive=True", vec![
+            Ok(Reply::ok(include_str!("../../../tests/fixtures/catalog/modelscope_files_1204.json"))),
+        ]),
+    ]);
+    let root = tempfile::tempdir().unwrap();
+    let mut state = crate::AppState::new(root.path());
+    state.catalog = Arc::new(Catalog::with_transport(fake.clone(), None));
+    let app = crate::build_router(state);
+
+    with_api(app, async {
+        let send = |name, args: Value| {
+            let request = (tool(name).call)(&args).unwrap();
+            async move {
+                let (status, body) = call_route(request).await.unwrap();
+                (status, serde_json::from_str::<Value>(&body).unwrap())
+            }
+        };
+        let (status, listed) = send("catalog_sources", json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        let actual: Vec<_> = listed["sources"].as_array().unwrap().iter().map(|one| &one["id"]).collect();
+        assert_eq!(actual, ids.as_array().unwrap().iter().collect::<Vec<_>>());
+        let (status, page) = send("catalog_search", json!({ "source": "openmodeldb", "text": "esrgan" })).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["items"][0]["id"], "16x-ESRGAN");
+        let (status, entry) = send("catalog_entry", json!({ "source": "openmodeldb", "id": "16x-ESRGAN" })).await;
+        assert_eq!(status, StatusCode::OK, "{entry}");
+        assert_eq!(entry["versions"][0]["files"][0]["compat"]["state"], "installs_wont_run");
+        let ask = json!({ "source": "openmodeldb", "entry": "16x-ESRGAN", "version": "16x-ESRGAN", "name": "16x-ESRGAN.pth", "accept_unverified": true });
+        let (status, peek) = send("catalog_peek", ask.clone()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{peek}");
+        assert_eq!(peek["error"], "not_safetensors");
+        let (status, install) = send("catalog_install", ask).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{install}");
+        assert_eq!(install["details"]["source"], "openmodeldb");
+        assert!(install["details"]["cause"].as_str().unwrap().contains("SHA-256"));
+        let (status, format) = send("catalog_install", json!({
+            "source": "modelscope", "entry": "AI-ModelScope/stable-diffusion-v1-5",
+            "version": "dc983240dd78d8251f6bbad75fd837e54006b3cc", "name": "v1-5-pruned.ckpt",
+            "accept_unverified": true,
+        })).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{format}");
+        assert_eq!(format["error"], "not_supported");
+        assert_eq!(format["details"]["reason"], "format");
+    }).await;
+    assert_eq!(fake.requests().len(), 7, "metadata only; no weight or header requests");
+}
+
 #[test]
 fn a_recipe_repeated_through_the_tool_carries_its_template_and_styles_so_it_is_final() {
     let tool = tools().iter().find(|tool| tool.name == "image_create").unwrap();

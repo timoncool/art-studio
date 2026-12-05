@@ -1,0 +1,108 @@
+{
+  "16x-ESRGAN": {
+    "name": "16xESRGAN",
+    "author": "victorca25",
+    "license": "Apache-2.0",
+    "tags": [
+      "pretrained"
+    ],
+    "description": "Pretrained: RRDB_ESRGAN_x4.pth",
+    "date": "2019-07-06",
+    "architecture": "esrgan",
+    "size": [
+      "64nf",
+      "23nb"
+    ],
+    "scale": 16,
+    "inputChannels": 3,
+    "outputChannels": 3,
+    "resources": [
+      {
+        "platform": "pytorch",
+        "type": "pth",
+        "size": 67249159,
+        "sha256": "8701acac21c4c412a3e05242b389700c1248ff52314380793c045326f4c61dfb",
+        "urls": [
+          "https://objectstorage.us-phoenix-1.oraclecloud.com/n/ax6ygfvpvzka/b/open-modeldb-files/o/16x-ESRGAN.pth",
+          "https://mega.nz/#!btwEXAoI!nNxWI89OdQCEkcRoPEFwj6GoFN8uzZyZFaCn1wbhzKY"
+        ]
+      }
+    ],
+    "images": []
+  },
+  "4x-UltraSharp": {
+    "name": "UltraSharp",
+    "author": "kim2091",
+    "license": "CC-BY-NC-SA-4.0",
+    "tags": [
+      "compression-removal",
+      "general-upscaler",
+      "jpeg",
+      "restoration"
+    ],
+    "description": "Pretrained: 4xESRGAN\n\nThis is my best model yet! It generates lots and lots of detail and leaves a nice texture on images. It works on most images, whether compressed or not. It does work best on JPEG compression though, as that's mostly what it was trained on. It has the ability to restore highly compressed images as well! If you want a more balanced output, check out the UltraMix Collection down below. It's a bunch of interpolated models based around UltraSharp and my other models",
+    "date": "2021-10-27",
+    "architecture": "esrgan",
+    "size": [
+      "64nf",
+      "23nb"
+    ],
+    "scale": 4,
+    "inputChannels": 3,
+    "outputChannels": 3,
+    "resources": [
+      {
+        "platform": "pytorch",
+        "type": "pth",
+        "size": 66961958,
+        "sha256": "a5812231fc936b42af08a5edba784195495d303d5b3248c24489ef0c4021fe01",
+        "urls": [
+          "https://mega.nz/folder/qZRBmaIY#nIG8KyWFcGNTuMX_XNbJ_g"
+        ]
+      }
+    ],
+    "trainingIterations": 150000,
+    "trainingEpochs": 480,
+    "trainingHRSize": 128,
+    "dataset": "So many. I used: RAW images shot by myself, SignatureEdits, AdobeMIT-5K, DIV2K, TLOK from brucethemoose, some rock/stone images from ALSA, and many images provided by <@724494344270381097> (thanks!)",
+    "pretrainedModelG": "4x-UniScale-Balanced",
+    "images": [
+      {
+        "type": "paired",
+        "LR": "https://images2.imgbox.com/d6/fa/WGe1fTCQ_o.png",
+        "SR": "https://images2.imgbox.com/5a/7e/lyQvdqTe_o.png",
+        "thumbnail": "/thumbs/small/cd5d5078f6f94ad21197486e.jpg"
+      },
+      {
+        "type": "paired",
+        "LR": "https://images2.imgbox.com/a9/b0/ve1SXfEU_o.png",
+        "SR": "https://images2.imgbox.com/a2/07/P7qEtJNQ_o.png",
+        "thumbnail": "/thumbs/small/a91cf87555adb6d1e77c83ab.jpg"
+      },
+      {
+        "type": "paired",
+        "LR": "https://images2.imgbox.com/bd/76/m1jClwL6_o.png",
+        "SR": "https://images2.imgbox.com/bc/2a/IytefUKg_o.png",
+        "thumbnail": "/thumbs/small/e5fea5ddb410b77f0d316f58.jpg"
+      },
+      {
+        "type": "standalone",
+        "url": "https://images2.imgbox.com/96/8b/zV0opQlz_o.png",
+        "thumbnail": "/thumbs/small/c202929b541f062e840804e9.jpg"
+      }
+    ],
+    "thumbnail": {
+      "type": "paired",
+      "LR": "/thumbs/c4e308116f777492061d5a99.png",
+      "SR": "/thumbs/9d894019382bd71704ece839.jpg",
+      "LRSize": {
+        "width": 92,
+        "height": 74
+      },
+      "SRSize": {
+        "width": 368,
+        "height": 296
+      }
+    }
+  }
+}

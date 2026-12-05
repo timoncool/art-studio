@@ -74,7 +74,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   revision. Definitions store steps and pins and have no execution command.
 - Profile policy: `cloud_policy_get` and `cloud_policy_set` store the chosen routes for Create, Edit and Upscale.
   Actual cloud dispatch and consent are separate. An unset policy defaults to local for each stage.
-- Models on the sites (Civitai, Hugging Face): `catalog_sources` (what each site can answer), `catalog_search`
+- Models on the sites (Civitai, Hugging Face, CivArchive, ModelScope, OpenModelDB): `catalog_sources` (supported filters and sort
+  orders; the first sort is the default), `catalog_search`
   (cards with a cover, base and the studio's family, adult level, access), `catalog_entry` (a model's page:
   description, licence, versions with files, sizes and hashes, examples with prompts), `catalog_keys`,
   `catalog_key_set`, `catalog_key_delete` (a site's key, checked by the site before it is stored),
@@ -84,6 +85,11 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   `disk_space` and the bytes needed and free, or with `not_supported` and the reason). A card of a search and a
   model's page carry `mark`: `installed`, `outdated` or `newer_other_base` (a Hugging Face card: `installed`
   only). The list of installed files carries no such mark, since it takes a request to the site: `asset_updates`.
+  CivArchive accepts an exact SHA-256 as search text and lists mirrors in the entry; its adult switch includes
+  all ratings instead of only safe results. ModelScope accepts a name or exact `owner/name`; its files are pinned
+  to one commit. OpenModelDB shows upscalers and their published mirrors without claiming studio compatibility.
+  The three sources require both size and SHA-256 for installation even when `accept_unverified` is set; a mirror
+  landing page is not an installable file. Use the source's returned entry, version and file IDs.
 - The catalogue of families (the models the studio offers, as data refreshed without a release):
   `families_list` (every family with its quantizations, the memory each takes and whether it fits this card —
   `fits`, `fits_with_swap`, `fits_with_offload` with the bytes on the card and in the computer's memory,

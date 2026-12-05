@@ -683,7 +683,7 @@ pub(super) fn tools() -> Vec<Tool> {
         // ---------------------------------------------------------------- the model catalogue of the sites
         Tool {
             name: "catalog_sources",
-            description: "The model sites the catalogue searches (civitai, hf): whether a key is set for each (never the key), what needs a key there, whether the 18+ switch changes the answers, whether one search may name several families, the sort orders and whether a period is understood.",
+            description: "The model sites the catalogue searches: whether a key is set for each (never the key), what needs a key there, whether the 18+ switch changes the answers, supported kind and family filters, the sort orders (default first), and whether a period is understood. A null kind_filter means no source-wide restriction on kinds.",
             schema: nothing,
             call: |_| get("/catalog/sources".into()),
         },
@@ -693,13 +693,13 @@ pub(super) fn tools() -> Vec<Tool> {
             schema: || {
                 object(
                     json!({
-                        "source": { "type": "string", "enum": ["civitai", "hf"] },
+                        "source": { "type": "string", "enum": crate::catalog::source_ids() },
                         "text": { "type": "string", "description": "words to look for" },
                         "kind": { "type": "string", "enum": ["checkpoint", "lora", "vae", "upscaler", "embedding", "other"] },
                         "families": { "type": "array", "items": { "type": "string" }, "description": "family ids of the studio (image_models); empty means every base" },
-                        "sort": { "type": "string", "enum": ["downloads", "newest", "rating", "relevance"], "description": "downloads by default" },
+                        "sort": { "type": "string", "enum": ["downloads", "newest", "rating", "relevance"], "description": "omit to use the source's first sort order from catalog_sources" },
                         "period": { "type": "string", "enum": ["all_time", "year", "month", "week", "day"] },
-                        "adult": { "type": "boolean", "description": "the 18+ switch: on Civitai it lets adult models in; off by default" },
+                        "adult": { "type": "boolean", "description": "the 18+ switch for sites that support it (Civitai and CivArchive); off by default" },
                         "cursor": { "type": "string", "description": "next of the previous page" },
                         "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
                     }),
@@ -720,8 +720,8 @@ pub(super) fn tools() -> Vec<Tool> {
             schema: || {
                 object(
                     json!({
-                        "source": { "type": "string", "enum": ["civitai", "hf"] },
-                        "id": { "type": "string", "description": "the card's id: a Civitai model number or a Hugging Face owner/name" },
+                        "source": { "type": "string", "enum": crate::catalog::source_ids() },
+                        "id": { "type": "string", "description": "the card's id from catalog_search, as named by its source" },
                         "adult": { "type": "boolean", "description": "the 18+ switch, as for catalog_search" },
                     }),
                     &["source", "id"],
@@ -735,7 +735,7 @@ pub(super) fn tools() -> Vec<Tool> {
             schema: || {
                 object(
                     json!({
-                        "source": { "type": "string", "enum": ["civitai", "hf"] },
+                        "source": { "type": "string", "enum": crate::catalog::source_ids() },
                         "entry": { "type": "string", "description": "the card's id" },
                         "version": { "type": "string", "description": "a version's id from catalog_entry" },
                         "name": { "type": "string", "description": "a file's name from that version" },
@@ -751,16 +751,16 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "catalog_install",
-            description: "Download one file of a model's page (name), or several files of one version as one download (names), and install them: each goes to models/<kind>/<family or other>/<file name> through the studio's downloader (answers download, the same job models_status shows as active; studio_wait until download waits for it, models_cancel_download pauses it, models_download with the job's ids continues it), is checked against the size and SHA-256 the site stated, and becomes an asset with its sidecar, cover and examples. The answer says the sum of the bytes it fetches (bytes), the free space for models (free_bytes) and the files the site stated no size for, which the sum leaves out (unsized); with names it lists files and the assets that were here already (installed). Answers installed with the asset's id when the file is here already. Refused before the first byte with disk_space (details: need_bytes, free_bytes) when the sum does not fit the disk, and with not_supported (details: file, state, reason) for a file the program does not support, such as a model cut into several GGUF parts. A file the site stated no size or hash for is refused (unverified_file) unless accept_unverified is true: then its SHA-256 is computed after the download and recorded. A link of the site that expires during the download is asked again and the download continues.",
+            description: "Download one file of a model's page (name), or several files of one version as one download (names), and install them: each goes to models/<kind>/<family or other>/<file name> through the studio's downloader (answers download, the same job models_status shows as active; studio_wait until download waits for it, models_cancel_download pauses it, models_download with the job's ids continues it), is checked against the size and SHA-256 the site stated, and becomes an asset with its sidecar, cover and examples. The answer says the sum of the bytes it fetches (bytes), the free space for models (free_bytes) and the files the site stated no size for, which the sum leaves out (unsized); with names it lists files and the assets that were here already (installed). Answers installed with the asset's id when the file is here already. Refused before the first byte with disk_space (details: need_bytes, free_bytes) when the sum does not fit the disk, and with not_supported (details: file, state, reason) for a file the program does not support, such as a model cut into several GGUF parts. A file the site stated no size or hash for is refused (unverified_file) unless accept_unverified is true on Civitai or Hugging Face: then its SHA-256 is computed after the download and recorded. CivArchive, ModelScope and OpenModelDB always require both a size and SHA-256. A link of the site that expires during the download is asked again and the download continues.",
             schema: || {
                 object(
                     json!({
-                        "source": { "type": "string", "enum": ["civitai", "hf"] },
+                        "source": { "type": "string", "enum": crate::catalog::source_ids() },
                         "entry": { "type": "string", "description": "the card's id" },
                         "version": { "type": "string", "description": "a version's id from catalog_entry" },
                         "name": { "type": "string", "description": "a file's name from that version; this or names" },
                         "names": { "type": "array", "items": { "type": "string" }, "description": "names of several files of that version, fetched as one download; instead of name" },
-                        "accept_unverified": { "type": "boolean", "description": "the person confirmed a file without a stated size or hash" },
+                        "accept_unverified": { "type": "boolean", "description": "for Civitai and Hugging Face only: the person confirmed a file without a stated size or hash" },
                         "adult": { "type": "boolean", "description": "the 18+ switch, as for catalog_entry" },
                     }),
                     &["source", "entry", "version"],

@@ -285,8 +285,9 @@ export const useModels = create<State>((set, get) => {
     setInstalling: (installing) => set({ installing }),
     setAdult: (adult) => {
       if (adult !== get().adult) {
-        if (activeHover?.source === "civitai") activeHover = null;
-        if (hoverWait?.source === "civitai") hoverWait = null;
+        const switches = (id: string) => get().sources.some((source) => source.id === id && source.adult_toggle);
+        if (activeHover && switches(activeHover.source)) activeHover = null;
+        if (hoverWait && switches(hoverWait.source)) hoverWait = null;
       }
       keep(ADULT_KEY, adult ? "1" : "0");
       set({ adult, pictures: {}, pictureProblems: {} });

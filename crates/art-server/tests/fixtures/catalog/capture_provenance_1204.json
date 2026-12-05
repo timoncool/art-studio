@@ -1,0 +1,76 @@
+{
+  "captured_at": "2026-12-04T14:48:23.032Z",
+  "modelscope_sdk_commit": "2e450ae41c67e940f1d7bf35a9ae3e3113ee0bcb",
+  "fixtures": [
+    {
+      "fixture": "openmodeldb_live_1204.json",
+      "url": "https://openmodeldb.info/api/v1/models.json",
+      "source": "openmodeldb-proposed-index-1204.txt",
+      "source_bytes": 1469802,
+      "source_sha256": "425c7b75c61c6d4ea9ee2d6f3374b31cccb275a60a3bf8b005709a37d779a111",
+      "contents": "Complete 16x-ESRGAN and 4x-UltraSharp records only."
+    },
+    {
+      "fixture": "civarchive_search_1204.html",
+      "url": "https://civarchive.com/search?q=UltraSharp&rating=safe",
+      "source": "civarchive-search-real-1204.txt",
+      "source_bytes": 155027,
+      "source_sha256": "f5937aa8b4605603116d23d830fcc886af22ec2309e2e6234bc19ddfbd33f0fe",
+      "contents": "Verbatim __NEXT_DATA__ script element only."
+    },
+    {
+      "fixture": "civarchive_sha_1204.html",
+      "url": "https://civarchive.com/sha256/0187833b4ab2e095c88ee2e224131c5cc771070f9d9fdea48eaf9134a5cd5b54",
+      "source": "civarchive-sha-1204.txt",
+      "source_bytes": 42664,
+      "source_sha256": "927b8250497f96b39ccf20b9848c84d202f5a6744a732d73b3dffbf3bee1e63c",
+      "contents": "Verbatim __NEXT_DATA__ script element only."
+    },
+    {
+      "fixture": "civarchive_entry_1204.html",
+      "url": "https://civarchive.com/models/3068776?modelVersionId=3494800",
+      "source": "civarchive-model-entry-1204.html",
+      "source_bytes": 70177,
+      "source_sha256": "6acf47d43738bc99d5c0bd5da2c299987837415796f19d0462f655fc2bd422f3",
+      "contents": "Verbatim __NEXT_DATA__ script element only."
+    },
+    {
+      "fixture": "modelscope_search_1204.json",
+      "url": "https://modelscope.cn/openapi/v1/models?search=stable-diffusion&page_number=1&page_size=2",
+      "source": "modelscope-search-1204.txt",
+      "source_bytes": 1751,
+      "source_sha256": "3c339878f58e4596b3cc8d59a37362e1a55ad33c6a968803cfd921b499457aa9",
+      "contents": "Captured JSON body."
+    },
+    {
+      "fixture": "modelscope_entry_1204.json",
+      "url": "https://modelscope.cn/openapi/v1/models/AI-ModelScope/stable-diffusion-v1-5",
+      "source": "modelscope-entry-1204.txt",
+      "source_bytes": 15195,
+      "source_sha256": "d5846e54c68642c88d90f3753c3d56a2cd20737c2e499fcd09b862259874b908",
+      "contents": "Captured JSON body."
+    },
+    {
+      "fixture": "modelscope_revisions_1204.json",
+      "url": "https://modelscope.cn/api/v1/models/AI-ModelScope/stable-diffusion-v1-5/revisions",
+      "source": "modelscope-revisions-1204.txt",
+      "source_bytes": 1520,
+      "source_sha256": "28d09bbdf37ad856c929144b5004a93dd0904f2a112a32be993d007fd158a751",
+      "contents": "Captured JSON body."
+    },
+    {
+      "fixture": "modelscope_files_1204.json",
+      "url": "https://modelscope.cn/api/v1/models/AI-ModelScope/stable-diffusion-v1-5/repo/files?Revision=dc983240dd78d8251f6bbad75fd837e54006b3cc&Recursive=True",
+      "source": "modelscope-files-pinned-1204.txt",
+      "source_bytes": 11321,
+      "source_sha256": "8a188fe0c6fc7768af108f6e47e5f146011fd184fd64236c0de1cdfcf5c9a39e",
+      "contents": "Captured JSON body."
+    }
+  ],
+  "negative_capture": {
+    "url": "https://civarchive.com/?q=UltraSharp",
+    "source": "civarchive-home-1204.html",
+    "source_sha256": "f646eefd58a03daccc977635c2bcfa67be33f1a2af6a54938443f255d0eb0ca2",
+    "observation": "Ignored query; returned the homepage, not a search response."
+  }
+}

@@ -176,7 +176,7 @@ pub(crate) fn adult_level(bits: u32) -> u8 {
     }
 }
 
-fn kind(word: &str) -> Kind {
+pub(super) fn kind(word: &str) -> Kind {
     match word {
         "Checkpoint" => Kind::Checkpoint,
         "LORA" | "LoCon" | "DoRA" => Kind::Lora,

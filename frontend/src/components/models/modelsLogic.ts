@@ -35,7 +35,7 @@ function address(text: string): URL | null {
 }
 
 /** What the "find or add" field holds: a link to a model page of Civitai or Hugging Face, an `owner/name` id, or a word. */
-export function recognise(input: string): Found {
+export function recognise(input: string, activeSource?: string): Found {
   const text = input.trim();
   const url = address(text);
   if (url) {
@@ -47,6 +47,7 @@ export function recognise(input: string): Found {
     }
     return { kind: "text", text };
   }
+  if (activeSource === "modelscope") return { kind: "text", text };
   const [owner, name, ...rest] = text.split("/");
   if (rest.length === 0 && name !== undefined && REPO_PART.test(owner) && REPO_PART.test(name)) return { kind: "entry", source: "hf", id: text };
   return { kind: "text", text };
@@ -63,11 +64,12 @@ export function linkArrived(before: string, after: string): boolean {
 }
 
 /** The families a source can be asked for at once: all of the chosen ones, or one where a search names one base. */
-export function familiesFor(source: Pick<SourceInfo, "many_families">, chosen: string[]): string[] {
+export function familiesFor(source: Pick<SourceInfo, "many_families" | "family_filter">, chosen: string[]): string[] {
+  if (source.family_filter === false) return [];
   return source.many_families ? chosen : chosen.slice(0, 1);
 }
 
-export function filtersFor(source: Pick<SourceInfo, "many_families" | "sorts">, programFamilies: string[]): Filters {
+export function filtersFor(source: Pick<SourceInfo, "many_families" | "family_filter" | "sorts">, programFamilies: string[]): Filters {
   return { text: "", kind: null, families: familiesFor(source, programFamilies), sort: source.sorts[0], period: "all_time" };
 }
 
@@ -78,14 +80,15 @@ export function toggleFamily(source: Pick<SourceInfo, "many_families">, chosen: 
 }
 
 /** The filters of a source's tab as they were kept, when every value still exists; the search word is not kept. */
-export function keptFilters(kept: unknown, source: Pick<SourceInfo, "many_families" | "sorts">, familyIds: string[]): Filters | null {
+export function keptFilters(kept: unknown, source: Pick<SourceInfo, "many_families" | "family_filter" | "kind_filter" | "sorts">, familyIds: string[]): Filters | null {
   if (!kept || typeof kept !== "object") return null;
   const { kind, families, sort, period } = kept as Record<string, unknown>;
   const sorted = source.sorts.find((one) => one === sort);
   const span = PERIODS.find((one) => one === period);
   const kinded = KINDS.find((one) => one === kind);
   if (!sorted || !span || kinded === undefined || !Array.isArray(families)) return null;
-  return { text: "", kind: kinded, families: familiesFor(source, familyIds.filter((id) => families.includes(id))), sort: sorted, period: span };
+  const allowedKind = kinded && source.kind_filter && !source.kind_filter.includes(kinded) ? null : kinded;
+  return { text: "", kind: allowedKind, families: familiesFor(source, familyIds.filter((id) => families.includes(id))), sort: sorted, period: span };
 }
 
 /** What a person does not want to see in a site's grid; `banned` hides the models of the authors on the kept list. */
@@ -158,12 +161,12 @@ export function favouriteCards(favourites: Card[], source: string, filters: Pick
 }
 
 /** The query string of `/catalog/search`; a field the source does not have is not sent. */
-export function searchQuery(source: Pick<SourceInfo, "id" | "periods" | "adult_toggle">, filters: Filters, adult: boolean, cursor: string | null): string {
+export function searchQuery(source: Pick<SourceInfo, "id" | "periods" | "adult_toggle" | "family_filter" | "kind_filter">, filters: Filters, adult: boolean, cursor: string | null): string {
   const query = new URLSearchParams({ source: source.id });
   const text = filters.text.trim();
   if (text) query.set("text", text);
-  if (filters.kind) query.set("kind", filters.kind);
-  if (filters.families.length) query.set("family", filters.families.join(","));
+  if (filters.kind && (!source.kind_filter || source.kind_filter.includes(filters.kind))) query.set("kind", filters.kind);
+  if (source.family_filter !== false && filters.families.length) query.set("family", filters.families.join(","));
   query.set("sort", filters.sort);
   if (source.periods) query.set("period", filters.period);
   if (source.adult_toggle && adult) query.set("adult", "1");

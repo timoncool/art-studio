@@ -62,6 +62,38 @@ downloader (`LooseFile`, `fetch_files`, `fetch_planned`) and `setup/testserver.r
 | Civitai | the Civitai Developer site reference, `developer.civitai.com/site/reference/models` (sort, period, `nsfw`, `query` with cursors), `/site/reference/users` (`GET /api/v1/me` for a key), Bearer keys from `/site/guide/getting-started` | live calls of 15.11.2026; the saved answers are `crates/art-server/tests/fixtures/catalog/civitai_*` |
 | Hugging Face | the Hub API, `huggingface.co/api/models` (`search`, `filter` with `base_model:<relation>:<repo>`, `sort`, `direction`, `limit`, `full`, `cardData`, paging by the `Link` header), `api/models/{repo}?blobs=true`, `api/whoami-v2` | live calls of 15.11.2026; the saved answers are `crates/art-server/tests/fixtures/catalog/hf_*` |
 
+
+The following catalogue contracts were captured on 2026-12-04. The SHA-256 column hashes the whole response,
+not the fixture excerpt; `crates/art-server/tests/fixtures/catalog/capture_provenance_1204.json` describes the excerpts.
+
+| Request | Whole capture SHA-256 |
+|---|---|
+| `https://openmodeldb.info/api/v1/models.json` | `425c7b75c61c6d4ea9ee2d6f3374b31cccb275a60a3bf8b005709a37d779a111` |
+| `https://civarchive.com/search?q=UltraSharp&rating=safe` | `f5937aa8b4605603116d23d830fcc886af22ec2309e2e6234bc19ddfbd33f0fe` |
+| `https://civarchive.com/sha256/0187833b4ab2e095c88ee2e224131c5cc771070f9d9fdea48eaf9134a5cd5b54` | `927b8250497f96b39ccf20b9848c84d202f5a6744a732d73b3dffbf3bee1e63c` |
+| `https://civarchive.com/models/3068776?modelVersionId=3494800` | `6acf47d43738bc99d5c0bd5da2c299987837415796f19d0462f655fc2bd422f3` |
+| `https://modelscope.cn/openapi/v1/models?search=stable-diffusion&page_number=1&page_size=2` | `3c339878f58e4596b3cc8d59a37362e1a55ad33c6a968803cfd921b499457aa9` |
+| `https://modelscope.cn/openapi/v1/models/AI-ModelScope/stable-diffusion-v1-5` | `d5846e54c68642c88d90f3753c3d56a2cd20737c2e499fcd09b862259874b908` |
+| `https://modelscope.cn/api/v1/models/AI-ModelScope/stable-diffusion-v1-5/revisions` | `28d09bbdf37ad856c929144b5004a93dd0904f2a112a32be993d007fd158a751` |
+| `https://modelscope.cn/api/v1/models/AI-ModelScope/stable-diffusion-v1-5/repo/files?Revision=dc983240dd78d8251f6bbad75fd837e54006b3cc&Recursive=True` | `8a188fe0c6fc7768af108f6e47e5f146011fd184fd64236c0de1cdfcf5c9a39e` |
+
+- CivArchive has no documented catalogue JSON API. The adapter reads only the bounded JSON script
+  `__NEXT_DATA__` from the HTML rendered for `/search`, result pages and `/sha256/{hash}`; it never executes
+  scripts or renders source HTML. This is an undocumented SSR contract and may break if the site's page or
+  script shape changes. The negative `/?q=UltraSharp` capture
+  (`f646eefd58a03daccc977635c2bcfa67be33f1a2af6a54938443f255d0eb0ca2`) returned the homepage rather than search data.
+  Search uses `rating=safe` or `rating=all` as linked by the search page. The hash route supplies the mirror
+  list; only the identical checksum in model-version metadata can supply its size.
+- ModelScope follows the [SDK at `2e450ae41c67e940f1d7bf35a9ae3e3113ee0bcb`](https://github.com/modelscope/modelscope/tree/2e450ae41c67e940f1d7bf35a9ae3e3113ee0bcb/modelscope/hub)
+  (`_openapi.py` capture `b758bb78db1e430dd3f8371a67b9e1c5301e9a2d8233b30b89cc58b346a7756d`;
+  `_legacy_api.py` capture `63b6efb73b2692d01788cae6b2949617f1a0eb3cb184ec28242e98acccd9ad77`).
+  A branch is resolved to one commit before making the file request or any `repo?Revision=…&FilePath=…`
+  link. The SDK warns that the recursive listing can be truncated with no pagination. The catalogue
+  refuses listings of 100 entries or more as potentially incomplete, before projecting model files.
+- OpenModelDB's index declares resources with platform, file type, optional size/checksum and
+  mirror URLs. A landing-page mirror is retained as a reference, not an installable file. This is
+  separate from the embedded, offline `upscale_catalogue_list` compatibility fixture.
+
 ## Ideas taken, not code
 
 | What | From |

@@ -15,6 +15,8 @@ svg.tone-bad { color: var(--color-bad); }
 .md-kick::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--color-accent); }
 
 .md-seg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-bg); }
+.md-source-tabs { flex-wrap: wrap; max-width: 100%; }
+.md-source-tabs button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
 .md-seg button { height: 28px; padding: 0 12px; border-radius: 6px; color: var(--color-muted); font-size: 13px; white-space: nowrap; transition: background var(--fast), color var(--fast); }
 .md-seg button:hover:not(.on) { color: var(--color-text); }
 .md-seg button.on { background: var(--color-surface-2); color: var(--color-text); box-shadow: inset 0 1px 0 var(--color-hairline); }

@@ -1,12 +1,15 @@
-//! The model catalogue of the sites: searching Civitai and Hugging Face and reading a model's page, normalised
+//! The model catalogue of the sites: searching and reading a model's page, normalised
 //! for the window. A site is one implementation of `source::Source` and one line of `source::registry`; nothing
 //! of a site's own JSON leaves its adapter. A file of a page is picked here and its first bytes and pictures are
 //! fetched here; the download itself is the downloader's and the installed files are `assets`.
 
+mod civarchive;
 mod civitai;
 mod families;
 mod hf;
+mod modelscope;
 mod net;
+mod openmodeldb;
 mod source;
 mod text;
 
@@ -144,6 +147,8 @@ pub(crate) struct SourceInfo {
     pub(crate) adult_toggle: bool,
     /// Whether one search may name several families.
     pub(crate) many_families: bool,
+    pub(crate) family_filter: bool,
+    pub(crate) kind_filter: Option<&'static [Kind]>,
     pub(crate) sorts: Vec<Sort>,
     pub(crate) periods: bool,
 }
@@ -316,13 +321,17 @@ pub(crate) struct FileRef {
 
 impl FileRef {
     pub(crate) fn normalized_sha256(&self) -> Option<String> {
-        let hash = self.sha256.as_deref()?.trim();
-        (hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())).then(|| hash.to_ascii_lowercase())
+        self.sha256.as_deref().and_then(normalize_sha256)
     }
 
     pub(crate) fn can_peek(&self) -> bool {
         self.format == FileFormat::Safetensors && text::format(&self.name, None) == FileFormat::Safetensors
     }
+}
+
+fn normalize_sha256(hash: &str) -> Option<String> {
+    let hash = hash.trim();
+    (hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())).then(|| hash.to_ascii_lowercase())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -571,6 +580,10 @@ pub(crate) fn source_name(id: &str) -> &str {
     source::registry().into_iter().find(|source| source.spec().id == id).map_or(id, |source| source.spec().name)
 }
 
+pub(crate) fn source_ids() -> Vec<&'static str> {
+    source::registry().iter().map(|source| source.spec().id).collect()
+}
+
 // ---------------------------------------------------------------- the subsystem
 
 /// The sites, one client for all of them with its politeness per host, and where their keys are stored.
@@ -630,6 +643,8 @@ impl Catalog {
                     environment_variable: spec.environment_variable,
                     adult_toggle: spec.adult_toggle,
                     many_families: spec.many_families,
+                    family_filter: source.family_filter(),
+                    kind_filter: source.kind_filter(),
                     sorts: spec.sorts.to_vec(),
                     periods: spec.periods,
                 }
@@ -639,8 +654,12 @@ impl Catalog {
 
     pub(crate) async fn search(&self, source: &str, query: &Query) -> Result<Page, CatalogError> {
         let site = self.source(source)?;
-        check_query(site.spec(), query)?;
+        check_query(site, query)?;
         site.search(&self.ctx(source), query).await
+    }
+
+    pub(crate) fn default_sort(&self, source: &str) -> Result<Sort, CatalogError> {
+        Ok(self.source(source)?.spec().sorts[0])
     }
 
     pub(crate) async fn entry(&self, source: &str, id: &str, adult: bool) -> Result<Entry, CatalogError> {
@@ -651,12 +670,21 @@ impl Catalog {
 
     /// One file of a model's page by what the page names it with: the version's id and the file's name.
     pub(crate) async fn pick(&self, source: &str, entry: &str, version: &str, file: &str, adult: bool) -> Result<Picked, CatalogError> {
-        let mut picked = self.picks(source, entry, version, &[file.to_string()], adult).await?;
+        let mut picked = self.select_files(source, entry, version, &[file.to_string()], adult).await?;
         Ok(picked.remove(0))
     }
 
     /// Several files of one version, read with one look at the model's page; in the order asked.
     pub(crate) async fn picks(&self, source: &str, entry: &str, version: &str, files: &[String], adult: bool) -> Result<Vec<Picked>, CatalogError> {
+        let picked = self.select_files(source, entry, version, files, adult).await?;
+        let site = self.source(source)?;
+        for one in &picked {
+            site.check_install(one.file())?;
+        }
+        Ok(picked)
+    }
+
+    async fn select_files(&self, source: &str, entry: &str, version: &str, files: &[String], adult: bool) -> Result<Vec<Picked>, CatalogError> {
         let id = entry.trim();
         let entry = self.entry(source, id, adult).await?;
         let missing = |file: &str| CatalogError::NotFound { source: source.to_string(), id: format!("{id} / {version} / {file}") };
@@ -689,6 +717,7 @@ impl Catalog {
         let reply = self.net.get_span(address, net::Auth { host, key: key.as_deref() }, span).await?;
         match reply.status {
             200 | 206 => Ok(reply.body),
+            401 | 403 if host.is_empty() => Err(source::http_error(source, &reply)),
             401 | 403 if key.is_some() => Err(CatalogError::KeyRefused { source: source.to_string() }),
             401 | 403 => Err(CatalogError::KeyRequired { source: source.to_string() }),
             404 => Err(CatalogError::NotFound { source: source.to_string(), id: url.to_string() }),
@@ -737,6 +766,9 @@ impl Catalog {
     }
 
     fn writable(&self, source: &str) -> Result<(), CatalogError> {
+        if self.source(source)?.spec().environment_variable.is_empty() {
+            return Err(CatalogError::KeyRefused { source: source.to_string() });
+        }
         if let Some((_, CredentialSource::Environment)) = self.key(source) {
             let variable = self.source(source)?.spec().environment_variable;
             return Err(CatalogError::EnvironmentKey { source: source.to_string(), variable: variable.to_string() });
@@ -752,7 +784,8 @@ impl Catalog {
 }
 
 /// What a site cannot answer is refused before anything is sent.
-fn check_query(spec: &source::Spec, query: &Query) -> Result<(), CatalogError> {
+fn check_query(site: &dyn Source, query: &Query) -> Result<(), CatalogError> {
+    let spec = site.spec();
     if query.limit == 0 || query.limit > MAX_LIMIT {
         return Err(CatalogError::BadQuery { field: "limit".into(), detail: format!("1..={MAX_LIMIT}") });
     }
@@ -765,8 +798,13 @@ fn check_query(spec: &source::Spec, query: &Query) -> Result<(), CatalogError> {
     if query.period.is_some() && !spec.periods {
         return Err(CatalogError::UnsupportedFilter { source: spec.id.into(), filter: "period".into() });
     }
-    if query.families.len() > 1 && !spec.many_families {
+    if (!query.families.is_empty() && !site.family_filter()) || (query.families.len() > 1 && !spec.many_families) {
         return Err(CatalogError::UnsupportedFilter { source: spec.id.into(), filter: "family".into() });
+    }
+    if let (Some(kind), Some(kinds)) = (query.kind, site.kind_filter()) {
+        if !kinds.contains(&kind) {
+            return Err(CatalogError::UnsupportedFilter { source: spec.id.into(), filter: "kind".into() });
+        }
     }
     Ok(())
 }
