@@ -82,16 +82,18 @@ fn persist_backup(mut snapshot: tempfile::TempPath, path: &Path) -> Result<(), t
 
 fn backup(data: &Path, source: &Path, schema: i32) -> Result<(), LibraryError> {
     #[cfg(windows)]
-    let backup_directory = data.canonicalize().map_err(|error| super::io(data, error))?;
+    let backup_owned = data.canonicalize().map_err(|error| super::io(data, error))?;
+    #[cfg(windows)]
+    let backup_directory: &Path = backup_owned.as_path();
     #[cfg(not(windows))]
-    let backup_directory = data;
+    let backup_directory: &Path = data;
     let pending_path = backup_directory.join(PENDING_BACKUP);
     let pending: Option<PendingBackup> = match fs::read(&pending_path) {
         Ok(bytes) => Some(serde_json::from_slice(&bytes).map_err(|error| super::io(&pending_path, error))?),
         Err(error) if error.kind() == ErrorKind::NotFound => None,
         Err(error) => return Err(super::io(&pending_path, error)),
     };
-    let snapshot = tempfile::NamedTempFile::new_in(&backup_directory).map_err(|error| super::io(data, error))?;
+    let snapshot = tempfile::NamedTempFile::new_in(backup_directory).map_err(|error| super::io(data, error))?;
 
     // The migration transaction holds the write lock; the backup must read committed pages, including WAL data.
     let reader = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(failed)?;

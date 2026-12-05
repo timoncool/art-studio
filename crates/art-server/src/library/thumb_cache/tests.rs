@@ -587,7 +587,7 @@ fn prune_and_trash_do_not_need_to_list_cache_ancestors() {
 
     if unsafe { libc::geteuid() } != 0 {
         for listing in [data_listing, cache_listing] {
-            assert_eq!(listing.err().expect("ancestor must not be listable").kind(), ErrorKind::PermissionDenied);
+            assert_eq!(listing.expect_err("ancestor must not be listable").kind(), ErrorKind::PermissionDenied);
         }
     }
     assert_eq!(pruning.unwrap(), ThumbPrune { removed: 1, bytes });
