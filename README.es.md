@@ -49,25 +49,19 @@ La guía que ofrece el servidor está en [docs/mcp-skill.md](docs/mcp-skill.md);
 
 ## Estado
 
-**Ya funciona en la compilación de desarrollo** (comprobado en la aplicación):
+**En la beta 0.0.1:**
 
-- **Primer inicio**: la aplicación detecta la tarjeta gráfica, recomienda un conjunto de modelos adecuado y descarga
-  los archivos que faltan, con reanudación de descargas y verificación de integridad, hasta generar la primera imagen.
-- **Creación**: elige un prompt, un modelo y un tamaño. Los resultados aparecen en la galería. FLUX.3 Image Klein y
-  Krea 2 Turbo se han probado en una RTX 4090.
-- **Cuadrículas comparativas**: compara prompts, modelos, intensidades de LoRA, semillas y tamaños en hasta tres ejes,
-  y guarda la cuadrícula como imagen.
-- **Modelos**: seis conjuntos con requisitos de memoria según la tarjeta, instalación de conjuntos con un clic y un
-  explorador de modelos de Civitai y Hugging Face con fichas, ejemplos y LoRA.
-- **Motor**: compilaciones de stable-diffusion.cpp para CUDA 12 y Vulkan. Se actualizan desde un catálogo firmado sin
-  publicar una nueva versión de la aplicación.
-- **MCP**: cada ruta del servicio está disponible como herramienta para el agente.
+- **Primer inicio**: detecta la tarjeta gráfica, recomienda un conjunto de modelos adecuado y descarga los archivos que faltan con reanudación y verificación SHA-256.
+- **Creación**: prompt, modelo y tamaño, vista previa paso a paso, variaciones, ajustes preestablecidos, estilos, pilas de LoRA e imágenes de referencia; FLUX.3 Image Klein y Krea 2 Turbo probados en RTX 4090.
+- **Lienzo y edición**: editor por capas con importación/exportación OpenRaster, ampliación de lienzo, redibujado regional con control de calidad, capas y máscaras de texto editables, ajustes de color, escalado (Fast/Detail/Huge) y poses preestablecidas.
+- **Biblioteca**: búsqueda por prompt y expresiones, filtro por paleta de colores dominantes, grupos de duplicados exactos, búsquedas guardadas, orden aleatorio con semilla, acciones por lotes y deshacer papelera.
+- **Cuadrículas comparativas**: compara prompts, modelos, intensidades de LoRA, semillas y tamaños en hasta tres ejes y guarda la cuadrícula como imagen.
+- **Modelos y catálogos**: seis conjuntos con estimación de VRAM e instalación en un clic, además de búsqueda en vivo en Civitai, Hugging Face, CivArchive, ModelScope y OpenModelDB.
+- **Motor y actualizaciones independientes**: las compilaciones firmadas de `stable-diffusion.cpp` (CUDA 12, Vulkan, CPU) y el catálogo de modelos se actualizan sin lanzar nueva versión de la app, con retención y reversión.
+- **Escenarios, nube y MCP**: escenarios guardados, proveedores en la nube opcionales e interfaz MCP completa (`/mcp`).
 - **Seis idiomas de interfaz**: inglés, ruso, chino, español, francés y portugués.
 
-**En preparación**, por etapas: edición sobre la imagen abierta (capas, selección con un clic o una palabra, relleno
-y eliminación, ampliación del encuadre, texto y color), aumento de resolución y mejora de detalles, control mediante
-poses, profundidad y líneas, biblioteca con búsqueda semántica, modelos en la nube como opción, flujos y procesamiento
-por lotes, entrenamiento de LoRA en tu propia tarjeta, complementos y una API abierta, y compilaciones para Linux y macOS.
+**En preparación**: modelos reales de visión/profundidad (actualmente fixture CPU de depuración), entrenamiento local de LoRA en GPU, compilaciones Metal para macOS y ampliación del ecosistema de complementos.
 
 ## Conjuntos de modelos
 

@@ -39,7 +39,7 @@ body:
     attributes:
       label: Art Studio version / Версия
       description: "**Settings → About** · **Настройки → О программе**"
-      placeholder: "0.1.0"
+      placeholder: "0.0.1"
     validations:
       required: true
   - type: dropdown
@@ -73,7 +73,7 @@ body:
     attributes:
       label: Model and image size / Модель и размер картинки
       description: The model you used and the size of the image, if the problem is in a generation or an edit. · Модель и размер картинки, если проблема при создании или правке.
-      placeholder: "SDXL 1.0, 1024x1024 · FLUX.1 dev Q4, 1344x768"
+      placeholder: "FLUX.3 Image Klein Q4_K_M, 1024x1024 · Qwen-Image 2.1 Turbo, 1024x1024"
   - type: textarea
     id: log
     attributes:

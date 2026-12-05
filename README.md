@@ -49,25 +49,19 @@ The skill the server serves is [docs/mcp-skill.md](docs/mcp-skill.md); start wit
 
 ## Status
 
-**Works in the development build today** (checked on the live window):
+**In beta 0.0.1:**
 
-- **First run** — the app finds the graphics card, recommends a model set for it and downloads the missing files
-  with resume and checksums, up to the first picture.
-- **Creating** — a prompt, a model and a size, results in a feed; FLUX.3 Image Klein and Krea 2 Turbo checked on
-  an RTX 4090.
-- **Comparison grids** — compare prompts, models, LoRA strengths, seeds and sizes on up to three axes, save the grid
-  as a picture.
-- **Models** — six model sets with memory needs per card, one-click install of a set, a model browser over Civitai
-  and Hugging Face with cards and examples, LoRA.
-- **Engine** — stable-diffusion.cpp builds for CUDA 12 and Vulkan, updated from a signed catalogue without
-  releasing the app.
-- **MCP** — every route of the service is a tool of the agent.
+- **First run** — detects the graphics card, recommends a model set for it and downloads missing files with resume and SHA-256 verification.
+- **Creating** — prompt, model and size, live step previews, variations, presets, styles, LoRA stacks and reference images; FLUX.3 Image Klein and Krea 2 Turbo verified on RTX 4090.
+- **Canvas & editing** — layered editor with OpenRaster import/export, canvas extend, region redraw with quality checks, editable text layers and masks, colour adjustments, upscale (Fast/Detail/Huge) and pose presets.
+- **Library** — prompt and expression search, dominant color palette filter, exact duplicate groups, saved searches, seeded random paging, batch actions and trash undo.
+- **Comparison grids** — compare prompts, models, LoRA strengths, seeds and sizes on up to three axes and save the grid as an image.
+- **Models & catalogs** — six curated model sets with VRAM fit estimates and one-click install, plus live browsing across Civitai, Hugging Face, CivArchive, ModelScope and OpenModelDB.
+- **Engine & independent updates** — signed `stable-diffusion.cpp` builds (CUDA 12, Vulkan, CPU) and model catalogues update independently from the app, with engine version hold and rollback.
+- **Scenarios, cloud & MCP** — saved scenario definitions, optional cloud providers, and a full MCP interface (`/mcp`) covering every service route.
 - **Six interface languages** — English, Russian, Chinese, Spanish, French, Portuguese.
 
-**In the works**, by stages of the plan: editing on the open picture (layers, selection by click or word, fill and
-remove, extend the frame, text, colour), upscaling and detailing, control by pose, depth and lines, the library with
-search by meaning, cloud models as an option, pipelines and batches, LoRA training on your own card, plugins and an
-open API, Linux and macOS builds.
+**In the works:** live vision segmentation/depth models (currently debug CPU fixture), standalone LoRA training on your own GPU, macOS Metal engine builds, and extended plugin ecosystem.
 
 ## Model sets
 

@@ -1103,19 +1103,22 @@ impl Tree {
             let mut exited = signal(SignalKind::child())?;
             // Keep the leader unreaped until the signal has targeted this generation's group.
             loop {
-                let mut status: libc::siginfo_t = unsafe { std::mem::zeroed() };
-                let result = unsafe {
-                    libc::waitid(libc::P_PID, id as libc::id_t, &mut status,
-                        libc::WEXITED | libc::WNOHANG | libc::WNOWAIT)
-                };
-                if result != 0 {
-                    let error = io::Error::last_os_error();
-                    if error.kind() == io::ErrorKind::Interrupted {
-                        continue;
+                let done = {
+                    let mut status: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                    let result = unsafe {
+                        libc::waitid(libc::P_PID, id as libc::id_t, &mut status,
+                            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT)
+                    };
+                    if result != 0 {
+                        let error = io::Error::last_os_error();
+                        if error.kind() == io::ErrorKind::Interrupted {
+                            continue;
+                        }
+                        return Err(error.into());
                     }
-                    return Err(error.into());
-                }
-                if unsafe { status.si_pid() } != 0 {
+                    unsafe { status.si_pid() != 0 }
+                };
+                if done {
                     break;
                 }
                 if exited.recv().await.is_none() {

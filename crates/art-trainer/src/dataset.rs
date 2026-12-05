@@ -1031,6 +1031,25 @@ mod tests {
             inherit_handle: i32,
         }
 
+        #[repr(C)]
+        struct Luid {
+            low_part: u32,
+            high_part: i32,
+        }
+
+        #[repr(C)]
+        struct LuidAndAttributes {
+            luid: Luid,
+            attributes: u32,
+        }
+
+        #[repr(C)]
+        struct PrivilegeSet {
+            privilege_count: u32,
+            control: u32,
+            privilege: [LuidAndAttributes; 1],
+        }
+
         #[link(name = "advapi32")]
         unsafe extern "system" {
             fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -1039,12 +1058,29 @@ mod tests {
                 descriptor: *mut *mut c_void,
                 size: *mut u32,
             ) -> i32;
+            fn OpenProcessToken(
+                process_handle: *mut c_void,
+                desired_access: u32,
+                token_handle: *mut *mut c_void,
+            ) -> i32;
+            fn LookupPrivilegeValueW(
+                system_name: *const u16,
+                name: *const u16,
+                luid: *mut Luid,
+            ) -> i32;
+            fn PrivilegeCheck(
+                client_token: *mut c_void,
+                required_privileges: *mut PrivilegeSet,
+                result: *mut i32,
+            ) -> i32;
         }
 
         #[link(name = "kernel32")]
         unsafe extern "system" {
             fn CreateDirectoryW(path: *const u16, security: *const SecurityAttributes) -> i32;
             fn LocalFree(memory: *mut c_void) -> *mut c_void;
+            fn GetCurrentProcess() -> *mut c_void;
+            fn CloseHandle(handle: *mut c_void) -> i32;
             fn GetVolumeInformationByHandleW(
                 handle: *mut c_void,
                 volume_name: *mut u16,
@@ -1055,6 +1091,33 @@ mod tests {
                 filesystem_name: *mut u16,
                 filesystem_name_size: u32,
             ) -> i32;
+        }
+
+        fn has_backup_privilege() -> bool {
+            const TOKEN_QUERY: u32 = 0x0008;
+            const PRIVILEGE_SET_ALL_NECESSARY: u32 = 1;
+            let mut token = std::ptr::null_mut();
+            if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+                return false;
+            }
+            let name: Vec<u16> = "SeBackupPrivilege".encode_utf16().chain([0]).collect();
+            let mut luid = Luid { low_part: 0, high_part: 0 };
+            let mut held = 0;
+            let ok = unsafe { LookupPrivilegeValueW(std::ptr::null(), name.as_ptr(), &mut luid) } != 0;
+            if ok {
+                let mut set = PrivilegeSet {
+                    privilege_count: 1,
+                    control: PRIVILEGE_SET_ALL_NECESSARY,
+                    privilege: [LuidAndAttributes { luid, attributes: 0 }],
+                };
+                unsafe {
+                    PrivilegeCheck(token, &mut set, &mut held);
+                }
+            }
+            unsafe {
+                CloseHandle(token);
+            }
+            held != 0
         }
 
         let workspace = tempdir().unwrap();
@@ -1110,9 +1173,12 @@ mod tests {
         let dataset = ancestor.join("dataset");
         fs::create_dir(&dataset).unwrap();
         image(&dataset, "sample.png", ImageFormat::Png);
-        // Directory enumeration requests FILE_LIST_DIRECTORY without backup intent.
+        // Directory enumeration requests FILE_LIST_DIRECTORY; processes with SeBackupPrivilege bypass deny ACEs.
         match fs::read_dir(&ancestor) {
             Err(error) => assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}"),
+            Ok(_) if has_backup_privilege() => {
+                eprintln!("Windows ACL fixture bypassed by SeBackupPrivilege");
+            }
             Ok(_) => panic!("ACL fixture granted FILE_LIST_DIRECTORY to the test process"),
         }
         assert_eq!(scan_dataset(&dataset).unwrap().samples.len(), 1);

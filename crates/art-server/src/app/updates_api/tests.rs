@@ -57,7 +57,7 @@ async fn an_offer_is_shown_postponed_installed_and_the_news_are_seen_once() {
     assert!(installed.load(std::sync::atomic::Ordering::SeqCst), "the shell was asked to install");
 
     // the news: a different version was seen last
-    std::fs::write(root.path().join("updates.json"), r#"{"last_seen_version":"0.0.1"}"#).unwrap();
+    std::fs::write(root.path().join("updates.json"), r#"{"last_seen_version":"0.0.0-previous"}"#).unwrap();
     let (_, view) = call(&app, local("GET", "/updates", None)).await;
     assert_eq!(view["whats_new"].as_str(), Some(current), "{view}");
     let (status, _) = call(&app, local("POST", "/updates/seen", None)).await;

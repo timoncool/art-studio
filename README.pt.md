@@ -49,25 +49,19 @@ A skill fornecida pelo servidor está em [docs/mcp-skill.md](docs/mcp-skill.md).
 
 ## Status
 
-**Já funciona na versão de desenvolvimento** (verificado no aplicativo em execução):
+**No beta 0.0.1:**
 
-- **Primeira execução** — o aplicativo detecta a placa de vídeo, recomenda um conjunto de modelos adequado e baixa os
-  arquivos que faltam, com retomada e verificação de integridade, até você criar a primeira imagem.
-- **Criação** — escolha um prompt, um modelo e um tamanho e veja os resultados no feed. FLUX.3 Image Klein e Krea 2
-  Turbo foram testados em uma RTX 4090.
-- **Grades de comparação** — compare prompts, modelos, intensidades de LoRA, sementes e tamanhos em até três eixos e
-  salve a grade como imagem.
-- **Modelos** — seis conjuntos com requisitos de memória por placa, instalação de um conjunto com um clique,
-  catálogo de modelos do Civitai e do Hugging Face com fichas e exemplos, e suporte a LoRA.
-- **Motor** — compilações do stable-diffusion.cpp para CUDA 12 e Vulkan, atualizadas por um catálogo assinado, sem
-  precisar lançar uma nova versão do aplicativo.
-- **MCP** — cada rota do serviço está disponível como ferramenta para o agente.
+- **Primeira execução** — detecta a placa de vídeo, recomenda um conjunto de modelos adequado e baixa os arquivos que faltam com retomada e verificação SHA-256.
+- **Criação** — prompt, modelo e tamanho, pré-visualização passo a passo, variações, predefinições, estilos, pilhas de LoRA e imagens de referência; FLUX.3 Image Klein e Krea 2 Turbo verificados em uma RTX 4090.
+- **Tela e edição** — editor por camadas com importação/exportação OpenRaster, expansão de tela, redesenho regional com verificação de qualidade, camadas e máscaras de texto editáveis, ajustes de cor, ampliação (Fast/Detail/Huge) e predefinições de pose.
+- **Biblioteca** — busca por prompt e expressões, filtro por paleta de cores dominantes, grupos de duplicatas exatas, buscas salvas, ordem aleatória com semente, ações em lote e desfazer lixeira.
+- **Grades de comparação** — compare prompts, modelos, intensidades de LoRA, sementes e tamanhos em até três eixos e salve a grade como imagem.
+- **Modelos e catálogos** — seis conjuntos com estimativa de VRAM e instalação com um clique, além de busca ao vivo no Civitai, Hugging Face, CivArchive, ModelScope e OpenModelDB.
+- **Motor e atualizações independentes** — compilações assinadas do `stable-diffusion.cpp` (CUDA 12, Vulkan, CPU) e o catálogo de modelos são atualizados separadamente do aplicativo, com retenção e reversão de versão.
+- **Cenários, nuvem e MCP** — cenários salvos, provedores em nuvem opcionais e interface MCP completa (`/mcp`).
 - **Interface em seis idiomas** — inglês, russo, chinês, espanhol, francês e português.
 
-**Em desenvolvimento**, por etapas: edição na imagem aberta (camadas, seleção por clique ou por palavra,
-preenchimento e remoção, expansão do quadro, texto e cor), aumento de resolução e refinamento de detalhes, controle
-por pose, profundidade e linhas, biblioteca com busca semântica, modelos na nuvem como opção, fluxos de trabalho e
-processamento em lote, treinamento de LoRA na sua própria placa, plugins e API aberta, e compilações para Linux e macOS.
+**Em desenvolvimento:** modelos reais de visão/profundidade (atualmente fixture CPU de depuração), treinamento de LoRA na própria GPU, compilação Metal para macOS e expansão do ecossistema de plugins.
 
 ## Conjuntos de modelos
 

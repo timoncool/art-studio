@@ -50,26 +50,19 @@ Le guide fourni par le serveur se trouve dans [docs/mcp-skill.md](docs/mcp-skill
 
 ## État du projet
 
-**Fonctionne aujourd’hui dans la version de développement** (vérifié dans l’interface) :
+**Dans la bêta 0.0.1 :**
 
-- **Premier démarrage** — l’application détecte la carte graphique, recommande un ensemble de modèles adapté et
-  télécharge les fichiers manquants, avec reprise et vérification des sommes de contrôle, jusqu’à la première image.
-- **Création** — saisissez une description, choisissez un modèle et des dimensions, puis retrouvez les résultats
-  dans un fil. FLUX.3 Image Klein et Krea 2 Turbo ont été vérifiés sur une RTX 4090.
-- **Grilles de comparaison** — comparez les descriptions, les modèles, les intensités des LoRA, les graines
-  aléatoires et les dimensions sur trois axes au maximum, puis enregistrez la grille sous forme d’image.
-- **Modèles** — six ensembles de modèles avec leurs besoins en mémoire graphique, installation en un clic,
-  catalogue Civitai et Hugging Face avec fiches et exemples, et prise en charge des LoRA.
-- **Moteur** — versions de stable-diffusion.cpp pour CUDA 12 et Vulkan, mises à jour à partir d’un catalogue
-  signé, sans nouvelle version de l’application.
-- **MCP** — chaque route du service est accessible à l’agent sous forme d’outil.
+- **Premier démarrage** — détecte la carte graphique, recommande un ensemble de modèles adapté et télécharge les fichiers manquants avec reprise et vérification SHA-256.
+- **Création** — prompt, modèle et dimensions, aperçu en direct à chaque étape, variations, préréglages, styles, piles de LoRA et images de référence ; FLUX.3 Image Klein et Krea 2 Turbo vérifiés sur RTX 4090.
+- **Canevas et retouche** — éditeur par calques avec import/export OpenRaster, extension de canevas, retouche locale vérifiée, calques et masques de texte éditables, corrections de couleur, agrandissement (Fast/Detail/Huge) et poses prédéfinies.
+- **Bibliothèque** — recherche par prompt et expressions, filtre par palette de couleurs dominantes, détection des doublons exacts, recherches enregistrées, pagination aléatoire avec graine, actions par lot et annulation de corbeille.
+- **Grilles de comparaison** — comparez prompts, modèles, intensités LoRA, graines et dimensions sur jusqu’à trois axes et enregistrez la grille en image.
+- **Modèles et catalogues** — six ensembles avec estimation VRAM et installation en un clic, plus navigation en direct sur Civitai, Hugging Face, CivArchive, ModelScope et OpenModelDB.
+- **Moteur et mises à jour indépendantes** — les builds signés de `stable-diffusion.cpp` (CUDA 12, Vulkan, CPU) et le catalogue de modèles se mettent à jour indépendamment de l’application, avec maintien et retour arrière.
+- **Scénarios, cloud et MCP** — scénarios enregistrés, fournisseurs cloud optionnels et interface MCP complète (`/mcp`).
 - **Six langues d’interface** — anglais, russe, chinois, espagnol, français et portugais.
 
-**En préparation**, par étapes : retouche directe de l’image ouverte (calques, sélection par clic ou par mot,
-remplissage et suppression, extension du cadre, texte, couleurs), agrandissement et amélioration des détails,
-contrôle par la pose, la profondeur et les lignes, bibliothèque avec recherche sémantique, modèles cloud en
-option, chaînes de traitement et lots, entraînement de LoRA sur votre propre carte, extensions et API ouverte,
-versions pour Linux et macOS.
+**En préparation :** modèles de vision/profondeur complets (actuellement fixture CPU de débogage), entraînement LoRA sur votre GPU, build Metal macOS du moteur et écosystème d’extensions.
 
 ## Ensembles de modèles
 
