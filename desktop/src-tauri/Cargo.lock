@@ -75,7 +75,7 @@ checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
 name = "art-engine-api"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "art-engine-cloud"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "art-engine-api",
  "base64 0.23.1",
@@ -104,7 +104,7 @@ dependencies = [
 
 [[package]]
 name = "art-engine-mock"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "art-engine-api",
  "serde_json",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "art-engine-sdcpp"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "art-engine-api",
  "libloading 0.8.9",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "art-server"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "art-engine-api",
@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "art-studio-desktop"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "art-server",
  "rfd 0.18.0",
@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "art-trainer"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "image",
  "serde",

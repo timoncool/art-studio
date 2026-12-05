@@ -1,6 +1,6 @@
 [package]
 name = "art-studio-desktop"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2021"
 description = "Tauri-оболочка Art Studio, настольной студии создания и правки картинок: поднимает art-server на 127.0.0.1:8798 (ART_STUDIO_PORT) и открывает окно"
 

@@ -5,8 +5,16 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ## Unreleased
 
+## 0.0.1 — 2026-12-05
+
+First public beta of Art Studio.
+
 ### Added
 
+- **Model browser catalogs:** Browse and search real listings from CivArchive, ModelScope and OpenModelDB alongside Civitai and Hugging Face.
+- **Color palette search:** Filter the Library by dominant color swatches through the interface, REST API and MCP.
+- **Dual workspace rails:** Keep creation tools on the left rail and result/task panels on the right rail, with compact icon rails on narrow screens.
+- **Colour adjustments:** Preview and apply non-destructive colour adjustments on canvas layers.
 - **Preview comparison:** Compare two retained generation preview frames while their exact frame data is available.
 - **Seeded Library order:** REST and MCP can page through a repeatable random order using the same seed and filters.
 - **Random Library order:** Choose a random order in the Library and save that order with a search to revisit it later.
