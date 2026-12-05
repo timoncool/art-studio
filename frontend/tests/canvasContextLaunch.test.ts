@@ -48,11 +48,11 @@ const source: Work = {
 };
 
 function open(frame: CanvasBounds | null, mask: CanvasSelection | null, empty = false) {
-  const layer: CanvasTab["layers"][number] = {
+  const layer = {
     id: "image", kind: "raster", name: "Image", x: 0, y: 0, visible: !empty, opacity: 1, locked: false, meta: {},
     node: { kind: "layer", name: "Image", x: 0, y: 0, visible: !empty, opacity: 1, op: "svg:src-over", png: { hash: "image" } },
     siblings: ["image"], depth: 0, editable: true, inheritedLock: false, rendered: !empty,
-  };
+  } satisfies CanvasTab["layers"][number];
   const tab: CanvasTab = {
     key: "tab", incarnation: "first", generation: 1, saved: 1, pixelGeneration: 1, lastEdit: null,
     previews: new Map(), acknowledgedMedia: new WeakMap(),

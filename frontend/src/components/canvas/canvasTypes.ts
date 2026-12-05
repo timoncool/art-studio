@@ -4,14 +4,21 @@ export type Point = { x: number; y: number };
 export type CanvasBounds = Point & { width: number; height: number };
 export type CanvasSelection = { mask: Blob; bounds: CanvasBounds; areas: number };
 export type BrushSettings = { size: number; hardness: number; opacity: number; foreground: string; background: string };
-export type CanvasLayerKind = "raster" | "edit" | "stroke" | "mask" | "region" | "text" | "filter" | "group";
-export type CanvasLayerView = Point & {
-  id: string; name: string; kind: CanvasLayerKind; opacity: number; visible: boolean; locked: boolean;
+type PictureLayerKind = "raster" | "edit" | "stroke" | "mask" | "region" | "text" | "filter" | "group";
+export type CanvasInputKind = "regionInput" | "control";
+export type CanvasLayerKind = PictureLayerKind | CanvasInputKind;
+export type CanvasLayerView<Kind extends CanvasLayerKind = PictureLayerKind> = Point & {
+  id: string; name: string; kind: Kind; opacity: number; visible: boolean; locked: boolean;
   meta: Readonly<Record<string, unknown>>;
 };
+export type CanvasInputView = { inputVisible?: boolean } & (
+  | (CanvasLayerView<"regionInput"> & { meta: Readonly<{ prompt: string; width: number; height: number; enabled: boolean }> })
+  | CanvasLayerView<"control">
+);
 export type CanvasDoc = {
   pid: string; id: string; name: string; sourceWork: string | null; width: number; height: number;
   frame: CanvasBounds | null; layers: ReadonlyArray<CanvasLayerView>;
+  inputs?: ReadonlyArray<CanvasInputView>;
 };
 export type NewCanvasLayer = {
   name: string; kind: Exclude<CanvasLayerKind, "group">; png: Blob; x?: number; y?: number; opacity?: number;
@@ -87,6 +94,7 @@ export type EditorMetadata = {
   version: 1; source_work?: string; layers: LayerTag[];
 };
 export type EditorDescriptor = Descriptor<HashRef | Blob> & { merged: HashRef };
-export type CanvasLayer = CanvasLayerView & {
+export type CanvasLayer = CanvasLayerView<CanvasLayerKind> & {
   node: CanvasNode<HashRef | Blob>; siblings: string[]; depth: number; editable: boolean; inheritedLock: boolean; rendered: boolean;
+  inputVisible?: boolean;
 };

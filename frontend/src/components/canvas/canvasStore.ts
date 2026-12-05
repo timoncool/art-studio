@@ -7,7 +7,8 @@ import { useProjects } from "../projects/projectStore";
 import { canOpenCanvas, canvasError, documentApi } from "./canvasApi";
 import { drawing, encodePng, isAttachedFilter, maskCoverage, ordinaryBlend, renderDocument } from "./canvasPixels";
 import type {
-  BrushSettings, CanvasBounds, CanvasDoc, CanvasLayer, CanvasNode, CanvasSelection, EditorDescriptor, EditorMetadata, HashRef,
+  BrushSettings, CanvasBounds, CanvasDoc, CanvasInputKind, CanvasInputView, CanvasLayer, CanvasLayerKind, CanvasLayerView,
+  CanvasNode, CanvasSelection, EditorDescriptor, EditorMetadata, HashRef,
   LayerPatch, LayerPlacement, LayerTag, MediaRef, NewCanvasLayer, StoredDocument, StoredHead,
 } from "./canvasTypes";
 
@@ -71,7 +72,15 @@ type State = {
 };
 
 const metadataKey = "art_studio_canvas";
-const kinds = new Set(["raster", "edit", "stroke", "mask", "region", "text", "filter", "group"]);
+const kinds = new Set<CanvasLayerKind>(["raster", "edit", "stroke", "mask", "region", "text", "filter", "group", "regionInput", "control"]);
+const isInput = (kind: CanvasLayerKind): kind is CanvasInputKind => kind === "regionInput" || kind === "control";
+
+function validInput(kind: CanvasLayerKind, meta: LayerTag["meta"]) {
+  return typeof meta?.enabled === "boolean" && meta.parentId === undefined && (kind !== "regionInput" || (
+    typeof meta.prompt === "string" && typeof meta.width === "number" && typeof meta.height === "number" &&
+    Number.isSafeInteger(meta.width) && Number.isSafeInteger(meta.height) && meta.width > 0 && meta.height > 0
+  ));
+}
 const brush: BrushSettings = { size: 40, hardness: 0.8, opacity: 1, foreground: "#171717", background: "#ffffff" };
 const tabKey = (pid: string, id: string) => JSON.stringify([pid, id]);
 const conflict = (code?: string) => code === "document_superseded" || code === "project_changed" || code === "canvas_unconfirmed_save";
@@ -92,7 +101,8 @@ function tagsOf(descriptor: EditorDescriptor, source?: string): EditorMetadata {
         id: position, kind: node.kind === "stack" ? "group" : "raster", locked: false,
       };
       if (!tag || typeof tag.id !== "string" || !tag.id || ids.has(tag.id) || !kinds.has(tag.kind)
-        || typeof tag.locked !== "boolean" || (tag.kind === "group") !== (node.kind === "stack")) {
+        || typeof tag.locked !== "boolean" || (tag.kind === "group") !== (node.kind === "stack")
+        || (isInput(tag.kind) && (node.visible || !validInput(tag.kind, tag.meta)))) {
         throw canvasError("canvas_invalid_metadata", position);
       }
       ids.add(tag.id);
@@ -117,6 +127,7 @@ function layersOf(descriptor: EditorDescriptor, tags: EditorMetadata): CanvasTab
         id, kind, meta: meta ?? {}, name: node.name, opacity: node.opacity, visible: node.visible, locked: localLock,
         x: node.kind === "layer" ? node.x : 0, y: node.kind === "layer" ? node.y : 0, node, depth, siblings, compositeParentId,
         editable: !locked && !localLock && visible && node.visible, inheritedLock: locked, rendered: visible && node.visible,
+        ...(isInput(kind) ? { inputVisible: visible && meta?.enabled === true } : {}),
       };
       return node.kind === "stack"
         ? [layer, ...visit(node.children, entries[i].children!, depth + 1, locked || localLock, visible && node.visible, meta?.compositeResult === true ? id : undefined)]
@@ -126,13 +137,24 @@ function layersOf(descriptor: EditorDescriptor, tags: EditorMetadata): CanvasTab
   return visit(descriptor.stack, tags.layers, 0, false, true);
 }
 
+export function isPictureLayer(layer: CanvasLayer): layer is CanvasLayer & CanvasLayerView {
+  return !isInput(layer.kind);
+}
+
+function documentLayers(layers: CanvasTabLayer[]): Pick<CanvasDoc, "layers" | "inputs"> {
+  return {
+    layers: layers.filter(isPictureLayer),
+    inputs: layers.filter((layer): layer is CanvasTabLayer & CanvasInputView => isInput(layer.kind)),
+  };
+}
+
 function readTab(stored: StoredDocument, existing?: CanvasTab, source?: string, name?: string): CanvasTab {
   const descriptor = stored.document;
   const tags = tagsOf(descriptor, source);
   const layers = layersOf(descriptor, tags);
   const doc = {
     pid: stored.pid, id: stored.id, name: name ?? existing?.doc.name ?? (layers.at(-1)?.name || tags.source_work || stored.id),
-    sourceWork: tags.source_work ?? null, width: descriptor.width, height: descriptor.height, layers, frame: null,
+    sourceWork: tags.source_work ?? null, width: descriptor.width, height: descriptor.height, ...documentLayers(layers), frame: null,
   };
   return {
     key: tabKey(stored.pid, stored.id), incarnation: crypto.randomUUID(), doc, descriptor, tags, layers,
@@ -160,11 +182,21 @@ function persistedRaster(descriptor: StoredDocument["document"] | undefined, id:
   return { x: layer.x, y: layer.y, hash: layer.node.png.hash };
 }
 
-function layerInsertionIndex(layer: CanvasLayer, target: CanvasLayer, insertion?: LayerInsertion): number {
-  const from = layer.siblings.indexOf(layer.id);
-  const to = layer.siblings.indexOf(target.id);
+export function layerStack(kind: CanvasLayerKind) {
+  return isInput(kind) || kind === "mask" ? kind : "raster";
+}
+
+function layerInsertionIndex(siblings: string[], id: string, targetId: string, insertion?: LayerInsertion): number {
+  const from = siblings.indexOf(id);
+  const to = siblings.indexOf(targetId);
   if (!insertion) return to;
   return to + Number(insertion === "after") - Number(from < to);
+}
+
+function changesStackOrder(tab: CanvasTab, layer: CanvasTabLayer, target: CanvasTabLayer, insertion?: LayerInsertion) {
+  const stack = layerStack(layer.kind);
+  const siblings = tab.layers.filter((row) => row.siblings === layer.siblings && layerStack(row.kind) === stack).map((row) => row.id);
+  return layerInsertionIndex(siblings, layer.id, target.id, insertion) !== siblings.indexOf(layer.id);
 }
 
 export function canMoveLayer(tab: CanvasTab, id: string, targetId: string, insertion: LayerInsertion): boolean {
@@ -172,7 +204,7 @@ export function canMoveLayer(tab: CanvasTab, id: string, targetId: string, inser
   const layer = tab.layers.find((one) => one.id === id);
   const target = tab.layers.find((one) => one.id === targetId);
   return !!layer && !!target && !layer.locked && !layer.inheritedLock && !layer.compositeParentId && layer.siblings === target.siblings
-    && layerInsertionIndex(layer, target, insertion) !== layer.siblings.indexOf(id);
+    && layerStack(layer.kind) === layerStack(target.kind) && changesStackOrder(tab, layer, target, insertion);
 }
 
 type Siblings = (nodes: EditorDescriptor["stack"], tags: LayerTag[], index: number) => void;
@@ -341,7 +373,7 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
       update(tab.key, {
         descriptor, tags, generation, layers, activeLayerId: selected,
         pixelGeneration: changesPixels ? generation : tab.pixelGeneration,
-        doc: { ...tab.doc, layers, width: descriptor.width, height: descriptor.height, frame: resized ? null : tab.doc.frame },
+        doc: { ...tab.doc, ...documentLayers(layers), width: descriptor.width, height: descriptor.height, frame: resized ? null : tab.doc.frame },
         selection: resized ? null : tab.selection,
       });
       if (!tab.problem && !tab.pendingStroke) void get().flush(tab.key);
@@ -372,7 +404,7 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         : { ...node, png: node.png instanceof Blob ? hashes.get(node.png) ?? node.png : node.png });
       const descriptor = { ...tab.descriptor, merged: history.document.merged, stack: replace(tab.descriptor.stack) };
       const layers = layersOf(descriptor, tab.tags);
-      update(key, { descriptor, layers, doc: { ...tab.doc, layers }, persistedDescriptor: history.document,
+      update(key, { descriptor, layers, doc: { ...tab.doc, ...documentLayers(layers) }, persistedDescriptor: history.document,
         pendingHistory: null, history: { steps: history.steps, points: history.points } });
     };
     const save = async (key: string, retry: boolean) => {
@@ -568,7 +600,14 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
           update(key, { transitioning: false });
         }
       },
-      changeView: update,
+      changeView: (key, change) => {
+        const tab = get().tabs[key];
+        const activeLayerId = change.activeLayerId === undefined ? tab?.activeLayerId : change.activeLayerId;
+        if (change.selection && change.selection !== tab?.selection &&
+          tab?.doc.inputs?.some((input) => input.id === activeLayerId && input.kind === "regionInput")) {
+          update(key, { ...change, activeLayerId: null });
+        } else update(key, change);
+      },
       releaseStroke: (key, incarnation, stroke) => {
         const tab = get().tabs[key];
         if (!tab || tab.incarnation !== incarnation || tab.pendingStroke) return;
@@ -654,6 +693,9 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
           || (draft.kind === "filter" && !parent)) throw canvasError("canvas_invalid_layer");
         validatePng(draft.png);
         const { x = 0, y = 0, opacity = 1, visible = true } = draft;
+        const input = isInput(draft.kind);
+        const meta = { ...draft.meta, ...(parentId === undefined ? {} : { parentId }), ...(input ? { enabled: visible } : {}) };
+        if (input && !validInput(draft.kind, meta)) throw canvasError("canvas_invalid_layer");
         validateGeometry(x, y, opacity);
         if (resize && (![resize.width, resize.height].every((n) => Number.isSafeInteger(n) && n >= 1 && n <= 32768)
           || !Number.isSafeInteger(resize.offsetX) || !Number.isSafeInteger(resize.offsetY)
@@ -665,13 +707,16 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         const descriptor = resize ? { ...tab.descriptor, width: resize.width, height: resize.height,
           stack: shiftNodes(tab.descriptor.stack, resize.offsetX, resize.offsetY) } : tab.descriptor;
         const [stack, layers] = changeSiblings(descriptor, tab.tags, above?.id, (nodes, entries, index) => {
-          if (hideOnAccept) nodes[index] = { ...nodes[index], visible: false };
-          nodes.splice(index, 0, { kind: "layer", name: draft.name, x, y, opacity, visible, op: ordinaryBlend, png: draft.png });
-          const meta = { ...draft.meta, ...(parentId === undefined ? {} : { parentId }) };
+          if (hideOnAccept) {
+            if (isInput(entries[index].kind)) throw canvasError("canvas_invalid_layer");
+            nodes[index] = { ...nodes[index], visible: false };
+          }
+          // ORA readers that ignore editor metadata must never composite input media.
+          nodes.splice(index, 0, { kind: "layer", name: draft.name, x, y, opacity, visible: !input && visible, op: ordinaryBlend, png: draft.png });
           entries.splice(index, 0, { id, kind: draft.kind, locked: false, meta });
         });
         const workIds = draft.workId && !descriptor.work_ids.includes(draft.workId) ? [...descriptor.work_ids, draft.workId] : descriptor.work_ids;
-        const generation = applyEdit(tab, { ...descriptor, stack, work_ids: workIds }, { ...tab.tags, layers }, id, true);
+        const generation = applyEdit(tab, { ...descriptor, stack, work_ids: workIds }, { ...tab.tags, layers }, id, !input || !!resize || !!hideOnAccept);
         return { id, generation };
       },
       addCompositeResult: (key, draft, knockoutPng, resize) => {
@@ -724,22 +769,25 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
       patchLayer: (key, id, patch, stroke?: ReleasedStroke) => {
         const tab = writable(key, stroke);
         const layer = locate(tab, id);
-        const { locked, png, meta, x, y, ...style } = patch;
-        const nextMeta = meta ? { ...layer.meta, ...meta } : undefined;
+        const { locked, png, meta, x, y, visible, ...style } = patch;
+        const input = isInput(layer.kind);
+        const nextMeta = meta || (input && visible !== undefined)
+          ? { ...layer.meta, ...meta, ...(input && visible !== undefined ? { enabled: visible } : {}) } : undefined;
         const replacesRaster = png !== undefined || x !== undefined || y !== undefined;
         const adjustsHiddenFilter = replacesRaster && !layer.visible && !layer.locked && !layer.inheritedLock
           && isAttachedFilter(layer) && typeof layer.meta.parentId === "string" && meta?.parentId === undefined
           && tab.layers.some((parent) => parent.id === layer.meta.parentId && parent.siblings === layer.siblings && parent.editable);
         const altersPixels = replacesRaster || style.opacity !== undefined
-          || style.visible !== undefined || style.op !== undefined || meta?.parentId !== undefined;
+          || visible !== undefined || style.op !== undefined || meta?.parentId !== undefined;
         if (((layer.locked || layer.inheritedLock) && (meta !== undefined || style.name !== undefined || style.opacity !== undefined || style.op !== undefined))
           || (isAttachedFilter({ kind: layer.kind, meta: nextMeta ?? layer.meta }) && (style.opacity !== undefined || style.op !== undefined))
-          || (layer.inheritedLock && (locked !== undefined || style.visible !== undefined))
-          || (layer.compositeParentId && (style.visible !== undefined || style.opacity !== undefined || style.op !== undefined
+          || (layer.inheritedLock && (locked !== undefined || visible !== undefined))
+          || (layer.compositeParentId && (visible !== undefined || style.opacity !== undefined || style.op !== undefined
             || meta?.parentId !== undefined || (layer.kind === "mask" && locked !== undefined)))
           || (layer.kind === "group" && layer.meta.compositeResult === true && style.op !== undefined)
           || (layer.kind === "group" && meta && "compositeResult" in meta && meta.compositeResult !== layer.meta.compositeResult)
           || (layer.node.kind === "stack" && replacesRaster)
+          || (input && !validInput(layer.kind, nextMeta ?? layer.meta))
           || (replacesRaster && !layer.editable && !adjustsHiddenFilter)) throw canvasError("canvas_invalid_layer", id);
         if (meta?.parentId !== undefined) {
           if (typeof meta.parentId !== "string" || meta.parentId === id || locate(tab, meta.parentId).siblings !== layer.siblings) {
@@ -750,28 +798,29 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         validateGeometry(x ?? layer.x, y ?? layer.y, style.opacity ?? layer.opacity);
         const [stack, layers] = changeSiblings(tab.descriptor, tab.tags, id, (nodes, entries, at) => {
           const node = nodes[at];
-          nodes[at] = node.kind === "layer" ? { ...node, ...style, x: x ?? node.x, y: y ?? node.y, png: png ?? node.png } : { ...node, ...style };
+          const nextStyle = { ...style, visible: input ? false : visible ?? node.visible };
+          nodes[at] = node.kind === "layer" ? { ...node, ...nextStyle, x: x ?? node.x, y: y ?? node.y, png: png ?? node.png } : { ...node, ...nextStyle };
           entries[at] = { ...entries[at], locked: locked ?? entries[at].locked, meta: nextMeta ?? entries[at].meta };
         });
-        return applyEdit(tab, { ...tab.descriptor, stack }, { ...tab.tags, layers }, tab.activeLayerId, altersPixels);
+        return applyEdit(tab, { ...tab.descriptor, stack }, { ...tab.tags, layers }, tab.activeLayerId, !input && altersPixels);
       },
       moveLayer: (key, id, targetId, insertion) => {
         const tab = writable(key);
         const layer = locate(tab, id);
         const target = locate(tab, targetId);
-        if (layer.siblings !== target.siblings || layer.locked || layer.inheritedLock || layer.compositeParentId) {
+        if (layer.siblings !== target.siblings || layer.locked || layer.inheritedLock || layer.compositeParentId
+          || layerStack(layer.kind) !== layerStack(target.kind)) {
           throw canvasError("canvas_invalid_layer", id);
         }
-        if (id === targetId) return;
-        const to = layerInsertionIndex(layer, target, insertion);
-        if (to === layer.siblings.indexOf(id)) return;
+        if (id === targetId || !changesStackOrder(tab, layer, target, insertion)) return;
+        const to = layerInsertionIndex(layer.siblings, id, targetId, insertion);
         const [stack, layers] = changeSiblings(tab.descriptor, tab.tags, id, (nodes, entries, at) => {
           const [node] = nodes.splice(at, 1);
           const [entry] = entries.splice(at, 1);
           nodes.splice(to, 0, node);
           entries.splice(to, 0, entry);
         });
-        applyEdit(tab, { ...tab.descriptor, stack }, { ...tab.tags, layers }, tab.activeLayerId, true);
+        applyEdit(tab, { ...tab.descriptor, stack }, { ...tab.tags, layers }, tab.activeLayerId, !isInput(layer.kind));
       },
       ungroupLayer: (key, id) => {
         const tab = writable(key);

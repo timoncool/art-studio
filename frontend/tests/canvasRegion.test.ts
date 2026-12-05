@@ -1,3 +1,4 @@
+import { webcrypto } from "node:crypto";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,7 +6,10 @@ import { ApiError } from "../src/lib/api";
 import { art, type ModelCard, type Size } from "../src/lib/art";
 import CanvasWorkspace from "../src/components/canvas/CanvasWorkspace";
 import { documentApi, documentTools } from "../src/components/canvas/canvasApi";
-import { useCanvas } from "../src/components/canvas/canvasStore";
+import { createCanvasStore, useCanvas } from "../src/components/canvas/canvasStore";
+import type { CanvasNode, LayerTag, MediaRef, StoredDocument } from "../src/components/canvas/canvasTypes";
+import { useKept } from "../src/components/create/form/kept";
+import i18n from "../src/lib/i18n";
 import {
   outcome, regionApi, vision, type Host, type RegionRun, type Run, type VisionPort, type VisionResult,
 } from "../src/components/canvas/region/regionApi";
@@ -56,10 +60,22 @@ function drawing() {
     ...JSON.parse(await blob.text()) as Raster, close: vi.fn(),
   })));
   const empty = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
+  const strokeRect = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
     return {
       canvas: this,
       createImageData: empty,
+      clearRect: vi.fn(),
+      setTransform: vi.fn(),
+      resetTransform: vi.fn(),
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      setLineDash: vi.fn(),
+      strokeRect,
+      fillRect: () => { drawn.set(this, { width: this.width, height: this.height, pixels: new Array(this.width * this.height * 4).fill(255) }); },
       drawImage: (image: Raster) => { drawn.set(this, image); },
       getImageData: (_x: number, _y: number, width: number, height: number) => {
         const img = empty(width, height);
@@ -76,10 +92,13 @@ function drawing() {
     if (!image) throw new Error("A raster must be drawn before encoding");
     callback(new Blob([JSON.stringify(image)], { type: "image/png" }));
   });
+  return { strokeRect };
 }
 
 function serve(files: Record<string, Blob> = { source: full }, works?: {
-  source?: Size & { id: string }; result?: Size & { id: string; parent: { work: string }; recipe?: { source_input?: string; source?: { input: string; of: string; preserve_alpha: boolean } } };
+  source?: Size & { id: string };
+  result?: Size & { id: string; parent: { work: string }; project?: string; task?: string; operation?: string; origin?: { seed: number };
+    recipe?: { model?: string; source_input?: string; source?: { input: string; of: string; preserve_alpha: boolean } } };
 }) {
   let upload = 0;
   const calls = vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -134,6 +153,441 @@ afterEach(() => {
 });
 
 describe("canvas region request", () => {
+  it("persists saved coverage and prompt without merging the input as pixels", async () => {
+    vi.stubGlobal("crypto", webcrypto);
+    let stored: StoredDocument = {
+      pid: "project", id: "tab", head: "open", active: "open", revision: 1, steps: [], points: [],
+      document: { ...size, merged: { hash: "base" }, work_ids: ["source"], stack: [{
+        kind: "layer", name: "base", x: 0, y: 0, visible: true, opacity: 1, op: "svg:src-over", png: { hash: "base" },
+      }] },
+    };
+    const upload = vi.fn(async () => ({ input_id: "new-mask" }));
+    const port: typeof documentApi = {
+      ...documentApi,
+      discover: async () => new Set(documentTools),
+      get: async () => stored,
+      upload,
+      save: async (_pid, _id, { document }, revision) => {
+        const head = `step-${revision + 1}`;
+        const stack = document.stack.map((layer) => {
+          if (layer.kind !== "layer") throw new Error(layer.kind);
+          return { ...layer, png: "hash" in layer.png ? layer.png : { hash: layer.png.input_id } };
+        });
+        const { merged } = document;
+        if (!("hash" in merged)) throw new Error("Input masks must not change the merged image");
+        stored = { ...stored, head, active: head, revision: revision + 1, document: { ...document, stack, merged } };
+        return stored;
+      },
+    };
+    const merge = vi.fn(async () => full);
+    const store = createCanvasStore(port, merge);
+    const actions = store.getState();
+    await actions.openProject("project", "tab");
+    const key = store.getState().active!;
+    const { id } = actions.addLayer(key, { name: "Area", kind: "regionInput", png: mask, meta: { ...size, prompt: "first" } });
+    actions.patchLayer(key, id, { meta: { prompt: "edited" }, visible: false });
+    expect(await actions.flush(key)).toBe(true);
+    expect(upload).toHaveBeenCalledWith(mask);
+    expect(merge).not.toHaveBeenCalled();
+    expect(stored.document.stack[0]).toMatchObject({ visible: false, png: { hash: "new-mask" } });
+
+    const reopened = createCanvasStore(port, merge);
+    await reopened.getState().openProject("project", "tab");
+    expect(reopened.getState().tabs[key].doc.layers.map((layer) => layer.id)).not.toContain(id);
+    expect(reopened.getState().tabs[key].doc.inputs).toEqual([expect.objectContaining({
+      id, kind: "regionInput", visible: false, rendered: false, inputVisible: false,
+      meta: { ...size, prompt: "edited", enabled: false },
+    })]);
+  });
+
+  it("uses the displayed region input, repeats its snapshot, and accepts an independent frame through CanvasWorkspace", async () => {
+    const { strokeRect } = drawing();
+    vi.stubGlobal("crypto", webcrypto);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const expanded = { width: size.width + 1, height: size.height };
+    const frameResult = raster(new Array(expanded.width * expanded.height).fill(9), expanded);
+    const fetch = serve({ source: full, result: frameResult }, { result: {
+      ...expanded, id: "result", parent: { work: "source" }, project: "project", task: "task", operation: "extend", origin: { seed: 9 },
+      recipe: { model: model.id, source: { input: "composite-id", of: "source", preserve_alpha: true } },
+    } });
+    const firstMask = raster([255, 0, 255, 0, 0, 0]);
+    const secondMask = raster([0, 0, 255, 255, 0, 0]);
+    const media = new Map([
+      ["A", full], ["C", full], ["first", firstMask], ["second", secondMask], ["mask", mask], ["control", mask],
+      ["empty", raster([0, 0, 0, 0, 0, 0])], ["stale", mask],
+    ]);
+    const area = (id: string, locked = false): LayerTag => ({
+      id, kind: "regionInput", locked, meta: { ...size, width: id === "stale" ? size.width + 1 : size.width,
+        prompt: `${id} prompt`, enabled: true },
+    });
+    const tags: LayerTag[] = [
+      { id: "A", kind: "raster", locked: false }, area("first"), { id: "C", kind: "raster", locked: false },
+      area("second", true), area("empty"), area("stale"),
+      { id: "mask", kind: "mask", locked: false }, { id: "control", kind: "control", locked: false, meta: { enabled: true } },
+    ];
+    let persisted: StoredDocument = {
+      pid: "project", id: "tab", head: "saved", active: "saved", revision: 1, steps: [], points: [],
+      document: {
+        ...size, merged: { hash: "A" }, work_ids: ["source"], edit_metadata: { art_studio_canvas: { version: 1, layers: tags } },
+        stack: tags.map(({ id, kind }) => ({
+          kind: "layer", name: id, x: 0, y: 0, visible: kind === "raster", opacity: 1, op: "svg:src-over", png: { hash: id },
+        })),
+      },
+    };
+    vi.spyOn(documentApi, "get").mockImplementation(async () => persisted);
+    let uploads = 0;
+    vi.spyOn(documentApi, "upload").mockImplementation(async (png) => {
+      const input_id = `saved-media-${++uploads}`;
+      media.set(input_id, png);
+      return { input_id };
+    });
+    let releaseSave!: () => void;
+    const delayedSave = new Promise<void>((resolve) => { releaseSave = resolve; });
+    const saveDocument = vi.spyOn(documentApi, "save").mockImplementation(async (_pid, _id, { document }, revision) => {
+      await delayedSave;
+      const head = `saved-${revision + 1}`;
+      const hash = (ref: MediaRef) => "hash" in ref ? ref : { hash: ref.input_id };
+      const node = (item: CanvasNode<MediaRef>): CanvasNode => item.kind === "stack"
+        ? { ...item, children: item.children.map(node) } : { ...item, png: hash(item.png) };
+      persisted = { ...persisted, head, active: head, revision: revision + 1,
+        document: { ...document, stack: document.stack.map(node), merged: hash(document.merged) } };
+      return persisted;
+    });
+    const readMedia = async (_pid: string, _doc: string, hash: string) => {
+      const png = media.get(hash);
+      if (!png) throw new Error(hash);
+      return png;
+    };
+    const read = vi.spyOn(documentApi, "media").mockImplementation(readMedia);
+    vi.spyOn(art, "models").mockResolvedValue([model]);
+    vi.spyOn(vision, "status").mockResolvedValue({ backend: "fixture", points: false, text: true, background: false, depth: false });
+    const text = vi.spyOn(vision, "text").mockResolvedValue({ ...size, union_input_id: "object", masks: [
+      { input_id: "object", bounds },
+    ] });
+    vi.spyOn(vision, "input").mockResolvedValue(mask);
+    let editCount = 0;
+    vi.spyOn(regionApi, "watch").mockImplementation(async (job) => {
+      const work = job === "extend-job" ? "result" : `edit-result-${++editCount}`;
+      return { work, work_id: work, status: "accepted", attempts: [] };
+    });
+    const launch = vi.spyOn(regionApi, "launch");
+    const previous = useCanvas.getState();
+    const { aspects } = useKept.getState();
+    const mount = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(mount);
+    const key = JSON.stringify(["project", "tab", "source"]);
+    const state = () => useRegion.getState().documents[key];
+    const posts = () => fetch.mock.calls.filter(([, request]) => request?.method === "POST");
+    const primary = () => mount.querySelector<HTMLButtonElement>(".region-bar .region-primary")!;
+    const words = () => mount.querySelector<HTMLInputElement>(".region-words")!;
+    const row = (id: string) => [...mount.querySelectorAll<HTMLButtonElement>(".cv-layer-name")].find((button) => button.textContent === id)!;
+    const stack = (kind: string) => [...mount.querySelectorAll(`[data-layer-stack="${kind}"] .cv-layer-name`)].map((node) => node.textContent);
+    const checkbox = () => mount.querySelector<HTMLInputElement>('.region-panel input[type="checkbox"]');
+    const button = (selector: string, label: string) => [...mount.querySelectorAll<HTMLButtonElement>(selector)]
+      .find((one) => one.textContent === label || one.getAttribute("aria-label") === label)!;
+    const keyboard = (target: HTMLElement, key: string, ctrlKey = false) =>
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true, cancelable: true }));
+    const select = (id: string) => act(async () => row(id).click());
+    const settleRun = async (trigger = primary()) => {
+      await act(async () => trigger.click());
+      await vi.waitFor(() => expect(state()).toMatchObject({ preparing: false, waiting: null, error: null }));
+    };
+    const expectEdit = async (prompt: string, png: Blob, each_area: boolean, layerIds = ["A", "C"]) => {
+      const [input, composite, edit] = posts();
+      expect(posts()).toHaveLength(3);
+      expect(input[0]).toMatch(/\/inputs$/);
+      expect(await (input[1]!.body as Blob).text()).toBe(await png.text());
+      expect(composite[0]).toMatch(/\/inputs$/);
+      expect(await (composite[1]!.body as Blob).text()).toBe(await full.text());
+      expect(edit[0]).toMatch(/\/region\/edit$/);
+      const body = JSON.parse(edit[1]!.body as string);
+      expect(body).toMatchObject({ source_work: "source", pid: "project", operation: "edit",
+        options: { model: model.id, prompt }, area: { ...DEFAULT_AREA, each_area } });
+      expect(launch.mock.lastCall?.[0].sourceHead?.layerIds).toEqual(layerIds);
+      fetch.mockClear();
+      return body;
+    };
+    try {
+      useKept.setState({ aspects: [{ name: "Wide preset", ratio: "2:1" }] });
+      useCanvas.setState({ tools: new Set(documentTools), tabs: {}, order: [], active: null });
+      await previous.openProject("project", "tab");
+      const tabKey = useCanvas.getState().active!;
+      const tab = () => useCanvas.getState().tabs[tabKey];
+      useRegion.getState().patch(key, {
+        draft: { ...initialState.draft, model: model.id, words: "general prompt", operation: "edit", area: { ...DEFAULT_AREA, each_area: true } },
+      });
+      await act(async () => root.render(createElement(CanvasWorkspace)));
+      expect(stack("raster")).toEqual(["A", "C"]);
+      expect(stack("mask")).toEqual(["mask"]);
+      expect(stack("regionInput")).toEqual(["first", "second", "empty", "stale"]);
+      expect(stack("control")).toEqual(["control"]);
+      expect(tab().descriptor.stack.map((node) => node.name)).toEqual(tags.map(({ id }) => id));
+
+      await select("first");
+      expect(words()).toMatchObject({ value: "first prompt", readOnly: true });
+      await vi.waitFor(() => expect(checkbox()?.checked).toBe(true));
+      const coverageReads = read.mock.calls.filter(([, , hash]) => hash === "first").length;
+      await act(async () => { previous.patchLayer(tabKey, "first", { meta: { prompt: "updated first prompt" } }); });
+      await vi.waitFor(() => expect(primary().disabled).toBe(false));
+      expect(words().value).toBe("updated first prompt");
+      expect(read.mock.calls.filter(([, , hash]) => hash === "first").length).toBeGreaterThan(coverageReads);
+      expect(saveDocument).toHaveBeenCalledOnce();
+      expect(tab().saving).toBe(true);
+      const editedGeneration = tab().generation;
+      mount.querySelector<HTMLDetailsElement>(".region-panel")!.open = true;
+      await act(async () => primary().click());
+      expect(state().preparing).toBe(true);
+      expect(posts()).toEqual([]);
+      await act(async () => releaseSave());
+      await vi.waitFor(() => expect(state()).toMatchObject({ preparing: false, waiting: null, error: null }));
+      expect(tab()).toMatchObject({ saved: editedGeneration, generation: editedGeneration });
+      const firstRequest = await expectEdit("updated first prompt", firstMask, true);
+      expect(state().staged).toContainEqual(expect.objectContaining({ id: "edit-result-1", status: "accepted" }));
+
+      let fail!: (error: Error) => void;
+      const delayedMask = new Promise<Blob>((_resolve, reject) => { fail = reject; });
+      read.mockImplementation((pid, doc, hash) => hash === "second" ? delayedMask : readMedia(pid, doc, hash));
+      await select("second");
+      expect(words()).toMatchObject({ value: "second prompt", readOnly: true });
+      expect(mount.querySelector<HTMLInputElement>(".cv-inspector label > input.cr-input")!.disabled).toBe(true);
+      expect(checkbox()).toBeNull();
+      expect(primary().disabled).toBe(true);
+      await act(async () => { primary().click(); keyboard(words(), "Enter", true); });
+      expect(posts()).toEqual([]);
+      await act(async () => fail(new Error("Second coverage could not be read")));
+      const properties = mount.querySelector<HTMLElement>('[data-canvas-slot="properties"]')!;
+      expect(properties.querySelector('[role="alert"]')?.textContent).toContain("Second coverage could not be read");
+      expect(state().error).toBeNull();
+      expect(button(".region-results button", i18n.t("canvasRegion.retry")).disabled).toBe(false);
+      expect(primary().disabled).toBe(true);
+      await act(async () => { primary().click(); keyboard(words(), "Enter", true); });
+      expect(posts()).toEqual([]);
+      let finish!: (blob: Blob) => void;
+      const retriedMask = new Promise<Blob>((resolve) => { finish = resolve; });
+      read.mockImplementation((pid, doc, hash) => hash === "second" ? retriedMask : readMedia(pid, doc, hash));
+      const readCount = read.mock.calls.filter(([, , hash]) => hash === "second").length;
+      await act(async () => button('[data-canvas-slot="properties"] button', i18n.t("canvasRegion.retry")).click());
+      expect(read.mock.calls.filter(([, , hash]) => hash === "second")).toHaveLength(readCount + 1);
+      expect(properties.querySelector('[role="alert"]')).toBeNull();
+      expect(primary().disabled).toBe(true);
+      expect(posts()).toEqual([]);
+      await act(async () => finish(secondMask));
+      read.mockImplementation(readMedia);
+      mount.querySelector<HTMLDetailsElement>(".region-panel")!.open = true;
+      expect(checkbox()?.checked).toBe(true);
+      await act(async () => checkbox()!.click());
+      expect(checkbox()?.checked).toBe(false);
+      await settleRun();
+      await expectEdit("second prompt", secondMask, false);
+
+      await act(async () => { previous.patchLayer(tabKey, "first", { meta: { prompt: "changed prompt" } }); });
+      await settleRun(button(".region-results button", i18n.t("canvasRegion.retry")));
+      const repeated = await expectEdit("updated first prompt", firstMask, true);
+      expect(repeated.area).toEqual(firstRequest.area);
+      expect(repeated.options).toEqual(firstRequest.options);
+      expect(tab().activeLayerId).toBe("second");
+
+      let releaseFirst!: (blob: Blob) => void;
+      const staleMask = new Promise<Blob>((resolve) => { releaseFirst = resolve; });
+      read.mockImplementation((pid, doc, hash) => hash === "first" ? staleMask : readMedia(pid, doc, hash));
+      await select("first");
+      expect(primary().disabled).toBe(true);
+      await act(async () => primary().click());
+      await select("second");
+      await act(async () => releaseFirst(firstMask));
+      read.mockImplementation(readMedia);
+      expect(posts()).toEqual([]);
+      expect(words().value).toBe("second prompt");
+      expect(primary().disabled).toBe(false);
+
+      const work = regionApi.work;
+      let finishSource!: () => void;
+      const delayedSource = new Promise<void>((resolve) => { finishSource = resolve; });
+      const workRead = vi.spyOn(regionApi, "work").mockImplementation(async (id) => {
+        await delayedSource;
+        return work(id);
+      });
+      await act(async () => primary().click());
+      expect(workRead).toHaveBeenCalledWith("source");
+      await select("first");
+      await act(async () => finishSource());
+      workRead.mockRestore();
+      expect(posts()).toEqual([]);
+      expect(state().error).toMatchObject({ code: "source_changed" });
+
+      await vi.waitFor(() => expect(primary().disabled).toBe(false));
+      let releaseCoverageRun!: () => void;
+      const stalledCoverageRun = new Promise<void>((resolve) => { releaseCoverageRun = resolve; });
+      const coverageRunRead = vi.spyOn(regionApi, "work").mockImplementation(async (id) => {
+        await stalledCoverageRun;
+        return work(id);
+      });
+      await act(async () => primary().click());
+      expect(coverageRunRead).toHaveBeenCalledWith("source");
+      await act(async () => { previous.patchLayer(tabKey, "first", { meta: { width: size.width + 1 } }); });
+      expect(tab().activeLayerId).toBe("first");
+      await act(async () => releaseCoverageRun());
+      coverageRunRead.mockRestore();
+      expect(posts()).toEqual([]);
+      expect(state().error).toMatchObject({ code: "source_changed" });
+      await act(async () => { previous.patchLayer(tabKey, "first", { meta: { width: size.width } }); });
+
+      let releaseRetry!: () => void;
+      const stalledRetry = new Promise<void>((resolve) => { releaseRetry = resolve; });
+      const retryRead = vi.spyOn(regionApi, "work").mockImplementation(async (id) => {
+        await stalledRetry;
+        return work(id);
+      });
+      await act(async () => button(".region-results-line:first-child button", i18n.t("canvasRegion.retry")).click());
+      expect(retryRead).toHaveBeenCalledWith("source");
+      await act(async () => { previous.patchLayer(tabKey, "C", { opacity: 0.5 }); });
+      await act(async () => releaseRetry());
+      retryRead.mockRestore();
+      expect(posts()).toEqual([]);
+      expect(state().error).toMatchObject({ code: "source_changed" });
+
+      for (const id of ["empty", "stale"]) {
+        await select(id);
+        const code = id === "empty" ? "region_empty_selection" : "source_changed";
+        await vi.waitFor(() => expect(mount.textContent).toContain(i18n.t(`canvasRegion.error.${code}`)));
+        expect(primary().disabled).toBe(true);
+        await act(async () => primary().click());
+        expect(posts()).toEqual([]);
+      }
+
+      await select("first");
+      await vi.waitFor(() => expect(primary().disabled).toBe(false));
+      const eye = row("first").closest("li")!.querySelector<HTMLButtonElement>(".cv-icon")!;
+      await act(async () => eye.click());
+      expect(primary().disabled).toBe(true);
+      await act(async () => primary().click());
+      expect(posts()).toEqual([]);
+      await act(async () => eye.click());
+
+      const otherRasterEye = row("C").closest("li")!.querySelector<HTMLButtonElement>(".cv-icon")!;
+      await act(async () => {
+        otherRasterEye.click();
+        expect(await previous.flush(tabKey)).toBe(true);
+      });
+      expect(tab().doc.layers.filter((layer) => layer.visible).map((layer) => layer.id)).toEqual(["A"]);
+      expect(row("first").getAttribute("aria-pressed")).toBe("true");
+
+      const viewport = mount.querySelector<HTMLElement>(".cv-viewport")!;
+      Object.defineProperties(viewport, { clientWidth: { value: 600 }, clientHeight: { value: 400 } });
+      await act(async () => { window.dispatchEvent(new Event("resize")); });
+      await act(async () => button(".region-rail button", i18n.t("canvasRegion.smart")).click());
+      const form = mount.querySelector<HTMLFormElement>(".region-options form")!;
+      const objectWords = form.querySelector("input")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(objectWords, "boat");
+        objectWords.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+      expect(text).toHaveBeenCalledWith({ source_work: "source", text: "boat" }, expect.any(AbortSignal));
+      expect(tab().activeLayerId).toBeNull();
+      expect(tab().selection?.bounds).toEqual(bounds);
+      expect(words()).toMatchObject({ value: "general prompt", readOnly: false });
+      await vi.waitFor(() => expect(mount.querySelector(".region-selection .region-ants")).not.toBeNull());
+      await settleRun();
+      await expectEdit("general prompt", mask, false, ["A"]);
+
+      await select("first");
+      expect(tab().selection).not.toBeNull();
+      expect(tab().doc.inputs?.find((input) => input.id === "first")?.inputVisible).toBe(true);
+      expect(words().value).toBe("changed prompt");
+      const save = button('section:has(> [data-layer-stack="regionInput"]) button', i18n.t("prompts.style.save"));
+      const areaCount = stack("regionInput").length;
+      expect(save.disabled).toBe(true);
+      await act(async () => save.click());
+      expect(stack("regionInput")).toHaveLength(areaCount);
+      await select("A");
+      await vi.waitFor(() => expect(mount.querySelector(".region-selection .region-ants")).not.toBeNull());
+      expect(save.disabled).toBe(false);
+      await act(async () => save.click());
+      const savedId = tab().activeLayerId!;
+      expect(stack("regionInput")).toHaveLength(areaCount + 1);
+      expect(await (await previous.layerPixels(tabKey, savedId)).text()).toBe(await mask.text());
+      await select("first");
+      await act(async () => { expect(keyboard(viewport, "c")).toBe(false); });
+      expect(tab().tool).toBe("frame");
+      expect(tab().selection).not.toBeNull();
+      expect(save.disabled).toBe(true);
+      expect(words()).toMatchObject({ value: "general prompt", readOnly: false });
+      expect(mount.querySelector(".region-selection")).toBeNull();
+      expect(primary().disabled).toBe(true);
+      await act(async () => primary().click());
+      expect(posts()).toEqual([]);
+      const preset = [...mount.querySelectorAll<HTMLSelectElement>(".region-options select")]
+        .find((select) => select.getAttribute("aria-label") === i18n.t("create.form.aspects"))!;
+      expect(preset.disabled).toBe(false);
+      await act(async () => {
+        preset.value = "2:1";
+        preset.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await act(async () => button(".region-options button", i18n.t("canvas.adjustment.apply")).click());
+      expect(tab().doc.frame).toMatchObject(expanded);
+      await act(async () => button(".region-options button", i18n.t("canvasRegion.reset")).click());
+      expect(tab().doc.frame).toBeNull();
+      const right = mount.querySelector<HTMLButtonElement>(".region-frame-handle.right")!;
+      strokeRect.mockClear();
+      await act(async () => { keyboard(right, "ArrowRight"); });
+      expect(primary().disabled).toBe(false);
+      await vi.waitFor(() => expect(strokeRect.mock.calls.length).toBeGreaterThanOrEqual(2));
+      expect(tab().notice).toBeNull();
+      await settleRun();
+      const [composite, task] = posts();
+      expect(posts()).toHaveLength(2);
+      expect(composite[0]).toMatch(/\/inputs$/);
+      expect(await (composite[1]!.body as Blob).text()).toBe(await full.text());
+      expect(task[0]).toMatch(/\/tasks$/);
+      expect(JSON.parse(task[1]!.body as string)).toMatchObject({ ...expanded, operation: "extend", prompt: "general prompt", extend: { right: 1 } });
+      expect(state().staged).toContainEqual(expect.objectContaining({ id: "result", status: "accepted" }));
+      const next = button(".region-results button", i18n.t("canvasRegion.next"));
+      for (const item of state().staged) {
+        if (item.id === "result") break;
+        await act(async () => next.click());
+      }
+      expect(mount.querySelector(".region-thumb")?.getAttribute("src")).toContain("/works/result/");
+      await act(async () => button(".region-results button", i18n.t("canvasRegion.accept")).click());
+      await vi.waitFor(() => expect(tab().doc).toMatchObject(expanded));
+      expect(tab().doc.layers).toContainEqual(expect.objectContaining({ meta: expect.objectContaining({ regionWork: "result" }) }));
+      expect(state().error).toBeNull();
+      expect(tab().notice).toBeNull();
+
+      await select("A");
+      const dataTransfer = {
+        types: ["application/x-art-canvas-layer"], setData: vi.fn(), getData: () => "A", effectAllowed: "", dropEffect: "",
+      };
+      const drag = (id: string, type: string) => {
+        const event = new MouseEvent(type, { clientY: 1, bubbles: true, cancelable: true });
+        Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+        return row(id).closest("li")!.dispatchEvent(event);
+      };
+      const before = tab().descriptor.stack.map((node) => node.name);
+      await act(async () => { drag("A", "dragstart"); });
+      await act(async () => { expect(drag("first", "dragover")).toBe(true); });
+      expect(mount.querySelector(".cv-layer-insertion")).toBeNull();
+      await act(async () => { expect(drag("first", "drop")).toBe(true); });
+      expect(tab().descriptor.stack.map((node) => node.name)).toEqual(before);
+      const down = button(".cv-pane-heading button", i18n.t("canvas.down"));
+      down.focus();
+      expect(document.activeElement).toBe(down);
+      expect(down.disabled).toBe(false);
+      await act(async () => { down.dispatchEvent(new MouseEvent("click", { detail: 0, bubbles: true })); });
+      expect(stack("raster").filter((id) => id === "A" || id === "C")).toEqual(["C", "A"]);
+      expect(tab().descriptor.stack.filter((node) => ["first", "A", "C"].includes(node.name)).map((node) => node.name))
+        .toEqual(["first", "C", "A"]);
+      expect(down.disabled).toBe(true);
+      await act(async () => { expect(await previous.flush(tabKey)).toBe(true); });
+    } finally {
+      releaseSave();
+      await act(async () => root.unmount());
+      useCanvas.setState(previous, true);
+      useKept.setState({ aspects });
+      mount.remove();
+    }
+  });
+
   it("uses the service band formula, with independent per-document settings and defaults", () => {
     expect(DEFAULT_AREA).toEqual({ expansion: 4, blend: 25, softness: 0, context: "auto", each_area: false });
     expect(band(DEFAULT_AREA)).toBe(29);

@@ -2,7 +2,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { documentApi, documentTools } from "../src/components/canvas/canvasApi";
-import { createCanvasStore, useCanvas, type CanvasTab } from "../src/components/canvas/canvasStore";
+import { createCanvasStore, isPictureLayer, useCanvas, type CanvasTab } from "../src/components/canvas/canvasStore";
 import type { CanvasLayer, CanvasNode, EditorMetadata } from "../src/components/canvas/canvasTypes";
 import RegionTools from "../src/components/canvas/region/RegionTools";
 import { regionApi, vision, type AddonProps, type Host } from "../src/components/canvas/region/regionApi";
@@ -92,7 +92,7 @@ async function fixture(targetOpacity = 0, targetKind: "text" | "stroke" = "text"
     if (png) targetPng = png;
     const before = tab();
     const layers = before.layers.flatMap(layer => (layer.id === "target" ? transform(layer) : layer) ?? []);
-    patch({ layers, doc: { ...before.doc, layers }, generation: before.generation + 1 });
+    patch({ layers, doc: { ...before.doc, layers: layers.filter(isPictureLayer) }, generation: before.generation + 1 });
   };
   const selected = () => useRegion.getState().documents[regionKey];
   const captured: number[][] = [];
