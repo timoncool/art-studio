@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PluginsScreen from "../src/components/plugins/PluginsScreen";
 import { BASE } from "../src/lib/api";
+import { startBridge } from "../src/lib/mcpBridge";
 import en from "../src/locales/en.json";
 import ru from "../src/locales/ru.json";
 
@@ -67,6 +68,157 @@ afterEach(async () => {
 });
 
 describe("local plugin registry", () => {
+  it("rereads the confirmed Marketplace cache on studio notices and return without losing focus on errors", async () => {
+    class StudioStream {
+      static current: StudioStream;
+      readonly url: string;
+      onmessage: ((event: { data: string }) => Promise<void>) | null = null;
+
+      constructor(url: string) {
+        this.url = url;
+        StudioStream.current = this;
+      }
+
+      async pluginsChanged() {
+        if (!this.onmessage) throw new Error("Studio stream is not connected");
+        await this.onmessage({ data: JSON.stringify({ changed: "plugins" }) });
+      }
+    }
+
+    const manifest = {
+      ...plugin("Animation", false).manifest, author: "Studio", platforms: ["windows-x86_64"],
+    };
+    let cache = {
+      schema_version: 1, revision: 1, blocked_ids: [] as string[],
+      entries: [{
+        manifest, description: "Animation tools", updated_at: "2026-12-04", stars: 1, tier: "verified",
+        releases: [{ platform: "windows-x86_64", size: 32, sha256, asset_id: "animation" }],
+      }],
+    };
+    let invalidRead = false;
+    const readMarketplace = vi.fn(() => response(invalidRead ? { ...cache, blocked_ids: ["bad id"] } : cache));
+    api.mockImplementation(async (url) => {
+      if (url === `${BASE}/plugins`) return response([]);
+      if (url === `${BASE}/plugins/marketplace`) return readMarketplace();
+      throw new Error(`Unexpected request: ${String(url)}`);
+    });
+    const i18n = createInstance();
+    await i18n.init({
+      lng: "en", resources: { en: { translation: {
+        ...en,
+        plugins: { marketplace: { tab: "Marketplace", unavailable: "Catalogue unreadable ({{code}})" } },
+      } } },
+    });
+    vi.stubGlobal("EventSource", StudioStream);
+    const { error, warn } = console;
+    try {
+      startBridge();
+    } finally {
+      console.error = error;
+      console.warn = warn;
+    }
+    const stream = StudioStream.current;
+    expect(stream.url).toBe(`${BASE}/mcp/window`);
+    await act(async () => root.render(createElement(I18nextProvider, { i18n, children: createElement(PluginsScreen) })));
+
+    const [installed, marketplace] = host.querySelectorAll<HTMLAnchorElement>("[role=tab]");
+    const pane = host.querySelector<HTMLElement>(`[aria-labelledby="${marketplace.id}"]`)!;
+    await act(async () => marketplace.click());
+    expect(pane.querySelector("li")?.textContent).not.toContain(en.pluginRegistry.blocked);
+    const search = pane.querySelector<HTMLInputElement>("input[type=search]")!;
+    search.focus();
+
+    cache = { ...cache, revision: 2, blocked_ids: ["animation"] };
+    await act(async () => stream.pluginsChanged());
+    expect(pane.querySelector("li")?.textContent).toContain(en.pluginRegistry.blocked);
+    expect(document.activeElement).toBe(search);
+
+    invalidRead = true;
+    await act(async () => stream.pluginsChanged());
+    expect(pane.querySelector("[role=alert]")?.getAttribute("data-error-code")).toBe("plugins_invalid_response");
+    expect(pane.querySelector("li")?.textContent).toContain(en.pluginRegistry.blocked);
+    expect(document.activeElement).toBe(search);
+
+    invalidRead = false;
+    await act(async () => installed.click());
+    cache = { ...cache, revision: 3, blocked_ids: [] };
+    await act(async () => marketplace.click());
+    expect(pane.querySelector("li")?.textContent).not.toContain(en.pluginRegistry.blocked);
+    expect(pane.querySelector("[role=alert]")).toBeNull();
+
+    cache = { ...cache, revision: 4, blocked_ids: ["animation"] };
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(pane.querySelector("li")?.textContent).toContain(en.pluginRegistry.blocked);
+
+    cache = { ...cache, revision: 5, blocked_ids: [] };
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    expect(pane.querySelector("li")?.textContent).not.toContain(en.pluginRegistry.blocked);
+    expect(readMarketplace).toHaveBeenCalledTimes(6);
+  });
+
+  it("shows exclusive GPU access and retries a pinned plugin action without asking for consent again", async () => {
+    const candidate = plugin("Animation", false);
+    const installed = { ...candidate, manifest: {
+      ...candidate.manifest, permissions: { ...permissions, gpu: true },
+      contributions: ["animation_schedule_parse"],
+    } };
+    const enabled = { ...installed, enabled: true };
+    const result = { content: [{ type: "text", text: "schedule" }] };
+    api.mockResolvedValueOnce(response([installed]))
+      .mockResolvedValueOnce(response(enabled))
+      .mockResolvedValueOnce(response({
+        error: "plugins_child_error", args: { child_error: { message: "invalid document" } },
+      }, 502))
+      .mockResolvedValueOnce(response({ error: "plugins_cleanup_unsupported" }, 409))
+      .mockResolvedValueOnce(response({ error: "plugins_package_missing" }, 404))
+      .mockResolvedValueOnce(response(result));
+    await mount();
+
+    const enable = button(host, en.pluginRegistry.enableAction);
+    enable.focus();
+    await act(async () => enable.click());
+    let dialog = host.querySelector("dialog")!;
+    expect(dialog.textContent).toContain(en.pluginRegistry.exclusiveGpu);
+    await act(async () => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+    expect(document.activeElement).toBe(enable);
+    await act(async () => enable.click());
+    await act(async () => button(host, en.pluginRegistry.approveAction).click());
+
+    const run = button(host, en.pluginRegistry.runAction);
+    run.focus();
+    await act(async () => run.click());
+    dialog = host.querySelector("dialog")!;
+    expect(document.activeElement).toBe(dialog.querySelector("select"));
+    const args = dialog.querySelector("textarea")!;
+    args.value = "[]";
+    await act(async () => button(dialog, en.pluginRegistry.runAction).click());
+    expect(document.activeElement).toBe(args);
+    expect(dialog.querySelector("[role=alert]")?.textContent).toBe(en.pluginRegistry.runArgumentsInvalid);
+    expect(api).toHaveBeenCalledTimes(2);
+
+    args.value = '{"format":"deforum","document":{}}';
+    await act(async () => button(dialog, en.shell.problem.retry).click());
+    expect(dialog.querySelector("[role=alert]")?.textContent).toContain("invalid document");
+    expect(api.mock.calls[2]?.[0]).toBe(`${BASE}/plugins/animation/invoke`);
+    const sent = JSON.parse(String(api.mock.calls[2]?.[1]?.body));
+    expect(sent).toEqual({
+      expected_sha256: sha256, contribution: "animation_schedule_parse",
+      arguments: { format: "deforum", document: {} },
+    });
+    args.value = '{"format":"deforum","document":{"max_frames":2}}';
+    await act(async () => button(dialog, en.shell.problem.retry).click());
+    expect(dialog.querySelector("[role=alert]")?.textContent).toBe(en.pluginRegistry.runCleanupUnsupported);
+    await act(async () => button(dialog, en.shell.problem.retry).click());
+    expect(dialog.querySelector("[role=alert]")?.textContent).toBe(en.pluginRegistry.runReinstall);
+    await act(async () => button(dialog, en.shell.problem.retry).click());
+    expect(dialog.querySelector("[role=status]")?.textContent).toBe(en.pluginRegistry.runResult);
+    expect(dialog.querySelector("pre")?.textContent).toContain("schedule");
+    await act(async () => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+    expect(document.activeElement).toBe(run);
+    expect(api).toHaveBeenCalledTimes(6);
+  });
+
   it("shows the actual version and status, including blocked precedence", async () => {
     api.mockResolvedValueOnce(response([plugin("Animation", true), plugin("Panels", false), plugin("Legacy", true, true)]));
     await mount();

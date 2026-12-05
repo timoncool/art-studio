@@ -83,9 +83,17 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   that slot’s choices in `families_list`. If the selected file goes away, select an available part or reset to `auto`.
 - Local API inventory: `open_api_get` lists HTTP methods and paths for this build.
 - Local plugins: `plugins_list`, `plugin_get`, `plugin_manifest_validate`, `plugin_marketplace_list`,
-  `plugin_marketplace_refresh`, `plugin_install`, `plugin_enable`, `plugin_disable` and `plugin_uninstall`.
-  Refresh accepts a local index. Installs require bytes that match the indexed size and SHA-256. Newly installed
-  entries are disabled until the exact declared permissions are approved. Before replacement or rollback, read
+  `plugin_marketplace_refresh`, `plugin_install`, `plugin_enable`, `plugin_disable`, `plugin_uninstall` and `plugin_invoke`.
+  Refresh takes the exact signed JSON text in `index` and the detached Tauri signer output in `signature`.
+  Publish a positive, increasing integer `revision` in the signed index. An older revision or different content
+  with the same revision is refused. The same signed document can be imported again; an old unsigned cache needs
+  a new signed snapshot. The Marketplace tab can import the two local files and reads the confirmed cache
+  after a plugin change or when the tab returns to the foreground.
+  Installs require bytes that match the indexed size and SHA-256. Newly installed entries are disabled until
+  the exact declared permissions are approved. Include `gpu: true` when declared; it grants exclusive use of
+  the GPU while Studio jobs wait. Pass `expected_sha256` from the package the user reviewed when enabling it.
+  Legacy unpinned non-GPU enables remain valid for registry management but do not authorize execution.
+  Before replacement or rollback, read
   the installed `sha256` with `plugin_get` (REST: `GET /plugins/{id}`) and obtain explicit approval for the
   operation. For rollback, show the user the saved `previous_package` version and SHA-256 before asking.
   Use `plugin_install` (REST: `POST /plugins/install`) with `id`, `expected_sha256` set to the installed
@@ -93,7 +101,33 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   and `archive_base64`, and clears approvals for the new package. Rollback requires `expected_snapshot_id`
   from the same read's `previous_package.snapshot_id`. If either pin changed, read again and ask for new
   approval. A successful rollback consumes the snapshot and restores its approvals. Both operations refuse
-  enabled or blocked plugins and leave the resulting package disabled. These tools do not launch plugins.
+  enabled or blocked plugins and leave the resulting package disabled. Only `plugin_invoke`
+  (REST: `POST /plugins/{id}/invoke`) launches a process: pass `id`, `expected_sha256`, the declared
+  `contribution` and its `arguments` object. Only the approved single executable verified for the host platform
+  against a signed snapshot can run. The host negotiates MCP 2024-11-05 with `initialize`, sends
+  `notifications/initialized`, and looks up the declared contribution in `tools/list` before calling it.
+  Animation exposes `animation_schedule_parse`, `animation_schedule_sample` and `animation_schedule_preview`;
+  the legacy `animation_schedule` contribution aliases parse. Child errors are returned as a coded response
+  with child details; for MCP the JSON error is in text content and the tool result has `isError: true`.
+  A child uses newline-delimited JSON-RPC. During `tools/call` it can send `gpu.acquire` and `gpu.release`
+  requests with a JSON-RPC id and no params on the same pipes. The host replies only to that child; a
+  successful acquire means that the engine has been unloaded. Send `gpu.release` after freeing the card,
+  either before or after returning the tool result. If the result arrives first, the host returns it to the
+  caller and keeps the same pipes open for the owner's release. It does not accept a new acquire after the
+  result or after the caller's deadline, including while the engine is still unloading. An RPC timeout
+  does not expire an issued lease: the owner releases it explicitly, or the host confirms that the
+  per-invocation job object (Windows) or subreaper's child tree (Linux) has drained. Before spawning the
+  plugin, Linux checks that the scoped procfs children list uses the supervisor's PID namespace, that
+  it can wait for children, and that `close_range` (Linux 5.9+) is available. A reservation during unload
+  blocks queue admission but is not reported as a GPU owner.
+  `plugins_cleanup_unsupported` means the host cannot establish cleanup capability; use a supported
+  environment or an operation that does not require a native GPU plugin. macOS can run non-GPU plugins,
+  but native GPU plugin support remains a release blocker until a compatible cleanup mechanism is verified.
+  `plugins_cleanup` can be retried after cleanup finishes. `plugins_cleanup_unproven` means the host lost
+  the evidence needed to confirm cleanup and will not release a held GPU or admit more GPU work. Stop any
+  remaining processes from that plugin before restarting Studio. Reinstall a verified compatible package
+  only for `plugins_package_missing`. The lease is a cooperative protocol, not OS isolation or a guarantee
+  that hostile code can be contained.
 - Saved scenarios: `pipelines_list`, `pipeline_get`, `pipeline_create` and `pipeline_update`. Updates require the current
   revision. Definitions store steps and pins and have no execution command.
 - Profile policy: `cloud_policy_get` and `cloud_policy_set` store the chosen routes for Create, Edit and Upscale.

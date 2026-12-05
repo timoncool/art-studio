@@ -2,8 +2,10 @@
 
 pub(crate) mod manifest;
 pub(crate) mod marketplace;
+mod process;
 pub(crate) mod registry;
 
+pub(crate) use process::ProcessError;
 pub(crate) use registry::PluginService;
 
 use std::fmt;
@@ -12,6 +14,7 @@ use std::fmt;
 pub(crate) enum ContributionError {
     Plugin(PluginError),
     Disabled,
+    ApprovalPinRequired,
     UndeclaredContribution,
 }
 
@@ -19,6 +22,7 @@ pub(crate) enum ContributionError {
 pub(crate) enum PluginError {
     InvalidManifest(&'static str),
     InvalidIndex(String),
+    StaleIndex,
     MarketplaceUnavailable,
     IndexedReleaseNotFound,
     NotFound,
@@ -39,6 +43,7 @@ impl fmt::Display for PluginError {
             Self::InvalidIndex(detail) => {
                 write!(output, "invalid plugin marketplace index: {detail}")
             }
+            Self::StaleIndex => output.write_str("plugin marketplace revision is stale or already used"),
             Self::MarketplaceUnavailable => {
                 output.write_str("no validated marketplace index is cached")
             }
@@ -61,3 +66,15 @@ impl fmt::Display for PluginError {
 }
 
 impl std::error::Error for PluginError {}
+
+impl crate::AppState {
+    /// Selects the Marketplace publisher for this embedded service before the router is shared.
+    pub fn with_marketplace_key(mut self, public_key: &str) -> Result<Self, String> {
+        let key = minisign_verify::PublicKey::from_base64(public_key)
+            .map_err(|error| error.to_string())?;
+        std::sync::Arc::get_mut(&mut self.plugins)
+            .ok_or_else(|| "the plugin registry is already shared".to_owned())?
+            .set_marketplace_key(public_key, key);
+        Ok(self)
+    }
+}

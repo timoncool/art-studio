@@ -5,10 +5,19 @@ use axum::{
     response::Response,
     Router,
 };
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
 const ANIMATION: &str = include_str!("../../art-plugin-animation/plugin.json");
+
+fn signed(key: &minisign::KeyPair, index: &Value, revision: u64) -> Value {
+    let mut index = index.clone();
+    index["revision"] = json!(revision);
+    let index = index.to_string();
+    let signature = minisign::sign(Some(&key.pk), &key.sk, index.as_bytes(), None, None).unwrap();
+    json!({"index": index, "signature": STANDARD.encode(signature.into_string())})
+}
 
 async fn send(
     api: &Router,
@@ -55,9 +64,11 @@ fn local_index(manifest: &Value) -> Value {
 #[tokio::test]
 async fn plugin_rest_and_mcp_share_the_local_registry() {
     let root = tempfile::tempdir().unwrap();
-    let api = build_router(AppState::new(root.path()));
+    let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let api = build_router(AppState::new(root.path()).with_marketplace_key(&key.pk.to_base64()).unwrap());
     let manifest: Value = serde_json::from_str(ANIMATION).unwrap();
     let index = local_index(&manifest);
+    let snapshot = signed(&key, &index, 1);
     let evil = Some("https://foreign.example");
 
     for (method, path) in [
@@ -69,6 +80,7 @@ async fn plugin_rest_and_mcp_share_the_local_registry() {
         (Method::POST, "/plugins/install"),
         (Method::POST, "/plugins/animation/enable"),
         (Method::POST, "/plugins/animation/disable"),
+        (Method::POST, "/plugins/animation/invoke"),
         (Method::DELETE, "/plugins/animation"),
     ] {
         assert_eq!(
@@ -80,7 +92,7 @@ async fn plugin_rest_and_mcp_share_the_local_registry() {
         );
     }
     let refresh = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
-        "params":{"name":"plugin_marketplace_refresh","arguments":{"index":index}}});
+        "params":{"name":"plugin_marketplace_refresh","arguments":snapshot}});
     assert_eq!(
         send(
             &api,
@@ -96,7 +108,7 @@ async fn plugin_rest_and_mcp_share_the_local_registry() {
     let batch = json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
         "name":"studio_batch","arguments":{"calls":[
             {"name":"studio_status","arguments":{}},
-            {"name":"plugin_marketplace_refresh","arguments":{"index":index}}
+            {"name":"plugin_marketplace_refresh","arguments":snapshot}
         ]}
     }});
     assert_eq!(
@@ -153,6 +165,18 @@ async fn plugin_rest_and_mcp_share_the_local_registry() {
         payload(huge, StatusCode::PAYLOAD_TOO_LARGE).await["error"],
         "plugins_invalid"
     );
+    let huge_index = send(
+        &api,
+        Method::POST,
+        "/plugins/marketplace/refresh",
+        Body::from(json!({"index":" ".repeat(1024 * 1024 + 129),"signature":"fixture"}).to_string()),
+        None,
+    )
+    .await;
+    assert_eq!(
+        payload(huge_index, StatusCode::PAYLOAD_TOO_LARGE).await["error"],
+        "plugins_invalid"
+    );
 
     let tools = payload(
         post(
@@ -175,6 +199,7 @@ async fn plugin_rest_and_mcp_share_the_local_registry() {
         "plugin_uninstall",
         "plugin_enable",
         "plugin_disable",
+        "plugin_invoke",
     ] {
         assert!(
             tools.iter().any(|tool| tool["name"] == name),
@@ -254,7 +279,8 @@ async fn an_explicit_replacement_and_rollback_preserve_the_pinned_package_on_fai
     const PLUGIN: &str = "/plugins/animation";
 
     let root = tempfile::tempdir().unwrap();
-    let api = build_router(AppState::new(root.path()));
+    let key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let api = build_router(AppState::new(root.path()).with_marketplace_key(&key.pk.to_base64()).unwrap());
     let manifest: Value = serde_json::from_str(ANIMATION).unwrap();
     let original_index = local_index(&manifest);
     let replacement_permissions = json!({"network":["loopback"], "folders":[], "processes":false});
@@ -272,8 +298,8 @@ async fn an_explicit_replacement_and_rollback_preserve_the_pinned_package_on_fai
     let third_index = package_index("0.1.2", C, 4);
     let mut blocked_index = replacement_index.clone();
     blocked_index["blocked_ids"] = json!(["animation"]);
-    let refresh = async |index: &Value| {
-        payload(post(&api, REFRESH, json!({"index":index})).await, StatusCode::OK).await;
+    let refresh = async |index: &Value, revision| {
+        payload(post(&api, REFRESH, signed(&key, index, revision)).await, StatusCode::OK).await;
     };
     let replace = |version: &str, encoded: &str, current: &str| {
         json!({
@@ -311,7 +337,7 @@ async fn an_explicit_replacement_and_rollback_preserve_the_pinned_package_on_fai
         response["result"]["structuredContent"].clone()
     };
 
-    refresh(&original_index).await;
+    refresh(&original_index, 1).await;
     payload(
         post(&api, INSTALL, json!({
             "id":"animation", "version":"0.1.0", "platform":"linux-x86_64", "archive_base64":"YWJj"
@@ -320,7 +346,7 @@ async fn an_explicit_replacement_and_rollback_preserve_the_pinned_package_on_fai
     ).await;
     let enabled = enable(A, &manifest["permissions"]).await;
     let replacement = replace("0.1.1", "aGVsbG8=", A);
-    refresh(&replacement_index).await;
+    refresh(&replacement_index, 2).await;
     let conflict = payload(post(&api, INSTALL, replacement.clone()).await, StatusCode::CONFLICT).await;
     assert_eq!(conflict["error"], "plugins_conflict");
     assert_eq!(get_plugin().await, enabled);
@@ -351,13 +377,35 @@ async fn an_explicit_replacement_and_rollback_preserve_the_pinned_package_on_fai
         assert_eq!(archive().as_slice(), b"abc");
     }
 
-    refresh(&blocked_index).await;
+    refresh(&blocked_index, 3).await;
     let blocked = get_plugin().await;
     let denied = payload(post(&api, INSTALL, replacement.clone()).await, StatusCode::FORBIDDEN).await;
     assert_eq!(denied["error"], "plugins_blocked");
     assert_eq!(get_plugin().await, blocked);
     assert_eq!(archive().as_slice(), b"abc");
-    refresh(&replacement_index).await;
+    let stale = signed(&key, &replacement_index, 2);
+    assert_eq!(
+        payload(post(&api, REFRESH, stale).await, StatusCode::CONFLICT).await["error"],
+        "plugins_index_stale"
+    );
+    let wrong_key = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+    let forged = signed(&wrong_key, &replacement_index, 4);
+    assert_eq!(
+        payload(post(&api, REFRESH, forged).await, StatusCode::BAD_REQUEST).await["error"],
+        "plugins_invalid"
+    );
+    let unblocked_same_revision = signed(&key, &replacement_index, 3);
+    assert_eq!(
+        payload(post(&api, REFRESH, unblocked_same_revision).await, StatusCode::CONFLICT).await["error"],
+        "plugins_index_stale"
+    );
+    let restarted = build_router(AppState::new(root.path()).with_marketplace_key(&key.pk.to_base64()).unwrap());
+    let reenable = json!({"approved_permissions":manifest["permissions"], "expected_sha256":A});
+    assert_eq!(
+        payload(post(&restarted, "/plugins/animation/enable", reenable).await, StatusCode::FORBIDDEN).await["error"],
+        "plugins_blocked"
+    );
+    refresh(&replacement_index, 4).await;
     assert_eq!(get_plugin().await, original);
 
     let reject_write = "CREATE TRIGGER reject_write BEFORE UPDATE OF archive ON plugins
@@ -404,13 +452,13 @@ async fn an_explicit_replacement_and_rollback_preserve_the_pinned_package_on_fai
     let denied = payload(post(&api, INSTALL, approved_rollback.clone()).await, StatusCode::CONFLICT).await;
     assert_eq!(denied["error"], "plugins_conflict");
     assert_eq!(get_plugin().await, enabled);
-    refresh(&blocked_index).await;
+    refresh(&blocked_index, 5).await;
     let blocked = get_plugin().await;
     assert_eq!(blocked["blocked"], true);
     let denied = payload(post(&api, INSTALL, approved_rollback.clone()).await, StatusCode::FORBIDDEN).await;
     assert_eq!(denied["error"], "plugins_blocked");
     assert_eq!(get_plugin().await, blocked);
-    refresh(&replacement_index).await;
+    refresh(&replacement_index, 6).await;
     let before_rollback = get_plugin().await;
     assert_eq!(before_rollback["approved_permissions"], replacement_permissions);
     assert_eq!(before_rollback["enabled"], false);
@@ -445,7 +493,7 @@ async fn an_explicit_replacement_and_rollback_preserve_the_pinned_package_on_fai
     let snapshot = &reviewed["previous_package"]["snapshot_id"];
     assert!(snapshot.is_string());
     let approved_rollback = rollback(B, snapshot);
-    refresh(&third_index).await;
+    refresh(&third_index, 7).await;
     let replace_with_third = replace("0.1.2", "dGVzdA==", B);
     database.execute_batch(reject_write).unwrap();
     let failed = payload(
@@ -458,7 +506,7 @@ async fn an_explicit_replacement_and_rollback_preserve_the_pinned_package_on_fai
     assert_eq!(archive().as_slice(), b"hello");
     database.execute_batch("DROP TRIGGER reject_write").unwrap();
     payload(post(&api, INSTALL, replace_with_third).await, StatusCode::OK).await;
-    refresh(&replacement_index).await;
+    refresh(&replacement_index, 8).await;
     let after_cycle = payload(
         post(&api, INSTALL, replace("0.1.1", "aGVsbG8=", C)).await,
         StatusCode::OK,

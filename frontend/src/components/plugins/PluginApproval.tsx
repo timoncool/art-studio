@@ -48,7 +48,7 @@ export default function PluginApproval({ plugin, onCancel, onApprove, trigger, f
 
   return (
     <dialog ref={dialog} aria-labelledby={title} onCancel={(event) => { event.preventDefault(); onCancel(); }}
-      className="m-auto max-h-[90dvh] w-[min(24rem,calc(100%-2rem))] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-overlay)] p-4 text-[var(--color-text)] backdrop:bg-[color-mix(in_srgb,var(--color-bg)_70%,transparent)]">
+      className="m-auto max-h-[90dvh] w-[min(24rem,calc(100%_-_2rem))] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-overlay)] p-4 text-[var(--color-text)] backdrop:bg-[color-mix(in_srgb,var(--color-bg)_70%,transparent)]">
       <h2 id={title} className="break-words text-[15px] font-semibold">{t("pluginRegistry.approvalTitle", { name })}</h2>
       <p className="mono mt-1 break-all text-[12px] text-[var(--color-muted)]">{version}</p>
       <dl className="my-4 divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)] text-[13px]">
@@ -61,6 +61,7 @@ export default function PluginApproval({ plugin, onCancel, onApprove, trigger, f
           </div>
         ))}
       </dl>
+      {permissions.gpu && <p className="mb-4 rounded-lg border border-[var(--color-border)] px-3 py-2 text-[13px] font-medium">{t("pluginRegistry.exclusiveGpu")}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <button ref={cancel} type="button" className={button} onClick={onCancel}>{t("common.cancel")}</button>
         <button type="button" className={`${button} bg-[var(--color-surface-2)] hover:border-[var(--color-accent)]`} onClick={onApprove}>

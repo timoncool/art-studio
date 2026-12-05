@@ -324,7 +324,7 @@ fn dispatch(message: Value) -> Option<Value> {
                 None
             };
             match call.name.as_str() {
-                "animation_schedule_parse" => {
+                "animation_schedule_parse" | "animation_schedule" => {
                     let Ok(args) =
                         serde_json::from_value::<ParseArgs>(Value::Object(call.arguments))
                     else {

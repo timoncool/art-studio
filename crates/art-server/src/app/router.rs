@@ -201,6 +201,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/plugins/{id}", get(super::plugins_api::get).delete(super::plugins_api::uninstall))
         .route("/plugins/{id}/enable", post(super::plugins_api::enable))
         .route("/plugins/{id}/disable", post(super::plugins_api::disable))
+        .route("/plugins/{id}/invoke", post(super::plugins_api::invoke))
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(axum::middleware::from_fn(tools::track))

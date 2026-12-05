@@ -5,11 +5,11 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use serde_json::{json, value::RawValue};
+use serde_json::{json, Map, Value};
 
 use crate::plugins::manifest::{validate_manifest, PermissionScopes, Platform, PluginManifest};
 use crate::plugins::marketplace::MAX_INDEX_BYTES;
-use crate::plugins::{PluginError, PluginService};
+use crate::plugins::{ContributionError, PluginError, PluginService, ProcessError};
 use crate::AppState;
 
 use super::guard;
@@ -20,6 +20,7 @@ mod openapi;
 const SMALL_BODY: usize = 512 * 1024;
 const MAX_ARCHIVE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_BASE64_BYTES: usize = MAX_ARCHIVE_BYTES.div_ceil(3) * 4;
+const MAX_SIGNATURE_BYTES: usize = 16 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -89,9 +90,17 @@ struct EmptyBody {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RefreshBody<'a> {
-    #[serde(borrow)]
-    index: Option<&'a RawValue>,
+struct RefreshBody {
+    index: Option<String>,
+    signature: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InvokeBody {
+    expected_sha256: String,
+    contribution: String,
+    arguments: Map<String, Value>,
 }
 
 fn failed(error: PluginError) -> Response {
@@ -110,6 +119,11 @@ fn failed(error: PluginError) -> Response {
             StatusCode::CONFLICT,
             "plugins_conflict",
             t!("plugins-conflict"),
+        ),
+        PluginError::StaleIndex => (
+            StatusCode::CONFLICT,
+            "plugins_index_stale",
+            t!("plugins-invalid"),
         ),
         PluginError::Changed => (
             StatusCode::CONFLICT,
@@ -162,20 +176,19 @@ async fn json_body<T: DeserializeOwned>(body: Body, limit: usize) -> Result<T, R
     serde_json::from_slice(&bytes).map_err(|_| invalid_body())
 }
 
-/// Keep the original index JSON so duplicate keys reach the typed index decoder.
-fn index_body(body: &[u8]) -> Result<Option<&[u8]>, Response> {
-    let RefreshBody { index } = serde_json::from_slice(body).map_err(|_| invalid_body())?;
-    let Some(index) = index else {
-        return Ok(None);
+fn index_body(body: &[u8]) -> Result<Option<(String, String)>, Response> {
+    let RefreshBody { index, signature } = serde_json::from_slice(body).map_err(|_| {
+        if body.len() > MAX_INDEX_BYTES + 128 { oversized() } else { invalid_body() }
+    })?;
+    let (index, signature) = match (index, signature) {
+        (Some(index), Some(signature)) => (index, signature),
+        (None, None) => return Ok(None),
+        _ => return Err(invalid_body()),
     };
-    let bytes = index.get().as_bytes();
-    if bytes.len() > MAX_INDEX_BYTES {
+    if index.len() > MAX_INDEX_BYTES || signature.len() > MAX_SIGNATURE_BYTES {
         return Err(oversized());
     }
-    if bytes.first() != Some(&b'{') {
-        return Err(invalid_body());
-    }
-    Ok(Some(bytes))
+    Ok(Some((index, signature)))
 }
 
 fn archive_bytes(encoded: &str) -> Result<Vec<u8>, Response> {
@@ -260,16 +273,86 @@ pub(super) async fn refresh(State(state): State<AppState>, request: Request) -> 
     if !guard::local_origin(request.headers()) {
         return guard::foreign_origin();
     }
-    let body = match bounded_body(request.into_body(), MAX_INDEX_BYTES + 128).await {
+    let body = match bounded_body(request.into_body(), 6 * MAX_INDEX_BYTES + MAX_SIGNATURE_BYTES + 128).await {
         Ok(body) => body,
         Err(response) => return response,
     };
-    let bytes = match index_body(&body) {
-        Ok(Some(index)) => body.slice_ref(index),
+    let (index, signature) = match index_body(&body) {
+        Ok(Some(snapshot)) => snapshot,
         Ok(None) => return failed(PluginError::MarketplaceUnavailable),
         Err(response) => return response,
     };
-    answer(run(state, move |service| service.refresh_index(&bytes)).await)
+    let result = run(state, move |service| service.refresh_signed_index(index.as_bytes(), &signature)).await;
+    answer_change(result)
+}
+
+pub(super) async fn invoke(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Response {
+    if !guard::local_origin(request.headers()) {
+        return guard::foreign_origin();
+    }
+    let body: InvokeBody = match json_body(request.into_body(), MAX_INDEX_BYTES + 4096).await {
+        Ok(body) => body,
+        Err(response) => return response,
+    };
+    match state.invoke_plugin(id, body.expected_sha256, body.contribution, body.arguments).await {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => {
+            let code = error.code();
+            let (status, detail) = match error {
+                ProcessError::Contribution(ContributionError::Disabled) =>
+                    return refuse(StatusCode::FORBIDDEN, "plugins_disabled", t!("plugins-scope")),
+                ProcessError::Contribution(ContributionError::ApprovalPinRequired) =>
+                    return refuse(StatusCode::FORBIDDEN, "plugins_approval_pin", t!("plugins-scope")),
+                ProcessError::Contribution(ContributionError::Plugin(PluginError::IndexedReleaseNotFound)) =>
+                    return refuse(StatusCode::NOT_FOUND, "plugins_package_missing", t!("plugins-not-found")),
+                ProcessError::UnsupportedPlatform => {
+                    return (StatusCode::CONFLICT, Json(json!({
+                        "error": code, "args": {"action": "use_supported_environment"},
+                    }))).into_response();
+                }
+                ProcessError::CleanupUnsupported => {
+                    return (StatusCode::CONFLICT, Json(json!({
+                        "error": code, "args": {"action": "use_supported_environment_or_non_gpu_operation"},
+                    }))).into_response();
+                }
+                ProcessError::Revoked => (StatusCode::FORBIDDEN, t!("plugins-blocked")),
+                ProcessError::Contribution(ContributionError::UndeclaredContribution) =>
+                    (StatusCode::NOT_FOUND, t!("plugins-not-found")),
+                ProcessError::GpuNotApproved => (StatusCode::FORBIDDEN, t!("plugins-scope")),
+                ProcessError::QueueBusy | ProcessError::EngineBusy | ProcessError::AlreadyLeased =>
+                    (StatusCode::CONFLICT, t!("engines-busy")),
+                ProcessError::NotOwner => (StatusCode::CONFLICT, t!("plugins-scope")),
+                ProcessError::Timeout => (StatusCode::GATEWAY_TIMEOUT, t!("plugins-invalid")),
+                ProcessError::Protocol => (StatusCode::BAD_GATEWAY, t!("plugins-invalid")),
+                ProcessError::Child(detail) => {
+                    return (StatusCode::BAD_GATEWAY, Json(json!({
+                        "error": code, "detail": t!("plugins-invalid"), "args": {"child_error": detail},
+                    }))).into_response();
+                }
+                ProcessError::Cleanup(detail) => {
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
+                        "error": code, "detail": t!("plugins-storage"), "cleanup_error": detail,
+                    }))).into_response();
+                }
+                ProcessError::CleanupUnproven(detail) => {
+                    return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
+                        "error": code, "args": {"action": "stop_remaining_plugin_processes_then_restart_studio"},
+                        "cleanup_error": detail,
+                    }))).into_response();
+                }
+                ProcessError::Host(detail) => {
+                    tracing::error!(%detail, "plugin host failed");
+                    (StatusCode::INTERNAL_SERVER_ERROR, t!("plugins-storage"))
+                }
+                ProcessError::Contribution(ContributionError::Plugin(error)) => return failed(error),
+            };
+            refuse(status, code, detail)
+        }
+    }
 }
 
 pub(super) async fn install(State(state): State<AppState>, request: Request) -> Response {
@@ -321,7 +404,7 @@ pub(super) async fn install(State(state): State<AppState>, request: Request) -> 
             .await
         }
     };
-    answer(result)
+    answer_change(result)
 }
 
 pub(super) async fn enable(
@@ -336,7 +419,7 @@ pub(super) async fn enable(
         Ok(body) => body,
         Err(response) => return response,
     };
-    answer(
+    answer_change(
         run(state, move |service| {
             service.enable(
                 &id,
@@ -359,7 +442,7 @@ pub(super) async fn disable(
     if let Err(response) = json_body::<EmptyBody>(request.into_body(), SMALL_BODY).await {
         return response;
     }
-    answer(run(state, move |service| service.disable(&id)).await)
+    answer_change(run(state, move |service| service.disable(&id)).await)
 }
 
 pub(super) async fn uninstall(
@@ -376,9 +459,19 @@ pub(super) async fn uninstall(
         Err(response) => return response,
     }
     match run(state, move |service| service.uninstall(&id)).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            crate::app::publish(json!({"changed": "plugins"}));
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(response) => response,
     }
+}
+
+fn answer_change<T: Serialize>(result: Result<T, Response>) -> Response {
+    if result.is_ok() {
+        crate::app::publish(json!({"changed": "plugins"}));
+    }
+    answer(result)
 }
 
 #[cfg(test)]
@@ -413,16 +506,15 @@ mod tests {
 
     #[test]
     fn preserves_index_bytes_and_bounds_before_decoding() {
-        let raw =
-            br#"{"index":{"schema_version":1,"schema_version":2,"entries":[],"blocked_ids":[]}}"#;
-        let index = index_body(raw).unwrap().unwrap();
-        assert!(crate::plugins::marketplace::parse_index(index).is_err());
+        let index = r#"{"schema_version":1,"schema_version":2,"entries":[],"blocked_ids":[]}"#;
+        let body = json!({"index": index, "signature": "fixture"}).to_string();
+        let (decoded, signature) = index_body(body.as_bytes()).unwrap().unwrap();
+        assert_eq!(decoded.as_bytes(), index.as_bytes());
+        assert_eq!(signature, "fixture");
+        assert!(crate::plugins::marketplace::parse_index(decoded.as_bytes()).is_err());
         assert!(index_body(br#"{"url":"https://example.org"}"#).is_err());
         assert!(index_body(b"{}").unwrap().is_none());
-        let over = format!(
-            "{{\"index\":{{\"field\":\"{}\"}}}}",
-            "x".repeat(MAX_INDEX_BYTES)
-        );
+        let over = json!({"index": "x".repeat(MAX_INDEX_BYTES + 1), "signature": "fixture"}).to_string();
         assert_eq!(
             index_body(over.as_bytes()).unwrap_err().status(),
             StatusCode::PAYLOAD_TOO_LARGE

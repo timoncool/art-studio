@@ -20,6 +20,8 @@ const SCREENSHOT_SOURCES: [&str; 2] = [
 #[derive(Debug, Serialize)]
 pub(crate) struct MarketplaceIndex {
     schema_version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) revision: Option<u64>,
     entries: Vec<MarketplaceEntry>,
     blocked_ids: BTreeSet<String>,
 }
@@ -28,6 +30,7 @@ pub(crate) struct MarketplaceIndex {
 #[serde(deny_unknown_fields)]
 struct IndexDocument {
     schema_version: u32,
+    revision: Option<u64>,
     entries: Vec<MarketplaceEntry>,
     blocked_ids: Vec<String>,
 }
@@ -208,6 +211,7 @@ pub(crate) fn parse_index(bytes: &[u8]) -> Result<MarketplaceIndex, PluginError>
     }
     let IndexDocument {
         schema_version,
+        revision,
         mut entries,
         blocked_ids,
     } = serde_json::from_slice(bytes).map_err(|error| invalid(error.to_string()))?;
@@ -235,6 +239,7 @@ pub(crate) fn parse_index(bytes: &[u8]) -> Result<MarketplaceIndex, PluginError>
     }
     Ok(MarketplaceIndex {
         schema_version,
+        revision,
         entries,
         blocked_ids: blocked,
     })

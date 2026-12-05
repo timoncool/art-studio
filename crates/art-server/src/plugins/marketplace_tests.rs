@@ -72,24 +72,48 @@ fn cached_v1_round_trips_optional_metadata_and_rejects_invalid_refreshes() {
     let root = tempfile::tempdir().unwrap();
     let service = PluginService::new(root.path().to_path_buf());
     let legacy = fixture();
+    let parsed = parse(&legacy).unwrap();
+    assert_eq!(parsed.revision, None);
+    assert_eq!(serde_json::to_value(parsed).unwrap(), legacy);
+
+    let refresh_signed = |document: &Value| {
+        let bytes = serde_json::to_vec(document).unwrap();
+        service.refresh_signed_index(&bytes, &crate::families::test_signature(&bytes))
+    };
+    let mut zero_revision = legacy.clone();
+    zero_revision["revision"] = json!(0);
+    for invalid_revision in [&legacy, &zero_revision] {
+        assert!(matches!(
+            refresh_signed(invalid_revision),
+            Err(PluginError::InvalidIndex(detail)) if detail == "a positive signed revision is required"
+        ));
+    }
+    assert!(matches!(service.cached_index(), Err(PluginError::MarketplaceUnavailable)));
+
     service
         .refresh_index(&serde_json::to_vec(&legacy).unwrap())
         .unwrap();
-    let cached = serde_json::to_value(service.cached_index().unwrap()).unwrap();
-    assert_eq!(cached, legacy);
+    let mut first = legacy;
+    first["revision"] = json!(1);
+    let cached = || serde_json::to_value(service.cached_index().unwrap()).unwrap();
+    assert_eq!(cached(), first);
 
     let raw = "https://raw.githubusercontent.com/owner/plugin/main/screenshot.png";
     let uploaded = "https://user-images.githubusercontent.com/123/screenshot.png";
-    let mut extended = legacy;
+    let mut extended = first.clone();
+    extended["revision"] = json!(2);
+    extended["blocked_ids"] = json!(["animation", "retired-plugin"]);
     extended["entries"][0]["tags"] = json!(["animation", "frame-by-frame"]);
     extended["entries"][0]["screenshots"] = json!([raw, uploaded]);
-    service
-        .refresh_index(&serde_json::to_vec(&extended).unwrap())
-        .unwrap();
-    assert_eq!(
-        serde_json::to_value(service.cached_index().unwrap()).unwrap(),
-        extended
-    );
+    refresh_signed(&extended).unwrap();
+    assert_eq!(cached(), extended);
+
+    let mut conflicting = extended.clone();
+    conflicting["blocked_ids"] = first["blocked_ids"].clone();
+    for replay in [&first, &conflicting] {
+        assert!(matches!(refresh_signed(replay), Err(PluginError::StaleIndex)));
+        assert_eq!(cached(), extended);
+    }
 
     for (field, invalid_metadata) in [
         ("tags", json!(null)),
@@ -135,20 +159,15 @@ fn cached_v1_round_trips_optional_metadata_and_rejects_invalid_refreshes() {
         ),
     ] {
         let mut candidate = extended.clone();
-        candidate["blocked_ids"] = json!(["animation"]);
+        candidate["revision"] = json!(3);
+        candidate["blocked_ids"] = json!([]);
         candidate["entries"][0][field] = invalid_metadata;
         assert!(
-            matches!(
-                service.refresh_index(&serde_json::to_vec(&candidate).unwrap()),
-                Err(PluginError::InvalidIndex(_))
-            ),
+            matches!(refresh_signed(&candidate), Err(PluginError::InvalidIndex(_))),
             "{}",
             candidate["entries"][0][field]
         );
-        assert_eq!(
-            serde_json::to_value(service.cached_index().unwrap()).unwrap(),
-            extended
-        );
+        assert_eq!(cached(), extended);
     }
 }
 

@@ -6,10 +6,11 @@ type PermissionScopes = {
   network: Array<typeof networkScopes[number]>;
   folders: Array<typeof folderScopes[number]>;
   processes: boolean;
+  gpu?: boolean;
 };
 
 export type InstalledPlugin = {
-  manifest: { id: string; name: string; version: string; permissions: PermissionScopes };
+  manifest: { id: string; name: string; version: string; permissions: PermissionScopes; contributions?: string[] };
   sha256: string;
   enabled: boolean;
   blocked: boolean;
@@ -19,7 +20,7 @@ const marketplacePlatforms = ["windows-x86_64", "linux-x86_64", "macos-aarch64"]
 export type MarketplacePlatform = typeof marketplacePlatforms[number];
 
 export type MarketplaceEntry = {
-  manifest: InstalledPlugin["manifest"] & { author: string; platforms: MarketplacePlatform[] };
+  manifest: Omit<InstalledPlugin["manifest"], "contributions"> & { author: string; platforms: MarketplacePlatform[] };
   description: string;
   stars: number;
   updated_at: string;
@@ -45,10 +46,13 @@ function isDigest(value: unknown): value is string {
 
 function isPlugin(value: unknown): value is InstalledPlugin {
   if (!isRecord(value) || !isRecord(value.manifest)) return false;
-  const { id, name, version, permissions } = value.manifest;
+  const { id, name, version, permissions, contributions } = value.manifest;
   return isPluginId(id)
     && typeof name === "string" && !!name.trim() && typeof version === "string" && !!version
     && isDigest(value.sha256)
+    && (contributions === undefined || (Array.isArray(contributions)
+      && contributions.every((name: unknown) => typeof name === "string" && /^[a-z][a-z0-9_]*$/.test(name))
+      && new Set(contributions).size === contributions.length))
     && typeof value.enabled === "boolean" && typeof value.blocked === "boolean" && isPermissions(permissions);
 }
 
@@ -58,7 +62,8 @@ function isScopeList(value: unknown, allowed: readonly string[]): boolean {
 }
 
 function isPermissions(value: unknown): value is PermissionScopes {
-  return isRecord(value) && Object.keys(value).length === 3 && typeof value.processes === "boolean"
+  return isRecord(value) && Object.keys(value).every((key) => ["network", "folders", "processes", "gpu"].includes(key))
+    && (!("gpu" in value) || typeof value.gpu === "boolean") && typeof value.processes === "boolean"
     && isScopeList(value.network, networkScopes) && isScopeList(value.folders, folderScopes);
 }
 
@@ -96,8 +101,7 @@ function isMarketplaceEntry(value: unknown): value is MarketplaceEntry {
     && new Set(releases.map(({ asset_id }) => asset_id)).size === releases.length;
 }
 
-export async function cachedMarketplace(signal: AbortSignal): Promise<MarketplaceIndex> {
-  const response = await fetch(`${BASE}/plugins/marketplace`, { method: "GET", signal });
+async function marketplaceResponse(response: Response): Promise<MarketplaceIndex> {
   const reply = await coded<unknown>(response).catch((error: unknown) => {
     if (error instanceof SyntaxError) throw new ApiError("plugins_invalid_response", "");
     throw error;
@@ -110,6 +114,35 @@ export async function cachedMarketplace(signal: AbortSignal): Promise<Marketplac
     throw new ApiError("plugins_invalid_response", "");
   }
   return { schema_version: 1, entries: reply.entries, blocked_ids: reply.blocked_ids };
+}
+
+export async function cachedMarketplace(signal: AbortSignal): Promise<MarketplaceIndex> {
+  return marketplaceResponse(await fetch(`${BASE}/plugins/marketplace`, { method: "GET", signal }));
+}
+
+export const marketplaceChanges = new EventTarget();
+
+export async function importMarketplace(index: File, signature: File, signal: AbortSignal): Promise<MarketplaceIndex> {
+  if (index.size > 1024 * 1024 || signature.size > 16 * 1024) throw new ApiError("plugins_invalid", "");
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const [indexBytes, signatureBytes] = await Promise.all([index.arrayBuffer(), signature.arrayBuffer()]);
+  const response = await fetch(`${BASE}/plugins/marketplace/refresh`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal,
+    body: JSON.stringify({ index: decoder.decode(indexBytes), signature: decoder.decode(signatureBytes) }),
+  });
+  const imported = await marketplaceResponse(response);
+  marketplaceChanges.dispatchEvent(new Event("refresh"));
+  return imported;
+}
+
+export async function invokePlugin(
+  plugin: InstalledPlugin, contribution: string, args: Record<string, unknown>, signal: AbortSignal,
+): Promise<unknown> {
+  const response = await fetch(`${BASE}/plugins/${encodeURIComponent(plugin.manifest.id)}/invoke`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal,
+    body: JSON.stringify({ expected_sha256: plugin.sha256, contribution, arguments: args }),
+  });
+  return coded<unknown>(response);
 }
 
 export async function installedPlugins(signal: AbortSignal): Promise<InstalledPlugin[]> {

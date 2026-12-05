@@ -1,11 +1,13 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use tokio::sync::watch;
 
 use super::manifest::{valid_id, validate_manifest, PermissionScopes, Platform, PluginManifest};
 use super::marketplace::{parse_index, valid_sha256, MarketplaceIndex};
@@ -33,6 +35,23 @@ const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS marketplace_cache (
         singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
         document BLOB NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS signed_plugin_packages (
+        id TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        manifest TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        publisher TEXT NOT NULL,
+        PRIMARY KEY (id, sha256, manifest, platform, publisher)
+    );
+    CREATE TABLE IF NOT EXISTS marketplace_revision (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+        revision INTEGER NOT NULL,
+        sha256 TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS plugin_runtime_pins (
+        id TEXT PRIMARY KEY NOT NULL,
+        sha256 TEXT NOT NULL
     );
 ";
 const METADATA_QUERY: &str = "
@@ -96,6 +115,11 @@ pub(crate) struct InstalledPlugin {
 
 pub(crate) struct PluginService {
     database: PathBuf,
+    pub(super) approvals: Mutex<Vec<(String, watch::Sender<()>)>>,
+    pub(super) cleanup: Mutex<BTreeMap<uuid::Uuid, (String, super::process::CleanupStatus)>>,
+    marketplace_key: Option<(String, minisign_verify::PublicKey)>,
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) process_hooks: Mutex<Option<std::sync::Arc<super::process::ProcessHooks>>>,
 }
 
 fn storage(error: impl Display) -> PluginError {
@@ -177,19 +201,6 @@ fn require_disabled_package(
     Ok(installed)
 }
 
-fn cached_index(connection: &Connection) -> Result<MarketplaceIndex, PluginError> {
-    let bytes: Vec<u8> = connection
-        .query_row(
-            "SELECT document FROM marketplace_cache WHERE singleton = 1",
-            [],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(storage)?
-        .ok_or(PluginError::MarketplaceUnavailable)?;
-    parse_index(&bytes).map_err(storage)
-}
-
 fn install_package(
     transaction: &Transaction<'_>,
     package: VerifiedPackage,
@@ -213,6 +224,23 @@ fn install_package(
     get(transaction, id)?.ok_or(PluginError::NotFound)
 }
 
+fn record_signed_package(
+    transaction: &Transaction<'_>,
+    id: &str,
+    sha256: &str,
+    manifest: &str,
+    platform: Platform,
+    publisher: &str,
+) -> Result<(), PluginError> {
+    let platform = serde_json::to_string(&platform).map_err(storage)?;
+    transaction.execute(
+        "INSERT INTO signed_plugin_packages (id, sha256, manifest, platform, publisher)
+         VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING",
+        params![id, sha256, manifest, platform, publisher],
+    ).map_err(storage)?;
+    Ok(())
+}
+
 fn replace_blocklist(
     transaction: &Transaction<'_>,
     blocked_ids: &BTreeSet<String>,
@@ -231,6 +259,9 @@ fn replace_blocklist(
     transaction.execute(
         "UPDATE plugins SET enabled = 0 WHERE enabled = 1 AND id IN (SELECT id FROM blocked_plugins)", [],
     ).map_err(storage)?;
+    transaction.execute(
+        "DELETE FROM plugin_runtime_pins WHERE id IN (SELECT id FROM blocked_plugins)", [],
+    ).map_err(storage)?;
     Ok(())
 }
 
@@ -238,7 +269,60 @@ impl PluginService {
     pub(crate) fn new(root: PathBuf) -> Self {
         Self {
             database: root.join("data").join("plugins.sqlite3"),
+            approvals: Mutex::default(),
+            cleanup: Mutex::default(),
+            marketplace_key: None,
+            #[cfg(all(test, target_os = "linux"))]
+            process_hooks: Mutex::default(),
         }
+    }
+
+    pub(super) fn set_marketplace_key(&mut self, encoded: &str, key: minisign_verify::PublicKey) {
+        self.marketplace_key = Some((digest(encoded.as_bytes()), key));
+    }
+
+    fn marketplace_publisher(&self) -> &str {
+        self.marketplace_key.as_ref().map_or("updater", |(publisher, _)| publisher.as_str())
+    }
+
+    fn verify_index(&self, bytes: &[u8], signature: &str) -> Result<MarketplaceIndex, PluginError> {
+        if let Some((_, key)) = &self.marketplace_key {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            let invalid = |error: &dyn Display| PluginError::InvalidIndex(error.to_string());
+            let decoded = STANDARD.decode(signature.trim()).map_err(|error| invalid(&error))?;
+            let decoded = std::str::from_utf8(&decoded).map_err(|error| invalid(&error))?;
+            let signature = minisign_verify::Signature::decode(decoded)
+                .map_err(|error| invalid(&error))?;
+            key.verify(bytes, &signature, false).map_err(|error| invalid(&error))?;
+            return parse_index(bytes);
+        }
+        crate::families::check_signature(bytes, signature.as_bytes())
+            .map_err(|error| PluginError::InvalidIndex(error.detail))?;
+        parse_index(bytes)
+    }
+
+    fn read_cache(&self, connection: &Connection) -> Result<MarketplaceIndex, PluginError> {
+        let (bytes, revision, sha256): (Vec<u8>, Option<i64>, Option<String>) = connection
+            .query_row(
+                "SELECT cache.document, accepted.revision, accepted.sha256
+                 FROM marketplace_cache cache
+                 LEFT JOIN marketplace_revision accepted ON accepted.singleton = cache.singleton
+                 WHERE cache.singleton = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(storage)?
+            .ok_or(PluginError::MarketplaceUnavailable)?;
+        let (document, signature): (String, String) = serde_json::from_slice(&bytes)
+            .map_err(|_| PluginError::InvalidIndex("cached snapshot is not signed; refresh it".into()))?;
+        let index = self.verify_index(document.as_bytes(), &signature)?;
+        if revision.and_then(|value| u64::try_from(value).ok()) != index.revision
+            || sha256.as_deref() != Some(digest(document.as_bytes()).as_str())
+        {
+            return Err(PluginError::InvalidIndex("cached snapshot does not match the accepted revision".into()));
+        }
+        Ok(index)
     }
 
     fn open(&self) -> Result<Connection, PluginError> {
@@ -283,13 +367,11 @@ impl PluginService {
     }
 
     /// Check at point of use; any subsequent execution must stay pinned to this digest.
-    pub(crate) fn check_contribution(
-        &self,
-        id: &str,
+    fn validate_contribution(
+        installed: &InstalledPlugin,
         expected_sha256: &str,
         contribution: &str,
     ) -> Result<(), ContributionError> {
-        let installed = self.get(id).map_err(ContributionError::Plugin)?;
         if installed.blocked {
             return Err(ContributionError::Plugin(PluginError::Blocked));
         }
@@ -314,27 +396,117 @@ impl PluginService {
     }
 
     #[cfg(test)]
+    pub(crate) fn check_contribution(
+        &self,
+        id: &str,
+        expected_sha256: &str,
+        contribution: &str,
+    ) -> Result<(), ContributionError> {
+        let installed = self.get(id).map_err(ContributionError::Plugin)?;
+        Self::validate_contribution(&installed, expected_sha256, contribution)
+    }
+
+    pub(super) fn approved_package(
+        &self,
+        id: &str,
+        expected_sha256: &str,
+        contribution: &str,
+        platform: Platform,
+    ) -> Result<(PluginManifest, Vec<u8>), ContributionError> {
+        check_id(id).map_err(ContributionError::Plugin)?;
+        let mut connection = self.open().map_err(ContributionError::Plugin)?;
+        let transaction = connection.transaction().map_err(storage).map_err(ContributionError::Plugin)?;
+        let installed = get(&transaction, id)
+            .and_then(|installed| installed.ok_or(PluginError::NotFound))
+            .map_err(ContributionError::Plugin)?;
+        Self::validate_contribution(&installed, expected_sha256, contribution)?;
+        let pinned: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM plugin_runtime_pins WHERE id = ?1 AND sha256 = ?2)",
+            params![id, expected_sha256],
+            |row| row.get(0),
+        ).map_err(|error| ContributionError::Plugin(storage(error)))?;
+        if !pinned {
+            return Err(ContributionError::ApprovalPinRequired);
+        }
+        let platform = serde_json::to_string(&platform)
+            .map_err(|error| ContributionError::Plugin(storage(error)))?;
+        let archive: Vec<u8> = transaction.query_row(
+            "SELECT p.archive FROM plugins p JOIN signed_plugin_packages signed
+             ON signed.id = p.id AND signed.sha256 = p.sha256 AND signed.manifest = p.manifest
+             WHERE p.id = ?1 AND signed.platform = ?2 AND signed.publisher = ?3",
+            params![id, platform, self.marketplace_publisher()],
+            |row| row.get(0),
+        ).optional().map_err(|error| ContributionError::Plugin(storage(error)))?
+            .ok_or(ContributionError::Plugin(PluginError::IndexedReleaseNotFound))?;
+        let package = VerifiedPackage::verify(installed.manifest, archive, installed.size, expected_sha256)
+            .map_err(ContributionError::Plugin)?;
+        Ok((package.manifest, package.archive))
+    }
+
+    #[cfg(test)]
     pub(crate) fn install(&self, package: VerifiedPackage) -> Result<InstalledPlugin, PluginError> {
         self.mutate(|transaction| install_package(transaction, package))
     }
 
+    #[cfg(test)]
     pub(crate) fn refresh_index(&self, bytes: &[u8]) -> Result<MarketplaceIndex, PluginError> {
-        let index = parse_index(bytes)?;
+        parse_index(bytes)?;
+        let revision: i64 = self.open()?.query_row(
+            "SELECT COALESCE(MAX(revision), 0) + 1 FROM marketplace_revision",
+            [],
+            |row| row.get(0),
+        ).map_err(storage)?;
+        let mut document: serde_json::Value = serde_json::from_slice(bytes).map_err(storage)?;
+        document["revision"] = serde_json::json!(revision);
+        let document = document.to_string();
+        let bytes = document.as_bytes();
+        self.refresh_signed_index(bytes, &crate::families::test_signature(bytes))
+    }
+
+    pub(crate) fn refresh_signed_index(
+        &self,
+        bytes: &[u8],
+        signature: &str,
+    ) -> Result<MarketplaceIndex, PluginError> {
+        let index = self.verify_index(bytes, signature)?;
+        let revision = index.revision.and_then(|revision| i64::try_from(revision).ok())
+            .filter(|revision| *revision > 0)
+            .ok_or_else(|| PluginError::InvalidIndex("a positive signed revision is required".into()))?;
+        let sha256 = digest(bytes);
+        let document = std::str::from_utf8(bytes).map_err(storage)?;
+        let snapshot = serde_json::to_vec(&(document, signature)).map_err(storage)?;
+        let mut approvals = self.approvals.lock().expect("plugin approval lock");
         self.mutate(|transaction| {
+            let current: Option<(i64, String)> = transaction.query_row(
+                "SELECT revision, sha256 FROM marketplace_revision WHERE singleton = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            ).optional().map_err(storage)?;
+            if let Some((accepted, accepted_digest)) = current {
+                if revision < accepted || (revision == accepted && sha256 != accepted_digest) {
+                    return Err(PluginError::StaleIndex);
+                }
+            }
+            transaction.execute(
+                "INSERT INTO marketplace_revision (singleton, revision, sha256) VALUES (1, ?1, ?2)
+                 ON CONFLICT(singleton) DO UPDATE SET revision = excluded.revision, sha256 = excluded.sha256",
+                params![revision, sha256],
+            ).map_err(storage)?;
             transaction
                 .execute(
                     "INSERT INTO marketplace_cache (singleton, document) VALUES (1, ?1)
                  ON CONFLICT(singleton) DO UPDATE SET document = excluded.document",
-                    [bytes],
+                    [snapshot],
                 )
                 .map_err(storage)?;
             replace_blocklist(transaction, index.blocked_ids())
         })?;
+        approvals.retain(|(id, _)| !index.blocked_ids().contains(id));
         Ok(index)
     }
 
     pub(crate) fn cached_index(&self) -> Result<MarketplaceIndex, PluginError> {
-        cached_index(&self.open()?)
+        self.read_cache(&self.open()?)
     }
 
     pub(crate) fn install_indexed(
@@ -357,11 +529,14 @@ impl PluginService {
             if blocked {
                 return Err(PluginError::Blocked);
             }
-            let index = cached_index(transaction)?;
+            let index = self.read_cache(transaction)?;
             let release = index
                 .lookup(id, version, platform)
                 .ok_or(PluginError::IndexedReleaseNotFound)?;
-            install_package(transaction, release.verify(bytes)?)
+            let package = release.verify(bytes)?;
+            let manifest = serde_json::to_string(&package.manifest).map_err(storage)?;
+            record_signed_package(transaction, id, &package.sha256, &manifest, platform, self.marketplace_publisher())?;
+            install_package(transaction, package)
         })
     }
 
@@ -379,7 +554,7 @@ impl PluginService {
         }
         self.mutate(|transaction| {
             let installed = require_disabled_package(transaction, id, expected_sha256)?;
-            let index = cached_index(transaction)?;
+            let index = self.read_cache(transaction)?;
             let release = index
                 .lookup(id, version, platform)
                 .ok_or(PluginError::IndexedReleaseNotFound)?;
@@ -389,6 +564,7 @@ impl PluginService {
                 return Err(PluginError::Conflict);
             }
             let manifest = serde_json::to_string(&package.manifest).map_err(storage)?;
+            record_signed_package(transaction, id, &package.sha256, &manifest, platform, self.marketplace_publisher())?;
             let snapshot_id = uuid::Uuid::new_v4().simple().to_string();
             let saved = transaction
                 .execute(
@@ -469,6 +645,9 @@ impl PluginService {
             if installed.blocked {
                 return Err(PluginError::Blocked);
             }
+            if (installed.manifest.permissions.gpu || approved.gpu) && expected_sha256.is_none() {
+                return Err(PluginError::InvalidManifest("expected_sha256"));
+            }
             if let Some(expected_sha256) = expected_sha256 {
                 if !valid_sha256(expected_sha256) {
                     return Err(PluginError::InvalidManifest("expected_sha256"));
@@ -487,6 +666,13 @@ impl PluginService {
                     params![id, grants],
                 )
                 .map_err(storage)?;
+            if let Some(pin) = expected_sha256 {
+                transaction.execute(
+                    "INSERT INTO plugin_runtime_pins (id, sha256) VALUES (?1, ?2)
+                     ON CONFLICT(id) DO UPDATE SET sha256 = excluded.sha256",
+                    params![id, pin],
+                ).map_err(storage)?;
+            }
             installed.enabled = true;
             installed.approved_permissions = Some(approved.clone());
             Ok(installed)
@@ -495,18 +681,24 @@ impl PluginService {
 
     pub(crate) fn disable(&self, id: &str) -> Result<InstalledPlugin, PluginError> {
         check_id(id)?;
-        self.mutate(|transaction| {
+        let mut approvals = self.approvals.lock().expect("plugin approval lock");
+        let installed = self.mutate(|transaction| {
             let mut installed = get(transaction, id)?.ok_or(PluginError::NotFound)?;
             transaction
                 .execute("UPDATE plugins SET enabled = 0 WHERE id = ?1", [id])
                 .map_err(storage)?;
+            transaction.execute("DELETE FROM plugin_runtime_pins WHERE id = ?1", [id])
+                .map_err(storage)?;
             installed.enabled = false;
             Ok(installed)
-        })
+        })?;
+        approvals.retain(|(plugin_id, _)| plugin_id != id);
+        Ok(installed)
     }
 
     pub(crate) fn uninstall(&self, id: &str) -> Result<(), PluginError> {
         check_id(id)?;
+        let mut approvals = self.approvals.lock().expect("plugin approval lock");
         self.mutate(|transaction| {
             let removed = transaction
                 .execute("DELETE FROM plugins WHERE id = ?1", [id])
@@ -517,8 +709,15 @@ impl PluginService {
             transaction
                 .execute("DELETE FROM previous_plugin_packages WHERE id = ?1", [id])
                 .map_err(storage)?;
+            transaction
+                .execute("DELETE FROM signed_plugin_packages WHERE id = ?1", [id])
+                .map_err(storage)?;
+            transaction.execute("DELETE FROM plugin_runtime_pins WHERE id = ?1", [id])
+                .map_err(storage)?;
             Ok(())
-        })
+        })?;
+        approvals.retain(|(plugin_id, _)| plugin_id != id);
+        Ok(())
     }
 
     /// Replace the blocklist and disable blocked plugins in the same transaction.

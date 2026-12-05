@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../lib/api";
 import { useEscapeLayer } from "../../lib/escape";
-import { cachedMarketplace, type MarketplaceEntry, type MarketplacePlatform } from "./client";
+import { SETTINGS_CHANGED, useChanged } from "../../lib/mcpBridge";
+import { cachedMarketplace, importMarketplace, type MarketplaceEntry, type MarketplacePlatform } from "./client";
 
 type MarketplaceTextKey = `plugins.marketplace.${"tab" | "search" | "stars" | "date" | "empty" | "unavailable" | "details"
   | `sort.${"label" | "stars" | "date" | "name"}`
@@ -10,10 +11,6 @@ type MarketplaceTextKey = `plugins.marketplace.${"tab" | "search" | "stars" | "d
   | `platform.${"label" | "unknown" | "incompatible"}`}`;
 export type MarketplaceTranslation = (key: MarketplaceTextKey, args?: { name?: string; code?: string }) => string;
 
-type IndexState =
-  | { kind: "loading" }
-  | { kind: "error"; code: string }
-  | { kind: "ready"; index: Awaited<ReturnType<typeof cachedMarketplace>> };
 type Selection = { entry: MarketplaceEntry; trigger: HTMLButtonElement };
 
 const sortLabels = {
@@ -67,7 +64,7 @@ function MarketplaceDetails({ selection, onClose }: { selection: Selection; onCl
 
   return (
     <dialog ref={dialog} aria-labelledby={title} onCancel={(event) => { event.preventDefault(); onClose(); }}
-      className="m-auto max-h-[90dvh] w-[min(24rem,calc(100%-2rem))] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-overlay)] p-4 text-[var(--color-text)] backdrop:bg-[color-mix(in_srgb,var(--color-bg)_70%,transparent)]">
+      className="m-auto max-h-[90dvh] w-[min(24rem,calc(100%_-_2rem))] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-overlay)] p-4 text-[var(--color-text)] backdrop:bg-[color-mix(in_srgb,var(--color-bg)_70%,transparent)]">
       <h2 id={title} className="break-words text-[15px] font-semibold">{name}</h2>
       <p className="mono mt-1 flex flex-wrap gap-x-2 break-all text-[12px] text-[var(--color-muted)]">
         <span>{id}</span><span>{version}</span>
@@ -82,6 +79,7 @@ function MarketplaceDetails({ selection, onClose }: { selection: Selection; onCl
           </div>
         ))}
       </dl>
+      {permissions.gpu && <p className="mb-4 rounded-lg border border-[var(--color-border)] px-3 py-2 text-[13px] font-medium">{t("pluginRegistry.exclusiveGpu")}</p>}
       <div className="flex justify-end">
         <button ref={close} type="button" className={control} onClick={onClose}>{t("a11y.close")}</button>
       </div>
@@ -89,52 +87,137 @@ function MarketplaceDetails({ selection, onClose }: { selection: Selection; onCl
   );
 }
 
+const importPhases = {
+  idle: 0,
+  loading: 1,
+  ready: 2,
+  stale: 3,
+  error: 4,
+} as const;
+type ImportPhase = (typeof importPhases)[keyof typeof importPhases];
+
+function MarketplaceImport({ onImported }: { onImported: () => void }) {
+  const { t } = useTranslation();
+  const index = useRef<HTMLInputElement>(null);
+  const signature = useRef<HTMLInputElement>(null);
+  const upload = useRef<AbortController | null>(null);
+  const [phase, setPhase] = useState<ImportPhase>(importPhases.idle);
+  useEffect(() => () => upload.current?.abort(), []);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const document = index.current?.files?.item(0);
+    const detached = signature.current?.files?.item(0);
+    if (!document || !detached || upload.current) return;
+    const controller = new AbortController();
+    upload.current = controller;
+    setPhase(importPhases.loading);
+    try {
+      await importMarketplace(document, detached, controller.signal);
+      if (!controller.signal.aborted) {
+        setPhase(importPhases.ready);
+        onImported();
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setPhase(error instanceof ApiError && error.code === "plugins_index_stale" ? importPhases.stale : importPhases.error);
+      }
+    } finally {
+      if (upload.current === controller) upload.current = null;
+    }
+  };
+
+  return (
+    <details className="rounded-lg border border-[var(--color-border)] p-3 text-[13px]">
+      <summary className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]">
+        {t("pluginRegistry.importCatalogue")}
+      </summary>
+      <form className="mt-3 space-y-3" onSubmit={(event) => void submit(event)}>
+        <label className="flex min-w-0 flex-col gap-1">
+          {t("pluginRegistry.catalogueFile")}
+          <input ref={index} className={`${control} max-w-full`} type="file" accept=".json,application/json" required />
+        </label>
+        <label className="flex min-w-0 flex-col gap-1">
+          {t("pluginRegistry.signatureFile")}
+          <input ref={signature} className={`${control} max-w-full`} type="file" required />
+        </label>
+        <button className={control} type="submit" aria-disabled={phase === importPhases.loading}>
+          {t("pluginRegistry.importCatalogue")}
+        </button>
+        {phase === importPhases.loading && <p role="status">{t("lazy.loading")}</p>}
+        {phase === importPhases.ready && <p role="status">{t("pluginRegistry.catalogueImported")}</p>}
+        {(phase === importPhases.stale || phase === importPhases.error) && (
+          <p role="alert" className="text-[var(--color-warn)]">
+            {t(phase === importPhases.stale ? "pluginRegistry.catalogueStale" : "pluginRegistry.catalogueInvalid")}
+          </p>
+        )}
+      </form>
+    </details>
+  );
+}
+
 export default function MarketplacePane({ active }: { active: boolean }) {
   const { t: translate, i18n } = useTranslation();
   const t = translate as typeof translate & MarketplaceTranslation;
-  const [state, setState] = useState<IndexState>({ kind: "loading" });
+  const [index, setIndex] = useState<Awaited<ReturnType<typeof cachedMarketplace>> | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const read = useRef<AbortController | null>(null);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<keyof typeof sortLabels>("stars");
   const [selection, setSelection] = useState<Selection | null>(null);
-  const loading = state.kind === "loading";
+
+  const refresh = useCallback(() => {
+    read.current?.abort();
+    setAttempt((current) => current + 1);
+  }, []);
+  useChanged(SETTINGS_CHANGED, ({ changed }) => {
+    if (active && (changed === "plugins" || changed === "everything")) refresh();
+  });
 
   useEffect(() => {
-    if (!active || !loading) return;
+    if (!active) return;
+    const refreshVisible = () => {
+      if (!document.hidden) refresh();
+    };
+    window.addEventListener("focus", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      window.removeEventListener("focus", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, [active, refresh]);
+
+  useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
+    read.current = controller;
     void cachedMarketplace(controller.signal).then(
       (index) => {
-        if (!controller.signal.aborted) setState({ kind: "ready", index });
+        if (!controller.signal.aborted) {
+          setIndex(index);
+          setReadError(null);
+        }
       },
       (error: unknown) => {
         if (!controller.signal.aborted) {
-          setState({ kind: "error", code: error instanceof ApiError ? error.code : "plugins_marketplace_unavailable" });
+          setReadError(error instanceof ApiError ? error.code : "plugins_marketplace_unavailable");
         }
       },
     );
     return () => controller.abort();
-  }, [active, loading]);
+  }, [active, attempt]);
 
   if (!active) return null;
-  if (state.kind === "loading") return <p role="status" className="p-4 text-[13px]">{t("lazy.loading")}</p>;
-  if (state.kind === "error") {
-    return (
-      <div className="space-y-2 p-4">
-        <p role="alert" data-error-code={state.code} className="text-[13px] text-[var(--color-warn)]">
-          {t("plugins.marketplace.unavailable", { code: state.code })}
-        </p>
-        <button type="button" className={control} onClick={() => setState({ kind: "loading" })}>{t("shell.problem.retry")}</button>
-      </div>
-    );
-  }
-
+  if (!index && !readError) return <p role="status" className="p-4 text-[13px]">{t("lazy.loading")}</p>;
   const locale = i18n.language;
   const platform = browserPlatform(navigator.userAgent);
-  const blocked = new Set(state.index.blocked_ids);
+  const blocked = index && new Set(index.blocked_ids);
   const query = search.trim().toLocaleLowerCase(locale);
   const byName = new Intl.Collator(locale, { sensitivity: "base" }).compare;
   const formatStars = new Intl.NumberFormat(locale);
   const formatDate = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" });
-  const rows = state.index.entries
+  const rows = index?.entries
     .filter(({ manifest, description, stars, updated_at, tier, releases }) =>
       [manifest.name, manifest.author, description, String(stars), updated_at, tier, ...releases.map(({ platform }) => platform)]
         .some((field) => field.toLocaleLowerCase(locale).includes(query)))
@@ -150,6 +233,15 @@ export default function MarketplacePane({ active }: { active: boolean }) {
 
   return (
     <section className="space-y-3 px-4 py-5">
+      {readError && (
+        <div className="space-y-2">
+          <p role="alert" data-error-code={readError} className="text-[13px] text-[var(--color-warn)]">
+            {t("plugins.marketplace.unavailable", { code: readError })}
+          </p>
+          <button type="button" className={control} onClick={refresh}>{t("shell.problem.retry")}</button>
+        </div>
+      )}
+      {rows && <>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-[13px]">
           {t("plugins.marketplace.search")}
@@ -167,7 +259,7 @@ export default function MarketplacePane({ active }: { active: boolean }) {
           {rows.map(({ entry, date }) => {
             const { id, name, author } = entry.manifest;
             const platforms = entry.releases.map((release) => release.platform);
-            const status = blocked.has(id) ? t("pluginRegistry.blocked")
+            const status = blocked?.has(id) ? t("pluginRegistry.blocked")
               : platform === null ? t("plugins.marketplace.platform.unknown")
               : !platforms.includes(platform) ? t("plugins.marketplace.platform.incompatible") : null;
             return (
@@ -196,6 +288,11 @@ export default function MarketplacePane({ active }: { active: boolean }) {
         </ul>
       )}
       {selection && <MarketplaceDetails selection={selection} onClose={() => setSelection(null)} />}
+      </>}
+      <MarketplaceImport onImported={() => {
+        setSelection(null);
+        refresh();
+      }} />
     </section>
   );
 }

@@ -36,8 +36,11 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "plugin_marketplace_refresh",
-            description: "Validate and save a supplied local marketplace index and apply its blocklist.",
-            schema: || strict(object(json!({"index": {"type": "object", "description": "Local fixture index"}}), &[])),
+            description: "Verify and save a signed local Marketplace snapshot and apply its blocklist.",
+            schema: || strict(object(json!({
+                "index": {"type": "string", "description": "Exact signed index JSON text, without reformatting."},
+                "signature": {"type": "string", "description": "Detached updater-key signature, as produced by the Tauri signer."}
+            }), &["index", "signature"])),
             call: |args| post("/plugins/marketplace/refresh".into(), body_without(args, &[])),
         },
         Tool {
@@ -97,23 +100,31 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "plugin_enable",
             description: "Enable an installed plugin only with explicit user instruction approving exactly its declared permissions. Ask the user for approval before calling this tool. Read the installed version, permissions and sha256 with plugin_get, then pass that sha256 as expected_sha256 to bind approval to the package version the user reviewed.",
-            schema: || strict(object(json!({
-                "id": {"type": "string"},
-                "expected_sha256": {
-                    "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$",
-                    "description": "Installed sha256 from plugin_get for the package version the user reviewed."
-                },
-                "approved_permissions": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["network", "folders", "processes"],
-                    "properties": {
-                        "network": {"type": "array", "uniqueItems": true, "items": {"enum": ["loopback", "internet"]}},
-                        "folders": {"type": "array", "uniqueItems": true, "items": {"enum": ["plugin_data", "projects_read"]}},
-                        "processes": {"type": "boolean"},
+            schema: || {
+                let mut schema = strict(object(json!({
+                    "id": {"type": "string"},
+                    "expected_sha256": {
+                        "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$",
+                        "description": "Installed sha256 from plugin_get for the package version the user reviewed."
                     },
-                },
-            }), &["id", "approved_permissions"])),
+                    "approved_permissions": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["network", "folders", "processes"],
+                        "properties": {
+                            "network": {"type": "array", "uniqueItems": true, "items": {"enum": ["loopback", "internet"]}},
+                            "folders": {"type": "array", "uniqueItems": true, "items": {"enum": ["plugin_data", "projects_read"]}},
+                            "processes": {"type": "boolean"},
+                            "gpu": {"type": "boolean", "default": false},
+                        },
+                    },
+                }), &["id", "approved_permissions"]));
+                schema["if"] = json!({"properties": {"approved_permissions": {
+                    "required": ["gpu"], "properties": {"gpu": {"const": true}}
+                }}});
+                schema["then"] = json!({"required": ["expected_sha256"]});
+                schema
+            },
             call: |args| post(format!("/plugins/{}/enable", segment(&text(args, "id")?)), body_without(args, &["id"])),
         },
         Tool {
@@ -121,6 +132,17 @@ pub(super) fn tools() -> Vec<Tool> {
             description: "Disable an installed plugin.",
             schema: || strict(id_only("id", "Installed plugin id")),
             call: |args| post(format!("/plugins/{}/disable", segment(&text(args, "id")?)), body_without(args, &["id"])),
+        },
+        Tool {
+            name: "plugin_invoke",
+            description: "Invoke a declared contribution of an enabled plugin, pinned to its approved installed SHA-256.",
+            schema: || strict(object(json!({
+                "id": {"type": "string"},
+                "expected_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                "contribution": {"type": "string"},
+                "arguments": {"type": "object"},
+            }), &["id", "expected_sha256", "contribution", "arguments"])),
+            call: |args| post(format!("/plugins/{}/invoke", segment(&text(args, "id")?)), body_without(args, &["id"])),
         },
     ]
 }
@@ -145,6 +167,9 @@ mod tests {
         assert_eq!(pin["minLength"], 64);
         assert_eq!(pin["maxLength"], 64);
         assert_eq!(pin["pattern"], "^[a-f0-9]{64}$");
+        assert_eq!(schema["properties"]["approved_permissions"]["properties"]["gpu"]["type"], "boolean");
+        assert_eq!(schema["if"]["properties"]["approved_permissions"]["properties"]["gpu"]["const"], true);
+        assert_eq!(schema["then"]["required"], json!(["expected_sha256"]));
         assert!(enable.description.contains("explicit user instruction"));
         assert!(enable.description.contains("plugin_get"));
 
@@ -152,7 +177,9 @@ mod tests {
         let sha256 = "a".repeat(64);
         let legacy = json!({"approved_permissions": permissions});
         let pinned = json!({"approved_permissions": permissions, "expected_sha256": sha256});
-        for body in [legacy, pinned] {
+        let mut gpu_pinned = pinned.clone();
+        gpu_pinned["approved_permissions"]["gpu"] = json!(true);
+        for body in [legacy, pinned, gpu_pinned] {
             let mut supplied = body.clone();
             supplied["id"] = json!("animation");
             let call = (enable.call)(&supplied).unwrap();

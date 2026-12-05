@@ -9,7 +9,12 @@
   "api_version": 1,
   "platforms": ["windows-x86_64", "linux-x86_64", "macos-aarch64"],
   "requires_gpu": false,
-  "contributions": ["animation_schedule"],
+  "contributions": [
+    "animation_schedule_parse",
+    "animation_schedule_sample",
+    "animation_schedule_preview",
+    "animation_schedule"
+  ],
   "permissions": { "network": [], "folders": [], "processes": false },
   "ui": "none",
   "entrypoint": { "command": "art-plugin-animation", "args": [] }

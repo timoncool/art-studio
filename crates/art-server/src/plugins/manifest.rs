@@ -36,6 +36,17 @@ pub(crate) enum Platform {
     MacosAarch64,
 }
 
+impl Platform {
+    pub(super) fn executable_target() -> Option<Self> {
+        match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("windows", "x86_64") => Some(Self::WindowsX86_64),
+            ("linux", "x86_64") => Some(Self::LinuxX86_64),
+            ("macos", "aarch64") => Some(Self::MacosAarch64),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum NetworkScope {
@@ -59,6 +70,8 @@ pub(crate) struct PermissionScopes {
     #[serde(deserialize_with = "unique_set")]
     pub(crate) folders: BTreeSet<FolderScope>,
     pub(crate) processes: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) gpu: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
