@@ -2,25 +2,22 @@
 
 <img src="frontend/public/favicon.png" alt="" width="96" height="96" />
 
-# Art Studio — WIP (WORK IN PROGRESS)
-
-**DO NOT INSTALL ART STUDIO UNLESS YOU KNOW WHAT YOU’RE DOING.**
+# Art Studio
 
 **English** · [Русский](README.ru.md) · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
 
 **Create and edit images with open AI models on your own computer — FLUX.3 Image Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 and MiniMax H3-Image in one native app. No Python, no cloud, no subscription.**
 
+[![Release](https://img.shields.io/github/v/release/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/releases/latest)
 [![License](https://img.shields.io/github/license/timoncool/art-studio?style=flat-square)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
 [![Last commit](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
 [![CI](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![Status](https://img.shields.io/badge/status-work_in_progress-f59e0b?style=flat-square)](#status)
+[![Status](https://img.shields.io/badge/status-beta_0.0.1-3b82f6?style=flat-square)](#status)
 
 </div>
 
-> Art Studio is not finished: it is being built in the open, nothing is released yet, and the
-> code changes every day. Do not use it for real work until the first release. The screenshots are of the
-> development build (its window in Russian); the release ones come with the release.
+> **Public beta (0.0.1).** Download installers for Windows, Linux and macOS on the [Releases](https://github.com/timoncool/art-studio/releases/latest) page. Engine builds and model catalogues update independently from the app.
 
 ![Art Studio — creating a picture](docs/screenshots/wip-create.jpg)
 

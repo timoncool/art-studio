@@ -8,18 +8,18 @@
 
 **在自己的电脑上用开放的 AI 模型创作和编辑图像：一个原生应用，集成 FLUX.3 Image Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0 和 MiniMax H3-Image。无需 Python、云服务或订阅。**
 
+[![发行版](https://img.shields.io/github/v/release/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/releases/latest)
 [![许可证](https://img.shields.io/github/license/timoncool/art-studio?style=flat-square)](LICENSE)
 [![星标](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
 [![最近提交](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
 [![持续集成](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![开发状态](https://img.shields.io/badge/status-work_in_progress-f59e0b?style=flat-square)](#开发状态)
+[![测试版](https://img.shields.io/badge/status-beta_0.0.1-3b82f6?style=flat-square)](#开发状态)
 
 ![Art Studio：正在生成图像](docs/screenshots/wip-create.jpg)
 
 </div>
 
-> **正在开发中。** Art Studio 正在公开开发，尚无任何发布版本，代码每天都在变化。首次发布前，请勿用于正式工作。
-> 截图来自开发版，界面为俄语；发布版截图将随首次发布提供。
+> **公开测试版（0.0.1）。** 请在 [Releases](https://github.com/timoncool/art-studio/releases/latest) 页面下载 Windows、Linux 和 macOS 安装包。引擎和模型目录可独立于应用程序更新。
 
 ## 项目简介
 

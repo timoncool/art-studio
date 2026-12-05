@@ -8,20 +8,18 @@
 
 **Créez et retouchez des images avec des modèles d’IA ouverts, sur votre propre ordinateur : FLUX.3 Image Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 et MiniMax H3-Image réunis dans une application native. Sans Python, sans cloud, sans abonnement.**
 
+[![Version](https://img.shields.io/github/v/release/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/releases/latest)
 [![Licence](https://img.shields.io/github/license/timoncool/art-studio?style=flat-square)](LICENSE)
 [![Étoiles](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
 [![Dernier commit](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
 [![CI](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![État du projet](https://img.shields.io/badge/status-work_in_progress-f59e0b?style=flat-square)](#état-du-projet)
+[![État du projet](https://img.shields.io/badge/status-beta_0.0.1-3b82f6?style=flat-square)](#état-du-projet)
 
 ![Art Studio — création d’une image](docs/screenshots/wip-create.jpg)
 
 </div>
 
-> **En cours de développement.** Art Studio n’est pas terminé : le développement se fait au grand jour,
-> aucune version n’est encore sortie et le code change tous les jours. Ne l’utilisez pas pour vos projets
-> avant la première version. Les captures montrent la version de développement, dont l’interface est en russe.
-> Les captures de la première version publique seront disponibles à sa sortie.
+> **Bêta publique (0.0.1).** Téléchargez les paquets pour Windows, Linux et macOS sur la page [Releases](https://github.com/timoncool/art-studio/releases/latest). Le moteur et le catalogue de modèles se mettent à jour indépendamment de l’application.
 
 ## Présentation
 

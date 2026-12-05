@@ -2,25 +2,22 @@
 
 <img src="frontend/public/favicon.png" alt="" width="96" height="96" />
 
-# Art Studio — WIP (В РАЗРАБОТКЕ)
-
-**НЕ УСТАНАВЛИВАЙТЕ ART STUDIO, ЕСЛИ НЕ ПОНИМАЕТЕ, ЧТО ДЕЛАЕТЕ.**
+# Art Studio
 
 [English](README.md) · **Русский** · [简体中文](README.zh.md) · [Español](README.es.md) · [Français](README.fr.md) · [Português](README.pt.md)
 
 **Создавайте и редактируйте изображения с открытыми ИИ-моделями на своём компьютере: FLUX.3 Image Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0 и MiniMax H3-Image в одном нативном приложении. Без Python, облака и подписки.**
 
+[![Релиз](https://img.shields.io/github/v/release/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/releases/latest)
 [![Лицензия](https://img.shields.io/github/license/timoncool/art-studio?style=flat-square)](LICENSE)
 [![Звёзды](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
 [![Последний коммит](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
 [![CI](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![В разработке](https://img.shields.io/badge/status-work_in_progress-f59e0b?style=flat-square)](#состояние-проекта)
+[![Бета](https://img.shields.io/badge/status-beta_0.0.1-3b82f6?style=flat-square)](#состояние-проекта)
 
 </div>
 
-> Art Studio ещё не готова: разработка идёт открыто, код меняется каждый день, релизов пока не было.
-> Не используйте студию для рабочих задач до первого релиза. На скриншоте — сборка для разработки с русским интерфейсом.
-> Скриншоты релизной сборки появятся вместе с первым релизом.
+> **Открытая бета (0.0.1).** Установщики для Windows, Linux и macOS — на странице [Releases](https://github.com/timoncool/art-studio/releases/latest). Сборки движка и каталог моделей обновляются независимо от самого приложения.
 
 ![Art Studio — создание изображения](docs/screenshots/wip-create.jpg)
 
