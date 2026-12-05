@@ -403,9 +403,42 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "image_upscale",
-            description: "Enlarge a library work without changing it. Fast uses Lanczos3 without a model; Detail runs one Refine at the target size; Huge runs overlapping Refine tiles (512 pixels, 64 pixels overlap by default). Detail and Huge require model options. Returns a job_id.",
+            description: "Enlarge a library work without changing it. Fast uses Lanczos3 without a model; Detail runs one Refine at the target size; Huge runs overlapping Refine tiles (512 pixels, 64 pixels overlap by default). Detail and Huge require model options. In Huge mode, tile_recipe uses a 1024-pixel grid and replaces options.model, options.prompt, options.strength and options.loras with settings from each tile. Returns a job_id.",
             schema: || {
                 let side = json!({ "type": "integer", "minimum": 1 });
+                let coordinate = json!({ "type": "integer", "minimum": 0 });
+                let options = region_options();
+                let source_crop = json!({
+                    "type": "object", "additionalProperties": false,
+                    "required": ["source_work", "x", "y", "width", "height"],
+                    "description": "The same source work and tile rectangle, in enlarged canvas pixels.",
+                    "properties": {
+                        "source_work": { "type": "string" },
+                        "x": coordinate, "y": coordinate, "width": side, "height": side
+                    }
+                });
+                let tile_settings = json!({
+                    "type": "object", "additionalProperties": false,
+                    "required": ["x", "y", "width", "height", "strength", "source_crop", "material_prompt", "model", "loras"],
+                    "properties": {
+                        "x": coordinate, "y": coordinate, "width": side, "height": side,
+                        "strength": { "type": "number", "minimum": 0, "maximum": 1 },
+                        "source_crop": source_crop,
+                        "material_prompt": { "type": "string" },
+                        "region_prompt": { "type": "string", "description": "Additional description appended to the material prompt." },
+                        "model": { "type": "string", "description": "A model id from image_models." },
+                        "loras": options["properties"]["loras"]
+                    }
+                });
+                let tile_recipe = json!({
+                    "type": "object", "additionalProperties": false, "required": ["version", "tile", "tiles"],
+                    "description": "Huge only, with common options. Include every tile in plan order. Round each tile strength to the nearest IEEE 754 binary32 value (ties to even, e.g. Math.fround in JavaScript), then take the maximum. Compute overlap in pixels as 64 + floor(192 × that maximum), using double precision. A maximum input strength of 0.33333333 gives 128 pixels. Do not include overlap inside tile_recipe.",
+                    "properties": {
+                        "version": { "const": 1 },
+                        "tile": { "const": 1024 },
+                        "tiles": { "type": "array", "minItems": 1, "maxItems": 256, "items": tile_settings }
+                    }
+                });
                 object(json!({
                     "source_work": { "type": "string" }, "pid": pid(),
                     "mode": { "type": "string", "enum": ["fast", "detail", "huge"] },
@@ -420,9 +453,10 @@ pub(super) fn tools() -> Vec<Tool> {
                             "kind": { "enum": ["size", "source_size"] }, "width": side, "height": side
                         }}
                     ]},
-                    "options": region_options(),
-                    "tile": { "type": "integer", "minimum": 1, "maximum": 2048, "default": 512 },
-                    "overlap": { "type": "integer", "minimum": 0, "maximum": 2047, "default": 64 }
+                    "options": options,
+                    "tile": { "type": "integer", "minimum": 1, "maximum": 2048, "description": "Defaults to 512 without tile_recipe. With tile_recipe, omit or set to 1024." },
+                    "overlap": { "type": "integer", "minimum": 0, "maximum": 2047, "description": "Defaults to 64 without tile_recipe. With tile_recipe, omit or match the computed overlap." },
+                    "tile_recipe": tile_recipe
                 }), &["source_work", "mode", "scale"])
             },
             call: |args| post("/upscale".into(), body_without(args, &[])),

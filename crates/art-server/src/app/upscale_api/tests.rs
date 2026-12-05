@@ -12,10 +12,14 @@ use super::*;
 use crate::{engines::Engines, jobs::{JobKind, JobMeta}, library};
 
 async fn request(router: &Router, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    request_raw(router, method, path, body.map_or_else(Body::empty, |body| Body::from(body.to_string()))).await
+}
+
+async fn request_raw(router: &Router, method: Method, path: &str, body: Body) -> (StatusCode, Value) {
     let request = Request::builder().method(method).uri(path)
         .header(header::HOST, "127.0.0.1:8798")
         .header(header::CONTENT_TYPE, "application/json")
-        .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string()))).unwrap();
+        .body(body).unwrap();
     let response = router.clone().oneshot(request).await.unwrap();
     let status = response.status();
     let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
@@ -53,6 +57,15 @@ async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
     let project = state.projects.create(Some("Test project")).unwrap().id;
 
     let body = json!({ "source_work": source, "mode": "fast", "scale": { "kind": "factor", "factor": 2 }, "pid": project });
+    let serialized = body.to_string();
+    let duplicate_mode = format!(r#"{{"mode":"huge",{}"#, serialized.strip_prefix('{').unwrap());
+    let (status, error) = request_raw(&router, Method::POST, "/upscale", Body::from(duplicate_mode)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"], "upscale_request_invalid");
+    assert!(state.jobs.list(None).await.is_empty());
+    let query = library::Query { limit: 10, with_purposes: true, ..Default::default() };
+    assert_eq!(state.library.list(&query).unwrap().works.len(), 1);
+
     let mut invalid = body.clone();
     invalid["unrecognized"] = json!(true);
     let (status, error) = request(&router, Method::POST, "/upscale", Some(invalid)).await;
@@ -328,6 +341,187 @@ async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
     let work = reopened.library.get(done["result"]["work"].as_str().unwrap()).unwrap().work;
     assert_eq!(work.task.as_deref(), Some(task_id));
     assert_eq!(work.project.as_deref(), request_body["project"].as_str());
+}
+
+#[tokio::test]
+async fn http_and_mcp_start_individual_tile_recipes() {
+    const CHILD: &str = "ART_TEST_UPSCALE_TILE_RECIPE_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "app::upscale_api::tests::http_and_mcp_start_individual_tile_recipes",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let mut state = AppState::new(root.path());
+    state.set_engines(std::sync::Arc::new(Engines::bare()));
+    let router = crate::build_router(state.clone());
+    let mut picture = library::tests::new_work("source", 7);
+    let original = Pixels::filled(920, 23, 4, 80);
+    picture.image = original.clone();
+    picture.task = None;
+    let source = state.library.add(picture).unwrap().id;
+
+    let (status, catalogue) = request(&router, Method::POST, "/mcp", Some(json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}
+    }))).await;
+    assert_eq!(status, StatusCode::OK, "{catalogue}");
+    let tool = catalogue["result"]["tools"].as_array().unwrap().iter()
+        .find(|tool| tool["name"] == "image_upscale").unwrap();
+    let schema = &tool["inputSchema"]["properties"]["tile_recipe"];
+    assert_eq!(schema["properties"]["tile"]["const"], 1024);
+    assert_eq!(schema["properties"]["tiles"]["items"]["properties"]["region_prompt"]["type"], "string");
+    assert_eq!(schema["additionalProperties"], false);
+    assert!(schema["properties"].get("overlap").is_none());
+    let overlap_description = schema["description"].as_str().unwrap();
+    for term in ["binary32", "double precision", "0.33333333 gives 128"] {
+        assert!(overlap_description.contains(term), "{overlap_description}");
+    }
+
+    let tile = |x, strength, region| json!({
+        "x": x, "y": 0, "width": 1024, "height": 46, "strength": strength,
+        "source_crop": { "source_work": source, "x": x, "y": 0, "width": 1024, "height": 46 },
+        "material_prompt": "surface", "region_prompt": region, "model": "mock", "loras": []
+    });
+    let body = json!({
+        "source_work": source, "mode": "huge", "scale": { "kind": "factor", "factor": 2 },
+        "options": { "model": "mock", "strength": 0.5, "steps": 1 },
+        "tile_recipe": {
+            "version": 1, "tile": 1024,
+            "tiles": [tile(0, 0.25, "stone"), tile(816, 0.75, "metal")]
+        }
+    });
+    let query = library::Query { limit: 10, with_purposes: true, ..Default::default() };
+
+    let mut wrong_overlap = body.clone();
+    wrong_overlap["tile"] = json!(1024);
+    wrong_overlap["options"]["seed"] = json!(81);
+    let serialized = wrong_overlap.to_string();
+    let duplicate_overlap = format!(
+        r#"{{"overlap":64,"overlap":208,{}"#,
+        serialized.strip_prefix('{').unwrap()
+    );
+    let (status, error) = request_raw(&router, Method::POST, "/upscale", Body::from(duplicate_overlap)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"], "upscale_request_invalid");
+    assert!(state.jobs.list(None).await.is_empty());
+    assert_eq!(state.library.list(&query).unwrap().works.len(), 1);
+
+    wrong_overlap["overlap"] = json!(64);
+    let mut bypass = wrong_overlap.clone();
+    bypass["tile_recipe"]["overlap"] = json!(64);
+    let mut nested_match = bypass.clone();
+    nested_match["overlap"] = json!(208);
+    nested_match["tile_recipe"]["overlap"] = json!(208);
+    let mut nested_null = nested_match.clone();
+    nested_null["tile_recipe"]["overlap"] = Value::Null;
+    let mut fractional = body.clone();
+    fractional["tile_recipe"]["tiles"][1]["strength"] = json!(0.33333333);
+    let mut fractional_wrong_overlap = fractional.clone();
+    fractional_wrong_overlap["overlap"] = json!(127);
+    for invalid in [bypass, wrong_overlap, nested_match, nested_null, fractional_wrong_overlap] {
+        let (status, error) = request(&router, Method::POST, "/upscale", Some(invalid)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+        assert_eq!(error["error"], "upscale_request_invalid");
+        assert!(state.jobs.list(None).await.is_empty());
+        assert_eq!(state.library.list(&query).unwrap().works.len(), 1);
+    }
+
+    let mut outside_plan = body.clone();
+    outside_plan["tile_recipe"]["tiles"][1]["x"] = json!(817);
+    outside_plan["tile_recipe"]["tiles"][1]["source_crop"]["x"] = json!(817);
+    let (status, error) = request(&router, Method::POST, "/upscale", Some(outside_plan)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"], "upscale_request_invalid");
+    assert!(state.jobs.list(None).await.is_empty());
+    assert_eq!(state.library.list(&query).unwrap().works.len(), 1);
+
+    let mut unknown_model = body.clone();
+    unknown_model["tile_recipe"]["tiles"][1]["model"] = json!("missing-model");
+    let queued = call(&router, "image_upscale", unknown_model).await;
+    let end = state.jobs.wait(queued["job_id"].as_str().unwrap(), 30).await.unwrap();
+    assert_eq!(end["status"], "error", "{end}");
+    assert_eq!(end["error_details"]["code"], "unknown_model", "{end}");
+    assert_eq!(state.library.list(&query).unwrap().works.len(), 1);
+
+    let (status, direct) = request(&router, Method::POST, "/upscale", Some(body.clone())).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{direct}");
+    let end = state.jobs.wait(direct["job_id"].as_str().unwrap(), 30).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    let saved = state.library.get(end["result"]["work_id"].as_str().unwrap()).unwrap().work;
+    let direct_pixels = state.library.pixels(&saved.id).unwrap();
+    let seed = saved.recipe["options"]["seed"].as_u64().unwrap();
+
+    let mut agent_body = body.clone();
+    agent_body["tile"] = json!(1024);
+    agent_body["overlap"] = json!(208);
+    agent_body["options"]["seed"] = json!(seed);
+    agent_body["tile_recipe"]["tiles"][0]["region_prompt"] = json!("metal");
+    agent_body["tile_recipe"]["tiles"][1]["region_prompt"] = json!("stone");
+    let queued = call(&router, "image_upscale", agent_body.clone()).await;
+    let end = state.jobs.wait(queued["job_id"].as_str().unwrap(), 30).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    let agent = state.library.get(end["result"]["work_id"].as_str().unwrap()).unwrap().work;
+
+    for (work, input) in [(&saved, &body), (&agent, &agent_body)] {
+        assert_eq!((work.width, work.height), (1840, 46));
+        assert_eq!(work.parent.as_ref().unwrap().work, source);
+        assert_eq!(work.recipe["tile"], 1024);
+        assert_eq!(work.recipe["overlap"], 208);
+        assert_eq!(work.recipe["tile_recipe"]["overlap"], 208);
+        assert_eq!(work.recipe["tile_recipe"]["tiles"], input["tile_recipe"]["tiles"]);
+        let passes = work.recipe["passes"].as_array().unwrap();
+        assert_eq!(passes.len(), 2);
+        for (pass, x) in passes.iter().zip([0, 816]) {
+            assert_eq!(pass["x"], x);
+            assert_eq!(pass["origin"]["seed"], seed);
+        }
+    }
+    let agent_pixels = state.library.pixels(&agent.id).unwrap();
+    for range in [0..816, 1024..1840] {
+        assert!(range.into_iter().any(|x| direct_pixels.pixel(x, 23) != agent_pixels.pixel(x, 23)));
+    }
+
+    let (status, replay) = request(&router, Method::POST, "/tasks", Some(json!({
+        "kind": "image_upscale_replay", "work_id": saved.id
+    }))).await;
+    assert_eq!(status, StatusCode::OK, "{replay}");
+    assert_eq!(replay["recipe"]["tile_recipe"], saved.recipe["tile_recipe"]);
+    let end = state.jobs.wait(replay["units"][0]["job_id"].as_str().unwrap(), 30).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    let copy = end["result"]["work_id"].as_str().unwrap();
+    assert_ne!(copy, saved.id);
+    let repeated = state.library.get(copy).unwrap().work;
+    assert_eq!(repeated.recipe["overlap"], 208);
+    assert_eq!(repeated.recipe["tile_recipe"], saved.recipe["tile_recipe"]);
+    assert_eq!(repeated.origin.seed, seed);
+    assert_eq!(state.library.pixels(copy).unwrap(), direct_pixels);
+
+    let (status, implicit) = request(&router, Method::POST, "/upscale", Some(fractional.clone())).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{implicit}");
+    fractional["overlap"] = json!(128);
+    let explicit = call(&router, "image_upscale", fractional).await;
+    for queued in [implicit, explicit] {
+        let end = state.jobs.wait(queued["job_id"].as_str().unwrap(), 30).await.unwrap();
+        assert_eq!(end["status"], "done", "{end}");
+        let work = state.library.get(end["result"]["work_id"].as_str().unwrap()).unwrap().work;
+        assert_eq!(work.recipe["overlap"], 128);
+        assert_eq!(work.recipe["tile_recipe"]["overlap"], 128);
+    }
+    assert_eq!(library::read_pixels(&state.library.image(&source).unwrap(), 4).unwrap(), original);
 }
 
 #[tokio::test]

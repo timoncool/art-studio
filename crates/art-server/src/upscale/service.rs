@@ -369,6 +369,29 @@ struct Tiled {
 }
 
 impl Enlargement {
+    pub(crate) fn deserialize_submission<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<RequestKind, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct SubmittedEnlargement {
+            source_work: String,
+            pid: Option<String>,
+            mode: Mode,
+            scale: ScaleSpec,
+            options: Option<RegionOptions>,
+            tile: Option<u32>,
+            overlap: Option<u32>,
+            #[serde(default, deserialize_with = "TileRecipe::deserialize_submission")]
+            tile_recipe: Option<TileRecipe>,
+        }
+
+        let SubmittedEnlargement { source_work, pid, mode, scale, options, tile, overlap, tile_recipe } =
+            SubmittedEnlargement::deserialize(deserializer)?;
+        let asked = Self { source_work, pid, mode, scale, options, tile, overlap };
+        Ok(RecordedEnlargement { asked, tile_recipe }.into_request())
+    }
+
     fn tiles(&self, size: Size) -> Result<Option<Tiled>, UpscaleError> {
         match (self.mode, &self.options) {
             (Mode::Fast, Some(_)) => return Err(invalid("mode: fast; options")),

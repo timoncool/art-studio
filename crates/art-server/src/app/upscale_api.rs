@@ -16,10 +16,20 @@ use crate::{
 pub(super) const UPSCALE_BODY_LIMIT: usize = 2 * 1024 * 1024;
 pub(super) const ZONE_BODY_LIMIT: usize = 32 * 1024 * 1024;
 
-pub(super) async fn submit(State(state): State<AppState>, asked: Result<Json<Enlargement>, JsonRejection>) -> Response {
+#[derive(Deserialize)]
+pub(super) struct Submission(#[serde(deserialize_with = "Enlargement::deserialize_submission")] RequestKind);
+
+pub(super) async fn submit(
+    State(state): State<AppState>,
+    asked: Result<Json<Submission>, JsonRejection>,
+) -> Response {
     match asked {
-        Ok(Json(asked)) => queue(&state, RequestKind::Enlarge(asked)).await,
-        Err(error) => invalid_json(error, "upscale_request_invalid", "source_work, pid, mode, scale, options, tile, overlap"),
+        Ok(Json(Submission(asked))) => queue(&state, asked).await,
+        Err(error) => invalid_json(
+            error,
+            "upscale_request_invalid",
+            "source_work, pid, mode, scale, options, tile, overlap; tile_recipe: version, tile, tiles",
+        ),
     }
 }
 

@@ -257,6 +257,23 @@ Fast uses Lanczos3. Omit `options` in Fast mode. Detail runs one Refine at the e
 in tiles and blends their overlaps (`tile: 512`, `overlap: 64` by default). Both require `options` with a
 model and strength, for example `{"model":"<installed model>","strength":0.3,"seed":42}`. Only Huge takes
 tile controls.
+
+For individual Huge tiles, pass `tile_recipe` with `version: 1`, `tile: 1024` and all tile rectangles in plan
+order. Each tile's `source_crop` names the same source work and rectangle in enlarged canvas pixels. Its
+`model`, `strength`, `loras` and `material_prompt` (with optional `region_prompt` appended) replace the
+corresponding common `options.model`, `options.strength`, `options.loras` and `options.prompt`; the remaining
+options are shared.
+
+First round each tile's `strength` to the nearest IEEE 754 binary32 value (ties to even, e.g. `Math.fround`
+in JavaScript). Take the maximum of those rounded values and compute `64 + floor(192 × maximum)` in
+double precision. For example, a maximum input strength of `0.33333333` gives an overlap of 128 pixels.
+Omit `tile_recipe.overlap` on submission; if you specify top-level `tile` or `overlap`, they must match
+`1024` and the computed overlap. Replaying a saved result by ID uses its recorded overlap.
+
+On each enlarged axis, the tile side is the smaller of 1024 and the axis length. Start at zero, advance
+by `1024 - overlap`, and clamp the final start to the axis length minus the tile side. List tiles by row,
+left to right, then top to bottom.
+
 Scale is `factor` (1.5, 2 or 4), `width` with a pixel width, or `size` with a bounding width and height
 (keeping the aspect ratio). `source_size` requires the reference width and height exactly: the larger
 source parent's canvas for a reduced work, or the work's own canvas otherwise. All other scales must enlarge.

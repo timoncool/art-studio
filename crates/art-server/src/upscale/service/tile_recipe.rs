@@ -54,6 +54,21 @@ pub(super) struct PreparedTile {
 }
 
 impl TileRecipe {
+    pub(super) fn deserialize_submission<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<Self>, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct SubmittedTileRecipe {
+            version: u32,
+            tile: u32,
+            tiles: Vec<TileSettings>,
+        }
+
+        let SubmittedTileRecipe { version, tile, tiles } = SubmittedTileRecipe::deserialize(deserializer)?;
+        Ok(Some(Self { version, tile, overlap: None, tiles }))
+    }
+
     fn check_header(&self, asked: &Enlargement) -> Result<(), UpscaleError> {
         if !matches!(asked.mode, Mode::Huge) || self.version != 1 || self.tile != EDGE {
             return Err(invalid("tile_recipe: huge; version 1; tile 1024"));
