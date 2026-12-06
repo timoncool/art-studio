@@ -76,14 +76,6 @@ Canevas : calques, masques, retouche de zone et agrandissement:
 
 ![Canevas : calques, masques, retouche de zone et agrandissement](docs/screenshots/fr-05-canvas.webp)
 
-Modèles : ensembles avec estimation de mémoire, catalogues en direct:
-
-![Modèles : ensembles avec estimation de mémoire, catalogues en direct](docs/screenshots/fr-03-models.webp)
-
-Accueil : partir d’un prompt, d’un projet récent ou d’un exemple:
-
-![Accueil : partir d’un prompt, d’un projet récent ou d’un exemple](docs/screenshots/fr-02-home.webp)
-
 ## Vitesse et mémoire (RTX 4090, 1024×1024)
 
 Mesuré sous Windows 11 avec CUDA 13 (`1024×1024`, même prompt ; warm = en cache, cold = chargement + encodage) :

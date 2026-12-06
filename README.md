@@ -75,14 +75,6 @@ Canvas — layers, masks, region redraw and upscale:
 
 ![Canvas — layers, masks, region redraw and upscale](docs/screenshots/en-05-canvas.webp)
 
-Models — sets with a memory estimate for your card, live catalogues:
-
-![Models — sets with a memory estimate for your card, live catalogues](docs/screenshots/en-03-models.webp)
-
-Home — start from a prompt, a recent project or an example:
-
-![Home — start from a prompt, a recent project or an example](docs/screenshots/en-02-home.webp)
-
 ## Speed & memory (RTX 4090, 1024×1024)
 
 Measured under Windows 11 with CUDA 13 (`1024×1024`, same prompt, warm = cached weights / cold = model load + encoding):

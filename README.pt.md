@@ -75,14 +75,6 @@ Tela: camadas, máscaras, redesenho de áreas e ampliação:
 
 ![Tela: camadas, máscaras, redesenho de áreas e ampliação](docs/screenshots/pt-05-canvas.webp)
 
-Modelos: conjuntos com estimativa de memória e catálogos ao vivo:
-
-![Modelos: conjuntos com estimativa de memória e catálogos ao vivo](docs/screenshots/pt-03-models.webp)
-
-Início: comece por um prompt, um projeto recente ou um exemplo:
-
-![Início: comece por um prompt, um projeto recente ou um exemplo](docs/screenshots/pt-02-home.webp)
-
 ## Velocidade e memória (RTX 4090, 1024×1024)
 
 Medido no Windows 11 com CUDA 13 (`1024×1024`, mesmo prompt; warm = em cache, cold = carregamento + codificação):

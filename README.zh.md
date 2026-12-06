@@ -66,14 +66,6 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 
 ![画布：图层、蒙版、局部重绘与放大](docs/screenshots/zh-05-canvas.webp)
 
-模型：按显卡显存评估的套件与在线目录:
-
-![模型：按显卡显存评估的套件与在线目录](docs/screenshots/zh-03-models.webp)
-
-首页：从提示词、最近项目或示例开始:
-
-![首页：从提示词、最近项目或示例开始](docs/screenshots/zh-02-home.webp)
-
 ## 速度与显存（RTX 4090，1024×1024）
 
 测试环境：Windows 11、CUDA 13（`1024×1024`，同一提示词；warm = 权重缓存后，cold = 含模型加载与编码）：

@@ -75,14 +75,6 @@ Lienzo: capas, máscaras, redibujado de zonas y ampliación:
 
 ![Lienzo: capas, máscaras, redibujado de zonas y ampliación](docs/screenshots/es-05-canvas.webp)
 
-Modelos: conjuntos con estimación de memoria y catálogos en vivo:
-
-![Modelos: conjuntos con estimación de memoria y catálogos en vivo](docs/screenshots/es-03-models.webp)
-
-Inicio: empieza con un prompt, un proyecto reciente o un ejemplo:
-
-![Inicio: empieza con un prompt, un proyecto reciente o un ejemplo](docs/screenshots/es-02-home.webp)
-
 ## Velocidad y memoria (RTX 4090, 1024×1024)
 
 Medido en Windows 11 con CUDA 13 (`1024×1024`, mismo prompt; warm = con caché, cold = carga del modelo + codificación):
