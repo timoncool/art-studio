@@ -51,7 +51,7 @@ header {
 .head-github { margin-left: auto; padding-right: 10px; color: var(--text); background: #2a2a34; }
 .head-github:hover { background: #34343f; }
 /* its word is mostly lowercase without ascenders: lifted 2px so the letters, not the line box, sit in the middle */
-.head-download { margin-left: 10px; padding-bottom: 4px; color: #041019; background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
+.head-download { margin-left: 10px; padding-bottom: 4px; color: #fff; background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
 .head-download:hover { filter: brightness(1.08); }
 
 .hero { padding-top: 56px; text-align: center; }
@@ -66,7 +66,7 @@ h1 { font-size: clamp(34px, 6.4vw, 64px); line-height: 1.05; letter-spacing: -.0
 .btn:hover { border-color: rgba(255,255,255,.2); }
 .btn small { font-weight: 600; font-size: 12px; opacity: .8; }
 .btn img { display: block; }
-.btn.primary { background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-color: transparent; color: #041019; }
+.btn.primary { background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-color: transparent; color: #fff; }
 .note { color: var(--muted); font-size: 13px; margin: 6px auto 0; max-width: 60em; }
 .platforms { color: var(--muted); font-size: 14px; margin: 4px auto 0; }
 .platforms a { color: var(--text); }
