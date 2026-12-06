@@ -362,6 +362,7 @@ fn valid_engine_dir(dir: &Path, build: dub_tcpp::Build) -> bool {
 }
 
 struct ResolvedEngine {
+    #[cfg_attr(not(windows), allow(dead_code))]
     build: dub_tcpp::Build,
     dir: PathBuf,
     shared_from: Option<String>,
