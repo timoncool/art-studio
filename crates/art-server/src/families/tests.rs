@@ -753,10 +753,14 @@ fn one_signed_catalogue_refresh_updates_engine_and_model_pins_on_this_program() 
     let here = super::platform();
     let compatible = "c0ffee1";
     let incompatible = "c0ffee2";
+    let source_platform = if old_engine.builds.iter().any(|build| build.platform == here) {
+        here.clone()
+    } else {
+        old_engine.builds[0].platform.clone()
+    };
     let named_release = |version: &str| {
         let mut release = old_engine.clone();
         release.version = version.into();
-        let source_platform = release.builds[0].platform.clone();
         release.builds.retain(|build| build.platform == source_platform);
         for build in &mut release.builds {
             build.platform.clone_from(&here);
@@ -803,11 +807,12 @@ fn one_signed_catalogue_refresh_updates_engine_and_model_pins_on_this_program() 
             .map(|build| (build.component, build.version))
             .collect();
         builds.sort_unstable();
-        if cfg!(target_os = "macos") {
-            assert_eq!(builds, [("sd-engine-metal", compatible)]);
-        } else {
-            assert_eq!(builds, [("sd-engine-cpu", compatible), ("sd-engine-cuda12", compatible), ("sd-engine-cuda13", compatible), ("sd-engine-vulkan", compatible)]);
-        }
+        let mut expected: Vec<_> = old_engine.builds.iter()
+            .filter(|build| build.platform == source_platform)
+            .map(|build| (build.program.id.as_str(), compatible))
+            .collect();
+        expected.sort_unstable();
+        assert_eq!(builds, expected);
         assert!(catalogue.accepted.contains(&(engine, old_engine.version.as_str())));
         assert!(catalogue.accepted.contains(&(engine, compatible)));
         assert!(!catalogue.accepted.contains(&(engine, incompatible)));

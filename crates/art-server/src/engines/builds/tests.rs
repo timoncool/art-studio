@@ -209,22 +209,26 @@ fn there_is_nothing_to_keep_without_a_build_and_nothing_to_go_back_to_without_a_
 
 #[test]
 fn a_staged_rollback_is_done_once_at_the_next_start_and_holds_the_older_build() {
-    if Store::shipped().current().builds.is_empty() {
+    let builds = &Store::shipped().current().builds;
+    let Some(build) = builds.first() else {
         return;
-    }
+    };
     let root = tempfile::tempdir().unwrap();
-    let dir = build_in(root.path(), "old");
+    let dir = root.path().join(build.dir);
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("engine.txt"), "old").unwrap();
+    std::fs::write(dir.join("sub").join("more.txt"), "old").unwrap();
     keep_previous(&dir, "aaaaaaa").unwrap();
     std::fs::write(dir.join("engine.txt"), "new").unwrap();
     let mut settings = Settings::default();
-    settings.rollback.push("sd-engine-vulkan".into());
+    settings.rollback.push(build.component.into());
     settings.save(root.path()).unwrap();
     let current = |_: &str, _: &Settings| Some("bbbbbbb".to_string());
-    assert_eq!(apply_pending(root.path(), &current).unwrap(), ["sd-engine-vulkan"]);
+    assert_eq!(apply_pending(root.path(), &current).unwrap(), [build.component]);
     assert_eq!(std::fs::read_to_string(dir.join("engine.txt")).unwrap(), "old");
     let after = Settings::load(root.path()).unwrap();
-    assert!(after.rollback.is_empty() && after.held.contains("sd-engine-vulkan"));
-    assert_eq!(after.active.get("sd-engine-vulkan").map(String::as_str), Some("aaaaaaa"));
+    assert!(after.rollback.is_empty() && after.held.contains(build.component));
+    assert_eq!(after.active.get(build.component).map(String::as_str), Some("aaaaaaa"));
     assert_eq!(apply_pending(root.path(), &current).unwrap(), Vec::<String>::new(), "done once");
 }
 
@@ -468,17 +472,21 @@ fn listing_reads_historical_archive_records_and_binds_them_to_their_directory() 
 
 #[test]
 fn a_rollback_that_cannot_be_done_stays_staged_and_says_why() {
-    if Store::shipped().current().builds.is_empty() {
+    let builds = &Store::shipped().current().builds;
+    let Some(build) = builds.first() else {
         return;
-    }
+    };
     let root = tempfile::tempdir().unwrap();
-    build_in(root.path(), "only");
+    let dir = root.path().join(build.dir);
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("engine.txt"), "only").unwrap();
+    std::fs::write(dir.join("sub").join("more.txt"), "only").unwrap();
     let mut settings = Settings::default();
-    settings.rollback.push("sd-engine-vulkan".into());
+    settings.rollback.push(build.component.into());
     settings.save(root.path()).unwrap();
     let error = apply_pending(root.path(), &|_, _| None).unwrap_err();
     assert!(error.contains("no earlier build"), "{error}");
-    assert_eq!(Settings::load(root.path()).unwrap().rollback, ["sd-engine-vulkan"]);
+    assert_eq!(Settings::load(root.path()).unwrap().rollback, [build.component]);
 }
 
 #[test]

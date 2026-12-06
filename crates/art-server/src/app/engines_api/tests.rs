@@ -25,8 +25,11 @@ fn sdcpp(answer: &Value) -> &Value {
     answer["engines"].as_array().unwrap().iter().find(|engine| engine["id"] == "sdcpp").expect("the engine of the program")
 }
 
+const TEST_BACKEND_ID: &str = if cfg!(target_os = "macos") { "metal" } else { "vulkan" };
+const TEST_COMPONENT_ID: &str = if cfg!(target_os = "macos") { "sd-engine-metal" } else { "sd-engine-vulkan" };
+
 fn vulkan(answer: &Value) -> &Value {
-    sdcpp(answer)["backends"].as_array().unwrap().iter().find(|backend| backend["id"] == "vulkan").expect("the Vulkan build")
+    sdcpp(answer)["backends"].as_array().unwrap().iter().find(|backend| backend["id"] == TEST_BACKEND_ID).expect("the engine build")
 }
 
 fn library_name() -> &'static str {
@@ -114,11 +117,11 @@ async fn a_build_whose_library_is_loaded_is_not_updated_and_nothing_is_touched()
     art_engine_api::Engine::load(&engine, &art_engine_mock::MockEngine::set(), &art_engine_api::MemoryBudget { vram_bytes: None, ram_bytes: 1 << 30 }).unwrap();
     let entry = crate::engines::Entry { id: art_engine_sdcpp::ENGINE_ID.into(), engine: std::sync::Arc::new(engine), own_sets: Vec::new() };
     state.set_engines(std::sync::Arc::new(crate::engines::Engines::new(root.path()).with_replaced(entry)));
-    let dir = root.path().join(builds::build_of("sd-engine-vulkan").unwrap().dir);
+    let dir = root.path().join(builds::build_of(TEST_COMPONENT_ID).unwrap().dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("engine.txt"), "old").unwrap();
     let app = crate::build_router(state);
-    let (status, refused) = call(&app, local("POST", "/engines/components/update", Some(json!({ "id": "sd-engine-vulkan" })))).await;
+    let (status, refused) = call(&app, local("POST", "/engines/components/update", Some(json!({ "id": TEST_COMPONENT_ID })))).await;
     assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("engine_in_use")), "{refused}");
     assert!(refused["detail"].as_str().unwrap().contains("Close the studio"));
     assert_eq!(std::fs::read_to_string(dir.join("engine.txt")).unwrap(), "old");
@@ -139,7 +142,7 @@ async fn the_downloads_bar_cannot_fetch_a_build_over_a_library_that_is_loaded() 
     let entry = crate::engines::Entry { id: art_engine_sdcpp::ENGINE_ID.into(), engine: std::sync::Arc::new(engine), own_sets: Vec::new() };
     state.set_engines(std::sync::Arc::new(crate::engines::Engines::new(root.path()).with_replaced(entry)));
     let app = crate::build_router(state);
-    let (status, refused) = call(&app, local("POST", "/setup/download", Some(json!({ "ids": ["sd-engine-vulkan"] })))).await;
+    let (status, refused) = call(&app, local("POST", "/setup/download", Some(json!({ "ids": [TEST_COMPONENT_ID] })))).await;
     assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("engine_in_use")), "{refused}");
     let detail = refused["detail"].as_str().unwrap();
     assert!(detail.contains("download this build before the first picture"), "no build is on the disk, so the words speak of adding it: {detail}");
@@ -180,10 +183,10 @@ async fn going_back_needs_a_kept_build_and_is_done_at_the_next_start() {
     }
     let root = tempfile::tempdir().unwrap();
     let app = crate::build_router(crate::AppState::new(root.path()));
-    let (status, refused) = call(&app, local("POST", "/engines/rollback", Some(json!({ "id": "sd-engine-vulkan" })))).await;
+    let (status, refused) = call(&app, local("POST", "/engines/rollback", Some(json!({ "id": TEST_COMPONENT_ID })))).await;
     assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("no_earlier_build")), "{refused}");
 
-    let dir = root.path().join(builds::build_of("sd-engine-vulkan").unwrap().dir);
+    let dir = root.path().join(builds::build_of(TEST_COMPONENT_ID).unwrap().dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("engine.txt"), "new").unwrap();
     let commit = crate::engines::compat::accepted()[0];
@@ -191,7 +194,7 @@ async fn going_back_needs_a_kept_build_and_is_done_at_the_next_start() {
     // an update keeps what it replaces
     assert!(builds::keep_previous(&dir, commit).unwrap());
     std::fs::write(dir.join("engine.txt"), "newer").unwrap();
-    let (status, staged) = call(&app, local("POST", "/engines/rollback", Some(json!({ "id": "sd-engine-vulkan" })))).await;
+    let (status, staged) = call(&app, local("POST", "/engines/rollback", Some(json!({ "id": TEST_COMPONENT_ID })))).await;
     assert_eq!((status, staged["restart_needed"].as_bool(), staged["commit"].as_str()), (StatusCode::OK, Some(true), Some(commit)), "{staged}");
     let (_, answer) = call(&app, local("GET", "/engines/components", None)).await;
     assert_eq!((answer["restart_needed"].as_bool(), vulkan(&answer)["rollback_staged"].as_bool(), vulkan(&answer)["previous_commit"].as_str()), (Some(true), Some(true), Some(commit)), "{answer}");
@@ -200,7 +203,7 @@ async fn going_back_needs_a_kept_build_and_is_done_at_the_next_start() {
     let _next_start = crate::engines::Engines::new(root.path());
     assert_eq!(std::fs::read_to_string(dir.join("engine.txt")).unwrap(), "new");
     let settings = Settings::load(root.path()).unwrap();
-    assert!(settings.rollback.is_empty() && settings.held.contains("sd-engine-vulkan"));
+    assert!(settings.rollback.is_empty() && settings.held.contains(TEST_COMPONENT_ID));
 }
 
 #[tokio::test]
