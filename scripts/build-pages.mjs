@@ -331,7 +331,7 @@ function donatePage() {
 <link rel="icon" type="image/png" href="favicon.png" />
 <style>
 ${css.trimEnd()}
-.donate,.donate-lang{--bg2:var(--bg);--surface:var(--panel);--surface2:var(--panel-2);--line2:rgba(255,255,255,.14);--ink:var(--text);--body:#c4c4cc;--mut:var(--muted);--faint:#6b6b75;--accent-ink:var(--accent);--on-accent:#041019;--accent-soft:rgba(217,70,239,.12);--accent-line:rgba(217,70,239,.34);--r:16px;--r2:12px;--r3:8px;--fs-s:13px;--fs-m:15px;--btn:44px;--btn-s:36px;--maxw:900px;--ease:cubic-bezier(.33,1,.68,1);--font:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif}
+.donate,.donate-lang{--bg2:var(--bg);--surface:var(--panel);--surface2:var(--panel-2);--line2:rgba(255,255,255,.14);--ink:var(--text);--body:#c4c4cc;--mut:var(--muted);--faint:#6b6b75;--accent-ink:var(--accent);--on-accent:#fff;--accent-soft:rgba(217,70,239,.12);--accent-line:rgba(217,70,239,.34);--r:16px;--r2:12px;--r3:8px;--fs-s:13px;--fs-m:15px;--btn:44px;--btn-s:36px;--maxw:900px;--ease:cubic-bezier(.33,1,.68,1);--font:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif}
 ${DONATE['donate.css']}
 .donate .hero .apps{text-align:left}
 </style>
