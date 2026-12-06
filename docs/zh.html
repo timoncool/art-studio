@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Art Studio — 免费本地 AI 图像工作室：FLUX.3 Klein、Qwen-Image 2.1、Krea 2、Ideogram 4</title>
+<meta name="description" content="面向 Windows、macOS 与 Linux 的免费开源原生桌面图像工作室：本地运行 FLUX.3 Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0、MiniMax H3 与 Z-Image Turbo。内置 Qwen3.5 VLM 助手、本地语音输入提示词、图层画布与 MCP。" />
+<link rel="canonical" href="https://timoncool.github.io/art-studio/zh.html" />
+<link rel="alternate" hreflang="en" href="https://timoncool.github.io/art-studio/" />
+<link rel="alternate" hreflang="ru" href="https://timoncool.github.io/art-studio/ru.html" />
+<link rel="alternate" hreflang="es" href="https://timoncool.github.io/art-studio/es.html" />
+<link rel="alternate" hreflang="fr" href="https://timoncool.github.io/art-studio/fr.html" />
+<link rel="alternate" hreflang="pt" href="https://timoncool.github.io/art-studio/pt.html" />
+<link rel="alternate" hreflang="zh" href="https://timoncool.github.io/art-studio/zh.html" />
+<link rel="alternate" hreflang="x-default" href="https://timoncool.github.io/art-studio/" />
+<link rel="icon" type="image/png" href="favicon.png" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Art Studio" />
+<meta property="og:title" content="Art Studio — 免费本地 AI 图像工作室：FLUX.3 Klein、Qwen-Image 2.1、Krea 2、Ideogram 4" />
+<meta property="og:description" content="面向 Windows、macOS 与 Linux 的免费开源原生桌面图像工作室：本地运行 FLUX.3 Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0、MiniMax H3 与 Z-Image Turbo。内置 Qwen3.5 VLM 助手、本地语音输入提示词、图层画布与 MCP。" />
+<meta property="og:url" content="https://timoncool.github.io/art-studio/zh.html" />
+<meta property="og:locale" content="zh" />
+<meta property="og:image" content="https://timoncool.github.io/art-studio/og-zh.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:image" content="https://timoncool.github.io/art-studio/og-zh.jpg" />
+<link rel="preload" as="image" href="screenshots/zh-01-create.webp" fetchpriority="high" />
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/zh.html","inLanguage":"zh","description":"面向 Windows、macOS 与 Linux 的免费开源原生桌面图像工作室：本地运行 FLUX.3 Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0、MiniMax H3 与 Z-Image Turbo。内置 Qwen3.5 VLM 助手、本地语音输入提示词、图层画布与 MCP。","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"0.0.1","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-zh.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/zh-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-06"}</script>
+<style>
+:root {
+  --bg: #0b0b0e;
+  --panel: #141419;
+  --panel-2: #1b1b22;
+  --line: rgba(255,255,255,.08);
+  --text: #ececef;
+  --muted: #a3a3ad;
+  --accent: #d946ef;
+  --accent-2: #a855f7;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.65 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; }
+img { max-width: 100%; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+
+header {
+  position: sticky; top: 0; z-index: 10;
+  background: rgba(11,11,14,.85); backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.utility { border-bottom: 1px solid var(--line); }
+.utility-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.family { display: flex; gap: 4px; padding-top: 8px; overflow-x: auto; }
+.family a {
+  padding: 6px 14px; border: 1px solid transparent; border-bottom: none; border-radius: 9px 9px 0 0;
+  color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap;
+}
+.family a:hover { color: var(--text); background: rgba(255,255,255,.04); }
+.family a[aria-current="page"] { color: var(--text); border-color: var(--line); background: rgba(217,70,239,.14); box-shadow: inset 0 2px 0 var(--accent); }
+.langs { display: flex; gap: 14px; padding: 0 0 8px; white-space: nowrap; }
+.langs a { font-size: 12px; color: var(--muted); text-decoration: none; }
+.langs a:hover { color: var(--text); }
+.langs a[aria-current="page"] { color: var(--text); font-weight: 700; }
+.bar { display: flex; align-items: center; gap: 12px; padding-block: 10px; }
+.mark { width: 30px; height: 30px; border-radius: 9px; flex: none; }
+.name { font-weight: 800; letter-spacing: -.01em; white-space: nowrap; }
+.head-github, .head-download {
+  box-sizing: border-box; height: 40px; display: inline-flex; align-items: center; gap: 8px;
+  padding: 0 16px; border-radius: 10px; border: 1px solid transparent;
+  font-size: 14px; font-weight: 700; line-height: 1; white-space: nowrap; text-decoration: none;
+  transition: border-color .15s, background .15s, filter .15s;
+}
+.head-github { margin-left: auto; padding-right: 10px; color: var(--text); background: #2a2a34; }
+.head-github:hover { background: #34343f; }
+/* its word is mostly lowercase without ascenders: lifted 2px so the letters, not the line box, sit in the middle */
+.head-download { margin-left: 10px; padding-bottom: 4px; color: #041019; background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
+.head-download:hover { filter: brightness(1.08); }
+
+.hero { padding-top: 56px; text-align: center; }
+h1 { font-size: clamp(34px, 6.4vw, 64px); line-height: 1.05; letter-spacing: -.025em; margin: 0 auto; max-width: 15em; }
+.lead { color: var(--muted); font-size: clamp(17px, 2.2vw, 20px); margin: 18px auto 0; max-width: 38em; }
+.cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 30px 0 10px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 10px; text-decoration: none;
+  border-radius: 12px; padding: 13px 20px; font-weight: 700; font-size: 16px;
+  border: 1px solid var(--line); color: var(--text); background: var(--panel);
+}
+.btn:hover { border-color: rgba(255,255,255,.2); }
+.btn small { font-weight: 600; font-size: 12px; opacity: .8; }
+.btn img { display: block; }
+.btn.primary { background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-color: transparent; color: #041019; }
+.note { color: var(--muted); font-size: 13px; margin: 6px auto 0; max-width: 60em; }
+.platforms { color: var(--muted); font-size: 14px; margin: 4px auto 0; }
+.platforms a { color: var(--text); }
+.hero-shot { margin: 36px 0 0; }
+.hero-shot img {
+  width: 100%; height: auto; display: block; border-radius: 16px; border: 1px solid var(--line); cursor: zoom-in;
+  box-shadow: 0 30px 80px rgba(217,70,239,.12), 0 10px 40px rgba(0,0,0,.5);
+}
+
+section { padding: 72px 0 0; }
+h2 { font-size: clamp(26px, 3.6vw, 36px); letter-spacing: -.02em; margin: 0 0 8px; }
+.sub { color: var(--muted); margin: 0 0 24px; max-width: 46em; }
+
+.samples { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.sample { margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.sample figcaption { display: grid; gap: 2px; margin-bottom: 10px; }
+.sample b { font-size: 15px; }
+.sample span { color: var(--muted); font-size: 13px; }
+.sample audio { width: 100%; height: 36px; }
+.lang-group .samples + .samples { margin-top: 12px; }
+.sample-note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; margin: 16px 0 12px; }
+
+/* each tile is title, picture, text; the three rows line up across tiles side by side */
+.bento { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 14px; row-gap: 0; margin-top: 24px; }
+.tile {
+  display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 14px; margin-bottom: 14px; padding: 22px;
+  border: 1px solid var(--line); border-radius: 20px; background: linear-gradient(180deg, var(--panel-2), var(--panel));
+}
+.tile h3 { margin: 0; font-size: 19px; letter-spacing: -.01em; align-self: start; }
+.tile p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+.shot { margin: 0; align-self: start; }
+.shot img {
+  display: block; width: 100%; height: auto;
+  border-radius: 10px; border: 1px solid rgba(255,255,255,.1); cursor: zoom-in;
+  box-shadow: 0 12px 30px rgba(0,0,0,.45);
+}
+
+.gallery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.gallery figure { margin: 0; }
+.gallery img {
+  display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left;
+  border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in;
+}
+.gallery figcaption {
+  margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.45;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.stars { display: block; }
+
+.steps { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.steps li { padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); display: grid; gap: 6px; align-content: start; }
+.steps b { font-size: 16px; display: flex; align-items: baseline; gap: 10px; }
+.steps .num { color: var(--accent); font-weight: 800; }
+.steps span { color: var(--muted); font-size: 14px; line-height: 1.5; }
+#start .cta { justify-content: flex-start; margin-top: 24px; }
+
+#faq details { border-bottom: 1px solid var(--line); }
+#faq details:first-of-type { border-top: 1px solid var(--line); }
+#faq summary {
+  list-style: none; cursor: pointer; padding: 18px 36px 18px 0; font-weight: 700; font-size: 17px; position: relative;
+}
+#faq summary::-webkit-details-marker { display: none; }
+#faq summary::after { content: '+'; position: absolute; right: 4px; top: 14px; font-size: 24px; color: var(--muted); font-weight: 400; }
+#faq details[open] summary::after { content: '\2212'; }
+.answer { padding: 0 0 20px; color: var(--muted); max-width: 48em; }
+.answer p { margin: 0 0 10px; }
+.answer b { color: var(--text); }
+.answer ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+
+.scroll { overflow-x: auto; margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+td { color: var(--text); }
+pre { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; overflow-x: auto; font-size: 13px; color: var(--text); }
+
+.pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.pill { text-decoration: none; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-size: 14px; }
+.pill:hover { border-color: var(--accent); }
+footer { margin: 72px 0 40px; padding-top: 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+footer p { margin: 0 0 8px; }
+
+.viewer { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; z-index: 50; padding: 24px; }
+.viewer.open { display: flex; }
+.viewer img { max-width: 100%; max-height: 100%; border-radius: 10px; }
+.viewer button { position: absolute; top: 14px; right: 18px; background: none; border: 0; color: #fff; font-size: 34px; cursor: pointer; }
+
+@media (max-width: 860px) {
+  .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .hero { padding-top: 36px; }
+  .name { display: none; }
+  .utility-bar { flex-direction: column; align-items: stretch; gap: 0; }
+  .langs { order: -1; justify-content: flex-end; padding: 8px 0 0; }
+  .btn { width: 100%; justify-content: center; }
+}
+
+.lang-group { margin-top: 28px; }
+.lang-group h3 { margin: 0 0 4px; font-size: 18px; }
+.lang-group blockquote { margin: 0 0 14px; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--panel); border-radius: 0 10px 10px 0; color: var(--text); font-size: 15px; max-width: 52em; }
+.kind { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); vertical-align: 1px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.sample.before { border-style: dashed; }
+.sample.after { border-color: rgba(217,70,239,.45); }
+.disclaimer { color: var(--muted); font-size: 13px; margin: 18px 0 0; max-width: 60em; }
+@media (max-width: 560px) { .pair { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="utility"><div class="wrap utility-bar">
+    <nav class="family" aria-label="Studios">
+    <a href="https://timoncool.github.io/art-studio/zh.html" aria-current="page">Art Studio</a>
+    <a href="https://timoncool.github.io/speech-studio/zh.html">Speech Studio</a>
+    <a href="https://timoncool.github.io/dub-studio/zh.html">Dub Studio</a>
+    </nav>
+    <nav class="langs" aria-label="Language">
+      <a href="index.html" hreflang="en">English</a>
+      <a href="ru.html" hreflang="ru">Русский</a>
+      <a href="es.html" hreflang="es">Español</a>
+      <a href="fr.html" hreflang="fr">Français</a>
+      <a href="pt.html" hreflang="pt">Português</a>
+      <a href="zh.html" hreflang="zh" aria-current="page">简体中文</a>
+    </nav>
+  </div></div>
+  <div class="wrap bar">
+    <img class="mark" src="favicon.png" alt="" width="30" height="30" />
+    <div class="name">Art Studio</div>
+    <a class="head-github" href="https://github.com/timoncool/art-studio">GitHub<img class="stars" src="https://img.shields.io/github/stars/timoncool/art-studio?style=flat&amp;label=%E2%98%85&amp;color=3f3f46" alt="GitHub stars" height="20" /></a>
+    <a class="head-download" href="https://github.com/timoncool/art-studio/releases/latest">下载</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>在本地创作与编辑图像。</h1>
+    <p class="lead">原生桌面应用，支持 19 个开源图像模型家族、图层画布编辑、对比网格、内置 VLM 助手与本地语音口述提示词，无需 Python 或云端订阅。</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">下载 Windows 版<small data-release>v0.0.1</small></a>
+      <a class="btn" href="donate.html?lang=zh">支持项目</a>
+    </div>
+    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows 便携 ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS (Apple silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a></p>
+    <p class="note">支持 Windows 10/11 x64（CUDA 13、CUDA 12、Vulkan、CPU）、Linux x86-64 与 macOS Apple Silicon（Metal）。模型与引擎均在应用内下载并进行 SHA-256 校验。</p>
+    <figure class="hero-shot"><img src="screenshots/zh-01-create.webp" alt="创作：提示词、语音输入、参考图、实时预览与模型设置。" width="923" height="1024" fetchpriority="high" /></figure>
+  </section>
+
+  <section id="features">
+    <h2>核心功能</h2>
+    <div class="bento">
+      <article class="tile">
+        <h3>提示词、参考图与本地语音口述</h3>
+        <figure class="shot"><img src="screenshots/zh-02-home.webp" alt="首页：快速输入、最近项目与精选示例。" loading="lazy" width="1024" height="640" /></figure>
+        <p>直接输入或通过本地 Parakeet v3 语音输入提示词；内置 Qwen3.5 VLM 一键润色与翻译，支持参考图与 LoRA 叠加。</p>
+      </article>
+      <article class="tile">
+        <h3>19 个模型家族、12 套精选组合与在线目录</h3>
+        <figure class="shot"><img src="screenshots/zh-03-models.webp" alt="模型：显存适配组合、模型家族与在线目录。" loading="lazy" width="1024" height="640" /></figure>
+        <p>涵盖 FLUX.3 Klein、Qwen-Image 2.1、Krea 2 Turbo、Ideogram 4.0、Fibo 2.0、MiniMax H3、Z-Image Turbo（Q4–Q8 GGUF），自动测算显存并直连 Civitai、Hugging Face、ModelScope 等目录。</p>
+      </article>
+      <article class="tile">
+        <h3>图像库：色板检索与精确去重</h3>
+        <figure class="shot"><img src="screenshots/zh-04-library.webp" alt="图库：作品画廊、色板筛选与已保存搜索。" loading="lazy" width="923" height="1024" /></figure>
+        <p>按表达式、主色调色板、模型、日期或评分筛选作品，查找像素级重复图，保存搜索并一键复现放大。</p>
+      </article>
+      <article class="tile">
+        <h3>图层画布编辑器</h3>
+        <figure class="shot"><img src="screenshots/zh-05-canvas.webp" alt="画布：图层、蒙版、文字图层与色彩调整。" loading="lazy" width="923" height="1024" /></figure>
+        <p>带质量校验的局部重绘、画布扩展、可编辑文字图层与蒙版、无损调色、多模式放大及 OpenRaster (.ora) 导入导出。</p>
+      </article>
+      <article class="tile">
+        <h3>内置 VLM 助手与 Agent (MCP)</h3>
+        <figure class="shot"><img src="screenshots/zh-06-assistant.webp" alt="助手：内置 Qwen3.5 VLM、识图操作与 Agent (MCP)。" loading="lazy" width="1024" height="640" /></figure>
+        <p>本地运行 Qwen3.5-4B（并零拷贝复用已下载的 Qwen3-VL / Qwen3.5 编码器），自动切换显存，或接入 Agent (MCP) / OpenRouter。</p>
+      </article>
+      <article class="tile">
+        <h3>9 平台原生引擎与独立更新</h3>
+        <figure class="shot"><img src="screenshots/zh-07-settings.webp" alt="设置：引擎管理、CUDA/Vulkan/CPU 运行时与快捷键。" loading="lazy" width="1024" height="640" /></figure>
+        <p>stable-diffusion.cpp 原生覆盖 CUDA 13、CUDA 12、Vulkan、Metal 与全指令集 CPU（从基础 x64 到 AVX-512），签名模型目录与引擎独立更新。</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="models">
+    <h2>速度与显存</h2>
+    <p class="sub">测试环境：Windows 11、NVIDIA RTX 4090 (24 GB)、CUDA 13、1024×1024。Warm 为权重缓存后的第二次运行；cold 包含模型加载与提示词编码；显存为生成期间的峰值。</p>
+    <div class="scroll"><table>
+      <thead><tr><th>模型</th><th>适用场景</th><th>1× 1024×1024 (warm / cold)</th><th>4× 1024×1024 (warm / cold)</th><th>步数</th><th>下载大小</th><th>显存占用</th></tr></thead>
+      <tbody>
+        <tr><td><b>FLUX.3 Image Klein (Q4_K_M)</b></td><td>日常快速出图与参考图编辑，6–8 GB 显存可用</td><td>6.1 秒 / 8.3 秒</td><td>28.2 秒 / 30.3 秒</td><td>16</td><td>6.5 GB</td><td>9.3 GB</td></tr>
+        <tr><td><b>Qwen-Image 2.1 Turbo (Q8_0)</b></td><td>主力高速模型，提示词遵循与细节出色</td><td>4.7 秒 / 9.4 秒</td><td>20.2 秒 / 26.2 秒</td><td>8</td><td>17.1 GB</td><td>20.9 GB</td></tr>
+        <tr><td><b>MiniMax H3-Image (Q6_K)</b></td><td>最高画质，6 步 PDD 与 32B VLM 编码器</td><td>4.1 秒 / 16.2 秒</td><td>12.1 秒 / 30.3 秒</td><td>6</td><td>36 GB</td><td>20.2 GB</td></tr>
+        <tr><td><b>Krea 2 Turbo (Q4_K_M)</b></td><td>8 步写真摄影与人像</td><td>6.3 秒 / 9.3 秒</td><td>26.2 秒 / 30.2 秒</td><td>8</td><td>12.1 GB</td><td>13.1 GB</td></tr>
+        <tr><td><b>Ideogram 4.0 (Q4_0)</b></td><td>图像文字渲染与排版</td><td>21.7 秒 / 28.1 秒</td><td>— / 94.4 秒</td><td>20</td><td>20.3 GB</td><td>21.1 GB</td></tr>
+      </tbody>
+    </table></div>
+    <h3>运行后端</h3>
+    <p class="sub">同一台电脑上使用 FLUX.3 Image Klein（Q4_K_M，1024×1024，16 步）对比各原生引擎构建。</p>
+    <div class="scroll"><table>
+      <thead><tr><th>后端</th><th>1024×1024 (warm / cold)</th><th>峰值显存</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><b>CUDA 13</b></td><td>6.1 秒 / 8.3 秒</td><td>9.0 GB</td><td>RTX 20/30/40/50 默认后端（CUDA MMA + implicit GEMM）</td></tr>
+        <tr><td><b>CUDA 12</b></td><td>7.2 秒 / 10.2 秒</td><td>9.7 GB</td><td>面向 Maxwell/Pascal/Volta 显卡或 525–579 驱动</td></tr>
+        <tr><td><b>Vulkan</b></td><td>12.2 秒 / 22.3 秒</td><td>9.2 GB</td><td>跨厂商 GPU 后端，支持 AMD、Intel 与 NVIDIA</td></tr>
+        <tr><td><b>CPU</b></td><td>— / 290.6 秒</td><td>—</td><td>全指令集 x64 CPU 兜底（SSE4.2 至 AVX-512），无需显卡</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+
+  <section id="privacy">
+    <h2>默认本地隐私</h2>
+    <p class="sub">你的提示词、模型和生成图片只保存在本地磁盘。</p>
+    <div class="bento">
+      <div class="tile"><h3>无需账号</h3><p>无需注册登录，也没有强制遥测或订阅。</p></div>
+      <div class="tile"><h3>默认本地运行</h3><p>生图、VLM 助手与语音识别全部在你的电脑上运行。</p></div>
+      <div class="tile"><h3>云端按需开启</h3><p>OpenRouter、fal.ai 和 Runware 在填入密钥前默认完全关闭。</p></div>
+    </div>
+  </section>
+
+  <section id="arch">
+    <h2>技术架构</h2>
+    <p class="sub">Rust + Tauri 原生桌面应用，进程内嵌 stable-diffusion.cpp、llama.cpp 与 transcribe.cpp，零 Python 依赖。</p>
+    <pre class="arch">React UI ─┐
+          ├─ Art Studio.exe   (Tauri window + Rust/axum art-server)
+Rust axum ┘        │
+                   ├─ stable-diffusion.cpp   (C++/CUDA 13, CUDA 12, Vulkan, Metal, CPU)
+                   ├─ llama.cpp                (Built-in Qwen3.5-4B VLM + Agent MCP)
+                   └─ transcribe.cpp           (Local voice prompt dictation: Parakeet v3)</pre>
+  </section>
+
+  <section id="start">
+    <h2>快速开始</h2>
+    <ol class="steps">
+      <li><b>安装</b><span>运行安装程序、解压便携版 ZIP，或打开 AppImage / DMG。</span></li>
+      <li><b>选择模型组合</b><span>首次启动自动检测显卡并推荐适配显存的 Q4–Q8 组合。</span></li>
+      <li><b>输入或口述</b><span>输入提示词、点击麦克风语音口述，或添加参考图。</span></li>
+      <li><b>生成与精修</b><span>在信息流或对比网格中筛选效果，并在画布中局部精修。</span></li>
+    </ol>
+    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">下载 Windows 版<small data-release>v0.0.1</small></a></div>
+  </section>
+
+  <section id="faq">
+    <h2>FAQ</h2>
+    <details><summary>需要什么显卡？</summary><div class="answer"><p>NVIDIA 支持 CUDA 13（Turing+ / 驱动 580+）与 CUDA 12（Maxwell/Pascal/Volta 或旧驱动）；AMD 与 Intel 显卡使用 Vulkan；Mac 使用 Metal；任意 x64 CPU 均可运行全变体 CPU 引擎。</p></div></details>
+    <details><summary>是否免费且可离线使用？</summary><div class="answer"><p>是的，MIT 开源免费，下载所需模型后可完全离线运行。</p></div></details>
+    <details><summary>能否与 Speech Studio / Dub Studio 共享模型？</summary><div class="answer"><p>可以，语音输入所用的 transcribe.cpp 与 Parakeet 会自动通过硬链接共享邻居工作室的已下载文件。</p></div></details>
+    <details><summary>AI Agent 可以控制 Art Studio 吗？</summary><div class="answer"><p>可以，运行期间通过 http://127.0.0.1:8798/mcp 提供 MCP 服务，支持 Claude Code、Cursor、Codex 与内置 Agent (MCP) 模式。</p></div></details>
+  </section>
+
+  <section id="author">
+    <h2>作者</h2>
+    <p class="sub">Nerual Dreming — ArtGeneration.me 与 Neuro-Cartel 创始人，Speech Studio、Dub Studio、YuE2 Studio、MiniMax Music3 Studio 与 ACE-Step Studio 作者。</p>
+    <div class="pills">
+      <a class="pill" href="https://github.com/timoncool">GitHub · @timoncool</a>
+      <a class="pill" href="https://t.me/nerual_dreming">Telegram · @nerual_dreming</a>
+      <a class="pill" href="https://x.com/nerualdreming">X · @nerualdreming</a>
+      <a class="pill" href="https://t.me/neuroport">Telegram · @neuroport</a>
+      <a class="pill" href="https://artgeneration.me">ArtGeneration.me</a>
+      <a class="pill" href="donate.html?lang=zh">支持项目</a>
+    </div>
+  </section>
+
+  <footer>
+    <p>Art Studio 采用 MIT 许可证。各下载模型遵循其原始许可证，商用前请确认条款。</p>
+    <p><a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">更新日志</a> · <a href="https://github.com/timoncool/art-studio/issues">反馈问题</a> · 更新于 <time datetime="2026-12-06">2026-12-06</time></p>
+  </footer>
+</main>
+
+<div class="viewer" id="viewer" aria-hidden="true">
+  <button type="button" aria-label="Close">×</button>
+  <img id="viewer-image" alt="" />
+</div>
+<script>
+const viewer = document.getElementById('viewer');
+const viewerImage = document.getElementById('viewer-image');
+const closeViewer = () => { viewer.classList.remove('open'); viewer.setAttribute('aria-hidden', 'true'); };
+document.addEventListener('click', (event) => {
+  const image = event.target.closest('.hero-shot img, .tile img, .gallery img');
+  if (image) {
+    viewerImage.src = image.src;
+    viewerImage.alt = image.alt;
+    viewer.classList.add('open');
+    viewer.setAttribute('aria-hidden', 'false');
+    return;
+  }
+  if (event.target.closest('#viewer')) closeViewer();
+});
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeViewer(); });
+fetch('https://api.github.com/repos/timoncool/art-studio/releases/latest')
+  .then((response) => (response.ok ? response.json() : Promise.reject(new Error('GitHub answered ' + response.status))))
+  .then((release) => {
+    const installer = release.assets.find((asset) => asset.name.endsWith('-setup.exe'));
+    if (!installer) throw new Error('the latest release has no installer');
+    const label = release.tag_name + ' · ' + Math.round(installer.size / 1048576) + ' MB';
+    document.querySelectorAll('[data-release]').forEach((element) => { element.textContent = label; });
+    const ends = {"windows":"-setup.exe","portable":"-portable-windows-x64.zip","macos":"_aarch64.dmg","appimage":".AppImage","deb":".deb"};
+    document.querySelectorAll('[data-package]').forEach((link) => {
+      const asset = release.assets.find((item) => item.name.endsWith(ends[link.dataset.package]));
+      link.href = asset ? asset.browser_download_url : release.html_url;
+    });
+  })
+  .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));
+</script>
+</body>
+</html>

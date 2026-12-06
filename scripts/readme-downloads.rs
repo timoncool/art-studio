@@ -1,11 +1,11 @@
-//! Checks (default) or rewrites (`--write`) the download tables of README.md and its five translations against what
+//! Checks (default) or rewrites (`--write`) the download tables of docs/DOWNLOADS.md and its five translations against what
 //! the app downloads on Windows: `art_server::windows_downloads`, which reads manifest() of setup.rs. A table sits between `<!-- downloads:start -->` and `<!-- downloads:end -->`.
 //!
 //!     cargo run -p art-server --example readme-downloads [-- --write]
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("[ERROR] the README tables are of the Windows downloads: run this on Windows");
+    eprintln!("[ERROR] the download tables are of the Windows downloads: run this on Windows");
     std::process::exit(1);
 }
 
@@ -101,7 +101,7 @@ fn main() {
             let (present, wanted) = (urls(have), urls(&fresh));
             eprintln!("[ERROR] {file}: the table differs from what the app downloads; run with --write");
             for u in wanted.difference(&present) {
-                eprintln!("  missing in README: {u}");
+                eprintln!("  missing in {file}: {u}");
             }
             for u in present.difference(&wanted) {
                 eprintln!("  not downloaded: {u}");
@@ -116,12 +116,12 @@ fn main() {
 
 #[cfg(windows)]
 const FILES: [(&str, &str); 6] = [
-    ("en", "README.md"),
-    ("ru", "README.ru.md"),
-    ("zh", "README.zh.md"),
-    ("es", "README.es.md"),
-    ("fr", "README.fr.md"),
-    ("pt", "README.pt.md"),
+    ("en", "docs/DOWNLOADS.md"),
+    ("ru", "docs/DOWNLOADS.ru.md"),
+    ("zh", "docs/DOWNLOADS.zh.md"),
+    ("es", "docs/DOWNLOADS.es.md"),
+    ("fr", "docs/DOWNLOADS.fr.md"),
+    ("pt", "docs/DOWNLOADS.pt.md"),
 ];
 
 #[cfg(windows)]

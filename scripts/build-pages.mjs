@@ -2,12 +2,13 @@ import { openSync, readFileSync, readSync, closeSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ORDER, STRINGS } from '../docs/site/strings.mjs';
+import { BACKEND_BENCH, MODEL_BENCH } from '../docs/site/models.mjs';
 import { STUDIO } from '../docs/site/studio.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8')).version;
 const PACKAGES = [
-  { id: 'windows', file: `Art-Studio_${VERSION}_x64-setup.exe`, ends: '-setup.exe' },
-  { id: 'portable', file: `Art-Studio_${VERSION}_windows-x64-portable.zip`, ends: '-portable.zip' },
+  { id: 'windows', file: `Art.Studio_${VERSION}_x64-setup.exe`, ends: '-setup.exe' },
+  { id: 'portable', file: `Art-Studio-${VERSION}-portable-windows-x64.zip`, ends: '-portable-windows-x64.zip' },
   { id: 'macos', file: `Art-Studio_${VERSION}_aarch64.dmg`, ends: '_aarch64.dmg' },
   { id: 'appimage', file: `Art-Studio-${VERSION}-linux-x86_64-experimental.AppImage`, ends: '.AppImage' },
   { id: 'deb', file: `Art-Studio-${VERSION}-linux-amd64-experimental.deb`, ends: '.deb' },
@@ -97,6 +98,22 @@ function page(lang) {
     .join('\n');
 
   const shown = new Set([STUDIO.hero, ...STUDIO.bento.map((b) => b.shot)]);
+  const extraShots = s.shots.filter(([name]) => !shown.has(name));
+  const gallery = extraShots.length
+    ? `  <section id="screenshots">
+    <h2>${escape(s.shotsTitle)}</h2>
+    <p class="sub">${escape(s.shotsSub)}</p>
+    <div class="gallery">
+${extraShots
+  .map(([name, caption]) => {
+    const [width, height] = pictureSize(lang, name);
+    return `      <figure><img src="${shot(lang, name)}" alt="${escape(caption)}" loading="lazy" width="${width}" height="${height}" /><figcaption>${escape(caption)}</figcaption></figure>`;
+  })
+  .join('\n')}
+    </div>
+  </section>
+`
+    : '';
   const steps = s.steps.map(([head, text]) => `      <li><b>${escape(head)}</b><span>${escape(text)}</span></li>`).join('\n');
   const privacy = s.privacy.map(([head, text]) => `      <div class="tile"><h3>${escape(head)}</h3><p>${escape(text)}</p></div>`).join('\n');
   const faq = s.faq.map(([q, a]) => `    <details><summary>${escape(q)}</summary><div class="answer"><p>${escape(a)}</p></div></details>`).join('\n');
@@ -122,6 +139,29 @@ function page(lang) {
   };
 
   const [hw, hh] = pictureSize(lang, STUDIO.hero);
+  const u = s.modelUnits;
+  const fmtNum = (v) => v.toLocaleString(lang, { minimumFractionDigits: v < 10 ? 1 : 0, maximumFractionDigits: 1 });
+  const fmtSec = (v) => (v == null ? '—' : `${fmtNum(v)} ${u.s}`);
+  const fmtPair = (warm, cold) => `${fmtSec(warm)} / ${fmtSec(cold)}`;
+  const fmtGb = (v) => (v == null ? '—' : `${fmtNum(v)} ${u.gb}`);
+  const modelsSection = `  <section id="models">
+    <h2>${escape(s.modelsTitle)}</h2>
+    <p class="sub">${escape(s.modelsSub)}</p>
+    <div class="scroll"><table>
+      <thead><tr>${s.modelCols.map((col) => `<th>${escape(col)}</th>`).join('')}</tr></thead>
+      <tbody>
+${MODEL_BENCH.map((row) => `        <tr><td><b>${escape(row.name)}</b></td><td>${escape(s.modelRoles[row.id])}</td><td>${escape(fmtPair(row.warmS, row.coldS))}</td><td>${escape(fmtPair(row.batch4WarmS, row.batch4ColdS))}</td><td>${row.steps}</td><td>${escape(fmtGb(row.downloadGB))}</td><td>${escape(fmtGb(row.vramGB))}</td></tr>`).join('\n')}
+      </tbody>
+    </table></div>
+    <h3>${escape(s.backendsTitle)}</h3>
+    <p class="sub">${escape(s.backendsSub)}</p>
+    <div class="scroll"><table>
+      <thead><tr>${s.backendCols.map((col) => `<th>${escape(col)}</th>`).join('')}</tr></thead>
+      <tbody>
+${BACKEND_BENCH.map((row) => `        <tr><td><b>${escape(row.name)}</b></td><td>${escape(fmtPair(row.warmS, row.coldS))}</td><td>${escape(fmtGb(row.vramGB))}</td><td>${escape(s.backendNotes[row.id])}</td></tr>`).join('\n')}
+      </tbody>
+    </table></div>
+  </section>`;
 
   return `<!doctype html>
 <html lang="${lang}">
@@ -188,20 +228,9 @@ ${tiles}
     </div>
   </section>
 
-  <section id="screenshots">
-    <h2>${escape(s.shotsTitle)}</h2>
-    <p class="sub">${escape(s.shotsSub)}</p>
-    <div class="gallery">
-${s.shots
-  .filter(([name]) => !shown.has(name))
-  .map(([name, caption]) => {
-    const [width, height] = pictureSize(lang, name);
-    return `      <figure><img src="${shot(lang, name)}" alt="${escape(caption)}" loading="lazy" width="${width}" height="${height}" /><figcaption>${escape(caption)}</figcaption></figure>`;
-  })
-  .join('\n')}
-    </div>
-  </section>
+${modelsSection}
 
+${gallery}
   <section id="privacy">
     <h2>${escape(s.privacyTitle)}</h2>
     <p class="sub">${escape(s.privacySub)}</p>

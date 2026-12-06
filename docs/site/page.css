@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg: #0b0b0e;
   --panel: #141419;
   --panel-2: #1b1b22;
@@ -131,7 +131,7 @@ details.more summary { cursor: pointer; color: var(--muted); font-weight: 600; m
 }
 #faq summary::-webkit-details-marker { display: none; }
 #faq summary::after { content: '+'; position: absolute; right: 4px; top: 14px; font-size: 24px; color: var(--muted); font-weight: 400; }
-#faq details[open] summary::after { content: 'в€’'; }
+#faq details[open] summary::after { content: '\2212'; }
 .answer { padding: 0 0 20px; color: var(--muted); max-width: 48em; }
 .answer p { margin: 0 0 10px; }
 .answer b { color: var(--text); }
