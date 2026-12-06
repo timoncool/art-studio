@@ -45,6 +45,7 @@ export default function Lineage({ work }: { work: string }) {
   const { steps, missing } = stepsOf(work, lineage);
   const removed = missing !== null && gone.includes(missing);
   useEffect(() => { if (missing && !removed) void ensureLineage(work); }, [missing, removed, work, ensureLineage]);
+  if (!missing && steps.length <= 1) return null;
   return (
     <div className="cr-steps" role="group" aria-label={t("create.feed.lineage")}>
       {missing && (

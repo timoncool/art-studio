@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import Actions from "../src/components/create/Actions";
 import Composer from "../src/components/create/Composer";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
 import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
@@ -19,7 +20,7 @@ const model: ModelCard = {
   unavailable: null, components: [],
   caps: {
     create: true, refine: true, mask: "none", edit_by_words: false, references: 0, lora: false,
-    negative_prompt: false, preview: false, cancel: true, upscale: false,
+    negative_prompt: false, preview: false, cancel: true, upscale: true,
   },
   defaults: { width: 512, height: 512, steps: 20, guidance: null, sampler: null, scheduler: null },
   size: { min_side: 256, max_side: 1024, multiple: 8, max_pixels: 1024 * 1024 },
@@ -61,7 +62,10 @@ beforeEach(async () => {
   const i18n = createInstance();
   await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
   await act(async () => root.render(
-    <I18nextProvider i18n={i18n}><Composer model={model} task={task} busy={false} busyPct={null} /></I18nextProvider>,
+    <I18nextProvider i18n={i18n}>
+      <Actions task={task} unit={task.units[0]} />
+      <Composer model={model} task={task} busy={false} busyPct={null} />
+    </I18nextProvider>,
   ));
 });
 
@@ -157,6 +161,6 @@ it("returns focus to the trigger on Escape from the Refine prompt without queuin
   act(() => prompt.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   expect(dialog()).toBeNull();
-  expect(document.activeElement).toBe(trigger);
+  expect(document.activeElement).toBe(host.querySelector("textarea"));
   expect(queue).not.toHaveBeenCalled();
 });

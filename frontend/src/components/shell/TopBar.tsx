@@ -1,6 +1,6 @@
 import { lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, MoreVertical, ScrollText, Search, Settings, Sparkles, X, type LucideIcon } from "lucide-react";
+import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, Mic, MoreVertical, ScrollText, Search, Settings, Sparkles, X, type LucideIcon } from "lucide-react";
 import { SWATCHES, pickSwatch, setAccent } from "../../lib/accent";
 import { useFrame } from "../../lib/frame";
 import { COMPACT_BELOW, headerLevel, inMenu, placeOf, type HeaderItem } from "../../lib/headerLevels";
@@ -17,9 +17,12 @@ import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useC
 import { errorText } from "../../lib/errorText";
 import { useCommands, type Command } from "../../lib/commands";
 import { useStore, type Activity } from "../../store";
+import { useAssistantStore } from "../../lib/assistant";
+import { useVoiceStore, voiceApi } from "../../lib/voiceApi";
 import type { JobKind } from "../../lib/api";
 import en from "../../locales/en.json";
 import MemoryPin from "./MemoryPin";
+import { Tip } from "../Hint";
 import WhatsNew from "../WhatsNew";
 import DownloadsMark from "../models/DownloadsMark";
 import ProjectChip from "../projects/ProjectChip";
@@ -27,6 +30,27 @@ import LazyPart from "../LazyPart";
 import type { MonitorFocus } from "../ResourceMonitor";
 
 const SettingsHost = lazy(() => import("../settings/SettingsHost"));
+
+function VoiceMicPill() {
+  const { t } = useTranslation();
+  const status = useVoiceStore((s) => s.status);
+  const refresh = useVoiceStore((s) => s.refresh);
+  if (!status?.recording) return null;
+  const mins = Math.floor(status.seconds / 60);
+  const secs = String(status.seconds % 60).padStart(2, "0");
+  return (
+    <span role="status" className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--color-bad)] pl-2 pr-1 py-0.5 text-[11px] font-medium text-[var(--color-bad)]">
+      <Mic size={12} className="animate-pulse" aria-hidden="true" />
+      <span className="mono tabnum">{mins}:{secs}</span>
+      <Tip text={t("voice.cancel")}>
+        <button type="button" onClick={() => void voiceApi.cancel().finally(() => void refresh())}
+          className="grid h-6 w-6 place-items-center rounded-full hover:bg-[var(--color-surface-2)]" aria-label={t("voice.cancel")}>
+          <X size={12} aria-hidden="true" />
+        </button>
+      </Tip>
+    </span>
+  );
+}
 
 type SettingsRequest = {
   target: string;
@@ -481,6 +505,8 @@ export default function TopBar() {
   useBridgeCommand("open_help", (args) => { takeArgs("ui_open_help", args, []); showHelp(); return { open: "help" }; });
   const group = t("palette.groups.window");
   const hints = useFrame((s) => s.hints);
+  const section = useStore((s) => s.section);
+  const assistantOpen = useAssistantStore((s) => s.open);
   useCommands("topbar", [
     { id: "help", label: t("frame.help.title"), group, run: showHelp },
     ...HELP_TOPICS.map((topic): Command => ({ id: `help-${topic.id}`, label: `${t("frame.help.title")}: ${t(topic.title)}`, group, run: () => useFrame.getState().openHelp(topic.id) })),
@@ -497,38 +523,55 @@ export default function TopBar() {
         {!wrapping && <span aria-hidden="true">Studio</span>}
         {placeOf(level, "version") && <span className="mono font-normal text-[11px] text-[var(--color-muted)] tracking-normal" title={t("app.name") + " v" + __APP_VERSION__}>v{__APP_VERSION__}</span>}
       </span>
-      {ready && <div className="min-w-0 max-w-full [&_.pj-chip]:min-w-0 [&_.pj-chip>svg]:shrink-0"><ProjectChip /></div>}
-      {ready && <div className={narrow ? "[&>div]:static [&_[role=menu]]:inset-x-2 [&_[role=menu]]:w-auto [&_[role=menu]]:max-w-72" : undefined}>
+      {ready && <div className="min-w-0 max-w-full [&_.pj-chip]:min-w-0 [&_.pj-chip>svg]:shrink-0"><ProjectChip quiet /></div>}
+      {ready && section === "create" && <div className={narrow ? "[&>div]:static [&_[role=menu]]:inset-x-2 [&_[role=menu]]:w-auto [&_[role=menu]]:max-w-72" : undefined}>
         <LayoutMenu words={placeOf(level, "layouts") === "words"} />
       </div>}
       <StatusBar narrow={narrow} />
       {ready && <DownloadsMark />}
+      {ready && <VoiceMicPill />}
       {ready && <MemoryPin />}
       <div className={`flex items-center gap-1.5 md:gap-2 shrink-0 ${narrow ? "ml-auto" : ""}`}>
         <div id="dock-slot" className="flex items-center gap-2 shrink-0" />
         {ready && (
-          <button type="button" onClick={(event) => {
-            if (!isPaletteOpen()) event.currentTarget.focus({ preventScroll: true });
-            runHandler("palette");
-          }} title={withKey(t("palette.title"), "palette")} aria-label={t("palette.title")}
-            className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors">
-            <Search size={13} />{!wrapping && <kbd className="mono">{keyLabel("palette")}</kbd>}
-          </button>
+          <Tip text={t("assistant.title")}>
+            <button type="button" onClick={() => useAssistantStore.getState().toggle()} aria-label={t("assistant.title")} aria-pressed={assistantOpen}
+              className={`inline-flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors ${assistantOpen ? "border-[var(--color-accent)] text-[var(--color-accent)] bg-[color-mix(in_oklab,var(--color-accent)_12%,transparent)]" : "border-[var(--color-border)] text-[var(--color-muted)] hover:text-[var(--color-text)]"}`}>
+              <Bot size={14} />{!wrapping && <span>{t("assistant.short")}</span>}
+            </button>
+          </Tip>
+        )}
+        {ready && (
+          <Tip text={withKey(t("palette.title"), "palette")}>
+            <button type="button" onClick={(event) => {
+              if (!isPaletteOpen()) event.currentTarget.focus({ preventScroll: true });
+              runHandler("palette");
+            }} aria-label={t("palette.title")}
+              className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1.5 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors">
+              <Search size={13} />{!wrapping && <kbd className="mono">{keyLabel("palette")}</kbd>}
+            </button>
+          </Tip>
         )}
         <WhatsNew showTrigger={placeOf(level, "news") !== "menu"} moreTrigger={moreTrigger}
           request={news?.request ?? 0} active={overlay === "news"} opener={news?.opener ?? null}
           onOpen={openNewsFrom} onClose={() => setNews(null)} />
         {placeOf(level, "shortcuts") === "icon" && (
-          <button onClick={openKeys} title={withKey(t("hotkeys.title"), "shortcuts")} aria-label={t("hotkeys.title")}
-            className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Keyboard size={18} /></button>
+          <Tip text={withKey(t("hotkeys.title"), "shortcuts")}>
+            <button onClick={openKeys} aria-label={t("hotkeys.title")}
+              className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Keyboard size={18} /></button>
+          </Tip>
         )}
         {placeOf(level, "help") === "icon" && (
-          <button onClick={showHelp} title={withKey(t("frame.help.title"), "help")} aria-label={t("frame.help.title")}
-            className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><HelpCircle size={18} /></button>
+          <Tip text={withKey(t("frame.help.title"), "help")}>
+            <button onClick={showHelp} aria-label={t("frame.help.title")}
+              className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><HelpCircle size={18} /></button>
+          </Tip>
         )}
         {placeOf(level, "settings") === "icon" && (
-          <button ref={settingsTrigger} onClick={() => openSettingsAt("models")} title={withKey(t("prefs.title"), "settings")} aria-label={t("prefs.title")}
-            className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Settings size={18} /></button>
+          <Tip text={withKey(t("prefs.title"), "settings")}>
+            <button ref={settingsTrigger} onClick={() => openSettingsAt("models")} aria-label={t("prefs.title")}
+              className="p-1.5 rounded-md text-[var(--color-muted)] hover:text-[var(--color-text)] transition-colors"><Settings size={18} /></button>
+          </Tip>
         )}
         {more.length > 0 && <MoreMenu items={more} onHelp={showHelp} onSettings={() => openSettingsAt("models")} trigger={moreTrigger} />}
       </div>

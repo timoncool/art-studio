@@ -34,11 +34,17 @@ svg.tone-bad { color: var(--color-bad); }
 .md-slider { width: 120px; accent-color: var(--color-accent-fill); }
 
 .md-words { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.md-filters { gap: 8px; }
-.md-bases { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: min(100%, 160px); }
-.md-base-chips { display: flex; gap: 8px; flex: 1; min-width: 0; padding: 4px; overflow-x: auto; }
-.md-base-chips > .md-pick, .md-filters .md-pop { flex: none; }
+.md-filters { gap: 8px; flex-wrap: wrap; }
+.md-bases { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex: 0 1 auto; min-width: 0; }
 .md-filters .md-seg { flex-wrap: wrap; max-width: 100%; }
+.md-keybar { display: flex; flex-direction: column; gap: 10px; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
+.md-keybar.set { border-color: color-mix(in oklab, var(--color-good) 35%, var(--color-border)); }
+.md-keybar-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.md-keybar-title { font-size: 13px; font-weight: 500; }
+.md-keybar-hint { overflow-wrap: anywhere; }
+.md-keybar-body { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--color-hairline); }
+.md-keybar-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.md-keybar-form .md-input { flex: 1 1 240px; min-width: 0; }
 .md-pick { height: 28px; padding: 0 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-muted); font-size: 12.5px; white-space: nowrap; transition: background var(--fast) var(--out), border-color var(--fast) var(--out), color var(--fast), transform 80ms var(--out); }
 .md-pick:hover { background: var(--color-surface-2); color: var(--color-text); }
 .md-pick:active { transform: scale(0.97); }
@@ -68,7 +74,7 @@ svg.tone-bad { color: var(--color-bad); }
 .md-stats { display: flex; gap: 12px; font-size: 11px; color: var(--color-muted); }
 .md-stats span { display: inline-flex; align-items: center; gap: 4px; }
 .md-set { cursor: default; }
-.md-set-cause { overflow-wrap: anywhere; }
+.md-set-cause { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .md-set-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .md-set-acts .cr-chip { min-height: 32px; padding: 0 12px; }
 @keyframes md-appear { from { opacity: 0; } }

@@ -348,12 +348,18 @@
   .cv-editor { grid-template-columns: minmax(0, 1fr); }
   .cv-panel-toggle { display: inline-flex; }
   .cv-options { position: relative; z-index: 4; background: var(--color-surface); }
-  .cv-inspector {
-    display: none;
-    position: absolute;
-    z-index: 3;
-    inset: 34px 0 0 auto;
-    width: min(310px, 90%);
+  .cv-inspector { display: none; }
+  .cv-editor[data-inspector="true"] {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 290px);
   }
   .cv-editor[data-inspector="true"] .cv-inspector { display: flex; }
+}
+@media (max-width: 960px) {
+  .cv-editor[data-inspector="true"] { grid-template-columns: minmax(0, 1fr); }
+  .cv-editor[data-inspector="true"] .cv-inspector {
+    position: absolute;
+    z-index: 5;
+    inset: 0 0 0 auto;
+    width: min(310px, 92%);
+  }
 }

@@ -569,6 +569,7 @@ export default function LibraryScreen() {
                 thumbWidth={thumbWidth} selection={visibleSelection} onSelection={changeSelection} onOpen={openWork}
                 titleOf={(work) => work.prompt || searchOperationLabel(t, work.operation)}
                 pickLabel={(title) => t("library.pick", { title })} locale={i18n.language}
+                groupByDate={searchState.sort === "recent"}
                 onFirstUp={() => input.current?.focus()} />}
               {blankLibrary && !askFault && (
                 <div className="lb-empty">

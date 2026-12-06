@@ -146,7 +146,7 @@ export default function StatusChips({ ready = true }: { ready?: boolean }) {
             <span className="truncate">{words(chip)}</span>
           </>
         );
-        const look = `inline-flex min-w-0 items-center gap-1.5 ${TEXT[chip.tone]}`;
+        const look = `inline-flex min-h-6 min-w-0 items-center gap-1.5 ${TEXT[chip.tone]}`;
         return chip.action
           ? <button key={chip.id} type="button" data-chip={chip.id} title={title} onClick={() => act(chip.action!)} className={`${look} ${chip.id === "connection" ? "" : "shrink-0"} rounded hover:text-[var(--color-text)]`}>{body}</button>
           : <span key={chip.id} data-chip={chip.id} title={title} className={`${look} ${chip.id === "model" ? "" : "shrink-0"}`}>{body}</span>;

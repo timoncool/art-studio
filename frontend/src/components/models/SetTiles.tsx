@@ -3,6 +3,7 @@ import { Check, Sparkles } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { art, type ModelCard } from "../../lib/art";
 import type { Media } from "../../lib/catalog";
+import { familyCoverMedia } from "../../lib/familyCovers";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 import { isNotInstalled, unavailableKey } from "../create/modelDownload";
@@ -38,15 +39,15 @@ export default function SetTiles({ sets, families, install }: { sets: ModelCard[
     return (
       <div key={card.id} data-tile={`set:${card.id}`} tabIndex={0} role="group" aria-label={card.name} className={`md-tile md-set${usable ? " installed" : ""}`}
         onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); primary(); } }}>
-        <Cover key={work} media={work ? workCover(work) : null} blur={0} label={family} />
+        <Cover key={work ?? card.family} media={work ? workCover(work) : familyCoverMedia(card.family, card.id)} blur={0} label={family} />
         {usable && <span className="md-marks"><span className="md-mark good" {...named(t("setup.installed"))}><Check size={14} /></span></span>}
         <span className="md-cap">
           <b>{card.name}</b>
           <small>{card.engine_name}</small>
           {view && <small className="md-status-text">{view.failed && <StatusIcon tone="bad" />}{view.line}</small>}
           {!view && card.unavailable && <small className="md-status-text"><StatusIcon tone="bad" />{t(unavailableKey(card.unavailable.code))}</small>}
-          {view?.cause && <span className="md-quiet md-set-cause">{view.cause}</span>}
-          {!view && card.unavailable?.detail && <span className="md-quiet md-set-cause">{card.unavailable.detail}</span>}
+          {view?.cause && <span className="md-quiet md-set-cause" title={view.cause}>{view.cause}</span>}
+          {!view && card.unavailable?.detail && <span className="md-quiet md-set-cause" title={card.unavailable.detail}>{card.unavailable.detail}</span>}
           {view?.running && <InstallBar pct={view.pct} />}
           <span className="md-set-acts">
             {view && <InstallButton install={install} view={view} />}

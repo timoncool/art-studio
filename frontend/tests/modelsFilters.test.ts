@@ -138,7 +138,6 @@ it("keeps primary controls outside the scrolling base chips", async () => {
   const row = host.querySelector(".md-filters")!;
   const kind = row.querySelector(`[role="group"][aria-label="${i18n.t("models.kindFilter")}"]`)!;
   const bases = row.querySelector(`[role="group"][aria-label="${i18n.t("models.base")}"]`)!;
-  const chips = bases.querySelector(".md-base-chips")!;
   const manage = bases.querySelector("summary")!;
   const sort = row.querySelector<HTMLSelectElement>(`select[aria-label="${i18n.t("models.sortLabel")}"]`)!;
   const periodSelector = `select[aria-label="${i18n.t("models.periodLabel")}"]`;
@@ -147,21 +146,16 @@ it("keeps primary controls outside the scrolling base chips", async () => {
   const summaryLabels = [...row.querySelectorAll("summary")].map((summary) => summary.textContent);
   expect(manage.textContent).toBe(i18n.t("models.bases.title"));
   expect(summaryLabels).toEqual([
-    i18n.t("models.bases.title"), "Filters", i18n.t("models.presets.title"), i18n.t("models.authors.title", { count: 0 }),
+    i18n.t("models.bases.title"), "Filters", i18n.t("models.presets.title"),
   ]);
-  for (const control of [kind, ...row.querySelectorAll("summary"), sort, period, adult]) {
+  for (const control of [kind, sort, period, adult]) {
     expect(control).not.toBeNull();
-    expect(chips.contains(control)).toBe(false);
   }
 
-  const familyChips = [...chips.querySelectorAll("button")];
+  const familyChips = [...bases.querySelectorAll("button")];
   expect(familyChips.map((chip) => chip.textContent)).toEqual([
-    i18n.t("models.forChosen", { name: model.name }), i18n.t("models.anyBase"), model.name, other.name,
+    i18n.t("models.forChosen", { name: model.name }),
   ]);
-  await act(async () => familyChips[3].click());
-  expect(familyChips[3].getAttribute("aria-pressed")).toBe("true");
-  await act(async () => familyChips[1].click());
-  expect(familyChips[3].getAttribute("aria-pressed")).toBe("false");
   const lora = [...kind.querySelectorAll("button")].find((button) => button.textContent === i18n.t("models.kinds.lora"))!;
   await act(async () => lora.click());
   expect(lora.getAttribute("aria-pressed")).toBe("true");
@@ -180,14 +174,15 @@ it("keeps primary controls outside the scrolling base chips", async () => {
   expect(hubTab.getAttribute("aria-selected")).toBe("true");
   expect(row.querySelector(periodSelector)).toBeNull();
   expect([...row.querySelectorAll("summary")].map((summary) => summary.textContent)).toEqual(summaryLabels);
-  await act(async () => familyChips[3].click());
+  await act(async () => useModels.getState().toggleFamily(other.family));
   expect(useModels.getState().filters[hub.id].families).toEqual([other.family]);
+  expect([...bases.querySelectorAll("button")].some((chip) => chip.textContent === other.name)).toBe(true);
   const management = manage.closest("details")!;
   const offered = [...management.querySelectorAll("label")].find((label) => label.textContent === other.name)!;
   await act(async () => {
     management.open = true;
     offered.querySelector("input")!.click();
   });
-  expect(chips.contains(familyChips[3])).toBe(false);
+  expect([...bases.querySelectorAll("button")].some((chip) => chip.textContent === other.name)).toBe(false);
   expect(useModels.getState().hiddenBases).toContain(other.family);
 });

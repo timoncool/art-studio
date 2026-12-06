@@ -273,10 +273,10 @@ describe("the layouts in the header", () => {
 
   it("shows the layouts as tabs at the top of the section, switches by a click and offers Undo", async () => {
     await mount(LayoutTabs, UndoHost);
-    expect(document.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Layouts");
-    expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("aria-selected"), tab.title])).toEqual([["Create", "true", "Create (Alt+1)"]]);
+    expect(document.querySelector('[role="tablist"]')).toBeNull();
     await set("create.settings", true);
     await act(async () => { useLayouts.getState().saveAs("Wide"); });
+    expect(document.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Layouts");
     expect(tabs().map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["Create", "false"], ["Wide", "true"]]);
     expect(tabs()[1].title).toBe("Wide (Alt+2)");
 
@@ -440,7 +440,7 @@ describe("the Create panel rails", () => {
       const draft = named(en.create.form.presetName) as HTMLInputElement;
       await type(draft, "Unfinished preset");
       expect(task?.getAttribute("aria-label")).toBe(tasks[0].prompt);
-      expect(widths()).toEqual(["344px", "288px"]);
+      expect(widths()).toEqual(["372px", "288px"]);
 
       await click(settingsButton);
       expect(settingsButton?.getAttribute("aria-expanded")).toBe("false");
@@ -452,19 +452,19 @@ describe("the Create panel rails", () => {
       expect(document.querySelector(".cr-panel")).toBe(settings);
       expect(named(en.create.form.presetName)).toBe(draft);
       expect(draft.value).toBe("Unfinished preset");
-      expect(widths()).toEqual(["344px", "288px"]);
+      expect(widths()).toEqual(["372px", "288px"]);
 
       await click(tasksButton);
       expect(tasksButton?.getAttribute("aria-expanded")).toBe("false");
       expect(strip.getAttribute("aria-hidden")).toBe("true");
       expect(getComputedStyle(strip).visibility).toBe("hidden");
       expect(settingsButton?.getAttribute("aria-expanded")).toBe("true");
-      expect(widths()).toEqual(["344px", "0px"]);
+      expect(widths()).toEqual(["372px", "0px"]);
       await click(tasksButton);
       expect(tasksButton?.getAttribute("aria-expanded")).toBe("true");
       expect(document.querySelector(".cr-strip")).toBe(strip);
       expect(strip.querySelector('[aria-current="true"]')).toBe(task);
-      expect(widths()).toEqual(["344px", "288px"]);
+      expect(widths()).toEqual(["372px", "288px"]);
 
       await click(helpButton);
       expect(helpButton?.getAttribute("aria-expanded")).toBe("true");
@@ -472,7 +472,7 @@ describe("the Create panel rails", () => {
       await click(helpButton);
       expect(helpButton?.getAttribute("aria-expanded")).toBe("false");
       expect(document.querySelector("[data-help-panel]")).toBeNull();
-      expect(widths()).toEqual(["344px", "288px"]);
+      expect(widths()).toEqual(["372px", "288px"]);
     } finally {
       width.mockRestore();
     }
@@ -866,25 +866,22 @@ describe("the rail of sections", () => {
     expect(useStore.getState().section).toBe("models");
   });
 
-  it("ends with the Assistant under the Queue, in words or as an icon, opening the agent's settings", async () => {
-    const asked: string[] = [];
-    const listen = (event: Event) => asked.push((event as CustomEvent<string>).detail);
-    window.addEventListener("art:open-settings", listen);
-    try {
-      await mount(Rail);
-      const items = () => Array.from(document.querySelectorAll("nav > button, nav > span > button")).map((button) => button.getAttribute("data-rail-item") ?? button.textContent);
-      const assistant = () => document.querySelector('[data-rail-item="assistant"]');
-      expect(items().slice(-3)).toEqual(["Queue", "assistant", ""]);
-      expect(assistant()?.textContent).toBe("Assistant");
-      const section = useStore.getState().section;
-      await click(assistant());
-      expect(asked).toEqual(["agent"]);
-      expect(useStore.getState().section).toBe(section);
-      await act(async () => { useFrame.getState().setWidth(1280); });
-      expect(assistant()?.textContent).toBe("");
-      expect(assistant()?.getAttribute("aria-label")).toBe("Assistant");
-    } finally {
-      window.removeEventListener("art:open-settings", listen);
-    }
+  it("ends with the Assistant under the Queue, in words or as an icon, toggling the assistant panel", async () => {
+    const { useAssistantStore } = await import("../src/lib/assistant");
+    useAssistantStore.setState({ open: false });
+    await mount(Rail);
+    const items = () => Array.from(document.querySelectorAll("nav > button, nav > span > button")).map((button) => button.getAttribute("data-rail-item") ?? button.textContent);
+    const assistant = () => document.querySelector('[data-rail-item="assistant"]');
+    expect(items().slice(-3)).toEqual(["Queue", "assistant", ""]);
+    expect(assistant()?.textContent).toBe("Assistant");
+    const section = useStore.getState().section;
+    await click(assistant());
+    expect(useAssistantStore.getState().open).toBe(true);
+    expect(useStore.getState().section).toBe(section);
+    await click(assistant());
+    expect(useAssistantStore.getState().open).toBe(false);
+    await act(async () => { useFrame.getState().setWidth(1280); });
+    expect(assistant()?.textContent).toBe("");
+    expect(assistant()?.getAttribute("aria-label")).toBe("Assistant");
   });
 });

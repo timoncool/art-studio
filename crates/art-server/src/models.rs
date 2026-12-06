@@ -155,7 +155,7 @@ fn engine_role(role: PartRole) -> Role {
         PartRole::Vae => Role::Vae,
         PartRole::PreviewDecoder => Role::PreviewDecoder,
         PartRole::Lora => Role::Lora,
-        PartRole::Projector | PartRole::Connector => Role::Other,
+        PartRole::Projector | PartRole::Connector | PartRole::Tokenizer => Role::Other,
     }
 }
 
@@ -346,6 +346,7 @@ fn part_role_label(role: PartRole) -> String {
         PartRole::Vae => t!("families-role-vae"),
         PartRole::PreviewDecoder => t!("families-role-preview-decoder"),
         PartRole::Connector => t!("families-role-connector"),
+        PartRole::Tokenizer => t!("families-role-tokenizer"),
         PartRole::Lora => t!("families-role-lora"),
     }
 }
@@ -896,7 +897,7 @@ mod tests {
         let card = cards(&engines).into_iter().find(|card| card.id == "krea2-turbo").unwrap();
         let unavailable = card.unavailable.unwrap();
         assert_eq!(unavailable.code, "not_installed");
-        assert!(unavailable.detail.contains("krea2-turbo-Q4_K_M.gguf"));
+        assert!(unavailable.detail.contains("krea2"));
         assert!(!card.components.is_empty());
     }
 

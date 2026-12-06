@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Actions from "../src/components/create/Actions";
 import Composer from "../src/components/create/Composer";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
 import { shownOf } from "../src/components/create/taskViews";
@@ -20,7 +21,7 @@ const model: ModelCard = {
   unavailable: null, components: [],
   caps: {
     create: true, refine: false, mask: "none", edit_by_words: false, references: 0, lora: false,
-    negative_prompt: false, preview: false, cancel: true, upscale: false,
+    negative_prompt: false, preview: false, cancel: true, upscale: true,
   },
   defaults: { width: 512, height: 512, steps: 20, guidance: null, sampler: null, scheduler: null },
   size: { min_side: 256, max_side: 1024, multiple: 8, max_pixels: 1024 * 1024 },
@@ -80,7 +81,10 @@ beforeEach(async () => {
   const i18n = createInstance();
   await i18n.init({ resources: { en: { t: en } }, lng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
   await act(async () => root.render(createElement(I18nextProvider, { i18n },
-    createElement(Composer, { model, task: sourceTask, busy: false, busyPct: null }))));
+    createElement("div", null,
+      createElement(Actions, { task: sourceTask, unit: sourceTask.units[0] }),
+      createElement(Composer, { model, task: sourceTask, busy: false, busyPct: null }),
+    ))));
 });
 
 afterEach(() => {
@@ -100,7 +104,7 @@ describe("Upscale from the Composer", () => {
     });
     const trigger = button(en.create.upscale);
     await act(async () => trigger.click());
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(useCreate.getState().mode).toBe("upscale");
     expect(read).toHaveBeenCalledExactlyOnceWith(sourceWork.id);
     const openDialog = dialog()!;
     expect(document.activeElement).toBe(openDialog);
@@ -108,9 +112,7 @@ describe("Upscale from the Composer", () => {
 
     act(() => {
       setCurrentProjectId(secondProject);
-      useCreate.getState().select(otherTask.id);
     });
-    expect(shownOf(useCreate.getState()).unit?.work).toBe("other-work");
     expect(dialog()).toBe(openDialog);
     expect(read).toHaveBeenCalledTimes(1);
 
@@ -122,11 +124,17 @@ describe("Upscale from the Composer", () => {
       operation: "upscale", source: sourceWork.id, project: firstProject,
       units: [{ status: "queued", size: { width: 1024, height: 768 } }],
     });
+    expect(dialog()).toBeNull();
+    await act(nextPaint);
+    expect(document.activeElement).toBe(host.querySelector("textarea"));
+
+    await act(async () => button(en.create.upscale).click());
+    expect(dialog()).not.toBeNull();
+    act(() => {
+      useCreate.getState().select(otherTask.id);
+    });
     expect(shownOf(useCreate.getState()).unit?.work).toBe("other-work");
     expect(dialog()).toBeNull();
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    await act(nextPaint);
-    expect(document.activeElement).toBe(trigger);
   });
 
   it("opens the compact Fast panel from the result action with the restored multiplier", async () => {

@@ -2,9 +2,12 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useTranslation } from "react-i18next";
 import { Download, FolderOpen, Loader2, PanelRight, Scan, Undo2, X } from "lucide-react";
 import { named } from "../../lib/a11y";
+import { useCommands } from "../../lib/commands";
 import { isPaletteOpen, isRecording, pressed, useKeymap, withKey } from "../../lib/keyStore";
 import { modalOpen } from "../../lib/modal";
 import { typingIn } from "../../lib/shortcuts";
+import { Tip } from "../Hint";
+import { useCreate, type TaskView } from "../create/createStore";
 import { currentProjectId } from "../projects/current";
 import CanvasLayers from "./CanvasLayers";
 import CanvasSurface, { type SurfaceApi } from "./CanvasSurface";
@@ -15,6 +18,18 @@ import { canCheckoutHistory, checkoutHistory, historyTarget } from "./historyRow
 import type { CanvasAddonProps, CanvasHost, CompositeSourceHead } from "./canvasTypes";
 import { pngSha256 } from "./generatedLayer";
 import "./canvas.css";
+
+const isRawHash = (value: string) => /^[0-9a-f]{16,}$/i.test(value.trim());
+
+function displayCanvasName(name: string, sourceWork: string | null, tasks: TaskView[], fallback: string): string {
+  if (!isRawHash(name)) return name;
+  if (sourceWork) {
+    const owner = tasks.find((task) => task.units.some((unit) => unit.work === sourceWork));
+    const prompt = owner?.prompt.trim();
+    if (prompt) return prompt.length > 28 ? `${prompt.slice(0, 27)}…` : prompt;
+  }
+  return fallback;
+}
 
 const addons = Object.entries(import.meta.glob<ComponentType<CanvasAddonProps>>(
   ["./tools/ToolsRail.tsx", "./region/RegionTools.tsx", "./adjust/AdjustTools.tsx", "../upscale/CanvasDetail.tsx"],
@@ -419,27 +434,43 @@ export default function CanvasWorkspace() {
   const saveProblem = tab?.strokeProblem ?? tab?.problem;
   const exportBlocked = !!tab && (tab.painting || tab.transitioning || !!tab.pendingStroke);
   const discoveryFailure = !state.tools && !state.openProblem ? state.discoveryProblem : null;
-  if (!ready && !state.order.length && !state.opening && !state.openProblem && !discoveryFailure) return null;
+  const tasks = useCreate((s) => s.tasks);
+  useCommands("canvas-open", ready ? [{
+    id: "canvas.openOra",
+    label: t("canvas.tabs.openOra"),
+    group: t("canvas.title"),
+    run: () => input.current?.click(),
+  }] : []);
+  const fileInput = ready ? (
+    <input hidden ref={input} type="file" accept=".ora,image/openraster" onChange={(event) => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (file) void state.openOra(file, currentProjectId(), file.name);
+    }} />
+  ) : null;
+  if (!tab && !state.order.length && !state.opening && !state.openProblem && !discoveryFailure) return fileInput;
   return (
     <section ref={workspace} tabIndex={tab ? -1 : undefined} className={tab || state.opening ? "cv-workspace" : "cv-entry"}
       data-key-area="canvas" aria-label={t("canvas.title")} onKeyDown={keys} onClick={(event) => preserveCheckoutFocus(event.target)}>
+      {fileInput}
       <div className="cv-tabs-bar">
         {state.order.length > 0 && <button type="button" className="cr-chip cr-small" aria-pressed={!tab && !state.opening}
           onClick={() => { setConfirmation(null); state.deactivate(); }}>{t("canvas.returnToPreview")}</button>}
         {state.order.length > 0 && <div className="cv-tabs" role="tablist" aria-label={t("canvas.tabs.label")}>
           {state.order.map((key, index) => {
             const item = state.tabs[key];
+            const tabTitle = displayCanvasName(item.doc.name, item.doc.sourceWork, tasks, t("canvas.untitled"));
             return (
               <div key={key} className="cv-tab-item" data-current={key === state.active} role="presentation">
                 <button type="button" role="tab" id={`${id}-tab-${index}`} aria-controls={key === state.active ? `${id}-panel` : undefined}
                   aria-selected={key === state.active} className="cv-tab" onClick={() => pickTab(key)}>
-                  <span>{item.doc.name}</span>
+                  <span>{tabTitle}</span>
                   {(item.busy || item.saving) && <Loader2 size={13} className="cv-spinner" role="img" aria-label={t("canvas.working")} />}
                   {(item.generation !== item.saved || item.pendingStroke) && <span className="cv-dirty" role="img" aria-label={t("canvas.unsaved")} />}
                 </button>
                 <button type="button" className="cv-icon" disabled={item.busy || item.painting || item.transitioning}
                   data-checkout-disables={key === state.active ? "" : undefined}
-                  {...named(t("canvas.tabs.close", { name: item.doc.name }))} onClick={() => {
+                  {...named(t("canvas.tabs.close", { name: tabTitle }))} onClick={() => {
                     void state.close(key).then(() => {
                       const live = useCanvas.getState();
                       const blocked = live.tabs[key];
@@ -450,19 +481,20 @@ export default function CanvasWorkspace() {
             );
           })}
         </div>}
-        {ready && <>
-          <input hidden ref={input} type="file" accept=".ora,image/openraster" onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (file) void state.openOra(file, currentProjectId(), file.name);
-          }} />
-          <button type="button" className="cr-chip cr-small" onClick={() => input.current?.click()}>
-            <FolderOpen size={14} />{t("canvas.tabs.openOra")}
-          </button>
-        </>}
-        {tab && state.tools?.has("document_export") && <button type="button" className="cr-chip cr-small" aria-expanded={!!showExport}
-          disabled={exportBlocked} data-checkout-disables=""
-          onClick={() => { setPath(""); setExportFor(showExport ? null : tab.key); }}><Download size={14} />{t("canvas.exportOra")}</button>}
+        {ready && (
+          <Tip text={t("canvas.tabs.openOraHint")}>
+            <button type="button" className="cr-chip cr-small" onClick={() => input.current?.click()}>
+              <FolderOpen size={14} />{t("canvas.tabs.openOra")}
+            </button>
+          </Tip>
+        )}
+        {tab && state.tools?.has("document_export") && (
+          <Tip text={t("canvas.tabs.openOraHint")}>
+            <button type="button" className="cr-chip cr-small" aria-expanded={!!showExport}
+              disabled={exportBlocked} data-checkout-disables=""
+              onClick={() => { setPath(""); setExportFor(showExport ? null : tab.key); }}><Download size={14} />{t("canvas.exportOra")}</button>
+          </Tip>
+        )}
       </div>
       {state.opening && <p className="cv-status" role="status">{t("canvas.opening")}</p>}
       {discoveryFailure && <div className="cv-status" role="alert"><CanvasProblem problem={discoveryFailure} />

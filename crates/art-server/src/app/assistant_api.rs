@@ -1,0 +1,539 @@
+//! HTTP API for the built-in VLM assistant (Qwen3.5-4B / shared Qwen3-VL encoder via llama-server,
+//! OpenRouter, external OpenAI-compatible server, or connected MCP agent).
+
+use std::convert::Infallible;
+use std::io::Cursor;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json, Router};
+use base64::Engine as _;
+use futures_util::stream::Stream;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tokio::sync::mpsc;
+
+use super::assistant_runtime::{
+    active_runtime_binary, discover_shared_encoders, preferred_runtime_backend, resolve_local_model, AssistantConfig,
+    DEDICATED_MODELS, RUNTIME_BUNDLES,
+};
+use super::tools;
+use crate::platform::credentials;
+use crate::AppState;
+
+const MAX_TOOL_TURNS: usize = 16;
+
+fn err_resp(status: StatusCode, code: &str, detail: impl Into<String>) -> Response {
+    (status, Json(json!({ "error": code, "detail": detail.into() }))).into_response()
+}
+
+pub async fn status(State(state): State<AppState>) -> Json<Value> {
+    let cfg = AssistantConfig::load(&state.models_root);
+    let runtime_installed = active_runtime_binary(&state.models_root, &cfg.runtime_backend);
+    let shared = discover_shared_encoders(&state.models_root);
+    let resolved = resolve_local_model(&state.models_root, &cfg.model_id);
+    let running = state.assistant.running_info().await;
+    let download = state.assistant.download_status();
+
+    let dedicated: Vec<Value> = DEDICATED_MODELS
+        .iter()
+        .map(|m| {
+            let model_ok = state.models_root.join(m.model.rel_path).is_file();
+            let mmproj_ok = state.models_root.join(m.mmproj.rel_path).is_file();
+            json!({
+                "id": m.id,
+                "name": m.name,
+                "vram_gb": m.vram_gb,
+                "uncensored": m.uncensored,
+                "vision": m.vision,
+                "default": m.default_pick,
+                "bytes": m.model.bytes + m.mmproj.bytes,
+                "installed": model_ok && mmproj_ok,
+            })
+        })
+        .collect();
+
+    let runtimes: Vec<Value> = RUNTIME_BUNDLES
+        .iter()
+        .map(|b| {
+            let installed = super::assistant_runtime::runtime_binary_path(&state.models_root, b.backend).is_some();
+            let bytes: u64 = b.archives.iter().map(|a| a.bytes).sum();
+            json!({
+                "backend": b.backend,
+                "label": b.label,
+                "bytes": bytes,
+                "installed": installed,
+                "preferred": b.backend == preferred_runtime_backend(),
+            })
+        })
+        .collect();
+
+    let shared_json: Vec<Value> = shared
+        .iter()
+        .map(|s| json!({ "id": s.id, "name": s.name, "vision": s.vision, "bytes": s.bytes }))
+        .collect();
+
+    Json(json!({
+        "config": cfg,
+        "runtime_installed": runtime_installed.as_ref().map(|(b, _)| *b),
+        "preferred_backend": preferred_runtime_backend(),
+        "resolved_model": resolved.as_ref().map(|m| json!({ "id": m.id, "label": m.label, "vision": m.mmproj_path.is_some() })),
+        "running": running.map(|(model_id, backend, vision)| json!({ "model_id": model_id, "backend": backend, "vision": vision })),
+        "download": download,
+        "models": dedicated,
+        "shared_encoders": shared_json,
+        "runtimes": runtimes,
+        "agent_connected": tools::agent_present(),
+        "has_openrouter_key": credentials::openrouter_source().is_some(),
+    }))
+}
+
+pub async fn update_settings(State(state): State<AppState>, Json(patch): Json<Value>) -> Response {
+    let mut cfg = AssistantConfig::load(&state.models_root);
+    if let Some(p) = patch.get("provider").and_then(Value::as_str) {
+        if !matches!(p, "local" | "agent" | "openrouter" | "external") {
+            return err_resp(StatusCode::BAD_REQUEST, "bad_provider", format!("Unknown provider: {p}"));
+        }
+        cfg.provider = p.into();
+    }
+    if let Some(m) = patch.get("model_id").and_then(Value::as_str) {
+        cfg.model_id = m.trim().into();
+    }
+    if let Some(b) = patch.get("runtime_backend").and_then(Value::as_str) {
+        cfg.runtime_backend = b.trim().into();
+    }
+    if let Some(u) = patch.get("external_url").and_then(Value::as_str) {
+        cfg.external_url = u.trim().into();
+    }
+    if let Some(m) = patch.get("external_model").and_then(Value::as_str) {
+        cfg.external_model = m.trim().into();
+    }
+    if let Some(m) = patch.get("openrouter_model").and_then(Value::as_str) {
+        cfg.openrouter_model = m.trim().into();
+    }
+    if let Err(e) = cfg.save(&state.models_root) {
+        return err_resp(StatusCode::INTERNAL_SERVER_ERROR, "save_failed", e);
+    }
+    status(State(state)).await.into_response()
+}
+
+#[derive(Deserialize)]
+pub struct DownloadReq {
+    #[serde(default)]
+    pub backend: Option<String>,
+    #[serde(default)]
+    pub model_id: Option<String>,
+}
+
+pub async fn start_download(State(state): State<AppState>, Json(body): Json<DownloadReq>) -> Response {
+    match state.assistant.start_download(state.models_root.clone(), body.backend, body.model_id) {
+        Ok(()) => Json(json!({ "started": true, "download": state.assistant.download_status() })).into_response(),
+        Err(e) => err_resp(StatusCode::CONFLICT, "download_refused", e),
+    }
+}
+
+pub async fn stop_runtime(State(state): State<AppState>) -> Json<Value> {
+    state.assistant.stop().await;
+    Json(json!({ "stopped": true }))
+}
+
+// ---------------------------------------------------------------- vision helper
+
+fn work_to_data_url(state: &AppState, work_id: &str) -> Result<String, String> {
+    let path = state.library.image(work_id).map_err(|e| format!("work {work_id}: {e}"))?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let img = image::load_from_memory(&bytes).map_err(|e| format!("decode image: {e}"))?;
+    let resized = if img.width() > 1024 || img.height() > 1024 {
+        img.resize(1024, 1024, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let mut out = Cursor::new(Vec::new());
+    resized
+        .to_rgb8()
+        .write_to(&mut out, image::ImageFormat::Jpeg)
+        .map_err(|e| format!("encode jpeg: {e}"))?;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(out.into_inner());
+    Ok(format!("data:image/jpeg;base64,{b64}"))
+}
+
+fn strip_thinking(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    while let Some(start) = s.find("<think>") {
+        if let Some(end) = s[start..].find("</think>") {
+            s.replace_range(start..start + end + "</think>".len(), "");
+        } else {
+            s.truncate(start);
+            break;
+        }
+    }
+    s.trim().to_string()
+}
+
+struct Endpoint {
+    url: String,
+    api_key: Option<String>,
+    model: String,
+    is_local: bool,
+}
+
+async fn resolve_endpoint(state: &AppState, cfg: &AssistantConfig, need_vision: bool) -> Result<Endpoint, String> {
+    match cfg.provider.as_str() {
+        "local" => {
+            let (base, _label, _vis) = state.assistant.ensure_running(&state.repo_root, &state.models_root, cfg, need_vision).await?;
+            Ok(Endpoint { url: format!("{}/v1/chat/completions", base.trim_end_matches('/')), api_key: None, model: "local".into(), is_local: true })
+        }
+        "openrouter" => {
+            let (key, _) = credentials::openrouter_api_key().ok_or("OpenRouter API key is not configured.")?;
+            let model = if cfg.openrouter_model.trim().is_empty() {
+                super::assistant_runtime::DEFAULT_OPENROUTER_MODEL.into()
+            } else {
+                cfg.openrouter_model.clone()
+            };
+            Ok(Endpoint { url: "https://openrouter.ai/api/v1/chat/completions".into(), api_key: Some(key), model, is_local: false })
+        }
+        "external" => {
+            let base = cfg.external_url.trim().trim_end_matches('/');
+            if base.is_empty() {
+                return Err("External server URL is empty.".into());
+            }
+            let url = if base.ends_with("/chat/completions") { base.to_string() } else { format!("{base}/chat/completions") };
+            let model = if cfg.external_model.trim().is_empty() { "default".into() } else { cfg.external_model.clone() };
+            Ok(Endpoint { url, api_key: None, model, is_local: false })
+        }
+        other => Err(format!("Unsupported provider: {other}")),
+    }
+}
+
+async fn call_chat_completion(endpoint: &Endpoint, payload: Value) -> Result<Value, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(180))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut req = client.post(&endpoint.url).json(&payload);
+    if let Some(key) = &endpoint.api_key {
+        req = req.bearer_auth(key);
+    }
+    let resp = req.send().await.map_err(|e| format!("LLM request failed: {e}"))?;
+    let status = resp.status();
+    let text = resp.text().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!("LLM HTTP {}: {}", status.as_u16(), text.chars().take(400).collect::<String>()));
+    }
+    serde_json::from_str(&text).map_err(|e| format!("Invalid LLM JSON: {e}"))
+}
+
+// ---------------------------------------------------------------- quick actions (improve / translate / describe / tags)
+
+#[derive(Deserialize)]
+pub struct ActionReq {
+    /// `improve`, `translate`, `describe`, or `tags`.
+    pub action: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub work_id: Option<String>,
+    #[serde(default)]
+    pub image_data_url: Option<String>,
+    #[serde(default)]
+    pub style_hint: Option<String>,
+}
+
+pub async fn action(State(state): State<AppState>, Json(body): Json<ActionReq>) -> Response {
+    let cfg = AssistantConfig::load(&state.models_root);
+    let need_vision = matches!(body.action.as_str(), "describe" | "tags");
+    let (system_prompt, user_text) = match body.action.as_str() {
+        "translate" => (
+            "You translate image generation prompts from any language into crisp, natural English suitable for modern diffusion models (FLUX, Qwen-Image, Z-Image, MOSS). Keep every subject, style, camera, lighting and composition detail intact. Return ONLY the translated English prompt — no quotes, no commentary, no markdown.",
+            body.text.trim().to_string(),
+        ),
+        "improve" => (
+            "You are an expert prompt writer for modern diffusion models (FLUX, Qwen-Image, Z-Image, MiniMax, MOSS). Rewrite and enrich the user's idea into one vivid, concrete English prompt (40-110 words): subject, pose/action, environment, lighting, lens/framing, color palette, texture. Translate to English if written in another language. Avoid empty buzzwords like 'masterpiece, 8k, best quality'. Return ONLY the final prompt text.",
+            match body.style_hint.as_deref().filter(|s| !s.trim().is_empty()) {
+                Some(hint) => format!("{}\nStyle hint: {hint}", body.text.trim()),
+                None => body.text.trim().to_string(),
+            },
+        ),
+        "describe" => (
+            "You are an expert image-to-prompt reverse engineer. Look closely at the image and write one detailed, accurate English prompt (50-120 words) that recreates this scene: subject, appearance, clothing/pose, setting, lighting, composition, camera angle, medium/style, and color palette. Be completely objective and literal. Return ONLY the prompt text.",
+            if body.text.trim().is_empty() { "Describe this image as a generation prompt.".into() } else { body.text.trim().to_string() },
+        ),
+        "tags" => (
+            "You are an objective image tagger. Inspect the image and output 15-30 concise, comma-separated lowercase English visual tags covering subject, pose, clothing/details, setting, lighting, composition, colors, and art style. Return ONLY the comma-separated tags with no prefix or explanation.",
+            if body.text.trim().is_empty() { "Tag this image.".into() } else { body.text.trim().to_string() },
+        ),
+        other => return err_resp(StatusCode::BAD_REQUEST, "bad_action", format!("Unknown action: {other}")),
+    };
+
+    if !need_vision && user_text.is_empty() {
+        return err_resp(StatusCode::BAD_REQUEST, "empty_text", "Prompt text is empty.");
+    }
+
+    let image_url = if let Some(url) = body.image_data_url.clone().filter(|u| u.starts_with("data:image/")) {
+        Some(url)
+    } else if let Some(wid) = body.work_id.as_deref().filter(|w| !w.is_empty()) {
+        match work_to_data_url(&state, wid) {
+            Ok(u) => Some(u),
+            Err(e) => return err_resp(StatusCode::BAD_REQUEST, "image_failed", e),
+        }
+    } else {
+        None
+    };
+
+    if need_vision && image_url.is_none() {
+        return err_resp(StatusCode::BAD_REQUEST, "image_required", "Attach a work_id or image_data_url for vision actions.");
+    }
+
+    if cfg.provider == "agent" {
+        let q = json!({
+            "kind": "studio_model",
+            "action": body.action,
+            "instructions": system_prompt,
+            "request": user_text,
+            "work_id": body.work_id,
+            "has_image": image_url.is_some(),
+        });
+        return match tools::ask_agent_model(q).await {
+            Ok(ans) => Json(json!({ "text": strip_thinking(&ans), "provider": "agent" })).into_response(),
+            Err(e) => err_resp(StatusCode::CONFLICT, "agent_failed", e),
+        };
+    }
+
+    let endpoint = match resolve_endpoint(&state, &cfg, image_url.is_some()).await {
+        Ok(ep) => ep,
+        Err(e) => return err_resp(StatusCode::SERVICE_UNAVAILABLE, "assistant_unavailable", e),
+    };
+
+    let user_content = if let Some(img) = image_url {
+        json!([
+            { "type": "image_url", "image_url": { "url": img } },
+            { "type": "text", "text": user_text }
+        ])
+    } else {
+        json!(user_text)
+    };
+
+    let mut payload = json!({
+        "model": endpoint.model,
+        "messages": [
+            { "role": "system", "content": system_prompt },
+            { "role": "user", "content": user_content }
+        ],
+        "temperature": 0.4,
+        "max_tokens": 512,
+    });
+    if endpoint.is_local {
+        payload["chat_template_kwargs"] = json!({ "enable_thinking": false });
+    }
+
+    match call_chat_completion(&endpoint, payload).await {
+        Ok(resp) => {
+            let content = resp.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or_default();
+            Json(json!({ "text": strip_thinking(content), "provider": cfg.provider })).into_response()
+        }
+        Err(e) => err_resp(StatusCode::BAD_GATEWAY, "llm_failed", e),
+    }
+}
+
+// ---------------------------------------------------------------- SSE chat + tool loop
+
+#[derive(Deserialize)]
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Deserialize)]
+pub struct ChatReq {
+    pub messages: Vec<ChatMessage>,
+    #[serde(default)]
+    pub work_id: Option<String>,
+    #[serde(default)]
+    pub image_data_url: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+fn assistant_system_prompt(language: Option<&str>) -> String {
+    let lang = language.unwrap_or("en");
+    format!(
+        "You are the built-in VLM assistant of Art Studio, a local image generation and editing studio. \
+         You can inspect images, improve/translate prompts into English for image models, tag works, and operate \
+         Art Studio directly through its tools (image_create, image_models, works_list, work_get, work_image, \
+         studio_status, studio_wait, prompts, styles, projects). Be concise, practical, and reply in language '{lang}' \
+         (while writing actual image generation prompts in English unless asked otherwise). \
+         Inspect current state before making big changes.\n\n{}",
+        tools::SKILL()
+    )
+}
+
+async fn send_ev(tx: &mpsc::Sender<Value>, ev: Value) -> bool {
+    tx.send(ev).await.is_ok()
+}
+
+pub async fn chat(
+    Extension(state): Extension<AppState>,
+    Extension(mcp_api): Extension<Router>,
+    Json(body): Json<ChatReq>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let (tx, mut rx) = mpsc::channel::<Value>(64);
+    tokio::spawn(async move {
+        let cfg = AssistantConfig::load(&state.models_root);
+        let image_url = if let Some(u) = body.image_data_url.clone().filter(|u| u.starts_with("data:image/")) {
+            Some(u)
+        } else if let Some(wid) = body.work_id.as_deref().filter(|w| !w.is_empty()) {
+            match work_to_data_url(&state, wid) {
+                Ok(u) => Some(u),
+                Err(e) => {
+                    let _ = send_ev(&tx, json!({ "type": "error", "message": e })).await;
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+
+        if cfg.provider == "agent" {
+            let history: Vec<String> = body
+                .messages
+                .iter()
+                .filter(|m| !m.content.trim().is_empty())
+                .map(|m| format!("{}: {}", m.role, m.content.trim()))
+                .collect();
+            let asked = history.last().cloned().unwrap_or_default();
+            let q = json!({
+                "kind": "chat",
+                "instructions": format!(
+                    "The user wrote to you in Art Studio's Assistant panel. Use Art Studio's MCP tools to fulfill the request (the panel shows each tool call live), then reply concisely in language '{}'.",
+                    body.language.as_deref().unwrap_or("en")
+                ),
+                "request": asked,
+                "context": history,
+                "work_id": body.work_id,
+            });
+            let _follow = tools::follow_agent_steps(tx.clone());
+            let answered = tokio::select! {
+                ans = tools::ask_agent(q) => ans,
+                _ = tx.closed() => return,
+            };
+            drop(_follow);
+            match answered {
+                Ok(text) => {
+                    let _ = send_ev(&tx, json!({ "type": "text", "text": text })).await;
+                    let _ = send_ev(&tx, json!({ "type": "done" })).await;
+                }
+                Err(e) => {
+                    let _ = send_ev(&tx, json!({ "type": "error", "message": e })).await;
+                }
+            }
+            return;
+        }
+
+        let endpoint = match resolve_endpoint(&state, &cfg, image_url.is_some()).await {
+            Ok(ep) => ep,
+            Err(e) => {
+                let _ = send_ev(&tx, json!({ "type": "error", "message": e })).await;
+                return;
+            }
+        };
+
+        let mut messages = vec![json!({ "role": "system", "content": assistant_system_prompt(body.language.as_deref()) })];
+        let last_user_idx = body.messages.iter().rposition(|m| m.role == "user");
+        for (idx, m) in body.messages.iter().enumerate() {
+            if !matches!(m.role.as_str(), "user" | "assistant") || m.content.trim().is_empty() {
+                continue;
+            }
+            if Some(idx) == last_user_idx {
+                if let Some(ref img) = image_url {
+                    let mut note = m.content.clone();
+                    if let Some(wid) = body.work_id.as_deref() {
+                        note.push_str(&format!("\n[Attached library work_id: {wid}]"));
+                    }
+                    messages.push(json!({
+                        "role": "user",
+                        "content": [
+                            { "type": "image_url", "image_url": { "url": img } },
+                            { "type": "text", "text": note }
+                        ]
+                    }));
+                    continue;
+                }
+            }
+            messages.push(json!({ "role": m.role, "content": m.content }));
+        }
+
+        let tool_defs = tools::chat_tools();
+        tools::with_api(mcp_api, async {
+            for _ in 0..MAX_TOOL_TURNS {
+                if tx.is_closed() {
+                    return;
+                }
+                let mut payload = json!({
+                    "model": endpoint.model,
+                    "messages": messages,
+                    "tools": tool_defs,
+                    "tool_choice": "auto",
+                    "temperature": 0.4,
+                    "max_tokens": 1024,
+                });
+                if endpoint.is_local {
+                    payload["chat_template_kwargs"] = json!({ "enable_thinking": false });
+                }
+                let resp = match call_chat_completion(&endpoint, payload).await {
+                    Ok(r) => r,
+                    Err(e) => {
+                        let _ = send_ev(&tx, json!({ "type": "error", "message": e })).await;
+                        return;
+                    }
+                };
+                let Some(msg) = resp.pointer("/choices/0/message").cloned() else {
+                    let _ = send_ev(&tx, json!({ "type": "error", "message": "Empty response from model." })).await;
+                    return;
+                };
+                let tool_calls = msg.get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default();
+                let content = msg.get("content").and_then(Value::as_str).map(strip_thinking).unwrap_or_default();
+                if tool_calls.is_empty() {
+                    if !content.is_empty() {
+                        let _ = send_ev(&tx, json!({ "type": "text", "text": content })).await;
+                    }
+                    let _ = send_ev(&tx, json!({ "type": "done" })).await;
+                    return;
+                }
+                messages.push(msg);
+                for (i, call) in tool_calls.iter().enumerate() {
+                    let call_id = call.get("id").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("call_{i}"));
+                    let name = call.pointer("/function/name").and_then(Value::as_str).unwrap_or_default().to_string();
+                    let raw_args = call.pointer("/function/arguments").and_then(Value::as_str).unwrap_or("{}");
+                    let args: Value = serde_json::from_str(raw_args).unwrap_or_else(|_| json!({}));
+                    let _ = send_ev(&tx, json!({ "type": "tool_start", "id": call_id, "name": name })).await;
+                    let result = tools::run_for_assistant(&name, &args).await;
+                    let (ok, summary, tool_text) = match result {
+                        Ok(tools::Answer::Json(v)) | Ok(tools::Answer::Window(v)) => {
+                            let s = tools::cut(v.to_string());
+                            (true, s.chars().take(120).collect::<String>(), s)
+                        }
+                        Ok(tools::Answer::Text(t)) => {
+                            let s = tools::cut(t);
+                            (true, s.chars().take(120).collect::<String>(), s)
+                        }
+                        Ok(tools::Answer::Image { text, .. }) => (true, text.clone(), text),
+                        Err(e) => (false, e.chars().take(120).collect::<String>(), format!("Error: {e}")),
+                    };
+                    let _ = send_ev(&tx, json!({ "type": "tool_end", "id": call_id, "name": name, "ok": ok, "summary": summary })).await;
+                    messages.push(json!({ "role": "tool", "tool_call_id": call_id, "content": tool_text }));
+                }
+            }
+            let _ = send_ev(&tx, json!({ "type": "error", "message": "Maximum tool steps reached." })).await;
+        })
+        .await;
+    });
+
+    let stream = async_stream::stream! {
+        while let Some(ev) = rx.recv().await {
+            yield Ok(Event::default().data(ev.to_string()));
+        }
+    };
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}

@@ -31,8 +31,6 @@ sd_result_get_image: unsafe extern "C" fn(*const Outcome, usize) -> *const Tenso
 sd_result_get_generation_info: unsafe extern "C" fn(*const Outcome, usize) -> *const c_char
 sd_result_free: unsafe extern "C" fn(*mut Outcome)
 sd_set_log_callback: unsafe extern "C" fn(LogCb, *mut c_void)
-sd_set_generation_progress_callback: unsafe extern "C" fn(*mut Ctx, Option<ProgressCb>, *mut c_void)
-sd_set_preview_callback: unsafe extern "C" fn(Option<PreviewCb>, *const c_char, c_int, bool, bool, *mut c_void) -> c_int
 sd_list_devices: unsafe extern "C" fn(*mut c_char, usize) -> usize
 sd_upscaler_opt_create: unsafe extern "C" fn() -> *mut Opt
 sd_upscale_opt_create: unsafe extern "C" fn() -> *mut Opt
@@ -43,6 +41,9 @@ sd_upscaler_probe_scale: unsafe extern "C" fn(*const c_char) -> c_int
 sd_commit: unsafe extern "C" fn() -> *const c_char
 sd_version: unsafe extern "C" fn() -> *const c_char`;
 export const conditional = 'ggml_backend_load_all_from_path';
+export const progressV2 = 'sd_ctx_set_progress_callback';
+export const progressV1 = Object.freeze(['sd_set_generation_progress_callback', 'sd_set_preview_callback']);
+const allowedDirectLookups = new Set([conditional, progressV2, ...progressV1]);
 const libraryPath = new URL('../crates/art-engine-sdcpp/src/library.rs', import.meta.url);
 const declaration = /^([a-z]\w*)\s*:\s*(.+?)(?:,)?$/;
 
@@ -86,12 +87,15 @@ export function checkSdcppAbi(source) {
         if (!seen.has(name)) errors.push('Missing required export: ' + name);
     }
 
-    const lookups = [...source.matchAll(/\.\s*get\s*\(\s*b"(\w+)\\0"/g)];
+    const lookups = [...source.matchAll(/\.\s*get(?:::<[^>]+>)?\s*\(\s*b"(\w+)\\0"/g)];
     const conditionalCount = lookups.filter(([, name]) => name === conditional).length;
     if (!conditionalCount) errors.push('Missing conditional export: ' + conditional);
     if (conditionalCount > 1) errors.push('Duplicate conditional export: ' + conditional);
     for (const [, name] of lookups) {
-        if (name !== conditional) errors.push('Unexpected direct export lookup: ' + name);
+        if (!allowedDirectLookups.has(name)) errors.push('Unexpected direct export lookup: ' + name);
+    }
+    if (!lookups.some(([, name]) => name === progressV2)) {
+        errors.push('Missing progress export: ' + progressV2);
     }
     if (conditionalCount === 1) {
         const branch = source.match(/let\s+ggml\s*=\s*if\s+ggml_file\.is_file\(\)\s*\{([\s\S]*?)\}\s*else\s*\{\s*None\s*\}/);

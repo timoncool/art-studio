@@ -94,6 +94,10 @@ async function mountForm(root: Root, form: Awaited<ReturnType<typeof openForm>>)
   // The panel starts the LoRA watcher lazily; its asset load changes the section revision.
   await act(async () => { await vi.dynamicImportSettled(); });
   expect(useLora.getState()).toMatchObject({ phase: "ready", error: null, bootError: null });
+  const advGroup = document.querySelector<HTMLButtonElement>("button.cr-adv-toggle");
+  if (advGroup && advGroup.getAttribute("aria-expanded") !== "true") {
+    act(() => advGroup.click());
+  }
 }
 
 const planned = () => act(async () => { await vi.advanceTimersByTimeAsync(320); });
@@ -108,6 +112,8 @@ function enter(input: HTMLInputElement, isComposing = false) {
 }
 
 async function openAdvanced(host: HTMLElement) {
+  const advGroup = host.querySelector<HTMLButtonElement>("button.cr-adv-toggle");
+  if (advGroup && advGroup.getAttribute("aria-expanded") !== "true") act(() => advGroup.click());
   const button = [...host.querySelectorAll<HTMLButtonElement>(".cr-layer")].find((row) => row.textContent?.includes(en.create.form.advanced))!;
   await act(async () => button.click());
 }

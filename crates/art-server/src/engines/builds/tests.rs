@@ -24,13 +24,23 @@ fn every_engine_build_of_the_manifest_is_of_a_release_the_adapter_accepts() {
         assert_eq!(
             builds.iter().map(|build| (build.component, build.backend, build.dir)).collect::<Vec<_>>(),
             [
+                ("sd-engine-cuda13", BackendId::Cuda13, "models/engine/sd-cuda13"),
                 ("sd-engine-cuda12", BackendId::Cuda12, crate::engines::registry::SDCPP_CUDA12_DIR),
                 ("sd-engine-vulkan", BackendId::Vulkan, SDCPP_VULKAN_DIR),
                 ("sd-engine-cpu", BackendId::Cpu, "models/engine/sd-cpu"),
             ],
-            "the shipped catalogue's builds, CUDA first"
+            "the shipped catalogue's builds, CUDA 13 first"
         );
-        assert_eq!(builds[0].beside, ["models/cuda12-runtime"]);
+        assert_eq!(builds[0].beside, ["models/cuda13-runtime"]);
+        assert_eq!(builds[1].beside, ["models/cuda12-runtime"]);
+    } else if cfg!(target_os = "macos") {
+        assert_eq!(
+            builds.iter().map(|build| (build.component, build.backend, build.dir)).collect::<Vec<_>>(),
+            [
+                ("sd-engine-metal", BackendId::Metal, "models/engine/sd-metal"),
+            ],
+            "the shipped catalogue's macOS Metal build"
+        );
     }
     for build in builds {
         let component = crate::setup::manifest().into_iter().find(|c| c.id == build.component).unwrap_or_else(|| panic!("{} is not in the manifest", build.component));
@@ -93,7 +103,7 @@ fn local_bundle_requires_the_requested_identity_and_pinned_bytes() {
     assert_eq!(evaluate(BundleSelection { platform: "linux-x86_64", ..request }), Err(Platform));
     assert_eq!(evaluate(BundleSelection { backend: BackendId::Cuda13, ..request }), Err(Backend));
     assert_eq!(evaluate(BundleSelection { version: "fixture-2", ..request }), Err(Version));
-    let unsupported = BundleSelection { protocol: "sdcpp-c-2", ..request };
+    let unsupported = BundleSelection { protocol: "sdcpp-c-99", ..request };
     assert_eq!(evaluate(unsupported), Err(Protocol));
     let unsupported_pin = BundlePin { selection: unsupported, ..WINDOWS_PIN };
     assert_eq!(evaluate_local_bundle(unsupported, &unsupported_pin, &file, CUDA_HOST), Err(Protocol));

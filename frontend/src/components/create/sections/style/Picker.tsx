@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, FilePlus2, ImagePlus, Palette, Pencil, Plus, Search, Star, Upload, X } from "lucide-react";
+import onlinePacks from "../../../../data/online-packs.json";
 import { art, type PromptStyle } from "../../../../lib/art";
 import { useCreate } from "../../createStore";
 import { shownOf } from "../../taskViews";
@@ -14,6 +15,8 @@ import { coverState, listed, toRender } from "./logic";
 import { saveText } from "./save";
 import { useStyle } from "./store";
 import "./style.css";
+
+const STYLE_PACKS = onlinePacks.styles;
 
 function Card({ style, order, model, onEdit, onFavorite }: { style: PromptStyle; order: number; model: string | undefined; onEdit: () => void; onFavorite: () => void }) {
   const { t } = useTranslation();
@@ -76,8 +79,10 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
     useStyle.getState().toggle(made.id);
     return t("prompts.style.fromPictureDone", { name: made.name });
   });
-  const importFile = () => run(async () => {
-    const report = await art.importStyles(path.trim());
+  const importFile = (overrideUrl?: string) => run(async () => {
+    const raw = (overrideUrl ?? path).trim();
+    const isUrl = /^https?:\/\//i.test(raw);
+    const report = await art.importStyles(isUrl ? { url: raw } : raw);
     useVariants.getState().retry();
     return t("prompts.style.imported", { created: report.created.length, skipped: report.skipped.length, failed: report.failed.length });
   });
@@ -135,8 +140,16 @@ export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElem
             <input className="cr-input" value={subject} placeholder={t("prompts.style.subjectPlaceholder")} onChange={(event) => useStyle.getState().setSubject(event.target.value)} />
           </label>
           <div className="st-import">
-            <input className="cr-input mono" value={path} placeholder={t("prompts.style.importPlaceholder")} aria-label={t("prompts.style.importPlaceholder")} onChange={(event) => setPath(event.target.value)} />
+            <input className="cr-input mono" value={path} placeholder={t("prompts.style.importUrlOrPathPlaceholder")} aria-label={t("prompts.style.importUrlOrPathPlaceholder")} onChange={(event) => setPath(event.target.value)} />
             <button type="button" className="cr-chip cr-small" disabled={path.trim() === ""} onClick={() => void importFile()}><Upload size={14} />{t("prompts.style.import")}</button>
+          </div>
+          <div className="st-acts">
+            <span className="st-muted">{t("prompts.style.packsTitle")}:</span>
+            {STYLE_PACKS.map((pack) => (
+              <button key={pack.url} type="button" className="cr-chip cr-small" onClick={() => void importFile(pack.url)}>
+                <Download size={14} />{pack.label}
+              </button>
+            ))}
           </div>
           <div className="st-acts">
             {(["csv", "json"] as const).map((format) => (

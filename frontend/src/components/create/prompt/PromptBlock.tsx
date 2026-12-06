@@ -1,8 +1,11 @@
 import { lazy, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleHelp, Dices, Eraser, Eye, History, Library, Palette, ScanSearch, Shuffle, Tag } from "lucide-react";
+import { CircleHelp, Dices, Eraser, Eye, History, Library, Loader2, MoreHorizontal, Palette, ScanSearch, Shuffle, Wand2 } from "lucide-react";
 import { art, type ModelCard } from "../../../lib/art";
+import { assistantApi, useAssistantStore } from "../../../lib/assistant";
 import { useCommands } from "../../../lib/commands";
+import { modalOpen } from "../../../lib/modal";
+import { Tip } from "../../Hint";
 import LazyPart from "../../LazyPart";
 import { useCreate } from "../createStore";
 import { useStyle } from "../sections/style/store";
@@ -16,6 +19,7 @@ import { replaceWith as replace, takeBack } from "./replace";
 import FrameCard from "./FrameCard";
 import GuidePanel from "./GuidePanel";
 import HistoryPanel from "./HistoryPanel";
+import Popover from "./Popover";
 import PromptField, { PromptBudget } from "./PromptField";
 import { usePromptUi } from "./promptUi";
 import { usePromptHistory } from "../../projects/historyStore";
@@ -30,13 +34,9 @@ const VariantsPanel = lazy(() => import("./VariantsPanel"));
 const WildcardsPanel = lazy(() => import("./WildcardsPanel"));
 
 const EXAMPLES = ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"] as const;
-const LATER = [
-  { id: "triggers", Icon: Tag },
-  { id: "describe", Icon: ScanSearch },
-] as const;
 
 /** The prompt of the Create screen: its toolbar, the box with the syntax and the suggestions, the camera card, "Avoid" and the guide. */
-export default function PromptBlock({ boxRef, onFieldChange, model, mode, value, onChange, placeholder }: {
+export default function PromptBlock({ boxRef, onFieldChange, model, mode, value, onChange, placeholder, showImprove = true }: {
   boxRef: RefObject<HTMLTextAreaElement | null>;
   onFieldChange?: (field: HTMLTextAreaElement | null) => void;
   model: ModelCard | undefined;
@@ -44,6 +44,7 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   value: string;
   onChange: (text: string) => void;
   placeholder: string;
+  showImprove?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const view = usePromptUi((s) => s.view);
@@ -68,10 +69,36 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   const failure = useVariants((s) => (s.asked?.prompt === value ? s.failure : null));
   const wildcardsOpen = useWildcards((s) => s.open);
   const [eyeOpen, setEyeOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [aiBusy, setAiBusy] = useState<"improve" | "describe" | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const describeFile = useRef<HTMLInputElement>(null);
   const stylesButton = useRef<HTMLButtonElement>(null);
   const variantsButton = useRef<HTMLButtonElement>(null);
   const eyeButton = useRef<HTMLButtonElement>(null);
   const wildcardsButton = useRef<HTMLButtonElement>(null);
+  const moreBox = useRef<HTMLSpanElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const hasSyntax = /\{[^}]*\||__[a-zA-Z0-9/_-]+__/.test(value);
+  const showEye = chosenCount > 0 || eyeOpen || hasSyntax;
+  const showVariants = variantsOpen || !!fault || Boolean(badge) || hasSyntax;
+  useEffect(() => {
+    if (!moreOpen) return;
+    const away = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!moreBox.current?.contains(target) && !target?.closest(".pf-more-pop")) setMoreOpen(false);
+    };
+    const esc = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented && !modalOpen()) {
+        event.preventDefault();
+        setMoreOpen(false);
+        moreButton.current?.focus();
+      }
+    };
+    window.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
+  }, [moreOpen]);
   const closeStyles = () => useStyle.getState().close();
   const closeVariants = () => useVariants.getState().setOpen(false);
   const closeEye = () => setEyeOpen(false);
@@ -174,6 +201,29 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
     { id: "prompt.wildcards.new", label: t("prompts.cmd.wildcardsNew"), group, run: () => { useWildcards.getState().setOpen(true); useWildcards.getState().create(); } },
   ]);
 
+  const runAiAction = async (kind: "improve" | "describe", imageDataUrl?: string) => {
+    if (aiBusy) return;
+    if (kind !== "describe" && !value.trim()) return;
+    setAiError(null);
+    setAiBusy(kind);
+    try {
+      const res = await assistantApi.action({ action: kind, text: value, image_data_url: imageDataUrl });
+      if (res.text.trim()) replaceAll(res.text.trim());
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAiBusy(null);
+    }
+  };
+  const onDescribeFile = (file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") void runAiAction("describe", reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
   if (mode) return <PromptField boxRef={boxRef} value={value} onChange={changePrompt} placeholder={placeholder} wildcards={wildcards.names} />;
   return (
     <>
@@ -186,28 +236,79 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
           ))}
         </span>
         <span className="pf-sp" />
-        <button ref={stylesButton} type="button" className={`cr-icon pf-icon-count${stylesOpen || chosenCount > 0 ? " on" : ""}`} title={t("create.prompt.styles")} aria-label={t("create.prompt.styles")} aria-expanded={stylesOpen}
-          onClick={() => (stylesOpen ? closeStyles() : useStyle.getState().open())}>
-          <Palette size={16} />{chosenCount > 0 && <span className="pf-count mono">{chosenCount}</span>}
-        </button>
-        <button ref={variantsButton} type="button" className={`cr-icon pf-icon-count${variantsOpen || fault ? " on" : ""}`} title={fault ? t("prompts.variants.faulty") : t("create.prompt.variants")} aria-label={badge ? t("prompts.variants.labelled", { total: badge }) : t("create.prompt.variants")} aria-expanded={variantsOpen}
-          onClick={() => useVariants.getState().setOpen(!variantsOpen)}>
-          <Shuffle size={16} />{badge && <span className="pf-count mono">{badge}</span>}
-        </button>
-        <CompareWords boxRef={boxRef} />
-        <button ref={eyeButton} type="button" className={`cr-icon${eyeOpen ? " on" : ""}`} title={t("prompts.eye.title")} aria-label={t("prompts.eye.title")} aria-expanded={eyeOpen} onClick={() => setEyeOpen(!eyeOpen)}><Eye size={16} /></button>
-        <button ref={wildcardsButton} type="button" className={`cr-icon${wildcardsOpen ? " on" : ""}`} title={t("prompts.wildcards.title")} aria-label={t("prompts.wildcards.title")} aria-expanded={wildcardsOpen}
-          onClick={() => useWildcards.getState().setOpen(!wildcardsOpen)}><Library size={16} /></button>
-        {LATER.map(({ id, Icon }) => {
-          const name = t(`create.prompt.${id}`);
-          return (
-            <button key={id} type="button" className="cr-icon" disabled title={t("create.prompt.soonFor", { name })} aria-label={name}><Icon size={16} /></button>
-          );
-        })}
-        <button ref={historyButton} type="button" className={`cr-icon${historyOpen ? " on" : ""}`} title={t("create.history.title")} aria-label={t("create.history.title")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}><History size={16} /></button>
-        <button type="button" className="cr-icon" title={t("create.prompt.dice")} aria-label={t("create.prompt.dice")} onClick={() => void roll()}><Dices size={16} /></button>
-        <button ref={guideButton} type="button" className={`cr-icon${guideOpen ? " on" : ""}`} title={t("create.prompt.guide")} aria-label={t("create.prompt.guide")} aria-expanded={guideOpen} onClick={toggleGuide}><CircleHelp size={16} /></button>
-        <button type="button" className="cr-icon" title={t("create.prompt.clear")} aria-label={t("create.prompt.clear")} disabled={value === ""} onClick={clear}><Eraser size={16} /></button>
+        <Tip text={t("create.prompt.styles")}>
+          <button ref={stylesButton} type="button" className={`cr-icon pf-icon-count${stylesOpen || chosenCount > 0 ? " on" : ""}`} aria-label={t("create.prompt.styles")} aria-expanded={stylesOpen}
+            onClick={() => (stylesOpen ? closeStyles() : useStyle.getState().open())}>
+            <Palette size={16} />{chosenCount > 0 && <span className="pf-count mono">{chosenCount}</span>}
+          </button>
+        </Tip>
+        {showVariants && (
+          <Tip text={fault ? t("prompts.variants.faulty") : t("create.prompt.variants")}>
+            <button ref={variantsButton} type="button" className={`cr-icon pf-icon-count${variantsOpen || fault ? " on" : ""}`} aria-label={badge ? t("prompts.variants.labelled", { total: badge }) : t("create.prompt.variants")} aria-expanded={variantsOpen}
+              onClick={() => useVariants.getState().setOpen(!variantsOpen)}>
+              <Shuffle size={16} />{badge && <span className="pf-count mono">{badge}</span>}
+            </button>
+          </Tip>
+        )}
+        {showEye && (
+          <Tip text={t("prompts.eye.title")}>
+            <button ref={eyeButton} type="button" className={`cr-icon${eyeOpen ? " on" : ""}`} aria-label={t("prompts.eye.title")} aria-expanded={eyeOpen} onClick={() => setEyeOpen(!eyeOpen)}><Eye size={16} /></button>
+          </Tip>
+        )}
+        <input ref={describeFile} type="file" accept="image/*" className="hidden" onChange={(e) => { onDescribeFile(e.target.files?.[0]); e.target.value = ""; }} />
+        {showImprove && (
+          <Tip text={t("assistant.improvePrompt")}>
+            <button type="button" className={`cr-icon${aiBusy === "improve" ? " on" : ""}`} disabled={aiBusy !== null || !value.trim()}
+              aria-label={t("assistant.improvePrompt")} onClick={() => void runAiAction("improve")}>
+              {aiBusy === "improve" ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}
+            </button>
+          </Tip>
+        )}
+        <Tip text={t("create.history.title")}>
+          <button ref={historyButton} type="button" className={`cr-icon${historyOpen ? " on" : ""}`} aria-label={t("create.history.title")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}><History size={16} /></button>
+        </Tip>
+        <Tip text={t("create.prompt.dice")}>
+          <button type="button" className="cr-icon" aria-label={t("create.prompt.dice")} onClick={() => void roll()}><Dices size={16} /></button>
+        </Tip>
+        <Tip text={t("create.prompt.clear")}>
+          <button type="button" className="cr-icon" aria-label={t("create.prompt.clear")} disabled={value === ""} onClick={clear}><Eraser size={16} /></button>
+        </Tip>
+        <span className="cr-more" ref={moreBox}>
+          <Tip text={t("create.prompt.moreTools")}>
+            <button ref={moreButton} type="button" className={`cr-icon${moreOpen || wildcardsOpen || guideOpen ? " on" : ""}`} aria-label={t("create.prompt.moreTools")} aria-haspopup="menu" aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((was) => !was)}>
+              <MoreHorizontal size={16} />
+            </button>
+          </Tip>
+          {moreOpen && (
+            <Popover anchor={moreButton} className="pf-list pf-more-pop" role="menu" label={t("create.prompt.moreTools")} align="right">
+              <div className="cr-menu" style={{ position: "static", border: 0, boxShadow: "none", padding: 0, background: "transparent" }}>
+                {!showVariants && (
+                  <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); useVariants.getState().setOpen(!variantsOpen); }}>
+                    <Shuffle size={15} />{t("create.prompt.variants")}
+                  </button>
+                )}
+                {!showEye && (
+                  <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setEyeOpen(!eyeOpen); }}>
+                    <Eye size={15} />{t("prompts.eye.title")}
+                  </button>
+                )}
+                <button ref={wildcardsButton} type="button" role="menuitem" onClick={() => { setMoreOpen(false); useWildcards.getState().setOpen(!wildcardsOpen); }}>
+                  <Library size={15} />{t("prompts.wildcards.title")}
+                </button>
+                <button type="button" role="menuitem" disabled={aiBusy !== null} onClick={() => { setMoreOpen(false); describeFile.current?.click(); }}>
+                  <ScanSearch size={15} />{t("create.prompt.describe")}
+                </button>
+                <div className="pf-more-inline">
+                  <CompareWords boxRef={boxRef} />
+                  <button ref={guideButton} type="button" role="menuitem" onClick={() => { setMoreOpen(false); toggleGuide(); }}>
+                    <CircleHelp size={15} />{t("create.prompt.guide")}
+                  </button>
+                </div>
+              </div>
+            </Popover>
+          )}
+        </span>
       </div>
       {view === "frame" && <FrameCard value={value} onChange={fromCard} />}
       <PromptField boxRef={boxRef} value={value} onChange={changePrompt} placeholder={placeholder} wildcards={wildcards.names} fault={fault?.field === "prompt" ? fault : null} />
@@ -224,6 +325,12 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
         <div className="pf-note" role="status">
           <span>{t("create.prompt.replaced")}</span>
           <button type="button" className="cr-chip cr-small" onClick={back}>{t("create.prompt.undo")}</button>
+        </div>
+      )}
+      {aiError && (
+        <div className="pf-fail" role="alert">
+          <span>{aiError}</span>
+          <button type="button" className="cr-chip cr-small" onClick={() => { setAiError(null); useAssistantStore.getState().setOpen(true); }}>{t("assistant.title")}</button>
         </div>
       )}
       {diceError && (
@@ -246,12 +353,12 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
         </div>
       )}
       <AvoidRow state={avoid} />
-      {guideOpen && <GuidePanel anchor={guideButton} model={model} onClose={closeGuide} onUse={replaceAll} />}
+      {guideOpen && <GuidePanel anchor={moreButton} model={model} onClose={closeGuide} onUse={replaceAll} />}
       {historyOpen && <HistoryPanel anchor={historyButton} onClose={() => setHistoryOpen(false)} onUse={replaceAll} />}
       {stylesOpen && <LazyPart floating onClose={closeStyles}><Picker anchor={stylesButton} onClose={closeStyles} /></LazyPart>}
-      {variantsOpen && <LazyPart floating onClose={closeVariants}><VariantsPanel anchor={variantsButton} onClose={closeVariants} onUse={replaceAll} /></LazyPart>}
-      {eyeOpen && <LazyPart floating onClose={closeEye}><EyePanel anchor={eyeButton} model={model} onClose={closeEye} /></LazyPart>}
-      {wildcardsOpen && <LazyPart floating onClose={closeWildcards}><WildcardsPanel anchor={wildcardsButton} onClose={closeWildcards} /></LazyPart>}
+      {variantsOpen && <LazyPart floating onClose={closeVariants}><VariantsPanel anchor={showVariants ? variantsButton : moreButton} onClose={closeVariants} onUse={replaceAll} /></LazyPart>}
+      {eyeOpen && <LazyPart floating onClose={closeEye}><EyePanel anchor={showEye ? eyeButton : moreButton} model={model} onClose={closeEye} /></LazyPart>}
+      {wildcardsOpen && <LazyPart floating onClose={closeWildcards}><WildcardsPanel anchor={moreButton} onClose={closeWildcards} /></LazyPart>}
     </>
   );
 }

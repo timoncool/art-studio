@@ -304,6 +304,7 @@ families-role-projector = 视觉投影器
 families-role-vae = 图像解码器（VAE）
 families-role-preview-decoder = 预览解码器
 families-role-connector = 文本连接器
+families-role-tokenizer = 分词器
 families-role-lora = LoRA
 families-part-name = { $role } { $name }
 families-unknown-file = 该模型没有可下载的文件 { $id }。

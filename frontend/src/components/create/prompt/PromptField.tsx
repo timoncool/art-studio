@@ -68,13 +68,12 @@ export function PromptBudget({ model, value }: { model: ModelCard; value: string
 
   if (!hasSample) return null;
   const count = result?.ask === ask && result.revision === revision ? result.count : undefined;
-  const length = count === undefined ? t("prompts.budget.loading") : count === null ? t("prompts.budget.unavailable")
-    : t("prompts.budget.characters", { count, length: count.toLocaleString(i18n.language) });
+  const hasStylesOrSyntax = Boolean(ask.styles?.length) || /\{[^}]*\||__[a-zA-Z0-9/_-]+__/.test(value);
+  if (count === null || (count === undefined && !hasStylesOrSyntax) || (typeof count === "number" && count < 120 && !hasStylesOrSyntax)) return null;
+  if (count === undefined) return null;
   return (
-    <div className="pf-why" role="status">
-      <span>{length}</span>
-      <span aria-hidden="true"> · </span>
-      <span title={t("prompts.budget.encoderDetail")}>{t("prompts.budget.encoder")}</span>
+    <div className="pf-why mono" role="status">
+      <span>{t("create.prompt.charsShort", { length: count.toLocaleString(i18n.language) })}</span>
     </div>
   );
 }

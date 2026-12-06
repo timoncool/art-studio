@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Copy } from "lucide-react";
 import { api, type McpStatus } from "../lib/api";
+import { assistantApi } from "../lib/assistant";
 
 // The studio's MCP server for whoever connects an agent: whether one is connected, the address and what to paste into Claude Code or another client.
 const SERVER_NAME = "art-studio";
@@ -34,6 +35,17 @@ export default function AgentPanel() {
   const { t } = useTranslation();
   const [status, setStatus] = useState<McpStatus | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [asAssistant, setAsAssistant] = useState(false);
+
+  useEffect(() => {
+    void assistantApi.status().then((st) => setAsAssistant(st.config.provider === "agent")).catch(() => {});
+  }, []);
+
+  const toggleAgentAssistant = async () => {
+    const next = !asAssistant;
+    setAsAssistant(next);
+    await assistantApi.updateSettings({ provider: next ? "agent" : "local" }).catch(() => setAsAssistant(!next));
+  };
 
   useEffect(() => {
     let alive = true;
@@ -72,6 +84,10 @@ export default function AgentPanel() {
         <CopyField label={t("agent.address")} value={url} />
         <CopyField label="Claude Code" value={`claude mcp add --transport http ${SERVER_NAME} ${url}`} />
         <CopyField label={t("agent.config")} value={config} multiline />
+        <label className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-border)] text-[12px] cursor-pointer">
+          <span>{t("assistant.useAgentInPanel")}</span>
+          <input type="checkbox" checked={asAssistant} onChange={() => void toggleAgentAssistant()} />
+        </label>
       </div>
     </div>
   );

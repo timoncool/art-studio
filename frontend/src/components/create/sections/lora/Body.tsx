@@ -95,21 +95,6 @@ function EntryCard({ entry, model, asset, ready, refusal }: { entry: Entry; mode
       </div>
       {refusal !== null && <p className="lr-reason bad" role="alert">{refusal}</p>}
       <Weight entry={entry} asset={asset} />
-      <div className="lr-scope">
-        <span className="cr-seg" role="group" aria-label={t("lora.scopeLabel")}>
-          <button type="button" className="on" aria-pressed="true">{t("lora.scope.whole")}</button>
-          <button type="button" disabled title={t("lora.scope.reason")}>{t("lora.scope.blocks")}</button>
-          <button type="button" disabled title={t("lora.scope.reason")}>{t("lora.scope.steps")}</button>
-        </span>
-        <small className="lr-muted">{t("lora.scope.reason")}</small>
-      </div>
-      <div className="lr-scope">
-        <span className="cr-seg" role="group" aria-label={t("lora.scope.splitLabel")}>
-          <button type="button" disabled title={t("lora.scope.splitReason")}>{t("lora.scope.textEncoder")}</button>
-          <button type="button" disabled title={t("lora.scope.splitReason")}>{t("lora.scope.model")}</button>
-        </span>
-        <small className="lr-muted">{t("lora.scope.splitReason")}</small>
-      </div>
       <Triggers entry={entry} />
     </li>
   );

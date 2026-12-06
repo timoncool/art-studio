@@ -23,7 +23,7 @@ use art_engine_api::{
     validate, About, Backend, BackendId, CancelFlag, CancelKind, Engine, EngineError, EngineManifest, Fit, Loaded, MemoryBudget, ModelFile,
     ModelSet, Operation, Output, Pixels, Place, Plan, Progress, Request, Role, Sink, Stage, Timings, Unavailable,
 };
-use library::{Library, Options, ProgressEvent, Tensor};
+use library::{Library, Options, PreviewOptions, ProgressApi, ProgressEvent, ProgressEventV2, ProgressOptions, SamplingProgress, Tensor};
 use memory_admission::{admit_budget, Admission};
 use recipes::{Known, Recipe};
 pub use recipes::{CatalogueRecipe, Verified};
@@ -33,12 +33,12 @@ pub const ENGINE_ID: &str = "sdcpp";
 
 /// The revisions of the engine's source this adapter is written against, latest first.
 /// A library of another revision is refused, since option keys may have changed.
-pub const PINS: &[&str] = &["4da3dd9", "b0d4b74", "532d2c1"];
+pub const PINS: &[&str] = &["ffc9d39", "b19aac3", "4da3dd9", "b0d4b74", "532d2c1"];
 
 /// How this adapter talks to the library: the options and calls of the opaque C API (`docs/guides/c_api.md` of
 /// the fork) as of `PINS`. A release of the engine in the program's catalogue names its protocol; one this adapter
 /// does not list is not offered or loaded. A change of the C API that breaks the adapter is a new protocol.
-pub const PROTOCOLS: &[&str] = &["sdcpp-c-1"];
+pub const PROTOCOLS: &[&str] = &["sdcpp-c-2", "sdcpp-c-1"];
 
 fn pinned(commit: &str) -> bool {
     PINS.iter().any(|pin| commit.starts_with(pin))
@@ -308,6 +308,48 @@ impl Telling<'_> {
     }
 }
 
+extern "C" fn on_progress_v2(event: *const ProgressEventV2, data: *mut c_void) {
+    if event.is_null() || data.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let telling = unsafe { &mut *(data as *mut Telling) };
+        let event = unsafe { &*event };
+        let stage = unsafe { library::text(event.stage) };
+        let steps = telling.steps;
+        match stage.as_str() {
+            "sampling" => {
+                let now = Instant::now();
+                telling.sampling_since.get_or_insert(now);
+                telling.sampling_until = Some(now);
+                let total = event.total.max(1) as u32;
+                let done = event.completed.clamp(0, total as i64) as u32;
+                let sampling = if event.stage_data.is_null() {
+                    None
+                } else {
+                    Some(unsafe { &*(event.stage_data as *const SamplingProgress) })
+                };
+                let sample_pass = sampling.map_or(1, |s| s.sample_pass);
+                let first = *telling.first_pass.get_or_insert(sample_pass);
+                let pass = (sample_pass - first).clamp(0, telling.passes as c_int - 1) as f32;
+                let share = (pass + done as f32 / total as f32) / telling.passes as f32;
+                telling.tell(Stage::Sampling, done, total, 0.05 + 0.87 * share);
+                if let Some(sampling) = sampling {
+                    if !sampling.denoised.frames.is_null() && sampling.denoised.frame_count > 0 {
+                        if let Some(image) = unsafe { library::picture_of(telling.library, *sampling.denoised.frames) } {
+                            telling.sink.preview(&image);
+                        }
+                    }
+                }
+            }
+            "vae_decode" => telling.tell(Stage::Decoding, steps, steps, 0.94),
+            "upscaling" if telling.passes > 1 => {}
+            "upscaling" => telling.tell(Stage::Upscaling, steps, steps, 0.97),
+            _ => telling.tell(Stage::Encoding, 0, steps, 0.03),
+        }
+    }));
+}
+
 extern "C" fn on_progress(event: *const ProgressEvent, data: *mut c_void) {
     if event.is_null() || data.is_null() {
         return;
@@ -355,7 +397,9 @@ struct PreviewRegistration<'a>(&'a Library);
 
 impl Drop for PreviewRegistration<'_> {
     fn drop(&mut self) {
-        unsafe { (self.0.api.sd_set_preview_callback)(None, c"none".as_ptr(), 1, false, false, std::ptr::null_mut()) };
+        if let ProgressApi::V1 { preview, .. } = self.0.progress {
+            unsafe { preview(None, c"none".as_ptr(), 1, false, false, std::ptr::null_mut()) };
+        }
     }
 }
 
@@ -372,7 +416,14 @@ impl Drop for UpscalerOwner<'_> {
 
 impl Drop for ProgressRegistration<'_> {
     fn drop(&mut self) {
-        unsafe { (self.0.api.sd_set_generation_progress_callback)(self.1, None, std::ptr::null_mut()) };
+        match self.0.progress {
+            ProgressApi::V2(set_progress) => unsafe {
+                let _ = set_progress(self.1, None, std::ptr::null_mut(), std::ptr::null());
+            },
+            ProgressApi::V1 { progress, .. } => unsafe {
+                progress(self.1, None, std::ptr::null_mut());
+            },
+        }
     }
 }
 
@@ -870,17 +921,39 @@ impl Engine for SdcppEngine {
 
         let data = &mut telling as *mut Telling as *mut c_void;
         unsafe { (library.api.sd_cancel_generation)(context, library::CANCEL_RESET) };
-        unsafe { (library.api.sd_set_generation_progress_callback)(context, Some(on_progress), data) };
-        let _progress = ProgressRegistration(&library, context);
-        let _preview = if request.preview_every > 0 {
-            let mode = std::ffi::CString::new(model.preview_mode).expect("a literal");
-            let status = unsafe { (library.api.sd_set_preview_callback)(Some(on_preview), mode.as_ptr(), request.preview_every as c_int, true, false, data) };
-            if status != library::STATUS_OK {
-                return Err(EngineError::Backend { code: "preview".into(), detail: library.last_error() });
+        let (_progress, _preview) = match library.progress {
+            ProgressApi::V2(set_progress) => {
+                let mode = std::ffi::CString::new(if request.preview_every > 0 { model.preview_mode } else { "none" }).expect("a literal");
+                let opts = ProgressOptions {
+                    console_progress: false,
+                    preview: PreviewOptions {
+                        mode: mode.as_ptr(),
+                        interval: if request.preview_every > 0 { request.preview_every as c_int } else { 1 },
+                        denoised: request.preview_every > 0,
+                        noisy: false,
+                    },
+                };
+                let status = unsafe { set_progress(context, Some(on_progress_v2), data, &opts) };
+                if status != library::STATUS_OK {
+                    return Err(EngineError::Backend { code: "preview".into(), detail: library.last_error() });
+                }
+                (ProgressRegistration(&library, context), None)
             }
-            Some(PreviewRegistration(&library))
-        } else {
-            None
+            ProgressApi::V1 { progress, preview } => {
+                unsafe { progress(context, Some(on_progress), data) };
+                let reg = ProgressRegistration(&library, context);
+                let prev = if request.preview_every > 0 {
+                    let mode = std::ffi::CString::new(model.preview_mode).expect("a literal");
+                    let status = unsafe { preview(Some(on_preview), mode.as_ptr(), request.preview_every as c_int, true, false, data) };
+                    if status != library::STATUS_OK {
+                        return Err(EngineError::Backend { code: "preview".into(), detail: library.last_error() });
+                    }
+                    Some(PreviewRegistration(&library))
+                } else {
+                    None
+                };
+                (reg, prev)
+            }
         };
         let stop = library.api.sd_cancel_generation;
         let stopped = context as usize;

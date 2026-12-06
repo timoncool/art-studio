@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
-import { Columns2, Expand, Heart, ImagePlus, Maximize2, Pencil, Square, ThumbsDown, Workflow } from "lucide-react";
+import { Columns2, Expand, Heart, ImagePlus, Maximize2, Pencil, Square, ThumbsDown } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
+import { Tip } from "../Hint";
 import { actionsFor, modelCan, NO_MARKS } from "./createLogic";
 import { replacementOf, useCreate, type TaskView, type UnitView } from "./createStore";
 import { useFeed } from "./feedStore";
@@ -82,23 +83,30 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
           onClick={() => { if (canStop) void stop(activityTask.id, activity.index); }}><Square size={15} />{t("create.stop")}</button>
         <div className="cr-result-actions" inert={!showResult} aria-hidden={!showResult}>
           <button type="button" className={`cr-act cr-like${marks.favorite ? " on" : ""}`} disabled={!showResult} aria-pressed={marks.favorite} onClick={() => { if (work) void mark(work, "favorite"); }}><Heart size={16} />{t("create.like")}</button>
-          <button type="button" className={`cr-icon cr-dislike${marks.disliked ? " on" : ""}`} disabled={!showResult} aria-pressed={marks.disliked} title={t("create.dislike")} aria-label={t("create.dislike")} onClick={() => { if (work) void mark(work, "disliked"); }}><ThumbsDown size={16} /></button>
+          <Tip text={t("create.dislike")}>
+            <button type="button" className={`cr-icon cr-dislike${marks.disliked ? " on" : ""}`} disabled={!showResult} aria-pressed={marks.disliked} aria-label={t("create.dislike")} onClick={() => { if (work) void mark(work, "disliked"); }}><ThumbsDown size={16} /></button>
+          </Tip>
           <span className="cr-sp" />
           {RESULT_STEPS.map(({ step, label, Icon }) => {
             const refusal: Words | null = canUseWork
               ? resultStepRefusal(step, model, loadError, slots)
               : { key: "projects.boards.noPicture" };
             const name = t(label);
+            const tip = refusal ? t(refusal.key, { ...refusal.values }) : step === "upscale" ? withKey(name, "create-upscale") : null;
             return (
-              <button key={step} type="button" className="cr-act" disabled={refusal !== null}
-                title={refusal ? t(refusal.key, { ...refusal.values }) : step === "upscale" ? withKey(name, "create-upscale") : undefined}
-                aria-keyshortcuts={step === "upscale" && !refusal ? keyLabel("create-upscale") : undefined}
-                onClick={() => runStep(step)}><Icon size={16} />{name}</button>
+              <Tip key={step} text={tip}>
+                <button type="button" className="cr-act" disabled={refusal !== null}
+                  aria-keyshortcuts={step === "upscale" && !refusal ? keyLabel("create-upscale") : undefined}
+                  onClick={() => runStep(step)}><Icon size={16} />{name}</button>
+              </Tip>
             );
           })}
-          <button type="button" className="cr-act" disabled={!canUseWork || !canExtend} title={canExtend ? undefined : t("create.modelCant")} onClick={() => runStep("extend")}><Expand size={16} />{t("create.extend")}</button>
-          <button type="button" className="cr-act" disabled title={t("create.soon")}><Workflow size={16} />{t("create.scenario")}</button>
-          <button type="button" className="cr-icon" disabled={!showResult} title={t("create.compare")} aria-label={t("create.compare")} onClick={() => set({ viewing: work, viewingCompare: true })}><Columns2 size={16} /></button>
+          <Tip text={canExtend ? null : t("create.modelCant")}>
+            <button type="button" className="cr-act" disabled={!canUseWork || !canExtend} onClick={() => runStep("extend")}><Expand size={16} />{t("create.extend")}</button>
+          </Tip>
+          <Tip text={t("create.compare")}>
+            <button type="button" className="cr-icon" disabled={!showResult} aria-label={t("create.compare")} onClick={() => set({ viewing: work, viewingCompare: true })}><Columns2 size={16} /></button>
+          </Tip>
           {work && showResult ? <PictureMenu work={work} /> : <span className="cr-icon" />}
         </div>
       </div>

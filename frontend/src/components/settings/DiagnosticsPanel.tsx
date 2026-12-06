@@ -21,7 +21,7 @@ function CrashBlock() {
   const data = answer.value;
   return (
     <div className="mb-3" data-settings-part="crash">
-      <h5 className="text-[12px] font-medium mb-1">{t("shell.crash.title")}</h5>
+      {data?.last && <h5 className="text-[12px] font-medium mb-1">{t("shell.crash.title")}</h5>}
       {answer.error && <Problem problem={answer.error} actions={[{ label: t("shell.problem.retry"), run: answer.reload }]} />}
       {data && (data.last
         ? (

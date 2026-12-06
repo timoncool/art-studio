@@ -230,6 +230,66 @@ pub(super) fn tools() -> &'static [Tool] {
         all.extend(plugins_tools::tools());
         all.extend(text_fonts_tools::tools());
         all.extend(guides::tools());
+        all.extend(assistant::tools());
+        all.extend([
+            Tool {
+                name: "assistant_status",
+                description: "Built-in VLM assistant status: selected provider (local/agent/openrouter/external), installed llama-server runtimes, Qwen3.5-4B / LFM3-VL models, auto-detected shared Qwen encoders from models/image, running state and download progress.",
+                schema: nothing,
+                call: |_| get("/assistant/status".into()),
+            },
+            Tool {
+                name: "assistant_settings_set",
+                description: "Update built-in assistant settings: provider (local, agent, openrouter, external), model_id (auto, qwen35-4b-uncensored, qwen35-4b, qwen35-2b-uncensored, lfm3-vl-2b, or shared:<file>), runtime_backend, external_url, external_model, openrouter_model.",
+                schema: || object(json!({
+                    "provider": { "type": "string", "enum": ["local", "agent", "openrouter", "external"] },
+                    "model_id": { "type": "string" },
+                    "runtime_backend": { "type": "string", "enum": ["auto", "cuda13", "cuda12", "vulkan", "metal", "cpu"] },
+                    "external_url": { "type": "string" },
+                    "external_model": { "type": "string" },
+                    "openrouter_model": { "type": "string" }
+                }), &[]),
+                call: |args| send(Method::PUT, "/assistant/settings".into(), args.clone()),
+            },
+            Tool {
+                name: "assistant_download",
+                description: "Download the llama.cpp runtime and optionally a dedicated VLM model (such as qwen35-4b-uncensored) in the background.",
+                schema: || object(json!({
+                    "backend": { "type": "string" },
+                    "model_id": { "type": "string" }
+                }), &[]),
+                call: |args| post("/assistant/download".into(), args.clone()),
+            },
+            Tool {
+                name: "assistant_stop",
+                description: "Stop the running assistant llama-server process to free GPU VRAM (and cancel any active assistant download).",
+                schema: nothing,
+                call: |_| post("/assistant/stop".into(), json!({})),
+            },
+            Tool {
+                name: "assistant_action",
+                description: "Run a quick prompt/vision assistant action: improve (rewrite/enrich prompt in English), translate (any language to English prompt), describe (image-to-prompt for work_id), or tags (comma-separated visual tags for work_id).",
+                schema: || object(json!({
+                    "action": { "type": "string", "enum": ["improve", "translate", "describe", "tags"] },
+                    "text": { "type": "string" },
+                    "work_id": { "type": "string" },
+                    "style_hint": { "type": "string" }
+                }), &["action"]),
+                call: |args| post("/assistant/action".into(), args.clone()),
+            },
+            Tool {
+                name: "voice_status",
+                description: "Voice prompt dictation status: available microphone devices, active recording state, and whether local Parakeet v3 ASR (transcribe.cpp) is installed.",
+                schema: nothing,
+                call: |_| get("/voice/status".into()),
+            },
+            Tool {
+                name: "voice_install",
+                description: "Download transcribe.cpp (CPU) and Parakeet TDT v3 (GGUF Q8_0) into the shared models directory for local voice prompt dictation.",
+                schema: nothing,
+                call: |_| post("/voice/install".into(), json!({})),
+            },
+        ]);
         all
     })
 }

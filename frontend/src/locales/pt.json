@@ -5,8 +5,22 @@
   },
   "shell": {
     "notices": "Avisos do estúdio",
-    "sections": { "engines": "Motores", "enginesHint": "As versões do motor, o suporte delas neste computador, manter ou voltar a uma versão e a sua própria pasta" },
-    "cmd": { "group": "Estúdio", "checkUpdates": "Procurar atualizações", "engines": "Abrir as configurações dos motores", "enginesDownload": "Baixar versões do motor", "enginesLater": "Adiar versões do motor", "machine": "Verificar esta máquina", "install": "Instalar a atualização do programa", "later": "Adiar a atualização do programa por uma semana", "offlineOn": "Ligar o modo sem rede", "offlineOff": "Desligar o modo sem rede" },
+    "sections": {
+      "engines": "Motores",
+      "enginesHint": "As versões do motor, o suporte delas neste computador, manter ou voltar a uma versão e a sua própria pasta"
+    },
+    "cmd": {
+      "group": "Estúdio",
+      "checkUpdates": "Procurar atualizações",
+      "engines": "Abrir as configurações dos motores",
+      "enginesDownload": "Baixar versões do motor",
+      "enginesLater": "Adiar versões do motor",
+      "machine": "Verificar esta máquina",
+      "install": "Instalar a atualização do programa",
+      "later": "Adiar a atualização do programa por uma semana",
+      "offlineOn": "Ligar o modo sem rede",
+      "offlineOff": "Desligar o modo sem rede"
+    },
     "update": {
       "to": "Atualizar para {{version}}",
       "downloading": "Baixando o instalador: {{done}} de {{total}}",
@@ -42,8 +56,18 @@
       "setupUnread": "Não foi possível consultar o estado do download. Tente novamente. {{detail}}",
       "download": "Baixar"
     },
-    "whatsNew": { "updated": "O estúdio foi atualizado para {{version}}.", "show": "Novidades", "dismiss": "Ocultar" },
-    "crash": { "title": "A última execução terminou em uma falha", "unknown": "O código {{code}} não está na tabela do estúdio. Copie o relatório do diagnóstico para um chamado.", "details": "Detalhes", "none": "A última execução terminou sem falhas.", "table": "O que significam os códigos de falha" },
+    "whatsNew": {
+      "updated": "O estúdio foi atualizado para {{version}}.",
+      "show": "Novidades",
+      "dismiss": "Ocultar"
+    },
+    "crash": {
+      "title": "A última execução terminou em uma falha",
+      "unknown": "O código {{code}} não está na tabela do estúdio. Copie o relatório do diagnóstico para um chamado.",
+      "details": "Detalhes",
+      "none": "A última execução terminou sem falhas.",
+      "table": "O que significam os códigos de falha"
+    },
     "launch": {
       "tempTitle": "O programa está rodando de uma pasta temporária",
       "archiveTitle": "O programa está rodando de dentro de um arquivo compactado",
@@ -63,9 +87,21 @@
       "missingNone": "Tudo de que o programa precisa está no disco.",
       "missingTotal": "Faltam {{size}} para trazer. Coloque cada arquivo no seu caminho dentro da pasta de dados."
     },
-    "unsaved": { "title": "Sair sem salvar?", "message": "Algumas configurações foram alteradas e não foram salvas. Sair agora as descarta.", "leave": "Sair sem salvar" },
+    "unsaved": {
+      "title": "Sair sem salvar?",
+      "message": "Algumas configurações foram alteradas e não foram salvas. Sair agora as descarta.",
+      "leave": "Sair sem salvar"
+    },
     "engines": {
-      "backend": { "cuda13": "CUDA 13", "cuda12": "CUDA 12", "vulkan": "Vulkan", "metal": "Metal", "cpu": "Processador", "remote": "Nuvem", "synthetic": "Imagens de teste" },
+      "backend": {
+        "cuda13": "CUDA 13",
+        "cuda12": "CUDA 12",
+        "vulkan": "Vulkan",
+        "metal": "Metal",
+        "cpu": "Processador",
+        "remote": "Nuvem",
+        "synthetic": "Imagens de teste"
+      },
       "supported": "funciona neste computador",
       "notSupported": "não funciona neste computador",
       "onDisk": "versão {{commit}} no disco",
@@ -82,8 +118,25 @@
       "pin": "fixado {{pin}}",
       "about": "De {{author}}, compilado por {{publisher}}, licença {{license}}.",
       "source": "Código-fonte",
-      "own": { "title": "Uma pasta sua", "hint": "Usar a biblioteca do motor de uma pasta que você mesmo compilou ou baixou; vale a partir do próximo início.", "backend": "Versão da pasta", "choose": "Escolher uma pasta", "clear": "Usar as versões baixadas" },
-      "compat": { "title": "Versões do motor que este programa aceita", "hint": "O programa {{program}} foi escrito para estas revisões do motor; qualquer outra versão não é aceita.", "engine": "Motor", "revision": "Revisão", "role": "Tipo", "state": "Estado", "shipped": "versão do programa", "upstream": "revisão de origem", "installed": "no disco, funciona com {{program}}", "taken": "funciona com {{program}}" }
+      "own": {
+        "title": "Uma pasta sua",
+        "hint": "Usar a biblioteca do motor de uma pasta que você mesmo compilou ou baixou; vale a partir do próximo início.",
+        "backend": "Versão da pasta",
+        "choose": "Escolher uma pasta",
+        "clear": "Usar as versões baixadas"
+      },
+      "compat": {
+        "title": "Versões do motor que este programa aceita",
+        "hint": "O programa {{program}} foi escrito para estas revisões do motor; qualquer outra versão não é aceita.",
+        "engine": "Motor",
+        "revision": "Revisão",
+        "role": "Tipo",
+        "state": "Estado",
+        "shipped": "versão do programa",
+        "upstream": "revisão de origem",
+        "installed": "no disco, funciona com {{program}}",
+        "taken": "funciona com {{program}}"
+      }
     },
     "machine": {
       "title": "Verificar esta máquina",
@@ -242,6 +295,8 @@
       "subjectPlaceholder": "O mesmo assunto para todas; vazio usa o do estúdio",
       "export_csv": "Exportar csv",
       "export_json": "Exportar json",
+      "packsTitle": "Baixar pacotes de estilos",
+      "importUrlOrPathPlaceholder": "URL (GitHub / Hugging Face) ou caminho (.json, .csv)",
       "exported": "Estilos salvos em um arquivo: {{n}}",
       "paramsTitle": "Ajustes que o estilo define",
       "param_width": "Largura",
@@ -303,6 +358,15 @@
       "conflict_replace": "Substituir",
       "conflict_keep_both": "Manter os dois",
       "importRun": "Importar",
+      "onlineTab": "Pacotes online",
+      "localTab": "Do disco",
+      "urlPlaceholder": "URL do GitHub, Civitai ou Hugging Face",
+      "download": "Baixar",
+      "packsTitle": "Pacotes populares do GitHub",
+      "civitaiTitle": "Wildcards no Civitai",
+      "civitaiSearch": "Buscar wildcards no Civitai…",
+      "install": "Instalar",
+      "installed": "Instalado",
       "importing": "Importando listas de {{path}}…",
       "imported": "Criadas {{created}}, substituídas {{replaced}}, puladas {{skipped}}, renomeadas {{renamed}}, não lidas {{failed}}, arquivos de outros tipos {{ignored}}.",
       "fix_name": "Use letras, dígitos, - e _; as pastas se separam com /.",
@@ -364,7 +428,12 @@
     "todayFailed": "Não foi possível contar as imagens de hoje: {{text}} O número aparece como desconhecido até a próxima leitura bem-sucedida.",
     "paceFailed": "Não foi possível calcular o tempo restante das tarefas em espera: a biblioteca não deu quanto demorou uma imagem feita ({{text}}). Prima Tentar de novo.",
     "saveFailed": "O ficheiro da fila não foi escrito: {{text}} Escolha outra pasta, ou verifique que se pode escrever nela, e guarde de novo.",
-    "keys": { "choose": "escolher uma tarefa", "move": "movê-la", "stop": "pará-la", "open": "abrir o resultado" },
+    "keys": {
+      "choose": "escolher uma tarefa",
+      "move": "movê-la",
+      "stop": "pará-la",
+      "open": "abrir o resultado"
+    },
     "retryRead": "Tentar de novo",
     "notMadeBare": "Não feita.",
     "noForm": "Não foi possível preencher o formulário de Criar com esta tarefa. Abra Criar, espere os modelos carregarem e tente de novo.",
@@ -614,7 +683,7 @@
       "group": "Prompt",
       "view": "Vista do prompt",
       "viewText": "Texto",
-      "viewFrame": "Enquadramento",
+      "viewFrame": "Construtor",
       "styles": "Estilos",
       "variants": "Variantes",
       "triggers": "Gatilhos",
@@ -647,7 +716,9 @@
       "avoidUnused": "Este modelo não usa prompt negativo.",
       "avoidCfgOne": "Com a orientação em 1 (CFG 1), o motor ignora o prompt negativo. Altere a orientação para usá-lo.",
       "avoidKept": "O texto é mantido, mas não é enviado.",
-      "avoidFilled": "Preenchido"
+      "avoidFilled": "Preenchido",
+      "moreTools": "Mais ferramentas",
+      "charsShort": "{{length}} car."
     },
     "examples": {
       "e1": "retrato de um velho pescador, rosto curtido, luz suave de dia nublado, 85 mm",
@@ -660,7 +731,22 @@
       "e8": "close de um beija-flor junto a uma flor, lente macro, orvalho da manhã"
     },
     "frame": {
-      "title": "Cartão de enquadramento",
+      "title": "Construtor de prompt",
+      "presets": {
+        "new": "Novo preset",
+        "copy": "Duplicar",
+        "edit": "Editar",
+        "delete": "Excluir",
+        "reset": "Limpar",
+        "name": "Nome do preset",
+        "addBlock": "Adicionar bloco",
+        "blockName": "Nome do bloco",
+        "optionsPlaceholder": "Opções (uma por linha ou separadas por vírgula, ex. Suave = cozy warm light)",
+        "fromWildcard": "De um wildcard…",
+        "save": "Salvar preset",
+        "cancel": "Cancelar",
+        "customDefault": "Meu preset"
+      },
       "none": "Nenhum",
       "hint": "O cartão escreve as suas palavras no fim do prompt e as lê de volta a partir dele.",
       "group": {
@@ -867,9 +953,12 @@
     "extend": "Expandir",
     "scenario": "Cenário",
     "compare": "Comparar",
-    "cell": { "download": "Baixar esta imagem", "toReference": "Usar como referência" },
+    "cell": {
+      "download": "Baixar esta imagem",
+      "toReference": "Usar como referência"
+    },
     "more": "Mais",
-    "again": "Outro lote",
+    "again": "Criar",
     "enqueue": "Para a fila",
     "chain": {
       "create": "criação",
@@ -886,7 +975,7 @@
     "leave": "Cancelar",
     "placeholderUpscale": "Opcional: o que realçar ao redesenhar. Vazio usa a descrição da imagem.",
     "placeholderExtend": "O que deve aparecer em volta? Vazio continua a imagem.",
-    "reference": "Referência",
+    "reference": "Imagem",
     "improve": "Melhorar",
     "dictation": "Ditado",
     "openSettings": "Abrir configurações",
@@ -953,6 +1042,8 @@
       "grid": "Comparação"
     },
     "refs": {
+      "addHint": "Adicionar imagem de referência ou arrastar aqui",
+      "img2imgHint": "Começar de uma imagem (img2img)",
       "autoOff": "incompatível: desligada para este modelo, volta com um modelo que a aceite",
       "summary_one": "{{count}} referência",
       "summary_many": "{{count}} de referências",
@@ -984,12 +1075,30 @@
       "copied": "{{tag}} foi copiado. Cole-o no pedido.",
       "notCopied": "{{tag}} não foi copiado: o navegador não permitiu escrever na área de transferência ({{code}}). Clique dentro da janela e tente de novo, ou digite a etiqueta à mão.",
       "mention": "Referências",
-      "meaning": { "label": "Papel da referência", "none": "Como está", "character": "Personagem", "style": "Estilo", "composition": "Composição", "object": "Objeto" },
-      "detail": { "label": "Detalhe das referências", "normal": "Normal", "full": "Tamanho total", "help": "Normal entrega ao modelo cerca de 1 MP de cada imagem, bem mais rápido. Tamanho total entrega a imagem inteira." },
+      "meaning": {
+        "label": "Papel da referência",
+        "none": "Como está",
+        "character": "Personagem",
+        "style": "Estilo",
+        "composition": "Composição",
+        "object": "Objeto"
+      },
+      "detail": {
+        "label": "Detalhe das referências",
+        "normal": "Normal",
+        "full": "Tamanho total",
+        "help": "Normal entrega ao modelo cerca de 1 MP de cada imagem, bem mais rápido. Tamanho total entrega a imagem inteira."
+      },
       "preparing": "Preparando a imagem…",
       "margins": "Colocada sobre margens com a proporção do formulário.",
       "marginsOff": "Tirar as margens",
-      "offer": { "text": "O tamanho da imagem é diferente do tamanho escolhido.", "crop": "Recortar para o formulário", "fit": "Ajustar", "extend": "Ampliar a tela", "keep": "Deixar como está" },
+      "offer": {
+        "text": "O tamanho da imagem é diferente do tamanho escolhido.",
+        "crop": "Recortar para o formulário",
+        "fit": "Ajustar",
+        "extend": "Ampliar a tela",
+        "keep": "Deixar como está"
+      },
       "notPicture": "Esse arquivo não é uma imagem. Adicione um arquivo PNG, JPEG ou WebP.",
       "notKept": "A imagem não foi guardada ({{code}}). Verifique se o estúdio está em execução e se o disco tem espaço, e adicione-a de novo.",
       "recallNone": "Essa obra não foi feita com palavras, então não há pedido para trazer de volta.",
@@ -1014,9 +1123,22 @@
         "token": "O pedido cita @{{n}}, que não é uma referência ligada.",
         "removedToken": "O pedido cita uma referência removida (@0). Cite outra ou apague a menção."
       },
-      "fix": { "off": "Desligar as referências", "first": "Manter as primeiras {{limit}}", "retry": "Tentar de novo" },
-      "paste": { "title": "Uma imagem da área de transferência", "gallery": "Para a galeria", "galleryWhy": "A galeria ainda não aceita imagens de fora.", "reference": "Como referência", "cancel": "Cancelar" },
-      "cmd": { "add": "Adicionar uma imagem de referência", "clear": "Remover todas as referências" }
+      "fix": {
+        "off": "Desligar as referências",
+        "first": "Manter as primeiras {{limit}}",
+        "retry": "Tentar de novo"
+      },
+      "paste": {
+        "title": "Uma imagem da área de transferência",
+        "gallery": "Para a galeria",
+        "galleryWhy": "A galeria ainda não aceita imagens de fora.",
+        "reference": "Como referência",
+        "cancel": "Cancelar"
+      },
+      "cmd": {
+        "add": "Adicionar uma imagem de referência",
+        "clear": "Remover todas as referências"
+      }
     },
     "off": "desligado",
     "changed": "alterado",
@@ -1146,7 +1268,11 @@
       "seedOtherSize": "A mesma semente noutro tamanho",
       "seedOtherSizeHint": "Fixa a semente da imagem no ecrã e abre o menu de tamanho",
       "advanced": "Avançado",
-      "help": {"range": "Intervalo de {{min}} a {{max}}", "defaultValue": "Valor padrão {{value}}", "enabledWhen": "Disponível quando {{name}} é {{value}}"},
+      "help": {
+        "range": "Intervalo de {{min}} a {{max}}",
+        "defaultValue": "Valor padrão {{value}}",
+        "enabledWhen": "Disponível quando {{name}} é {{value}}"
+      },
       "changedN": "alterados: {{n}}",
       "asModel": "como o modelo define",
       "loop": "Até eu parar",
@@ -1292,7 +1418,13 @@
       "selected_one": "Selecionada: {{count}} imagem",
       "selected_many": "Selecionadas: {{count}} de imagens",
       "selected_other": "Selecionadas: {{count}} imagens",
-      "batchAction": { "like": "Curtir", "dislike": "Não curtir", "reference": "Como referência", "download": "Baixar", "remove": "Excluir" },
+      "batchAction": {
+        "like": "Curtir",
+        "dislike": "Não curtir",
+        "reference": "Como referência",
+        "download": "Baixar",
+        "remove": "Excluir"
+      },
       "clear": "Limpar a seleção",
       "deleted_one": "{{count}} imagem movida para a lixeira",
       "deleted_many": "{{count}} de imagens movidas para a lixeira",
@@ -1304,14 +1436,37 @@
       "stage5": "Chega junto com a tela de edição",
       "stage6": "Chega junto com a seção de controle",
       "notFromWords": "Só uma imagem feita com palavras devolve o seu prompt",
-      "group": { "continue": "Continuar", "use": "Usar como", "repeat": "Repetir", "other": "Outros" },
-      "menu": {
-        "newProject": "Novo projeto a partir da imagem", "template": "Modelo de prompt", "promptOnly": "Só o prompt para o formulário", "seed": "Semente para o formulário", "size": "Tamanho para o formulário",
-        "compare": "Comparar", "gallery": "Encontrar na galeria",
-        "edit": "Editar na tela", "upscale": "Ampliar", "extend": "Estender", "reference": "Como referência", "control": "Como controle",
-        "similar": "Criar uma parecida", "prompt": "Prompt e ajustes para o formulário", "open": "Abrir", "download": "Baixar", "remove": "Mover para a lixeira"
+      "group": {
+        "continue": "Continuar",
+        "use": "Usar como",
+        "repeat": "Repetir",
+        "other": "Outros"
       },
-      "step": { "show": "Mostrar esta imagem", "repeat": "Repetir esta etapa", "branch": "Ramificar daqui", "similar": "Criar uma parecida" },
+      "menu": {
+        "newProject": "Novo projeto a partir da imagem",
+        "template": "Modelo de prompt",
+        "promptOnly": "Só o prompt para o formulário",
+        "seed": "Semente para o formulário",
+        "size": "Tamanho para o formulário",
+        "compare": "Comparar",
+        "gallery": "Encontrar na galeria",
+        "edit": "Editar na tela",
+        "upscale": "Ampliar",
+        "extend": "Estender",
+        "reference": "Como referência",
+        "control": "Como controle",
+        "similar": "Criar uma parecida",
+        "prompt": "Prompt e ajustes para o formulário",
+        "open": "Abrir",
+        "download": "Baixar",
+        "remove": "Mover para a lixeira"
+      },
+      "step": {
+        "show": "Mostrar esta imagem",
+        "repeat": "Repetir esta etapa",
+        "branch": "Ramificar daqui",
+        "similar": "Criar uma parecida"
+      },
       "sourceRemoved": "Origem excluída",
       "stepMenu": "Uma etapa da linhagem: mostrar, repetir, ramificar",
       "lineage": "Como a imagem foi feita",
@@ -1334,8 +1489,13 @@
       "promptParent": "O prompt do qual este foi ramificado",
       "promptBranch": "Prompt ramificado deste: {{text}}",
       "cmd": {
-        "selectAll": "Selecionar todas as tarefas", "clear": "Limpar a seleção", "like": "Marcar o selecionado como «Curtir»", "dislike": "Marcar o selecionado como «Não curtir»",
-        "reference": "Usar o selecionado como referências", "download": "Baixar o selecionado", "remove": "Mover o selecionado para a lixeira"
+        "selectAll": "Selecionar todas as tarefas",
+        "clear": "Limpar a seleção",
+        "like": "Marcar o selecionado como «Curtir»",
+        "dislike": "Marcar o selecionado como «Não curtir»",
+        "reference": "Usar o selecionado como referências",
+        "download": "Baixar o selecionado",
+        "remove": "Mover o selecionado para a lixeira"
       }
     },
     "memory": {
@@ -1457,7 +1617,8 @@
       "doneTitle_many": "{{count}} de imagens prontas",
       "doneTitle_other": "{{count}} imagens prontas",
       "failedTitle": "Não foi possível criar a imagem"
-    }
+    },
+    "advancedGroup": "Mais ajustes"
   },
   "scenarios": {
     "rename": "Renomear",
@@ -1637,29 +1798,104 @@
     "original": "O original",
     "noOriginal": "Esta imagem não tem original para mostrar.",
     "originalFailed": "Não foi possível carregar o original. Feche a comparação e tente de novo.",
-    "strip": { "toggle": "Tira de imagens" },
-    "info": { "loading": "Lendo o registro da imagem", "failed": "Não foi possível ler o registro: {{reason}}", "retry": "Tentar de novo" },
-    "error": { "notPng": "O arquivo não é uma imagem PNG. Baixe-o de novo ou escolha outra imagem.", "cutOff": "O arquivo está cortado na parte {{chunk}}. Baixe-o de novo.", "compressed": "A configuração {{name}} do arquivo está comprimida e não pode ser lida aqui. Copie-a do arquivo com outro programa.", "http": "O serviço respondeu {{status}} para o arquivo. Recarregue a lista de imagens e tente de novo.", "notJson": "O registro do programa no arquivo está danificado. O texto A1111 ainda mostra o que foi usado.", "crossOrigin": "O outro site não deixa a janela ler os pixels desta imagem, então a diferença não pode ser calculada. Use a cortina ou a cintilação.", "noCanvas": "A janela não consegue desenhar imagens para a diferença. Reinicie o programa.", "network": "Não foi possível acessar o arquivo da imagem. Verifique se o serviço do programa está em execução e tente de novo.", "unexpected": "Ocorreu um erro inesperado. Tente de novo; os detalhes estão no console." },
-    "applied": { "identity": "Modelo", "title": "O que foi aplicado", "family": "Família", "engine": "Motor", "place": "Onde rodou", "hash": "Hash do conteúdo", "loras": "LoRA", "time": "Tempo" },
-    "file": { "title": "Ajustes no arquivo", "reading": "Lendo o arquivo", "failed": "Não foi possível ler o arquivo: {{reason}}", "none": "O arquivo não traz ajustes.", "a1111": "Texto A1111", "copyA1111": "Copiar o texto A1111", "own": "Registro do programa", "copyFailed": "Não foi possível copiar o texto. Selecione-o e copie à mão.", "copyOwn": "Copiar o registro" },
+    "strip": {
+      "toggle": "Tira de imagens"
+    },
+    "info": {
+      "loading": "Lendo o registro da imagem",
+      "failed": "Não foi possível ler o registro: {{reason}}",
+      "retry": "Tentar de novo"
+    },
+    "error": {
+      "notPng": "O arquivo não é uma imagem PNG. Baixe-o de novo ou escolha outra imagem.",
+      "cutOff": "O arquivo está cortado na parte {{chunk}}. Baixe-o de novo.",
+      "compressed": "A configuração {{name}} do arquivo está comprimida e não pode ser lida aqui. Copie-a do arquivo com outro programa.",
+      "http": "O serviço respondeu {{status}} para o arquivo. Recarregue a lista de imagens e tente de novo.",
+      "notJson": "O registro do programa no arquivo está danificado. O texto A1111 ainda mostra o que foi usado.",
+      "crossOrigin": "O outro site não deixa a janela ler os pixels desta imagem, então a diferença não pode ser calculada. Use a cortina ou a cintilação.",
+      "noCanvas": "A janela não consegue desenhar imagens para a diferença. Reinicie o programa.",
+      "network": "Não foi possível acessar o arquivo da imagem. Verifique se o serviço do programa está em execução e tente de novo.",
+      "unexpected": "Ocorreu um erro inesperado. Tente de novo; os detalhes estão no console."
+    },
+    "applied": {
+      "identity": "Modelo",
+      "title": "O que foi aplicado",
+      "family": "Família",
+      "engine": "Motor",
+      "place": "Onde rodou",
+      "hash": "Hash do conteúdo",
+      "loras": "LoRA",
+      "time": "Tempo"
+    },
+    "file": {
+      "title": "Ajustes no arquivo",
+      "reading": "Lendo o arquivo",
+      "failed": "Não foi possível ler o arquivo: {{reason}}",
+      "none": "O arquivo não traz ajustes.",
+      "a1111": "Texto A1111",
+      "copyA1111": "Copiar o texto A1111",
+      "own": "Registro do programa",
+      "copyFailed": "Não foi possível copiar o texto. Selecione-o e copie à mão.",
+      "copyOwn": "Copiar o registro"
+    },
     "steps": {
-      "title": "Próximos passos", "editCanvas": "Editar na tela", "asReference": "Como referência", "asControl": "Como controle", "repeat": "Repetir ajustes",
-      "repeatAll": "Repetir tudo", "repeatNoSeed": "Repetir sem a semente", "repeatPrompt": "Repetir o prompt", "repeatSeed": "Repetir a semente", "repeatSize": "Repetir o tamanho",
-      "replayUpscalePending": "Adicionando a ampliação salva à fila…", "replayUpscaleQueued": "A ampliação salva foi adicionada à fila.", "replayUpscaleFailed": "Não foi possível adicionar a ampliação salva à fila.",
-      "repeated": "Os ajustes estão no formulário.", "cannotRepeat": "Esta imagem não tem esse ajuste para repetir.", "cannotUpscale": "Esta imagem não pode ser ampliada agora.",
-      "openInCreate": "Abra a imagem em Criar para ampliá-la.", "stage5": "Chega junto com a tela de edição.", "stage6": "Chega junto com o controle por imagem.",
-      "referenceSoon": "A seção de referências ainda não está pronta.", "repeatWait": "O registro da imagem ainda está sendo lido.",
+      "title": "Próximos passos",
+      "editCanvas": "Editar na tela",
+      "asReference": "Como referência",
+      "asControl": "Como controle",
+      "repeat": "Repetir ajustes",
+      "repeatAll": "Repetir tudo",
+      "repeatNoSeed": "Repetir sem a semente",
+      "repeatPrompt": "Repetir o prompt",
+      "repeatSeed": "Repetir a semente",
+      "repeatSize": "Repetir o tamanho",
+      "replayUpscalePending": "Adicionando a ampliação salva à fila…",
+      "replayUpscaleQueued": "A ampliação salva foi adicionada à fila.",
+      "replayUpscaleFailed": "Não foi possível adicionar a ampliação salva à fila.",
+      "repeated": "Os ajustes estão no formulário.",
+      "cannotRepeat": "Esta imagem não tem esse ajuste para repetir.",
+      "cannotUpscale": "Esta imagem não pode ser ampliada agora.",
+      "openInCreate": "Abra a imagem em Criar para ampliá-la.",
+      "stage5": "Chega junto com a tela de edição.",
+      "stage6": "Chega junto com o controle por imagem.",
+      "referenceSoon": "A seção de referências ainda não está pronta.",
+      "repeatWait": "O registro da imagem ainda está sendo lido.",
       "modelAmbiguous": "Não foi possível identificar o modelo salvo sem ambiguidade: vários modelos instalados têm o mesmo nome.",
       "modelIdentityUnverified": "Não foi possível confirmar a identidade do modelo salvo. Os ajustes não foram aplicados.",
-      "modelsFailed": "Não foi possível ler a lista de modelos, então as configurações desta imagem não podem ser repetidas. Abra Criar e tente de novo.", "modelMissing": "O modelo desta imagem não está instalado. Instale-o ou repita só o texto, a semente ou o tamanho.", "modelCannotUpscale": "O modelo escolhido não consegue ampliar imagens. Escolha outro modelo em Criar.", "repeatFailed": "Não foi possível ler o registro da imagem, então suas configurações não podem ser repetidas. Abra a imagem de novo."
+      "modelsFailed": "Não foi possível ler a lista de modelos, então as configurações desta imagem não podem ser repetidas. Abra Criar e tente de novo.",
+      "modelMissing": "O modelo desta imagem não está instalado. Instale-o ou repita só o texto, a semente ou o tamanho.",
+      "modelCannotUpscale": "O modelo escolhido não consegue ampliar imagens. Escolha outro modelo em Criar.",
+      "repeatFailed": "Não foi possível ler o registro da imagem, então suas configurações não podem ser repetidas. Abra a imagem de novo."
     },
     "compare": {
-      "steps": "Comparar quadros", "step": "Quadro {{step}}", "firstStep": "Primeiro quadro", "secondStep": "Segundo quadro", "unavailableStep": "O quadro {{step}} não está mais disponível",
-      "title": "Comparar", "toggle": "Comparar duas imagens", "mode": "Modo de comparação", "curtain": "Cortina", "flicker": "Pisca", "difference": "Diferença",
-      "with": "Com", "choose": "Escolha uma imagem", "parent": "O original", "none": "Nada para comparar. Escolha outra imagem na tira ou abra uma imagem que tenha original.",
-      "close": "Fechar a comparação", "handle": "Divisor entre as duas imagens", "working": "Calculando a diferença", "failed": "Não foi possível calcular a diferença: {{reason}}",
-      "identical": "As imagens são idênticas.", "changed": "{{percent}}% dos pixels diferem.", "this": "Esta imagem", "other": "A outra imagem", "differenceImage": "Diferença de pixels entre as duas imagens",
-      "differentShape": "As duas imagens têm proporções diferentes ({{a}} e {{b}}), então a diferença de pixels seria incorreta. Compare imagens do mesmo formato, por exemplo uma imagem e sua cópia ampliada.", "pause": "Pausar a cintilação", "resume": "Retomar a cintilação", "pictureFailed": "Não foi possível carregar a outra imagem. Escolha outra."
+      "steps": "Comparar quadros",
+      "step": "Quadro {{step}}",
+      "firstStep": "Primeiro quadro",
+      "secondStep": "Segundo quadro",
+      "unavailableStep": "O quadro {{step}} não está mais disponível",
+      "title": "Comparar",
+      "toggle": "Comparar duas imagens",
+      "mode": "Modo de comparação",
+      "curtain": "Cortina",
+      "flicker": "Pisca",
+      "difference": "Diferença",
+      "with": "Com",
+      "choose": "Escolha uma imagem",
+      "parent": "O original",
+      "none": "Nada para comparar. Escolha outra imagem na tira ou abra uma imagem que tenha original.",
+      "close": "Fechar a comparação",
+      "handle": "Divisor entre as duas imagens",
+      "working": "Calculando a diferença",
+      "failed": "Não foi possível calcular a diferença: {{reason}}",
+      "identical": "As imagens são idênticas.",
+      "changed": "{{percent}}% dos pixels diferem.",
+      "this": "Esta imagem",
+      "other": "A outra imagem",
+      "differenceImage": "Diferença de pixels entre as duas imagens",
+      "differentShape": "As duas imagens têm proporções diferentes ({{a}} e {{b}}), então a diferença de pixels seria incorreta. Compare imagens do mesmo formato, por exemplo uma imagem e sua cópia ampliada.",
+      "pause": "Pausar a cintilação",
+      "resume": "Retomar a cintilação",
+      "pictureFailed": "Não foi possível carregar a outra imagem. Escolha outra."
     }
   },
   "nav": {
@@ -1847,7 +2083,10 @@
     "donateTitle": "Apoie o autor",
     "supportLine": "Tudo aqui é gratuito. As doações pagam o tempo dedicado a isso.",
     "card": "Doar com cartão",
-    "boostySub": "Assinar no Boosty"
+    "boostySub": "Assinar no Boosty",
+    "lava": "Doar no lava.top (qualquer país)",
+    "lavaMonthly": "Mensal no lava.top",
+    "supportPage": "Todas as formas e cripto"
   },
   "canvasRegion": {
     "bar": "Controles da região",
@@ -2101,7 +2340,12 @@
     "returnToPreview": "Voltar à prévia",
     "filterCompositing": "Altere a opacidade e o modo de mesclagem na camada pai.",
     "title": "Tela",
-    "tabs": {"label":"Documentos","close":"Fechar {{name}}","openOra":"Abrir OpenRaster"},
+    "tabs": {
+      "label": "Documentos",
+      "close": "Fechar {{name}}",
+      "openOra": "Abrir camadas (.ora)",
+      "openOraHint": "Arquivo com camadas .ora (Krita, GIMP, MyPaint)"
+    },
     "opening": "Abrindo a tela…",
     "working": "Em andamento",
     "unsaved": "Alterações não salvas",
@@ -2111,7 +2355,7 @@
     "stale": "Esta ação pertence a um estado anterior da tela.",
     "unsupportedBlend": "Esta camada usa um modo de mesclagem incompatível ({{op}}). A última imagem composta salva está sendo exibida.",
     "eraserLayer": "A borracha só funciona em uma camada de pinceladas visível e desbloqueada.",
-    "exportOra": "Exportar OpenRaster",
+    "exportOra": "Salvar camadas (.ora)",
     "exportPath": "Novo caminho absoluto para o arquivo .ora",
     "dismiss": "Fechar aviso",
     "inspector": "Inspetor da tela",
@@ -2133,16 +2377,61 @@
     "redo": "Refazer",
     "branches": "Ramificações",
     "recovery": "Pontos de recuperação",
-    "historyState": {"ancestor": "Etapa anterior", "undone": "Etapa desfeita"},
-    "drop": {"altKey": "Segure Alt", "mask": "Solte para adicionar uma máscara", "layer": "Solte para adicionar uma camada de imagem", "invalidImage": "Não foi possível abrir este arquivo como imagem."},
+    "historyState": {
+      "ancestor": "Etapa anterior",
+      "undone": "Etapa desfeita"
+    },
+    "drop": {
+      "altKey": "Segure Alt",
+      "mask": "Solte para adicionar uma máscara",
+      "layer": "Solte para adicionar uma camada de imagem",
+      "invalidImage": "Não foi possível abrir este arquivo como imagem."
+    },
     "historyStep": "{{reason}} em {{date}}",
     "thumbnailFailed": "Não foi possível carregar a miniatura do histórico.",
     "projectDocuments": "Documentos da tela",
     "noDocuments": "Não há documentos da tela salvos.",
     "projectLoadFailed": "Não foi possível listar os documentos da tela: {{detail}}.",
-    "kind": {"raster":"Imagem","edit":"Edição","stroke":"Pinceladas","mask":"Máscara","region":"Região","text":"Texto","filter":"Filtro","group":"Grupo"},
-    "reason": {"open":"Abertura","import":"Importação","edit":"Edição","clear":"Limpeza","discard":"Descarte","recovery":"Recuperação"},
-    "blends": {"source-over":"Normal","multiply":"Multiplicação","screen":"Trama","overlay":"Sobreposição","darken":"Escurecer","lighten":"Clarear","color-dodge":"Subexposição de cor","color-burn":"Superexposição de cor","hard-light":"Luz direta","soft-light":"Luz suave","difference":"Diferença","color":"Cor","luminosity":"Luminosidade","hue":"Matiz","saturation":"Saturação","lighter":"Adição","destination-in":"Destino dentro","destination-out":"Destino fora","source-atop":"Origem sobre destino","destination-atop":"Destino sobre origem"},
+    "kind": {
+      "raster": "Imagem",
+      "edit": "Edição",
+      "stroke": "Pinceladas",
+      "mask": "Máscara",
+      "region": "Região",
+      "text": "Texto",
+      "filter": "Filtro",
+      "group": "Grupo"
+    },
+    "reason": {
+      "open": "Abertura",
+      "import": "Importação",
+      "edit": "Edição",
+      "clear": "Limpeza",
+      "discard": "Descarte",
+      "recovery": "Recuperação"
+    },
+    "blends": {
+      "source-over": "Normal",
+      "multiply": "Multiplicação",
+      "screen": "Trama",
+      "overlay": "Sobreposição",
+      "darken": "Escurecer",
+      "lighten": "Clarear",
+      "color-dodge": "Subexposição de cor",
+      "color-burn": "Superexposição de cor",
+      "hard-light": "Luz direta",
+      "soft-light": "Luz suave",
+      "difference": "Diferença",
+      "color": "Cor",
+      "luminosity": "Luminosidade",
+      "hue": "Matiz",
+      "saturation": "Saturação",
+      "lighter": "Adição",
+      "destination-in": "Destino dentro",
+      "destination-out": "Destino fora",
+      "source-atop": "Origem sobre destino",
+      "destination-atop": "Destino sobre origem"
+    },
     "tool": {
       "label": "Ferramentas da tela",
       "move": "Mover e transformar",
@@ -2169,7 +2458,8 @@
       "locked": "“{{name}}” está bloqueada. Desbloqueie essa camada ou escolha outra.",
       "unsupported": "Não é possível pintar em “{{name}}”. Escolha uma camada de imagem visível.",
       "chooseLayer": "Escolha uma camada de imagem para usar a borracha."
-    }
+    },
+    "untitled": "Tela"
   },
   "hotkeys": {
     "title": "Atalhos de teclado",
@@ -2588,7 +2878,11 @@
   },
   "firstRun": {
     "kicker": "Primeira execução",
-    "steps": { "machine": "Este computador", "download": "Baixar", "picture": "Primeira imagem" },
+    "steps": {
+      "machine": "Este computador",
+      "download": "Baixar",
+      "picture": "Primeira imagem"
+    },
     "machineTitle": "Vamos ver o que este computador consegue fazer",
     "modeTitle": "Onde criar as imagens?",
     "mode": {
@@ -2600,10 +2894,18 @@
       "mixedHint": "Primeiro este computador, a nuvem para o que ele não dá conta. Precisa de uma chave."
     },
     "keysNote": "A nuvem e Os dois precisam de uma chave. Ela é informada em Configurações, Nuvem.",
-    "verdict": { "ready": "Roda aqui", "slow": "Roda devagar aqui", "cannot": "Não roda aqui" },
+    "verdict": {
+      "ready": "Roda aqui",
+      "slow": "Roda devagar aqui",
+      "cannot": "Não roda aqui"
+    },
     "memory": "{{gb}} GB de memória",
     "exitsTitle": "Este computador não consegue rodar os modelos sozinho. Veja o que você pode fazer:",
-    "exit": { "cloud": "Usar a nuvem", "look_around": "Só dar uma olhada", "check_again": "Verificar de novo" },
+    "exit": {
+      "cloud": "Usar a nuvem",
+      "look_around": "Só dar uma olhada",
+      "check_again": "Verificar de novo"
+    },
     "checking": "Verificando…",
     "lowMemory": "Pouca memória: usar a menor versão do modelo",
     "lowMemoryHint": "Desenha mais devagar, mas cabe onde a versão usual não cabe.",
@@ -2758,7 +3060,21 @@
     "empty": "Nenhuma imagem foi criada ainda: o registro se preenche ao criar.",
     "medians": "Medianas por modelo",
     "last": "Últimas execuções",
-    "col": { "model": "Modelo", "quant": "Quantização", "build": "Versão", "size": "Tamanho", "runs": "Execuções", "load": "Carga", "step": "Passo", "decode": "Decodificação", "peak": "Memória no pico", "backend": "Motor de processamento", "installedBuild": "Versão instalada", "stepsTotal": "Tempo total dos passos", "perStep": "Por passo" },
+    "col": {
+      "model": "Modelo",
+      "quant": "Quantização",
+      "build": "Versão",
+      "size": "Tamanho",
+      "runs": "Execuções",
+      "load": "Carga",
+      "step": "Passo",
+      "decode": "Decodificação",
+      "peak": "Memória no pico",
+      "backend": "Motor de processamento",
+      "installedBuild": "Versão instalada",
+      "stepsTotal": "Tempo total dos passos",
+      "perStep": "Por passo"
+    },
     "missing": "Não registrado",
     "generation": "Execuções",
     "noSettings": "Nenhuma configuração aplicada foi registrada",
@@ -2766,14 +3082,40 @@
       "title": "Atividade",
       "source": "Origem",
       "level": "Nível",
-      "sources": { "any": "Todas as origens", "studio": "Estúdio", "agent": "Agente" },
-      "levels": { "any": "Todos os níveis", "work": "Em andamento", "done": "Concluído", "error": "Erro", "agent": "Ação do agente", "neutral": "Evento" },
+      "sources": {
+        "any": "Todas as origens",
+        "studio": "Estúdio",
+        "agent": "Agente"
+      },
+      "levels": {
+        "any": "Todos os níveis",
+        "work": "Em andamento",
+        "done": "Concluído",
+        "error": "Erro",
+        "agent": "Ação do agente",
+        "neutral": "Evento"
+      },
       "empty": "Nenhuma atividade corresponde a estes filtros.",
       "problem": "Não foi possível ler o registro de atividades: {{detail}}. Clique em Atualizar para tentar novamente."
     },
-    "unit": { "s": "s", "ms": "ms" },
-    "operation": { "create": "criar", "refine": "refinar", "fill": "preencher", "edit": "editar", "upscale": "ampliar", "extend": "estender" },
-    "source": { "process": "pelo processo do motor", "card": "pela placa", "engine": "pelo motor", "none": "desconhecido" },
+    "unit": {
+      "s": "s",
+      "ms": "ms"
+    },
+    "operation": {
+      "create": "criar",
+      "refine": "refinar",
+      "fill": "preencher",
+      "edit": "editar",
+      "upscale": "ampliar",
+      "extend": "estender"
+    },
+    "source": {
+      "process": "pelo processo do motor",
+      "card": "pela placa",
+      "engine": "pelo motor",
+      "none": "desconhecido"
+    },
     "steps": "passos: {{count}}",
     "took": "carga {{load}} s, passos {{step}} s, decodificação {{decode}} s",
     "peak": "pico {{size}} ({{source}})",
@@ -2825,10 +3167,29 @@
       "more": "Filtros",
       "moreCount": "Filtros ({{count}})"
     },
-    "fit": { "fits": "Cabe nesta placa", "swap": "Cabe, o codificador libera espaço", "offload": "Cabe descarregando parte para a memória do computador", "noCard": "Sem placa: roda no processador", "no": "Não cabe nesta placa" },
-    "compat": { "works": "Funciona", "wontRun": "Instala, mas não vai iniciar", "notSupported": "Não suportado" },
-    "fitShort": { "fits": "cabe", "swap": "cabe, o codificador libera espaço", "offload": "cabe com parte dos dados na memória do computador", "noCard": "sem placa de vídeo: roda no processador", "no": "não cabe nesta placa" },
-    "compatShort": { "wontRun": "instala, mas não roda", "notSupported": "não suportado" },
+    "fit": {
+      "fits": "Cabe nesta placa",
+      "swap": "Cabe, o codificador libera espaço",
+      "offload": "Cabe descarregando parte para a memória do computador",
+      "noCard": "Sem placa: roda no processador",
+      "no": "Não cabe nesta placa"
+    },
+    "compat": {
+      "works": "Funciona",
+      "wontRun": "Instala, mas não vai iniciar",
+      "notSupported": "Não suportado"
+    },
+    "fitShort": {
+      "fits": "cabe",
+      "swap": "cabe, o codificador libera espaço",
+      "offload": "cabe com parte dos dados na memória do computador",
+      "noCard": "sem placa de vídeo: roda no processador",
+      "no": "não cabe nesta placa"
+    },
+    "compatShort": {
+      "wontRun": "instala, mas não roda",
+      "notSupported": "não suportado"
+    },
     "families": {
       "title": "Conjuntos de modelos",
       "sets": "Conjuntos de modelos",
@@ -3054,8 +3415,8 @@
       "rescan": "Reler as pastas",
       "rescanHint": "Pegar os arquivos colocados à mão nas pastas de modelos",
       "pending": "Arquivos novos ainda sendo gravados: {{count}}. Releia as pastas quando estiverem completos.",
-      "emptyTitle": "Ainda não há arquivos dos sites",
-      "emptyHint": "Encontre um modelo ou um LoRA em um site, ou coloque um arquivo na pasta de modelos e releia as pastas.",
+      "emptyTitle": "Nada instalado ainda",
+      "emptyHint": "Instale um conjunto pronto em Recomendados ou baixe modelos e LoRAs do Civitai.",
       "find": "Buscar em {{site}}",
       "verified": "Conferido com o hash informado pelo site",
       "unverified": "Não conferido com um hash do site",
@@ -3070,7 +3431,8 @@
         "option": "{{name}} · Versão {{version}}",
         "resultMissing": "Nenhuma correspondência encontrada para este arquivo.",
         "resultFailed": "Não foi possível concluir a busca: {{why}}"
-      }
+      },
+      "browseRecommended": "Ver recomendados"
     },
     "delete": {
       "title": "Excluir {{name}}?",
@@ -3148,7 +3510,11 @@
       "save": "Verificar e salvar",
       "delete": "Remover",
       "saved": "A chave funciona e está salva",
-      "removed": "A chave foi removida"
+      "removed": "A chave foi removida",
+      "inlineAdd": "Definir chave",
+      "inlineEdit": "Alterar chave",
+      "connected": "Chave {{site}} conectada",
+      "needed": "Chave API {{site}}"
     },
     "picturesUnread": "Os exemplos não foram lidos: {{why}}",
     "copied": "Copiado",
@@ -3288,6 +3654,20 @@
       "open": "abrir",
       "delete": "excluir",
       "close": "fechar"
+    },
+    "sets": {
+      "all": "Todos",
+      "flagships": "Principais",
+      "photo": "Foto",
+      "text": "Design e texto",
+      "edit": "Edição",
+      "light": "Leves",
+      "fitsOnly": "Cabe na minha GPU",
+      "variantsCount": "Variantes ({{count}})",
+      "hideVariants": "Ocultar variantes",
+      "openInCreate": "Usar em Criar",
+      "badgeTop": "Destaque",
+      "emptyFilter": "Nenhum conjunto para este filtro."
     }
   },
   "frame": {
@@ -3632,7 +4012,11 @@
     "on": "O botão principal faz uma grade",
     "hint": "O mesmo pedido e a mesma semente feitos de novo para cada valor comparado. As imagens ficam numa tabela: os valores do primeiro eixo sobre as colunas, os do segundo ao lado das linhas e um terceiro eixo em páginas.",
     "empty": "Escolha o que comparar: um ajuste, modelos ou as palavras do pedido.",
-    "start": { "value": "Um ajuste", "model": "Modelos", "words": "Palavras do pedido" },
+    "start": {
+      "value": "Um ajuste",
+      "model": "Modelos",
+      "words": "Palavras do pedido"
+    },
     "addAxis": "Adicionar um eixo",
     "compareField": "Comparar valores: {{name}}",
     "compareWords": "Comparar palavras",
@@ -3641,15 +4025,33 @@
     "isAxis": "{{what}} · já é um eixo",
     "compareWordsHint": "Comparar palavras: as imagens ficam numa tabela com rótulos",
     "off": "Parar de comparar",
-    "place": { "columns": "Colunas", "rows": "Linhas", "pages": "Páginas" },
+    "place": {
+      "columns": "Colunas",
+      "rows": "Linhas",
+      "pages": "Páginas"
+    },
     "what": {
-      "label": "O que comparar", "choose": "Escolha…", "value": "Ajuste", "model": "Modelos", "lora_weight": "Peso da LoRA",
-      "prompt": "Pedido", "replace": "Substituir palavras", "matrix": "Todas as combinações", "drop": "Sem cada parte"
+      "label": "O que comparar",
+      "choose": "Escolha…",
+      "value": "Ajuste",
+      "model": "Modelos",
+      "lora_weight": "Peso da LoRA",
+      "prompt": "Pedido",
+      "replace": "Substituir palavras",
+      "matrix": "Todas as combinações",
+      "drop": "Sem cada parte"
     },
     "how": "Como dar os valores",
     "howList": "Lista",
     "howRange": "Intervalo",
-    "range": { "from": "De", "to": "Até", "step": "Passo", "values_one": "{{list}} · {{count}} valor", "values_many": "{{list}} · {{count}} de valores", "values_other": "{{list}} · {{count}} valores" },
+    "range": {
+      "from": "De",
+      "to": "Até",
+      "step": "Passo",
+      "values_one": "{{list}} · {{count}} valor",
+      "values_many": "{{list}} · {{count}} de valores",
+      "values_other": "{{list}} · {{count}} valores"
+    },
     "values": "Valores",
     "numbersHint": "10, 20, 30",
     "sizesHint": "1024x1024, 1344x768",
@@ -3677,12 +4079,20 @@
     "totalSeeds_other": "{{formula}} = {{count}} imagens, cada semente as suas",
     "plan": {
       "asking": "Estimando a grade…",
-      "pictures_one": "{{count}} imagem", "pictures_many": "{{count}} de imagens", "pictures_other": "{{count}} imagens",
-      "time": "cerca de {{time}}", "timeAtLeast": "pelo menos {{time}}", "timeUnknown": "tempo ainda desconhecido",
+      "pictures_one": "{{count}} imagem",
+      "pictures_many": "{{count}} de imagens",
+      "pictures_other": "{{count}} imagens",
+      "time": "cerca de {{time}}",
+      "timeAtLeast": "pelo menos {{time}}",
+      "timeUnknown": "tempo ainda desconhecido",
       "memory": "até {{size}} de memória",
-      "loads_one": "{{count}} modelo é carregado", "loads_many": "{{count}} de modelos são carregados", "loads_other": "{{count}} modelos são carregados"
+      "loads_one": "{{count}} modelo é carregado",
+      "loads_many": "{{count}} de modelos são carregados",
+      "loads_other": "{{count}} modelos são carregados"
     },
-    "fix": { "open": "Abrir a comparação" },
+    "fix": {
+      "open": "Abrir a comparação"
+    },
     "problem": {
       "cell": "Imagem “{{where}}”: {{detail}}",
       "refused": "A grade não pode ser feita: {{detail}}",
@@ -3713,8 +4123,16 @@
     "launch": "Criar grade · {{cells}}",
     "launching": "Pondo a grade na fila…",
     "cell": {
-      "queued": "na fila", "running": "{{pct}} %", "done": "feita", "failed": "erro", "cancelled": "cancelada",
-      "interrupted": "interrompida", "removed": "retirada", "broken": "ilegível", "gone": "sem tarefa", "open": "abrir"
+      "queued": "na fila",
+      "running": "{{pct}} %",
+      "done": "feita",
+      "failed": "erro",
+      "cancelled": "cancelada",
+      "interrupted": "interrompida",
+      "removed": "retirada",
+      "broken": "ilegível",
+      "gone": "sem tarefa",
+      "open": "abrir"
     },
     "view": {
       "loading": "Lendo a grade…",
@@ -3724,20 +4142,112 @@
       "list_other": "Grades · {{count}}",
       "caption": "Grade de comparação: {{name}}",
       "progress": "Feitas {{done}} de {{total}}",
-      "failed_one": "{{count}} com erro", "failed_many": "{{count}} com erro", "failed_other": "{{count}} com erro",
+      "failed_one": "{{count}} com erro",
+      "failed_many": "{{count}} com erro",
+      "failed_other": "{{count}} com erro",
       "pageOf": "{{axis}} {{label}} · {{at}} de {{total}}",
-      "pageBack": "Página anterior", "pageNext": "Próxima página",
-      "stop": "Parar", "stopAfter": "Depois da imagem atual", "stopNow": "Agora",
-      "continue_one": "Continuar · {{count}}", "continue_many": "Continuar · {{count}}", "continue_other": "Continuar · {{count}}",
-      "retry_one": "Refazer as falhas · {{count}}", "retry_many": "Refazer as falhas · {{count}}", "retry_other": "Refazer as falhas · {{count}}",
-      "save": "Salvar como imagem", "saved": "A grade foi salva na galeria",
-      "more": "Mais", "download": "Baixar PNG",
-      "remove": "Remover a grade", "removeTitle": "Remover a grade?",
+      "pageBack": "Página anterior",
+      "pageNext": "Próxima página",
+      "stop": "Parar",
+      "stopAfter": "Depois da imagem atual",
+      "stopNow": "Agora",
+      "continue_one": "Continuar · {{count}}",
+      "continue_many": "Continuar · {{count}}",
+      "continue_other": "Continuar · {{count}}",
+      "retry_one": "Refazer as falhas · {{count}}",
+      "retry_many": "Refazer as falhas · {{count}}",
+      "retry_other": "Refazer as falhas · {{count}}",
+      "save": "Salvar como imagem",
+      "saved": "A grade foi salva na galeria",
+      "more": "Mais",
+      "download": "Baixar PNG",
+      "remove": "Remover a grade",
+      "removeTitle": "Remover a grade?",
       "removeText_one": "Os eixos e os rótulos somem. A {{count}} imagem feita fica na galeria como tarefa própria.",
       "removeText_many": "Os eixos e os rótulos somem. As {{count}} de imagens feitas ficam na galeria como tarefas próprias.",
       "removeText_other": "Os eixos e os rótulos somem. As {{count}} imagens feitas ficam na galeria como tarefas próprias.",
       "removeBusy": "Pare a grade primeiro",
-      "close": "Fechar a grade", "open": "Abrir a grade: {{name}}", "badge": "Grade"
+      "close": "Fechar a grade",
+      "open": "Abrir a grade: {{name}}",
+      "badge": "Grade"
     }
+  },
+  "assistant": {
+    "title": "Assistente",
+    "short": "IA",
+    "provider": "Provedor do assistente",
+    "model": "Modelo do assistente",
+    "autoModel": "Automático (Qwen3.5-4B ou codificador compartilhado)",
+    "providers": {
+      "local": "VLM local (Qwen3.5-4B / compartilhado)",
+      "agent": "Agente conectado (MCP)",
+      "openrouter": "Nuvem (OpenRouter)",
+      "external": "Servidor externo (Ollama / LM Studio)"
+    },
+    "downloadRuntimeOnly": "Baixar runtime (usar Qwen compartilhado)",
+    "downloadModel": "Baixar Qwen3.5-4B + runtime",
+    "unloadVram": "Liberar VRAM do assistente",
+    "clear": "Limpar chat",
+    "intro": "Assistente VLM integrado: melhora ou traduz prompts para inglês, descreve ou marca imagens e controla o estúdio.",
+    "suggestions": {
+      "improve": "Escreva um prompt cinematográfico em inglês para um retrato",
+      "models": "Quais modelos de imagem estão instalados e prontos?",
+      "create": "Verifique o status do estúdio e sugira o melhor modelo para minha GPU"
+    },
+    "placeholder": "Pergunte ao assistente, cole um prompt ou anexe uma imagem...",
+    "attachImage": "Anexar imagem",
+    "imageAttached": "Imagem anexada (visão)",
+    "send": "Enviar",
+    "stop": "Parar",
+    "agentReady": "Agente MCP conectado e pronto",
+    "agentWaiting": "Aguardando agente MCP em /mcp",
+    "improvePrompt": "Melhorar prompt (inglês)",
+    "translatePrompt": "Traduzir prompt para inglês",
+    "useAgentInPanel": "Usar o agente MCP conectado no painel Assistente e nas ferramentas de prompt",
+    "sharedVisionBadge": "Visão, 0 MB",
+    "sharedTextBadge": "Apenas texto, 0 MB",
+    "openrouterModelPlaceholder": "ID do modelo OpenRouter (ex. qwen/qwen3.5-4b)",
+    "externalUrlPlaceholder": "URL compatível OpenAI (ex. http://127.0.0.1:11434/v1)",
+    "externalModelPlaceholder": "Nome do modelo no servidor (ex. qwen3.5:4b)"
+  },
+  "plugins": {
+    "marketplace": {
+      "tab": "Catálogo",
+      "search": "Pesquisar plugins",
+      "stars": "Estrelas",
+      "date": "Atualizado",
+      "empty": "Nenhum plugin corresponde à pesquisa.",
+      "unavailable": "O catálogo de plugins está indisponível no momento ({{code}}).",
+      "details": "Detalhes: {{name}}",
+      "sort": {
+        "label": "Ordenar por",
+        "stars": "Por estrelas",
+        "date": "Por data",
+        "name": "Por nome"
+      },
+      "tier": {
+        "label": "Nível",
+        "verified": "Verificado",
+        "community": "Comunidade"
+      },
+      "platform": {
+        "label": "Plataformas",
+        "unknown": "Não foi possível detectar a plataforma atual.",
+        "incompatible": "Indisponível para este sistema operacional."
+      }
+    }
+  },
+  "voice": {
+    "dictate": "Voz",
+    "dictateHint": "Ditar um prompt no microfone (Parakeet v3 local)",
+    "stop": "Parar gravação",
+    "stopHint": "Parar e transcrever no prompt",
+    "cancel": "Cancelar gravação",
+    "transcribing": "Transcrevendo...",
+    "noMic": "Nenhum microfone detectado",
+    "installTitle": "Ditado de prompt por voz",
+    "installBody": "Baixa reconhecimento de fala local (Parakeet v3 + transcribe.cpp, {{size}}). Compartilhado com Speech Studio e Dub Studio.",
+    "installAction": "Baixar reconhecimento de voz",
+    "installing": "Baixando ({{pct}}%)..."
   }
 }

@@ -1,7 +1,7 @@
 .hm-screen, .pj-page, .pj-switch, .pj-dialog, .pj-bars { --fast: 120ms; --base: 200ms; --slow: 320ms; --out: cubic-bezier(0, 0, 0.2, 1); }
 .pj-muted { color: var(--color-muted); font-size: 13px; }
 .pj-fail { color: var(--color-bad); font-size: 13px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
-.pj-link { display: inline-flex; align-items: center; gap: 4px; color: var(--color-accent); font-size: 13px; border-radius: 4px; }
+.pj-link { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 2px 4px; color: var(--color-accent); font-size: 13px; border-radius: 4px; }
 .pj-link:hover { text-decoration: underline; }
 .pj-x { width: 32px; height: 32px; flex: none; display: inline-grid; place-items: center; border-radius: 8px; color: var(--color-muted); transition: background var(--fast), color var(--fast); }
 .pj-x:hover:not(:disabled) { background: var(--color-surface-2); color: var(--color-text); }
@@ -106,12 +106,18 @@
 .pj-card.broken .pj-cover { color: var(--color-warn); }
 .pj-card.broken .cr-chip { align-self: flex-start; margin-top: 4px; }
 
-.hm-screen { flex: 1; min-height: 0; overflow-y: auto; }
-.hm-in { max-width: 980px; margin: 0 auto; padding: 48px 32px 64px; display: flex; flex-direction: column; gap: 16px; }
+.hm-screen { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; }
+.hm-in { width: 100%; max-width: 980px; margin: 0 auto; padding: 48px 32px 64px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .hm-title { margin: 0 0 8px; font-size: 32px; font-weight: 600; letter-spacing: -0.01em; }
-.hm-ask { max-width: none; }
+.hm-ask { max-width: 100%; min-width: 0; }
 .hm-ask textarea:focus-visible { outline: 0; }
-.hm-ask .cr-main { gap: 8px; }
+.hm-ask .cr-main { gap: 8px; max-width: 100%; }
+.hm-ask .cr-row { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .hm-in { padding: 20px 14px 32px; gap: 12px; }
+  .hm-title { font-size: 24px; }
+  .hm-ask { padding: 12px; }
+}
 .hm-starts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .hm-starts-label { font-size: 13px; color: var(--color-muted); margin-right: 4px; }
 .hm-starts .cr-chip:disabled { opacity: 0.5; cursor: default; }

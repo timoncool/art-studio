@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { expect, it, vi } from "vitest";
+import Actions from "../src/components/create/Actions";
 import Composer from "../src/components/create/Composer";
 import { useCreate } from "../src/components/create/createStore";
 import { fromWorks, shownOf } from "../src/components/create/taskViews";
@@ -15,7 +16,7 @@ const model: ModelCard = {
   place: "local", unavailable: null, components: [], params: [],
   caps: {
     create: true, refine: false, mask: "none", edit_by_words: false, references: 0,
-    lora: false, negative_prompt: true, preview: false, cancel: true, upscale: false,
+    lora: false, negative_prompt: true, preview: false, cancel: true, upscale: true,
   },
   defaults: { width: 512, height: 512, steps: 20, guidance: null, sampler: null, scheduler: null },
   size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 2048 * 2048 },
@@ -76,7 +77,10 @@ it("native Upscale queues once and keeps the shown source on refusal", async () 
   const scale = () => dialog()!.querySelectorAll("select")[1];
   const i18n = createInstance();
   const renderCreate = () => root.render(
-    <I18nextProvider i18n={i18n}><Composer model={model} task={null} busy={false} busyPct={null} /></I18nextProvider>,
+    <I18nextProvider i18n={i18n}>
+      <Actions task={initialTasks[0]} unit={initialTasks[0].units[0]} />
+      <Composer model={model} task={initialTasks[0]} busy={false} busyPct={null} />
+    </I18nextProvider>,
   );
   const draft = { prompt: "Lighthouse at dawn", seed: "17", exactSize: { width: 512, height: 512 } };
   const initialTasks = fromWorks([source, next]);

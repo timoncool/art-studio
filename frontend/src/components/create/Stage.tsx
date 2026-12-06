@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Brush, Download, Eraser, Heart, Image as ImageIcon, ImagePlus, MousePointerClick, SquareDashed, TriangleAlert, Type } from "lucide-react";
+import { Download, Heart, Image as ImageIcon, ImagePlus, TriangleAlert } from "lucide-react";
 import { art, type MemoryExit, type ModelCard, type Refusal, type Size } from "../../lib/art";
 import { MEMORY_CONSENT, readPrivacy, setConsent } from "../../lib/consents";
 import { useEscapeLayer } from "../../lib/escape";
@@ -23,21 +23,6 @@ import { shownOf } from "./taskViews";
 import { useNow } from "./useLaunch";
 
 const working = (unit: UnitView | null) => unit?.status === "queued" || unit?.status === "running";
-
-const TOOLS = [
-  ["point", MousePointerClick], ["frame", SquareDashed], ["brush", Brush], ["eraser", Eraser], ["text", Type],
-] as const;
-
-function Tools() {
-  const { t } = useTranslation();
-  return (
-    <div className="cr-tools" role="toolbar" aria-orientation="vertical" aria-label={t("create.tools")} tabIndex={-1}>
-      {TOOLS.map(([key, Icon]) => (
-        <button key={key} type="button" className="cr-tool" disabled aria-label={t(`create.tool.${key}`)} title={t("create.soon")}><Icon size={16} /></button>
-      ))}
-    </div>
-  );
-}
 
 function Empty() {
   const { t } = useTranslation();
@@ -459,7 +444,6 @@ export default function Stage({ task, unit }: { task: TaskView | null; unit: Uni
   return (
     <>
       <div className="cr-stage" style={room}>
-        <Tools />
         <Hero task={task} unit={unit} previous={previous} />
         {thumbs && <Thumbs key={thumbTask.id} task={thumbTask} active={thumbTask.id === task?.id ? unit?.index ?? 0 : null} />}
       </div>

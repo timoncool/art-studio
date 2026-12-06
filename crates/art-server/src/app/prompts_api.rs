@@ -129,9 +129,171 @@ pub(super) async fn wildcards_delete(State(state): State<AppState>, Json(body): 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ImportWildcards {
-    path: PathBuf,
+    #[serde(default)]
+    path: Option<PathBuf>,
+    #[serde(default)]
+    url: Option<String>,
     #[serde(default)]
     conflict: Conflict,
+}
+
+fn check_online(state: &AppState) -> Result<(), Fail> {
+    if crate::netpolicy::offline(&state.models_root) {
+        return Err(Fail::of(refuse(StatusCode::SERVICE_UNAVAILABLE, "offline", "network access is disabled in offline mode")));
+    }
+    Ok(())
+}
+
+fn http_client() -> Result<reqwest::Client, Fail> {
+    dub_llm::net::async_builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|error| Fail::of(refuse(StatusCode::INTERNAL_SERVER_ERROR, "http_client", error.to_string())))
+}
+
+/// Normalizes GitHub / Hugging Face web URLs to direct raw/zip download URLs.
+pub(crate) fn rewrite_pack_url(raw: &str) -> Result<Vec<String>, Fail> {
+    let trimmed = raw.trim();
+    let parsed = reqwest::Url::parse(trimmed)
+        .map_err(|error| Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_url", error.to_string())))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(Fail::of(refuse(StatusCode::BAD_REQUEST, "bad_url", "only http/https URLs are supported")));
+    }
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+    let segs: Vec<&str> = parsed.path_segments().map(|s| s.filter(|p| !p.is_empty()).collect()).unwrap_or_default();
+    if host == "github.com" || host == "www.github.com" {
+        if segs.len() >= 4 && segs[2] == "blob" {
+            let branch = segs[3];
+            let rest = segs[4..].join("/");
+            return Ok(vec![format!("https://raw.githubusercontent.com/{}/{}/{branch}/{rest}", segs[0], segs[1])]);
+        }
+        if segs.len() >= 4 && segs[2] == "tree" {
+            let branch = segs[3];
+            return Ok(vec![format!("https://github.com/{}/{}/archive/refs/heads/{branch}.zip", segs[0], segs[1])]);
+        }
+        if segs.len() == 2 {
+            let repo = segs[1].strip_suffix(".git").unwrap_or(segs[1]);
+            return Ok(vec![
+                format!("https://github.com/{}/{repo}/archive/refs/heads/main.zip", segs[0]),
+                format!("https://github.com/{}/{repo}/archive/refs/heads/master.zip", segs[0]),
+            ]);
+        }
+    }
+    if (host == "huggingface.co" || host == "www.huggingface.co") && segs.len() >= 5 && segs[2] == "blob" {
+        return Ok(vec![trimmed.replacen("/blob/", "/resolve/", 1)]);
+    }
+    Ok(vec![trimmed.to_string()])
+}
+
+fn filename_ext_from_url_or_bytes(url: &str, content_disposition: Option<&str>, bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"PK\x03\x04") {
+        return "zip";
+    }
+    let check_name = |name: &str| -> Option<&'static str> {
+        let lower = name.to_ascii_lowercase();
+        if lower.ends_with(".zip") { Some("zip") }
+        else if lower.ends_with(".yaml") { Some("yaml") }
+        else if lower.ends_with(".yml") { Some("yml") }
+        else if lower.ends_with(".json") { Some("json") }
+        else if lower.ends_with(".csv") { Some("csv") }
+        else if lower.ends_with(".txt") { Some("txt") }
+        else { None }
+    };
+    if let Some(cd) = content_disposition {
+        for part in cd.split(';') {
+            let p = part.trim();
+            if let Some(val) = p.strip_prefix("filename=").or_else(|| p.strip_prefix("filename*=")) {
+                let clean = val.trim_matches('"').trim_matches('\'');
+                if let Some(ext) = check_name(clean) {
+                    return ext;
+                }
+            }
+        }
+    }
+    if let Ok(parsed) = reqwest::Url::parse(url) {
+        if let Some(last) = parsed.path_segments().and_then(|mut s| s.next_back()) {
+            if let Some(ext) = check_name(last) {
+                return ext;
+            }
+        }
+    }
+    let trimmed = bytes.iter().copied().find(|b| !b.is_ascii_whitespace());
+    if matches!(trimmed, Some(b'{') | Some(b'[')) { "json" } else { "txt" }
+}
+
+async fn resolve_civitai_download(client: &reqwest::Client, raw_url: &str, token: Option<&str>) -> Result<String, Fail> {
+    let Ok(parsed) = reqwest::Url::parse(raw_url) else { return Ok(raw_url.to_string()) };
+    let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+    if host != "civitai.com" && host != "www.civitai.com" && host != "civitai.red" {
+        return Ok(raw_url.to_string());
+    }
+    let segs: Vec<&str> = parsed.path_segments().map(|s| s.filter(|p| !p.is_empty()).collect()).unwrap_or_default();
+    if segs.len() >= 2 && segs[0] == "models" {
+        let id = segs[1];
+        let api_url = format!("https://civitai.com/api/v1/models/{id}");
+        let mut req = client.get(&api_url);
+        if let Some(key) = token {
+            req = req.bearer_auth(key);
+        }
+        let resp = req.send().await.map_err(|e| Fail::of(refuse(StatusCode::BAD_GATEWAY, "download_failed", dub_llm::net::why(&e))))?;
+        if !resp.status().is_success() {
+            return Err(Fail::of(refuse(StatusCode::BAD_GATEWAY, "download_failed", format!("Civitai returned HTTP {}", resp.status().as_u16()))));
+        }
+        let meta: Value = resp.json().await.map_err(|e| Fail::of(refuse(StatusCode::BAD_GATEWAY, "bad_response", e.to_string())))?;
+        if let Some(dl) = meta.get("modelVersions").and_then(Value::as_array).and_then(|v| v.first()).and_then(|v| v.get("downloadUrl")).and_then(Value::as_str) {
+            return Ok(dl.to_string());
+        }
+    }
+    Ok(raw_url.to_string())
+}
+
+async fn download_pack_to_temp(state: &AppState, raw_url: &str, max_bytes: usize) -> Result<(tempfile::TempDir, PathBuf), Fail> {
+    check_online(state)?;
+    let client = http_client()?;
+    let civitai_key = std::env::var("CIVITAI_API_KEY").ok().filter(|s| !s.trim().is_empty());
+    let resolved = resolve_civitai_download(&client, raw_url.trim(), civitai_key.as_deref()).await?;
+    let candidates = rewrite_pack_url(&resolved)?;
+    let mut last_err = None;
+    let mut fetched: Option<(String, Option<String>, Vec<u8>)> = None;
+    for candidate in candidates {
+        let mut req = client.get(&candidate);
+        if candidate.contains("civitai.com/") {
+            if let Some(key) = civitai_key.as_deref() {
+                req = req.bearer_auth(key);
+            }
+        }
+        match req.send().await {
+            Ok(resp) if resp.status().is_success() => {
+                if let Some(len) = resp.content_length() {
+                    if len as usize > max_bytes {
+                        return Err(Fail::of(refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large", format!("file exceeds {} MB limit", max_bytes / (1024 * 1024)))));
+                    }
+                }
+                let cd = resp.headers().get(reqwest::header::CONTENT_DISPOSITION).and_then(|v| v.to_str().ok()).map(str::to_string);
+                let final_url = resp.url().to_string();
+                let bytes = resp.bytes().await.map_err(|e| Fail::of(refuse(StatusCode::BAD_GATEWAY, "download_failed", dub_llm::net::why(&e))))?;
+                if bytes.len() > max_bytes {
+                    return Err(Fail::of(refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large", format!("file exceeds {} MB limit", max_bytes / (1024 * 1024)))));
+                }
+                fetched = Some((final_url, cd, bytes.to_vec()));
+                break;
+            }
+            Ok(resp) => {
+                last_err = Some(format!("HTTP {}", resp.status().as_u16()));
+            }
+            Err(err) => {
+                last_err = Some(dub_llm::net::why(&err));
+            }
+        }
+    }
+    let Some((final_url, cd, bytes)) = fetched else {
+        return Err(Fail::of(refuse(StatusCode::BAD_GATEWAY, "download_failed", last_err.unwrap_or_else(|| "download failed".into()))));
+    };
+    let ext = filename_ext_from_url_or_bytes(&final_url, cd.as_deref(), &bytes);
+    let dir = tempfile::tempdir().map_err(|e| Fail::of(refuse(StatusCode::INTERNAL_SERVER_ERROR, "io", e.to_string())))?;
+    let file_path = dir.path().join(format!("pack.{ext}"));
+    std::fs::write(&file_path, &bytes).map_err(|e| Fail::of(refuse(StatusCode::INTERNAL_SERVER_ERROR, "io", e.to_string())))?;
+    Ok((dir, file_path))
 }
 
 pub(super) async fn wildcards_import(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
@@ -139,8 +301,19 @@ pub(super) async fn wildcards_import(State(state): State<AppState>, Json(body): 
         Ok(asked) => asked,
         Err(fail) => return fail.into_response(),
     };
+    let path_opt = asked.path.filter(|p| !p.as_os_str().is_empty());
+    let (_temp_guard, source_path) = if let Some(path) = path_opt {
+        (None, path)
+    } else if let Some(url) = asked.url.filter(|u| !u.trim().is_empty()) {
+        match download_pack_to_temp(&state, &url, 50 * 1024 * 1024).await {
+            Ok((dir, path)) => (Some(dir), path),
+            Err(fail) => return fail.into_response(),
+        }
+    } else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_request", "path or url is required");
+    };
     let prompts = state.prompts.clone();
-    match joined(tokio::task::spawn_blocking(move || prompts.wildcards.import(&asked.path, asked.conflict)).await) {
+    match joined(tokio::task::spawn_blocking(move || prompts.wildcards.import(&source_path, asked.conflict)).await) {
         Ok(Ok(report)) => {
             publish(json!({ "changed": "wildcards", "imported": report.created.len() + report.replaced.len() }));
             Json(report).into_response()
@@ -148,6 +321,81 @@ pub(super) async fn wildcards_import(State(state): State<AppState>, Json(body): 
         Ok(Err(error)) => refused(&error),
         Err(response) => response,
     }
+}
+
+pub(super) async fn wildcards_civitai_search(State(state): State<AppState>, Query(asked): Query<HashMap<String, String>>) -> Response {
+    if let Err(fail) = check_online(&state) {
+        return fail.into_response();
+    }
+    let client = match http_client() {
+        Ok(c) => c,
+        Err(fail) => return fail.into_response(),
+    };
+    let mut url = reqwest::Url::parse("https://civitai.com/api/v1/models").expect("valid url");
+    {
+        let mut qp = url.query_pairs_mut();
+        qp.append_pair("types", "Wildcards");
+        qp.append_pair("limit", "12");
+        qp.append_pair("sort", "Most Downloaded");
+        qp.append_pair("nsfw", "false");
+        if let Some(q) = asked.get("query").map(String::as_str).filter(|s| !s.trim().is_empty()) {
+            qp.append_pair("query", q.trim());
+        }
+        if let Some(page) = asked.get("page").map(String::as_str).filter(|s| !s.trim().is_empty()) {
+            qp.append_pair("page", page.trim());
+        }
+    }
+    let mut req = client.get(url);
+    if let Ok(key) = std::env::var("CIVITAI_API_KEY") {
+        if !key.trim().is_empty() {
+            req = req.bearer_auth(key.trim());
+        }
+    }
+    let resp = match req.send().await {
+        Ok(r) if r.status().is_success() => r,
+        Ok(r) => return refuse(StatusCode::BAD_GATEWAY, "civitai_failed", format!("Civitai HTTP {}", r.status().as_u16())),
+        Err(e) => return refuse(StatusCode::BAD_GATEWAY, "civitai_unreachable", dub_llm::net::why(&e)),
+    };
+    let payload: Value = match resp.json().await {
+        Ok(v) => v,
+        Err(e) => return refuse(StatusCode::BAD_GATEWAY, "bad_response", e.to_string()),
+    };
+    let items: Vec<Value> = payload
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    let id = item.get("id")?.as_u64()?;
+                    let name = item.get("name")?.as_str()?.to_string();
+                    let creator = item.get("creator").and_then(|c| c.get("username")).and_then(Value::as_str).unwrap_or_default().to_string();
+                    let downloads = item.get("stats").and_then(|s| s.get("downloadCount")).and_then(Value::as_u64).unwrap_or(0);
+                    let ver = item.get("modelVersions").and_then(Value::as_array).and_then(|v| v.first())?;
+                    let version_id = ver.get("id")?.as_u64()?;
+                    let version_name = ver.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+                    let file = ver.get("files").and_then(Value::as_array).and_then(|f| f.first());
+                    let file_name = file.and_then(|f| f.get("name")).and_then(Value::as_str).unwrap_or_default().to_string();
+                    let size_kb = file.and_then(|f| f.get("sizeKB")).and_then(Value::as_f64).unwrap_or(0.0);
+                    let download_url = ver.get("downloadUrl").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("https://civitai.com/api/v1/download/models/{version_id}"));
+                    let preview_url = ver.get("images").and_then(Value::as_array).and_then(|imgs| imgs.first()).and_then(|img| img.get("url")).and_then(Value::as_str).map(str::to_string);
+                    Some(json!({
+                        "id": id,
+                        "name": name,
+                        "creator": creator,
+                        "downloads": downloads,
+                        "version_id": version_id,
+                        "version_name": version_name,
+                        "file_name": file_name,
+                        "size_kb": size_kb,
+                        "download_url": download_url,
+                        "page_url": format!("https://civitai.com/models/{id}"),
+                        "preview_url": preview_url,
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Json(json!({ "items": items })).into_response()
 }
 
 // ---------------------------------------------------------------- styles
@@ -375,7 +623,10 @@ async fn keep_cover(state: AppState, id: String, job: String, note: CoverNote) {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ImportStyles {
-    path: PathBuf,
+    #[serde(default)]
+    path: Option<PathBuf>,
+    #[serde(default)]
+    url: Option<String>,
 }
 
 pub(super) async fn styles_import(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
@@ -383,8 +634,19 @@ pub(super) async fn styles_import(State(state): State<AppState>, Json(body): Jso
         Ok(asked) => asked,
         Err(fail) => return fail.into_response(),
     };
+    let path_opt = asked.path.filter(|p| !p.as_os_str().is_empty());
+    let (_temp_guard, source_path) = if let Some(path) = path_opt {
+        (None, path)
+    } else if let Some(url) = asked.url.filter(|u| !u.trim().is_empty()) {
+        match download_pack_to_temp(&state, &url, 20 * 1024 * 1024).await {
+            Ok((dir, path)) => (Some(dir), path),
+            Err(fail) => return fail.into_response(),
+        }
+    } else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_request", "path or url is required");
+    };
     let prompts = state.prompts.clone();
-    match joined(tokio::task::spawn_blocking(move || prompts.styles.import(&asked.path)).await) {
+    match joined(tokio::task::spawn_blocking(move || prompts.styles.import(&source_path)).await) {
         Ok(Ok(report)) => {
             publish(json!({ "changed": "styles", "imported": report.created.len() }));
             Json(report).into_response()

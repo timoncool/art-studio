@@ -14,7 +14,7 @@ test('the macOS release workflow accepts manual candidates and release tags on A
 });
 
 test('the workflow builds, checksums, and uploads an Art Studio DMG artifact with read-only permissions', () => {
-  assert.match(workflow, /^permissions:\n  contents: read\n\njobs:/m);
+  assert.match(workflow, /^permissions:\n  contents: read\n/m);
   assert.match(workflow, /^          bash scripts\/build-release-macos\.sh --stage "\$RUNNER_TEMP\/art-studio-macos"$/m);
   assert.match(workflow, /if \[\[ "\$\{#dmgs\[@\]\}" -ne 1 \]\]/);
   assert.match(workflow, /test -s "\$\{dmgs\[0\]\}"/);

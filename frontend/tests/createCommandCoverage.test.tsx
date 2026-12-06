@@ -173,6 +173,8 @@ describe("Create Settings commands", () => {
     const initialSeed = { seed: draft.seed, seedMode: "up" } as const;
     act(() => useCreate.setState({ ...initialSeed, setForm, press: launch, tasks: [] }));
     const prompt = host.querySelector<HTMLTextAreaElement>(".cr-composer textarea")!;
+    const advGroup = panel().querySelector<HTMLButtonElement>("button.cr-adv-toggle");
+    if (advGroup && advGroup.getAttribute("aria-expanded") !== "true") act(() => advGroup.click());
     const seedRow = Array.from(panel().querySelectorAll<HTMLButtonElement>("button.cr-layer"))
       .find((row) => row.querySelector(".cr-l")?.textContent === en.create.seed)!;
     act(() => seedRow.click());

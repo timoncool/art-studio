@@ -165,22 +165,20 @@ describe("the effective prompt length", () => {
 
     render();
     await waitForSample();
-    expect(status()).toContain("6 characters");
+    expect(status()).toBeUndefined();
 
     act(() => {
       useStyle.setState({ chosen: ["ink"] });
       useLora.setState({ entries: [entry, { ...entry, asset: "disabled", enabled: false, triggers: ["excluded"] }] });
     });
-    expect(status()).toContain("Measuring the prompt sample");
     await waitForSample();
 
     expect(requests).toEqual([
       { ask: { model: "mock", prompt: "kite 🧑‍🎨", seed: 0 }, automatic: "1" },
       { ask: { model: "mock", prompt: "kite 🧑‍🎨, iris", styles: ["ink"], seed: 0 }, automatic: "1" },
     ]);
-    expect(status()).toContain("16 characters");
-    expect(status()).toContain("Encoder token budget unavailable");
-    expect(status()).not.toMatch(/16\s*tokens|truncated/i);
+    expect(status()).toBe("16 chars");
+    expect(status()).not.toContain("Encoder token budget unavailable");
     expect(box.current?.value).toBe(draft);
 
     await art.compose(requests[1].ask);
@@ -195,20 +193,20 @@ describe("the effective prompt length", () => {
       .mockResolvedValueOnce({ seed: 0, prompt: "new" })
       .mockRejectedValueOnce(new Error("service unavailable"));
 
+    act(() => { useStyle.setState({ chosen: ["ink"] }); });
     render();
     await waitForSample();
     render({ ...model, id: "second" });
     await waitForSample();
     expect(compose.mock.calls.map(([ask]) => ask.model)).toEqual(["mock", "second"]);
-    expect(status()).toContain("3 characters");
+    expect(status()).toBe("3 chars");
     await act(async () => { oldReply({ seed: 0, prompt: "a much older reply" }); });
-    expect(status()).toContain("3 characters");
+    expect(status()).toBe("3 chars");
 
     render({ ...model, id: "third" });
-    expect(status()).not.toContain("3 characters");
+    expect(status()).toBeUndefined();
     await waitForSample();
-    expect(status()).toContain("Prompt sample length unavailable");
-    expect(status()).toContain("Encoder token budget unavailable");
+    expect(status()).toBeUndefined();
   });
 
   it("keeps the current positive and negative draft when a previous model's compose rejects late", async () => {
@@ -223,7 +221,10 @@ describe("the effective prompt length", () => {
     const currentNegative = "heavy clouds";
 
     try {
-      act(() => useCreate.setState({ negative: "fog" }));
+      act(() => {
+        useStyle.setState({ chosen: ["ink"] });
+        useCreate.setState({ negative: "fog" });
+      });
       render(first);
       await waitForSample();
       expect(compose).toHaveBeenCalledWith(expect.objectContaining({ model: first.id, negative: "fog" }), { automatic: true });
@@ -232,7 +233,7 @@ describe("the effective prompt length", () => {
       render({ ...first, id: "second" }, currentPrompt);
       await waitForSample();
       expect(compose).toHaveBeenLastCalledWith(expect.objectContaining({ model: "second", prompt: currentPrompt, negative: currentNegative }), { automatic: true });
-      expect(status()).toContain("3 characters");
+      expect(status()).toBe("3 chars");
       const currentStatus = status();
 
       await act(async () => { rejectOldSample(new Error("service unavailable")); });

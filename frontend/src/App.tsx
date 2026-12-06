@@ -5,6 +5,7 @@ import { api, SetupError } from "./lib/api";
 import { followTheme } from "./lib/accent";
 import { applyHints, followReturnToTask, useFrame } from "./lib/frame";
 import { useStore } from "./store";
+import { useAssistantStore } from "./lib/assistant";
 import KeysChip from "./components/shell/KeysChip";
 import StatusChips from "./components/shell/StatusChips";
 import UndoHost from "./components/shell/UndoHost";
@@ -20,6 +21,7 @@ import Rail from "./components/shell/Rail";
 import CreateScreen from "./components/create/CreateScreen";
 import HomeScreen from "./components/home/HomeScreen";
 import ProjectBars from "./components/projects/ProjectBars";
+import ProjectsPage from "./components/projects/ProjectsPage";
 import { useProjects } from "./components/projects/projectStore";
 import LaunchWatch from "./components/create/LaunchWatch";
 import LazyPart from "./components/LazyPart";
@@ -46,6 +48,7 @@ const PluginsScreen = lazy(() => import("./components/plugins/PluginsScreen"));
 const ModelsScreen = lazy(() => import("./components/models/ModelsScreen"));
 const QueueScreen = lazy(() => import("./components/queue/QueueScreen"));
 const HelpPanel = lazy(() => import("./components/shell/HelpPanel"));
+const AssistantPanel = lazy(() => import("./components/AssistantPanel"));
 
 const closeMessage = {
   stroke: "canvas.windowCloseStroke",
@@ -77,6 +80,8 @@ export default function App() {
   const { t, i18n } = useTranslation();
   const stage = useStore((s) => s.stage);
   const section = useStore((s) => s.section);
+  const projectsPage = useProjects((s) => s.page);
+  const assistantOpen = useAssistantStore((s) => s.open);
   const setStage = useStore((s) => s.setStage);
   const hub = useHubState(i18n.language);
   const [closeBlock, setCloseBlock] = useState<CanvasCloseBlock | null>(null);
@@ -200,7 +205,7 @@ export default function App() {
             <main data-help-workspace data-section={section} className="flex-1 min-w-0 min-h-0 flex flex-col">
               <ProjectBars />
               <GettingStarted />
-              {section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LazyPart><LibraryScreen /></LazyPart> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : section === "scenarios" ? <LazyPart><PipelineIndex /></LazyPart> : section === "plugins" ? <LazyPart><PluginsScreen /></LazyPart> : (
+              {projectsPage ? <ProjectsPage /> : section === "home" ? <HomeScreen /> : section === "create" ? <CreateScreen /> : section === "library" ? <LazyPart><LibraryScreen /></LazyPart> : section === "models" ? <LazyPart><ModelsScreen /></LazyPart> : section === "queue" ? <LazyPart><QueueScreen /></LazyPart> : section === "scenarios" ? <LazyPart><PipelineIndex /></LazyPart> : section === "plugins" ? <LazyPart><PluginsScreen /></LazyPart> : (
                 <div className="flex-1 grid place-items-center text-center text-[var(--color-muted)]">
                   <div>
                     <div className="text-base font-semibold text-[var(--color-text)]">{t(`rail.${section}`)}</div>
@@ -231,13 +236,18 @@ export default function App() {
             )}
           </div>
         )}
+        {ready && assistantOpen && (
+          <LazyPart floating onClose={() => useAssistantStore.getState().setOpen(false)}>
+            <AssistantPanel onClose={() => useAssistantStore.getState().setOpen(false)} />
+          </LazyPart>
+        )}
         {helpOpen && (
           <LazyPart floating onClose={() => useFrame.getState().closeHelp()}>
             <HelpPanel shell={helpShell} workspaceKey={ready ? section : stage} />
           </LazyPart>
         )}
       </div>
-      <footer className="mono h-6 shrink-0 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
+      <footer className="mono h-7 shrink-0 px-4 flex items-center gap-2 text-[10px] text-[var(--color-muted)] border-t border-[var(--color-border)] bg-[var(--color-surface)] overflow-hidden">
         <StatusChips ready={ready} />
         <span className="flex-1" />
         {stage === "ready" && <QueueMark />}

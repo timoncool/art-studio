@@ -90,7 +90,7 @@ export default function MemoryPin() {
       <span className="hidden xl:inline max-w-[9rem] truncate">{loadedName}</span>
       {line.gigabytes != null && <span className="hidden sm:inline tabular-nums text-[var(--color-muted)]">{line.gigabytes} {t("units.gb")}</span>}
       <button type="button" onClick={toggle} aria-pressed={pinned} aria-label={label} title={label}
-        className={`p-1 rounded transition-colors ${pinned ? "text-[var(--color-accent)]" : "text-[var(--color-muted)] hover:text-[var(--color-text)]"}`}>
+        className={`grid h-6 w-6 place-items-center rounded transition-colors ${pinned ? "text-[var(--color-accent)]" : "text-[var(--color-muted)] hover:text-[var(--color-text)]"}`}>
         {pinned ? <Pin size={13} /> : <PinOff size={13} />}
       </button>
       {alert}

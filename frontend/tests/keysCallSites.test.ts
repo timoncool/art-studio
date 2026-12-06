@@ -110,8 +110,8 @@ describe("the Create settings panel and key list", () => {
       return event.defaultPrevented;
     };
     expect(help.title).toBe(`${en.frame.hints.panel} (F1)`);
-    expect(button(en.frame.panel.detach).title).toBe(en.frame.panel.detach);
-    expect(button(en.create.closeSettings).title).toBe(en.create.closeSettings);
+    expect(button(en.frame.panel.detach).closest("[data-tip]")?.getAttribute("data-tip")).toBe(en.frame.panel.detach);
+    expect(button(en.create.closeSettings).closest("[data-tip]")?.getAttribute("data-tip")).toBe(en.create.closeSettings);
     await act(async () => setKeys("help", ["F4"]));
     expect(help.title).toBe(`${en.frame.hints.panel} (F4)`);
     await act(async () => {

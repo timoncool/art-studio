@@ -18,6 +18,9 @@ fluent-templates = "0.15.1"
 dub-core = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2", features = ["ort"] }
 # net: the proxy route every outgoing request of the studios takes
 dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2" }
+dub-tcpp = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2" }
+cpal = "0.18"
+hound = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 png = "0.18"
 quick-xml = "0.41"

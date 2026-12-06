@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { HelpCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -7,15 +7,17 @@ import { useEscapeLayer } from "../lib/escape";
 const WIDTH = 280;
 const GAP = 6;
 
-function useTip(text: string) {
+function useTip(text: string | null | undefined, keyboardOnlyFocus = false) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [intent, setIntent] = useState<"automatic" | "activated" | "dismissed">("automatic");
-  const [place, setPlace] = useState<{ left: number; width: number; top?: number; bottom?: number } | null>(null);
+  const [place, setPlace] = useState<{ left: number; maxWidth: number; top?: number; bottom?: number } | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
+  const tipRef = useRef<HTMLSpanElement>(null);
   const id = useId();
-  const preview = hovered || focused;
-  const open = intent === "activated" || (intent === "automatic" && preview);
+  const hasText = Boolean(text);
+  const preview = hasText && (hovered || focused);
+  const open = hasText && (intent === "activated" || (intent === "automatic" && preview));
   const closedIntent = preview ? "dismissed" : "automatic";
 
   useEscapeLayer(() => setIntent(closedIntent), open && focused, false);
@@ -38,15 +40,17 @@ function useTip(text: string) {
     return () => window.removeEventListener("pointerdown", outside, true);
   }, [intent, closedIntent]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const measure = () => {
       const r = anchor.current?.getBoundingClientRect();
       if (!r) return;
       const inset = Math.min(8, window.innerWidth / 4);
-      const width = Math.min(WIDTH, window.innerWidth - 2 * inset);
+      const maxWidth = Math.min(WIDTH, window.innerWidth - 2 * inset);
+      const measured = tipRef.current?.getBoundingClientRect().width ?? 0;
+      const width = measured > 0 ? Math.min(measured, maxWidth) : maxWidth;
       const left = Math.min(Math.max(inset, r.left + (r.width - width) / 2), window.innerWidth - width - inset);
-      setPlace(r.top > 140 ? { left, width, bottom: window.innerHeight - r.top + GAP } : { left, width, top: r.bottom + GAP });
+      setPlace(r.top > 140 ? { left, maxWidth, bottom: window.innerHeight - r.top + GAP } : { left, maxWidth, top: r.bottom + GAP });
     };
     measure();
     window.addEventListener("resize", measure);
@@ -55,10 +59,11 @@ function useTip(text: string) {
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
     };
-  }, [open]);
+  }, [open, text]);
   const visible = open && place !== null;
   const popup = createPortal(
-    <span id={id} role={visible ? "tooltip" : undefined} hidden={!visible} style={place ?? undefined}
+    <span ref={tipRef} id={id} role={visible ? "tooltip" : undefined} hidden={!open}
+      style={place ? { ...place, width: "max-content" } : { left: -9999, top: -9999, maxWidth: WIDTH, width: "max-content", visibility: "hidden" }}
       className="fixed z-[90] pointer-events-none box-border wrap-anywhere rounded-lg border border-[var(--color-border)] bg-[var(--color-overlay)] px-2.5 py-1.5 text-[12px] leading-snug text-[var(--color-text)] normal-case tracking-normal font-normal shadow-xl anim-pop">
       {text}
     </span>,
@@ -70,11 +75,22 @@ function useTip(text: string) {
       setHovered(false);
       if (!focused && intent === "dismissed") setIntent("automatic");
     },
-    onFocus: () => setFocused(true),
+    onPointerDown: keyboardOnlyFocus ? () => {
+      setHovered(false);
+      setFocused(false);
+      setIntent("dismissed");
+    } : undefined,
+    onFocus: (event: FocusEvent<HTMLSpanElement>) => {
+      if (keyboardOnlyFocus) {
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target || !target.matches(":focus-visible")) return;
+      }
+      setFocused(true);
+    },
     onBlur: (event: FocusEvent<HTMLSpanElement>) => {
       if (event.currentTarget.contains(event.relatedTarget)) return;
       setFocused(false);
-      if (!hovered || intent === "activated") setIntent("automatic");
+      if (!hovered || intent === "activated" || intent === "dismissed") setIntent("automatic");
     },
   };
   const activate = () => setIntent((current) => current === "activated" ? closedIntent : "activated");
@@ -85,7 +101,7 @@ function useTip(text: string) {
  * the control does and how it works. */
 export default function Hint({ text, label }: { text: string; label?: string }) {
   const { t } = useTranslation();
-  const { open, activate, anchor, id, popup, events } = useTip(text);
+  const { open, activate, anchor, id, popup, events } = useTip(text, false);
   const name = t("a11y.fieldHelp");
   return (
     <>
@@ -105,13 +121,13 @@ export default function Hint({ text, label }: { text: string; label?: string }) 
   );
 }
 
-/** The same explanation on a button itself, without a «?»: it opens while the button is hovered or focused. */
-export function Tip({ text, children, className = "inline-flex" }: { text: string; children: ReactNode; className?: string }) {
-  const { open, anchor, id, popup, events } = useTip(text);
+/** The same explanation on a button itself, without a «?»: it opens while the button is hovered or focused via keyboard. */
+export function Tip({ text, children, className = "inline-flex" }: { text?: string | null; children: ReactNode; className?: string }) {
+  const { open, anchor, id, popup, events } = useTip(text, true);
   return (
-    <span ref={anchor} aria-describedby={open ? id : undefined} {...events} className={className}>
+    <span ref={anchor} data-tip={text || undefined} aria-describedby={open ? id : undefined} {...events} className={className}>
       {children}
-      {popup}
+      {text ? popup : null}
     </span>
   );
 }

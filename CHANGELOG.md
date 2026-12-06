@@ -5,11 +5,17 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ## Unreleased
 
-## 2026-12-05 — 0.0.1
+## 2026-12-06 — 0.0.1
 
 ### Added
 
-- **Cross-platform engine catalogue:** Install and update Windows (CUDA 12, Vulkan, CPU) and Linux (CUDA 12, Vulkan, CPU) stable-diffusion.cpp engine builds and runtime libraries independently from the application.
+- **Cross-platform engine catalogue (`ffc9d39`):** Install and update Windows (CUDA 13, CUDA 12, Vulkan, CPU), Linux (CUDA 13, CUDA 12, Vulkan, CPU) and macOS Apple Silicon (Metal + M1/M2-M3/M4 CPU) stable-diffusion.cpp engine builds with runtime CPU dispatch (`GGML_CPU_ALL_VARIANTS`, XCR0 check), `sd-ggml` symbol isolation and independent signed model catalogue updates (19 model families, 12 curated sets, Q4–Q8 quantizations).
+- **Prompt Builder & domain presets:** Rename Frame to Builder with 6 domain presets (Photo & Camera, Portrait & Characters, Interior & Furniture, Architecture, Product & Advertising, Illustration & Art), custom preset creation/editing, and one-click import from installed wildcards.
+- **Online wildcard & style pack import:** Download and install wildcard and style packs directly from ZIP archives (with zip-slip protection), GitHub repositories, Hugging Face, and Civitai `Wildcards` search.
+- **Direct Image & quick-count controls:** Attach reference or img2img input images directly via the `Image` button in the Composer and pick `×1`, `×2`, or `×4` quick-count pills right beside Generate.
+- **Library calendar-date grouping & streamlined header:** Group recent Library works by calendar date (`Today`, `Yesterday`, date), hide the intrusive project chip in the header, keep Model Picker cards clean without raw filesystem paths, and link updated donation options in About.
+- **Built-in VLM Assistant & Agent (MCP) mode:** Local multimodal assistant (`Qwen3.5-4B` Q4_K_M + vision projector, zero-copy reuse of already downloaded Qwen3-VL/Qwen3.5 encoders, automatic VRAM handoff with image generation) alongside `Agent (MCP)`, OpenRouter and external OpenAI-compatible providers for live prompt improvement, translation, image description, tag extraction and studio tool execution.
+- **Local voice prompt dictation:** Native microphone capture (`cpal`) and local speech recognition (`transcribe.cpp` + Parakeet TDT v3 Q8_0, shared with Speech Studio and Dub Studio) directly in Create and Home with live level meter and one-click install.
 - **Model browser catalogs:** Browse and search real listings from CivArchive, ModelScope and OpenModelDB alongside Civitai and Hugging Face.
 - **Color palette search:** Filter the Library by dominant color swatches through the interface, REST API and MCP.
 - **Dual workspace rails:** Keep creation tools on the left rail and result/task panels on the right rail, with compact icon rails on narrow screens.

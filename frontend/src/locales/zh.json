@@ -5,8 +5,22 @@
   },
   "shell": {
     "notices": "工作室通知",
-    "sections": { "engines": "引擎", "enginesHint": "引擎版本、它们在本机上的支持情况、保留与回退版本，以及自己的文件夹" },
-    "cmd": { "group": "工作室", "checkUpdates": "检查更新", "engines": "打开引擎设置", "enginesDownload": "下载引擎版本", "enginesLater": "推迟下载引擎版本", "machine": "检测本机", "install": "安装程序更新", "later": "把程序更新推迟一周", "offlineOn": "开启离线模式", "offlineOff": "关闭离线模式" },
+    "sections": {
+      "engines": "引擎",
+      "enginesHint": "引擎版本、它们在本机上的支持情况、保留与回退版本，以及自己的文件夹"
+    },
+    "cmd": {
+      "group": "工作室",
+      "checkUpdates": "检查更新",
+      "engines": "打开引擎设置",
+      "enginesDownload": "下载引擎版本",
+      "enginesLater": "推迟下载引擎版本",
+      "machine": "检测本机",
+      "install": "安装程序更新",
+      "later": "把程序更新推迟一周",
+      "offlineOn": "开启离线模式",
+      "offlineOff": "关闭离线模式"
+    },
     "update": {
       "to": "更新到 {{version}}",
       "downloading": "正在下载安装程序：{{done}} / {{total}}",
@@ -42,8 +56,18 @@
       "setupUnread": "无法读取下载状态。请重试。{{detail}}",
       "download": "下载"
     },
-    "whatsNew": { "updated": "工作室已更新到 {{version}}。", "show": "新增内容", "dismiss": "关闭" },
-    "crash": { "title": "上次运行以崩溃结束", "unknown": "工作室的代码表中没有 {{code}}。请把诊断中的报告复制到问题反馈里。", "details": "详情", "none": "上次运行没有崩溃。", "table": "崩溃代码的含义" },
+    "whatsNew": {
+      "updated": "工作室已更新到 {{version}}。",
+      "show": "新增内容",
+      "dismiss": "关闭"
+    },
+    "crash": {
+      "title": "上次运行以崩溃结束",
+      "unknown": "工作室的代码表中没有 {{code}}。请把诊断中的报告复制到问题反馈里。",
+      "details": "详情",
+      "none": "上次运行没有崩溃。",
+      "table": "崩溃代码的含义"
+    },
     "launch": {
       "tempTitle": "程序正从临时文件夹运行",
       "archiveTitle": "程序正从压缩包内部运行",
@@ -63,9 +87,21 @@
       "missingNone": "程序需要的一切都在磁盘上。",
       "missingTotal": "还需带来 {{size}}。请把每个文件放到数据文件夹下它的路径处。"
     },
-    "unsaved": { "title": "不保存就离开？", "message": "部分设置已更改但未保存。现在离开会丢弃这些更改。", "leave": "不保存并离开" },
+    "unsaved": {
+      "title": "不保存就离开？",
+      "message": "部分设置已更改但未保存。现在离开会丢弃这些更改。",
+      "leave": "不保存并离开"
+    },
     "engines": {
-      "backend": { "cuda13": "CUDA 13", "cuda12": "CUDA 12", "vulkan": "Vulkan", "metal": "Metal", "cpu": "处理器", "remote": "云端", "synthetic": "测试图片" },
+      "backend": {
+        "cuda13": "CUDA 13",
+        "cuda12": "CUDA 12",
+        "vulkan": "Vulkan",
+        "metal": "Metal",
+        "cpu": "处理器",
+        "remote": "云端",
+        "synthetic": "测试图片"
+      },
       "supported": "可在本机运行",
       "notSupported": "不能在本机运行",
       "onDisk": "磁盘上是版本 {{commit}}",
@@ -82,8 +118,25 @@
       "pin": "已固定 {{pin}}",
       "about": "作者 {{author}}，由 {{publisher}} 构建，许可证 {{license}}。",
       "source": "源码",
-      "own": { "title": "自己的文件夹", "hint": "从您自己编译或下载的文件夹中读取引擎的库；下次启动时生效。", "backend": "文件夹中的版本", "choose": "选择文件夹", "clear": "使用已下载的版本" },
-      "compat": { "title": "本程序接受的引擎版本", "hint": "程序 {{program}} 是为引擎的这些修订编写的；其他版本不予采用。", "engine": "引擎", "revision": "修订", "role": "类型", "state": "状态", "shipped": "程序自带版本", "upstream": "上游修订", "installed": "在磁盘上，可与 {{program}} 配合使用", "taken": "可与 {{program}} 配合使用" }
+      "own": {
+        "title": "自己的文件夹",
+        "hint": "从您自己编译或下载的文件夹中读取引擎的库；下次启动时生效。",
+        "backend": "文件夹中的版本",
+        "choose": "选择文件夹",
+        "clear": "使用已下载的版本"
+      },
+      "compat": {
+        "title": "本程序接受的引擎版本",
+        "hint": "程序 {{program}} 是为引擎的这些修订编写的；其他版本不予采用。",
+        "engine": "引擎",
+        "revision": "修订",
+        "role": "类型",
+        "state": "状态",
+        "shipped": "程序自带版本",
+        "upstream": "上游修订",
+        "installed": "在磁盘上，可与 {{program}} 配合使用",
+        "taken": "可与 {{program}} 配合使用"
+      }
     },
     "machine": {
       "title": "检测本机",
@@ -238,6 +291,8 @@
       "subjectPlaceholder": "所有预览图使用同一主体；留空则使用工作室自带的主体",
       "export_csv": "导出 csv",
       "export_json": "导出 json",
+      "packsTitle": "下载预设风格包",
+      "importUrlOrPathPlaceholder": "URL（GitHub / Hugging Face）或文件路径（.json, .csv）",
       "exported": "已保存到文件的风格数：{{n}}",
       "paramsTitle": "该风格设置的参数",
       "param_width": "宽度",
@@ -299,6 +354,15 @@
       "conflict_replace": "替换",
       "conflict_keep_both": "两者都保留",
       "importRun": "导入",
+      "onlineTab": "在线词包",
+      "localTab": "从本地",
+      "urlPlaceholder": "GitHub、Civitai 或 Hugging Face 链接",
+      "download": "下载",
+      "packsTitle": "热门 GitHub 词包",
+      "civitaiTitle": "Civitai 上的 Wildcards",
+      "civitaiSearch": "在 Civitai 搜索 wildcards…",
+      "install": "安装",
+      "installed": "已安装",
       "importing": "正在从 {{path}} 导入列表…",
       "imported": "新建 {{created}} 个，替换 {{replaced}} 个，跳过 {{skipped}} 个，重命名 {{renamed}} 个，无法读取 {{failed}} 个，其他类型文件 {{ignored}} 个。",
       "fix_name": "请使用字母、数字、- 和 _；文件夹用 / 分隔。",
@@ -360,7 +424,12 @@
     "todayFailed": "无法统计今天生成的图片：{{text}} 在下次成功读取之前，该数字显示为未知。",
     "paceFailed": "无法计算等待中任务的剩余时间：图库没有给出已生成图片的耗时（{{text}}）。请点击“重试”。",
     "saveFailed": "队列文件未写入：{{text}} 请选择其他文件夹，或确认该文件夹可写入，然后再次保存。",
-    "keys": { "choose": "选择任务", "move": "移动", "stop": "停止", "open": "打开结果" },
+    "keys": {
+      "choose": "选择任务",
+      "move": "移动",
+      "stop": "停止",
+      "open": "打开结果"
+    },
     "retryRead": "重试",
     "notMadeBare": "未生成。",
     "noForm": "无法用此任务填写“创作”表单。请打开“创作”，等模型加载完后再试。",
@@ -610,7 +679,7 @@
       "group": "提示词",
       "view": "提示词视图",
       "viewText": "提示词",
-      "viewFrame": "镜头",
+      "viewFrame": "构建器",
       "styles": "风格",
       "variants": "变体",
       "triggers": "触发词",
@@ -643,7 +712,9 @@
       "avoidUnused": "此模型不使用负面提示词。",
       "avoidCfgOne": "引导强度为 1（CFG 1）时，引擎会忽略负面提示词。请调整引导强度以使用负面提示词。",
       "avoidKept": "文字已保留，但不会发送。",
-      "avoidFilled": "已填写"
+      "avoidFilled": "已填写",
+      "moreTools": "更多提示词工具",
+      "charsShort": "{{length}} 字符"
     },
     "examples": {
       "e1": "老渔夫的肖像，饱经风霜的脸，柔和的阴天光线，85 毫米",
@@ -656,7 +727,22 @@
       "e8": "蜂鸟在花前的特写，微距镜头，晨露"
     },
     "frame": {
-      "title": "镜头卡片",
+      "title": "提示词构建器",
+      "presets": {
+        "new": "新建预设",
+        "copy": "复制",
+        "edit": "编辑",
+        "delete": "删除",
+        "reset": "清空已选",
+        "name": "预设名称",
+        "addBlock": "添加分组",
+        "blockName": "分组名称",
+        "optionsPlaceholder": "选项（每行一个或逗号分隔，支持：标签 = english phrase）",
+        "fromWildcard": "从 wildcard 导入…",
+        "save": "保存预设",
+        "cancel": "取消",
+        "customDefault": "我的预设"
+      },
       "none": "未选择",
       "hint": "卡片会把它的词写在提示词末尾，并从提示词中读回。",
       "group": {
@@ -861,9 +947,12 @@
     "extend": "扩展",
     "scenario": "流程",
     "compare": "对比",
-    "cell": { "download": "下载这张图片", "toReference": "用作参考" },
+    "cell": {
+      "download": "下载这张图片",
+      "toReference": "用作参考"
+    },
     "more": "更多",
-    "again": "再来一批",
+    "again": "生成",
     "enqueue": "加入队列",
     "chain": {
       "create": "生成",
@@ -880,7 +969,7 @@
     "leave": "取消",
     "placeholderUpscale": "可选：重绘时要突出什么。留空则使用图片的提示词。",
     "placeholderExtend": "周围应出现什么？留空则延续图片。",
-    "reference": "参考图",
+    "reference": "图片",
     "improve": "优化",
     "dictation": "语音输入",
     "openSettings": "打开设置",
@@ -943,6 +1032,8 @@
       "grid": "比较"
     },
     "refs": {
+      "addHint": "添加参考图片或拖放到此处",
+      "img2imgHint": "以图片为基础生成（图生图）",
       "autoOff": "不兼容：当前模型下已关闭，换成支持它的模型后会自动恢复",
       "summary_other": "{{count}} 张参考图",
       "add": "添加图片",
@@ -972,12 +1063,30 @@
       "copied": "已复制 {{tag}}，请粘贴到提示词中。",
       "notCopied": "未能复制 {{tag}}：浏览器拒绝写入剪贴板（{{code}}）。请在窗口内点击后重试，或手动输入该标记。",
       "mention": "参考图",
-      "meaning": { "label": "参考图的用途", "none": "原样", "composition": "构图", "object": "物体", "character": "角色", "style": "风格" },
-      "detail": { "label": "参考图细节", "normal": "常规", "full": "完整尺寸", "help": "常规：每张图只给模型约 1 MP，快得多。完整尺寸：给模型整张图片。" },
+      "meaning": {
+        "label": "参考图的用途",
+        "none": "原样",
+        "composition": "构图",
+        "object": "物体",
+        "character": "角色",
+        "style": "风格"
+      },
+      "detail": {
+        "label": "参考图细节",
+        "normal": "常规",
+        "full": "完整尺寸",
+        "help": "常规：每张图只给模型约 1 MP，快得多。完整尺寸：给模型整张图片。"
+      },
       "preparing": "正在处理图片…",
       "margins": "已放在与表单同比例的留白画布上。",
       "marginsOff": "去掉留白",
-      "offer": { "text": "图片尺寸与表单所选尺寸不同。", "crop": "裁剪到表单比例", "fit": "适应尺寸", "extend": "扩展画布", "keep": "保持原样" },
+      "offer": {
+        "text": "图片尺寸与表单所选尺寸不同。",
+        "crop": "裁剪到表单比例",
+        "fit": "适应尺寸",
+        "extend": "扩展画布",
+        "keep": "保持原样"
+      },
       "notPicture": "该文件不是图片。请添加 PNG、JPEG 或 WebP 文件。",
       "notKept": "图片未能保存（{{code}}）。请确认工作室已运行且磁盘有空间，然后重新添加。",
       "recallNone": "该作品不是由文字生成的，没有可调回的提示词。",
@@ -1002,9 +1111,22 @@
         "token": "提示词中写了 @{{n}}，但没有这张已启用的参考图。",
         "removedToken": "提示词中写了一张已被移除的参考图（@0）。请改写成其他参考图，或删掉这处提及。"
       },
-      "fix": { "off": "关闭参考图", "first": "只保留前 {{limit}} 张", "retry": "重试" },
-      "paste": { "title": "剪贴板中的图片", "gallery": "放入图库", "galleryWhy": "图库暂时不接收外部图片。", "reference": "作为参考图", "cancel": "取消" },
-      "cmd": { "add": "添加参考图片", "clear": "移除所有参考图" }
+      "fix": {
+        "off": "关闭参考图",
+        "first": "只保留前 {{limit}} 张",
+        "retry": "重试"
+      },
+      "paste": {
+        "title": "剪贴板中的图片",
+        "gallery": "放入图库",
+        "galleryWhy": "图库暂时不接收外部图片。",
+        "reference": "作为参考图",
+        "cancel": "取消"
+      },
+      "cmd": {
+        "add": "添加参考图片",
+        "clear": "移除所有参考图"
+      }
     },
     "off": "已关闭",
     "changed": "已更改",
@@ -1132,7 +1254,11 @@
       "seedOtherSize": "同一种子，换个尺寸",
       "seedOtherSizeHint": "锁定当前图片的种子并打开尺寸菜单",
       "advanced": "高级",
-      "help": {"range": "范围 {{min}}–{{max}}", "defaultValue": "默认值 {{value}}", "enabledWhen": "当 {{name}} 为 {{value}} 时可用"},
+      "help": {
+        "range": "范围 {{min}}–{{max}}",
+        "defaultValue": "默认值 {{value}}",
+        "enabledWhen": "当 {{name}} 为 {{value}} 时可用"
+      },
       "changedN": "已更改：{{n}}",
       "asModel": "按模型设定",
       "loop": "直到我停止",
@@ -1276,7 +1402,13 @@
       "density": "紧凑单元格",
       "batch": "对所选项的操作",
       "selected_other": "已选择 {{count}} 张图片",
-      "batchAction": { "like": "喜欢", "dislike": "不喜欢", "reference": "作为参考图", "download": "下载", "remove": "删除" },
+      "batchAction": {
+        "like": "喜欢",
+        "dislike": "不喜欢",
+        "reference": "作为参考图",
+        "download": "下载",
+        "remove": "删除"
+      },
       "clear": "取消选择",
       "deleted_other": "{{count}} 张图片已移到回收站",
       "undo": "撤销",
@@ -1286,14 +1418,37 @@
       "stage5": "将随画布一起提供",
       "stage6": "将随控制部分一起提供",
       "notFromWords": "只有由文字生成的图片才能找回提示词",
-      "group": { "continue": "继续", "use": "用作", "repeat": "重复", "other": "其他" },
-      "menu": {
-        "newProject": "用图片新建项目", "template": "提示词模板", "promptOnly": "仅把提示词放入表单", "seed": "把种子放入表单", "size": "把尺寸放入表单",
-        "compare": "比较", "gallery": "在图库中查找",
-        "edit": "在画布上编辑", "upscale": "放大", "extend": "扩展", "reference": "作为参考图", "control": "作为控制",
-        "similar": "生成相似图", "prompt": "提示词和设置回到表单", "open": "打开", "download": "下载", "remove": "移到回收站"
+      "group": {
+        "continue": "继续",
+        "use": "用作",
+        "repeat": "重复",
+        "other": "其他"
       },
-      "step": { "show": "显示这张图片", "repeat": "重复此步骤", "branch": "从这里分支", "similar": "生成相似图" },
+      "menu": {
+        "newProject": "用图片新建项目",
+        "template": "提示词模板",
+        "promptOnly": "仅把提示词放入表单",
+        "seed": "把种子放入表单",
+        "size": "把尺寸放入表单",
+        "compare": "比较",
+        "gallery": "在图库中查找",
+        "edit": "在画布上编辑",
+        "upscale": "放大",
+        "extend": "扩展",
+        "reference": "作为参考图",
+        "control": "作为控制",
+        "similar": "生成相似图",
+        "prompt": "提示词和设置回到表单",
+        "open": "打开",
+        "download": "下载",
+        "remove": "移到回收站"
+      },
+      "step": {
+        "show": "显示这张图片",
+        "repeat": "重复此步骤",
+        "branch": "从这里分支",
+        "similar": "生成相似图"
+      },
       "sourceRemoved": "来源已删除",
       "stepMenu": "谱系中的一步：显示、重复、分支",
       "lineage": "这张图片的生成过程",
@@ -1312,8 +1467,13 @@
       "promptParent": "此提示词的来源提示词",
       "promptBranch": "由此提示词分出的提示词：{{text}}",
       "cmd": {
-        "selectAll": "选择所有任务", "clear": "取消选择", "like": "将所选标为喜欢", "dislike": "将所选标为不喜欢",
-        "reference": "将所选用作参考图", "download": "下载所选", "remove": "将所选移到回收站"
+        "selectAll": "选择所有任务",
+        "clear": "取消选择",
+        "like": "将所选标为喜欢",
+        "dislike": "将所选标为不喜欢",
+        "reference": "将所选用作参考图",
+        "download": "下载所选",
+        "remove": "将所选移到回收站"
       }
     },
     "memory": {
@@ -1429,7 +1589,8 @@
       },
       "doneTitle_other": "{{count}} 张图片已完成",
       "failedTitle": "图片未能生成"
-    }
+    },
+    "advancedGroup": "更多设置"
   },
   "scenarios": {
     "rename": "重命名",
@@ -1607,29 +1768,104 @@
     "original": "原图",
     "noOriginal": "这张图片没有可显示的原图。",
     "originalFailed": "无法加载原图。请关闭对比后重试。",
-    "strip": { "toggle": "胶片条" },
-    "info": { "loading": "正在读取图片记录", "failed": "无法读取记录：{{reason}}", "retry": "重试" },
-    "error": { "notPng": "该文件不是 PNG 图片。请重新下载或换一张图片。", "cutOff": "文件在 {{chunk}} 部分被截断。请重新下载。", "compressed": "文件中的设置 {{name}} 已被压缩，这里无法读取。请用其他程序从文件中复制。", "http": "服务对该文件返回了 {{status}}。请刷新图片列表后重试。", "notJson": "文件中的程序记录已损坏。A1111 文本仍显示所用的设置。", "crossOrigin": "另一个网站不允许窗口读取这张图片的像素，因此无法计算差异。请改用拉帘或闪烁对比。", "noCanvas": "窗口无法为差异绘制图片。请重启程序。", "network": "无法访问图片文件。请确认程序的服务正在运行，然后重试。", "unexpected": "出现了意外错误。请重试；详情见控制台。" },
-    "applied": { "identity": "模型", "title": "实际应用的设置", "family": "系列", "engine": "引擎", "place": "运行位置", "hash": "内容哈希", "loras": "LoRA", "time": "用时" },
-    "file": { "title": "文件中的设置", "reading": "正在读取文件", "failed": "无法读取文件：{{reason}}", "none": "文件中没有设置。", "a1111": "A1111 文本", "copyA1111": "复制 A1111 文本", "own": "程序的记录", "copyFailed": "无法复制文本。请选中后手动复制。", "copyOwn": "复制记录" },
+    "strip": {
+      "toggle": "胶片条"
+    },
+    "info": {
+      "loading": "正在读取图片记录",
+      "failed": "无法读取记录：{{reason}}",
+      "retry": "重试"
+    },
+    "error": {
+      "notPng": "该文件不是 PNG 图片。请重新下载或换一张图片。",
+      "cutOff": "文件在 {{chunk}} 部分被截断。请重新下载。",
+      "compressed": "文件中的设置 {{name}} 已被压缩，这里无法读取。请用其他程序从文件中复制。",
+      "http": "服务对该文件返回了 {{status}}。请刷新图片列表后重试。",
+      "notJson": "文件中的程序记录已损坏。A1111 文本仍显示所用的设置。",
+      "crossOrigin": "另一个网站不允许窗口读取这张图片的像素，因此无法计算差异。请改用拉帘或闪烁对比。",
+      "noCanvas": "窗口无法为差异绘制图片。请重启程序。",
+      "network": "无法访问图片文件。请确认程序的服务正在运行，然后重试。",
+      "unexpected": "出现了意外错误。请重试；详情见控制台。"
+    },
+    "applied": {
+      "identity": "模型",
+      "title": "实际应用的设置",
+      "family": "系列",
+      "engine": "引擎",
+      "place": "运行位置",
+      "hash": "内容哈希",
+      "loras": "LoRA",
+      "time": "用时"
+    },
+    "file": {
+      "title": "文件中的设置",
+      "reading": "正在读取文件",
+      "failed": "无法读取文件：{{reason}}",
+      "none": "文件中没有设置。",
+      "a1111": "A1111 文本",
+      "copyA1111": "复制 A1111 文本",
+      "own": "程序的记录",
+      "copyFailed": "无法复制文本。请选中后手动复制。",
+      "copyOwn": "复制记录"
+    },
     "steps": {
-      "title": "下一步", "editCanvas": "在画布上编辑", "asReference": "作为参考", "asControl": "作为控制", "repeat": "重复设置",
-      "repeatAll": "重复全部", "repeatNoSeed": "重复（不含种子）", "repeatPrompt": "重复提示词", "repeatSeed": "重复种子", "repeatSize": "重复尺寸",
-      "replayUpscalePending": "正在将已保存的放大任务加入队列…", "replayUpscaleQueued": "已保存的放大任务已加入队列。", "replayUpscaleFailed": "无法将已保存的放大任务加入队列。",
-      "repeated": "设置已填入表单。", "cannotRepeat": "这张图片没有可重复的此项设置。", "cannotUpscale": "现在无法放大这张图片。",
-      "openInCreate": "请在“创作”中打开图片后再放大。", "stage5": "随画布一同提供。", "stage6": "随图片控制一同提供。",
-      "referenceSoon": "参考图部分尚未完成。", "repeatWait": "仍在读取图片记录。",
+      "title": "下一步",
+      "editCanvas": "在画布上编辑",
+      "asReference": "作为参考",
+      "asControl": "作为控制",
+      "repeat": "重复设置",
+      "repeatAll": "重复全部",
+      "repeatNoSeed": "重复（不含种子）",
+      "repeatPrompt": "重复提示词",
+      "repeatSeed": "重复种子",
+      "repeatSize": "重复尺寸",
+      "replayUpscalePending": "正在将已保存的放大任务加入队列…",
+      "replayUpscaleQueued": "已保存的放大任务已加入队列。",
+      "replayUpscaleFailed": "无法将已保存的放大任务加入队列。",
+      "repeated": "设置已填入表单。",
+      "cannotRepeat": "这张图片没有可重复的此项设置。",
+      "cannotUpscale": "现在无法放大这张图片。",
+      "openInCreate": "请在“创作”中打开图片后再放大。",
+      "stage5": "随画布一同提供。",
+      "stage6": "随图片控制一同提供。",
+      "referenceSoon": "参考图部分尚未完成。",
+      "repeatWait": "仍在读取图片记录。",
       "modelAmbiguous": "有多个已安装的模型与记录中的名称相同，无法确定使用的是哪一个。",
       "modelIdentityUnverified": "无法确认记录中使用的是哪个模型，未应用这些设置。",
-      "modelsFailed": "无法读取模型列表，因此无法重复这张图片的设置。请打开创建页面后重试。", "modelMissing": "这张图片使用的模型未安装。请安装它，或只重复提示词、种子或尺寸。", "modelCannotUpscale": "所选模型无法放大图片。请在“创建”中换一个模型。", "repeatFailed": "无法读取这张图片的记录，因此不能重复它的设置。请重新打开图片。"
+      "modelsFailed": "无法读取模型列表，因此无法重复这张图片的设置。请打开创建页面后重试。",
+      "modelMissing": "这张图片使用的模型未安装。请安装它，或只重复提示词、种子或尺寸。",
+      "modelCannotUpscale": "所选模型无法放大图片。请在“创建”中换一个模型。",
+      "repeatFailed": "无法读取这张图片的记录，因此不能重复它的设置。请重新打开图片。"
     },
     "compare": {
-      "steps": "对比预览帧", "step": "第 {{step}} 帧", "firstStep": "第一帧", "secondStep": "第二帧", "unavailableStep": "第 {{step}} 帧已不可用",
-      "title": "对比", "toggle": "对比两张图片", "mode": "对比方式", "curtain": "拉帘", "flicker": "闪烁", "difference": "差异",
-      "with": "对比对象", "choose": "选择图片", "parent": "原图", "none": "没有可对比的图片。请在胶片条中选择另一张，或打开带原图的图片。",
-      "close": "关闭对比", "handle": "两张图片之间的分隔线", "working": "正在计算差异", "failed": "无法计算差异：{{reason}}",
-      "identical": "两张图片完全相同。", "changed": "{{percent}}% 的像素不同。", "this": "这张图片", "other": "另一张图片", "differenceImage": "两张图片的逐像素差异",
-      "differentShape": "两张图片的比例不同（{{a}} 和 {{b}}），逐像素差异会不准确。请比较形状相同的图片，例如一张图片和它的放大副本。", "pause": "暂停闪烁", "resume": "继续闪烁", "pictureFailed": "另一张图片无法加载。请换一张。"
+      "steps": "对比预览帧",
+      "step": "第 {{step}} 帧",
+      "firstStep": "第一帧",
+      "secondStep": "第二帧",
+      "unavailableStep": "第 {{step}} 帧已不可用",
+      "title": "对比",
+      "toggle": "对比两张图片",
+      "mode": "对比方式",
+      "curtain": "拉帘",
+      "flicker": "闪烁",
+      "difference": "差异",
+      "with": "对比对象",
+      "choose": "选择图片",
+      "parent": "原图",
+      "none": "没有可对比的图片。请在胶片条中选择另一张，或打开带原图的图片。",
+      "close": "关闭对比",
+      "handle": "两张图片之间的分隔线",
+      "working": "正在计算差异",
+      "failed": "无法计算差异：{{reason}}",
+      "identical": "两张图片完全相同。",
+      "changed": "{{percent}}% 的像素不同。",
+      "this": "这张图片",
+      "other": "另一张图片",
+      "differenceImage": "两张图片的逐像素差异",
+      "differentShape": "两张图片的比例不同（{{a}} 和 {{b}}），逐像素差异会不准确。请比较形状相同的图片，例如一张图片和它的放大副本。",
+      "pause": "暂停闪烁",
+      "resume": "继续闪烁",
+      "pictureFailed": "另一张图片无法加载。请换一张。"
     }
   },
   "nav": {
@@ -1813,7 +2049,10 @@
     "donateTitle": "支持作者",
     "supportLine": "这里的一切都是免费的。捐赠支付投入其中的时间。",
     "card": "用银行卡捐助",
-    "boostySub": "在 Boosty 上订阅"
+    "boostySub": "在 Boosty 上订阅",
+    "lava": "通过 lava.top 捐助（任何国家）",
+    "lavaMonthly": "lava.top 每月支持",
+    "supportPage": "全部方式与加密货币"
   },
   "canvasRegion": {
     "bar": "区域控件",
@@ -2065,7 +2304,12 @@
     "returnToPreview": "返回预览",
     "filterCompositing": "请在父图层上调整不透明度和混合模式。",
     "title": "画布",
-    "tabs": {"label":"文档","close":"关闭 {{name}}","openOra":"打开 OpenRaster"},
+    "tabs": {
+      "label": "文档",
+      "close": "关闭 {{name}}",
+      "openOra": "打开图层 (.ora)",
+      "openOraHint": "分层 .ora 文件 (Krita, GIMP, MyPaint)"
+    },
     "opening": "正在打开画布…",
     "working": "正在处理",
     "unsaved": "有未保存的更改",
@@ -2075,7 +2319,7 @@
     "stale": "此操作对应画布的早期状态。",
     "unsupportedBlend": "图层使用不受支持的混合模式（{{op}}）。当前显示上次保存的合成图。",
     "eraserLayer": "橡皮擦只能用于可见且未锁定的笔画图层。",
-    "exportOra": "导出 OpenRaster",
+    "exportOra": "保存图层 (.ora)",
     "exportPath": "新 .ora 文件的绝对路径",
     "dismiss": "关闭消息",
     "inspector": "画布检查器",
@@ -2097,16 +2341,61 @@
     "redo": "重做",
     "branches": "分支",
     "recovery": "恢复点",
-    "historyState": {"ancestor": "较早的步骤", "undone": "已撤销的步骤"},
-    "drop": {"altKey": "按住 Alt", "mask": "松开以添加蒙版", "layer": "松开以添加图像图层", "invalidImage": "无法将此文件作为图像打开。"},
+    "historyState": {
+      "ancestor": "较早的步骤",
+      "undone": "已撤销的步骤"
+    },
+    "drop": {
+      "altKey": "按住 Alt",
+      "mask": "松开以添加蒙版",
+      "layer": "松开以添加图像图层",
+      "invalidImage": "无法将此文件作为图像打开。"
+    },
     "historyStep": "{{date}}：{{reason}}",
     "thumbnailFailed": "无法加载历史记录的缩略图。",
     "projectDocuments": "画布文档",
     "noDocuments": "没有已保存的画布文档。",
     "projectLoadFailed": "无法列出画布文档：{{detail}}。",
-    "kind": {"raster":"图像","edit":"编辑","stroke":"画笔笔画","mask":"蒙版","region":"区域","text":"文本","filter":"滤镜","group":"组"},
-    "reason": {"open":"打开","import":"导入","edit":"编辑","clear":"清除","discard":"丢弃","recovery":"恢复"},
-    "blends": {"source-over":"正常","multiply":"正片叠底","screen":"滤色","overlay":"叠加","darken":"变暗","lighten":"变亮","color-dodge":"颜色减淡","color-burn":"颜色加深","hard-light":"强光","soft-light":"柔光","difference":"差值","color":"颜色","luminosity":"明度","hue":"色相","saturation":"饱和度","lighter":"相加","destination-in":"目标在内","destination-out":"目标在外","source-atop":"源在目标上","destination-atop":"目标在源上"},
+    "kind": {
+      "raster": "图像",
+      "edit": "编辑",
+      "stroke": "画笔笔画",
+      "mask": "蒙版",
+      "region": "区域",
+      "text": "文本",
+      "filter": "滤镜",
+      "group": "组"
+    },
+    "reason": {
+      "open": "打开",
+      "import": "导入",
+      "edit": "编辑",
+      "clear": "清除",
+      "discard": "丢弃",
+      "recovery": "恢复"
+    },
+    "blends": {
+      "source-over": "正常",
+      "multiply": "正片叠底",
+      "screen": "滤色",
+      "overlay": "叠加",
+      "darken": "变暗",
+      "lighten": "变亮",
+      "color-dodge": "颜色减淡",
+      "color-burn": "颜色加深",
+      "hard-light": "强光",
+      "soft-light": "柔光",
+      "difference": "差值",
+      "color": "颜色",
+      "luminosity": "明度",
+      "hue": "色相",
+      "saturation": "饱和度",
+      "lighter": "相加",
+      "destination-in": "目标在内",
+      "destination-out": "目标在外",
+      "source-atop": "源在目标上",
+      "destination-atop": "目标在源上"
+    },
     "tool": {
       "label": "画布工具",
       "move": "移动与变换",
@@ -2133,7 +2422,8 @@
       "locked": "“{{name}}”已锁定。请解锁该图层或选择其他图层。",
       "unsupported": "无法在“{{name}}”上绘制。请选择可见的图像图层。",
       "chooseLayer": "请选择图像图层以使用橡皮擦。"
-    }
+    },
+    "untitled": "画布"
   },
   "hotkeys": {
     "title": "键盘快捷键",
@@ -2550,7 +2840,11 @@
   },
   "firstRun": {
     "kicker": "首次运行",
-    "steps": { "machine": "这台电脑", "download": "下载", "picture": "第一张图片" },
+    "steps": {
+      "machine": "这台电脑",
+      "download": "下载",
+      "picture": "第一张图片"
+    },
     "machineTitle": "先看看这台电脑能做什么",
     "modeTitle": "在哪里生成图片？",
     "mode": {
@@ -2562,10 +2856,18 @@
       "mixedHint": "优先用这台电脑，它做不了的交给云端。需要密钥。"
     },
     "keysNote": "云端和“两者兼用”都需要密钥，请在“设置”的“云端”中填写。",
-    "verdict": { "ready": "可在此运行", "slow": "在此运行较慢", "cannot": "无法在此运行" },
+    "verdict": {
+      "ready": "可在此运行",
+      "slow": "在此运行较慢",
+      "cannot": "无法在此运行"
+    },
     "memory": "{{gb}} GB 内存",
     "exitsTitle": "这台电脑无法独自运行模型。你可以这样做：",
-    "exit": { "cloud": "使用云端", "look_around": "先随便看看", "check_again": "重新检查" },
+    "exit": {
+      "cloud": "使用云端",
+      "look_around": "先随便看看",
+      "check_again": "重新检查"
+    },
     "checking": "正在检查…",
     "lowMemory": "内存不足：使用模型的最小版本",
     "lowMemoryHint": "绘制更慢，但能装进常规版本装不下的显存。",
@@ -2718,7 +3020,21 @@
     "empty": "还没有生成过图片：日志会随创作逐渐填充。",
     "medians": "按模型的中位数",
     "last": "最近的运行",
-    "col": { "model": "模型", "quant": "量化", "build": "构建", "size": "尺寸", "runs": "次数", "load": "加载", "step": "单步", "decode": "解码", "peak": "峰值内存", "backend": "后端", "installedBuild": "已安装的构建", "stepsTotal": "步进总耗时", "perStep": "每步耗时" },
+    "col": {
+      "model": "模型",
+      "quant": "量化",
+      "build": "构建",
+      "size": "尺寸",
+      "runs": "次数",
+      "load": "加载",
+      "step": "单步",
+      "decode": "解码",
+      "peak": "峰值内存",
+      "backend": "后端",
+      "installedBuild": "已安装的构建",
+      "stepsTotal": "步进总耗时",
+      "perStep": "每步耗时"
+    },
     "missing": "未记录",
     "generation": "生成记录",
     "noSettings": "未记录实际应用的设置",
@@ -2726,14 +3042,40 @@
       "title": "活动",
       "source": "来源",
       "level": "级别",
-      "sources": { "any": "所有来源", "studio": "工作室", "agent": "代理" },
-      "levels": { "any": "所有级别", "work": "进行中", "done": "已完成", "error": "错误", "agent": "代理操作", "neutral": "事件" },
+      "sources": {
+        "any": "所有来源",
+        "studio": "工作室",
+        "agent": "代理"
+      },
+      "levels": {
+        "any": "所有级别",
+        "work": "进行中",
+        "done": "已完成",
+        "error": "错误",
+        "agent": "代理操作",
+        "neutral": "事件"
+      },
       "empty": "没有符合这些筛选条件的活动。",
       "problem": "无法读取活动日志：{{detail}}。请点击“刷新”重试。"
     },
-    "unit": { "s": "秒", "ms": "毫秒" },
-    "operation": { "create": "创建", "refine": "精修", "fill": "填充", "edit": "编辑", "upscale": "放大", "extend": "扩展" },
-    "source": { "process": "按引擎进程", "card": "按显卡", "engine": "按引擎", "none": "未知" },
+    "unit": {
+      "s": "秒",
+      "ms": "毫秒"
+    },
+    "operation": {
+      "create": "创建",
+      "refine": "精修",
+      "fill": "填充",
+      "edit": "编辑",
+      "upscale": "放大",
+      "extend": "扩展"
+    },
+    "source": {
+      "process": "按引擎进程",
+      "card": "按显卡",
+      "engine": "按引擎",
+      "none": "未知"
+    },
     "steps": "步数：{{count}}",
     "took": "加载 {{load}} 秒，步进 {{step}} 秒，解码 {{decode}} 秒",
     "peak": "峰值 {{size}}（{{source}}）",
@@ -2785,10 +3127,29 @@
       "more": "筛选",
       "moreCount": "筛选（{{count}}）"
     },
-    "fit": { "fits": "适合这张显卡", "swap": "适合，编码器会先让出显存", "offload": "适合，部分卸载到电脑内存", "noCard": "没有显卡：用处理器运行", "no": "这张显卡放不下" },
-    "compat": { "works": "可用", "wontRun": "可安装，但无法运行", "notSupported": "不支持" },
-    "fitShort": { "fits": "显存足够", "swap": "显存足够，编码器会让出显存", "offload": "部分数据转移到系统内存后可运行", "noCard": "无显卡：使用处理器运行", "no": "这张显卡的显存不足" },
-    "compatShort": { "wontRun": "可安装，但无法运行", "notSupported": "不支持" },
+    "fit": {
+      "fits": "适合这张显卡",
+      "swap": "适合，编码器会先让出显存",
+      "offload": "适合，部分卸载到电脑内存",
+      "noCard": "没有显卡：用处理器运行",
+      "no": "这张显卡放不下"
+    },
+    "compat": {
+      "works": "可用",
+      "wontRun": "可安装，但无法运行",
+      "notSupported": "不支持"
+    },
+    "fitShort": {
+      "fits": "显存足够",
+      "swap": "显存足够，编码器会让出显存",
+      "offload": "部分数据转移到系统内存后可运行",
+      "noCard": "无显卡：使用处理器运行",
+      "no": "这张显卡的显存不足"
+    },
+    "compatShort": {
+      "wontRun": "可安装，但无法运行",
+      "notSupported": "不支持"
+    },
     "families": {
       "title": "模型套装",
       "sets": "模型套装",
@@ -3004,8 +3365,8 @@
       "rescan": "重新扫描文件夹",
       "rescanHint": "收录手动放入模型文件夹的文件",
       "pending": "仍在写入的新文件：{{count}}。写完后请重新扫描。",
-      "emptyTitle": "还没有来自站点的文件",
-      "emptyHint": "在站点上找一个模型或 LoRA，或把文件放进模型文件夹后重新扫描。",
+      "emptyTitle": "尚未安装任何模型",
+      "emptyHint": "从“推荐”安装开箱即用的模型套装，或从 Civitai 下载模型与 LoRA。",
       "find": "在 {{site}} 上搜索",
       "verified": "已与站点给出的哈希核对",
       "unverified": "未与站点的哈希核对",
@@ -3020,7 +3381,8 @@
         "option": "{{name}}（版本：{{version}}）",
         "resultMissing": "未找到与此文件匹配的版本。",
         "resultFailed": "无法完成搜索：{{why}}"
-      }
+      },
+      "browseRecommended": "浏览推荐套装"
     },
     "delete": {
       "title": "删除 {{name}}？",
@@ -3098,7 +3460,11 @@
       "save": "检查并保存",
       "delete": "删除",
       "saved": "密钥有效，已保存",
-      "removed": "密钥已删除"
+      "removed": "密钥已删除",
+      "inlineAdd": "设置密钥",
+      "inlineEdit": "修改密钥",
+      "connected": "{{site}} 密钥已连接",
+      "needed": "{{site}} API 密钥"
     },
     "picturesUnread": "未能读取示例：{{why}}",
     "copied": "已复制",
@@ -3238,6 +3604,20 @@
       "open": "打开",
       "delete": "删除",
       "close": "关闭"
+    },
+    "sets": {
+      "all": "全部",
+      "flagships": "旗舰",
+      "photo": "写实摄影",
+      "text": "设计与文字",
+      "edit": "图像编辑",
+      "light": "轻量",
+      "fitsOnly": "适配当前显卡",
+      "variantsCount": "版本与量化 ({{count}})",
+      "hideVariants": "收起版本",
+      "openInCreate": "去生成",
+      "badgeTop": "热门",
+      "emptyFilter": "当前筛选下没有模型套装。"
     }
   },
   "frame": {
@@ -3582,7 +3962,11 @@
     "on": "主按钮生成网格",
     "hint": "同一提示词和种子，按每个要比较的值重新生成。图片排成表格：第一个轴的值在列上方，第二个轴的值在行旁，第三个轴分页。",
     "empty": "选择要比较的内容：一项设置、多个模型或提示词中的词。",
-    "start": { "value": "一项设置", "model": "模型", "words": "提示词中的词" },
+    "start": {
+      "value": "一项设置",
+      "model": "模型",
+      "words": "提示词中的词"
+    },
     "addAxis": "添加轴",
     "compareField": "比较取值：{{name}}",
     "compareWords": "比较词语",
@@ -3591,15 +3975,31 @@
     "isAxis": "{{what}} · 已是比较轴",
     "compareWordsHint": "比较词语：图片排成带标签的表格",
     "off": "关闭比较",
-    "place": { "columns": "列", "rows": "行", "pages": "页" },
+    "place": {
+      "columns": "列",
+      "rows": "行",
+      "pages": "页"
+    },
     "what": {
-      "label": "比较什么", "choose": "请选择…", "value": "设置", "model": "模型", "lora_weight": "LoRA 权重",
-      "prompt": "提示词", "replace": "替换词语", "matrix": "全部组合", "drop": "逐个去掉部分"
+      "label": "比较什么",
+      "choose": "请选择…",
+      "value": "设置",
+      "model": "模型",
+      "lora_weight": "LoRA 权重",
+      "prompt": "提示词",
+      "replace": "替换词语",
+      "matrix": "全部组合",
+      "drop": "逐个去掉部分"
     },
     "how": "如何给出取值",
     "howList": "列表",
     "howRange": "范围",
-    "range": { "from": "从", "to": "到", "step": "步长", "values_other": "{{list}} · {{count}} 个值" },
+    "range": {
+      "from": "从",
+      "to": "到",
+      "step": "步长",
+      "values_other": "{{list}} · {{count}} 个值"
+    },
     "values": "取值",
     "numbersHint": "10, 20, 30",
     "sizesHint": "1024x1024, 1344x768",
@@ -3622,11 +4022,15 @@
     "plan": {
       "asking": "正在估算网格…",
       "pictures_other": "{{count}} 张图片",
-      "time": "约 {{time}}", "timeAtLeast": "至少 {{time}}", "timeUnknown": "时间暂不清楚",
+      "time": "约 {{time}}",
+      "timeAtLeast": "至少 {{time}}",
+      "timeUnknown": "时间暂不清楚",
       "memory": "最多占用 {{size}} 内存",
       "loads_other": "将加载 {{count}} 个模型"
     },
-    "fix": { "open": "打开比较" },
+    "fix": {
+      "open": "打开比较"
+    },
     "problem": {
       "cell": "图片“{{where}}”：{{detail}}",
       "refused": "无法生成网格：{{detail}}",
@@ -3653,8 +4057,16 @@
     "launch": "生成网格 · {{cells}}",
     "launching": "正在将网格加入队列…",
     "cell": {
-      "queued": "等待中", "running": "{{pct}} %", "done": "已完成", "failed": "出错", "cancelled": "已取消",
-      "interrupted": "已中断", "removed": "已移出", "broken": "无法读取", "gone": "任务不存在", "open": "打开"
+      "queued": "等待中",
+      "running": "{{pct}} %",
+      "done": "已完成",
+      "failed": "出错",
+      "cancelled": "已取消",
+      "interrupted": "已中断",
+      "removed": "已移出",
+      "broken": "无法读取",
+      "gone": "任务不存在",
+      "open": "打开"
     },
     "view": {
       "loading": "正在读取网格…",
@@ -3664,16 +4076,102 @@
       "progress": "已完成 {{done}} / {{total}}",
       "failed_other": "{{count}} 张出错",
       "pageOf": "{{axis}} {{label}} · 第 {{at}} 页，共 {{total}} 页",
-      "pageBack": "上一页", "pageNext": "下一页",
-      "stop": "停止", "stopAfter": "当前图片完成后", "stopNow": "立即",
+      "pageBack": "上一页",
+      "pageNext": "下一页",
+      "stop": "停止",
+      "stopAfter": "当前图片完成后",
+      "stopNow": "立即",
       "continue_other": "继续 · {{count}}",
       "retry_other": "重试失败的 · {{count}}",
-      "save": "保存为图片", "saved": "网格已保存到图库",
-      "more": "更多", "download": "下载 PNG",
-      "remove": "移除网格", "removeTitle": "移除网格？",
+      "save": "保存为图片",
+      "saved": "网格已保存到图库",
+      "more": "更多",
+      "download": "下载 PNG",
+      "remove": "移除网格",
+      "removeTitle": "移除网格？",
       "removeText_other": "轴和标签将消失。已生成的 {{count}} 张图片作为单独任务保留在图库中。",
       "removeBusy": "请先停止网格",
-      "close": "关闭网格", "open": "打开网格：{{name}}", "badge": "网格"
+      "close": "关闭网格",
+      "open": "打开网格：{{name}}",
+      "badge": "网格"
     }
+  },
+  "assistant": {
+    "title": "助手",
+    "short": "助手",
+    "provider": "助手提供方",
+    "model": "助手模型",
+    "autoModel": "自动（Qwen3.5-4B 或共享编码器）",
+    "providers": {
+      "local": "本地 VLM（Qwen3.5-4B / 共享）",
+      "agent": "已连接代理（MCP）",
+      "openrouter": "云端（OpenRouter）",
+      "external": "外部服务器（Ollama / LM Studio）"
+    },
+    "downloadRuntimeOnly": "下载运行时（复用共享 Qwen）",
+    "downloadModel": "下载 Qwen3.5-4B 与运行时",
+    "unloadVram": "释放助手显存",
+    "clear": "清空对话",
+    "intro": "内置 VLM 助手：优化或翻译英文提示词、看图反推提示词与标签，并直接调用工作室工具。",
+    "suggestions": {
+      "improve": "用英文写一段电影感人像提示词",
+      "models": "当前已安装并可用的图像模型有哪些？",
+      "create": "检查工作室状态并推荐适合我显卡的模型"
+    },
+    "placeholder": "向助手提问、粘贴提示词或附加图片...",
+    "attachImage": "附加图片",
+    "imageAttached": "已附加图片（视觉）",
+    "send": "发送",
+    "stop": "停止",
+    "agentReady": "MCP 代理已连接",
+    "agentWaiting": "等待 MCP 代理连接到 /mcp",
+    "improvePrompt": "优化提示词（英文）",
+    "translatePrompt": "翻译提示词为英文",
+    "useAgentInPanel": "在助手面板与提示词工具中使用已连接的 MCP 代理",
+    "sharedVisionBadge": "视觉，0 MB",
+    "sharedTextBadge": "纯文本，0 MB",
+    "openrouterModelPlaceholder": "OpenRouter 模型 ID（如 qwen/qwen3.5-4b）",
+    "externalUrlPlaceholder": "OpenAI 兼容接口地址（如 http://127.0.0.1:11434/v1）",
+    "externalModelPlaceholder": "服务器模型名称（如 qwen3.5:4b）"
+  },
+  "plugins": {
+    "marketplace": {
+      "tab": "目录",
+      "search": "搜索插件",
+      "stars": "星标",
+      "date": "更新日期",
+      "empty": "未找到匹配的插件。",
+      "unavailable": "插件目录当前不可用（{{code}}）。",
+      "details": "详情：{{name}}",
+      "sort": {
+        "label": "排序",
+        "stars": "按星标",
+        "date": "按更新日期",
+        "name": "按名称"
+      },
+      "tier": {
+        "label": "级别",
+        "verified": "已验证",
+        "community": "社区"
+      },
+      "platform": {
+        "label": "平台",
+        "unknown": "无法识别当前平台。",
+        "incompatible": "不适用于当前操作系统。"
+      }
+    }
+  },
+  "voice": {
+    "dictate": "语音",
+    "dictateHint": "使用麦克风口述提示词（本地 Parakeet v3）",
+    "stop": "停止录音",
+    "stopHint": "停止并转写到提示词",
+    "cancel": "取消录音",
+    "transcribing": "正在转写...",
+    "noMic": "未检测到麦克风",
+    "installTitle": "语音输入提示词",
+    "installBody": "下载本地语音识别模型（Parakeet v3 + transcribe.cpp，{{size}}），与 Speech Studio 和 Dub Studio 共享。",
+    "installAction": "下载语音识别",
+    "installing": "正在下载（{{pct}}%）..."
   }
 }

@@ -41,6 +41,44 @@ pub(crate) struct ProgressEvent {
     pub total: i64,
 }
 
+#[repr(C)]
+pub(crate) struct ProgressFrames {
+    pub frame_count: c_int,
+    pub frames: *const *const Tensor,
+}
+
+#[repr(C)]
+pub(crate) struct SamplingProgress {
+    pub sample_pass: c_int,
+    pub step_seconds: f32,
+    pub denoised: ProgressFrames,
+    pub noisy: ProgressFrames,
+}
+
+#[repr(C)]
+pub(crate) struct ProgressEventV2 {
+    pub stage: *const c_char,
+    pub detail: *const c_char,
+    pub unit: *const c_char,
+    pub completed: i64,
+    pub total: i64,
+    pub stage_data: *const c_void,
+}
+
+#[repr(C)]
+pub(crate) struct PreviewOptions {
+    pub mode: *const c_char,
+    pub interval: c_int,
+    pub denoised: bool,
+    pub noisy: bool,
+}
+
+#[repr(C)]
+pub(crate) struct ProgressOptions {
+    pub console_progress: bool,
+    pub preview: PreviewOptions,
+}
+
 /// `sd_lora_t` of the header: a LoRA of a request. The library copies the path.
 #[repr(C)]
 pub(crate) struct LoraRef {
@@ -51,7 +89,27 @@ pub(crate) struct LoraRef {
 
 pub(crate) type LogCb = extern "C" fn(level: c_int, text: *const c_char, data: *mut c_void);
 pub(crate) type ProgressCb = extern "C" fn(event: *const ProgressEvent, data: *mut c_void);
+pub(crate) type ProgressCbV2 = extern "C" fn(event: *const ProgressEventV2, data: *mut c_void);
 pub(crate) type PreviewCb = extern "C" fn(step: c_int, frame_count: c_int, frames: *const *const Tensor, is_noisy: bool, data: *mut c_void);
+pub(crate) type SetProgressV2Fn = unsafe extern "C" fn(*mut Ctx, Option<ProgressCbV2>, *mut c_void, *const ProgressOptions) -> c_int;
+pub(crate) type SetProgressV1Fn = unsafe extern "C" fn(*mut Ctx, Option<ProgressCb>, *mut c_void);
+pub(crate) type SetPreviewV1Fn = unsafe extern "C" fn(Option<PreviewCb>, *const c_char, c_int, bool, bool, *mut c_void) -> c_int;
+
+pub(crate) enum ProgressApi {
+    V2(SetProgressV2Fn),
+    V1 { progress: SetProgressV1Fn, preview: SetPreviewV1Fn },
+}
+
+impl ProgressApi {
+    unsafe fn load(lib: &libloading::Library) -> Result<Self, libloading::Error> {
+        if let Ok(symbol) = lib.get::<SetProgressV2Fn>(b"sd_ctx_set_progress_callback\0") {
+            return Ok(Self::V2(*symbol));
+        }
+        let progress = *lib.get::<SetProgressV1Fn>(b"sd_set_generation_progress_callback\0")?;
+        let preview = *lib.get::<SetPreviewV1Fn>(b"sd_set_preview_callback\0")?;
+        Ok(Self::V1 { progress, preview })
+    }
+}
 
 macro_rules! api {
     ($($name:ident: $ty:ty),* $(,)?) => {
@@ -97,8 +155,6 @@ api! {
     sd_result_get_generation_info: unsafe extern "C" fn(*const Outcome, usize) -> *const c_char,
     sd_result_free: unsafe extern "C" fn(*mut Outcome),
     sd_set_log_callback: unsafe extern "C" fn(LogCb, *mut c_void),
-    sd_set_generation_progress_callback: unsafe extern "C" fn(*mut Ctx, Option<ProgressCb>, *mut c_void),
-    sd_set_preview_callback: unsafe extern "C" fn(Option<PreviewCb>, *const c_char, c_int, bool, bool, *mut c_void) -> c_int,
     sd_list_devices: unsafe extern "C" fn(*mut c_char, usize) -> usize,
     sd_upscaler_opt_create: unsafe extern "C" fn() -> *mut Opt,
     sd_upscale_opt_create: unsafe extern "C" fn() -> *mut Opt,
@@ -118,6 +174,14 @@ pub(crate) const FILE: &str = "libstable-diffusion.dylib";
 pub(crate) const FILE: &str = "libstable-diffusion.so";
 
 /// Builds that keep ggml and its backends in libraries of their own have this one beside the engine.
+/// Prefixed `sd-ggml` is preferred so another ggml in the process cannot collide; bare `ggml` stays as fallback.
+#[cfg(windows)]
+const GGML_OWN: &str = "sd-ggml.dll";
+#[cfg(target_os = "macos")]
+const GGML_OWN: &str = "libsd-ggml.dylib";
+#[cfg(not(any(windows, target_os = "macos")))]
+const GGML_OWN: &str = "libsd-ggml.so";
+
 #[cfg(windows)]
 const GGML: &str = "ggml.dll";
 #[cfg(target_os = "macos")]
@@ -192,6 +256,7 @@ pub(crate) fn forget_logged_error() {
 pub(crate) struct Library {
     // The libraries outlive the function pointers taken from them: fields drop in order, `api` first.
     pub(crate) api: Api,
+    pub(crate) progress: ProgressApi,
     _engine: libloading::Library,
     _ggml: Option<libloading::Library>,
 }
@@ -257,7 +322,11 @@ impl Library {
         for extra in beside {
             on_search_path(extra);
         }
-        let ggml_file = dir.join(GGML);
+        let ggml_file = [GGML_OWN, GGML]
+            .into_iter()
+            .map(|name| dir.join(name))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| dir.join(GGML_OWN));
         let ggml = if ggml_file.is_file() {
             let ggml = unsafe { open(&ggml_file) }.map_err(|error| load_failed(&ggml_file, &error))?;
             unsafe {
@@ -273,8 +342,9 @@ impl Library {
         };
         let engine = unsafe { open(&file) }.map_err(|error| load_failed(&file, &error))?;
         let api = unsafe { Api::load(&engine) }.map_err(|error| load_failed(&file, &error))?;
+        let progress = unsafe { ProgressApi::load(&engine) }.map_err(|error| load_failed(&file, &error))?;
         unsafe { (api.sd_set_log_callback)(on_log, std::ptr::null_mut()) };
-        Ok(Library { api, _engine: engine, _ggml: ggml })
+        Ok(Library { api, progress, _engine: engine, _ggml: ggml })
     }
 
     pub(crate) fn commit(&self) -> String {

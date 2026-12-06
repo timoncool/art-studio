@@ -4,6 +4,7 @@ import { Check, Cloud, Images, LayoutGrid, List, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { art, type ModelCard } from "../../lib/art";
 import type { Media } from "../../lib/catalog";
+import { familyCoverMedia } from "../../lib/familyCovers";
 import Hint from "../Hint";
 import Cover from "../models/Cover";
 import "../models/models.css";
@@ -68,13 +69,15 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
           const on = card.id === current;
           const names = view && !view.running && !view.paused && !view.failed ? cardLacks(card) : null;
           const lacks = names !== null ? t("models.families.lacks", { names }) : null;
-          const why = lacks ?? (view ? view.line : card.unavailable ? t(unavailableKey(card.unavailable.code)) : null);
+          const why = view ? view.line : card.unavailable ? t(unavailableKey(card.unavailable.code)) : null;
+          const isError = Boolean(view?.failed || (!view && card.unavailable));
+          const tip = view?.cause ?? lacks ?? card.unavailable?.detail;
           return (
             <div key={card.id} role="group" aria-label={card.name} className={`md-tile cr-pick-tile${on ? " on" : ""}${blocked ? " off" : ""}`}
               onMouseEnter={() => onOver(card.id)} onFocus={() => onOver(card.id)}>
               <button type="button" className="cr-pick-main" disabled={blocked} aria-pressed={on} aria-label={t("create.pick.choose", { name: card.name })}
                 title={blocked ? card.unavailable?.detail : t("create.pick.choose", { name: card.name })} onClick={() => onPick(card.id)}>
-                <Cover key={cover} media={cover ? workCover(cover) : null} blur={0} label={card.engine_name} />
+                <Cover key={cover ?? card.family} media={cover ? workCover(cover) : familyCoverMedia(card.family, card.id)} blur={0} label={card.engine_name} />
               </button>
               <span className="md-marks">
                 {on && <span className="md-mark good" {...named(t("create.pick.chosen"))}><Check size={14} /></span>}
@@ -82,7 +85,7 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
               </span>
               <span className="md-cap">
                 <b>{card.name}</b>
-                <small className={lacks || view?.failed || (!view && card.unavailable) ? "bad" : ""} title={view?.cause ?? card.unavailable?.detail}>{why ?? card.engine_name}</small>
+                <small className={isError ? "bad" : ""} title={tip}>{why ?? card.engine_name}</small>
                 {view?.running && <InstallBar pct={view.pct} />}
                 <span className="cr-pick-acts">
                   {view && <InstallButton install={install} view={view} />}

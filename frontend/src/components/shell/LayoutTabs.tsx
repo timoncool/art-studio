@@ -10,6 +10,7 @@ export default function LayoutTabs() {
   const now = useLayouts((s) => s.now);
   const nowGeometry = useLayouts((s) => s.nowGeometry);
   const all = layoutList(kept, t("frame.layout.own"));
+  if (all.length <= 1) return null;
   const active = all.find((layout) => layout.id === kept.active) ?? all[0];
   const saved = snapshotOf(kept, active.id);
   const changed = saved !== null && differs(saved.panels, now, saved.geometry, nowGeometry);

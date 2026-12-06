@@ -59,7 +59,13 @@ fn route_of(pattern: &str, path: &str) -> bool {
 }
 
 /// Routes an agent is not given, and why.
-const NOT_TOOLS: &[(&str, &str, &str)] = &[];
+const NOT_TOOLS: &[(&str, &str, &str)] = &[
+    ("POST", "/assistant/chat", "SSE streaming conversation UI for the Assistant panel; MCP agents answer via assistant_requests_wait / assistant_request_answer"),
+    ("POST", "/mcp/agent-llm", "Loopback OpenAI-compatible bridge used by studio internals when provider is Agent (MCP)"),
+    ("POST", "/voice/start", "Microphone recording is person-only via the studio window"),
+    ("POST", "/voice/stop", "Microphone recording stop and prompt dictation is person-only via the studio window"),
+    ("POST", "/voice/cancel", "Microphone recording cancel is person-only via the studio window"),
+];
 
 /// Arguments for every property of a tool, and one set more for each other choice of an enum.
 fn samples(tool: &Tool, file: &std::path::Path) -> Vec<Value> {

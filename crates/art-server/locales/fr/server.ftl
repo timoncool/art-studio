@@ -313,6 +313,7 @@ families-role-projector = Projecteur de vision
 families-role-vae = Décodeur d'images (VAE)
 families-role-preview-decoder = Décodeur d'aperçu
 families-role-connector = Connecteur de texte
+families-role-tokenizer = Tokenizer
 families-role-lora = LoRA
 families-part-name = { $role } { $name }
 families-unknown-file = Le modèle n'a pas de fichier { $id } à télécharger.

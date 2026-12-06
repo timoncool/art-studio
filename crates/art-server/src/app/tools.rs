@@ -15,6 +15,7 @@ use tower::ServiceExt;
 
 mod activity;
 mod art_tools;
+mod assistant;
 mod catalog;
 mod cloud_policy_tools;
 mod control_tools;
@@ -37,7 +38,8 @@ mod summaries;
 mod window;
 
 use activity::*;
-pub(crate) use activity::{name_agent, seen, status};
+pub(crate) use activity::{agent_present, name_agent, seen, status};
+pub(crate) use assistant::{agent_llm, ask_agent, ask_agent_model, follow_agent_steps};
 use catalog::*;
 pub(crate) use catalog::{annotations, resource};
 pub(crate) use pose_tools::{validate_mcp_scene, PoseValidation};
@@ -93,15 +95,22 @@ pub(crate) struct Tool {
     call: fn(&Value) -> Result<Call, String>,
 }
 
-/// Who runs a tool. The Assistant panel will be a second caller of the same catalogue and the same executor.
+/// Who runs a tool: an external MCP agent or the built-in Assistant panel.
 #[derive(Clone, Copy)]
 enum Caller {
     Agent,
+    Assistant,
 }
 
 impl Caller {
-    fn allows(self, _name: &str) -> bool {
-        matches!(self, Self::Agent)
+    fn allows(self, name: &str) -> bool {
+        match self {
+            Self::Agent => true,
+            Self::Assistant => !matches!(
+                name,
+                "assistant_requests_wait" | "assistant_request_answer" | "studio_batch" | "windows_watch" | "window_command_drop"
+            ),
+        }
     }
 }
 
@@ -432,6 +441,8 @@ async fn run_tool(
         call if call.path == "composite:window_focus" => Answer::Json(window::focus(args)?),
         call if call.path == "composite:window_drop" => Answer::Json(window::drop_command(args)?),
         call if call.path == "composite:batch" => Answer::Json(batch(args, caller, validation, repeated_colors).await?),
+        call if call.path == "composite:assistant_questions" => Answer::Json(assistant::wait_for_questions(args).await),
+        call if call.path == "composite:assistant_answer" => Answer::Json(assistant::answer_question(args)?),
         call if call.path == "composite:guide" => {
             let topic = text(args, "topic")?;
             Answer::Text(guides::guide(&topic).ok_or_else(|| {
@@ -502,5 +513,67 @@ pub(crate) async fn run_for_agent(
     validation: &PoseValidation,
     repeated_colors: &[Option<&'static str>],
 ) -> Result<Answer, String> {
-    run_tool(tool, args, Caller::Agent, validation, repeated_colors).await
+    let step = assistant::step_of(tool.name);
+    if let Some(ref id) = step {
+        assistant::chat_step(json!({ "type": "tool_start", "id": id, "name": tool.name }));
+    }
+    let result = run_tool(tool, args, Caller::Agent, validation, repeated_colors).await;
+    if let Some(id) = step {
+        let (ok, summary) = match &result {
+            Ok(Answer::Json(v)) | Ok(Answer::Window(v)) => (true, v.to_string().chars().take(120).collect::<String>()),
+            Ok(Answer::Text(t)) => (true, t.chars().take(120).collect::<String>()),
+            Ok(Answer::Image { text, .. }) => (true, text.clone()),
+            Err(e) => (false, e.chars().take(120).collect::<String>()),
+        };
+        assistant::chat_step(json!({ "type": "tool_end", "id": id, "name": tool.name, "ok": ok, "summary": summary }));
+    }
+    result
+}
+
+/// Core studio tools offered to the built-in VLM assistant in OpenAI function-calling schema.
+pub(crate) fn chat_tools() -> Vec<Value> {
+    const CURATED: &[&str] = &[
+        "studio_status",
+        "studio_wait",
+        "studio_system",
+        "image_models",
+        "image_plan",
+        "image_create",
+        "image_edit",
+        "works_list",
+        "work_get",
+        "work_mark",
+        "work_delete",
+        "jobs_list",
+        "job_get",
+        "job_cancel",
+        "styles_list",
+        "wildcards_list",
+        "projects_list",
+        "project_create",
+        "models_status",
+        "models_download",
+        "engine_unload",
+    ];
+    tools()
+        .iter()
+        .filter(|tool| CURATED.contains(&tool.name) && Caller::Assistant.allows(tool.name))
+        .map(|tool| {
+            json!({
+                "type": "function",
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": (tool.schema)(),
+                }
+            })
+        })
+        .collect()
+}
+
+pub(crate) async fn run_for_assistant(name: &str, args: &Value) -> Result<Answer, String> {
+    let Some(tool) = tools().iter().find(|t| t.name == name) else {
+        return Err(format!("Unknown tool: {name}"));
+    };
+    run_tool(tool, args, Caller::Assistant, &PoseValidation::None, &[]).await
 }

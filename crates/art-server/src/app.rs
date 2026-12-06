@@ -1,4 +1,6 @@
 mod assets_api;
+mod assistant_api;
+mod assistant_runtime;
 mod catalog_api;
 mod colour_api;
 mod context;
@@ -47,6 +49,7 @@ mod tools;
 mod updates_api;
 mod upscale_api;
 mod vision_api;
+mod voice_api;
 
 mod downloads;
 mod engine_setup;

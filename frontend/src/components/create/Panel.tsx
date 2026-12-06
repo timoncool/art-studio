@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, Layers, Minus, PanelRightClose, PanelRightDashed, PictureInPicture2, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Layers, Minus, PanelRightClose, PanelRightDashed, PictureInPicture2, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
+import { familyCoverUrl } from "../../lib/familyCovers";
 import { useFloatable } from "../../lib/useFloatable";
-import Hint from "../Hint";
+import { Tip } from "../Hint";
 import PanelHelp from "../shell/PanelHelp";
 import { useSettingsGeometry } from "../shell/framePanels";
 import ModelFit from "./ModelFit";
@@ -11,7 +12,7 @@ import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
 import { basePlanForLaunch, useCreate } from "./createStore";
 import { ModelNeeds } from "./LaunchParts";
-import { followLaunches, setLoop } from "./form/actions";
+import { chooseAspect, followLaunches, setLoop } from "./form/actions";
 import { useFormCommands } from "./form/commands";
 import { useSettings, useSize } from "./form/hooks";
 import { useKept } from "./form/kept";
@@ -30,13 +31,15 @@ import { useGridCommands } from "./sections/grid/useGridCommands";
 import { carriesPicture } from "./sections/references/actions";
 import { limitOf } from "./sections/references/logic";
 
-const LAYERS = ["references", "style", "lora", "post", "control"] as const;
+const QUICK_ASPECTS = ["1:1", "4:3", "3:4", "16:9", "9:16"] as const;
+const ADVANCED_SECTIONS = new Set(["parts", "grid"]);
 
 /** The newest picture made with the model, the model's look while it has none. */
 function Cover({ model }: { model: ModelCard | undefined }) {
   const work = useCreate((s) => s.tasks.find((task) => task.model === model?.id && task.units.some((unit) => unit.work))?.units.find((unit) => unit.work)?.work);
-  if (!work) return <span className="cr-model-mark" />;
-  return <img className="cr-cover" src={art.thumbUrl(work, 96)} alt="" />;
+  const fallback = familyCoverUrl(model?.family, model?.id);
+  if (!work && !fallback) return <span className="cr-model-mark" />;
+  return <img className="cr-cover" src={work ? art.thumbUrl(work, 96) : fallback!} alt="" />;
 }
 
 /** A section of the form as a row of the panel: its summary and the dot of a change closed, its body open. */
@@ -123,6 +126,9 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const mode = useCreate((s) => s.mode);
   const plan = useCreate(basePlanForLaunch);
   const gridOn = useGrid((s) => s.on);
+  const loop = useCreate((s) => s.loop);
+  const seedMode = useCreate((s) => s.seedMode);
+  const askedSection = useSections((s) => s.asked?.id ?? null);
   const set = useCreate((s) => s.set);
   const kept = useKept((s) => model ? s.defaults[model.id] : undefined);
   const settings = useSettings();
@@ -131,6 +137,11 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const [listOpen, setListOpen] = useState(false);
   const [sizesOpen, setSizesOpen] = useState(false);
   const [presetsOpen, setPresetsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const basicSections = SECTIONS.filter((section) => !ADVANCED_SECTIONS.has(section.id));
+  const advancedSections = SECTIONS.filter((section) => ADVANCED_SECTIONS.has(section.id));
+  const advancedChanged = gridOn || loop || seedMode !== "random" || advancedSections.some((section) => section.changed());
+  const advancedExpanded = moreOpen || gridOn || (askedSection !== null && ADVANCED_SECTIONS.has(askedSection));
   const size = useSize(model);
   const geometry = useSettingsGeometry((s) => s.geometry);
   const writeGeometry = useSettingsGeometry((s) => s.write);
@@ -159,17 +170,21 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
           <span className="cr-kick">{t("create.settings")}</span>
           <span className="cr-grow" />
           <PanelHelp topic="settings" />
-          <button type="button" className="cr-icon" title={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")} aria-label={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")} aria-pressed={float.floating} onClick={float.floating ? float.dock : float.pop}>
-            {float.floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
-          </button>
+          <Tip text={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")}>
+            <button type="button" className="cr-icon" aria-label={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")} aria-pressed={float.floating} onClick={float.floating ? float.dock : float.pop}>
+              {float.floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
+            </button>
+          </Tip>
           <PresetsButton open={presetsOpen} onToggle={() => setPresetsOpen(!presetsOpen)} />
-          <button type="button" className="cr-icon" title={t("create.closeSettings")} aria-label={t("create.closeSettings")} onClick={closeSettings}><PanelRightClose size={16} /></button>
+          <Tip text={t("create.closeSettings")}>
+            <button type="button" className="cr-icon" aria-label={t("create.closeSettings")} onClick={closeSettings}><PanelRightClose size={16} /></button>
+          </Tip>
         </div>
         <UndoNote />
         <FormNotice />
         {presetsOpen && <Presets onApplied={() => setPresetsOpen(false)} />}
         <div>
-          <div className="cr-label gr-label">{t("create.model")}{model && <> <Hint label={t("create.model")} text={t("create.form.hint.model", { width: model.defaults.width, height: model.defaults.height, steps: model.defaults.steps })} /></>}{model && <CompareButton what="model" values={[model.id]} name={t("create.model")} label={t("grid.compareModels")} />}</div>
+          <div className="cr-label gr-label">{t("create.model")}{model && <CompareButton what="model" values={[model.id]} name={t("create.model")} label={t("grid.compareModels")} />}</div>
           <button type="button" className="cr-chip cr-model-card" aria-label={t("create.chooseModel")} aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
             <span className="cr-model-who">
               <Cover model={model} />
@@ -192,13 +207,13 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
         <div className="cr-size-block">
           <div className="cr-pair cr-size-count">
             <div>
-              <div className="cr-label gr-label">{t("create.size")}{model && <> <Hint label={t("create.size")} text={t("create.form.hint.size", { width: model.defaults.width, height: model.defaults.height })} /></>}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
+              <div className="cr-label gr-label">{t("create.size")}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
               <button type="button" className="cr-chip cr-wide" aria-label={t("create.chooseSize")} aria-expanded={sizesOpen} disabled={!model} title={size ? `${size.width} × ${size.height}` : t("create.noModel")} onClick={() => setSizesOpen(!sizesOpen)}>
                 <span className="mono">{exact && size ? `${size.width} × ${size.height}` : <>{aspect}{size && <> · {t("create.mp", { value: megapixels(size) })}</>}</>}</span><ChevronDown size={16} />
               </button>
             </div>
             <div>
-              <div className="cr-label">{t("create.count")} <Hint label={t("create.count")} text={t("create.form.hint.count", { max: MAX_COUNT })} /></div>
+              <div className="cr-label">{t("create.count")}</div>
               <div className="cr-stepper mono">
                 <button type="button" aria-label={t("create.fewer")} disabled={count <= 1} onClick={() => set({ count: count - 1 })}><Minus size={15} /></button>
                 <span>{count}</span>
@@ -206,21 +221,39 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
               </div>
             </div>
           </div>
+          {model && (
+            <div className="cr-quick-aspects" role="group" aria-label={t("create.form.aspects")}>
+              {QUICK_ASPECTS.map((ratio) => (
+                <button key={ratio} type="button" className={`cr-aspect-pill mono${aspect === ratio ? " on" : ""}`} aria-pressed={aspect === ratio}
+                  onClick={() => chooseAspect(ratio)}>
+                  {ratio}
+                </button>
+              ))}
+            </div>
+          )}
           {model && <SizeLine model={model} />}
           {sizesOpen && model && <SizeMenu model={model} />}
         </div>
         <div className="cr-layers">
-          {SECTIONS.map((section) => <SectionRow key={section.id} section={section} model={model} />)}
-          {LAYERS.filter((key) => !SECTIONS.some((section) => section.id === key)).map((key) => (
-            <button key={key} type="button" className="cr-layer" disabled title={t("create.soon")}>
-              <span className="cr-l"><span className="cr-tg" aria-hidden="true" />{t(`create.layer.${key}`)}</span>
-              <span className="cr-lv">{t("create.off")}</span>
-            </button>
-          ))}
+          {basicSections.map((section) => <SectionRow key={section.id} section={section} model={model} />)}
           <QualityRow model={model} />
-          <SeedRow onResize={() => setSizesOpen(true)} />
-          <AdvancedRow model={model} />
-          <LoopRow />
+          <div className="cr-adv-group">
+            <button type="button" className="cr-layer cr-adv-toggle" aria-expanded={advancedExpanded} onClick={() => setMoreOpen((was) => !was)}>
+              <span className="cr-l">
+                {advancedExpanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                {t("create.advancedGroup")}
+                {advancedChanged && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
+              </span>
+            </button>
+            {advancedExpanded && (
+              <div className="cr-adv-body">
+                {advancedSections.map((section) => <SectionRow key={section.id} section={section} model={model} />)}
+                <SeedRow onResize={() => setSizesOpen(true)} />
+                <AdvancedRow model={model} />
+                <LoopRow />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </aside>

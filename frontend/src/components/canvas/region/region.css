@@ -14,7 +14,7 @@
 .region-rail { flex-direction: column; }
 .region-options { flex-wrap: wrap; }
 .region-options input[type="number"],
-.region-range input[type="number"] { width: 5.2em; }
+.region-range input[type="number"] { width: 6.2em; min-width: 64px; }
 
 .region-results,
 .region-panel,

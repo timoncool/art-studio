@@ -7,7 +7,7 @@ import { useCreate } from "../createStore";
 import { chooseAspect, chooseBudget, chooseFamilySize, fixSize, resetSize, swapSides, toggleSizeLock, type SizeReset } from "./actions";
 import { useSize } from "./hooks";
 import { useKept } from "./kept";
-import { accepts, budgetsFor, canonicalSizes, familySizePresets, MAX_OWN_ASPECTS, megapixels, nearest, reduced, reproportioned, size2k, sizeNow, typedSide, type OwnAspectProblem } from "./size";
+import { accepts, budgetsFor, canonicalSizes, familySizePresets, MAX_OWN_ASPECTS, nearest, reduced, reproportioned, size2k, sizeNow, typedSide, type OwnAspectProblem } from "./size";
 
 const ASPECT_NAMES = { "1:1": "square", "4:3": "classic", "3:4": "classicTall", "3:2": "photo", "2:3": "photoTall", "16:9": "wide", "9:16": "tall" } as const;
 const RESETS: SizeReset[] = ["optimal", "model", "square"];
@@ -17,17 +17,13 @@ const PROBLEM_KEYS = { name: "create.form.ownNoName", ratio: "create.form.ownBad
 export function SizeLine({ model }: { model: ModelCard }) {
   const { t } = useTranslation();
   const size = useSize(model);
-  const plan = useCreate((s) => s.plan);
   if (!size) return null;
   const own = size.width === model.defaults.width && size.height === model.defaults.height;
-  const seconds = plan.state === "ok" && !plan.otherStart ? plan.seconds : null;
   return (
     <div className="cr-size-line mono">
       <span className="cr-frame-room" aria-hidden="true"><span className="cr-frame" style={{ aspectRatio: `${size.width} / ${size.height}` }} /></span>
-      <span>{t("create.mp", { value: megapixels(size) })}</span>
       <span>{size.width} × {size.height}</span>
       {own && <span className="cr-good"><Check size={12} />{t("create.form.recommendedSize")}</span>}
-      {seconds != null && <span>{seconds < 90 ? t("create.form.seconds", { value: Math.max(1, Math.round(seconds)) }) : t("create.form.minutes", { value: Math.round(seconds / 60) })}</span>}
     </div>
   );
 }

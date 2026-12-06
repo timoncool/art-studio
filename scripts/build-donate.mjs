@@ -12,5 +12,5 @@ const { syncDonateImages } = await import(pathToFileURL(DONATE_MODULE).href);
 const { writeGithubDonate, readmesOf } = await import(pathToFileURL(join(dirname(DONATE_MODULE), 'github.mjs')).href);
 
 console.log(`[OK] docs/donate-img (${syncDonateImages(join(root, 'docs')).length} pictures)`);
-const github = writeGithubDonate(root, { donatePage: 'https://timoncool.github.io/YuE2-Studio/donate.html', readmes: readmesOf(root) });
+const github = writeGithubDonate(root, { donatePage: 'https://timoncool.github.io/art-studio/donate.html', readmes: readmesOf(root) });
 console.log(`[OK] .github/FUNDING.yml, DONATE (${github.langs.join(', ')}), README donation widget: ${Object.keys(readmesOf(root)).join(', ') || 'none'}`);

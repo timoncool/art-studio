@@ -80,14 +80,25 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "wildcards_import",
-            description: "Take wildcards from a file or a folder with its subfolders on this computer: txt is one value per line, yaml and json are a list (named by the file) or names that hold lists (nested names are joined with /); a subfolder is a folder of names. conflict says what to do with a name that is taken: skip (default), replace or keep_both (the new one gets -2, -3). Answers created, replaced, skipped, renamed, failed (file, name, code, detail) and ignored (files of other kinds).",
+            description: "Take wildcards from a file, zip archive, folder on this computer, or URL (GitHub repo/file, Hugging Face, Civitai): txt is one value per line, yaml and json are a list (named by the file) or names that hold lists (nested names are joined with /); a subfolder is a folder of names. conflict says what to do with a name that is taken: skip (default), replace or keep_both (the new one gets -2, -3). Answers created, replaced, skipped, renamed, failed (file, name, code, detail) and ignored (files of other kinds).",
             schema: || {
                 object(
-                    json!({ "path": { "type": "string", "description": "a file or a folder" }, "conflict": { "type": "string", "enum": ["skip", "replace", "keep_both"] } }),
-                    &["path"],
+                    json!({ "path": { "type": "string", "description": "a file, zip or folder" }, "url": { "type": "string", "description": "a GitHub, Hugging Face or Civitai URL" }, "conflict": { "type": "string", "enum": ["skip", "replace", "keep_both"] } }),
+                    &[],
                 )
             },
             call: |args| post("/prompts/wildcards/import".into(), body_without(args, &[])),
+        },
+        Tool {
+            name: "wildcards_civitai_search",
+            description: "Search Civitai for downloadable wildcard packs.",
+            schema: || {
+                object(
+                    json!({ "query": { "type": "string", "description": "search query" }, "page": { "type": "integer", "minimum": 1 } }),
+                    &[],
+                )
+            },
+            call: |args| get(format!("/prompts/wildcards/civitai{}", query(&[("query", given(args, "query")), ("page", given(args, "page"))]))),
         },
         // ---------------------------------------------------------------- styles
         Tool {
@@ -156,9 +167,9 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "styles_import",
-            description: "Take styles from a csv file (A1111's styles.csv: name, prompt, negative_prompt) or a json file: SwarmUI's presets export (titles holding presets with param_map.prompt and param_map.negativeprompt) or a list of objects with prompt and negative_prompt; {value} is read as {prompt}. A name that is taken is skipped. Answers created, skipped and failed.",
-            schema: || id_only("path", "a csv or json file on this computer"),
-            call: |args| post("/prompts/styles/import".into(), json!({ "path": text(args, "path")? })),
+            description: "Take styles from a csv file (A1111's styles.csv: name, prompt, negative_prompt) or a json file (SwarmUI presets or style objects) on disk or from a URL. A name that is taken is skipped. Answers created, skipped and failed.",
+            schema: || object(json!({ "path": { "type": "string", "description": "a csv or json file on this computer" }, "url": { "type": "string", "description": "a direct or GitHub/Hugging Face URL" } }), &[]),
+            call: |args| post("/prompts/styles/import".into(), body_without(args, &[])),
         },
         Tool {
             name: "styles_export",

@@ -19,8 +19,11 @@ const isSection = (value: string | null): value is Section => SECTIONS.some((s) 
 
 function savedSection(): Section {
   try {
-    const s = new URLSearchParams(location.search).get("section") ?? localStorage.getItem(SECTION_KEY);
-    return isSection(s) ? s : "create";
+    const param = new URLSearchParams(location.search).get("section");
+    if (isSection(param)) return param;
+    const stored = localStorage.getItem(SECTION_KEY);
+    if (stored === "home") return "create";
+    return isSection(stored) ? stored : "create";
   } catch {
     return "create";
   }

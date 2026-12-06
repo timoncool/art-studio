@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Check, ChevronDown, Dices, Expand, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Dices, Expand, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
-import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
+import { useKeymap, withKey } from "../../lib/keyStore";
 import { modalOpen } from "../../lib/modal";
 import { Tip } from "../Hint";
 import { useCreate } from "./createStore";
@@ -183,15 +183,14 @@ export function RouteLine({ model, busy }: { model: ModelCard | undefined; busy:
   return <LaunchRouteLine current={estimate} busy={busy} />;
 }
 
-/** The line under the main button: what the press takes, what it makes, where the result goes and how long it lasts. */
+/** The line under the main button: compact model, size, count/mode formula and estimated time. */
 export function LaunchRouteLine({ current, busy, formulaId }: { current: ReturnType<typeof useLaunchEstimate>; busy: boolean; formulaId?: string }) {
   const { t } = useTranslation();
   const { mode, route, gridPlan, estimateState, seconds, formula } = current;
   const notice = useCreate((s) => s.notice);
   const variation = useCreate((s) => s.variation);
+  const count = useCreate((s) => s.count);
   const pictureModel = useCreate((s) => { const id = shownOf(s).task?.model; return id ? s.models.find((card) => card.id === id)?.name ?? id : null; });
-  useKeymap();
-  const createKeys = ["create-go", "create-first"].map(keyLabel).filter(Boolean).join(" · ");
   const planned = seconds !== null && Number.isFinite(seconds) && seconds > 0 ? span(seconds) : null;
   let estimate = null;
   if (planned) {
@@ -202,6 +201,7 @@ export function LaunchRouteLine({ current, busy, formulaId }: { current: ReturnT
   } else if (estimateState !== "idle") {
     estimate = t("grid.plan.timeUnknown");
   }
+  const showFormula = Boolean(gridPlan || mode || count > 1);
   return (
     <div className="cr-route">
       {notice && <span className="cr-route-note">{t(notice.key, notice.values ?? {})}</span>}
@@ -209,11 +209,9 @@ export function LaunchRouteLine({ current, busy, formulaId }: { current: ReturnT
       {busy && <span className="cr-route-part">{t("create.launch.firstHint")}</span>}
       <span className="cr-route-part">{(ownsRecipe(mode, variation) ? pictureModel : route.model) ?? t("create.noModel")}</span>
       {route.size && <span className="cr-route-part mono">{route.size.width} × {route.size.height}</span>}
-      <span className="cr-route-part"><span id={formulaId}>{formula}</span></span>
-      <span className="cr-route-part cr-route-to"><ArrowRight size={13} aria-hidden="true" />{t("create.launch.toGallery")}</span>
       {!mode && estimate && <span className="cr-route-part mono" role="status">{estimate}</span>}
       {!gridPlan && route.slower && <span className="cr-route-part warn">{t("create.withOffload")}</span>}
-      {createKeys && <span className="cr-route-part mono">{createKeys}</span>}
+      <span id={formulaId} className={showFormula ? "cr-route-part" : "sr-only"}>{formula}</span>
     </div>
   );
 }

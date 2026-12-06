@@ -12,6 +12,7 @@ pub(crate) fn role(role: PartRole) -> String {
         PartRole::Vae => t!("families-role-vae"),
         PartRole::PreviewDecoder => t!("families-role-preview-decoder"),
         PartRole::Connector => t!("families-role-connector"),
+        PartRole::Tokenizer => t!("families-role-tokenizer"),
         PartRole::Lora => t!("families-role-lora"),
     }
 }

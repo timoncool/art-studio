@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { conditional, requiredExportNames } from './check-sdcpp-abi-manifest.mjs';
+import { conditional, progressV1, progressV2, requiredExportNames } from './check-sdcpp-abi-manifest.mjs';
 
 const usage = 'Usage: node scripts/check-sdcpp-exports.mjs <windows|linux|macos> <engine-report> [ggml-report]';
 const supportedPlatforms = new Set(['windows', 'linux', 'macos']);
@@ -74,6 +74,11 @@ export function checkSdcppExports(platform, engineReport, ggmlReport) {
     const errors = requiredExportNames
         .filter(name => !engine.has(name))
         .map(name => 'Missing engine export: ' + name);
+    const hasV2 = engine.has(progressV2);
+    const hasV1 = progressV1.every(name => engine.has(name));
+    if (!hasV2 && !hasV1) {
+        errors.push('Missing engine export: ' + progressV2);
+    }
     if (ggmlReport !== undefined && !exportedNames(platform, ggmlReport).has(conditional)) {
         errors.push('Missing ggml export: ' + conditional);
     }

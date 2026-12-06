@@ -1,0 +1,11 @@
+{
+  "wildcards": [
+    { "label": "mattjaybe/sd-wildcards", "url": "https://github.com/mattjaybe/sd-wildcards/archive/refs/heads/main.zip" },
+    { "label": "Avaray/sdxl-wildcards", "url": "https://github.com/Avaray/stable-diffusion-simple-wildcards/archive/refs/heads/sdxl.zip" }
+  ],
+  "styles": [
+    { "label": "SDXL Styles (SAI)", "url": "https://raw.githubusercontent.com/twri/sdxl_prompt_styler/main/sdxl_styles_sai.json" },
+    { "label": "SDXL Styles (TWRI)", "url": "https://raw.githubusercontent.com/twri/sdxl_prompt_styler/main/sdxl_styles_twri.json" },
+    { "label": "AI Horde SDXL", "url": "https://raw.githubusercontent.com/Haidra-Org/AI-Horde-Styles/main/sdxl-styles.json" }
+  ]
+}

@@ -1,7 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, Maximize2, Mic, WandSparkles, X } from "lucide-react";
+import { Box, Loader2, WandSparkles, X } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
+import { assistantApi, useAssistantStore } from "../../lib/assistant";
+import { Tip } from "../Hint";
 import { EXTEND_ASPECTS, type Mode } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
 import { useFeed } from "./feedStore";
@@ -14,6 +16,7 @@ import { heard, isPaletteOpen } from "../../lib/keyStore";
 import { modalOpen } from "../../lib/modal";
 import PromptBlock from "./prompt/PromptBlock";
 import ReferencesHost, { ReferenceButton } from "./sections/references/Host";
+import VoiceMicButton from "./VoiceMicButton";
 import UpscalePopover from "../upscale/UpscalePopover";
 import { currentProjectId } from "../projects/current";
 import { shownOf } from "./taskViews";
@@ -137,7 +140,8 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   const feedback = useRef<HTMLDivElement>(null);
   const launchRow = useRef<HTMLDivElement>(null);
   const [shaking, setShaking] = useState(false);
-  const [upscale, setUpscale] = useState<{ workId: string; project: string | null } | null>(null);
+  const [improving, setImproving] = useState(false);
+  const [improveError, setImproveError] = useState<string | null>(null);
   const upscaleButton = useRef<HTMLButtonElement>(null);
   const shown = useCreate((s) => {
     const { unit } = shownOf(s);
@@ -148,10 +152,6 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
     card.place === "local" && !card.unavailable && card.caps.refine && !card.caps.required_mask &&
     !card.caps.required_reference && (card.caps.max_refine_strength ?? 1) > 0,
   ).map((card) => ({ id: card.id, name: card.name, maxStrength: card.caps.max_refine_strength ?? 1 }));
-  const closeUpscale = () => {
-    setUpscale(null);
-    requestAnimationFrame(() => (upscaleButton.current ?? box.current)?.focus());
-  };
   useEffect(() => {
     if (takePromptFocus()) box.current?.focus();
   }, []);
@@ -258,6 +258,20 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
         requestAnimationFrame(() => (upscaleButton.current ?? box.current)?.focus());
       }} />;
   }
+  const activePrompt = mode ? modePrompt : prompt;
+  const runImprove = async () => {
+    if (improving || !activePrompt.trim()) return;
+    setImproveError(null);
+    setImproving(true);
+    try {
+      const res = await assistantApi.action({ action: "improve", text: activePrompt });
+      if (res.text.trim()) set(mode ? { modePrompt: res.text.trim() } : { prompt: res.text.trim() });
+    } catch (err) {
+      setImproveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setImproving(false);
+    }
+  };
   const placeholder = t(mode ? PLACEHOLDER_KEYS[mode] : "create.placeholder");
   return (
     <div className={`cr-composer${shaking ? " shake" : ""}${mode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
@@ -272,13 +286,20 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
           onFieldChange={setField}
           model={model}
           mode={!!mode}
-          value={mode ? modePrompt : prompt}
+          showImprove={false}
+          value={activePrompt}
           placeholder={placeholder}
           onChange={(text) => set(mode ? { modePrompt: text } : { prompt: text })}
         />
       </div>
       <div ref={feedback} className="cr-composer-feedback">
         <ReferencesHost field={field} model={model} />
+        {improveError && (
+          <div className="cr-failure" role="alert">
+            <span>{improveError}</span>{" "}
+            <button type="button" className="cr-chip cr-small" onClick={() => { setImproveError(null); useAssistantStore.getState().setOpen(true); }}>{t("assistant.title")}</button>
+          </div>
+        )}
         {submitError && <div className="cr-failure" role="alert">{submitError}</div>}
         <ProblemList launch={{ ...launch, closeList: () => {
           if (feedback.current?.querySelector(".cr-problems")?.contains(document.activeElement)) {
@@ -292,31 +313,43 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
         <div className="cr-launch-options">
           <div className="cr-prompt-actions">
             <ReferenceButton />
-            {shown && !mode && (
-              <button ref={upscaleButton} type="button" className="cr-chip" aria-haspopup="dialog" aria-expanded={upscale !== null}
-                onClick={() => setUpscale({ workId: shown, project: currentProjectId() })}>
-                <Maximize2 size={16} aria-hidden="true" />{t("create.upscale")}
+            <Tip text={t("assistant.improvePrompt")}>
+              <button type="button" className="cr-chip gh" disabled={improving || !activePrompt.trim()} onClick={() => void runImprove()}>
+                {improving ? <Loader2 size={16} className="animate-spin" /> : <WandSparkles size={16} />}{t("create.improve")}
               </button>
-            )}
-            <button type="button" className="cr-chip gh" disabled title={t("create.soon")}><WandSparkles size={16} />{t("create.improve")}</button>
-            <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.dictation")}><Mic size={16} /></button>
+            </Tip>
+            <VoiceMicButton onText={(spoken) => {
+              const joined = activePrompt.trim() ? `${activePrompt.trim()} ${spoken}` : spoken;
+              set(mode ? { modePrompt: joined } : { prompt: joined });
+            }} />
           </div>
           <div className={`cr-sum${panelOpen || mode ? " off" : ""}`} inert={panelOpen || !!mode}>
-            <button type="button" className="cr-chip" title={t("create.openSettings")} aria-expanded={panelOpen} onClick={() => set({ panelOpen: true })}>
-              <Box size={16} aria-hidden="true" />
-              <span>{model?.name ?? t("create.noModel")}</span>
-              <span className="cr-muted mono">· {exactSize ? `${exactSize.width}×${exactSize.height}` : aspect} · ×{count}</span>
-            </button>
+            <Tip text={t("create.openSettings")}>
+              <button type="button" className="cr-chip" aria-expanded={panelOpen} onClick={() => set({ panelOpen: true })}>
+                <Box size={16} aria-hidden="true" />
+                <span>{model?.name ?? t("create.noModel")}</span>
+                <span className="cr-muted mono">· {exactSize ? `${exactSize.width}×${exactSize.height}` : aspect} · ×{count}</span>
+              </button>
+            </Tip>
           </div>
         </div>
+        {!mode && (
+          <div className="cr-quick-count" role="group" aria-label={t("create.count")}>
+            {([1, 2, 4] as const).map((n) => (
+              <button key={n} type="button" className={`cr-qc-pill mono${count === n ? " on" : ""}`} aria-pressed={count === n} onClick={() => set({ count: n })}>
+                ×{n}
+              </button>
+            ))}
+            {![1, 2, 4].includes(count) && (
+              <button type="button" className="cr-qc-pill mono on" aria-pressed="true" onClick={() => set({ panelOpen: true })}>
+                ×{count}
+              </button>
+            )}
+          </div>
+        )}
         <MainButton launch={launch} formula={{ text: estimate.formula, id: formulaId }} />
       </div>
       <LaunchRouteLine current={estimate} busy={busy} formulaId={formulaId} />
-      {upscale && (
-        <UpscalePopover key={upscale.workId} workId={upscale.workId} models={refiners} initialModel={model?.id}
-          onSubmit={(request, size, ahead) => useCreate.getState().queueUpscale(request, size, upscale.project, ahead)}
-          onClose={closeUpscale} />
-      )}
     </div>
   );
 }

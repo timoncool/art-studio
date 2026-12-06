@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { conditional, requiredExportNames } from './check-sdcpp-abi-manifest.mjs';
+import { conditional, progressV2, requiredExportNames } from './check-sdcpp-abi-manifest.mjs';
 import { verifySdcppAbiArtifact } from './verify-sdcpp-abi-artifact.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -22,7 +22,7 @@ function fixture(t) {
         return path;
     };
     const archive = 'synthetic SDCPP archive evidence';
-    const engine = nm(requiredExportNames);
+    const engine = nm([...requiredExportNames, progressV2]);
     const ggml = nm([conditional]);
     const build = {
         id: 'sd-engine-cpu', platform: 'linux-x86_64', accelerator: 'cpu',
@@ -94,7 +94,7 @@ test('compares local archive and report bytes independently', async t => {
 
 test('rejects correctly hashed reports which lack a required export', async t => {
     const { catalogue, expected, paths, save } = fixture(t);
-    const engine = nm(requiredExportNames.filter(name => name !== 'sd_version'));
+    const engine = nm([...requiredExportNames.filter(name => name !== 'sd_version'), progressV2]);
     const ggml = nm([conditional, 'sd_version']);
     expected.engineReportSha256 = sha256(engine);
     expected.ggmlReportSha256 = sha256(ggml);

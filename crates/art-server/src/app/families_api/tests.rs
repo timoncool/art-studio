@@ -40,20 +40,21 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     let family = |id: &str| catalogue["families"].as_array().unwrap().iter().find(|family| family["id"] == id).unwrap_or_else(|| panic!("no {id}")).clone();
     // what works is what the engines of this build offer, not what the document lists
     assert_eq!(family("flux3-klein")["compat"]["state"], "works");
-    assert_eq!((family("ideogram4")["compat"]["state"].as_str(), family("ideogram4")["compat"]["reason"].as_str()), (Some("installs_wont_run"), Some("family_not_enabled")));
+    assert_eq!(family("ideogram4")["compat"]["state"], "works");
     assert_eq!(family("krea2-raw")["compat"]["reason"], "no_set");
     let klein = family("flux3-klein");
     assert_eq!((klein["files_on_disk"].as_u64(), klein["files_total"].as_u64(), klein["complete"].as_bool()), (Some(0), Some(5), Some(false)));
     assert_eq!(klein["blocking"].as_array().unwrap().len(), 3, "the model, its encoder and a decoder: {}", klein["blocking"]);
     assert!(klein["pick"]["text"].as_str().is_some_and(|words| !words.is_empty() && !words.starts_with("families-")));
-    assert_eq!(catalogue["sets"].as_array().unwrap().len(), 6);
+    assert_eq!(catalogue["sets"].as_array().unwrap().len(), 12);
     // whatever the card of this computer, the set recommended is one whose models run in this build
-    assert_eq!(catalogue["recommended_set"], "flux3-klein");
+    let rec = catalogue["recommended_set"].as_str().expect("a set is recommended");
     let set = |id: &str| catalogue["sets"].as_array().unwrap().iter().find(|set| set["id"] == id).unwrap_or_else(|| panic!("no {id}")).clone();
-    assert_eq!((set("flux3-klein")["recommended"].as_bool(), set("flux3-klein")["compat"]["state"].as_str()), (Some(true), Some("works")));
+    assert_eq!((set(rec)["recommended"].as_bool(), set(rec)["compat"]["state"].as_str()), (Some(true), Some("works")));
+    assert_eq!(set("flux3-klein")["compat"]["state"].as_str(), Some("works"));
     let main = set("qwen-image-21");
-    assert_eq!((main["recommended"].as_bool(), main["compat"]["state"].as_str(), main["compat"]["reason"].as_str()), (Some(false), Some("installs_wont_run"), Some("family_not_enabled")), "{main}");
-    assert_eq!(main["wont_run"], json!(["qwen-image-21-turbo", "qwen-image-21"]));
+    assert_eq!(main["compat"]["state"].as_str(), Some("works"), "{main}");
+    assert_eq!(main["wont_run"], json!([]));
     // "at least N GB" and the marks of the quantizations say the same about this card
     let (least, card) = (klein["memory_min_bytes"].as_u64().unwrap(), catalogue["vram_bytes"].as_u64().unwrap());
     let fits = klein["variants"].as_array().unwrap().iter().any(|variant| matches!(variant["fit"].as_str(), Some("fits" | "fits_with_swap" | "fits_with_offload")));
@@ -105,8 +106,7 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     assert_eq!((status, nothing["installed"].as_bool()), (StatusCode::OK, Some(true)), "{nothing}");
     assert!(nothing.get("download").is_none(), "{nothing}");
     let wont_run: Vec<(&str, &str)> = nothing["wont_run"].as_array().unwrap().iter().map(|model| (model["family"].as_str().unwrap(), model["reason"].as_str().unwrap())).collect();
-    assert_eq!(wont_run, [("qwen-image-21-turbo", "family_not_enabled"), ("qwen-image-21", "family_not_enabled")]);
-    assert!(nothing["wont_run"][0]["text"].as_str().is_some_and(|words| words.contains("Qwen-Image 2.1")));
+    assert!(wont_run.is_empty(), "{nothing}");
     let (status, nothing) = call(&app, install(json!({ "family": "flux3-klein", "only": ["image-tae-flux2"] }))).await;
     assert_eq!((status, nothing["installed"].as_bool(), &nothing["wont_run"]), (StatusCode::OK, Some(true), &json!([])), "{nothing}");
     assert!(downloads.active().is_none(), "nothing started");

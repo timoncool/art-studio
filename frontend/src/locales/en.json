@@ -5,8 +5,22 @@
   },
   "shell": {
     "notices": "Notices of the studio",
-    "sections": { "engines": "Engines", "enginesHint": "The engine builds, their support on this computer, holding and going back to a build, and your own folder" },
-    "cmd": { "group": "Studio", "checkUpdates": "Check for updates", "engines": "Open the engines settings", "enginesDownload": "Download engine builds", "enginesLater": "Postpone engine builds", "machine": "Check this machine", "install": "Install the program's update", "later": "Put the program's update off for a week", "offlineOn": "Turn the mode without the network on", "offlineOff": "Turn the mode without the network off" },
+    "sections": {
+      "engines": "Engines",
+      "enginesHint": "The engine builds, their support on this computer, holding and going back to a build, and your own folder"
+    },
+    "cmd": {
+      "group": "Studio",
+      "checkUpdates": "Check for updates",
+      "engines": "Open the engines settings",
+      "enginesDownload": "Download engine builds",
+      "enginesLater": "Postpone engine builds",
+      "machine": "Check this machine",
+      "install": "Install the program's update",
+      "later": "Put the program's update off for a week",
+      "offlineOn": "Turn the mode without the network on",
+      "offlineOff": "Turn the mode without the network off"
+    },
     "update": {
       "to": "Update to {{version}}",
       "downloading": "Downloading the installer: {{done}} of {{total}}",
@@ -42,8 +56,18 @@
       "setupUnread": "Could not read the download status. Try again. {{detail}}",
       "download": "Download"
     },
-    "whatsNew": { "updated": "The studio was updated to {{version}}.", "show": "What's new", "dismiss": "Dismiss" },
-    "crash": { "title": "The last run ended in a crash", "unknown": "The code {{code}} is not in the table of the studio. Copy the report from the diagnostics into an issue.", "details": "Details", "none": "The last run ended without a crash.", "table": "What the crash codes mean" },
+    "whatsNew": {
+      "updated": "The studio was updated to {{version}}.",
+      "show": "What's new",
+      "dismiss": "Dismiss"
+    },
+    "crash": {
+      "title": "The last run ended in a crash",
+      "unknown": "The code {{code}} is not in the table of the studio. Copy the report from the diagnostics into an issue.",
+      "details": "Details",
+      "none": "The last run ended without a crash.",
+      "table": "What the crash codes mean"
+    },
     "launch": {
       "tempTitle": "The program runs from a temporary folder",
       "archiveTitle": "The program runs from inside an archive",
@@ -63,9 +87,21 @@
       "missingNone": "Everything the program needs is on the disk.",
       "missingTotal": "{{size}} left to bring. Put each file at its path under the data folder."
     },
-    "unsaved": { "title": "Leave without saving?", "message": "Some settings were changed and not saved. Leaving now drops them.", "leave": "Leave without saving" },
+    "unsaved": {
+      "title": "Leave without saving?",
+      "message": "Some settings were changed and not saved. Leaving now drops them.",
+      "leave": "Leave without saving"
+    },
     "engines": {
-      "backend": { "cuda13": "CUDA 13", "cuda12": "CUDA 12", "vulkan": "Vulkan", "metal": "Metal", "cpu": "Processor", "remote": "Cloud", "synthetic": "Test pictures" },
+      "backend": {
+        "cuda13": "CUDA 13",
+        "cuda12": "CUDA 12",
+        "vulkan": "Vulkan",
+        "metal": "Metal",
+        "cpu": "Processor",
+        "remote": "Cloud",
+        "synthetic": "Test pictures"
+      },
       "supported": "works on this computer",
       "notSupported": "does not work on this computer",
       "onDisk": "build {{commit}} on the disk",
@@ -82,8 +118,25 @@
       "pin": "pinned {{pin}}",
       "about": "By {{author}}, built by {{publisher}}, licence {{license}}.",
       "source": "Source",
-      "own": { "title": "A folder of your own", "hint": "Take the engine's library from a folder you built or downloaded yourself; used from the next start.", "backend": "Build of the folder", "choose": "Choose a folder", "clear": "Use the downloaded builds" },
-      "compat": { "title": "Engine versions this program takes", "hint": "Program {{program}} is written for these revisions of the engine; any other build is not taken.", "engine": "Engine", "revision": "Revision", "role": "Kind", "state": "State", "shipped": "build of the program", "upstream": "upstream revision", "installed": "on the disk, works with {{program}}", "taken": "works with {{program}}" }
+      "own": {
+        "title": "A folder of your own",
+        "hint": "Take the engine's library from a folder you built or downloaded yourself; used from the next start.",
+        "backend": "Build of the folder",
+        "choose": "Choose a folder",
+        "clear": "Use the downloaded builds"
+      },
+      "compat": {
+        "title": "Engine versions this program takes",
+        "hint": "Program {{program}} is written for these revisions of the engine; any other build is not taken.",
+        "engine": "Engine",
+        "revision": "Revision",
+        "role": "Kind",
+        "state": "State",
+        "shipped": "build of the program",
+        "upstream": "upstream revision",
+        "installed": "on the disk, works with {{program}}",
+        "taken": "works with {{program}}"
+      }
     },
     "machine": {
       "title": "Check this machine",
@@ -240,6 +293,8 @@
       "subjectPlaceholder": "The same subject for every picture; empty uses the studio's own",
       "export_csv": "Export csv",
       "export_json": "Export json",
+      "packsTitle": "Download style packs",
+      "importUrlOrPathPlaceholder": "URL (GitHub / Hugging Face) or file path (.json, .csv)",
       "exported": "Styles saved to a file: {{n}}",
       "paramsTitle": "Settings the style sets",
       "param_width": "Width",
@@ -301,6 +356,15 @@
       "conflict_replace": "Replace",
       "conflict_keep_both": "Keep both",
       "importRun": "Import",
+      "onlineTab": "Online packs",
+      "localTab": "From disk",
+      "urlPlaceholder": "GitHub, Civitai or Hugging Face URL",
+      "download": "Download",
+      "packsTitle": "Popular GitHub packs",
+      "civitaiTitle": "Wildcards on Civitai",
+      "civitaiSearch": "Search wildcards on Civitai…",
+      "install": "Install",
+      "installed": "Installed",
       "importing": "Importing lists from {{path}}…",
       "imported": "Made {{created}}, replaced {{replaced}}, skipped {{skipped}}, renamed {{renamed}}, not read {{failed}}, files of other kinds {{ignored}}.",
       "fix_name": "Use letters, digits, - and _; folders are separated with /.",
@@ -362,7 +426,12 @@
     "todayFailed": "The pictures made today could not be counted: {{text}} The number shows as unknown until the next successful read.",
     "paceFailed": "The time left of the waiting tasks could not be counted: the library did not give how long a made picture took ({{text}}). Press Try again.",
     "saveFailed": "The queue file was not written: {{text}} Pick another folder, or check that the folder can be written to, and save again.",
-    "keys": { "choose": "choose a task", "move": "move it", "stop": "stop it", "open": "open the result" },
+    "keys": {
+      "choose": "choose a task",
+      "move": "move it",
+      "stop": "stop it",
+      "open": "open the result"
+    },
     "retryRead": "Try again",
     "notMadeBare": "Not made.",
     "noForm": "The Create form could not be filled with this task. Open Create, wait until the models are loaded and try again.",
@@ -612,7 +681,7 @@
       "group": "Prompt",
       "view": "Prompt view",
       "viewText": "Prompt",
-      "viewFrame": "Frame",
+      "viewFrame": "Builder",
       "styles": "Styles",
       "variants": "Variants",
       "triggers": "Triggers",
@@ -645,7 +714,9 @@
       "avoidUnused": "This model does not use a negative prompt.",
       "avoidCfgOne": "At guidance 1 (CFG 1), the engine ignores the negative prompt. Change guidance to use it.",
       "avoidKept": "The text is kept but not sent.",
-      "avoidFilled": "Filled in"
+      "avoidFilled": "Filled in",
+      "moreTools": "More prompt tools",
+      "charsShort": "{{length}} chars"
     },
     "examples": {
       "e1": "portrait of an old fisherman, weathered face, soft overcast light, 85 mm",
@@ -658,7 +729,22 @@
       "e8": "close-up of a hummingbird at a flower, macro lens, morning dew"
     },
     "frame": {
-      "title": "Frame card",
+      "title": "Prompt builder",
+      "presets": {
+        "new": "New preset",
+        "copy": "Duplicate",
+        "edit": "Edit",
+        "delete": "Delete",
+        "reset": "Clear chosen",
+        "name": "Preset name",
+        "addBlock": "Add block",
+        "blockName": "Block title",
+        "optionsPlaceholder": "Options (one per line or comma-separated, e.g. Cozy = cozy warm light)",
+        "fromWildcard": "From wildcard…",
+        "save": "Save preset",
+        "cancel": "Cancel",
+        "customDefault": "My preset"
+      },
       "none": "None",
       "hint": "The card writes its words at the end of the prompt and reads them back from it.",
       "group": {
@@ -864,9 +950,12 @@
     "extend": "Extend",
     "scenario": "Scenario",
     "compare": "Compare",
-    "cell": { "download": "Download this picture", "toReference": "Use as reference" },
+    "cell": {
+      "download": "Download this picture",
+      "toReference": "Use as reference"
+    },
     "more": "More",
-    "again": "Another batch",
+    "again": "Create",
     "enqueue": "Queue",
     "chain": {
       "create": "creation",
@@ -883,7 +972,7 @@
     "leave": "Cancel",
     "placeholderUpscale": "Optional: what to bring out when redrawing. Empty takes the picture's prompt.",
     "placeholderExtend": "What should appear around it? Empty continues the picture.",
-    "reference": "Reference",
+    "reference": "Image",
     "improve": "Improve",
     "dictation": "Dictation",
     "openSettings": "Open settings",
@@ -948,6 +1037,8 @@
       "grid": "Comparison"
     },
     "refs": {
+      "addHint": "Add reference image or drag & drop",
+      "img2imgHint": "Start from an image (image-to-image)",
       "autoOff": "incompatible: off for this model, comes back with a model that takes it",
       "summary_one": "{{count}} reference",
       "summary_other": "{{count}} references",
@@ -978,12 +1069,30 @@
       "copied": "{{tag}} is copied. Paste it into the prompt.",
       "notCopied": "{{tag}} was not copied: the browser refused to write to the clipboard ({{code}}). Click inside the window and try again, or type the tag by hand.",
       "mention": "References",
-      "meaning": { "label": "Meaning of the reference", "none": "Plain", "composition": "Composition", "object": "Object", "character": "Character", "style": "Style" },
-      "detail": { "label": "Detail of references", "normal": "Normal", "full": "Full size", "help": "Normal hands the model about 1 MP of each picture, which is much faster. Full size hands it the whole picture." },
+      "meaning": {
+        "label": "Meaning of the reference",
+        "none": "Plain",
+        "composition": "Composition",
+        "object": "Object",
+        "character": "Character",
+        "style": "Style"
+      },
+      "detail": {
+        "label": "Detail of references",
+        "normal": "Normal",
+        "full": "Full size",
+        "help": "Normal hands the model about 1 MP of each picture, which is much faster. Full size hands it the whole picture."
+      },
       "preparing": "Preparing the picture…",
       "margins": "Set on margins of the form's shape.",
       "marginsOff": "Take the margins away",
-      "offer": { "text": "The picture size differs from the form.", "crop": "Crop to the form", "fit": "Fit", "extend": "Extend canvas", "keep": "Keep as it is" },
+      "offer": {
+        "text": "The picture size differs from the form.",
+        "crop": "Crop to the form",
+        "fit": "Fit",
+        "extend": "Extend canvas",
+        "keep": "Keep as it is"
+      },
       "notPicture": "That file is not a picture. Add a PNG, JPEG or WebP file.",
       "notKept": "The picture was not kept ({{code}}). Check that the studio is running and the disk has room, then add it again.",
       "recallNone": "That work was not made from words, so there is no prompt to bring back.",
@@ -1008,9 +1117,22 @@
         "token": "The prompt names @{{n}}, which is not a reference that is on.",
         "removedToken": "The prompt names a reference that was removed (@0). Name another one or take the mention out."
       },
-      "fix": { "off": "Switch the references off", "first": "Keep the first {{limit}}", "retry": "Try again" },
-      "paste": { "title": "A picture from the clipboard", "gallery": "To the gallery", "galleryWhy": "The gallery does not take pictures from outside yet.", "reference": "As a reference", "cancel": "Cancel" },
-      "cmd": { "add": "Add a reference picture", "clear": "Remove all references" }
+      "fix": {
+        "off": "Switch the references off",
+        "first": "Keep the first {{limit}}",
+        "retry": "Try again"
+      },
+      "paste": {
+        "title": "A picture from the clipboard",
+        "gallery": "To the gallery",
+        "galleryWhy": "The gallery does not take pictures from outside yet.",
+        "reference": "As a reference",
+        "cancel": "Cancel"
+      },
+      "cmd": {
+        "add": "Add a reference picture",
+        "clear": "Remove all references"
+      }
     },
     "off": "off",
     "changed": "changed",
@@ -1139,7 +1261,11 @@
       "seedOtherSize": "Same seed, another size",
       "seedOtherSizeHint": "Locks the seed of the picture on screen and opens the size menu",
       "advanced": "Advanced",
-      "help": {"range": "Range {{min}}–{{max}}", "defaultValue": "Default {{value}}", "enabledWhen": "Available when {{name}} is {{value}}"},
+      "help": {
+        "range": "Range {{min}}–{{max}}",
+        "defaultValue": "Default {{value}}",
+        "enabledWhen": "Available when {{name}} is {{value}}"
+      },
       "changedN": "changed: {{n}}",
       "asModel": "as the model sets",
       "loop": "Until I stop",
@@ -1284,7 +1410,13 @@
       "batch": "Actions for the selected",
       "selected_one": "Selected: {{count}} picture",
       "selected_other": "Selected: {{count}} pictures",
-      "batchAction": { "like": "Like", "dislike": "Dislike", "reference": "As reference", "download": "Download", "remove": "Delete" },
+      "batchAction": {
+        "like": "Like",
+        "dislike": "Dislike",
+        "reference": "As reference",
+        "download": "Download",
+        "remove": "Delete"
+      },
       "clear": "Clear the selection",
       "deleted_one": "{{count}} picture moved to the trash",
       "deleted_other": "{{count}} pictures moved to the trash",
@@ -1295,14 +1427,37 @@
       "stage5": "Comes with the canvas",
       "stage6": "Comes with the control section",
       "notFromWords": "Only a picture made from words gives its prompt back",
-      "group": { "continue": "Continue", "use": "Use as", "repeat": "Repeat", "other": "Other" },
-      "menu": {
-        "newProject": "New project from the picture", "template": "Prompt template", "promptOnly": "Prompt only to the form", "seed": "Seed to the form", "size": "Size to the form",
-        "compare": "Compare", "gallery": "Find in the gallery",
-        "edit": "Edit on the canvas", "upscale": "Enlarge", "extend": "Extend", "reference": "As reference", "control": "As control",
-        "similar": "Create similar", "prompt": "Prompt and settings to the form", "open": "Open", "download": "Download", "remove": "Move to the trash"
+      "group": {
+        "continue": "Continue",
+        "use": "Use as",
+        "repeat": "Repeat",
+        "other": "Other"
       },
-      "step": { "show": "Show this picture", "repeat": "Repeat this step", "branch": "Branch from here", "similar": "Create similar" },
+      "menu": {
+        "newProject": "New project from the picture",
+        "template": "Prompt template",
+        "promptOnly": "Prompt only to the form",
+        "seed": "Seed to the form",
+        "size": "Size to the form",
+        "compare": "Compare",
+        "gallery": "Find in the gallery",
+        "edit": "Edit on the canvas",
+        "upscale": "Enlarge",
+        "extend": "Extend",
+        "reference": "As reference",
+        "control": "As control",
+        "similar": "Create similar",
+        "prompt": "Prompt and settings to the form",
+        "open": "Open",
+        "download": "Download",
+        "remove": "Move to the trash"
+      },
+      "step": {
+        "show": "Show this picture",
+        "repeat": "Repeat this step",
+        "branch": "Branch from here",
+        "similar": "Create similar"
+      },
       "sourceRemoved": "Source removed",
       "stepMenu": "A step of the lineage: show, repeat, branch",
       "lineage": "How the picture was made",
@@ -1323,8 +1478,13 @@
       "promptParent": "The prompt this one was branched from",
       "promptBranch": "Prompt branched from this one: {{text}}",
       "cmd": {
-        "selectAll": "Select all tasks", "clear": "Clear the selection", "like": "Like the selected", "dislike": "Dislike the selected",
-        "reference": "Take the selected as references", "download": "Download the selected", "remove": "Move the selected to the trash"
+        "selectAll": "Select all tasks",
+        "clear": "Clear the selection",
+        "like": "Like the selected",
+        "dislike": "Dislike the selected",
+        "reference": "Take the selected as references",
+        "download": "Download the selected",
+        "remove": "Move the selected to the trash"
       }
     },
     "memory": {
@@ -1443,7 +1603,8 @@
       "doneTitle_one": "{{count}} picture is ready",
       "doneTitle_other": "{{count}} pictures are ready",
       "failedTitle": "The picture was not made"
-    }
+    },
+    "advancedGroup": "More settings"
   },
   "scenarios": {
     "rename": "Rename",
@@ -1622,29 +1783,104 @@
     "original": "The original",
     "noOriginal": "This picture has no original to show.",
     "originalFailed": "The original could not be loaded. Close the comparison and try again.",
-    "strip": { "toggle": "Film strip" },
-    "info": { "loading": "Reading the record of the picture", "failed": "The record could not be read: {{reason}}", "retry": "Try again" },
-    "error": { "notPng": "The file is not a PNG picture. Download it again or pick another picture.", "cutOff": "The file is cut off in the {{chunk}} part. Download it again.", "compressed": "The setting {{name}} in the file is compressed and cannot be read here. Copy it from the file with another program.", "http": "The service answered {{status}} for the file. Reload the picture list and try again.", "notJson": "The record of the program in the file is damaged. The A1111 text still shows what was used.", "crossOrigin": "The other site does not let the window read the pixels of this picture, so the difference cannot be computed. Use the curtain or the flicker instead.", "noCanvas": "The window cannot draw pictures for the difference. Restart the program.", "network": "The picture file could not be reached. Check that the service of the program runs and try again.", "unexpected": "Something unexpected went wrong. Try again; the details are in the console." },
-    "applied": { "identity": "Model", "title": "What was applied", "family": "Family", "engine": "Engine", "place": "Where it ran", "hash": "Content hash", "loras": "LoRA", "time": "Time" },
-    "file": { "title": "Settings in the file", "reading": "Reading the file", "failed": "The file could not be read: {{reason}}", "none": "The file carries no settings.", "a1111": "A1111 text", "copyA1111": "Copy the A1111 text", "own": "Record of the program", "copyFailed": "The text could not be copied. Select it and copy it by hand.", "copyOwn": "Copy the record" },
+    "strip": {
+      "toggle": "Film strip"
+    },
+    "info": {
+      "loading": "Reading the record of the picture",
+      "failed": "The record could not be read: {{reason}}",
+      "retry": "Try again"
+    },
+    "error": {
+      "notPng": "The file is not a PNG picture. Download it again or pick another picture.",
+      "cutOff": "The file is cut off in the {{chunk}} part. Download it again.",
+      "compressed": "The setting {{name}} in the file is compressed and cannot be read here. Copy it from the file with another program.",
+      "http": "The service answered {{status}} for the file. Reload the picture list and try again.",
+      "notJson": "The record of the program in the file is damaged. The A1111 text still shows what was used.",
+      "crossOrigin": "The other site does not let the window read the pixels of this picture, so the difference cannot be computed. Use the curtain or the flicker instead.",
+      "noCanvas": "The window cannot draw pictures for the difference. Restart the program.",
+      "network": "The picture file could not be reached. Check that the service of the program runs and try again.",
+      "unexpected": "Something unexpected went wrong. Try again; the details are in the console."
+    },
+    "applied": {
+      "identity": "Model",
+      "title": "What was applied",
+      "family": "Family",
+      "engine": "Engine",
+      "place": "Where it ran",
+      "hash": "Content hash",
+      "loras": "LoRA",
+      "time": "Time"
+    },
+    "file": {
+      "title": "Settings in the file",
+      "reading": "Reading the file",
+      "failed": "The file could not be read: {{reason}}",
+      "none": "The file carries no settings.",
+      "a1111": "A1111 text",
+      "copyA1111": "Copy the A1111 text",
+      "own": "Record of the program",
+      "copyFailed": "The text could not be copied. Select it and copy it by hand.",
+      "copyOwn": "Copy the record"
+    },
     "steps": {
-      "title": "Next steps", "editCanvas": "Edit on canvas", "asReference": "As reference", "asControl": "As control", "repeat": "Repeat settings",
-      "repeatAll": "Repeat everything", "repeatNoSeed": "Repeat without the seed", "repeatPrompt": "Repeat the prompt", "repeatSeed": "Repeat the seed", "repeatSize": "Repeat the size",
-      "replayUpscalePending": "Queueing the saved Upscale…", "replayUpscaleQueued": "The saved Upscale was queued.", "replayUpscaleFailed": "The saved Upscale could not be queued.",
-      "repeated": "The settings are in the form.", "cannotRepeat": "This picture has no such setting to repeat.", "cannotUpscale": "This picture cannot be enlarged now.",
-      "openInCreate": "Open the picture in Create to enlarge it.", "stage5": "Comes with the canvas.", "stage6": "Comes with picture control.",
-      "referenceSoon": "The reference section is not built yet.", "repeatWait": "The record of the picture is still being read.",
+      "title": "Next steps",
+      "editCanvas": "Edit on canvas",
+      "asReference": "As reference",
+      "asControl": "As control",
+      "repeat": "Repeat settings",
+      "repeatAll": "Repeat everything",
+      "repeatNoSeed": "Repeat without the seed",
+      "repeatPrompt": "Repeat the prompt",
+      "repeatSeed": "Repeat the seed",
+      "repeatSize": "Repeat the size",
+      "replayUpscalePending": "Queueing the saved Upscale…",
+      "replayUpscaleQueued": "The saved Upscale was queued.",
+      "replayUpscaleFailed": "The saved Upscale could not be queued.",
+      "repeated": "The settings are in the form.",
+      "cannotRepeat": "This picture has no such setting to repeat.",
+      "cannotUpscale": "This picture cannot be enlarged now.",
+      "openInCreate": "Open the picture in Create to enlarge it.",
+      "stage5": "Comes with the canvas.",
+      "stage6": "Comes with picture control.",
+      "referenceSoon": "The reference section is not built yet.",
+      "repeatWait": "The record of the picture is still being read.",
       "modelAmbiguous": "The saved model cannot be identified unambiguously: several installed models have the same name.",
       "modelIdentityUnverified": "The saved model’s identity could not be verified. The settings were not applied.",
-      "modelsFailed": "The list of models could not be read, so the settings of this picture cannot be repeated. Open Create and try again.", "modelMissing": "The model of this picture is not installed. Install it or repeat only the prompt, the seed or the size.", "modelCannotUpscale": "The chosen model cannot enlarge pictures. Pick another model in Create.", "repeatFailed": "The record of the picture could not be read, so its settings cannot be repeated. Reopen the picture."
+      "modelsFailed": "The list of models could not be read, so the settings of this picture cannot be repeated. Open Create and try again.",
+      "modelMissing": "The model of this picture is not installed. Install it or repeat only the prompt, the seed or the size.",
+      "modelCannotUpscale": "The chosen model cannot enlarge pictures. Pick another model in Create.",
+      "repeatFailed": "The record of the picture could not be read, so its settings cannot be repeated. Reopen the picture."
     },
     "compare": {
-      "steps": "Compare preview frames", "step": "Frame {{step}}", "firstStep": "First frame", "secondStep": "Second frame", "unavailableStep": "Frame {{step}} is unavailable",
-      "title": "Compare", "toggle": "Compare two pictures", "mode": "How to compare", "curtain": "Curtain", "flicker": "Flicker", "difference": "Difference",
-      "with": "With", "choose": "Choose a picture", "parent": "The original", "none": "Nothing to compare with. Pick another picture in the film strip or open a picture that has an original.",
-      "close": "Close the comparison", "handle": "Divider between the two pictures", "working": "Computing the difference", "failed": "The difference could not be computed: {{reason}}",
-      "identical": "The pictures are identical.", "changed": "{{percent}}% of the pixels differ.", "this": "This picture", "other": "The other picture", "differenceImage": "Pixel difference of the two pictures",
-      "differentShape": "The two pictures have different proportions ({{a}} and {{b}}), so a pixel difference would be wrong. Compare two pictures of the same shape, for example a picture and its enlarged copy.", "pause": "Pause the flicker", "resume": "Resume the flicker", "pictureFailed": "The other picture could not be loaded. Pick another one."
+      "steps": "Compare preview frames",
+      "step": "Frame {{step}}",
+      "firstStep": "First frame",
+      "secondStep": "Second frame",
+      "unavailableStep": "Frame {{step}} is unavailable",
+      "title": "Compare",
+      "toggle": "Compare two pictures",
+      "mode": "How to compare",
+      "curtain": "Curtain",
+      "flicker": "Flicker",
+      "difference": "Difference",
+      "with": "With",
+      "choose": "Choose a picture",
+      "parent": "The original",
+      "none": "Nothing to compare with. Pick another picture in the film strip or open a picture that has an original.",
+      "close": "Close the comparison",
+      "handle": "Divider between the two pictures",
+      "working": "Computing the difference",
+      "failed": "The difference could not be computed: {{reason}}",
+      "identical": "The pictures are identical.",
+      "changed": "{{percent}}% of the pixels differ.",
+      "this": "This picture",
+      "other": "The other picture",
+      "differenceImage": "Pixel difference of the two pictures",
+      "differentShape": "The two pictures have different proportions ({{a}} and {{b}}), so a pixel difference would be wrong. Compare two pictures of the same shape, for example a picture and its enlarged copy.",
+      "pause": "Pause the flicker",
+      "resume": "Resume the flicker",
+      "pictureFailed": "The other picture could not be loaded. Pick another one."
     }
   },
   "nav": {
@@ -1830,7 +2066,10 @@
     "donateTitle": "Support the author",
     "supportLine": "Everything here is free. Donations pay for the time that goes into it.",
     "card": "Donate by card",
-    "boostySub": "Subscribe on Boosty"
+    "boostySub": "Subscribe on Boosty",
+    "lava": "Donate on lava.top (any country)",
+    "lavaMonthly": "Monthly on lava.top",
+    "supportPage": "All ways & crypto"
   },
   "canvasRegion": {
     "bar": "Region controls",
@@ -2083,7 +2322,12 @@
     "returnToPreview": "Return to preview",
     "filterCompositing": "Change opacity and blending on the parent layer.",
     "title": "Canvas",
-    "tabs": {"label":"Open documents","close":"Close {{name}}","openOra":"Open OpenRaster"},
+    "tabs": {
+      "label": "Open documents",
+      "close": "Close {{name}}",
+      "openOra": "Open layers (.ora)",
+      "openOraHint": "Layered .ora file (Krita, GIMP, MyPaint)"
+    },
     "opening": "Opening canvas…",
     "working": "Working",
     "unsaved": "Unsaved changes",
@@ -2093,7 +2337,7 @@
     "stale": "The action belongs to an earlier state of this canvas.",
     "unsupportedBlend": "This layer uses an unsupported blend mode ({{op}}). The last saved composite is shown.",
     "eraserLayer": "The eraser only works on an unlocked, visible stroke layer.",
-    "exportOra": "Export OpenRaster",
+    "exportOra": "Save layers (.ora)",
     "exportPath": "New absolute .ora path",
     "dismiss": "Dismiss",
     "inspector": "Canvas inspector",
@@ -2115,16 +2359,61 @@
     "redo": "Redo",
     "branches": "Alternate branches",
     "recovery": "Recovery points",
-    "historyState": {"ancestor": "Earlier step", "undone": "Undone step"},
-    "drop": {"altKey": "Hold Alt", "mask": "Drop to add a mask", "layer": "Drop to add an image layer", "invalidImage": "This file could not be opened as an image."},
+    "historyState": {
+      "ancestor": "Earlier step",
+      "undone": "Undone step"
+    },
+    "drop": {
+      "altKey": "Hold Alt",
+      "mask": "Drop to add a mask",
+      "layer": "Drop to add an image layer",
+      "invalidImage": "This file could not be opened as an image."
+    },
     "historyStep": "{{reason}} on {{date}}",
     "thumbnailFailed": "The history thumbnail could not be loaded.",
     "projectDocuments": "Canvas documents",
     "noDocuments": "No saved canvas documents.",
     "projectLoadFailed": "Could not list canvas documents: {{detail}}.",
-    "kind": {"raster":"Picture","edit":"Edit","stroke":"Brush strokes","mask":"Mask","region":"Region","text":"Text","filter":"Filter","group":"Group"},
-    "reason": {"open":"Opened","import":"Imported","edit":"Edit","clear":"Clear","discard":"Discard","recovery":"Recovery"},
-    "blends": {"source-over":"Source over","multiply":"Multiply","screen":"Screen","overlay":"Overlay","darken":"Darken","lighten":"Lighten","color-dodge":"Colour dodge","color-burn":"Colour burn","hard-light":"Hard light","soft-light":"Soft light","difference":"Difference","color":"Colour","luminosity":"Luminosity","hue":"Hue","saturation":"Colour saturation","lighter":"Add","destination-in":"Destination in","destination-out":"Destination out","source-atop":"Source atop","destination-atop":"Destination atop"},
+    "kind": {
+      "raster": "Picture",
+      "edit": "Edit",
+      "stroke": "Brush strokes",
+      "mask": "Mask",
+      "region": "Region",
+      "text": "Text",
+      "filter": "Filter",
+      "group": "Group"
+    },
+    "reason": {
+      "open": "Opened",
+      "import": "Imported",
+      "edit": "Edit",
+      "clear": "Clear",
+      "discard": "Discard",
+      "recovery": "Recovery"
+    },
+    "blends": {
+      "source-over": "Source over",
+      "multiply": "Multiply",
+      "screen": "Screen",
+      "overlay": "Overlay",
+      "darken": "Darken",
+      "lighten": "Lighten",
+      "color-dodge": "Colour dodge",
+      "color-burn": "Colour burn",
+      "hard-light": "Hard light",
+      "soft-light": "Soft light",
+      "difference": "Difference",
+      "color": "Colour",
+      "luminosity": "Luminosity",
+      "hue": "Hue",
+      "saturation": "Colour saturation",
+      "lighter": "Add",
+      "destination-in": "Destination in",
+      "destination-out": "Destination out",
+      "source-atop": "Source atop",
+      "destination-atop": "Destination atop"
+    },
     "tool": {
       "label": "Canvas tools",
       "move": "Move and transform",
@@ -2151,7 +2440,8 @@
       "locked": "“{{name}}” is locked. Unlock it or choose another layer.",
       "unsupported": "“{{name}}” can’t be painted on. Choose a visible image layer.",
       "chooseLayer": "Choose an image layer to use the eraser."
-    }
+    },
+    "untitled": "Canvas"
   },
   "hotkeys": {
     "title": "Keyboard shortcuts",
@@ -2569,7 +2859,11 @@
   },
   "firstRun": {
     "kicker": "First run",
-    "steps": { "machine": "This computer", "download": "Download", "picture": "First picture" },
+    "steps": {
+      "machine": "This computer",
+      "download": "Download",
+      "picture": "First picture"
+    },
     "machineTitle": "Let's see what this computer can do",
     "modeTitle": "Where should pictures be made?",
     "mode": {
@@ -2581,10 +2875,18 @@
       "mixedHint": "This computer first, the cloud for what it cannot do. Needs a key."
     },
     "keysNote": "Cloud and Both need a key. Settings, Cloud is where it goes.",
-    "verdict": { "ready": "Runs here", "slow": "Runs slowly here", "cannot": "Does not run here" },
+    "verdict": {
+      "ready": "Runs here",
+      "slow": "Runs slowly here",
+      "cannot": "Does not run here"
+    },
     "memory": "{{gb}} GB of memory",
     "exitsTitle": "This computer cannot run the models by itself. Here is what you can do:",
-    "exit": { "cloud": "Use the cloud", "look_around": "Just look around", "check_again": "Check again" },
+    "exit": {
+      "cloud": "Use the cloud",
+      "look_around": "Just look around",
+      "check_again": "Check again"
+    },
     "checking": "Checking…",
     "lowMemory": "Low memory: take the smallest version of the model",
     "lowMemoryHint": "Slower to draw, but it fits where the usual one does not.",
@@ -2738,7 +3040,21 @@
     "empty": "No picture has been made yet: the journal fills as you create.",
     "medians": "Medians by model",
     "last": "Latest runs",
-    "col": { "model": "Model", "quant": "Quantization", "build": "Build", "size": "Size", "runs": "Runs", "load": "Load", "step": "Step", "decode": "Decode", "peak": "Peak memory", "backend": "Backend", "installedBuild": "Installed build", "stepsTotal": "Steps total", "perStep": "Per step" },
+    "col": {
+      "model": "Model",
+      "quant": "Quantization",
+      "build": "Build",
+      "size": "Size",
+      "runs": "Runs",
+      "load": "Load",
+      "step": "Step",
+      "decode": "Decode",
+      "peak": "Peak memory",
+      "backend": "Backend",
+      "installedBuild": "Installed build",
+      "stepsTotal": "Steps total",
+      "perStep": "Per step"
+    },
     "missing": "Not recorded",
     "generation": "Runs",
     "noSettings": "No applied settings recorded",
@@ -2746,14 +3062,40 @@
       "title": "Activity",
       "source": "Source",
       "level": "Level",
-      "sources": { "any": "All sources", "studio": "Studio", "agent": "Agent" },
-      "levels": { "any": "All levels", "work": "In progress", "done": "Completed", "error": "Error", "agent": "Agent action", "neutral": "Event" },
+      "sources": {
+        "any": "All sources",
+        "studio": "Studio",
+        "agent": "Agent"
+      },
+      "levels": {
+        "any": "All levels",
+        "work": "In progress",
+        "done": "Completed",
+        "error": "Error",
+        "agent": "Agent action",
+        "neutral": "Event"
+      },
       "empty": "No activity matches these filters.",
       "problem": "The activity journal could not be read: {{detail}}. Press Refresh to try again."
     },
-    "unit": { "s": "s", "ms": "ms" },
-    "operation": { "create": "create", "refine": "refine", "fill": "fill", "edit": "edit", "upscale": "upscale", "extend": "extend" },
-    "source": { "process": "by the engine's process", "card": "by the card", "engine": "by the engine", "none": "unknown" },
+    "unit": {
+      "s": "s",
+      "ms": "ms"
+    },
+    "operation": {
+      "create": "create",
+      "refine": "refine",
+      "fill": "fill",
+      "edit": "edit",
+      "upscale": "upscale",
+      "extend": "extend"
+    },
+    "source": {
+      "process": "by the engine's process",
+      "card": "by the card",
+      "engine": "by the engine",
+      "none": "unknown"
+    },
     "steps": "steps: {{count}}",
     "took": "load {{load}} s, steps {{step}} s, decode {{decode}} s",
     "peak": "peak {{size}} ({{source}})",
@@ -2805,10 +3147,29 @@
       "more": "Filters",
       "moreCount": "Filters ({{count}})"
     },
-    "fit": { "fits": "Fits this card", "swap": "Fits, the encoder steps aside", "offload": "Fits with offload to the computer's memory", "noCard": "No card: runs on the processor", "no": "Does not fit this card" },
-    "compat": { "works": "Works", "wontRun": "Installs, will not run", "notSupported": "Not supported" },
-    "fitShort": { "fits": "fits", "swap": "fits, the encoder steps aside", "offload": "fits with offload to system memory", "noCard": "no graphics card: runs on the CPU", "no": "does not fit this card" },
-    "compatShort": { "wontRun": "installs but won’t run", "notSupported": "not supported" },
+    "fit": {
+      "fits": "Fits this card",
+      "swap": "Fits, the encoder steps aside",
+      "offload": "Fits with offload to the computer's memory",
+      "noCard": "No card: runs on the processor",
+      "no": "Does not fit this card"
+    },
+    "compat": {
+      "works": "Works",
+      "wontRun": "Installs, will not run",
+      "notSupported": "Not supported"
+    },
+    "fitShort": {
+      "fits": "fits",
+      "swap": "fits, the encoder steps aside",
+      "offload": "fits with offload to system memory",
+      "noCard": "no graphics card: runs on the CPU",
+      "no": "does not fit this card"
+    },
+    "compatShort": {
+      "wontRun": "installs but won’t run",
+      "notSupported": "not supported"
+    },
     "families": {
       "title": "Model sets",
       "sets": "Sets of models",
@@ -3029,8 +3390,8 @@
       "rescan": "Rescan the folders",
       "rescanHint": "Take the files put into the models folders by hand",
       "pending": "New files still being written: {{count}}. Rescan once they are whole.",
-      "emptyTitle": "No files from the sites yet",
-      "emptyHint": "Find a model or a LoRA on a site, or put a file into the models folder and rescan.",
+      "emptyTitle": "Nothing installed yet",
+      "emptyHint": "Install a ready-to-run model set from Recommended or download checkpoints and LoRAs from Civitai.",
       "find": "Search {{site}}",
       "verified": "Checked against the hash the site stated",
       "unverified": "Not checked against a hash of the site",
@@ -3045,7 +3406,8 @@
         "option": "{{name}} — version {{version}}",
         "resultMissing": "No matching version was found for this file.",
         "resultFailed": "Could not complete the search: {{why}}"
-      }
+      },
+      "browseRecommended": "Browse Recommended"
     },
     "delete": {
       "title": "Delete {{name}}?",
@@ -3123,7 +3485,11 @@
       "save": "Check and save",
       "delete": "Remove",
       "saved": "The key works and is saved",
-      "removed": "The key is removed"
+      "removed": "The key is removed",
+      "inlineAdd": "Set API key",
+      "inlineEdit": "Change key",
+      "connected": "{{site}} key connected",
+      "needed": "API key for {{site}}"
     },
     "picturesUnread": "The examples were not read: {{why}}",
     "copied": "Copied",
@@ -3263,6 +3629,20 @@
       "open": "open",
       "delete": "delete",
       "close": "close"
+    },
+    "sets": {
+      "all": "All",
+      "flagships": "Flagships",
+      "photo": "Photo",
+      "text": "Design & text",
+      "edit": "Editing",
+      "light": "Lightweight",
+      "fitsOnly": "Fits my GPU",
+      "variantsCount": "Variants ({{count}})",
+      "hideVariants": "Hide variants",
+      "openInCreate": "Create",
+      "badgeTop": "Top",
+      "emptyFilter": "No sets match the selected filter."
     }
   },
   "frame": {
@@ -3607,7 +3987,11 @@
     "on": "Make a grid with the main button",
     "hint": "The same prompt and seed made again for every value you compare. The pictures stand as a table: the values of the first axis over the columns, of the second beside the rows, a third axis on pages.",
     "empty": "Choose what to compare: a setting, models or the words of the prompt.",
-    "start": { "value": "A setting", "model": "Models", "words": "Prompt words" },
+    "start": {
+      "value": "A setting",
+      "model": "Models",
+      "words": "Prompt words"
+    },
     "addAxis": "Add an axis",
     "compareField": "Compare values: {{name}}",
     "compareWords": "Compare words",
@@ -3616,15 +4000,32 @@
     "isAxis": "{{what}} · already an axis",
     "compareWordsHint": "Compare words: the pictures stand as a table with labels",
     "off": "Stop comparing",
-    "place": { "columns": "Columns", "rows": "Rows", "pages": "Pages" },
+    "place": {
+      "columns": "Columns",
+      "rows": "Rows",
+      "pages": "Pages"
+    },
     "what": {
-      "label": "What to compare", "choose": "Choose…", "value": "Setting", "model": "Models", "lora_weight": "LoRA weight",
-      "prompt": "Prompt", "replace": "Replace words", "matrix": "Every combination", "drop": "Without each part"
+      "label": "What to compare",
+      "choose": "Choose…",
+      "value": "Setting",
+      "model": "Models",
+      "lora_weight": "LoRA weight",
+      "prompt": "Prompt",
+      "replace": "Replace words",
+      "matrix": "Every combination",
+      "drop": "Without each part"
     },
     "how": "How the values are given",
     "howList": "List",
     "howRange": "Range",
-    "range": { "from": "From", "to": "To", "step": "Step", "values_one": "{{list}} · {{count}} value", "values_other": "{{list}} · {{count}} values" },
+    "range": {
+      "from": "From",
+      "to": "To",
+      "step": "Step",
+      "values_one": "{{list}} · {{count}} value",
+      "values_other": "{{list}} · {{count}} values"
+    },
     "values": "Values",
     "numbersHint": "10, 20, 30",
     "sizesHint": "1024x1024, 1344x768",
@@ -3649,12 +4050,18 @@
     "totalSeeds_other": "{{formula}} = {{count}} pictures, each seed its own",
     "plan": {
       "asking": "Estimating the grid…",
-      "pictures_one": "{{count}} picture", "pictures_other": "{{count}} pictures",
-      "time": "about {{time}}", "timeAtLeast": "at least {{time}}", "timeUnknown": "time not known yet",
+      "pictures_one": "{{count}} picture",
+      "pictures_other": "{{count}} pictures",
+      "time": "about {{time}}",
+      "timeAtLeast": "at least {{time}}",
+      "timeUnknown": "time not known yet",
       "memory": "up to {{size}} of memory",
-      "loads_one": "{{count}} model loads", "loads_other": "{{count}} models load"
+      "loads_one": "{{count}} model loads",
+      "loads_other": "{{count}} models load"
     },
-    "fix": { "open": "Open the comparison" },
+    "fix": {
+      "open": "Open the comparison"
+    },
     "problem": {
       "cell": "Picture “{{where}}”: {{detail}}",
       "refused": "The grid cannot be made: {{detail}}",
@@ -3683,8 +4090,16 @@
     "launch": "Make a grid · {{cells}}",
     "launching": "Queueing the grid…",
     "cell": {
-      "queued": "waiting", "running": "{{pct}} %", "done": "made", "failed": "failed", "cancelled": "cancelled",
-      "interrupted": "interrupted", "removed": "taken out", "broken": "unreadable", "gone": "no task", "open": "open"
+      "queued": "waiting",
+      "running": "{{pct}} %",
+      "done": "made",
+      "failed": "failed",
+      "cancelled": "cancelled",
+      "interrupted": "interrupted",
+      "removed": "taken out",
+      "broken": "unreadable",
+      "gone": "no task",
+      "open": "open"
     },
     "view": {
       "loading": "Reading the grid…",
@@ -3693,19 +4108,108 @@
       "list_other": "Grids · {{count}}",
       "caption": "Comparison grid: {{name}}",
       "progress": "Made {{done}} of {{total}}",
-      "failed_one": "{{count}} failed", "failed_other": "{{count}} failed",
+      "failed_one": "{{count}} failed",
+      "failed_other": "{{count}} failed",
       "pageOf": "{{axis}} {{label}} · {{at}} of {{total}}",
-      "pageBack": "Previous page", "pageNext": "Next page",
-      "stop": "Stop", "stopAfter": "After the current picture", "stopNow": "Now",
-      "continue_one": "Continue · {{count}}", "continue_other": "Continue · {{count}}",
-      "retry_one": "Retry the failed · {{count}}", "retry_other": "Retry the failed · {{count}}",
-      "save": "Save as a picture", "saved": "The grid is saved to the gallery",
-      "more": "More", "download": "Download PNG",
-      "remove": "Remove the grid", "removeTitle": "Remove the grid?",
+      "pageBack": "Previous page",
+      "pageNext": "Next page",
+      "stop": "Stop",
+      "stopAfter": "After the current picture",
+      "stopNow": "Now",
+      "continue_one": "Continue · {{count}}",
+      "continue_other": "Continue · {{count}}",
+      "retry_one": "Retry the failed · {{count}}",
+      "retry_other": "Retry the failed · {{count}}",
+      "save": "Save as a picture",
+      "saved": "The grid is saved to the gallery",
+      "more": "More",
+      "download": "Download PNG",
+      "remove": "Remove the grid",
+      "removeTitle": "Remove the grid?",
       "removeText_one": "Its axes and labels go. The {{count}} picture made stays in the gallery as a task of its own.",
       "removeText_other": "Its axes and labels go. The {{count}} pictures made stay in the gallery as tasks of their own.",
       "removeBusy": "Stop the grid first",
-      "close": "Close the grid", "open": "Open the grid: {{name}}", "badge": "Grid"
+      "close": "Close the grid",
+      "open": "Open the grid: {{name}}",
+      "badge": "Grid"
     }
+  },
+  "assistant": {
+    "title": "Assistant",
+    "short": "AI",
+    "provider": "Assistant provider",
+    "model": "Assistant model",
+    "autoModel": "Auto (Qwen3.5-4B or shared encoder)",
+    "providers": {
+      "local": "Local VLM (Qwen3.5-4B / shared)",
+      "agent": "Connected Agent (MCP)",
+      "openrouter": "OpenRouter",
+      "external": "External server (Ollama / LM Studio)"
+    },
+    "downloadRuntimeOnly": "Download runtime (use shared Qwen)",
+    "downloadModel": "Download Qwen3.5-4B + runtime",
+    "unloadVram": "Unload assistant from VRAM",
+    "clear": "Clear chat",
+    "intro": "Built-in VLM assistant: improve or translate prompts, describe or tag images, and operate Art Studio with tools.",
+    "suggestions": {
+      "improve": "Write a vivid cinematic portrait prompt in English",
+      "models": "Which image models are installed and ready?",
+      "create": "Check studio status and suggest the best model for my GPU"
+    },
+    "placeholder": "Ask the assistant, paste a prompt, or attach an image...",
+    "attachImage": "Attach image",
+    "imageAttached": "Image attached for vision",
+    "send": "Send",
+    "stop": "Stop",
+    "agentReady": "MCP agent connected — ready to answer",
+    "agentWaiting": "Waiting for an MCP agent on /mcp",
+    "improvePrompt": "Improve prompt (English)",
+    "translatePrompt": "Translate prompt to English",
+    "useAgentInPanel": "Use connected MCP agent in Assistant panel & prompt tools",
+    "sharedVisionBadge": "Vision, 0 MB",
+    "sharedTextBadge": "Text only, 0 MB",
+    "openrouterModelPlaceholder": "OpenRouter model id (e.g. qwen/qwen3.5-4b)",
+    "externalUrlPlaceholder": "OpenAI-compatible API URL (e.g. http://127.0.0.1:11434/v1)",
+    "externalModelPlaceholder": "Model name on server (e.g. qwen3.5:4b)"
+  },
+  "plugins": {
+    "marketplace": {
+      "tab": "Catalog",
+      "search": "Search plugins",
+      "stars": "Stars",
+      "date": "Updated",
+      "empty": "No plugins match the current search.",
+      "unavailable": "Plugin catalogue is unavailable right now ({{code}}).",
+      "details": "Details: {{name}}",
+      "sort": {
+        "label": "Sort by",
+        "stars": "By stars",
+        "date": "By update date",
+        "name": "By name"
+      },
+      "tier": {
+        "label": "Level",
+        "verified": "Verified",
+        "community": "Community"
+      },
+      "platform": {
+        "label": "Platforms",
+        "unknown": "Current platform could not be detected.",
+        "incompatible": "Not available for this operating system."
+      }
+    }
+  },
+  "voice": {
+    "dictate": "Voice",
+    "dictateHint": "Dictate a prompt with your microphone (local Parakeet v3)",
+    "stop": "Stop recording",
+    "stopHint": "Stop and transcribe into the prompt",
+    "cancel": "Cancel recording",
+    "transcribing": "Transcribing...",
+    "noMic": "No microphone detected",
+    "installTitle": "Voice prompt dictation",
+    "installBody": "Downloads local speech recognition (Parakeet v3 + transcribe.cpp, {{size}}). Shared with Speech Studio and Dub Studio.",
+    "installAction": "Download voice recognition",
+    "installing": "Downloading ({{pct}}%)..."
   }
 }

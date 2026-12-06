@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ImagePlus, X } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
 import { useCommands } from "../../../../lib/commands";
+import { Tip } from "../../../Hint";
 import { useCreate } from "../../createStore";
 import { useSize } from "../../form/hooks";
 import { addFiles, carriesPicture, copyTag, cropToForm, layOutToForm, takeComposerDrop, takeDrop, workDropSlot, WORK_TYPE } from "./actions";
@@ -13,12 +14,14 @@ const PICK = "art:pick-reference";
 
 const pictures = (files: Iterable<File>) => Array.from(files).filter((file) => file.type.startsWith("image/"));
 
-/** The "Reference" button of the composer: a file picker, with the number of references on it; off, with the reason, while nothing can be added. */
+/** The "Image" button of the composer: attaches reference images (when the model supports them) or starts img2img refinement. */
 export function ReferenceButton() {
   const { t } = useTranslation();
   const slots = useReferences((s) => s.slots);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
-  const why = addVerdict(model, slots);
+  const limit = model ? limitOf(model.caps) : 0;
+  const img2imgOnly = limit === 0 && Boolean(model?.caps.refine);
+  const why = img2imgOnly ? null : addVerdict(model, slots);
   const count = slots.filter((slot) => slot.enabled).length;
   const picker = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -26,19 +29,32 @@ export function ReferenceButton() {
     window.addEventListener(PICK, open);
     return () => window.removeEventListener(PICK, open);
   }, []);
+  const hint = why ? t(why.key, why.values ?? {}) : img2imgOnly ? t("create.refs.img2imgHint") : t("create.refs.addHint");
   return (
     <>
-      <button type="button" className={`cr-chip${count > 0 ? "" : " gh"}`} disabled={why !== null} title={why ? t(why.key, why.values ?? {}) : undefined} onClick={() => picker.current?.click()}>
-        <ImagePlus size={16} />{t("create.reference")}{count > 0 && <span className="cr-muted mono">· {count}</span>}
-      </button>
+      <Tip text={hint}>
+        <span className="inline-flex">
+          <button type="button" className="cr-chip" disabled={why !== null} aria-label={t("create.reference")} onClick={() => picker.current?.click()}>
+            <ImagePlus size={16} />{t("create.reference")}{count > 0 && <span className="cr-muted mono">· {count}</span>}
+          </button>
+        </span>
+      </Tip>
       <input
         ref={picker}
         type="file"
         accept="image/png,image/jpeg,image/webp"
-        multiple
+        multiple={!img2imgOnly}
         hidden
         aria-label={t("create.reference")}
-        onChange={(event) => { void addFiles(pictures(event.target.files ?? [])); event.target.value = ""; }}
+        onChange={(event) => {
+          const files = pictures(event.target.files ?? []);
+          if (img2imgOnly) {
+            if (files[0]) void useCreate.getState().startFrom(files[0]);
+          } else {
+            void addFiles(files);
+          }
+          event.target.value = "";
+        }}
       />
     </>
   );
@@ -271,7 +287,6 @@ export default function ReferencesHost({ field, model }: { field: HTMLTextAreaEl
       {clip && (
         <div className="cr-ref-pop cr-ref-paste" role="group" aria-label={t("create.refs.paste.title")}>
           <b>{t("create.refs.paste.title")}</b>
-          <button type="button" className="cr-chip cr-small" disabled title={t("create.refs.paste.galleryWhy")}>{t("create.refs.paste.gallery")}</button>
           <button type="button" className="cr-chip cr-small" autoFocus onClick={() => { void addFiles(clip.files); setClip(null); }}>{t("create.refs.paste.reference")}</button>
           <button type="button" className="cr-chip cr-small gh" onClick={() => setClip(null)}>{t("create.refs.paste.cancel")}</button>
         </div>

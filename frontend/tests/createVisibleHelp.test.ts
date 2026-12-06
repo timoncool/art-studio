@@ -84,6 +84,10 @@ function press(key: string) {
 }
 
 function openRow(name: string) {
+  const advGroup = host.querySelector<HTMLButtonElement>("button.cr-adv-toggle");
+  if (advGroup && advGroup.getAttribute("aria-expanded") !== "true" && ![en.create.layer.references, en.create.layer.style, en.create.layer.lora, en.create.layer.quality].includes(name)) {
+    act(() => advGroup.click());
+  }
   const row = [...host.querySelectorAll<HTMLButtonElement>("button.cr-layer")].find((button) => button.textContent?.startsWith(name))!;
   act(() => row.focus());
   // Happy DOM does not synthesize the native button click for Enter.
@@ -139,7 +143,7 @@ describe("Create field help", () => {
     const cfgText = tooltip()?.textContent;
     expect(cfgText).toContain("The model's own is 7.");
     expect(cfgText).toContain("Range: 1 to 20.");
-    expect(tooltip()?.style.width).toBe("224px");
+    expect(tooltip()?.style.maxWidth).toBe("224px");
     expect(cfg.getAttribute("aria-label")).toBe(`Field help: ${guidance.getAttribute("aria-label")}`);
     expect(cfg.getAttribute("aria-describedby")).toBe(tooltip()?.id);
     formKey.mockClear();
@@ -209,6 +213,8 @@ describe("Create field help", () => {
     useFrame.setState({ openHelp });
     useCreate.setState({ models: [requiredModel, model], modelId: requiredModel.id, press: launch });
     mountCreate(submit, vi.fn(), requiredModel);
+    const advGroup = host.querySelector<HTMLButtonElement>("button.cr-adv-toggle");
+    if (advGroup && advGroup.getAttribute("aria-expanded") !== "true") act(() => advGroup.click());
     const row = [...host.querySelectorAll<HTMLButtonElement>("button.cr-layer")]
       .find((button) => button.textContent?.startsWith(en.create.form.advanced))!;
     const summary = row.querySelector(".cr-lv")!;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Bell, BellOff, CircleX, ExternalLink, Eye, EyeOff, FolderOpen, KeyRound, Link, ListPlus, Loader2, Maximize2, Search, Square, SquareCheck, Star, StarOff } from "lucide-react";
+import { Bell, BellOff, CircleX, ExternalLink, Eye, EyeOff, FolderOpen, Link, ListPlus, Loader2, Maximize2, Search, Square, SquareCheck, Star, StarOff } from "lucide-react";
 import { named } from "../../lib/a11y";
 import type { Card } from "../../lib/catalog";
 import { useCommands } from "../../lib/commands";
@@ -9,6 +9,7 @@ import { arrowOf, heard, keyLabel, MODELS_ARROWS, useKeymap } from "../../lib/ke
 import { typingIn } from "../../lib/shortcuts";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
+import { isNotInstalled } from "../create/modelDownload";
 import { InstallConfirm } from "../create/ModelInstall";
 import { useModelInstall } from "../create/useModelInstall";
 import AssetPage from "./AssetPage";
@@ -21,7 +22,7 @@ import FamilyBlock from "./FamilyBlock";
 import { ConsentDialog, InstallTrouble } from "./FamilyBits";
 import Failure from "./Failure";
 import { AuthorsMenu, BasesMenu, FiltersMenu, PresetsMenu } from "./FilterMenus";
-import KeySheet from "./KeySheet";
+import { SourceKeyBar } from "./KeySheet";
 import LinksSheet from "./LinksSheet";
 import MineGrid from "./MineGrid";
 import ModelPage from "./ModelPage";
@@ -103,7 +104,6 @@ export default function ModelsScreen() {
   const entry = useModels((s) => s.entry);
   const versionId = useModels((s) => s.version);
   const hide = useModels((s) => s.hide);
-  const keysOf = useModels((s) => s.keysOf);
   const assets = useAssets((s) => s.assets);
   const openedAsset = useAssets((s) => s.opened);
   const askingDelete = useAssets((s) => s.asking);
@@ -111,7 +111,6 @@ export default function ModelsScreen() {
   const scanning = useAssets((s) => s.scanning);
   const act = useModels.getState();
   const source = sources.find((one) => one.id === tab);
-  const keySource = sources.find((one) => one.id === keysOf);
   const assetShown = assets.find((asset) => asset.id === openedAsset);
   const search = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -221,7 +220,8 @@ export default function ModelsScreen() {
     act.setTab(id);
     if (byMouse) body.current?.focus();
   };
-  const shownSets = mineText.trim() ? sets.filter((card) => matchesWord(card.name, mineText)) : sets;
+  const installedSets = useMemo(() => sets.filter((card) => !isNotInstalled(card)), [sets]);
+  const shownSets = mineText.trim() ? installedSets.filter((card) => matchesWord(card.name, mineText)) : installedSets;
   const kind = filters ? filters.kind : null;
   const shownItems = useMemo(
     () => (favouritesOnly && source ? favouriteCards(favourites, source.id, { text, kind }) : shownCards(items, hide, owned, banned)),
@@ -299,14 +299,9 @@ export default function ModelsScreen() {
             <button type="button" role="tab" id={`md-source-${MINE}`} aria-controls="md-source-panel" tabIndex={tab === MINE ? 0 : -1} aria-selected={tab === MINE} className={tab === MINE ? "on" : ""} onClick={(event) => toTab(MINE, event.detail > 0)}>{t("models.mine")}</button>
             <button type="button" role="tab" id={`md-source-${RECOMMENDED}`} aria-controls="md-source-panel" tabIndex={tab === RECOMMENDED ? 0 : -1} aria-selected={tab === RECOMMENDED} className={tab === RECOMMENDED ? "on" : ""} onClick={(event) => toTab(RECOMMENDED, event.detail > 0)}>{t("models.recommended")}</button>
             {sources.map((one) => (
-              <span key={one.id} className="md-tab">
-                <button type="button" role="tab" id={`md-source-${one.id}`} aria-controls="md-source-panel" tabIndex={tab === one.id ? 0 : -1} aria-selected={tab === one.id} className={tab === one.id ? "on" : ""} onClick={(event) => toTab(one.id, event.detail > 0)}>{one.name}</button>
-                {wantsKey(one) && (
-                  <button type="button" className={`md-keymark${one.key_set ? " set" : ""}`} {...named(t("models.keys.open", { site: one.name }))} onClick={() => act.setKeysOf(one.id)}>
-                    <KeyRound size={13} />
-                  </button>
-                )}
-              </span>
+              <button key={one.id} type="button" role="tab" id={`md-source-${one.id}`} aria-controls="md-source-panel" tabIndex={tab === one.id ? 0 : -1} aria-selected={tab === one.id} className={tab === one.id ? "on" : ""} onClick={(event) => toTab(one.id, event.detail > 0)}>
+                {one.name}
+              </button>
             ))}
           </div>
           {tab !== RECOMMENDED && <label className="md-search" title={t("models.searchHint")}>
@@ -338,24 +333,22 @@ export default function ModelsScreen() {
                 </button>
               ))}
             </div>}
-            {source.family_filter !== false && <div className="md-bases" role="group" aria-label={t("models.base")}>
-              <div className="md-base-chips">
+            {source.family_filter !== false && (
+              <div className="md-bases" role="group" aria-label={t("models.base")}>
+                {families.length > 0 && <BasesMenu families={families} />}
                 {chosenFamily && chosenSet && (
                   <button type="button" className={`md-pick${onlyChosen ? " on" : ""}`} aria-pressed={onlyChosen} title={t("models.forChosenHint")} onClick={() => (onlyChosen ? act.anyBase() : act.onlyBase(chosenFamily))}>
                     {t("models.forChosen", { name: chosenSet.name })}
                   </button>
                 )}
-                <button type="button" className={`md-pick${filters.families.length === 0 ? " on" : ""}`} aria-pressed={filters.families.length === 0} onClick={act.anyBase}>{t("models.anyBase")}</button>
-                {offered.map((family) => {
-                  const on = filters.families.includes(family.id);
-                  return <button key={family.id} type="button" className={`md-pick${on ? " on" : ""}`} aria-pressed={on} onClick={() => act.toggleFamily(family.id)}>{family.name}</button>;
-                })}
+                {filters.families.length > 0 && offered.filter((family) => filters.families.includes(family.id)).map((family) => (
+                  <button key={family.id} type="button" className="md-pick on" aria-pressed={true} onClick={() => act.toggleFamily(family.id)}>{family.name}</button>
+                ))}
               </div>
-              {families.length > 0 && <BasesMenu families={families} />}
-            </div>}
+            )}
             <FiltersMenu source={source.id} />
             <PresetsMenu source={source.id} />
-            <AuthorsMenu source={source.id} />
+            {banned.some((one) => one.startsWith(`${source.id}:`)) && <AuthorsMenu source={source.id} />}
             <select className="md-select" value={filters.sort} aria-label={t("models.sortLabel")} onChange={(event) => { const sort = source.sorts.find((one) => one === event.target.value); if (sort) act.setFilters({ sort }); }}>
               {source.sorts.map((sort) => <option key={sort} value={sort}>{t(`models.sort.${sort}`)}</option>)}
             </select>
@@ -379,13 +372,30 @@ export default function ModelsScreen() {
         {tab === MINE && (
           <>
             {setsError && <p className="md-note md-status-text" role="alert"><CircleX size={14} className="tone-bad" aria-hidden="true" />{setsError}</p>}
-            <FamilyBlock />
-            {sets.length > 0 && <span className="md-kick">{t("models.own.sets")}</span>}
-            {shownSets.length > 0 && <div className="md-grid" onKeyDown={gridKey}><SetTiles sets={shownSets} families={setFamilies} install={install} /></div>}
-            {sets.length > 0 && shownSets.length === 0 && <p className="md-quiet">{t("models.mineNoMatch")}</p>}
-            <MineGrid families={setFamilies} word={mineText} scroller={body} chosen={chosenSet} onReset={() => act.setText("")} say={say} copy={copy} />
+            {shownSets.length > 0 && (
+              <>
+                <span className="md-kick">{t("models.own.sets")}</span>
+                <div className="md-grid" onKeyDown={gridKey}><SetTiles sets={shownSets} families={setFamilies} install={install} /></div>
+              </>
+            )}
+            {installedSets.length === 0 && assets.length === 0 && !scanning && (
+              <div className="md-empty">
+                <div className="md-empty-title">{t("models.own.emptyTitle")}</div>
+                <div>{t("models.own.emptyHint")}</div>
+                <div className="md-acts">
+                  <button type="button" className="md-btn main" onClick={() => toTab(RECOMMENDED, true)}>{t("models.own.browseRecommended")}</button>
+                  {sources.find((one) => one.id === "civitai") && (
+                    <button type="button" className="md-btn" onClick={() => toTab("civitai", true)}>{sources.find((one) => one.id === "civitai")!.name}</button>
+                  )}
+                </div>
+              </div>
+            )}
+            {(installedSets.length > 0 || assets.length > 0 || scanning) && (
+              <MineGrid families={setFamilies} word={mineText} scroller={body} chosen={chosenSet} onReset={() => act.setText("")} say={say} copy={copy} />
+            )}
           </>
         )}
+        {source && wantsKey(source) && <SourceKeyBar source={source} />}
         {searched && phase === "failed" && problem && <Failure view={problem} onRetry={() => { void act.search(); }} />}
         {searched && phase === "loading" && (
           <div className="md-grid" role="status" aria-label={t("models.loading")}>
@@ -431,7 +441,6 @@ export default function ModelsScreen() {
       {askingDelete && <DeleteConfirm key={askingDelete.map((asset) => asset.id).join(" ")} assets={askingDelete} />}
       {linking && <LinksSheet onClose={() => setLinking(false)} />}
       {menu && <TileMenu at={menu.at} label={t("models.menu.title", { name: menu.card.name })} items={menuOf(menu.card)} onClose={() => setMenu(null)} />}
-      {keySource && <KeySheet key={keySource.id} source={keySource} />}
     </div>
   );
 }

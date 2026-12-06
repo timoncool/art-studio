@@ -98,19 +98,20 @@ describe("next actions of the finished Create result", () => {
     expect(useReferences.getState().slots.map((slot) => slot.source)).toEqual([{ work: "work-selected" }]);
     expect(shownOf(useCreate.getState()).unit?.work).toBe("work-selected");
     expect(reference.disabled).toBe(true);
-    expect(reference.title).toBe(i18n.t("create.refs.limit.full", { limit: 1 }));
+    expect(reference.closest("[data-tip]")?.getAttribute("data-tip")).toBe(i18n.t("create.refs.limit.full", { limit: 1 }));
   });
 
   it("explains why the current model cannot run each step", () => {
+    const tipOf = (label: (typeof labels)[number]) => button(label).closest("[data-tip]")?.getAttribute("data-tip") ?? "";
     useCreate.setState({ models: [{ ...model, caps: { ...model.caps, refine: false, upscale: false, references: 0 } }] });
     act(() => root.render(<Panel />));
-    expect(button("create.launch.refine").title).toBe(i18n.t("create.launch.problem.cantRefine", { name: model.name }));
-    expect(button("create.upscale").title).toBe(i18n.t("create.launch.problem.cantUpscale", { name: model.name }));
-    expect(button("viewer.steps.asReference").title).toBe(i18n.t("create.refs.limit.none"));
+    expect(tipOf("create.launch.refine")).toBe(i18n.t("create.launch.problem.cantRefine", { name: model.name }));
+    expect(tipOf("create.upscale")).toBe(i18n.t("create.launch.problem.cantUpscale", { name: model.name }));
+    expect(tipOf("viewer.steps.asReference")).toBe(i18n.t("create.refs.limit.none"));
     expect(labels.every((label) => button(label).disabled)).toBe(true);
 
     act(() => useCreate.setState({ modelId: "missing" }));
-    expect(labels.every((label) => button(label).disabled && button(label).title === i18n.t("create.launch.problem.noModel"))).toBe(true);
+    expect(labels.every((label) => button(label).disabled && tipOf(label) === i18n.t("create.launch.problem.noModel"))).toBe(true);
   });
 
   it("does not trust a model card after the current list fails to load", () => {
@@ -118,7 +119,7 @@ describe("next actions of the finished Create result", () => {
     const actions = labels.map(button);
     expect(actions.every((action) => !action.disabled)).toBe(true);
     act(() => useCreate.setState({ loadError: "model list failed" }));
-    expect(actions.every((action) => action.disabled && action.title === i18n.t("create.unavailable.other"))).toBe(true);
+    expect(actions.every((action) => action.disabled && action.closest("[data-tip]")?.getAttribute("data-tip") === i18n.t("create.unavailable.other"))).toBe(true);
   });
 
   it.each([

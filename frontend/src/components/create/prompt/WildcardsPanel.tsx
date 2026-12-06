@@ -1,8 +1,9 @@
 import { useEffect, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderOpen, Plus, Search, Trash2, Undo2, Upload, X } from "lucide-react";
+import { Download, FolderOpen, Globe, Plus, Search, Trash2, Undo2, Upload, X } from "lucide-react";
+import onlinePacks from "../../../data/online-packs.json";
 import { api } from "../../../lib/api";
-import type { ImportConflict } from "../../../lib/art";
+import { art, type ImportConflict } from "../../../lib/art";
 import FaultNote from "./FaultNote";
 import { faultOf, type Fault } from "./faults";
 import Popover from "./Popover";
@@ -11,6 +12,9 @@ import { draftChanged, importCounts, useWildcards, valuesOf, wildcardHint } from
 
 const CONFLICTS: ImportConflict[] = ["skip", "replace", "keep_both"];
 const NOTICE_MS = 10000;
+const GITHUB_WILDCARD_PACKS = onlinePacks.wildcards;
+
+type CivitaiItem = Awaited<ReturnType<typeof art.searchCivitaiWildcards>>["items"][number];
 
 function Importer() {
   const { t } = useTranslation();
@@ -18,8 +22,25 @@ function Importer() {
   const failure = useWildcards((s) => s.importError);
   const importing = useWildcards((s) => s.importing);
   const [path, setPath] = useState("");
+  const [url, setUrl] = useState("");
   const [conflict, setConflict] = useState<ImportConflict>("skip");
   const [pickFault, setPickFault] = useState<Fault | null>(null);
+  const [civitaiQuery, setCivitaiQuery] = useState("");
+  const [civitaiBusy, setCivitaiBusy] = useState(false);
+  const [civitaiError, setCivitaiError] = useState<string | null>(null);
+  const [civitaiItems, setCivitaiItems] = useState<CivitaiItem[] | null>(null);
+  const searchCivitai = async () => {
+    setCivitaiBusy(true);
+    setCivitaiError(null);
+    try {
+      const res = await art.searchCivitaiWildcards(civitaiQuery);
+      setCivitaiItems(res.items);
+    } catch (err) {
+      setCivitaiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCivitaiBusy(false);
+    }
+  };
   const pick = async () => {
     setPickFault(null);
     try {
@@ -31,31 +52,72 @@ function Importer() {
   };
   const counts = report ? importCounts(report) : null;
   return (
-    <section className="wc-import" aria-label={t("prompts.wildcards.import")} aria-busy={importing}>
-      <h4>{t("prompts.wildcards.import")}</h4>
-      <div className="wc-row">
-        <input className="cr-input mono" value={path} disabled={importing} placeholder={t("prompts.wildcards.importPlaceholder")} aria-label={t("prompts.wildcards.importPlaceholder")} onChange={(event) => setPath(event.target.value)} />
-        <button type="button" className="cr-chip cr-small" disabled={importing} onClick={() => void pick()}><FolderOpen size={14} />{t("prompts.wildcards.pickFolder")}</button>
-      </div>
-      <div className="wc-row">
-        <span className="cr-seg" role="group" aria-label={t("prompts.wildcards.conflict")}>
-          {CONFLICTS.map((id) => <button key={id} type="button" className={conflict === id ? "on" : ""} aria-pressed={conflict === id} disabled={importing} onClick={() => setConflict(id)}>{t(`prompts.wildcards.conflict_${id}`)}</button>)}
-        </span>
-        <button type="button" className="cr-chip cr-small" disabled={importing || path.trim() === ""} onClick={() => void useWildcards.getState().importFrom(path, conflict)}><Upload size={14} />{t("prompts.wildcards.importRun")}</button>
-      </div>
-      {importing && <p className="st-muted" role="status">{t("prompts.wildcards.importing", { path: path.trim() })}</p>}
-      {pickFault && <FaultNote fault={pickFault} why={t("prompts.fix.other")} action={{ label: t("create.prompt.retry"), run: () => void pick() }} />}
-      {failure && <FaultNote fault={failure} why={t(`prompts.wildcards.fix_${wildcardHint(failure.code)}`)}
-        action={{ label: t("create.prompt.retry"), run: () => void useWildcards.getState().importFrom(path, conflict), disabled: importing }} />}
-      {report && counts && (
-        <div role="status" className="wc-report">
-          <p>{t("prompts.wildcards.imported", counts)}</p>
-          {report.failed.length > 0 && (
-            <ul>{report.failed.map((one) => <li key={`${one.file}:${one.name ?? ""}`} className="bad">{one.file}{one.name ? ` (${one.name})` : ""}: {one.detail}</li>)}</ul>
-          )}
+    <>
+      <section className="wc-import" aria-label={t("prompts.wildcards.import")} aria-busy={importing}>
+        <h4>{t("prompts.wildcards.import")}</h4>
+        <div className="wc-row">
+          <input className="cr-input mono" value={path} disabled={importing} placeholder={t("prompts.wildcards.importPlaceholder")} aria-label={t("prompts.wildcards.importPlaceholder")} onChange={(event) => setPath(event.target.value)} />
+          <button type="button" className="cr-chip cr-small" disabled={importing} onClick={() => void pick()}><FolderOpen size={14} />{t("prompts.wildcards.pickFolder")}</button>
         </div>
-      )}
-    </section>
+        <div className="wc-row">
+          <span className="cr-seg" role="group" aria-label={t("prompts.wildcards.conflict")}>
+            {CONFLICTS.map((id) => <button key={id} type="button" className={conflict === id ? "on" : ""} aria-pressed={conflict === id} disabled={importing} onClick={() => setConflict(id)}>{t(`prompts.wildcards.conflict_${id}`)}</button>)}
+          </span>
+          <button type="button" className="cr-chip cr-small" disabled={importing || path.trim() === ""} onClick={() => void useWildcards.getState().importFrom(path, conflict)}><Upload size={14} />{t("prompts.wildcards.importRun")}</button>
+        </div>
+        {importing && <p className="st-muted" role="status">{t("prompts.wildcards.importing", { path: path.trim() })}</p>}
+        {pickFault && <FaultNote fault={pickFault} why={t("prompts.fix.other")} action={{ label: t("create.prompt.retry"), run: () => void pick() }} />}
+        {failure && <FaultNote fault={failure} why={t(`prompts.wildcards.fix_${wildcardHint(failure.code)}`)}
+          action={{ label: t("create.prompt.retry"), run: () => void useWildcards.getState().importFrom(path, conflict), disabled: importing }} />}
+        {report && counts && (
+          <div role="status" className="wc-report">
+            <p>{t("prompts.wildcards.imported", counts)}</p>
+            {report.failed.length > 0 && (
+              <ul>{report.failed.map((one) => <li key={`${one.file}:${one.name ?? ""}`} className="bad">{one.file}{one.name ? ` (${one.name})` : ""}: {one.detail}</li>)}</ul>
+            )}
+          </div>
+        )}
+      </section>
+      <section className="wc-online" aria-label={t("prompts.wildcards.packsTitle")}>
+        <h4>{t("prompts.wildcards.packsTitle")}</h4>
+        <div className="wc-online-packs">
+          {GITHUB_WILDCARD_PACKS.map((pack) => (
+            <button key={pack.url} type="button" className="cr-chip cr-small" disabled={importing}
+              onClick={() => void useWildcards.getState().importUrl(pack.url, conflict)}>
+              <Download size={14} />{pack.label}
+            </button>
+          ))}
+        </div>
+        <div className="wc-row">
+          <input className="cr-input mono" value={url} disabled={importing} placeholder={t("prompts.wildcards.urlPlaceholder")} aria-label={t("prompts.wildcards.urlPlaceholder")} onChange={(event) => setUrl(event.target.value)} />
+          <button type="button" className="cr-chip cr-small" disabled={importing || url.trim() === ""} onClick={() => void useWildcards.getState().importUrl(url, conflict)}><Globe size={14} />{t("prompts.wildcards.download")}</button>
+        </div>
+        <div className="wc-row">
+          <input className="cr-input" value={civitaiQuery} disabled={civitaiBusy || importing} placeholder={t("prompts.wildcards.civitaiSearch")} aria-label={t("prompts.wildcards.civitaiSearch")}
+            onChange={(event) => setCivitaiQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void searchCivitai(); } }} />
+          <button type="button" className="cr-chip cr-small" disabled={civitaiBusy || importing} onClick={() => void searchCivitai()}>
+            <Search size={14} />{t("prompts.wildcards.civitaiTitle")}
+          </button>
+        </div>
+        {civitaiError && <p className="pf-fail" role="alert">{civitaiError}</p>}
+        {civitaiItems && (
+          <div className="wc-civitai-list">
+            {civitaiItems.slice(0, 6).map((item) => (
+              <div key={item.id} className="wc-civitai-card">
+                <div className="wc-civitai-meta">
+                  <b>{item.name}</b>
+                  <small>{item.creator ? `${item.creator} · ` : ""}{Math.round(item.size_kb)} {t("units.kb")}</small>
+                </div>
+                <button type="button" className="cr-chip cr-small" disabled={importing}
+                  onClick={() => void useWildcards.getState().importUrl(item.download_url, conflict)}>
+                  <Download size={13} />{t("prompts.wildcards.install")}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
   );
 }
 

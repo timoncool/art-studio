@@ -1,4 +1,4 @@
-.pf-bar { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.pf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .pf-bar .cr-seg { flex: none; }
 .pf-bar .cr-icon { width: 32px; height: 32px; }
 .pf-bar .pf-sp { flex: 1; }
@@ -18,7 +18,7 @@
 .pf-error { color: var(--color-bad); text-decoration: underline wavy; }
 .pf-fail, .pf-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; color: var(--color-bad); }
 .pf-note { color: var(--color-muted); }
-.pf-pop { --fast: 120ms; --base: 200ms; --out: cubic-bezier(0, 0, 0.2, 1); position: fixed; z-index: 30; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-overlay); box-shadow: var(--panel-shadow); animation: pf-fade var(--base) var(--out); }
+.pf-pop { --fast: 120ms; --base: 200ms; --out: cubic-bezier(0, 0, 0.2, 1); position: fixed; z-index: 48; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.58); }
 @keyframes pf-fade { from { opacity: 0; } }
 .pf-list { min-width: 220px; max-width: 360px; padding: 4px; display: flex; flex-direction: column; }
 .pf-list [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 32px; padding: 0 10px; border-radius: 6px; font-size: 13px; cursor: pointer; white-space: nowrap; }
@@ -32,10 +32,13 @@
 .pf-avoid svg { transition: transform var(--fast) var(--out); }
 .pf-avoid.open svg { transform: rotate(90deg); }
 .pf-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); }
-.pf-why { font-size: 12.5px; color: var(--color-muted); }
+.pf-why { font-size: 11.5px; color: var(--color-muted); text-align: end; }
+.pf-more-pop { min-width: 220px; z-index: 52; }
+.pf-more-inline { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--color-hairline); margin-top: 4px; padding-top: 4px; }
+.pf-more-inline > button:last-child { flex: 1; }
 .cr-composer .pf-avoid textarea { height: 40px; min-height: 40px; max-height: 120px; font-size: 14px; width: 100%; border: 1px solid var(--color-border); border-radius: 8px; padding: 8px 10px; background: var(--color-surface-2); color: var(--color-text); resize: vertical; }
 .cr-composer .pf-avoid textarea:disabled { opacity: 0.5; }
-.pf-frame { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; padding: 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-2); }
+.pf-frame { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; padding: 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-2); max-height: min(172px, 22vh); overflow-y: auto; }
 .pf-frame label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--color-muted); }
 .pf-frame select { height: 32px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 13px; padding: 0 8px; }
 .pf-frame p { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--color-muted); }
@@ -72,6 +75,28 @@
 .wc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; }
 .wc-list li { display: flex; align-items: center; gap: 8px; padding: 0 4px; border-radius: 6px; }
 .wc-list li.on, .wc-list li:hover { background: var(--color-surface-2); }
+.pf-builder-wrap { display: flex; flex-direction: column; gap: 8px; }
+.pf-preset-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.pf-preset-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.pf-preset-pill { height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-muted); font-size: 12px; font-weight: 500; transition: border-color 120ms, color 120ms, background 120ms; }
+.pf-preset-pill:hover { color: var(--color-text); border-color: var(--color-accent); }
+.pf-preset-pill.on { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 14%, var(--color-surface)); color: var(--color-text); }
+.pf-preset-actions { display: flex; align-items: center; gap: 4px; }
+.pf-builder-editor { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface-2); }
+.pf-be-name { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--color-muted); }
+.pf-be-blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.pf-be-block { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface); }
+.pf-be-block-head { display: flex; align-items: center; gap: 4px; }
+.pf-be-opts { min-height: 68px; padding: 6px 8px; font-size: 12.5px; resize: vertical; }
+.pf-be-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pf-be-wc { position: relative; }
+.pf-be-wc-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; max-height: 200px; overflow-y: auto; min-width: 180px; }
+.pf-be-save { height: 32px; min-width: 100px; padding: 0 14px; font-size: 12.5px; }
+.wc-online-packs, .wc-civitai-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.wc-civitai-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--color-border); background: var(--color-surface-2); font-size: 12.5px; }
+.wc-civitai-meta { display: flex; flex-direction: column; min-width: 0; }
+.wc-civitai-meta b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wc-civitai-meta small { color: var(--color-muted); font-size: 11px; }
 .wc-name { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 30px; text-align: left; font-size: 13px; }
 .wc-editor { display: flex; flex-direction: column; gap: 8px; }
 .wc-editor label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--color-muted); }

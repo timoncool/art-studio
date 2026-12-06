@@ -42,6 +42,8 @@ pub struct AppState {
     pub(super) autosaves: super::documents_api::Autosaves,
     /// The wildcards and the styles: `<root>/data/prompts`.
     pub(crate) prompts: std::sync::Arc<crate::prompts::Prompts>,
+    /// Built-in VLM assistant sidecar (`llama-server` + downloads).
+    pub(crate) assistant: super::assistant_runtime::AssistantRuntime,
 }
 
 pub(super) fn project_identity(root: &Path, pid: &str) -> Result<ProjectIdentity, ProjectAdmissionError> {
@@ -161,6 +163,7 @@ impl AppState {
             catalog,
             assets,
             prompts: std::sync::Arc::new(crate::prompts::Prompts::new(repo_root.join("data"))),
+            assistant: super::assistant_runtime::AssistantRuntime::new(),
             pipelines: std::sync::Arc::new(crate::pipelines::PipelineStore::new(repo_root.clone())),
             plugins: std::sync::Arc::new(crate::plugins::PluginService::new(repo_root.clone())),
             trainer: std::sync::Arc::new(crate::trainer::TrainerService::new(repo_root.clone())),

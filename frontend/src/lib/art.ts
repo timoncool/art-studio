@@ -374,12 +374,25 @@ export const art = {
   wildcard: (name: string) => call<WildcardFile>(`/prompts/wildcards/one${queryOf({ name })}`),
   putWildcard: (name: string, values: string[]) => call<WildcardSaved>("/prompts/wildcards/one", { method: "PUT", body: JSON.stringify({ name, values }) }),
   deleteWildcards: (names: string[]) => post<{ deleted: string[]; missing: string[] }>("/prompts/wildcards/delete", { names }),
-  importWildcards: (path: string, conflict: ImportConflict) => post<WildcardImport>("/prompts/wildcards/import", { path, conflict }),
+  importWildcards: (source: string | { path?: string; url?: string }, conflict: ImportConflict) =>
+    post<WildcardImport>("/prompts/wildcards/import", typeof source === "string" ? { path: source, conflict } : { ...source, conflict }),
+  searchCivitaiWildcards: (query = "", page = 1) =>
+    call<{
+      items: {
+        id: number; name: string; creator: string; downloads: number; version_id: number;
+        version_name: string; file_name: string; size_kb: number; download_url: string;
+        page_url: string; preview_url: string | null;
+      }[];
+    }>(`/prompts/wildcards/civitai${queryOf({ query: query.trim() || undefined, page: page > 1 ? String(page) : undefined })}`),
   styles: (query: { text?: string; favorites?: boolean } = {}) =>
     call<{ styles: PromptStyle[] }>(`/prompts/styles${queryOf({ text: query.text, favorites: query.favorites ? "1" : undefined })}`).then((answer) => answer.styles),
   createStyle: (style: { name: string; prompt?: string; negative?: string; params?: Record<string, unknown>; from_work?: string }) => post<PromptStyle>("/prompts/styles", style),
   exportStyles: (format: "csv" | "json") => call<{ format: "csv" | "json"; count: number; text: string }>(`/prompts/styles/export${queryOf({ format })}`),
-  importStyles: (path: string) => post<{ created: string[]; skipped: string[]; failed: { name: string; code: string; detail: string }[] }>("/prompts/styles/import", { path }),
+  importStyles: (source: string | { path?: string; url?: string }) =>
+    post<{ created: string[]; skipped: string[]; failed: { name: string; code: string; detail: string }[] }>(
+      "/prompts/styles/import",
+      typeof source === "string" ? { path: source } : source,
+    ),
   updateStyle: (id: string, patch: { name?: string; prompt?: string; negative?: string | null; params?: Record<string, unknown>; favorite?: boolean }) =>
     call<PromptStyle>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteStyle: (id: string) => call<{ deleted: string }>(`/prompts/styles/${encodeURIComponent(id)}`, { method: "DELETE" }),

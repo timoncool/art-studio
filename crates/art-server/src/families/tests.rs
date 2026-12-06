@@ -65,7 +65,7 @@ fn selection_rows_keep_catalogue_criteria_and_historical_evidence_on_the_same_va
     let krea = answer.families.iter().find(|family| family.id == "krea2-turbo").unwrap();
     let serialized = serde_json::to_value(krea).unwrap();
     let rows = serialized["selection"].as_array().unwrap();
-    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.len(), 4);
     let row = &rows[0];
     assert_eq!(row["quant"], "Q4_K_M");
     assert_eq!(row["bytes"], doc.file("image-krea2-turbo").unwrap().bytes);
@@ -113,7 +113,7 @@ fn selection_evidence_rejects_unknown_variants_and_unpinned_sources() {
 fn the_shipped_catalogue_names_every_file_with_its_revision_size_and_hash() {
     let doc = shipped();
     assert_eq!(doc.schema_version, doc::SCHEMA_VERSION);
-    assert_eq!(doc.sets.len(), 6, "the six sets of the spec");
+    assert_eq!(doc.sets.len(), 12, "the twelve curated sets of the catalogue");
     for file in &doc.files {
         assert!(!doc.users(&file.id).is_empty(), "{} belongs to no family", file.id);
     }
@@ -293,13 +293,13 @@ fn the_quantization_for_a_card_is_the_largest_that_fits_and_never_replaces_one_o
     assert_eq!(klein(24), ("Q8_0".into(), "Q8_0".into(), "largest_that_fits", Fit::Fits));
     // Qwen-Image 2.1 Turbo, the main set: "12 GB and more, 8 GB with swapping" of the spec
     let qwen = |gigabytes| picked(&doc, "qwen-image-21-turbo", gigabytes, &empty);
-    assert_eq!(qwen(6), ("Q4_K_S".into(), "Q4_K_M".into(), "smallest_nothing_fits", Fit::TooLarge));
-    assert_eq!(qwen(8), ("Q4_K_M".into(), "Q4_K_M".into(), "largest_with_swap", Fit::FitsWithSwap));
-    assert_eq!(qwen(12), ("Q8_0".into(), "Q8_0".into(), "largest_with_swap", Fit::FitsWithSwap));
+    assert_eq!(qwen(6), ("Q4_K_S".into(), "IQ4_XS".into(), "smallest_nothing_fits", Fit::TooLarge));
+    assert_eq!(qwen(8), ("Q4_K_M".into(), "Q5_K_M".into(), "largest_with_swap", Fit::FitsWithSwap));
+    assert_eq!(qwen(12), ("Q4_K_S".into(), "IQ4_XS".into(), "largest_that_fits", Fit::Fits));
     assert_eq!(qwen(24), ("Q8_0".into(), "Q8_0".into(), "largest_that_fits", Fit::Fits));
     let minimax = |gigabytes| picked(&doc, "minimax-h3-image", gigabytes, &empty);
     assert_eq!(minimax(12).3, Fit::TooLarge);
-    assert_eq!(minimax(24), ("Q5_K_M".into(), "Q4_K_M".into(), "largest_with_swap", Fit::FitsWithSwap));
+    assert_eq!(minimax(24), ("Q6_K".into(), "Q4_K_M".into(), "largest_with_swap", Fit::FitsWithSwap));
     // what is on disk is the choice, whatever the card
     let small = Lengths::with(&doc, &["image-flux3-klein", "image-encoder-qwen3-vl-4b"]);
     assert_eq!(picked(&doc, "flux3-klein", 24, &small), ("Q4_K_M".into(), "Q4_K_M".into(), "installed", Fit::Fits));
@@ -346,10 +346,10 @@ fn a_model_counts_its_files_on_disk_and_names_the_missing_parts() {
     assert!(set("flux3-klein").recommended && !set("qwen-image-21").recommended);
     assert_eq!((set("flux3-klein").files_on_disk, set("flux3-klein").files_total, set("flux3-klein").complete), (0, 5, false));
     // the two models of the main set share the encoder, its projector and both decoders
-    assert_eq!(set("qwen-image-21").files_total, 6);
+    assert_eq!(set("qwen-image-21").files_total, 8);
     assert_eq!(set("krea2-turbo").missing.iter().map(|file| file.id.as_str()).collect::<Vec<_>>(), ["image-krea2-turbo", "image-encoder-qwen3-vl-4b", "image-vae-wan21", "image-projector-qwen3-vl-4b", "image-lora-krea2-identity-edit"]);
     assert_eq!(overview.formats.len(), 5);
-    let every = Engines(&["flux3-klein", "krea2-turbo", "qwen-image-21", "qwen-image-21-turbo"], &[]);
+    let every = Engines(&["flux3-klein", "krea2-turbo", "qwen-image-21", "qwen-image-21-turbo", "qwen-image-21-uncensored"], &[]);
     for gigabytes in [0, 6, 8] {
         assert_eq!(sets::recommended(&doc, gigabytes * GIB, &every).unwrap().id, "flux3-klein", "{gigabytes} GB");
     }
@@ -419,7 +419,7 @@ fn a_sets_full_size_counts_each_chosen_file_once_and_keeps_the_remaining_downloa
     let member_files: Vec<_> = empty.families.iter().filter(|family| members.contains(&family.id))
         .flat_map(|family| family.files.iter().cloned()).collect();
     let unique: HashMap<_, _> = member_files.iter().map(|file| (file.id.as_str(), file.bytes)).collect();
-    assert_eq!(unique.len(), 6);
+    assert_eq!(unique.len(), 8);
     assert!(member_files.len() > unique.len(), "the encoder, projector and decoders must be shared");
     let total: u64 = unique.values().sum();
     let install = sets::plan(&member_files, None, false);
@@ -436,7 +436,7 @@ fn a_sets_full_size_counts_each_chosen_file_once_and_keeps_the_remaining_downloa
 
     let ids: Vec<_> = install.ids.iter().map(String::as_str).collect();
     let installed = main_set(view(&Lengths::with(doc, &ids)));
-    assert_eq!((installed.total_bytes, installed.missing_bytes, installed.files_on_disk), (Some(total), 0, 6));
+    assert_eq!((installed.total_bytes, installed.missing_bytes, installed.files_on_disk), (Some(total), 0, 8));
     assert!(installed.complete);
     assert_eq!(serde_json::to_value(&installed).unwrap().get("unrecognised_text"), Some(&serde_json::Value::Null));
 
@@ -447,7 +447,7 @@ fn a_sets_full_size_counts_each_chosen_file_once_and_keeps_the_remaining_downloa
     wrong_hash.1.insert(file.dest.clone(), "0".repeat(64));
     for disk in [&wrong_length, &wrong_hash] {
         let blocked = main_set(view(disk));
-        assert_eq!((blocked.total_bytes, blocked.missing_bytes, blocked.files_on_disk), (Some(total), 0, 6));
+        assert_eq!((blocked.total_bytes, blocked.missing_bytes, blocked.files_on_disk), (Some(total), 0, 8));
         let message = t!("families-unrecognised-file", files = file.dest.clone());
         assert_eq!(serde_json::to_value(&blocked).unwrap()["unrecognised_text"].as_str(), Some(message.as_str()));
     }
@@ -472,15 +472,15 @@ fn a_set_that_will_not_run_is_never_the_one_recommended_and_says_why() {
     let set = |id: &str| overview.sets.iter().find(|set| set.id == id).unwrap();
     assert_eq!((set("flux3-klein").compat.state, set("flux3-klein").compat.reason, set("flux3-klein").wont_run.len()), (State::Works, "works", 0));
     let main = set("qwen-image-21");
-    assert_eq!((main.compat.state, main.compat.reason, main.recommended), (State::InstallsWontRun, "family_not_enabled", false));
-    assert_eq!(main.wont_run, ["qwen-image-21-turbo", "qwen-image-21"]);
+    assert_eq!((main.compat.state, main.compat.reason, main.recommended), (State::InstallsWontRun, "needs_engine_update", false));
+    assert_eq!(main.wont_run, ["qwen-image-21-turbo", "qwen-image-21", "qwen-image-21-uncensored"]);
     assert!(main.compat.text.contains("Qwen-Image 2.1"), "{}", main.compat.text);
     for set in &overview.sets {
         assert_eq!(set.recommended, overview.recommended_set.as_deref() == Some(set.id.as_str()));
         assert!(!set.recommended || set.compat.state == State::Works, "{}", set.id);
     }
     let half = super::view::overview(store().current(), Default::default(), 24 * GIB, &nothing, &half, &|_| None);
-    assert_eq!(half.sets.iter().find(|set| set.id == "qwen-image-21").unwrap().wont_run, ["qwen-image-21"]);
+    assert_eq!(half.sets.iter().find(|set| set.id == "qwen-image-21").unwrap().wont_run, ["qwen-image-21", "qwen-image-21-uncensored"]);
     assert_eq!(half.recommended_set, None);
 }
 
@@ -607,7 +607,13 @@ fn compatibility_has_three_honest_states() {
     };
     assert_eq!(of("style.safetensors", Kind::Lora, Some("krea2-turbo")), (State::Works, "works"));
     assert_eq!(of("style.safetensors", Kind::Lora, Some("flux3-klein")), (State::InstallsWontRun, "lora_not_enabled"));
-    assert_eq!(of("style.safetensors", Kind::Lora, Some("qwen-image-21")), (State::InstallsWontRun, "family_not_enabled"));
+    let mut unenabled_doc = doc.clone();
+    for id in ["qwen-image-21", "ideogram4"] {
+        if let Some(f) = unenabled_doc.families.iter_mut().find(|f| f.id == id) {
+            f.recipe = None;
+        }
+    }
+    assert_eq!(of_file(&unenabled_doc, "style.safetensors", Kind::Lora, Some("qwen-image-21"), &runs).reason, "family_not_enabled");
     assert_eq!(of("sdxl_style.safetensors", Kind::Lora, None), (State::InstallsWontRun, "no_recipe"));
     assert_eq!(of("sdxl_style.safetensors", Kind::Lora, Some("sdxl")), (State::InstallsWontRun, "no_recipe"));
     assert_eq!(of("model-00001-of-00003.gguf", Kind::Checkpoint, Some("flux3-klein")), (State::NotSupported, "multipart_gguf"));
@@ -619,7 +625,7 @@ fn compatibility_has_three_honest_states() {
         (compat.state, compat.reason)
     };
     assert_eq!(family("flux3-klein"), (State::Works, "works"));
-    assert_eq!(family("ideogram4"), (State::InstallsWontRun, "family_not_enabled"));
+    assert_eq!(of_family(unenabled_doc.family("ideogram4").unwrap(), &runs).reason, "family_not_enabled");
     assert_eq!(family("krea2-raw"), (State::InstallsWontRun, "no_set"));
     // a family the catalogue brings with its recipe: one this program cannot read says the program needs an update,
     // one the engine does not run yet says the engine does
@@ -797,7 +803,11 @@ fn one_signed_catalogue_refresh_updates_engine_and_model_pins_on_this_program() 
             .map(|build| (build.component, build.version))
             .collect();
         builds.sort_unstable();
-        assert_eq!(builds, [("sd-engine-cpu", compatible), ("sd-engine-cuda12", compatible), ("sd-engine-vulkan", compatible)]);
+        if cfg!(target_os = "macos") {
+            assert_eq!(builds, [("sd-engine-metal", compatible)]);
+        } else {
+            assert_eq!(builds, [("sd-engine-cpu", compatible), ("sd-engine-cuda12", compatible), ("sd-engine-cuda13", compatible), ("sd-engine-vulkan", compatible)]);
+        }
         assert!(catalogue.accepted.contains(&(engine, old_engine.version.as_str())));
         assert!(catalogue.accepted.contains(&(engine, compatible)));
         assert!(!catalogue.accepted.contains(&(engine, incompatible)));
@@ -842,7 +852,7 @@ fn each_kind_of_computing_comes_from_the_newest_release_that_has_it_and_a_docume
     assert_eq!(store.take(&text, crate::families::test_signature(text.as_bytes()).as_bytes()), Ok(Taken::Newer));
     let mut builds: Vec<(&str, &str)> = store.current().builds.iter().map(|build| (build.component, build.version)).collect();
     builds.sort_unstable();
-    assert_eq!(builds, [("sd-engine-cpu", shipped.as_str()), ("sd-engine-cuda12", "c0ffee1"), ("sd-engine-vulkan", shipped.as_str())]);
+    assert_eq!(builds, [("sd-engine-cpu", shipped.as_str()), ("sd-engine-cuda12", "c0ffee1"), ("sd-engine-cuda13", shipped.as_str()), ("sd-engine-vulkan", shipped.as_str())]);
     assert!(store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, "c0ffee1")) && store.current().accepted.contains(&(art_engine_sdcpp::ENGINE_ID, shipped.as_str())));
 
     // a document that leaves this platform no build of the engine is refused, and the one in use stays (where the

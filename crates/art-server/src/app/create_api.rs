@@ -139,6 +139,8 @@ pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): J
         }
     }
     let prompt = recipe.prompt.clone();
+    // Free local VLM VRAM before queuing diffusion generation.
+    state.assistant.stop().await;
     let task = match create::submit_in(&deps(&state), recipe, project.clone(), first).await {
         Ok(task) => task,
         Err(error) => return refused(&error),

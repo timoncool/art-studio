@@ -7,6 +7,7 @@ import {
 import { isPaletteOpen } from "../../lib/keyStore";
 import { modalOpen } from "../../lib/modal";
 import { pageZoom } from "../../lib/uiScale";
+import { Tip } from "../Hint";
 import type { MenuItemId } from "./feedLogic";
 import { useFeed } from "./feedStore";
 import { LaunchMenuItems } from "./LaunchParts";
@@ -18,12 +19,17 @@ const ICONS: Record<MenuItemId, LucideIcon> = {
   similar: Shuffle, prompt: TextCursorInput, promptOnly: Quote, seed: Hash, size: Ruler, compare: Columns2, gallery: Search, open: ZoomIn, download: Download, remove: Trash2,
 };
 
-/** The groups of a picture's menu: Continue, Use as, Repeat, the rest. Where unavailable items are hidden, a group with none left goes too. */
+const UNFINISHED_REASONS = new Set(["create.soon", "create.feed.stage5", "create.feed.stage6"]);
+
+/** The groups of a picture's menu: Continue, Use as, Repeat, the rest. Unfinished stubs are hidden; where unavailable items are hidden, a group with none left goes too. */
 function MenuGroups({ work, hideOff, done, repeat }: { work: string; hideOff: boolean; done: () => void; repeat?: ReactNode }) {
   const { t } = useTranslation();
   return (
     <>
-      {menuOf(work).map((group) => ({ ...group, items: hideOff ? group.items.filter((item) => item.enabled) : group.items })).filter((group) => group.items.length > 0).map((group) => (
+      {menuOf(work).map((group) => ({
+        ...group,
+        items: group.items.filter((item) => (!item.reason || !UNFINISHED_REASONS.has(item.reason)) && (!hideOff || item.enabled)),
+      })).filter((group) => group.items.length > 0).map((group) => (
         <div key={group.id} role="group" aria-label={t(`create.feed.group.${group.id}`)} className="cr-mgroup">
           <span className="cr-mkick">{t(`create.feed.group.${group.id}`)}</span>
           {group.items.map((item) => {
@@ -53,7 +59,9 @@ export default function PictureMenu({ work }: { work: string }) {
   const { open, setOpen, box, trigger } = useMenu();
   return (
     <div className="cr-more" ref={box}>
-      <button type="button" ref={trigger} className="cr-icon" title={t("create.more")} aria-label={t("create.more")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Ellipsis size={16} /></button>
+      <Tip text={t("create.more")}>
+        <button type="button" ref={trigger} className="cr-icon" aria-label={t("create.more")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Ellipsis size={16} /></button>
+      </Tip>
       {open && (
         <div className="cr-menu" role="menu">
           <MenuGroups work={work} hideOff={false} done={() => setOpen(false)} repeat={<LaunchMenuItems work={work} onPick={() => setOpen(false)} />} />

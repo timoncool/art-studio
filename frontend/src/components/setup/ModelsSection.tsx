@@ -54,7 +54,7 @@ export default function ModelsSection() {
   };
   const browseBtn = (id: string) => (
     <button onClick={() => browseId(id)} disabled={!!prog} title={t("settings.browseFolder")}
-      className="shrink-0 inline-flex items-center px-1.5 py-1 rounded-md border border-[var(--color-border)] text-[var(--color-muted)] hover:border-[var(--color-accent)] hover:text-[var(--color-text)] disabled:opacity-40">
+      className="shrink-0 inline-flex items-center justify-center min-h-6 min-w-6 px-1.5 py-1 rounded-md border border-[var(--color-border)] text-[var(--color-muted)] hover:border-[var(--color-accent)] hover:text-[var(--color-text)] disabled:opacity-40">
       <FolderDown size={12} />
     </button>
   );
@@ -62,6 +62,7 @@ export default function ModelsSection() {
   if (!status) return <div className="mono text-[11px] text-[var(--color-muted)]">{statusErr ?? "…"}</div>;
 
   const rowView = (c: SetupComponent) => {
+    if (c.delivery === "external") return null;
     const pct = partPct(c.id);
     const active = pct != null;
     return (

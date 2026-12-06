@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Frame, GraduationCap, ImageUp, Maximize2, Mic, Pin, TriangleAlert, Workflow, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, Box, Images, Pin, Sparkles, TriangleAlert, Workflow, X, type LucideIcon } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { api, SELECTION_CHANGED, slot } from "../../lib/api";
 import { codedText } from "../../lib/errorText";
@@ -13,6 +13,7 @@ import { useFeed } from "../create/feedStore";
 import { ProblemList, RouteLine } from "../create/LaunchButton";
 import PromptBlock from "../create/prompt/PromptBlock";
 import ReferencesHost, { ReferenceButton } from "../create/sections/references/Host";
+import VoiceMicButton from "../create/VoiceMicButton";
 import { useLaunch } from "../create/useLaunch";
 import { usePlanAsk } from "../create/usePlanAsk";
 import { continueCards, modeKicker, ringOf } from "../projects/projectsLogic";
@@ -30,13 +31,12 @@ const SAMPLES = ["e1", "e2", "e3"] as const;
 const SAMPLE_PICTURES = import.meta.glob<string>("../../assets/samples/*.webp", { eager: true, query: "?url", import: "default" });
 const pictureOf = (id: string): string | undefined => SAMPLE_PICTURES[`../../assets/samples/${id}.webp`];
 
-type Start = { id: "edit" | "upscale" | "scenario" | "dataset" | "canvas"; Icon: LucideIcon; to: Section | null };
+type Start = { id: Section; Icon: LucideIcon };
 const STARTS: Start[] = [
-  { id: "edit", Icon: ImageUp, to: null },
-  { id: "upscale", Icon: Maximize2, to: null },
-  { id: "scenario", Icon: Workflow, to: "scenarios" },
-  { id: "dataset", Icon: GraduationCap, to: "training" },
-  { id: "canvas", Icon: Frame, to: null },
+  { id: "create", Icon: Sparkles },
+  { id: "models", Icon: Box },
+  { id: "library", Icon: Images },
+  { id: "scenarios", Icon: Workflow },
 ];
 
 function ContinueCard({ project, first }: { project: ProjectSummary; first: boolean }) {
@@ -178,7 +178,7 @@ function HomeStart() {
           } }} />
           <div className="cr-row">
             <ReferenceButton />
-            <button type="button" className="cr-icon" disabled title={t("create.soon")} aria-label={t("create.dictation")}><Mic size={16} /></button>
+            <VoiceMicButton onText={(spoken) => set({ prompt: prompt.trim() ? `${prompt.trim()} ${spoken}` : spoken })} />
             <span className="cr-grow" />
             <button ref={launchButton} type="button" className={`cr-main${launch.stops.length ? " off" : ""}`} disabled={starting || submitting} aria-label={launch.name}
               aria-expanded={launch.stops.length ? launch.listOpen : undefined} onClick={(event) => void go(event.shiftKey)}>
@@ -189,13 +189,12 @@ function HomeStart() {
         </div>
         <div className="hm-starts">
           <span className="hm-starts-label">{t("home.startWith")}</span>
-          {STARTS.map(({ id, Icon, to }) => (
-            <button key={id} type="button" className="cr-chip" disabled={!to} title={to ? undefined : t("home.start.later")} onClick={() => { if (to) setSection(to); }}>
-              <Icon size={15} />{t(`home.start.${id}`)}
+          {STARTS.map(({ id, Icon }) => (
+            <button key={id} type="button" className="cr-chip" onClick={() => setSection(id)}>
+              <Icon size={15} />{t(`rail.${id}`)}
             </button>
           ))}
         </div>
-        <p className="hm-starts-why">{t("home.start.later")}</p>
         {noModels && <EmptyLibrary reason={models.find((card) => card.unavailable)?.unavailable?.detail ?? null} />}
         {listError && <div className="pj-fail" role="alert">{t("projects.listFailed", { detail: listError })} <button type="button" className="pj-link" onClick={() => void useProjects.getState().refresh()}>{t("projects.save.retry")}</button></div>}
         {cards.length > 0 && (

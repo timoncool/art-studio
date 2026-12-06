@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { conditional, requiredExportNames } from './check-sdcpp-abi-manifest.mjs';
+import { conditional, progressV2, requiredExportNames } from './check-sdcpp-abi-manifest.mjs';
 import { checkSdcppExports } from './check-sdcpp-exports.mjs';
+
+const fullExportNames = [...requiredExportNames, progressV2];
 
 const windows = names => ['Dump of file stable-diffusion.dll', '    ordinal hint RVA      name', '',
     ...names.map((name, index) => '          ' + (index + 1) + '   ' + index.toString(16) + ' 00001130 ' + name),
@@ -35,14 +37,14 @@ function runExportsCli(t, platform, engineReport, ggmlReport) {
 }
 
 test('accepts Windows dumpbin names and checks ggml only when supplied', () => {
-    assert.deepEqual(checkSdcppExports('windows', windows(requiredExportNames)), []);
-    assert.deepEqual(checkSdcppExports('windows', windows(requiredExportNames), windows([conditional])), []);
-    assert.deepEqual(checkSdcppExports('windows', windows(requiredExportNames), windows(['another_export'])),
+    assert.deepEqual(checkSdcppExports('windows', windows(fullExportNames)), []);
+    assert.deepEqual(checkSdcppExports('windows', windows(fullExportNames), windows([conditional])), []);
+    assert.deepEqual(checkSdcppExports('windows', windows(fullExportNames), windows(['another_export'])),
         ['Missing ggml export: ' + conditional]);
 });
 
 test('accepts dumpbin line endings and ignores aliases to other spellings', () => {
-    const report = windows(requiredExportNames).replace('sd_version', 'sd_version = _sd_version');
+    const report = windows(fullExportNames).replace('sd_version', 'sd_version = _sd_version');
     for (const separator of ['\r\n', '\n', '\r']) {
         assert.deepEqual(checkSdcppExports('windows', '\uFEFF' + report.replaceAll('\r\n', separator)), []);
     }
@@ -57,7 +59,7 @@ test('accepts dumpbin line endings and ignores aliases to other spellings', () =
 
 test('checks Linux dynamic definitions and handles default ELF versions', () => {
     const omit = 'sd_version';
-    const baseline = linux(requiredExportNames.filter(name => name !== omit));
+    const baseline = linux(fullExportNames.filter(name => name !== omit));
     // GNU nm -D rows with defined, non-default, and undefined ELF versions.
     const importsAndNonDefault = `                 U sd_version@SDCPP_1.0
 0000000000041250 T sd_version@SDCPP_1.1
@@ -71,7 +73,7 @@ ${importsAndNonDefault}
 
 test('requires a defined text row for each symbol in a mixed nm report', () => {
     const omit = 'sd_version';
-    const baseline = linux(requiredExportNames.filter(name => name !== omit));
+    const baseline = linux(fullExportNames.filter(name => name !== omit));
     for (const line of ['U sd_version', 'w sd_version', 'W sd_version', '00000000 U sd_version', '00000000 D sd_version']) {
         assert.deepEqual(checkSdcppExports('linux', baseline + '\n' + line), ['Missing engine export: ' + omit]);
     }
@@ -81,11 +83,11 @@ test('requires a defined text row for each symbol in a mixed nm report', () => {
 
 test('checks Mach-O nm names with a leading underscore', () => {
     const omit = 'sd_version';
-    const symbols = macos(requiredExportNames);
+    const symbols = macos(fullExportNames);
     assert.throws(() => checkSdcppExports('macos', 'engine (for architecture arm64):\n' + symbols +
         '\nengine (for architecture x86_64):\n' + symbols), /separate nm/);
-    assert.deepEqual(checkSdcppExports('macos', macos(requiredExportNames), macos([conditional])), []);
-    assert.deepEqual(checkSdcppExports('macos', macos(requiredExportNames.filter(name => name !== omit)) + '\n' + linux([omit])),
+    assert.deepEqual(checkSdcppExports('macos', macos(fullExportNames), macos([conditional])), []);
+    assert.deepEqual(checkSdcppExports('macos', macos(fullExportNames.filter(name => name !== omit)) + '\n' + linux([omit])),
         ['Missing engine export: ' + omit]);
 });
 
@@ -93,30 +95,30 @@ test('rejects unsupported platforms and malformed input', () => {
     assert.throws(() => checkSdcppExports('other', 'unrecognized'), /Unsupported platform: other\nUsage: .*<windows\|linux\|macos>/);
     assert.throws(() => checkSdcppExports('windows', 'unrecognized'), /dumpbin/);
     assert.throws(() => checkSdcppExports('linux', 'unrecognized'), /nm -D/);
-    assert.throws(() => checkSdcppExports('macos', linux(requiredExportNames)), /nm -gU/);
-    assert.throws(() => checkSdcppExports('linux', macos(requiredExportNames)), /nm -D/);
-    assert.throws(() => checkSdcppExports('linux', windows(requiredExportNames)), /nm -D/);
-    assert.throws(() => checkSdcppExports('linux', 'engine (for architecture arm64):\n' + linux(requiredExportNames)), /nm -D/);
-    assert.throws(() => checkSdcppExports('macos', 'engine.so.1:\n' + macos(requiredExportNames)), /nm -gU/);
-    assert.throws(() => checkSdcppExports('linux', linux(requiredExportNames) + '\ninvalid report'), /Invalid nm -D/);
-    assert.throws(() => checkSdcppExports('windows', windows(requiredExportNames) + '\n' + windows([conditional])),
+    assert.throws(() => checkSdcppExports('macos', linux(fullExportNames)), /nm -gU/);
+    assert.throws(() => checkSdcppExports('linux', macos(fullExportNames)), /nm -D/);
+    assert.throws(() => checkSdcppExports('linux', windows(fullExportNames)), /nm -D/);
+    assert.throws(() => checkSdcppExports('linux', 'engine (for architecture arm64):\n' + linux(fullExportNames)), /nm -D/);
+    assert.throws(() => checkSdcppExports('macos', 'engine.so.1:\n' + macos(fullExportNames)), /nm -gU/);
+    assert.throws(() => checkSdcppExports('linux', linux(fullExportNames) + '\ninvalid report'), /Invalid nm -D/);
+    assert.throws(() => checkSdcppExports('windows', windows(fullExportNames) + '\n' + windows([conditional])),
         /one dumpbin/);
 });
 
 test('CLI checks the engine and ggml files independently', t => {
     const missingEngineName = 'sd_version';
-    const complete = runExportsCli(t, 'linux', linux(requiredExportNames), linux([conditional]));
+    const complete = runExportsCli(t, 'linux', linux(fullExportNames), linux([conditional]));
     assert.equal(complete.status, 0, complete.stderr);
     assert.match(complete.stdout, /engine export names match/);
     assert.doesNotMatch(complete.stdout, /ggml export unverified/);
 
     const engineMissing = runExportsCli(t, 'linux',
-        linux(requiredExportNames.filter(name => name !== missingEngineName)), linux([conditional, missingEngineName]));
+        linux(fullExportNames.filter(name => name !== missingEngineName)), linux([conditional, missingEngineName]));
     assert.equal(engineMissing.status, 1);
     assert.equal(engineMissing.stderr.trim(), 'Missing engine export: ' + missingEngineName);
     assert.doesNotMatch(engineMissing.stdout, /engine export names match/);
 
-    const ggmlMissing = runExportsCli(t, 'linux', linux([...requiredExportNames, conditional]), linux([missingEngineName]));
+    const ggmlMissing = runExportsCli(t, 'linux', linux([...fullExportNames, conditional]), linux([missingEngineName]));
     assert.equal(ggmlMissing.status, 1);
     assert.equal(ggmlMissing.stderr.trim(), 'Missing ggml export: ' + conditional);
 });

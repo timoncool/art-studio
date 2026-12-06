@@ -25,7 +25,7 @@ export default function ModelList({ models, current, onPick }: { models: ModelCa
             <span className="cr-model-mark" />
             <span className="cr-model-text">
               <b>{card.name}</b>
-              <small className={lacks || view.failed ? "bad" : ""} title={view.cause}>{lacks ?? view.line}</small>
+              <small className={view.failed ? "bad" : ""} title={view.cause ?? lacks ?? undefined}>{view.line}</small>
             </span>
           </button>
           {view.running && <InstallBar pct={view.pct} />}

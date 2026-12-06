@@ -66,11 +66,23 @@ describe("About blocks", () => {
     expect(el.innerHTML).not.toMatch(/neuro-cartel|artgeneration|MiniMax|ACE-Step/i);
   });
 
-  it("support has exactly two keyboard-focusable links that open safely: the card and Boosty", async () => {
+  it("support has keyboard-focusable links that open safely: lava.top, card, Boosty and support page", async () => {
     const el = await show("en");
     const links = [...el.querySelectorAll("section")[2].querySelectorAll("a")];
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["https://dalink.to/nerual_dreming", "https://boosty.to/neuro_art"]);
-    expect(links.map((a) => a.textContent)).toEqual(["Donate by card", "Subscribe on Boosty"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      "https://app.lava.top/products/b2b5622d-76aa-4f3f-a551-863974877dc5/46fa7e6f-7a34-4c7c-b171-fab47d03eae0?currency=USD",
+      "https://app.lava.top/timoncool?tabId=subscriptions",
+      "https://dalink.to/nerual_dreming",
+      "https://boosty.to/neuro_art",
+      "https://timoncool.github.io/art-studio/donate.html?from=app&lang=en",
+    ]);
+    expect(links.map((a) => a.textContent)).toEqual([
+      "Donate on lava.top (any country)",
+      "Monthly on lava.top",
+      "Donate by card",
+      "Subscribe on Boosty",
+      "All ways & crypto",
+    ]);
     for (const link of links) {
       expect(link.tabIndex).toBe(0);
       link.focus();
@@ -89,7 +101,7 @@ describe("About blocks", () => {
       expect(el.textContent).not.toMatch(/\b(help|app|prefs)\.[a-zA-Z]+/);
       expect(el.querySelectorAll("code, [aria-expanded], button").length).toBe(0);
       expect(el.querySelectorAll("section").length).toBe(3);
-      expect(el.querySelectorAll("section")[2].querySelectorAll("a").length).toBe(2);
+      expect(el.querySelectorAll("section")[2].querySelectorAll("a").length).toBe(5);
     });
   }
 });

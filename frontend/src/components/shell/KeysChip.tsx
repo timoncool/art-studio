@@ -18,7 +18,7 @@ export default function KeysChip() {
   const items = (own.length > 0 ? own : fallback).map((def) => ({ id: def.id, key: showKey(keysIn(def, overrides)[0] ?? ""), name: actionName(t, def.id) }));
   return (
     <button type="button" onClick={openKeys} aria-label={`${t("keys.chip")}: ${t(`keys.area.${area}`)}`} title={t("keys.chipHint", { area: t(`keys.area.${area}`) })}
-      className="inline-flex items-center gap-2 whitespace-nowrap hover:text-[var(--color-text)] transition-colors">
+      className="inline-flex min-h-6 items-center gap-2 whitespace-nowrap hover:text-[var(--color-text)] transition-colors">
       <Keyboard size={12} aria-hidden="true" />
       <span>{t("keys.chip")}</span>
       {items.map((item) => <span key={item.id}><b className="font-normal text-[var(--color-text)]">{item.key}</b> {item.name}</span>)}

@@ -14,8 +14,8 @@ pub(crate) const PRODUCT: &str = "art-studio";
 
 /// Where a file of the catalogue may be written: `models/<one of these>/<name>`.
 const FOLDERS: &[&str] = &["image", "lora", "vae", "upscaler", "embedding", "aux"];
-/// What a file of the catalogue may be: weights, never a program.
-const EXTENSIONS: &[&str] = &["gguf", "safetensors", "onnx"];
+/// What a file of the catalogue may be: weights or tokenizer JSON, never a program.
+const EXTENSIONS: &[&str] = &["gguf", "safetensors", "onnx", "json"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Doc {
@@ -46,6 +46,7 @@ pub(crate) enum PartRole {
     Vae,
     PreviewDecoder,
     Connector,
+    Tokenizer,
     Lora,
 }
 

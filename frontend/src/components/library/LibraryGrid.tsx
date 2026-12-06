@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { Fragment, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { art, type WorkSummary } from "../../lib/art";
 import { interceptEscape } from "../../lib/escape";
@@ -22,8 +22,30 @@ type LibraryGridProps = {
   titleOf: (work: WorkSummary) => string;
   pickLabel: (title: string) => string;
   locale: string;
+  groupByDate?: boolean;
   onFirstUp: () => void;
 };
+
+function dayKeyOf(createdAt: number): string {
+  const date = new Date(createdAt > 1e12 ? createdAt : createdAt * 1000);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function dateHeadingOf(createdAt: number, locale: string): string {
+  const date = new Date(createdAt > 1e12 ? createdAt : createdAt * 1000);
+  const now = new Date();
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((startOfDay(date) - startOfDay(now)) / 86_400_000);
+  if (diffDays === 0 || diffDays === -1) {
+    const label = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(diffDays, "day");
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "long",
+    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  }).format(date);
+}
 
 type Point = { x: number; y: number };
 type MarqueeSnapshot = { style: CSSProperties | null; hits: string[] };
@@ -129,7 +151,7 @@ function columnCount(grid: HTMLDivElement) {
 }
 
 export default function LibraryGrid({
-  works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, onFirstUp,
+  works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, groupByDate = false, onFirstUp,
 }: LibraryGridProps) {
   const { t: translate } = useTranslation();
   const t = translate as typeof translate & ((key: StackKey, options: {
@@ -359,60 +381,70 @@ export default function LibraryGrid({
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedControl.current = null;
       }}>
-      {visible.map(({ work, key }) => {
-        const { id } = work;
-        const title = titleOf(work);
-        const dimensionId = `${dimensions}-${encodeURIComponent(id)}`;
-        const checked = selected.has(id);
-        const tabIndex = active?.key === key ? 0 : -1;
-        const stack = representatives.get(id);
-        const collapsed = collapsedStacks.has(id);
-        const controls = stack && <LibraryGrouped representative={work} title={title} thumbWidth={thumbWidth}
-          expandLabel={t("library.stacks.expand", {
-            count: stack.count, number: number.format(stack.count), defaultValue: "Expand stack ({{number}} works)",
-          })}
-          disbandLabel={t("library.stacks.disband", { defaultValue: "Disband stack" })}
-          tabIndex={tabIndex} onExpand={collapsed ? () => changeStack(stack.id, id, "expanded") : undefined}
-          onDisband={() => changeStack(stack.id, id, "disbanded")} />;
-        if (collapsed) {
-          return <div key={key} className="lb-cell" role="listitem" data-grid-work={id}
-            onFocus={(event) => onCellFocus(event, key)}>{controls}</div>;
-        }
-        return (
-          <div key={key} className="lb-cell" role="listitem" data-grid-work={id} data-selected={checked}
-            onFocus={(event) => onCellFocus(event, key)}
-            onPointerDown={(event) => {
-              pointerStart.current = event.shiftKey ? { from: active?.work.id ?? null, ctrl: event.ctrlKey || event.metaKey } : null;
-            }}
-            onPointerCancel={() => { pointerStart.current = null; }}>
-            <button type="button" className="lb-tile" data-work-id={id} title={title} tabIndex={tabIndex}
-              aria-label={title} aria-describedby={dimensionId}
-              onClick={(event) => {
-                const from = pointerStart.current?.from ?? active?.work.id ?? null;
-                pointerStart.current = null;
-                const ctrl = event.ctrlKey || event.metaKey;
-                if (ctrl || event.shiftKey) onSelection(pick(selection, order, id, { ctrl, shift: event.shiftKey }, from));
-                else onOpen(id, event.currentTarget);
-              }}>
-              <img src={art.thumbUrl(id, thumbWidth)} width={work.width} height={work.height} alt="" loading="lazy" />
-              <span id={dimensionId} className="lb-tile-size">{`${number.format(work.width)} × ${number.format(work.height)}`}</span>
-            </button>
-            <label className="lb-pick">
-              <input type="checkbox" aria-label={pickLabel(title)} checked={checked} tabIndex={tabIndex}
-                onChange={(event) => {
-                  const start = pointerStart.current;
-                  pointerStart.current = null;
-                  const native = event.nativeEvent;
-                  if (start || (native instanceof MouseEvent && native.shiftKey)) {
-                    const ctrl = start?.ctrl ?? (native instanceof MouseEvent && (native.ctrlKey || native.metaKey));
-                    onSelection(pick(selection, order, id, { ctrl, shift: true }, start?.from ?? active?.work.id ?? null));
-                  } else onSelection(toggle(selection, order, id));
-                }} />
-            </label>
-            {controls}
-          </div>
-        );
-      })}
+      {visible.map(({ work, key }, index) => {
+        const day = groupByDate && work.created_at > 0 ? dayKeyOf(work.created_at) : null;
+        const prev = index > 0 ? visible[index - 1].work : null;
+        const prevDay = prev && groupByDate && prev.created_at > 0 ? dayKeyOf(prev.created_at) : null;
+        const showDay = day !== null && day !== prevDay;
+          const { id } = work;
+          const title = titleOf(work);
+          const dimensionId = `${dimensions}-${encodeURIComponent(id)}`;
+          const checked = selected.has(id);
+          const tabIndex = active?.key === key ? 0 : -1;
+          const stack = representatives.get(id);
+          const collapsed = collapsedStacks.has(id);
+          const controls = stack && <LibraryGrouped representative={work} title={title} thumbWidth={thumbWidth}
+            expandLabel={t("library.stacks.expand", {
+              count: stack.count, number: number.format(stack.count), defaultValue: "Expand stack ({{number}} works)",
+            })}
+            disbandLabel={t("library.stacks.disband", { defaultValue: "Disband stack" })}
+            tabIndex={tabIndex} onExpand={collapsed ? () => changeStack(stack.id, id, "expanded") : undefined}
+            onDisband={() => changeStack(stack.id, id, "disbanded")} />;
+          const heading = showDay ? <div key={`day-${day}`} className="lb-date-head" role="presentation">{dateHeadingOf(work.created_at, locale)}</div> : null;
+          if (collapsed) {
+            return (
+              <Fragment key={key}>{heading}<div className="lb-cell" role="listitem" data-grid-work={id}
+                onFocus={(event) => onCellFocus(event, key)}>{controls}</div></Fragment>
+            );
+          }
+          return (
+            <Fragment key={key}>
+              {heading}
+              <div className="lb-cell" role="listitem" data-grid-work={id} data-selected={checked}
+                onFocus={(event) => onCellFocus(event, key)}
+                onPointerDown={(event) => {
+                  pointerStart.current = event.shiftKey ? { from: active?.work.id ?? null, ctrl: event.ctrlKey || event.metaKey } : null;
+                }}
+                onPointerCancel={() => { pointerStart.current = null; }}>
+                <button type="button" className="lb-tile" data-work-id={id} title={title} tabIndex={tabIndex}
+                  aria-label={title} aria-describedby={dimensionId}
+                  onClick={(event) => {
+                    const from = pointerStart.current?.from ?? active?.work.id ?? null;
+                    pointerStart.current = null;
+                    const ctrl = event.ctrlKey || event.metaKey;
+                    if (ctrl || event.shiftKey) onSelection(pick(selection, order, id, { ctrl, shift: event.shiftKey }, from));
+                    else onOpen(id, event.currentTarget);
+                  }}>
+                  <img src={art.thumbUrl(id, thumbWidth)} width={work.width} height={work.height} alt="" loading="lazy" />
+                  <span id={dimensionId} className="lb-tile-size">{`${number.format(work.width)} × ${number.format(work.height)}`}</span>
+                </button>
+                <label className="lb-pick">
+                  <input type="checkbox" aria-label={pickLabel(title)} checked={checked} tabIndex={tabIndex}
+                    onChange={(event) => {
+                      const start = pointerStart.current;
+                      pointerStart.current = null;
+                      const native = event.nativeEvent;
+                      if (start || (native instanceof MouseEvent && native.shiftKey)) {
+                        const ctrl = start?.ctrl ?? (native instanceof MouseEvent && (native.ctrlKey || native.metaKey));
+                        onSelection(pick(selection, order, id, { ctrl, shift: true }, start?.from ?? active?.work.id ?? null));
+                      } else onSelection(toggle(selection, order, id));
+                    }} />
+                </label>
+                {controls}
+              </div>
+            </Fragment>
+          );
+        })}
     </div>
   );
 

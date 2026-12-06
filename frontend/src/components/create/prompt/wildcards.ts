@@ -94,6 +94,7 @@ type State = {
   undoRemove: () => Promise<void>;
   dismiss: () => void;
   importFrom: (path: string, conflict: ImportConflict) => Promise<void>;
+  importUrl: (url: string, conflict: ImportConflict) => Promise<void>;
 };
 
 /** Whether the editor holds typing that is not saved. */
@@ -245,6 +246,19 @@ export const useWildcards = create<State>((set, get) => ({
     set({ importing: true, report: null, importError: null });
     try {
       set({ report: await art.importWildcards(path.trim(), conflict) });
+      useVariants.getState().retry();
+      await get().load();
+    } catch (problem) {
+      set({ importError: faultOf(problem) });
+    } finally {
+      set({ importing: false });
+    }
+  },
+  importUrl: async (url, conflict) => {
+    if (get().importing) return;
+    set({ importing: true, report: null, importError: null });
+    try {
+      set({ report: await art.importWildcards({ url: url.trim() }, conflict) });
       useVariants.getState().retry();
       await get().load();
     } catch (problem) {

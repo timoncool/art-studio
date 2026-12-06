@@ -244,6 +244,9 @@ impl Wildcards {
         let mut found: Vec<(PathBuf, String)> = Vec::new();
         let mut report = Imported::default();
         if meta.is_file() {
+            if source.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("zip")) {
+                return self.import_zip(source, conflict);
+            }
             if !import::is_importable(source) {
                 return Err(PromptError::ImportNothing(shown));
             }
@@ -290,6 +293,85 @@ impl Wildcards {
             }
         }
         Ok(report)
+    }
+
+    fn import_zip(&self, source: &Path, conflict: Conflict) -> Result<Imported, PromptError> {
+        const MAX_FILES: usize = 2000;
+        const MAX_TOTAL_BYTES: u64 = 100 * 1024 * 1024;
+        let file = std::fs::File::open(source).map_err(|error| io(source, error))?;
+        let mut archive = zip::ZipArchive::new(file).map_err(|error| PromptError::ImportFile {
+            file: source.display().to_string(),
+            fault: super::error::FileFault::Read(error.to_string()),
+        })?;
+        let temp = tempfile::tempdir().map_err(|error| io(source, error))?;
+        let mut extracted_files = 0usize;
+        let mut extracted_bytes = 0u64;
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).map_err(|error| PromptError::ImportFile {
+                file: source.display().to_string(),
+                fault: super::error::FileFault::Read(error.to_string()),
+            })?;
+            let Some(enclosed) = entry.enclosed_name() else {
+                return Err(PromptError::ImportFile {
+                    file: source.display().to_string(),
+                    fault: super::error::FileFault::Read("unsafe path inside zip archive".into()),
+                });
+            };
+            let first = enclosed.components().next().and_then(|c| c.as_os_str().to_str());
+            if first == Some("__MACOSX") || entry.is_dir() {
+                continue;
+            }
+            extracted_files += 1;
+            if extracted_files > MAX_FILES {
+                return Err(PromptError::ImportFile {
+                    file: source.display().to_string(),
+                    fault: super::error::FileFault::Read(format!("too many files in zip (>{MAX_FILES})")),
+                });
+            }
+            let out_path = temp.path().join(&enclosed);
+            if let Some(parent) = out_path.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| io(parent, error))?;
+            }
+            let mut out = std::fs::File::create(&out_path).map_err(|error| io(&out_path, error))?;
+            let mut buf = [0u8; 8192];
+            loop {
+                let n = std::io::Read::read(&mut entry, &mut buf).map_err(|error| io(&out_path, error))?;
+                if n == 0 {
+                    break;
+                }
+                extracted_bytes = extracted_bytes.saturating_add(n as u64);
+                if extracted_bytes > MAX_TOTAL_BYTES {
+                    return Err(PromptError::ImportFile {
+                        file: source.display().to_string(),
+                        fault: super::error::FileFault::Read("zip contents exceed 100 MB".into()),
+                    });
+                }
+                std::io::Write::write_all(&mut out, &buf[..n]).map_err(|error| io(&out_path, error))?;
+            }
+        }
+        let mut root = temp.path().to_path_buf();
+        for _ in 0..2 {
+            let entries: Vec<PathBuf> = std::fs::read_dir(&root)
+                .map_err(|error| io(&root, error))?
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| !p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.')))
+                .collect();
+            let has_importable = entries.iter().any(|p| p.is_file() && import::is_importable(p));
+            let dirs: Vec<PathBuf> = entries.iter().filter(|p| p.is_dir()).cloned().collect();
+            if !has_importable && dirs.len() == 1 {
+                root = dirs[0].clone();
+            } else if !has_importable {
+                if let Some(wc) = dirs.iter().find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case("wildcards"))) {
+                    root = wc.clone();
+                } else {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        self.import(&root, conflict)
     }
 
     fn take(&self, raw: &str, values: &[String], conflict: Conflict, report: &mut Imported) -> Result<(), PromptError> {
@@ -482,5 +564,41 @@ mod tests {
         let both = store.import(&from, Conflict::KeepBoth).unwrap();
         assert_eq!(both.renamed, [Renamed { from: "cats".into(), to: "cats-3".into() }]);
         assert_eq!((store.get("cats").unwrap().values, store.get("cats-2").unwrap().values), (strings(&["new"]), strings(&["third"])));
+    }
+
+    #[test]
+    fn imports_wildcards_from_zip_and_rejects_zip_slip() {
+        use std::io::Write;
+        let root = tempfile::tempdir().unwrap();
+        let (store, _) = store(root.path());
+        let zip_path = root.path().join("pack.zip");
+        {
+            let file = std::fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("repo-main/wildcards/hair.txt", opts).unwrap();
+            zw.write_all(b"blonde\nredhead\n").unwrap();
+            zw.start_file("repo-main/wildcards/scenes/mood.txt", opts).unwrap();
+            zw.write_all(b"cozy\ndramatic\n").unwrap();
+            zw.finish().unwrap();
+        }
+        let report = store.import(&zip_path, Conflict::Skip).unwrap();
+        let mut created = report.created.clone();
+        created.sort();
+        assert_eq!(created, ["hair", "scenes/mood"]);
+        assert_eq!(store.get("hair").unwrap().values, ["blonde", "redhead"]);
+        assert_eq!(store.get("scenes/mood").unwrap().values, ["cozy", "dramatic"]);
+
+        let bad_zip = root.path().join("slip.zip");
+        {
+            let file = std::fs::File::create(&bad_zip).unwrap();
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("../evil.txt", opts).unwrap();
+            zw.write_all(b"nope\n").unwrap();
+            zw.finish().unwrap();
+        }
+        let err = store.import(&bad_zip, Conflict::Skip).unwrap_err();
+        assert_eq!(err.code(), "import_bad_file");
     }
 }

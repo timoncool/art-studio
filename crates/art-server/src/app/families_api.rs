@@ -608,7 +608,7 @@ mod selection_tests {
         assert!(row["parts"].as_array().unwrap().iter().any(|part| part["id"] == measured_encoder));
         assert_eq!(published_status(row), "published_match", "no local build is installed");
         let plan = &rows[1];
-        assert_eq!(plan["quant"], "Q5_K_S");
+        assert_eq!(plan["quant"], "Q5_K_M");
         assert_eq!(plan["configuration"], "plan");
         assert_eq!(published_status(plan), "unverified");
 

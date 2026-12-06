@@ -1,0 +1,23 @@
+export const STUDIO = {
+  id: 'art',
+  name: 'Art Studio',
+  repo: 'https://github.com/timoncool/art-studio',
+  site: 'https://timoncool.github.io/art-studio/',
+  updated: '2026-12-06',
+  hero: '01-create',
+  bento: [
+    { feature: 0, shot: '02-home' },
+    { feature: 1, shot: '03-models' },
+    { feature: 2, shot: '04-library' },
+    { feature: 3, shot: '05-canvas' },
+    { feature: 4, shot: '06-assistant' },
+    { feature: 5, shot: '07-settings' },
+  ],
+  arch:
+    "React UI ─┐\n" +
+    "          ├─ Art Studio.exe   (Tauri window + Rust/axum art-server)\n" +
+    "Rust axum ┘        │\n" +
+    "                   ├─ stable-diffusion.cpp   (C++/CUDA 13, CUDA 12, Vulkan, Metal, CPU)\n" +
+    "                   ├─ llama.cpp                (Built-in Qwen3.5-4B VLM + Agent MCP)\n" +
+    "                   └─ transcribe.cpp           (Local voice prompt dictation: Parakeet v3)",
+};

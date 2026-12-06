@@ -1,8 +1,8 @@
 use super::{files::*, jobs_api::*, pose_api, setup_api::*, ui_api::*};
 use super::{colour_api, documents_api};
 use crate::app::{
-    assets_api, catalog_api, cloud_policy, cloud_policy_api, control_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, pipelines_api, projects_api, prompts_api,
-    queue_api, region_api, secrets_api, service, studio_settings, text_fonts_api, text_mask_api, timings, tools, updates_api, upscale_api, vision_api,
+    assets_api, assistant_api, catalog_api, cloud_policy, cloud_policy_api, control_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, pipelines_api, projects_api, prompts_api,
+    queue_api, region_api, secrets_api, service, studio_settings, text_fonts_api, text_mask_api, timings, tools, updates_api, upscale_api, vision_api, voice_api,
 };
 use crate::{mcp, AppState};
 use axum::routing::{get, post};
@@ -177,6 +177,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/prompts/wildcards/one", get(prompts_api::wildcard_get).put(prompts_api::wildcard_put))
         .route("/prompts/wildcards/delete", post(prompts_api::wildcards_delete))
         .route("/prompts/wildcards/import", post(prompts_api::wildcards_import))
+        .route("/prompts/wildcards/civitai", get(prompts_api::wildcards_civitai_search))
         .route("/prompts/styles", get(prompts_api::styles_list).post(prompts_api::style_create))
         .route("/prompts/styles/import", post(prompts_api::styles_import))
         .route("/prompts/styles/export", get(prompts_api::styles_export))
@@ -204,20 +205,41 @@ pub fn build_router(state: AppState) -> Router {
         .route("/plugins/{id}/enable", post(super::plugins_api::enable))
         .route("/plugins/{id}/disable", post(super::plugins_api::disable))
         .route("/plugins/{id}/invoke", post(super::plugins_api::invoke))
+        .route("/assistant/status", get(assistant_api::status))
+        .route("/assistant/settings", axum::routing::put(assistant_api::update_settings))
+        .route("/assistant/download", post(assistant_api::start_download))
+        .route("/assistant/stop", post(assistant_api::stop_runtime))
+        .route("/voice/status", get(voice_api::status))
+        .route("/voice/start", post(voice_api::start))
+        .route("/voice/stop", post(voice_api::stop))
+        .route("/voice/cancel", post(voice_api::cancel))
+        .route("/voice/install", post(voice_api::install))
+        .route("/assistant/action", post(assistant_api::action))
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())
         .layer(axum::middleware::from_fn(tools::track))
         .layer(axum::middleware::from_fn_with_state(state.clone(), network_api::offline_guard))
         .merge(hub::router())
-        .with_state(state);
+        .with_state(state.clone());
     // counted before the MCP tools take the router, so an agent's calls count as the features they use
     let api = hub::track(api);
     let mcp_api = api.clone();
+    let chat_api = api.clone();
+    let chat_state = state;
     api.route("/mcp", post(mcp::handle).layer(
         tower::ServiceBuilder::new()
             .layer(axum::Extension(mcp_api))
             .layer(axum::extract::DefaultBodyLimit::max(documents_api::MCP_BODY_LIMIT)),
     ))
+        .route(
+            "/assistant/chat",
+            post(assistant_api::chat).layer(
+                tower::ServiceBuilder::new()
+                    .layer(axum::Extension(chat_state))
+                    .layer(axum::Extension(chat_api)),
+            ),
+        )
+        .route("/mcp/agent-llm", post(tools::agent_llm))
         .route("/mcp/status", get(tools::status))
         .route("/mcp/window", get(tools::window_events))
         .route(

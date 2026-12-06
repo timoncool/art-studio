@@ -152,12 +152,12 @@ describe("contextual help", () => {
     await mount(createElement(Hint, { text: description }));
     vi.spyOn(trigger(), "getBoundingClientRect").mockReturnValue(new DOMRect(306, 30, 12, 12));
     await focus(trigger());
-    expect(tooltip()?.style.width).toBe("280px");
+    expect(tooltip()?.style.maxWidth).toBe("280px");
 
     vi.stubGlobal("innerWidth", 240);
     await act(async () => window.dispatchEvent(new Event("resize")));
     expect(tooltip()?.textContent).toBe(description);
-    expect(tooltip()?.style.width).toBe("224px");
+    expect(tooltip()?.style.maxWidth).toBe("224px");
     expect(tooltip()?.style.left).toBe("8px");
   });
 });

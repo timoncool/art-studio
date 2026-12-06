@@ -1,0 +1,358 @@
+import { openSync, readFileSync, readSync, closeSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ORDER, STRINGS } from '../docs/site/strings.mjs';
+import { STUDIO } from '../docs/site/studio.mjs';
+
+const VERSION = JSON.parse(readFileSync(new URL('../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8')).version;
+const PACKAGES = [
+  { id: 'windows', file: `Art-Studio_${VERSION}_x64-setup.exe`, ends: '-setup.exe' },
+  { id: 'portable', file: `Art-Studio_${VERSION}_windows-x64-portable.zip`, ends: '-portable.zip' },
+  { id: 'macos', file: `Art-Studio_${VERSION}_aarch64.dmg`, ends: '_aarch64.dmg' },
+  { id: 'appimage', file: `Art-Studio-${VERSION}-linux-x86_64-experimental.AppImage`, ends: '.AppImage' },
+  { id: 'deb', file: `Art-Studio-${VERSION}-linux-amd64-experimental.deb`, ends: '.deb' },
+];
+
+const docs = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
+const css = readFileSync(join(docs, 'site', 'page.css'), 'utf8');
+const { name: NAME, repo: REPO, site: SITE } = STUDIO;
+const DONATE = Object.fromEntries(
+  ['donate.css', 'donate-lang.html', 'donate-body.html'].map((name) => [name, readFileSync(join(docs, 'site', name), 'utf8').trimEnd()]),
+);
+
+const FAMILY = [
+  ['art', 'Art Studio', 'https://timoncool.github.io/art-studio/'],
+  ['speech', 'Speech Studio', 'https://timoncool.github.io/speech-studio/'],
+  ['dub', 'Dub Studio', 'https://timoncool.github.io/dub-studio/'],
+];
+
+const escape = (text) =>
+  String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const file = (lang) => (lang === 'en' ? 'index.html' : `${lang}.html`);
+const pageUrl = (lang) => `${SITE}${lang === 'en' ? '' : file(lang)}`;
+const shot = (lang, name) => `screenshots/${lang}-${name}.webp`;
+
+function pictureSize(lang, name) {
+  const handle = openSync(join(docs, 'screenshots', `${lang}-${name}.webp`), 'r');
+  const head = Buffer.alloc(30);
+  readSync(handle, head, 0, 30, 0);
+  closeSync(handle);
+  const chunk = head.toString('ascii', 12, 16);
+  if (chunk === 'VP8X') return [1 + head.readUIntLE(24, 3), 1 + head.readUIntLE(27, 3)];
+  if (chunk === 'VP8L') {
+    const bits = head.readUInt32LE(21);
+    return [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1];
+  }
+  if (chunk === 'VP8 ') return [head.readUInt16LE(26) & 0x3fff, head.readUInt16LE(28) & 0x3fff];
+  throw new Error(`[ERROR] ${lang}-${name}.webp is not a WebP picture`);
+}
+
+const starsBadge = (alt) =>
+  `<img class="stars" src="https://img.shields.io/github/stars/${REPO.replace('https://github.com/', '')}?style=flat&amp;label=%E2%98%85&amp;color=3f3f46" alt="${alt}" height="20" />`;
+
+function firstSentence(text) {
+  const cjk = text.match(/^(.+?[。！？])/);
+  const latin = text.match(/^(.+?[.!?])(\s|$)/);
+  const cut = [cjk?.[1], latin?.[1]].filter(Boolean).sort((a, b) => a.length - b.length)[0];
+  return cut ?? text;
+}
+
+function page(lang) {
+  const s = STRINGS[lang];
+  for (const key of Object.keys(STRINGS.en)) {
+    if (!(key in s)) throw new Error(`[ERROR] ${lang} is missing "${key}"`);
+  }
+  const shotAlt = (name) => {
+    const found = s.shots.find(([id]) => id === name);
+    if (!found) throw new Error(`[ERROR] no screenshot ${name} in ${lang}`);
+    return found[1];
+  };
+
+  const alternates = [
+    ...ORDER.map((code) => `<link rel="alternate" hreflang="${code}" href="${pageUrl(code)}" />`),
+    `<link rel="alternate" hreflang="x-default" href="${pageUrl('en')}" />`,
+  ].join('\n');
+  const family = FAMILY.map(
+    ([id, label, url]) => `    <a href="${url}${lang === 'en' ? '' : file(lang)}"${id === STUDIO.id ? ' aria-current="page"' : ''}>${label}</a>`,
+  ).join('\n');
+  const nav = ORDER.map(
+    (code) => `      <a href="${file(code)}" hreflang="${code}"${code === lang ? ' aria-current="page"' : ''}>${escape(STRINGS[code].label)}</a>`,
+  ).join('\n');
+
+  const download = `<a class="btn primary" href="${REPO}/releases/latest">${escape(s.ctaDownload)}<small data-release>v${VERSION}</small></a>`;
+  const platforms = `<p class="platforms">${PACKAGES.map(
+    ({ id, file: name }) => `<a href="${REPO}/releases/latest/download/${name}" data-package="${id}">${escape(s.platforms[id])}</a>`,
+  ).join(' · ')}</p>`;
+
+  const tiles = STUDIO.bento
+    .map(({ feature, shot: name }) => {
+      const [title, body] = s.features[feature];
+      const [width, height] = pictureSize(lang, name);
+      return `      <article class="tile">
+        <h3>${escape(title)}</h3>
+        <figure class="shot"><img src="${shot(lang, name)}" alt="${escape(shotAlt(name))}" loading="lazy" width="${width}" height="${height}" /></figure>
+        <p>${escape(firstSentence(body))}</p>
+      </article>`;
+    })
+    .join('\n');
+
+  const shown = new Set([STUDIO.hero, ...STUDIO.bento.map((b) => b.shot)]);
+  const steps = s.steps.map(([head, text]) => `      <li><b>${escape(head)}</b><span>${escape(text)}</span></li>`).join('\n');
+  const privacy = s.privacy.map(([head, text]) => `      <div class="tile"><h3>${escape(head)}</h3><p>${escape(text)}</p></div>`).join('\n');
+  const faq = s.faq.map(([q, a]) => `    <details><summary>${escape(q)}</summary><div class="answer"><p>${escape(a)}</p></div></details>`).join('\n');
+
+  const ld = {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: NAME,
+    url: pageUrl(lang),
+    inLanguage: lang,
+    description: s.description,
+    applicationCategory: 'MultimediaApplication',
+    operatingSystem: 'Windows 10, Windows 11, macOS 13, Linux',
+    softwareVersion: VERSION,
+    downloadUrl: `${REPO}/releases/latest`,
+    isAccessibleForFree: true,
+    license: 'https://opensource.org/licenses/MIT',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    image: `${SITE}og-${lang}.jpg`,
+    screenshot: `${SITE}${shot(lang, STUDIO.hero)}`,
+    codeRepository: REPO,
+    dateModified: STUDIO.updated,
+  };
+
+  const [hw, hh] = pictureSize(lang, STUDIO.hero);
+
+  return `<!doctype html>
+<html lang="${lang}">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${escape(s.title)}</title>
+<meta name="description" content="${escape(s.description)}" />
+<link rel="canonical" href="${pageUrl(lang)}" />
+${alternates}
+<link rel="icon" type="image/png" href="favicon.png" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="${NAME}" />
+<meta property="og:title" content="${escape(s.title)}" />
+<meta property="og:description" content="${escape(s.description)}" />
+<meta property="og:url" content="${pageUrl(lang)}" />
+<meta property="og:locale" content="${lang}" />
+<meta property="og:image" content="${SITE}og-${lang}.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:image" content="${SITE}og-${lang}.jpg" />
+<link rel="preload" as="image" href="${shot(lang, STUDIO.hero)}" fetchpriority="high" />
+<script type="application/ld+json">${JSON.stringify(ld)}</script>
+<style>
+${css.trimEnd()}
+</style>
+</head>
+<body>
+<header>
+  <div class="utility"><div class="wrap utility-bar">
+    <nav class="family" aria-label="Studios">
+${family}
+    </nav>
+    <nav class="langs" aria-label="Language">
+${nav}
+    </nav>
+  </div></div>
+  <div class="wrap bar">
+    <img class="mark" src="favicon.png" alt="" width="30" height="30" />
+    <div class="name">${NAME}</div>
+    <a class="head-github" href="${REPO}">${escape(s.headHeadGithub)}${starsBadge('GitHub stars')}</a>
+    <a class="head-download" href="${REPO}/releases/latest">${escape(s.headDownload)}</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>${escape(s.heroTitle)}</h1>
+    <p class="lead">${escape(s.heroLead)}</p>
+    <div class="cta">
+      ${download}
+      <a class="btn" href="donate.html?lang=${lang}">${escape(s.ctaDonate)}</a>
+    </div>
+    ${platforms}
+    <p class="note">${escape(s.ctaNote)}</p>
+    <figure class="hero-shot"><img src="${shot(lang, STUDIO.hero)}" alt="${escape(shotAlt(STUDIO.hero))}" width="${hw}" height="${hh}" fetchpriority="high" /></figure>
+  </section>
+
+  <section id="features">
+    <h2>${escape(s.featuresTitle)}</h2>
+    <div class="bento">
+${tiles}
+    </div>
+  </section>
+
+  <section id="screenshots">
+    <h2>${escape(s.shotsTitle)}</h2>
+    <p class="sub">${escape(s.shotsSub)}</p>
+    <div class="gallery">
+${s.shots
+  .filter(([name]) => !shown.has(name))
+  .map(([name, caption]) => {
+    const [width, height] = pictureSize(lang, name);
+    return `      <figure><img src="${shot(lang, name)}" alt="${escape(caption)}" loading="lazy" width="${width}" height="${height}" /><figcaption>${escape(caption)}</figcaption></figure>`;
+  })
+  .join('\n')}
+    </div>
+  </section>
+
+  <section id="privacy">
+    <h2>${escape(s.privacyTitle)}</h2>
+    <p class="sub">${escape(s.privacySub)}</p>
+    <div class="bento">
+${privacy}
+    </div>
+  </section>
+
+  <section id="arch">
+    <h2>${escape(s.archTitle)}</h2>
+    <p class="sub">${escape(s.archSub)}</p>
+    <pre class="arch">${escape(STUDIO.arch)}</pre>
+  </section>
+
+  <section id="start">
+    <h2>${escape(s.startTitle)}</h2>
+    <ol class="steps">
+${steps}
+    </ol>
+    <div class="cta">${download}</div>
+  </section>
+
+  <section id="faq">
+    <h2>FAQ</h2>
+${faq}
+  </section>
+
+  <section id="author">
+    <h2>${escape(s.authorTitle)}</h2>
+    <p class="sub">${escape(s.authorSub)}</p>
+    <div class="pills">
+      <a class="pill" href="https://github.com/timoncool">GitHub · @timoncool</a>
+      <a class="pill" href="https://t.me/nerual_dreming">Telegram · @nerual_dreming</a>
+      <a class="pill" href="https://x.com/nerualdreming">X · @nerualdreming</a>
+      <a class="pill" href="https://t.me/neuroport">Telegram · @neuroport</a>
+      <a class="pill" href="https://artgeneration.me">ArtGeneration.me</a>
+      <a class="pill" href="donate.html?lang=${lang}">${escape(s.ctaDonate)}</a>
+    </div>
+  </section>
+
+  <footer>
+    <p>${escape(s.footerLicense)}</p>
+    <p><a href="${REPO}/blob/main/CHANGELOG.md">${escape(s.footerChanges)}</a> · <a href="${REPO}/issues">${escape(s.footerIssues)}</a> · ${escape(s.updated)} <time datetime="${STUDIO.updated}">${STUDIO.updated}</time></p>
+  </footer>
+</main>
+
+<div class="viewer" id="viewer" aria-hidden="true">
+  <button type="button" aria-label="Close">×</button>
+  <img id="viewer-image" alt="" />
+</div>
+<script>
+const viewer = document.getElementById('viewer');
+const viewerImage = document.getElementById('viewer-image');
+const closeViewer = () => { viewer.classList.remove('open'); viewer.setAttribute('aria-hidden', 'true'); };
+document.addEventListener('click', (event) => {
+  const image = event.target.closest('.hero-shot img, .tile img, .gallery img');
+  if (image) {
+    viewerImage.src = image.src;
+    viewerImage.alt = image.alt;
+    viewer.classList.add('open');
+    viewer.setAttribute('aria-hidden', 'false');
+    return;
+  }
+  if (event.target.closest('#viewer')) closeViewer();
+});
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape') closeViewer(); });
+fetch('https://api.github.com/repos/${REPO.replace('https://github.com/', '')}/releases/latest')
+  .then((response) => (response.ok ? response.json() : Promise.reject(new Error('GitHub answered ' + response.status))))
+  .then((release) => {
+    const installer = release.assets.find((asset) => asset.name.endsWith('-setup.exe'));
+    if (!installer) throw new Error('the latest release has no installer');
+    const label = release.tag_name + ' · ' + Math.round(installer.size / 1048576) + ' MB';
+    document.querySelectorAll('[data-release]').forEach((element) => { element.textContent = label; });
+    const ends = ${JSON.stringify(Object.fromEntries(PACKAGES.map(({ id, ends }) => [id, ends])))};
+    document.querySelectorAll('[data-package]').forEach((link) => {
+      const asset = release.assets.find((item) => item.name.endsWith(ends[link.dataset.package]));
+      link.href = asset ? asset.browser_download_url : release.html_url;
+    });
+  })
+  .catch((error) => console.warn('Latest release not read; the page shows the one it was built with:', error));
+</script>
+</body>
+</html>
+`;
+}
+
+function donatePage() {
+  const family = FAMILY.map(
+    ([id, label, url]) => `    <a href="${url}"${id === STUDIO.id ? ' aria-current="page"' : ''}>${label}</a>`,
+  ).join('\n');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Support the work · ${NAME}</title>
+<link rel="canonical" href="${SITE}donate.html" />
+<link rel="icon" type="image/png" href="favicon.png" />
+<style>
+${css.trimEnd()}
+.donate,.donate-lang{--bg2:var(--bg);--surface:var(--panel);--surface2:var(--panel-2);--line2:rgba(255,255,255,.14);--ink:var(--text);--body:#c4c4cc;--mut:var(--muted);--faint:#6b6b75;--accent-ink:var(--accent);--on-accent:#041019;--accent-soft:rgba(217,70,239,.12);--accent-line:rgba(217,70,239,.34);--r:16px;--r2:12px;--r3:8px;--fs-s:13px;--fs-m:15px;--btn:44px;--btn-s:36px;--maxw:900px;--ease:cubic-bezier(.33,1,.68,1);--font:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif}
+${DONATE['donate.css']}
+.donate .hero .apps{text-align:left}
+</style>
+</head>
+<body data-hub-app="${STUDIO.id}">
+<header>
+  <div class="utility"><div class="wrap utility-bar">
+    <nav class="family" aria-label="Studios">
+${family}
+    </nav>
+    <div class="donate-lang">
+${DONATE['donate-lang.html']}
+    </div>
+  </div></div>
+  <div class="wrap bar">
+    <img class="mark" src="favicon.png" alt="" width="30" height="30" />
+    <div class="name">${NAME}</div>
+    <a class="head-github" href="${REPO}">GitHub${starsBadge('GitHub stars')}</a>
+  </div>
+</header>
+
+<main class="wrap donate">
+${DONATE['donate-body.html']}
+</main>
+</body>
+</html>
+`;
+}
+
+for (const lang of ORDER) {
+  writeFileSync(join(docs, file(lang)), page(lang), 'utf8');
+  console.log(`[OK] docs/${file(lang)}`);
+}
+writeFileSync(join(docs, 'donate.html'), donatePage(), 'utf8');
+console.log('[OK] docs/donate.html');
+
+const links = [
+  ...ORDER.map((code) => `    <xhtml:link rel="alternate" hreflang="${code}" href="${pageUrl(code)}"/>`),
+  `    <xhtml:link rel="alternate" hreflang="x-default" href="${pageUrl('en')}"/>`,
+].join('\n');
+const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+${ORDER.map(
+  (code) => `  <url>
+    <loc>${pageUrl(code)}</loc>
+    <lastmod>${STUDIO.updated}</lastmod>
+${links}
+  </url>`,
+).join('\n')}
+</urlset>
+`;
+writeFileSync(join(docs, 'sitemap.xml'), sitemap, 'utf8');
+console.log('[OK] docs/sitemap.xml');

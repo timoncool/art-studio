@@ -1,10 +1,15 @@
+import type { ParseKeys } from "i18next";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, ChevronRight, Download, ExternalLink, RefreshCw, SlidersHorizontal, Star } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Download, ExternalLink, RefreshCw, SlidersHorizontal, Sparkles, Star } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { fmtBytes } from "../../lib/format";
+import { familyCoverUrl } from "../../lib/familyCovers";
 import { setSizes, type FamilyView, type Overview, type SelectionRow, type SetView, type Variant } from "../../lib/families";
 import { checkProgram, shellChanged, useUpdateCheck } from "../../lib/shell";
+import { useStore } from "../../store";
+import { useCreate } from "../create/createStore";
+import { askPromptFocus } from "../create/promptFocus";
 import { applySettings } from "./applySettings";
 import { catalogueLine, chosenVariant, engineBytes, engineNeed, engineOf, fitOf, formatText, leastGb, membersOf, quantMark, slotChoices, statusOf, usableCard, wantedOf, type StatusView } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
@@ -256,6 +261,109 @@ function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
   );
 }
 
+type SetCategory = "all" | "flagships" | "photo" | "text" | "edit" | "light";
+
+const SET_CATEGORIES = [
+  { id: "all", key: "models.sets.all" },
+  { id: "flagships", key: "models.sets.flagships" },
+  { id: "photo", key: "models.sets.photo" },
+  { id: "text", key: "models.sets.text" },
+  { id: "edit", key: "models.sets.edit" },
+  { id: "light", key: "models.sets.light" },
+] as const satisfies readonly { id: SetCategory; key: ParseKeys }[];
+
+const ROLE_KEY = {
+  main: "models.sets.flagships",
+  top: "models.sets.badgeTop",
+  photo: "models.sets.photo",
+  text: "models.sets.text",
+  composition: "models.sets.edit",
+  light: "models.sets.light",
+} as const satisfies Record<string, ParseKeys>;
+
+function matchesCategory(set: SetView, category: SetCategory): boolean {
+  switch (category) {
+    case "all": return true;
+    case "flagships": return set.role === "main" || set.role === "top" || set.role === "primary";
+    case "photo": return set.role === "photo";
+    case "text": return set.role === "text";
+    case "edit": return set.role === "composition";
+    case "light": return set.role === "light";
+  }
+}
+
+function SetShowcaseCard({ overview, set, expanded, onToggle }: {
+  overview: Overview;
+  set: SetView;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const { total } = setSizes(set);
+  const engine = useFamilies((s) => engineBytes(engineOf(overview, { set: set.id }, s.cards, s.components)));
+  const cards = useCreate((s) => s.models);
+  const setSection = useStore((s) => s.setSection);
+  const cover = familyCoverUrl(set.families[0], set.id);
+  const usableCard = cards.find((card) => !card.unavailable && set.families.includes(card.family));
+  const roleKey = set.role in ROLE_KEY ? ROLE_KEY[set.role as keyof typeof ROLE_KEY] : null;
+  const roleLabel = roleKey ? t(roleKey) : null;
+  const isLeader = set.recommended || set.role === "top" || set.role === "main";
+  return (
+    <article className={`fm-set-card${expanded ? " expanded" : ""}${set.complete ? " installed" : ""}`} data-set-card={set.id}>
+      <div className="fm-set-cover">
+        {cover
+          ? <img src={cover} alt="" loading="lazy" draggable={false} />
+          : <div className="fm-set-cover-ph" aria-hidden="true">{set.name}</div>}
+        <div className="fm-set-badges">
+          {set.recommended && (
+            <span className="fm-badge accent"><Star size={12} aria-hidden="true" />{t("models.families.recommended")}</span>
+          )}
+          {!set.recommended && isLeader && roleLabel && (
+            <span className="fm-badge">{roleLabel}</span>
+          )}
+          {!isLeader && roleLabel && (
+            <span className="fm-badge">{roleLabel}</span>
+          )}
+          {set.complete && (
+            <span className="fm-badge good"><Check size={12} aria-hidden="true" />{t("setup.installed")}</span>
+          )}
+        </div>
+      </div>
+      <div className="fm-set-body">
+        <div className="fm-set-title-row">
+          <b>{set.name}</b>
+          <span className="fm-set-vram mono">{t("models.families.forGb", { gb: set.for_gb.from })}</span>
+        </div>
+        {set.role_text && <p className="md-quiet fm-set-desc">{set.role_text}</p>}
+        <div className="fm-set-meta">
+          <StatusLine view={{ kind: "set", set }} />
+          {total !== null && <span className="md-quiet mono">{fmtBytes(total)}</span>}
+        </div>
+        <div className="fm-set-acts">
+          {!set.complete && set.missing.length > 0 && (
+            <button type="button" className="md-btn main" onClick={() => useFamilies.getState().askSet(set.id)}>
+              <Download size={14} />{t("models.families.installSet", { name: set.name, size: fmtBytes(set.missing_bytes + engine) })}
+            </button>
+          )}
+          {set.complete && usableCard && (
+            <button type="button" className="md-btn main" onClick={() => {
+              useCreate.getState().set({ modelId: usableCard.id });
+              askPromptFocus();
+              setSection("create");
+            }}>
+              <Sparkles size={14} />{t("models.sets.openInCreate")}
+            </button>
+          )}
+          <button type="button" className="md-btn" aria-expanded={expanded} onClick={onToggle}>
+            <ChevronDown size={14} className={expanded ? "rotate-180 transition-transform" : "transition-transform"} aria-hidden="true" />
+            {expanded ? t("models.sets.hideVariants") : t("models.sets.variantsCount", { count: set.families.length })}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export default function FamilyBlock({ recommendedOnly = false }: { recommendedOnly?: boolean }) {
   const { t, i18n } = useTranslation();
   const overview = useFamilies((s) => s.overview);
@@ -266,14 +374,23 @@ export default function FamilyBlock({ recommendedOnly = false }: { recommendedOn
   const refreshed = useFamilies((s) => s.refreshed);
   const checkingProgram = useUpdateCheck((s) => s.checking);
   const [picked, setPicked] = useState<string | null>(null);
+  const [category, setCategory] = useState<SetCategory>("all");
+  const [fitsOnly, setFitsOnly] = useState(false);
   useEffect(() => { void useFamilies.getState().load(); }, []);
   const failure = problem ? <Failure row view={problem} onRetry={() => { void useFamilies.getState().load(); }} /> : null;
   if (phase === "failed" && failure) return failure;
   if (!overview) return <div className="md-rowline" role="status">{t("models.loading")}</div>;
   if (overview.sets.length === 0) return <p className="md-quiet">{t("models.families.none")}</p>;
   const reco = overview.sets.find((one) => one.id === overview.recommended_set) ?? null;
-  if (recommendedOnly && !reco) return <p className="md-quiet">{t("models.families.noRecommended")}</p>;
-  const set = (recommendedOnly ? reco : overview.sets.find((one) => one.id === picked) ?? reco ?? overview.sets[0]) ?? overview.sets[0];
+  const singleMode = overview.sets.length === 1;
+  const visibleSets = overview.sets.filter((one) => {
+    if (!matchesCategory(one, category)) return false;
+    if (fitsOnly && one.fit === "does_not_fit") return false;
+    return true;
+  });
+  const activeSet = singleMode
+    ? overview.sets[0]
+    : (picked ? overview.sets.find((one) => one.id === picked) ?? null : null);
   const { lead, tail, warn } = catalogueLine(catalogueBeforeRefresh ?? overview, refreshed, new Date(), i18n.language);
   return (
     <section className="fm-block" aria-label={t("models.families.title")}>
@@ -302,20 +419,41 @@ export default function FamilyBlock({ recommendedOnly = false }: { recommendedOn
           )}
         </div>
       )}
-      {!recommendedOnly && (
-        <div className="md-bases" role="group" aria-label={t("models.families.sets")}>
-          {overview.sets.map((one) => (
-            <button key={one.id} type="button" className={`md-pick fm-set-pick${one.id === set.id ? " on" : ""}`} aria-pressed={one.id === set.id} onClick={() => setPicked(one.id)}>
-              {one.complete && <Check size={12} role="img" aria-label={t("models.families.whole")} />}
-              {one.recommended && <Star size={14} className="fm-star" role="img" aria-label={t("models.families.recommended")} />}{one.name}
+      {!singleMode && (
+        <>
+          <div className="fm-filter-row">
+            <div className="md-seg" role="group" aria-label={t("models.families.sets")}>
+              {SET_CATEGORIES.map((item) => (
+                <button key={item.id} type="button" className={category === item.id ? "on" : ""} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>
+                  {t(item.key)}
+                </button>
+              ))}
+            </div>
+            <button type="button" className={`md-pick${fitsOnly ? " on" : ""}`} aria-pressed={fitsOnly} onClick={() => setFitsOnly((was) => !was)}>
+              {t("models.sets.fitsOnly")}
             </button>
-          ))}
+          </div>
+          {visibleSets.length === 0 ? (
+            <p className="md-quiet">{t("models.sets.emptyFilter")}</p>
+          ) : (
+            <div className="fm-sets-grid">
+              {visibleSets.map((set) => (
+                <SetShowcaseCard key={set.id} overview={overview} set={set} expanded={picked === set.id}
+                  onToggle={() => setPicked((was) => (was === set.id ? null : set.id))} />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {activeSet && (
+        <div className="fm-expanded-box">
+          {!singleMode && <SetHead overview={overview} set={activeSet} />}
+          {singleMode && reco && <SetHead overview={overview} set={activeSet} />}
+          <div className="fm-cards">
+            {membersOf(overview, activeSet).map((family) => <FamilyCard key={family.id} overview={overview} family={family} />)}
+          </div>
         </div>
       )}
-      <SetHead overview={overview} set={set} />
-      <div className="fm-cards">
-        {membersOf(overview, set).map((family) => <FamilyCard key={family.id} overview={overview} family={family} />)}
-      </div>
     </section>
   );
 }

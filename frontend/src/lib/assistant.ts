@@ -1,0 +1,255 @@
+import { create } from "zustand";
+
+export type AssistantProvider = "local" | "agent" | "openrouter" | "external";
+
+export type AssistantConfig = {
+  provider: AssistantProvider;
+  model_id: string;
+  runtime_backend: string;
+  external_url: string;
+  external_model: string;
+  openrouter_model: string;
+};
+
+export type DedicatedModelInfo = {
+  id: string;
+  name: string;
+  vram_gb: number;
+  uncensored: boolean;
+  vision: boolean;
+  default: boolean;
+  bytes: number;
+  installed: boolean;
+};
+
+export type SharedEncoderInfo = {
+  id: string;
+  name: string;
+  vision: boolean;
+  bytes: number;
+};
+
+export type RuntimeBundleInfo = {
+  backend: string;
+  label: string;
+  bytes: number;
+  installed: boolean;
+  preferred: boolean;
+};
+
+export type AssistantDownloadStatus = {
+  active: boolean;
+  label: string;
+  done_bytes: number;
+  total_bytes: number;
+  percent: number;
+  error: string | null;
+};
+
+export type AssistantStatus = {
+  config: AssistantConfig;
+  runtime_installed: string | null;
+  preferred_backend: string;
+  resolved_model: { id: string; label: string; vision: boolean } | null;
+  running: { model_id: string; backend: string; vision: boolean } | null;
+  download: AssistantDownloadStatus;
+  models: DedicatedModelInfo[];
+  shared_encoders: SharedEncoderInfo[];
+  runtimes: RuntimeBundleInfo[];
+  agent_connected: boolean;
+  has_openrouter_key: boolean;
+};
+
+export type ToolStep = {
+  id: string;
+  name: string;
+  state: "running" | "ok" | "error";
+  summary?: string;
+};
+
+export type ChatEntry = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  imagePreview?: string;
+  tools: ToolStep[];
+  error?: string;
+};
+
+async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try { data = text ? JSON.parse(text) : null; } catch { /* plain text */ }
+  if (!res.ok) {
+    const msg = (data && typeof data === "object" && "detail" in data && typeof (data as { detail: unknown }).detail === "string")
+      ? (data as { detail: string }).detail
+      : text || `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+export const assistantApi = {
+  status: () => jsonReq<AssistantStatus>("/assistant/status"),
+  updateSettings: (patch: Partial<AssistantConfig>) =>
+    jsonReq<AssistantStatus>("/assistant/settings", { method: "PUT", body: JSON.stringify(patch) }),
+  download: (body: { backend?: string; model_id?: string }) =>
+    jsonReq<{ started: boolean; download: AssistantDownloadStatus }>("/assistant/download", { method: "POST", body: JSON.stringify(body) }),
+  stop: () => jsonReq<{ stopped: boolean }>("/assistant/stop", { method: "POST", body: "{}" }),
+  action: (body: { action: "improve" | "translate" | "describe" | "tags"; text?: string; work_id?: string; image_data_url?: string; style_hint?: string }) =>
+    jsonReq<{ text: string; provider: string }>("/assistant/action", { method: "POST", body: JSON.stringify(body) }),
+};
+
+type AssistantStore = {
+  open: boolean;
+  busy: boolean;
+  status: AssistantStatus | null;
+  entries: ChatEntry[];
+  attachedImage: string | null;
+  attachedWorkId: string | null;
+  setOpen: (open: boolean) => void;
+  toggle: () => void;
+  setAttachedImage: (dataUrl: string | null, workId?: string | null) => void;
+  refresh: () => Promise<AssistantStatus | null>;
+  clear: () => void;
+};
+
+let activeAbort: AbortController | null = null;
+let seq = 1;
+
+export const useAssistantStore = create<AssistantStore>((set) => ({
+  open: false,
+  busy: false,
+  status: null,
+  entries: [],
+  attachedImage: null,
+  attachedWorkId: null,
+  setOpen: (open) => set({ open }),
+  toggle: () => set((s) => ({ open: !s.open })),
+  setAttachedImage: (dataUrl, workId = null) => set({ attachedImage: dataUrl, attachedWorkId: workId }),
+  refresh: async () => {
+    try {
+      const st = await assistantApi.status();
+      set({ status: st });
+      return st;
+    } catch {
+      return null;
+    }
+  },
+  clear: () => {
+    activeAbort?.abort();
+    activeAbort = null;
+    set({ entries: [], busy: false });
+  },
+}));
+
+export function stopAssistantChat() {
+  activeAbort?.abort();
+  activeAbort = null;
+  useAssistantStore.setState({ busy: false });
+}
+
+export async function sendAssistantChat(text: string, language: string) {
+  const trimmed = text.trim();
+  const state = useAssistantStore.getState();
+  if (!trimmed || state.busy) return;
+  const userId = `u-${seq++}`;
+  const botId = `a-${seq++}`;
+  const img = state.attachedImage;
+  const workId = state.attachedWorkId;
+
+  const history = [
+    ...state.entries.map((e) => ({ role: e.role, content: e.text })),
+    { role: "user", content: trimmed },
+  ];
+
+  useAssistantStore.setState((s) => ({
+    busy: true,
+    attachedImage: null,
+    attachedWorkId: null,
+    entries: [
+      ...s.entries,
+      { id: userId, role: "user", text: trimmed, imagePreview: img ?? undefined, tools: [] },
+      { id: botId, role: "assistant", text: "", tools: [] },
+    ],
+  }));
+
+  const abort = new AbortController();
+  activeAbort = abort;
+
+  const updateBot = (fn: (entry: ChatEntry) => ChatEntry) => {
+    useAssistantStore.setState((s) => ({
+      entries: s.entries.map((e) => (e.id === botId ? fn(e) : e)),
+    }));
+  };
+
+  try {
+    const res = await fetch("/assistant/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: abort.signal,
+      body: JSON.stringify({
+        messages: history,
+        work_id: workId ?? undefined,
+        image_data_url: img ?? undefined,
+        language,
+      }),
+    });
+    if (!res.ok || !res.body) {
+      const errText = await res.text();
+      updateBot((e) => ({ ...e, error: errText || `HTTP ${res.status}` }));
+      return;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r/g, "");
+      let splitAt = buffer.indexOf("\n\n");
+      while (splitAt !== -1) {
+        const block = buffer.slice(0, splitAt);
+        buffer = buffer.slice(splitAt + 2);
+        splitAt = buffer.indexOf("\n\n");
+        const dataLines = block
+          .split("\n")
+          .filter((l) => l.startsWith("data:"))
+          .map((l) => l.slice(5).trimStart());
+        if (dataLines.length === 0) continue;
+        let ev: Record<string, unknown>;
+        try { ev = JSON.parse(dataLines.join("\n")); } catch { continue; }
+        if (ev.type === "tool_start") {
+          const id = String(ev.id ?? "");
+          const name = String(ev.name ?? "");
+          updateBot((e) => ({ ...e, tools: [...e.tools, { id, name, state: "running" }] }));
+        } else if (ev.type === "tool_end") {
+          const id = String(ev.id ?? "");
+          const ok = Boolean(ev.ok);
+          const summary = typeof ev.summary === "string" ? ev.summary : undefined;
+          updateBot((e) => ({
+            ...e,
+            tools: e.tools.map((t) => (t.id === id ? { ...t, state: ok ? "ok" : "error", summary } : t)),
+          }));
+        } else if (ev.type === "text") {
+          const chunk = String(ev.text ?? "");
+          updateBot((e) => ({ ...e, text: e.text ? `${e.text}\n${chunk}` : chunk }));
+        } else if (ev.type === "error") {
+          updateBot((e) => ({ ...e, error: String(ev.message ?? "assistant_error") }));
+        }
+      }
+    }
+  } catch (err) {
+    if ((err as { name?: string })?.name !== "AbortError") {
+      updateBot((e) => ({ ...e, error: err instanceof Error ? err.message : String(err) }));
+    }
+  } finally {
+    if (activeAbort === abort) activeAbort = null;
+    useAssistantStore.setState({ busy: false });
+    void useAssistantStore.getState().refresh();
+  }
+}

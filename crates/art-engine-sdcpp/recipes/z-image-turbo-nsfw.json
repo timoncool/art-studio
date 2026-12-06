@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "id": "z-image-turbo-nsfw",
+  "name": "Z-Image Turbo NSFW v2",
+  "model_url": "https://huggingface.co/lesliemore/z-image-turbo-nsfw-v2-GGUF",
+  "slots": [
+    {
+      "id": "diffusion_model",
+      "required": true
+    },
+    {
+      "id": "llm",
+      "required": true
+    },
+    {
+      "id": "vae",
+      "required": false
+    }
+  ],
+  "required_any": [
+    [
+      "vae"
+    ]
+  ],
+  "defaults": {
+    "sampling_method": "euler",
+    "cfg_scale": 1,
+    "steps": 9,
+    "width": 1024,
+    "height": 1024
+  },
+  "features": [
+    "flow_shift"
+  ],
+  "size_multiple": 16,
+  "description": "Z-Image Turbo NSFW v2"
+}

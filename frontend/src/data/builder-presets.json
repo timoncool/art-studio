@@ -1,0 +1,320 @@
+[
+  {
+    "id": "photo",
+    "name": "Photo & camera",
+    "names": { "ru": "Фото и камера", "en": "Photo & camera", "zh": "摄影与镜头", "es": "Foto y cámara", "fr": "Photo et caméra", "pt": "Foto e câmera" },
+    "builtin": true,
+    "kind": "photo",
+    "groups": []
+  },
+  {
+    "id": "portrait",
+    "name": "Portraits & characters",
+    "names": { "ru": "Портрет и персонажи", "en": "Portraits & characters", "zh": "人像与角色", "es": "Retratos y personajes", "fr": "Portraits et personnages", "pt": "Retratos e personagens" },
+    "builtin": true,
+    "kind": "custom",
+    "groups": [
+      {
+        "id": "subject",
+        "label": "Subject",
+        "labels": { "ru": "Персонаж", "en": "Subject" },
+        "options": [
+          { "id": "youngWoman", "phrase": "young woman", "label": "Young woman", "labels": { "ru": "Девушка", "en": "Young woman" } },
+          { "id": "youngMan", "phrase": "young man", "label": "Young man", "labels": { "ru": "Парень", "en": "Young man" } },
+          { "id": "woman", "phrase": "elegant woman in her 30s", "label": "Woman 30s", "labels": { "ru": "Женщина 30+", "en": "Woman 30s" } },
+          { "id": "elder", "phrase": "weathered elder portrait", "label": "Elder", "labels": { "ru": "Пожилой человек", "en": "Elder" } },
+          { "id": "cyberGirl", "phrase": "futuristic cyberpunk character", "label": "Cyberpunk character", "labels": { "ru": "Киберпанк-герой", "en": "Cyberpunk character" } },
+          { "id": "fantasyElf", "phrase": "fantasy elven warrior", "label": "Fantasy hero", "labels": { "ru": "Фэнтези-герой", "en": "Fantasy hero" } }
+        ]
+      },
+      {
+        "id": "hair",
+        "label": "Hair",
+        "labels": { "ru": "Причёска", "en": "Hair" },
+        "options": [
+          { "id": "longWavy", "phrase": "long wavy hair", "label": "Long wavy", "labels": { "ru": "Длинные волнистые", "en": "Long wavy" } },
+          { "id": "bob", "phrase": "sleek bob haircut", "label": "Bob cut", "labels": { "ru": "Каре", "en": "Bob cut" } },
+          { "id": "ponytail", "phrase": "high ponytail", "label": "High ponytail", "labels": { "ru": "Высокий хвост", "en": "High ponytail" } },
+          { "id": "short", "phrase": "short textured hair", "label": "Short textured", "labels": { "ru": "Короткая стрижка", "en": "Short textured" } },
+          { "id": "braids", "phrase": "intricate braided hair", "label": "Braids", "labels": { "ru": "Косы", "en": "Braids" } },
+          { "id": "silver", "phrase": "silver white hair", "label": "Silver hair", "labels": { "ru": "Серебристые волосы", "en": "Silver hair" } }
+        ]
+      },
+      {
+        "id": "outfit",
+        "label": "Outfit",
+        "labels": { "ru": "Одежда", "en": "Outfit" },
+        "options": [
+          { "id": "casual", "phrase": "casual minimalist streetwear", "label": "Casual streetwear", "labels": { "ru": "Повседневная", "en": "Casual streetwear" } },
+          { "id": "suit", "phrase": "tailored linen suit", "label": "Tailored suit", "labels": { "ru": "Деловой костюм", "en": "Tailored suit" } },
+          { "id": "evening", "phrase": "flowing silk evening dress", "label": "Evening dress", "labels": { "ru": "Вечернее платье", "en": "Evening dress" } },
+          { "id": "leather", "phrase": "vintage leather jacket", "label": "Leather jacket", "labels": { "ru": "Кожаная куртка", "en": "Leather jacket" } },
+          { "id": "techwear", "phrase": "futuristic tactical techwear", "label": "Techwear", "labels": { "ru": "Теквир", "en": "Techwear" } },
+          { "id": "armor", "phrase": "ornate medieval armor", "label": "Ornate armor", "labels": { "ru": "Доспехи", "en": "Ornate armor" } }
+        ]
+      },
+      {
+        "id": "pose",
+        "label": "Pose & expression",
+        "labels": { "ru": "Поза и взгляд", "en": "Pose & expression" },
+        "options": [
+          { "id": "eyeContact", "phrase": "looking directly at camera, subtle smile", "label": "Eye contact", "labels": { "ru": "Взгляд в камеру", "en": "Eye contact" } },
+          { "id": "candid", "phrase": "candid over-the-shoulder glance", "label": "Over shoulder", "labels": { "ru": "Через плечо", "en": "Over shoulder" } },
+          { "id": "profile", "phrase": "calm side profile", "label": "Side profile", "labels": { "ru": "В профиль", "en": "Side profile" } },
+          { "id": "walking", "phrase": "walking in natural motion", "label": "In motion", "labels": { "ru": "В движении", "en": "In motion" } },
+          { "id": "seated", "phrase": "relaxed seated pose", "label": "Seated", "labels": { "ru": "Сидя", "en": "Seated" } }
+        ]
+      },
+      {
+        "id": "lighting",
+        "label": "Lighting",
+        "labels": { "ru": "Свет", "en": "Lighting" },
+        "options": [
+          { "id": "softbox", "phrase": "soft studio beauty lighting", "label": "Studio softbox", "labels": { "ru": "Мягкий студийный", "en": "Studio softbox" } },
+          { "id": "golden", "phrase": "warm golden hour sunlight", "label": "Golden hour", "labels": { "ru": "Золотой час", "en": "Golden hour" } },
+          { "id": "window", "phrase": "soft window daylight", "label": "Window light", "labels": { "ru": "От окна", "en": "Window light" } },
+          { "id": "rim", "phrase": "dramatic rim light", "label": "Rim light", "labels": { "ru": "Контровой свет", "en": "Rim light" } },
+          { "id": "neon", "phrase": "moody neon reflections", "label": "Neon", "labels": { "ru": "Неон", "en": "Neon" } }
+        ]
+      },
+      {
+        "id": "setting",
+        "label": "Setting",
+        "labels": { "ru": "Фон / локация", "en": "Setting" },
+        "options": [
+          { "id": "studio", "phrase": "clean neutral studio backdrop", "label": "Studio backdrop", "labels": { "ru": "Студийный фон", "en": "Studio backdrop" } },
+          { "id": "street", "phrase": "european city street bokeh", "label": "City street", "labels": { "ru": "Городская улица", "en": "City street" } },
+          { "id": "cafe", "phrase": "cozy sunlit cafe", "label": "Cozy cafe", "labels": { "ru": "Уютное кафе", "en": "Cozy cafe" } },
+          { "id": "nature", "phrase": "misty pine forest", "label": "Misty forest", "labels": { "ru": "Лес и туман", "en": "Misty forest" } },
+          { "id": "loft", "phrase": "minimalist sunlit loft", "label": "Sunlit loft", "labels": { "ru": "Светлый лофт", "en": "Sunlit loft" } }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "interior",
+    "name": "Interiors & furniture",
+    "names": { "ru": "Интерьер и мебель", "en": "Interiors & furniture", "zh": "室内与家具", "es": "Interiores y muebles", "fr": "Intérieurs et mobilier", "pt": "Interiores e móveis" },
+    "builtin": true,
+    "kind": "custom",
+    "groups": [
+      {
+        "id": "room",
+        "label": "Room",
+        "labels": { "ru": "Помещение", "en": "Room" },
+        "options": [
+          { "id": "living", "phrase": "spacious modern living room", "label": "Living room", "labels": { "ru": "Гостиная", "en": "Living room" } },
+          { "id": "bedroom", "phrase": "serene minimalist bedroom", "label": "Bedroom", "labels": { "ru": "Спальня", "en": "Bedroom" } },
+          { "id": "kitchen", "phrase": "designer kitchen with island", "label": "Kitchen", "labels": { "ru": "Кухня", "en": "Kitchen" } },
+          { "id": "dining", "phrase": "warm dining room", "label": "Dining room", "labels": { "ru": "Столовая", "en": "Dining room" } },
+          { "id": "office", "phrase": "architectural home office", "label": "Home office", "labels": { "ru": "Кабинет", "en": "Home office" } },
+          { "id": "bath", "phrase": "spa-like luxury bathroom", "label": "Bathroom", "labels": { "ru": "Ванная", "en": "Bathroom" } }
+        ]
+      },
+      {
+        "id": "style",
+        "label": "Style",
+        "labels": { "ru": "Стиль", "en": "Style" },
+        "options": [
+          { "id": "scandi", "phrase": "scandinavian interior design", "label": "Scandinavian", "labels": { "ru": "Скандинавский", "en": "Scandinavian" } },
+          { "id": "japandi", "phrase": "japandi wabi-sabi aesthetic", "label": "Japandi", "labels": { "ru": "Джапанди", "en": "Japandi" } },
+          { "id": "loft", "phrase": "industrial loft brick and steel", "label": "Industrial loft", "labels": { "ru": "Лофт", "en": "Industrial loft" } },
+          { "id": "midcentury", "phrase": "mid-century modern interior", "label": "Mid-century", "labels": { "ru": "Мид-сенчури", "en": "Mid-century" } },
+          { "id": "neoclassic", "phrase": "refined neoclassical molding", "label": "Neoclassical", "labels": { "ru": "Неоклассика", "en": "Neoclassical" } },
+          { "id": "minimal", "phrase": "ultra-minimalist architectural space", "label": "Minimalist", "labels": { "ru": "Минимализм", "en": "Minimalist" } }
+        ]
+      },
+      {
+        "id": "furniture",
+        "label": "Furniture & materials",
+        "labels": { "ru": "Мебель и материалы", "en": "Furniture & materials" },
+        "options": [
+          { "id": "boucle", "phrase": "curved boucle sofa, travertine coffee table", "label": "Boucle & travertine", "labels": { "ru": "Букле и травертин", "en": "Boucle & travertine" } },
+          { "id": "oak", "phrase": "warm natural oak furniture, linen textiles", "label": "Oak & linen", "labels": { "ru": "Дуб и лён", "en": "Oak & linen" } },
+          { "id": "walnut", "phrase": "dark walnut credenza, cognac leather armchair", "label": "Walnut & leather", "labels": { "ru": "Орех и кожа", "en": "Walnut & leather" } },
+          { "id": "marble", "phrase": "veined marble island, brushed brass fixtures", "label": "Marble & brass", "labels": { "ru": "Мрамор и латунь", "en": "Marble & brass" } },
+          { "id": "concrete", "phrase": "smooth microcement walls, smoked glass", "label": "Concrete & glass", "labels": { "ru": "Бетон и стекло", "en": "Concrete & glass" } }
+        ]
+      },
+      {
+        "id": "light",
+        "label": "Lighting",
+        "labels": { "ru": "Освещение", "en": "Lighting" },
+        "options": [
+          { "id": "morning", "phrase": "bright morning sunlight through floor-to-ceiling windows", "label": "Morning sun", "labels": { "ru": "Утреннее солнце", "en": "Morning sun" } },
+          { "id": "evening", "phrase": "warm evening ambient lamps, cozy glow", "label": "Evening ambient", "labels": { "ru": "Тёплый вечерний", "en": "Evening ambient" } },
+          { "id": "overcast", "phrase": "soft diffused daylight", "label": "Diffused daylight", "labels": { "ru": "Мягкий дневной", "en": "Diffused daylight" } },
+          { "id": "architectural", "phrase": "hidden architectural LED cove lighting", "label": "Cove lighting", "labels": { "ru": "Архитектурная подсветка", "en": "Cove lighting" } }
+        ]
+      },
+      {
+        "id": "shot",
+        "label": "Camera",
+        "labels": { "ru": "Ракурс", "en": "Camera" },
+        "options": [
+          { "id": "eye", "phrase": "eye-level architectural digest photography, 24mm lens", "label": "Architectural 24mm", "labels": { "ru": "Прямой кадр 24мм", "en": "Architectural 24mm" } },
+          { "id": "corner", "phrase": "wide corner perspective", "label": "Corner perspective", "labels": { "ru": "Угловая перспектива", "en": "Corner perspective" } },
+          { "id": "detail", "phrase": "editorial close-up vignette", "label": "Detail vignette", "labels": { "ru": "Деталь интерьера", "en": "Detail vignette" } }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "architecture",
+    "name": "Architecture",
+    "names": { "ru": "Архитектура", "en": "Architecture", "zh": "建筑设计", "es": "Arquitectura", "fr": "Architecture", "pt": "Arquitetura" },
+    "builtin": true,
+    "kind": "custom",
+    "groups": [
+      {
+        "id": "building",
+        "label": "Building",
+        "labels": { "ru": "Объект", "en": "Building" },
+        "options": [
+          { "id": "villa", "phrase": "modernist private villa with pool", "label": "Modern villa", "labels": { "ru": "Вилла", "en": "Modern villa" } },
+          { "id": "cabin", "phrase": "nordic A-frame timber cabin", "label": "Timber cabin", "labels": { "ru": "Лесной дом", "en": "Timber cabin" } },
+          { "id": "pavilion", "phrase": "minimalist glass pavilion", "label": "Glass pavilion", "labels": { "ru": "Павильон", "en": "Glass pavilion" } },
+          { "id": "tower", "phrase": "parametric high-rise skyscraper", "label": "Skyscraper", "labels": { "ru": "Небоскрёб", "en": "Skyscraper" } },
+          { "id": "museum", "phrase": "contemporary cultural museum", "label": "Museum", "labels": { "ru": "Музей", "en": "Museum" } }
+        ]
+      },
+      {
+        "id": "facade",
+        "label": "Facade",
+        "labels": { "ru": "Фасад", "en": "Facade" },
+        "options": [
+          { "id": "concrete", "phrase": "board-formed raw concrete and glass", "label": "Concrete & glass", "labels": { "ru": "Бетон и стекло", "en": "Concrete & glass" } },
+          { "id": "timber", "phrase": "charred cedar wood cladding", "label": "Cedar cladding", "labels": { "ru": "Дерево", "en": "Cedar cladding" } },
+          { "id": "stone", "phrase": "limestone and bronze louvers", "label": "Limestone & bronze", "labels": { "ru": "Камень и бронза", "en": "Limestone & bronze" } },
+          { "id": "brick", "phrase": "textured artisan brickwork", "label": "Brickwork", "labels": { "ru": "Кирпич", "en": "Brickwork" } }
+        ]
+      },
+      {
+        "id": "env",
+        "label": "Environment",
+        "labels": { "ru": "Среда", "en": "Environment" },
+        "options": [
+          { "id": "forest", "phrase": "pine forest clearing", "label": "Pine forest", "labels": { "ru": "Хвойный лес", "en": "Pine forest" } },
+          { "id": "coast", "phrase": "dramatic rocky sea cliff", "label": "Sea cliff", "labels": { "ru": "Морской берег", "en": "Sea cliff" } },
+          { "id": "city", "phrase": "dense urban plaza", "label": "Urban plaza", "labels": { "ru": "Городская площадь", "en": "Urban plaza" } },
+          { "id": "desert", "phrase": "arid desert landscape", "label": "Desert", "labels": { "ru": "Пустыня", "en": "Desert" } }
+        ]
+      },
+      {
+        "id": "time",
+        "label": "Time & weather",
+        "labels": { "ru": "Время и погода", "en": "Time & weather" },
+        "options": [
+          { "id": "blueHour", "phrase": "blue hour twilight with warm interior glow", "label": "Blue hour", "labels": { "ru": "Сумерки", "en": "Blue hour" } },
+          { "id": "sunny", "phrase": "crisp sunny afternoon, sharp shadows", "label": "Sunny afternoon", "labels": { "ru": "Ясный день", "en": "Sunny afternoon" } },
+          { "id": "mist", "phrase": "soft morning fog", "label": "Morning mist", "labels": { "ru": "Утренний туман", "en": "Morning mist" } }
+        ]
+      },
+      {
+        "id": "render",
+        "label": "Presentation",
+        "labels": { "ru": "Подача", "en": "Presentation" },
+        "options": [
+          { "id": "photo", "phrase": "photorealistic architectural photography", "label": "Architectural photo", "labels": { "ru": "Фотореализм", "en": "Architectural photo" } },
+          { "id": "aerial", "phrase": "drone aerial three-quarter view", "label": "Drone aerial", "labels": { "ru": "С дрона", "en": "Drone aerial" } },
+          { "id": "model", "phrase": "clean architectural maquette visualization", "label": "Maquette", "labels": { "ru": "Макет", "en": "Maquette" } }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "product",
+    "name": "Product & ads",
+    "names": { "ru": "Предметка и реклама", "en": "Product & ads", "zh": "产品摄影", "es": "Producto y publicidad", "fr": "Produit et pub", "pt": "Produto e publicidade" },
+    "builtin": true,
+    "kind": "custom",
+    "groups": [
+      {
+        "id": "stage",
+        "label": "Surface",
+        "labels": { "ru": "Подиум / поверхность", "en": "Surface" },
+        "options": [
+          { "id": "stone", "phrase": "natural travertine stone podium", "label": "Travertine podium", "labels": { "ru": "Камень травертин", "en": "Travertine podium" } },
+          { "id": "water", "phrase": "rippling dark water reflection", "label": "Water reflection", "labels": { "ru": "Вода с отражением", "en": "Water reflection" } },
+          { "id": "silk", "phrase": "draped pastel silk fabric", "label": "Silk fabric", "labels": { "ru": "Шёлковая ткань", "en": "Silk fabric" } },
+          { "id": "matte", "phrase": "clean matte studio cyclorama", "label": "Studio cyclorama", "labels": { "ru": "Студийная циклорама", "en": "Studio cyclorama" } },
+          { "id": "wood", "phrase": "warm brushed oak table", "label": "Oak table", "labels": { "ru": "Деревянный стол", "en": "Oak table" } }
+        ]
+      },
+      {
+        "id": "lighting",
+        "label": "Lighting",
+        "labels": { "ru": "Свет", "en": "Lighting" },
+        "options": [
+          { "id": "hardSun", "phrase": "crisp sunlight with botanical leaf shadows", "label": "Leaf shadows", "labels": { "ru": "Солнце и тени листьев", "en": "Leaf shadows" } },
+          { "id": "rim", "phrase": "luxury dark-background rim lighting", "label": "Dark luxury rim", "labels": { "ru": "Тёмный фон, контровой", "en": "Dark luxury rim" } },
+          { "id": "soft", "phrase": "soft commercial beauty softbox", "label": "Commercial softbox", "labels": { "ru": "Мягкий рекламный", "en": "Commercial softbox" } }
+        ]
+      },
+      {
+        "id": "fx",
+        "label": "Effects",
+        "labels": { "ru": "Эффекты", "en": "Effects" },
+        "options": [
+          { "id": "droplets", "phrase": "fresh condensation water droplets", "label": "Water droplets", "labels": { "ru": "Капли воды", "en": "Water droplets" } },
+          { "id": "splash", "phrase": "dynamic frozen liquid splash", "label": "Liquid splash", "labels": { "ru": "Всплеск", "en": "Liquid splash" } },
+          { "id": "botanical", "phrase": "minimalist botanical accents", "label": "Botanical accents", "labels": { "ru": "Растения рядом", "en": "Botanical accents" } },
+          { "id": "smoke", "phrase": "subtle atmospheric mist", "label": "Subtle mist", "labels": { "ru": "Лёгкий дым", "en": "Subtle mist" } }
+        ]
+      },
+      {
+        "id": "angle",
+        "label": "Angle",
+        "labels": { "ru": "Ракурс", "en": "Angle" },
+        "options": [
+          { "id": "hero", "phrase": "hero product shot, 85mm macro", "label": "Hero 85mm", "labels": { "ru": "Крупно 85мм", "en": "Hero 85mm" } },
+          { "id": "flatlay", "phrase": "clean top-down flat lay", "label": "Top-down flat lay", "labels": { "ru": "Вид сверху", "en": "Top-down flat lay" } },
+          { "id": "low", "phrase": "bold low-angle monumental shot", "label": "Low angle", "labels": { "ru": "Снизу вверх", "en": "Low angle" } }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "illustration",
+    "name": "Illustration & art",
+    "names": { "ru": "Иллюстрация и арт", "en": "Illustration & art", "zh": "插画与艺术", "es": "Ilustración y arte", "fr": "Illustration et art", "pt": "Ilustração e arte" },
+    "builtin": true,
+    "kind": "custom",
+    "groups": [
+      {
+        "id": "medium",
+        "label": "Medium",
+        "labels": { "ru": "Техника", "en": "Medium" },
+        "options": [
+          { "id": "digital", "phrase": "highly detailed digital painting", "label": "Digital painting", "labels": { "ru": "Цифровая живопись", "en": "Digital painting" } },
+          { "id": "anime", "phrase": "modern anime key visual, clean cel shading", "label": "Anime key visual", "labels": { "ru": "Аниме арт", "en": "Anime key visual" } },
+          { "id": "watercolor", "phrase": "expressive watercolor and ink wash", "label": "Watercolor & ink", "labels": { "ru": "Акварель и тушь", "en": "Watercolor & ink" } },
+          { "id": "oil", "phrase": "classical impasto oil painting", "label": "Oil painting", "labels": { "ru": "Масло на холсте", "en": "Oil painting" } },
+          { "id": "vector", "phrase": "bold flat vector editorial illustration", "label": "Editorial vector", "labels": { "ru": "Векторная графика", "en": "Editorial vector" } },
+          { "id": "clay", "phrase": "cute 3D claymation style render", "label": "3D clay", "labels": { "ru": "3D пластилин", "en": "3D clay" } }
+        ]
+      },
+      {
+        "id": "mood",
+        "label": "Mood",
+        "labels": { "ru": "Атмосфера", "en": "Mood" },
+        "options": [
+          { "id": "cozy", "phrase": "warm cozy storybook atmosphere", "label": "Cozy storybook", "labels": { "ru": "Уютная сказка", "en": "Cozy storybook" } },
+          { "id": "epic", "phrase": "epic cinematic scale, volumetric rays", "label": "Epic scale", "labels": { "ru": "Эпик", "en": "Epic scale" } },
+          { "id": "dreamy", "phrase": "ethereal dreamy pastel glow", "label": "Dreamy glow", "labels": { "ru": "Мечтательная", "en": "Dreamy glow" } },
+          { "id": "dark", "phrase": "moody dark gothic atmosphere", "label": "Dark gothic", "labels": { "ru": "Мрачная готика", "en": "Dark gothic" } }
+        ]
+      },
+      {
+        "id": "composition",
+        "label": "Composition",
+        "labels": { "ru": "Композиция", "en": "Composition" },
+        "options": [
+          { "id": "centered", "phrase": "balanced centered composition", "label": "Centered", "labels": { "ru": "По центру", "en": "Centered" } },
+          { "id": "dynamic", "phrase": "dynamic diagonal action framing", "label": "Dynamic action", "labels": { "ru": "Динамика", "en": "Dynamic action" } },
+          { "id": "wide", "phrase": "panoramic environmental vista", "label": "Panoramic vista", "labels": { "ru": "Панорама среды", "en": "Panoramic vista" } }
+        ]
+      }
+    ]
+  }
+]
