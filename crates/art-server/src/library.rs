@@ -13,6 +13,7 @@ mod inputs;
 mod legacy_fingerprints;
 #[cfg_attr(not(test), allow(dead_code, reason = "wired by art-library-svc"))]
 mod metadata_overlay;
+pub(crate) mod work_chat;
 mod prompt_similarity;
 mod search_expression;
 mod thumb_cache;
@@ -472,6 +473,28 @@ pub(crate) mod tests {
             project: None,
             purpose: None,
         }
+    }
+
+    #[test]
+    fn work_chat_follows_only_the_selected_generation_and_rejects_stale_writes() {
+        use super::work_chat::{Change::*, Error};
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let library = Library::new(data.clone());
+        let a = library.add(new_work("A", 1)).unwrap();
+        let b = library.add(new_work("B", 2)).unwrap();
+        let append = || Append { revision: 0, question: "Q".into(), answer: "A".into() };
+        assert!(matches!(library.work_chat("missing", append()), Err(Error::Missing)));
+        let saved = library.work_chat(&a.id, append()).unwrap();
+        drop(library);
+        let library = Library::new(data);
+        assert_eq!(library.work_chat(&a.id, Read).unwrap().pairs, saved.pairs);
+        assert!(library.work_chat(&b.id, Read).unwrap().pairs.is_empty());
+        assert!(matches!(library.work_chat(&a.id, append()), Err(Error::Conflict)));
+        let cleared = library.work_chat(&a.id, Clear { revision: 1 }).unwrap();
+        assert_eq!(cleared.revision, 2);
+        assert!(cleared.pairs.is_empty());
+        assert!(matches!(library.work_chat(&a.id, append()), Err(Error::Conflict)));
     }
 
     #[test]

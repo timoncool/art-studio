@@ -15,6 +15,7 @@ import { faultOf, type Fault } from "../create/prompt/faults";
 import { SearchField } from "../create/search/SearchBar";
 import { SearchChips } from "../create/search/SearchChips";
 import { SearchFilterGroups } from "../create/search/FiltersMenu";
+import { discussWork, useAssistantStore } from "../../lib/assistant";
 import { LibraryColorFilter } from "./LibraryColorFilter";
 import { SearchFeedback, SearchMore } from "../create/search/SearchResults";
 import { searchOperationLabel } from "../create/search/searchLabels";
@@ -51,14 +52,20 @@ function wideLibrary() {
 type Viewing = { id: string; works: WorkSummary[]; awaitsFirstPage?: boolean };
 type DuplicateOpen = { key: string; signal: AbortSignal; button: HTMLButtonElement | null };
 
-function LibraryActions({ work, again, recallFault }: {
+function LibraryActions({ work, again, recallFault, close }: {
+  close: () => void;
   work: WorkSummary;
   again: () => void;
   recallFault: Fault | null;
 }) {
+  const blocked = useAssistantStore(s => s.busy || s.loadingHistory);
   const { t } = useTranslation();
   return (
     <>
+      <button type="button" className="lb-act" disabled={blocked} onClick={() => {
+        close();
+        void discussWork(work.id);
+      }}>{t("studioTools.discuss")}</button>
       {recallFault && <FaultNote fault={recallFault} action={{ label: t("create.prompt.retry"), run: again }} />}
       {work.prompt && <button type="button" className="lb-act" onClick={again}><Sparkles size={16} />{t("library.again")}</button>}
       <button type="button" className="lb-act" onClick={(event) => {
@@ -651,7 +658,7 @@ export default function LibraryScreen() {
           }}
           actions={(item) => {
             const work = viewing.works.find((one) => one.id === item.id);
-            return work ? <LibraryActions key={work.id} work={work} again={() => void again(work.id)}
+            return work ? <LibraryActions close={close} key={work.id} work={work} again={() => void again(work.id)}
               recallFault={recallFailure?.scope === recallScope ? recallFailure.fault : null} /> : null;
           }}
         />

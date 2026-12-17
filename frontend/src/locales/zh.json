@@ -16,6 +16,11 @@
     }
   },
   "studioTools": {
+    "discuss": "讨论图像",
+    "sendPicture": "附加到下一条消息",
+    "detach": "普通聊天",
+    "historyError": "无法同步，请重新加载已保存的消息。",
+    "clearChat": "删除此图像的讨论？",
     "color": "颜色",
     "hex": "十六进制色值",
     "distance": "容差",

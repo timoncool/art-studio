@@ -29,6 +29,24 @@ fn err_resp(status: StatusCode, code: &str, detail: impl Into<String>) -> Respon
     (status, Json(json!({ "error": code, "detail": detail.into() }))).into_response()
 }
 
+#[derive(Deserialize)]
+pub(super) struct HistoryRequest {
+    work_id: String,
+    #[serde(flatten)]
+    change: crate::library::work_chat::Change,
+}
+
+pub(super) async fn history(State(state): State<AppState>, Json(body): Json<HistoryRequest>) -> Response {
+    use crate::library::work_chat::Error;
+    match tokio::task::spawn_blocking(move || state.library.work_chat(&body.work_id, body.change)).await {
+        Ok(Ok(history)) => Json(history).into_response(),
+        Ok(Err(Error::Conflict)) => err_resp(StatusCode::CONFLICT, "chat_changed", "Reload this conversation"),
+        Ok(Err(Error::Missing)) => err_resp(StatusCode::NOT_FOUND, "work_missing", "Work unavailable"),
+        Ok(Err(Error::Invalid)) => err_resp(StatusCode::BAD_REQUEST, "chat_limit", "Invalid or oversized conversation"),
+        _ => err_resp(StatusCode::INTERNAL_SERVER_ERROR, "chat_storage", "Conversation unavailable"),
+    }
+}
+
 pub async fn status(State(state): State<AppState>) -> Json<Value> {
     let cfg = AssistantConfig::load(&state.models_root);
     let runtime_installed = active_runtime_binary(&state.models_root, &cfg.runtime_backend);
@@ -536,4 +554,32 @@ pub async fn chat(
         }
     };
     Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use axum::{body::Body, http::Request, routing::post};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn history_round_trip_checks_work_revision_and_rejects_extra_fields() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let work = state.library.add(crate::library::tests::new_work("kite", 5)).unwrap();
+        let router = Router::new().route("/assistant/history", post(history)).with_state(state);
+        let send = |body: Value| router.clone().oneshot(Request::post("/assistant/history")
+            .header("content-type", "application/json").body(Body::from(body.to_string())).unwrap());
+        let pair = json!({"work_id":work.id,"action":"append","revision":0,"question":"Q","answer":"A"});
+        assert_eq!(send(pair.clone()).await.unwrap().status(), StatusCode::OK);
+        assert_eq!(send(pair).await.unwrap().status(), StatusCode::CONFLICT);
+        let saved = send(json!({"action":"read","work_id":work.id})).await.unwrap();
+        let bytes = axum::body::to_bytes(saved.into_body(), 4096).await.unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(),
+            json!({"revision":1,"pairs":[{"question":"Q","answer":"A"}]}));
+        let bad = json!({"action":"clear","work_id":work.id,"revision":1,"unexpected":"x"});
+        assert!(send(bad).await.unwrap().status().is_client_error());
+        let clear = json!({"action":"clear","work_id":work.id,"revision":1});
+        assert_eq!(send(clear).await.unwrap().status(), StatusCode::OK);
+    }
 }

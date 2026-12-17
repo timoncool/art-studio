@@ -16,6 +16,11 @@
     }
   },
   "studioTools": {
+    "discuss": "Discuter de l’image",
+    "sendPicture": "Joindre au prochain message",
+    "detach": "Discussion générale",
+    "historyError": "Échec de la synchronisation. Rechargez les messages enregistrés.",
+    "clearChat": "Supprimer la discussion de cette image ?",
     "color": "Couleur",
     "hex": "Code hexadécimal",
     "distance": "Tolérance",

@@ -108,6 +108,9 @@ type AssistantStore = {
   open: boolean;
   busy: boolean;
   status: AssistantStatus | null;
+  discussion: { id: string; revision: number } | null;
+  historyError: boolean;
+  loadingHistory: boolean;
   entries: ChatEntry[];
   attachedImage: string | null;
   attachedWorkId: string | null;
@@ -125,6 +128,9 @@ export const useAssistantStore = create<AssistantStore>((set) => ({
   open: false,
   busy: false,
   status: null,
+  discussion: null,
+  historyError: false,
+  loadingHistory: false,
   entries: [],
   attachedImage: null,
   attachedWorkId: null,
@@ -147,6 +153,50 @@ export const useAssistantStore = create<AssistantStore>((set) => ({
   },
 }));
 
+type History = { revision: number; pairs: { question: string; answer: string }[] };
+let detached: Pick<AssistantStore, "entries" | "attachedImage" | "attachedWorkId"> | undefined;
+
+function historyRequest(id: string, action: string, extra: Record<string, unknown> = {}) {
+  return jsonReq<History>("/assistant/history", {
+    method: "POST", body: JSON.stringify({ work_id: id, action, ...extra }),
+  });
+}
+
+export async function discussWork(id: string, clear = false) {
+  const state = useAssistantStore.getState();
+  if (state.busy || state.loadingHistory) return;
+  if (clear && state.discussion?.id !== id) return;
+  if (!state.discussion) detached = {
+    entries: state.entries, attachedImage: state.attachedImage, attachedWorkId: state.attachedWorkId,
+  };
+  useAssistantStore.setState({
+    open: true, loadingHistory: true, historyError: false,
+    discussion: { id, revision: state.discussion?.id === id ? state.discussion.revision : 0 },
+    entries: state.discussion?.id === id ? state.entries : [],
+    attachedImage: null, attachedWorkId: state.discussion?.id === id ? state.attachedWorkId : id,
+  });
+  try {
+    const result = await historyRequest(id, clear ? "clear" : "read",
+      clear ? { revision: state.discussion?.revision } : {});
+    const entries = result.pairs.flatMap(({ question, answer }): ChatEntry[] => [
+      { id: "q-" + seq++, role: "user", text: question, tools: [] },
+      { id: "r-" + seq++, role: "assistant", text: answer, tools: [] },
+    ]);
+    useAssistantStore.setState({ discussion: { id, revision: result.revision }, entries });
+  } catch {
+    useAssistantStore.setState({ historyError: true });
+  } finally {
+    useAssistantStore.setState({ loadingHistory: false });
+  }
+}
+
+export function leaveDiscussion() {
+  const state = useAssistantStore.getState();
+  if (state.busy || state.loadingHistory || !state.discussion) return;
+  useAssistantStore.setState({ ...detached, discussion: null, historyError: false });
+  detached = undefined;
+}
+
 export function stopAssistantChat() {
   activeAbort?.abort();
   activeAbort = null;
@@ -156,12 +206,13 @@ export function stopAssistantChat() {
 export async function sendAssistantChat(text: string, language: string) {
   const trimmed = text.trim();
   const state = useAssistantStore.getState();
-  if (!trimmed || state.busy) return;
+  if (!trimmed || state.busy || state.loadingHistory || state.historyError) return;
   const userId = `u-${seq++}`;
   const botId = `a-${seq++}`;
   const img = state.attachedImage;
   const workId = state.attachedWorkId;
 
+  let completed = false;
   const history = [
     ...state.entries.map((e) => ({ role: e.role, content: e.text })),
     { role: "user", content: trimmed },
@@ -223,7 +274,8 @@ export async function sendAssistantChat(text: string, language: string) {
         if (dataLines.length === 0) continue;
         let ev: Record<string, unknown>;
         try { ev = JSON.parse(dataLines.join("\n")); } catch { continue; }
-        if (ev.type === "tool_start") {
+        if (ev.type === "done") completed = true;
+        else if (ev.type === "tool_start") {
           const id = String(ev.id ?? "");
           const name = String(ev.name ?? "");
           updateBot((e) => ({ ...e, tools: [...e.tools, { id, name, state: "running" }] }));
@@ -243,13 +295,28 @@ export async function sendAssistantChat(text: string, language: string) {
         }
       }
     }
+    const reply = useAssistantStore.getState().entries.find(e => e.id === botId);
+    if (state.discussion && completed && activeAbort === abort && reply?.text && !reply.error) {
+      const { id, revision } = state.discussion;
+      useAssistantStore.setState({ loadingHistory: true });
+      try {
+        const saved = await historyRequest(id, "append", { revision, question: trimmed, answer: reply.text });
+        useAssistantStore.setState({ discussion: { id, revision: saved.revision } });
+      } catch {
+        useAssistantStore.setState({ historyError: true });
+      } finally {
+        useAssistantStore.setState({ loadingHistory: false });
+      }
+    }
   } catch (err) {
     if ((err as { name?: string })?.name !== "AbortError") {
       updateBot((e) => ({ ...e, error: err instanceof Error ? err.message : String(err) }));
     }
   } finally {
-    if (activeAbort === abort) activeAbort = null;
-    useAssistantStore.setState({ busy: false });
+    if (activeAbort === abort) {
+      activeAbort = null;
+      useAssistantStore.setState({ busy: false });
+    }
     void useAssistantStore.getState().refresh();
   }
 }

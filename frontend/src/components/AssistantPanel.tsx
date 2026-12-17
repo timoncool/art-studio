@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, Check, CircleAlert, Download, ImagePlus, Loader2, PowerOff, Send, Square, Trash2, Wrench, X } from "lucide-react";
 import {
+  discussWork, leaveDiscussion,
   assistantApi,
   sendAssistantChat,
   stopAssistantChat,
@@ -10,6 +11,7 @@ import {
   type ChatEntry,
 } from "../lib/assistant";
 import { useEscapeLayer } from "../lib/escape";
+import { art } from "../lib/art";
 import { Tip } from "./Hint";
 
 function formatGiB(bytes: number): string {
@@ -33,6 +35,11 @@ function ToolChip({ tool }: { tool: ChatEntry["tools"][number] }) {
 export default function AssistantPanel({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   useEscapeLayer(onClose, true, false);
+  const confirmClear = useRef<HTMLDialogElement>(null);
+  const discussion = useAssistantStore(s => s.discussion);
+  const loading = useAssistantStore(s => s.loadingHistory);
+  const historyError = useAssistantStore(s => s.historyError);
+  const attachedWork = useAssistantStore(s => s.attachedWorkId);
   const status = useAssistantStore((s) => s.status);
   const entries = useAssistantStore((s) => s.entries);
   const busy = useAssistantStore((s) => s.busy);
@@ -46,6 +53,8 @@ export default function AssistantPanel({ onClose }: { onClose: () => void }) {
   const [extUrl, setExtUrl] = useState("");
   const [extModel, setExtModel] = useState("");
   const [orModel, setOrModel] = useState("");
+  const fileReader = useRef<FileReader | null>(null);
+  useEffect(() => () => fileReader.current?.abort(), []);
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -116,15 +125,19 @@ export default function AssistantPanel({ onClose }: { onClose: () => void }) {
 
   const pickImage = (file: File | undefined) => {
     if (!file) return;
+    fileReader.current?.abort();
     const reader = new FileReader();
+    fileReader.current = reader;
     reader.onload = () => {
-      if (typeof reader.result === "string") setAttachedImage(reader.result, null);
+      if (typeof reader.result === "string" && useAssistantStore.getState().discussion?.id === discussion?.id) {
+        setAttachedImage(reader.result, null);
+      }
     };
     reader.readAsDataURL(file);
   };
 
   const submit = (text: string) => {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || loading || historyError) return;
     setDraft("");
     void sendAssistantChat(text, i18n.language.split("-")[0] || "en");
   };
@@ -145,7 +158,10 @@ export default function AssistantPanel({ onClose }: { onClose: () => void }) {
           </Tip>
         )}
         <Tip text={t("assistant.clear")}>
-          <button type="button" disabled={busy || entries.length === 0} onClick={clear} aria-label={t("assistant.clear")}
+          <button type="button" disabled={busy || loading || historyError || entries.length === 0} onClick={() => {
+            if (!discussion) clear();
+            else confirmClear.current?.showModal();
+          }} aria-label={t("assistant.clear")}
             className="grid h-7 w-7 place-items-center rounded-md text-[var(--color-muted)] hover:text-[var(--color-warn)] disabled:opacity-40"><Trash2 size={14} /></button>
         </Tip>
         <Tip text={t("a11y.close")}>
@@ -154,6 +170,24 @@ export default function AssistantPanel({ onClose }: { onClose: () => void }) {
         </Tip>
       </div>
 
+      {discussion && <dialog ref={confirmClear} aria-label={t("studioTools.clearChat")}
+        className="m-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-[var(--color-text)]">
+        <p>{t("studioTools.clearChat")}</p>
+        <form method="dialog" className="mt-3 flex justify-end gap-2">
+          <button className="cr-chip">{t("a11y.close")}</button>
+          <button className="cr-chip" onClick={() => void discussWork(discussion.id, true)}>{t("assistant.clear")}</button>
+        </form>
+      </dialog>}
+      {discussion && <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs" aria-busy={loading}>
+        <img className="size-10 rounded object-cover" src={art.thumbUrl(discussion.id, 128)} alt="" />
+        <label className="flex flex-1 items-center gap-1"><input type="checkbox" checked={!!attachedWork}
+          disabled={busy || loading} onChange={event => setAttachedImage(null, event.target.checked ? discussion.id : null)} />
+          {t("studioTools.sendPicture")}</label>
+        <button type="button" className="cr-chip cr-small" disabled={loading || busy}
+          onClick={leaveDiscussion}>{t("studioTools.detach")}</button>
+        {historyError && <div role="alert">{t("studioTools.historyError")} <button type="button" className="cr-chip"
+          onClick={() => void discussWork(discussion.id)}>{t("create.prompt.retry")}</button></div>}
+      </div>}
       <div className="border-b border-[var(--color-border)] px-3 py-2 space-y-2 bg-[var(--color-surface-2)]/40 text-[11px]">
         <div className="flex items-center gap-2">
           <select value={provider} onChange={(e) => void setProvider(e.target.value as AssistantProvider)} aria-label={t("assistant.provider")} className={`${box} flex-1`}>
@@ -308,7 +342,7 @@ export default function AssistantPanel({ onClose }: { onClose: () => void }) {
                   className="h-9 w-9 shrink-0 grid place-items-center rounded-md border border-[var(--color-border)] hover:border-[var(--color-warn)]"><Square size={14} /></button>
               </Tip>
             : <Tip text={t("assistant.send")}>
-                <button type="submit" disabled={!draft.trim()} aria-label={t("assistant.send")}
+                <button type="submit" disabled={loading || historyError || !draft.trim()} aria-label={t("assistant.send")}
                   className="h-9 w-9 shrink-0 grid place-items-center rounded-md bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] hover:brightness-105 transition disabled:opacity-40"><Send size={14} /></button>
               </Tip>}
         </div>

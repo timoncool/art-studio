@@ -16,6 +16,11 @@
     }
   },
   "studioTools": {
+    "discuss": "Discuss image",
+    "sendPicture": "Include image in next message",
+    "detach": "General chat",
+    "historyError": "Cannot sync this discussion. Reload saved messages.",
+    "clearChat": "Delete the discussion for this image?",
     "color": "Color",
     "hex": "Hex code",
     "distance": "Tolerance",

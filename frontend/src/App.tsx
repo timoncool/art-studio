@@ -81,6 +81,7 @@ export default function App() {
   const stage = useStore((s) => s.stage);
   const section = useStore((s) => s.section);
   const projectsPage = useProjects((s) => s.page);
+  const discussionId = useAssistantStore(s => s.discussion?.id);
   const assistantOpen = useAssistantStore((s) => s.open);
   const setStage = useStore((s) => s.setStage);
   const hub = useHubState(i18n.language);
@@ -238,7 +239,7 @@ export default function App() {
         )}
         {ready && assistantOpen && (
           <LazyPart floating onClose={() => useAssistantStore.getState().setOpen(false)}>
-            <AssistantPanel onClose={() => useAssistantStore.getState().setOpen(false)} />
+            <AssistantPanel key={discussionId} onClose={() => useAssistantStore.getState().setOpen(false)} />
           </LazyPart>
         )}
         {helpOpen && (

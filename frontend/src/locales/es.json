@@ -16,6 +16,11 @@
     }
   },
   "studioTools": {
+    "discuss": "Comentar imagen",
+    "sendPicture": "Adjuntar al próximo mensaje",
+    "detach": "Chat general",
+    "historyError": "No se pudo sincronizar. Recarga los mensajes guardados.",
+    "clearChat": "¿Eliminar la conversación de esta imagen?",
     "color": "Filtrar por color",
     "hex": "Código hexadecimal",
     "distance": "Tolerancia",

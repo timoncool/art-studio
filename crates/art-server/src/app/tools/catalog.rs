@@ -267,6 +267,17 @@ pub(super) fn tools() -> &'static [Tool] {
                 call: |_| post("/assistant/stop".into(), json!({})),
             },
             Tool {
+                name: "assistant_work_history",
+                description: "Read a library work's local conversation. Append only a completed question and answer, or clear on explicit request. Both changes require the revision returned by read.",
+                schema: || object(json!({
+                    "work_id": { "type": "string" },
+                    "action": { "type": "string", "enum": ["read", "append", "clear"] },
+                    "revision": { "type": "integer", "minimum": 0 },
+                    "question": { "type": "string" }, "answer": { "type": "string" }
+                }), &["work_id", "action"]),
+                call: |args| post("/assistant/history".into(), args.clone()),
+            },
+            Tool {
                 name: "assistant_action",
                 description: "Run a quick prompt/vision assistant action: improve (rewrite/enrich prompt in English), translate (any language to English prompt), describe (image-to-prompt for work_id), or tags (comma-separated visual tags for work_id).",
                 schema: || object(json!({

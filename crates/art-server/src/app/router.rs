@@ -214,6 +214,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/voice/stop", post(voice_api::stop))
         .route("/voice/cancel", post(voice_api::cancel))
         .route("/voice/install", post(voice_api::install))
+        .route("/assistant/history", post(assistant_api::history))
         .route("/assistant/action", post(assistant_api::action))
         .fallback(spa_fallback)
         .layer(axum::extract::DefaultBodyLimit::disable())
