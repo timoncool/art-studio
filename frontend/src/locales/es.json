@@ -2115,12 +2115,15 @@
     "authorTitle": "Autor",
     "authorLede": "Hago aplicaciones que funcionan en tu propio ordenador: música, doblaje, voz y más. Todo el código fuente es abierto.",
     "donateTitle": "Apoya al autor",
-    "supportLine": "Todo aquí es gratis. Las donaciones pagan el tiempo que se dedica a ello.",
-    "card": "Donar con tarjeta",
-    "boostySub": "Suscribirse en Boosty",
-    "lava": "Donar en lava.top (cualquier país)",
-    "lavaMonthly": "Mensual en lava.top",
-    "supportPage": "Todos los métodos y cripto"
+    "supportLine": "Sin apoyo, las aplicaciones no desaparecerán de un día para otro, pero se irán apagando: menos actualizaciones, errores que tardan en corregirse y modelos nuevos que llegan tarde. Con apoyo, ocurre lo contrario.",
+    "supportThanks": "Gracias. Cada estrella, cada vez que compartes y cada dólar ayudan a que esto continúe.",
+    "supportAnyCountry": "Todo el mundo, incluida China",
+    "supportAnyCountryDetail": "Una vez o cada mes",
+    "supportAnyCountryMethods": "Visa · Mastercard · Apple Pay · PayPal · JCB · Diners Club · Discover · PIX · SEPA · iDEAL / Wero · Bancontact · MB WAY · Mir · SBP",
+    "supportCis": "Rusia, Bielorrusia y la CEI",
+    "supportCisDetail": "Suscripción mensual",
+    "supportCisMethods": "Visa / Mastercard de cualquier país (USD, EUR) · RUB: tarjetas rusas (Mir) · SBP · SberPay",
+    "supportPageButton": "Todas las formas de apoyar, con instrucciones"
   },
   "canvasRegion": {
     "bar": "Controles de región",

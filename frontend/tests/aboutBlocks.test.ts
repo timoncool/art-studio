@@ -57,32 +57,27 @@ describe("About blocks", () => {
     expect(links[1].getAttribute("href")).toBe("https://github.com/timoncool/art-studio");
   });
 
-  it("the author's links are the YuE2 set, one per line, signed \"Network · name\"", async () => {
+  it("the author's links are the UMS set, wrapping on narrow screens, signed \"Network · name\"", async () => {
     const el = await show("en");
     const links = [...el.querySelectorAll("section")[1].querySelectorAll("a")];
     expect(links.map((a) => a.querySelector("span")?.textContent)).toEqual(["Telegram · @nerual_dreming", "Telegram · @neuroport", "X · @nerualdreming", "GitHub · timoncool"]);
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["https://t.me/nerual_dreming", "https://t.me/neuroport", "https://x.com/nerualdreming", "https://github.com/timoncool"]);
-    expect(el.querySelector("section:nth-of-type(2) .flex-col")).not.toBeNull();
+    expect(el.querySelector("section:nth-of-type(2) .flex-wrap")).not.toBeNull();
     expect(el.innerHTML).not.toMatch(/neuro-cartel|artgeneration|MiniMax|ACE-Step/i);
   });
 
-  it("support has keyboard-focusable links that open safely: lava.top, card, Boosty and support page", async () => {
+  it("support has keyboard-focusable links that open safely: lava.top, Boosty and support page", async () => {
     const el = await show("en");
     const links = [...el.querySelectorAll("section")[2].querySelectorAll("a")];
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
-      "https://app.lava.top/products/b2b5622d-76aa-4f3f-a551-863974877dc5/46fa7e6f-7a34-4c7c-b171-fab47d03eae0?currency=USD",
-      "https://app.lava.top/timoncool?tabId=subscriptions",
-      "https://dalink.to/nerual_dreming",
+      "https://app.lava.top/timoncool",
       "https://boosty.to/neuro_art",
       "https://timoncool.github.io/art-studio/donate.html?from=app&lang=en",
     ]);
-    expect(links.map((a) => a.textContent)).toEqual([
-      "Donate on lava.top (any country)",
-      "Monthly on lava.top",
-      "Donate by card",
-      "Subscribe on Boosty",
-      "All ways & crypto",
-    ]);
+    expect(links[0].textContent).toContain("RUB · USD · EUR");
+    expect(links[0].textContent).toContain(en.help.supportAnyCountryMethods);
+    expect(links[1].textContent).toContain(en.help.supportCisMethods);
+    expect(links[2].textContent).toEqual(en.help.supportPageButton);
     for (const link of links) {
       expect(link.tabIndex).toBe(0);
       link.focus();
@@ -93,15 +88,19 @@ describe("About blocks", () => {
   });
 
   for (const lang of Object.keys(BUNDLES) as (keyof typeof BUNDLES)[]) {
-    it(`${lang}: no wallet, no third payment service, no emoji, no raw keys`, async () => {
+    it(`${lang}: payment methods without wallet addresses, no emoji, no raw keys`, async () => {
       const el = await show(lang);
       for (const address of WALLETS) expect(el.innerHTML).not.toContain(address);
-      expect(el.textContent).not.toMatch(/pay\s?pal/i);
+      const support = el.querySelectorAll("section")[2];
+      expect(support.textContent).toContain("PayPal");
+      expect(support.querySelectorAll("a")).toHaveLength(3);
+      expect(support.lastElementChild?.textContent).toBe(BUNDLES[lang].help.supportThanks);
+      expect(support.querySelectorAll("a")[2].href).toContain("lang=" + lang);
       expect(el.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
       expect(el.textContent).not.toMatch(/\b(help|app|prefs)\.[a-zA-Z]+/);
       expect(el.querySelectorAll("code, [aria-expanded], button").length).toBe(0);
       expect(el.querySelectorAll("section").length).toBe(3);
-      expect(el.querySelectorAll("section")[2].querySelectorAll("a").length).toBe(5);
+      expect(support.textContent).toContain(BUNDLES[lang].help.supportCisMethods);
     });
   }
 });

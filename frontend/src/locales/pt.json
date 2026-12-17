@@ -2113,14 +2113,17 @@
   "help": {
     "title": "Sobre o Art Studio",
     "authorTitle": "Autor",
-    "authorLede": "Faço aplicativos que rodam no seu próprio computador: música, dublagem, voz e mais. Todo o código-fonte é aberto.",
+    "authorLede": "Faço aplicações que correm no seu próprio computador: música, dobragem, voz e mais. Todo o código-fonte é aberto.",
     "donateTitle": "Apoie o autor",
-    "supportLine": "Tudo aqui é gratuito. As doações pagam o tempo dedicado a isso.",
-    "card": "Doar com cartão",
-    "boostySub": "Assinar no Boosty",
-    "lava": "Doar no lava.top (qualquer país)",
-    "lavaMonthly": "Mensal no lava.top",
-    "supportPage": "Todas as formas e cripto"
+    "supportLine": "Sem apoio, os aplicativos não vão sumir da noite para o dia, mas vão se apagando aos poucos: menos atualizações, bugs que demoram a ser corrigidos, modelos novos chegando com atraso. Com apoio, acontece o contrário.",
+    "supportThanks": "Obrigado. Cada estrela, cada compartilhamento e cada dólar mantêm tudo isso vivo.",
+    "supportAnyCountry": "Todo o mundo, incluindo a China",
+    "supportAnyCountryDetail": "Uma vez ou mensalmente",
+    "supportAnyCountryMethods": "Visa · Mastercard · Apple Pay · PayPal · JCB · Diners Club · Discover · PIX · SEPA · iDEAL / Wero · Bancontact · MB WAY · Mir · SBP",
+    "supportCis": "Rússia, Bielorrússia e CEI",
+    "supportCisDetail": "Subscrição mensal",
+    "supportCisMethods": "Visa / Mastercard de qualquer país (USD, EUR) · RUB — cartões russos (Mir) · SBP · SberPay",
+    "supportPageButton": "Todas as formas de apoiar, com instruções"
   },
   "canvasRegion": {
     "bar": "Controles da região",

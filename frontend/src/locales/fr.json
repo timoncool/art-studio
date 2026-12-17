@@ -2115,12 +2115,15 @@
     "authorTitle": "Auteur",
     "authorLede": "Je crée des applications qui tournent sur votre propre ordinateur : musique, doublage, voix et plus encore. Tout le code source est ouvert.",
     "donateTitle": "Soutenir l'auteur",
-    "supportLine": "Tout ici est gratuit. Les dons paient le temps qui y est consacré.",
-    "card": "Soutenir par carte",
-    "boostySub": "S'abonner sur Boosty",
-    "lava": "Don via lava.top (tout pays)",
-    "lavaMonthly": "Mensuel via lava.top",
-    "supportPage": "Tous les moyens et crypto"
+    "supportLine": "Sans soutien, les applications ne disparaîtront pas du jour au lendemain, mais elles finiront par décliner : mises à jour plus rares, bugs qui persistent, nouveaux modèles qui arrivent en retard. Avec votre soutien, c’est tout le contraire.",
+    "supportThanks": "Merci. Chaque étoile, chaque partage et chaque dollar nous aident à continuer.",
+    "supportAnyCountry": "Partout dans le monde, Chine comprise",
+    "supportAnyCountryDetail": "Une fois ou chaque mois",
+    "supportAnyCountryMethods": "Visa · Mastercard · Apple Pay · PayPal · JCB · Diners Club · Discover · PIX · SEPA · iDEAL / Wero · Bancontact · MB WAY · Mir · SBP",
+    "supportCis": "Russie, Biélorussie et CEI",
+    "supportCisDetail": "Abonnement mensuel",
+    "supportCisMethods": "Visa / Mastercard de tous pays (USD, EUR) · RUB : cartes russes (Mir) · SBP · SberPay",
+    "supportPageButton": "Tous les moyens de soutenir, avec les instructions"
   },
   "canvasRegion": {
     "bar": "Commandes de zone",
