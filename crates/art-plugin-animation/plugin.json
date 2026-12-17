@@ -13,6 +13,7 @@
     "animation_schedule_parse",
     "animation_schedule_sample",
     "animation_schedule_preview",
+    "animation_schedule_preview_window",
     "animation_schedule"
   ],
   "permissions": { "network": [], "folders": [], "processes": false },

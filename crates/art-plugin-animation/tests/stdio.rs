@@ -127,7 +127,16 @@ fn initialization_lists_exact_tools_and_samples_the_canonical_schedule() {
     peer.send(json!({"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "unknown"}}));
     let listed = peer.request(json!(1), "tools/list", json!({}));
     let tools = listed["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 3);
+    assert_eq!(tools.len(), 4);
+    assert_eq!(tools[3]["name"], "animation_schedule_preview_window");
+    assert_eq!(
+        tools[3]["inputSchema"]["properties"]["count"]["maximum"],
+        120
+    );
+    assert_eq!(
+        tools[3]["inputSchema"]["properties"]["audio"],
+        tools[2]["inputSchema"]["properties"]["audio"]
+    );
     assert_eq!(tools[0]["name"], "animation_schedule_parse");
     assert_eq!(
         tools[0]["inputSchema"]["required"],
@@ -273,15 +282,26 @@ fn formula_sample_and_preview_use_the_same_audio_measurements() {
         ]}
     });
     let audio = json!({"4": {"bpm": 120, "beat": null, "volume": null, "pitch": null}});
-    let sample = tool_result(&peer.request(json!("sample"), "tools/call", json!({
-        "name": "animation_schedule_sample",
-        "arguments": {"schedule": schedule, "frame": 4, "audio": audio}
-    })));
+    let sample = tool_result(&peer.request(
+        json!("sample"),
+        "tools/call",
+        json!({
+            "name": "animation_schedule_sample",
+            "arguments": {"schedule": schedule, "frame": 4, "audio": audio}
+        }),
+    ));
     let mut preview = preview_call(&schedule, 4, 1920);
-    preview["arguments"]["audio"] = audio;
+    preview["arguments"]["audio"] = audio.clone();
     let result = tool_result(&peer.request(json!("preview"), "tools/call", preview.clone()));
     assert_eq!(sample["angle_degrees"].as_f64(), Some(2.0));
     assert_eq!(result["sample"], sample);
+
+    let mut window = window_call(&schedule, 4, 1);
+    window["arguments"]["audio"] = audio;
+    assert_eq!(
+        tool_result(&peer.request(json!("audio-window"), "tools/call", window)),
+        json!([result])
+    );
 
     let mut missing_frame = preview.clone();
     missing_frame["arguments"]["frame"] = json!(5);
@@ -294,7 +314,10 @@ fn formula_sample_and_preview_use_the_same_audio_measurements() {
         let response = peer.request(json!("missing"), "tools/call", call);
         assert_eq!(response["result"]["isError"], true, "{response}");
         let detail = response["result"]["content"][0]["text"].as_str().unwrap();
-        assert!(detail.contains(&format!("Angle at frame {frame}")), "{response}");
+        assert!(
+            detail.contains(&format!("Angle at frame {frame}")),
+            "{response}"
+        );
         assert!(detail.contains(reason), "{response}");
     }
     peer.finish();
@@ -325,7 +348,11 @@ fn mcp_rejects_out_of_range_audio_keys_and_accepts_corrected_calls() {
         call["arguments"]["audio"] = json!({"0": features});
         let is_preview = call["name"] == "animation_schedule_preview";
         let result = tool_result(&peer.request(json!("corrected-audio"), "tools/call", call));
-        let sample = if is_preview { &result["sample"] } else { &result };
+        let sample = if is_preview {
+            &result["sample"]
+        } else {
+            &result
+        };
         assert_eq!(sample["frame"], 0);
     }
     peer.finish();
@@ -370,5 +397,48 @@ fn malformed_and_oversized_lines_resync_and_echo_valid_request_ids() {
         .as_str()
         .unwrap()
         .contains("Parseq"));
+    peer.finish();
+}
+
+fn window_call(schedule: &Value, start: u32, count: u32) -> Value {
+    let mut call = preview_call(schedule, start, 1920);
+    call["name"] = json!("animation_schedule_preview_window");
+    call["arguments"].as_object_mut().unwrap().remove("frame");
+    call["arguments"]["start"] = json!(start);
+    call["arguments"]["count"] = json!(count);
+    call
+}
+
+#[test]
+fn preview_window_matches_single_frames_and_rejects_invalid_requests() {
+    let peer = Peer::start();
+    let mut schedule = json!({
+        "max_frames": 120, "tracks": {},
+        "prompts": [{"frame": 0, "prompt": "early"}, {"frame": 20, "prompt": "late"}]
+    });
+    let frames = tool_result(&peer.request(json!(1), "tools/call", window_call(&schedule, 0, 120)));
+    assert_eq!(frames.as_array().unwrap().len(), 120);
+    for frame in [0, 19, 20, 119] {
+        let one = tool_result(&peer.request(
+            json!(2),
+            "tools/call",
+            preview_call(&schedule, frame, 1920),
+        ));
+        assert_eq!(frames[frame as usize], one);
+    }
+    for (start, count) in [(0, 0), (0, 121), (119, 2), (u32::MAX, 2)] {
+        let response = peer.request(json!(3), "tools/call", window_call(&schedule, start, count));
+        assert_eq!(response["result"]["isError"], true);
+    }
+    schedule["prompts"] =
+        json!([{"frame": 0, "prompt": "x".to_owned() + &"\u{0001}".repeat(4000)}]);
+    let response = peer.request(json!(4), "tools/call", window_call(&schedule, 0, 120));
+    assert_eq!(response["result"]["isError"], true);
+    assert!(response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("fewer frames"));
+    let small = tool_result(&peer.request(json!(5), "tools/call", window_call(&schedule, 119, 1)));
+    assert_eq!(small.as_array().unwrap().len(), 1);
     peer.finish();
 }

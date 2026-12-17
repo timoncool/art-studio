@@ -134,7 +134,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   `contribution` and its `arguments` object. Only the approved single executable verified for the host platform
   against a signed snapshot can run. The host negotiates MCP 2024-11-05 with `initialize`, sends
   `notifications/initialized`, and looks up the declared contribution in `tools/list` before calling it.
-  Animation exposes `animation_schedule_parse`, `animation_schedule_sample` and `animation_schedule_preview`;
+  Animation exposes `animation_schedule_parse`, `animation_schedule_sample`, `animation_schedule_preview` and `animation_schedule_preview_window`;
+  for a window replace frame with zero-based start and count (1–120). Audio is optional. If the reply exceeds the line limit, reduce count;
   the legacy `animation_schedule` contribution aliases parse. Child errors are returned as a coded response
   with child details; for MCP the JSON error is in text content and the tool result has `isError: true`.
   A child uses newline-delimited JSON-RPC. During `tools/call` it can send `gpu.acquire` and `gpu.release`

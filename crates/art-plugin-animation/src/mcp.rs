@@ -10,6 +10,7 @@ use crate::schedule::{sample_frame, LAST_FRAME};
 use crate::{parse_deforum, parse_parseq, AudioFeatures, AudioTrack, Schedule};
 
 const LINE_LIMIT: usize = 1024 * 1024;
+const MAX_PREVIEW_WINDOW: u32 = 120;
 
 enum Line {
     End,
@@ -89,6 +90,18 @@ struct PreviewArgs {
     height: u32,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreviewWindowArgs {
+    schedule: Map<String, Value>,
+    start: u32,
+    count: u32,
+    fps_numerator: u32,
+    fps_denominator: u32,
+    width: u32,
+    height: u32,
+}
+
 fn decode_audio(value: Value) -> Result<AudioTrack, Value> {
     let Value::Object(rows) = value else {
         return Err(json!({"field": "audio", "reason": "expected_object"}));
@@ -121,17 +134,49 @@ fn decode_audio(value: Value) -> Result<AudioTrack, Value> {
     Ok(audio)
 }
 
-fn preview(args: PreviewArgs, audio: Option<&AudioTrack>) -> Result<PreviewFrame, String> {
+fn with_preview<T>(
+    args: PreviewArgs,
+    audio: Option<&AudioTrack>,
+    evaluate: impl FnOnce(&PreviewSequence<'_>, u32) -> Result<T, String>,
+) -> Result<T, String> {
     let schedule: Schedule =
         serde_json::from_value(Value::Object(args.schedule)).map_err(|error| error.to_string())?;
     let rate = FrameRate::new(args.fps_numerator, args.fps_denominator)
         .map_err(|error| error.to_string())?;
     let plan = RenderPlan::new(&schedule, rate, args.width, args.height)
         .map_err(|error| error.to_string())?;
-    PreviewSequence::new_with_audio(&schedule, plan, audio)
-        .map_err(|error| error.to_string())?
-        .frame(args.frame)
-        .map_err(|error| error.to_string())
+    let sequence = PreviewSequence::new_with_audio(&schedule, plan, audio)
+        .map_err(|error| error.to_string())?;
+    evaluate(&sequence, args.frame)
+}
+
+fn preview_window(
+    args: PreviewWindowArgs,
+    audio: Option<&AudioTrack>,
+) -> Result<Vec<PreviewFrame>, String> {
+    if !(1..=MAX_PREVIEW_WINDOW).contains(&args.count) {
+        return Err(format!("count must be between 1 and {MAX_PREVIEW_WINDOW}"));
+    }
+    let end = args
+        .start
+        .checked_add(args.count)
+        .ok_or("frame range overflow")?;
+    let first = PreviewArgs {
+        schedule: args.schedule,
+        frame: args.start,
+        fps_numerator: args.fps_numerator,
+        fps_denominator: args.fps_denominator,
+        width: args.width,
+        height: args.height,
+    };
+    with_preview(first, audio, |sequence, start| {
+        if end as usize > sequence.frames().len() {
+            return Err("preview window outside the schedule".into());
+        }
+        (start..end)
+            .map(|index| sequence.frame(index).map_err(|error| error.to_string()))
+            .collect()
+    })
 }
 
 fn tools() -> Value {
@@ -247,6 +292,22 @@ fn tools() -> Value {
                     "audio": audio
                 }
             }
+        },
+        {
+            "name": "animation_schedule_preview_window",
+            "description": "Preview consecutive scheduled frames with exact playback extents, starting at a zero-based index.",
+            "annotations": {"readOnlyHint": true},
+            "inputSchema": {
+                "type": "object",
+                "required": ["schedule", "start", "count", "fps_numerator", "fps_denominator", "width", "height"],
+                "additionalProperties": false,
+                "properties": {
+                    "schedule": schedule, "start": frame,
+                    "count": {"type": "integer", "minimum": 1, "maximum": MAX_PREVIEW_WINDOW},
+                    "fps_numerator": positive_u32, "fps_denominator": positive_u32,
+                    "width": positive_u32, "height": positive_u32, "audio": audio
+                }
+            }
         }
     ]})
 }
@@ -310,7 +371,9 @@ fn dispatch(message: Value) -> Option<Value> {
             };
             let audio = if matches!(
                 call.name.as_str(),
-                "animation_schedule_sample" | "animation_schedule_preview"
+                "animation_schedule_sample"
+                    | "animation_schedule_preview"
+                    | "animation_schedule_preview_window"
             ) {
                 match call.arguments.remove("audio").map(decode_audio).transpose() {
                     Ok(audio) => audio,
@@ -356,7 +419,24 @@ fn dispatch(message: Value) -> Option<Value> {
                     else {
                         return Some(invalid_params());
                     };
-                    content(preview(args, audio.as_ref()))
+                    content(with_preview(args, audio.as_ref(), |sequence, index| {
+                        sequence.frame(index).map_err(|error| error.to_string())
+                    }))
+                }
+                "animation_schedule_preview_window" => {
+                    let Ok(args) =
+                        serde_json::from_value::<PreviewWindowArgs>(Value::Object(call.arguments))
+                    else {
+                        return Some(invalid_params());
+                    };
+                    let result = content(preview_window(args, audio.as_ref()));
+                    // The host reads one bounded JSON-RPC line, including the escaped text payload.
+                    let reply = json!({"jsonrpc": "2.0", "id": id, "result": result});
+                    if reply.to_string().len() >= LINE_LIMIT {
+                        content::<()>(Err("preview too large; request fewer frames"))
+                    } else {
+                        return Some(reply);
+                    }
                 }
                 _ => return Some(invalid_params()),
             }

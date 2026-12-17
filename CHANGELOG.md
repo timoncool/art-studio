@@ -5,6 +5,10 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ## Unreleased
 
+### Added
+
+- **Animation previews:** Request up to 120 consecutive frames in one MCP call, including audio-driven values and exact playback times.
+
 ### Fixed
 
 - **Project copies:** Finishing a copy no longer switches away from a newly opened project or borrows its settings.
