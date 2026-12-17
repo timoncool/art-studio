@@ -359,13 +359,19 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ChildCall<R, W> {
             id += 1;
         }
 
+        let preview = super::preview_check::Expected::from_call(&self.owner.plugin_id, &contribution, &arguments)?;
         let result = self.exchange(id + 1, "tools/call", json!({
             "name": contribution, "arguments": arguments,
         }), deadline, report, Some(unload)).await;
         match result {
             Ok(result) => match result.get("isError") {
                 Some(Value::Bool(true)) => Ok(Err(ProcessError::Child(result))),
-                None | Some(Value::Bool(false)) if result["content"].is_array() => Ok(Ok(result)),
+                None | Some(Value::Bool(false)) if result["content"].is_array() => {
+                    if let Some(expected) = preview {
+                        expected.validate(&result)?;
+                    }
+                    Ok(Ok(result))
+                },
                 _ => Err(ProcessError::Protocol),
             },
             Err(error @ ProcessError::Child(_)) => Ok(Err(error)),

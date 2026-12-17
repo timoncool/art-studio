@@ -1,0 +1,64 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { discussWork, leaveDiscussion, sendAssistantChat, useAssistantStore } from "../src/lib/assistant";
+import { canMountAction, type InstalledPlugin } from "../src/components/plugins/client";
+
+afterEach(() => {
+  leaveDiscussion();
+  vi.unstubAllGlobals();
+});
+
+it("keeps a work conversation separate and saves only completed text pairs", async () => {
+  const api = vi.fn().mockResolvedValueOnce(Response.json({ revision: 3, pairs: [{ question: "a", answer: "b" }] }))
+    .mockResolvedValueOnce(new Response('data: {"type":"text","text":"reply"}\n\ndata: {"type":"done"}\n\n'))
+    .mockResolvedValueOnce(Response.json({ revision: 4 }))
+    .mockResolvedValueOnce(Response.json({ revision: 0, pairs: [] }))
+    .mockResolvedValueOnce(new Response('data: {"type":"text","text":"partial"}\n\n'));
+  vi.stubGlobal("fetch", (url: string, ...args: unknown[]) => url === "/assistant/status"
+    ? Promise.resolve(Response.json({})) : api(url, ...args));
+  await discussWork("one");
+  expect(useAssistantStore.getState().entries.map(e => e.text)).toEqual(["a", "b"]);
+  await sendAssistantChat("question", "en");
+  expect(JSON.parse(api.mock.calls[1][1].body).work_id).toBe("one");
+  expect(JSON.parse(api.mock.calls[2][1].body)).toEqual({
+    action: "append", work_id: "one", revision: 3, question: "question", answer: "reply",
+  });
+  await discussWork("two");
+  expect(useAssistantStore.getState().entries).toEqual([]);
+  await sendAssistantChat("another", "en");
+  expect(api).toHaveBeenCalledTimes(5);
+  leaveDiscussion();
+  expect(useAssistantStore.getState().entries).toEqual([]);
+});
+
+it("requires the exact approved declarative plugin and grants", () => {
+  const plugin: InstalledPlugin = {
+    manifest: { id: "test", name: "Test", version: "1", contributions: ["test"], ui: "declarative",
+      permissions: { network: [], folders: [], processes: false } },
+    approved_permissions: { network: [], folders: [], processes: false },
+    enabled: true, blocked: false, sha256: "a".repeat(64),
+  };
+  expect(canMountAction(plugin, plugin)).toBe(true);
+  for (const update of [{ enabled: false }, { blocked: true }, { sha256: "b".repeat(64) },
+    { approved_permissions: null }, { approved_permissions: { ...plugin.manifest.permissions, gpu: true } }]) {
+    expect(canMountAction({ ...plugin, ...update }, plugin)).toBe(false);
+  }
+});
+
+it("blocks sending on stale history and keeps an opted-out image detached after reload", async () => {
+  const api = vi.fn().mockResolvedValueOnce(Response.json({ revision: 1, pairs: [] }))
+    .mockResolvedValueOnce(new Response('data: {"type":"text","text":"reply"}\n\ndata: {"type":"done"}\n\n'))
+    .mockResolvedValueOnce(new Response("stale", { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ revision: 2, pairs: [] }));
+  vi.stubGlobal("fetch", (url: string, ...args: unknown[]) => url === "/assistant/status"
+    ? Promise.resolve(Response.json({})) : api(url, ...args));
+  await discussWork("work");
+  useAssistantStore.getState().setAttachedImage(null);
+  await sendAssistantChat("one", "en");
+  expect(useAssistantStore.getState().historyError).toBe(true);
+  expect(JSON.parse(api.mock.calls[1][1].body)).not.toHaveProperty("work_id");
+  await sendAssistantChat("two", "en");
+  expect(api).toHaveBeenCalledTimes(3);
+  await discussWork("work");
+  expect(useAssistantStore.getState().historyError).toBe(false);
+  expect(useAssistantStore.getState().attachedWorkId).toBeNull();
+});

@@ -3,6 +3,7 @@
 pub(crate) mod manifest;
 pub(crate) mod marketplace;
 mod process;
+mod preview_check;
 pub(crate) mod registry;
 
 pub(crate) use process::ProcessError;

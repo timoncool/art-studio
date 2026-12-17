@@ -10,7 +10,8 @@ type PermissionScopes = {
 };
 
 export type InstalledPlugin = {
-  manifest: { id: string; name: string; version: string; permissions: PermissionScopes; contributions?: string[] };
+  approved_permissions?: PermissionScopes | null;
+  manifest: { ui?: "none" | "declarative"; id: string; name: string; version: string; permissions: PermissionScopes; contributions?: string[] };
   sha256: string;
   enabled: boolean;
   blocked: boolean;
@@ -135,9 +136,26 @@ export async function importMarketplace(index: File, signature: File, signal: Ab
   return imported;
 }
 
+// Only the registry action surface is owned by this host. Never mount plugin HTML.
+export function canMountAction(current: InstalledPlugin, selected: InstalledPlugin): boolean {
+  const manifest = current.manifest;
+  if (manifest.id !== selected.manifest.id || current.sha256 !== selected.sha256 || !isDigest(current.sha256)
+      || !current.enabled || current.blocked || !manifest.contributions?.length) return false;
+  if (manifest.ui !== "declarative") return manifest.ui === undefined || manifest.ui === "none";
+  const granted = current.approved_permissions;
+  const needed = manifest.permissions;
+  return !!granted && isPermissions(granted) && granted.processes === needed.processes
+    && !!granted.gpu === !!needed.gpu
+    && (["network", "folders"] as const).every(key =>
+      [...granted[key]].sort().join(",") === [...needed[key]].sort().join(","));
+}
+
 export async function invokePlugin(
   plugin: InstalledPlugin, contribution: string, args: Record<string, unknown>, signal: AbortSignal,
 ): Promise<unknown> {
+  if (!canMountAction(plugin, plugin) || !plugin.manifest.contributions?.includes(contribution)) {
+    throw new ApiError("plugins_approval_pin", "");
+  }
   const response = await fetch(`${BASE}/plugins/${encodeURIComponent(plugin.manifest.id)}/invoke`, {
     method: "POST", headers: { "Content-Type": "application/json" }, signal,
     body: JSON.stringify({ expected_sha256: plugin.sha256, contribution, arguments: args }),

@@ -4,7 +4,7 @@ import { ApiError } from "../../lib/api";
 import { useEscapeLayer } from "../../lib/escape";
 import { SETTINGS_CHANGED, useChanged } from "../../lib/mcpBridge";
 import type en from "../../locales/en.json";
-import { installedPlugins, invokePlugin, marketplaceChanges, setPluginEnabled, type InstalledPlugin } from "./client";
+import { canMountAction, installedPlugins, invokePlugin, marketplaceChanges, setPluginEnabled, type InstalledPlugin } from "./client";
 import PluginApproval from "./PluginApproval";
 
 type RegistryState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; plugins: InstalledPlugin[] };
@@ -181,8 +181,7 @@ export default function PluginRegistry() {
         if (!controller.signal.aborted) {
           setState({ kind: "ready", plugins });
           setExecution((current) => current && plugins.some((plugin) =>
-            plugin.manifest.id === current.plugin.manifest.id && plugin.sha256 === current.plugin.sha256
-            && plugin.enabled && !plugin.blocked,
+            canMountAction(plugin, current.plugin),
           ) ? current : null);
         }
       },
@@ -248,7 +247,7 @@ export default function PluginRegistry() {
                   <span className={plugin.blocked ? "text-[var(--color-warn)]" : "text-[var(--color-muted)]"}>
                     {t(statuses[plugin.blocked ? "blocked" : plugin.enabled ? "enabled" : "disabled"])}
                   </span>
-                  {plugin.enabled && !plugin.blocked && !!plugin.manifest.contributions?.length && (
+                  {canMountAction(plugin, plugin) && (
                     <button type="button" className={button} disabled={pending}
                       aria-describedby={`${title}-${plugin.manifest.id}`}
                       onClick={(event) => setExecution({ plugin, trigger: event.currentTarget })}>

@@ -7,11 +7,14 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Discuss an image:** Reopen a generation’s conversation in the library. Completed text pairs are stored locally, separately from the original image and recipe. You can clear the discussion or return to general chat.
 - **Library color search:** Filter generated images by swatch or hex value and save the tolerance with the view.
 - **Pose references:** Pick a skeleton, adjust joints and add the rendered image to the generation references.
 - **Animation previews:** Request up to 120 consecutive frames in one MCP call, including audio-driven values and exact playback times.
 
 ### Fixed
+
+- **Plugins:** Recheck declarative action permissions and validate Animation frame order, dimensions and exact timestamps before returning a preview.
 
 - **Project copies:** Finishing a copy no longer switches away from a newly opened project or borrows its settings.
 - **Idle models:** Recheck inactivity while holding the engine lock so a fresh run cannot lose its model to an earlier idle check.
