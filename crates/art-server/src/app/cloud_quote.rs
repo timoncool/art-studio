@@ -21,6 +21,8 @@ const MAX_MODEL_BYTES: usize = 1024;
 pub(super) struct QuoteScope {
     pub(super) profile: Uuid,
     pub(super) session: Uuid,
+    /// Hash of the resolved source work ID; None for a new generation without a source.
+    pub(super) source_work: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,7 +105,7 @@ impl QuoteBook {
         }
         let total_microusd = binding.items.iter()
             .try_fold(0_u64, |total, item| total.checked_add(item.amount_microusd))
-            .filter(|&total| total != 0)
+            .filter(|&total| total != 0 && i64::try_from(total).is_ok())
             .ok_or(QuoteError::InvalidAmount)?;
         let mut drafts = self.drafts.lock().map_err(|_| QuoteError::State)?;
         let now = (self.now)();
@@ -129,6 +131,8 @@ impl QuoteBook {
         &self,
         approved_id: Option<Uuid>,
         binding: &QuoteBinding,
+        approved_microusd: u64,
+        remaining_cap_microusd: u64,
     ) -> Result<(), QuoteError> {
         let id = approved_id.ok_or(QuoteError::Unapproved)?;
         let mut drafts = self.drafts.lock().map_err(|_| QuoteError::State)?;
@@ -142,6 +146,12 @@ impl QuoteBook {
         }
         if &slot.get().binding != binding {
             return Err(QuoteError::Mismatch);
+        }
+        // Only consume a fresh, server-recomputed binding for the exact displayed sum.
+        // The spend ledger must still reserve atomically before submission.
+        let amount = binding.items.iter().try_fold(0u64, |sum, item| sum.checked_add(item.amount_microusd));
+        if amount != Some(approved_microusd) || approved_microusd > remaining_cap_microusd {
+            return Err(QuoteError::InvalidAmount);
         }
         slot.remove();
         Ok(())
@@ -166,7 +176,7 @@ mod tests {
             ..QuoteBook::new(profile)
         };
         let binding = QuoteBinding {
-            scope: QuoteScope { profile, session: Uuid::new_v4() },
+            scope: QuoteScope { profile, session: Uuid::new_v4(), source_work: None },
             stage: Stage::Create,
             provider: Provider::Openrouter,
             model: "catalog-model".into(),
@@ -175,7 +185,7 @@ mod tests {
                 Item { payload_digest: [4; 32], pricing_digest: [2; 32], amount_microusd: 5 },
             ]),
         };
-        for amounts in [[0, 0], [u64::MAX, 1]] {
+        for amounts in [[0, 0], [u64::MAX, 1], [i64::MAX as u64, 1]] {
             let mut invalid = binding.clone();
             for (item, amount) in invalid.items.iter_mut().zip(amounts) {
                 item.amount_microusd = amount;
@@ -186,28 +196,36 @@ mod tests {
         let draft = book.issue(binding.clone()).unwrap();
         assert_eq!((draft.count, draft.total_microusd, draft.deadline), (2, 8, start + TTL));
         let id = Some(draft.id);
-        assert_eq!(book.consume(None, &binding), Err(QuoteError::Unapproved));
-        assert_eq!(QuoteBook::new(profile).consume(id, &binding), Err(QuoteError::Unavailable));
+        assert_eq!(book.consume(None, &binding, 8, 8), Err(QuoteError::Unapproved));
+        assert_eq!(QuoteBook::new(profile).consume(id, &binding, 8, 8), Err(QuoteError::Unavailable));
+        assert_eq!(book.consume(id, &binding, 7, 8), Err(QuoteError::InvalidAmount));
+        assert_eq!(book.consume(id, &binding, 8, 7), Err(QuoteError::InvalidAmount));
+        let mut changed_input = binding.clone();
+        changed_input.items[0].payload_digest[0] ^= 1;
+        assert_eq!(book.consume(id, &changed_input, 8, 8), Err(QuoteError::Mismatch));
+        let mut different_work = binding.clone();
+        different_work.scope.source_work = Some([3; 32]);
+        assert_eq!(book.consume(id, &different_work, 8, 8), Err(QuoteError::Unavailable));
         let mut other_session = binding.clone();
         other_session.scope.session = Uuid::new_v4();
-        assert_eq!(book.consume(id, &other_session), Err(QuoteError::Unavailable));
+        assert_eq!(book.consume(id, &other_session, 8, 8), Err(QuoteError::Unavailable));
 
         let mut reordered = binding.clone();
         reordered.items.swap(0, 1);
-        assert_eq!(book.consume(id, &reordered), Err(QuoteError::Mismatch));
+        assert_eq!(book.consume(id, &reordered, 8, 8), Err(QuoteError::Mismatch));
         let mut repriced = binding.clone();
         repriced.items[0].pricing_digest = [6; 32];
-        assert_eq!(book.consume(id, &repriced), Err(QuoteError::Mismatch));
+        assert_eq!(book.consume(id, &repriced, 8, 8), Err(QuoteError::Mismatch));
         repriced = binding.clone();
         repriced.items[0].amount_microusd += 1;
         repriced.items[1].amount_microusd -= 1;
-        assert_eq!(book.consume(id, &repriced), Err(QuoteError::Mismatch));
+        assert_eq!(book.consume(id, &repriced, 8, 8), Err(QuoteError::Mismatch));
 
         *clock.lock().unwrap() = draft.deadline - Duration::from_nanos(1);
         let barrier = Barrier::new(2);
         let consume = || {
             barrier.wait();
-            book.consume(id, &binding)
+            book.consume(id, &binding, 8, 8)
         };
         let (first, second) = std::thread::scope(|scope| {
             let first = scope.spawn(consume);
@@ -225,13 +243,13 @@ mod tests {
             book.issue(binding.clone()).unwrap();
         }
         assert_eq!(book.issue(binding.clone()), Err(QuoteError::Full));
-        assert_eq!(book.consume(Some(live.id), &binding), Ok(()));
+        assert_eq!(book.consume(Some(live.id), &binding, 8, 8), Ok(()));
         book.issue(binding.clone()).unwrap();
         *clock.lock().unwrap() = expiring.deadline;
-        assert_eq!(book.consume(Some(expiring.id), &binding), Err(QuoteError::Unavailable));
+        assert_eq!(book.consume(Some(expiring.id), &binding, 8, 8), Err(QuoteError::Unavailable));
         let next = book.issue(binding.clone()).unwrap();
         *clock.lock().unwrap() = next.deadline + Duration::from_nanos(1);
         assert!(book.issue(binding.clone()).is_ok());
-        assert_eq!(book.consume(Some(next.id), &binding), Err(QuoteError::Unavailable));
+        assert_eq!(book.consume(Some(next.id), &binding, 8, 8), Err(QuoteError::Unavailable));
     }
 }
