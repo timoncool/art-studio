@@ -571,20 +571,27 @@ async fn checkout_invalidates_an_autosave_even_when_selecting_the_same_step() {
     let (path, opened) = open_fixture(&router).await;
     let (_, _, before) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
     let args = json!({"base_step":opened["head"],"document":before["document"],"reason":"edit","autosave":true});
-    let pending = tokio::spawn({
-        let (router, path) = (router.clone(), path.clone());
-        async move { call(&router, Method::PUT, &path, "a", Some(1), args).await }
-    });
-    tokio::time::timeout(Duration::from_secs(2), async {
-        while state.autosaves.0.lock().unwrap().keys.values().all(|slot| slot.latest_valid == 0) {
-            tokio::task::yield_now().await;
+    // Keep the actual PUT suspended between preparation and commit. A spawned PUT
+    // can otherwise finish its 500 ms debounce while checkout waits on disk.
+    let pending = call(&router, Method::PUT, &path, "a", Some(1), args);
+    tokio::pin!(pending);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            tokio::select! {
+                biased;
+                _ = &mut pending => panic!("autosave committed before checkout"),
+                _ = tokio::task::yield_now() => {}
+            }
+            if state.autosaves.0.lock().unwrap().keys.values().any(|slot| slot.latest_valid != 0) {
+                break;
+            }
         }
     }).await.unwrap();
     let (status, _, checked_out) = call(
         &router, Method::POST, &format!("{path}/checkout"), "a", Some(1), json!({"step":opened["head"]}),
     ).await;
     assert_eq!(status, StatusCode::OK, "{checked_out}");
-    let (status, _, error) = pending.await.unwrap();
+    let (status, _, error) = pending.await;
     assert_eq!((status, error["error"].as_str()), (StatusCode::CONFLICT, Some("document_stale")));
     let (_, _, after) = call(&router, Method::GET, &path, "a", None, Value::Null).await;
     assert_eq!(after["revision"], 2);
