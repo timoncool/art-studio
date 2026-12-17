@@ -91,7 +91,8 @@ pub(crate) struct Foreign {
     pub(crate) sub_kind: Option<String>,
     pub(crate) base: Option<String>,
     pub(crate) triggers: Vec<String>,
-    pub(crate) sha256: Option<String>,
+    /// A model version may list several downloadable files.
+    pub(crate) file_hashes: Vec<String>,
     pub(crate) origin: Option<Origin>,
 }
 
@@ -131,7 +132,14 @@ fn civitai_info(body: &Value, file: &Path) -> Foreign {
         sub_kind: text(&body["model"]["type"]),
         base: text(&body["baseModel"]),
         triggers: words(&body["trainedWords"]),
-        sha256: body["files"].as_array().into_iter().flatten().find_map(|one| text(&one["hashes"]["SHA256"])).map(|hash| hash.to_ascii_lowercase()),
+        // A sibling's digest cannot rule out a file whose own digest is absent.
+        file_hashes: body["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|one| text(&one["hashes"]["SHA256"]).map(|hash| hash.to_ascii_lowercase()))
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default(),
         origin: civitai_origin(id(&body["modelId"]), id(&body["id"]), file),
     }
 }
@@ -146,7 +154,7 @@ fn metadata_json(body: &Value, file: &Path) -> Foreign {
         sub_kind: text(&site["model"]["type"]),
         base: text(&body["base_model"]).or_else(|| text(&site["baseModel"])),
         triggers: words(&site["trainedWords"]),
-        sha256: text(&body["sha256"]).map(|hash| hash.to_ascii_lowercase()),
+        file_hashes: text(&body["sha256"]).into_iter().map(|hash| hash.to_ascii_lowercase()).collect(),
         origin: civitai_origin(id(&site["modelId"]), id(&site["id"]), file),
     }
 }
@@ -161,7 +169,7 @@ fn cm_info(body: &Value, file: &Path) -> Foreign {
         sub_kind: text(&body["ModelType"]),
         base: text(&body["BaseModel"]),
         triggers: words(&body["TrainedWords"]),
-        sha256: text(&body["Hashes"]["SHA256"]).map(|hash| hash.to_ascii_lowercase()),
+        file_hashes: text(&body["Hashes"]["SHA256"]).into_iter().map(|hash| hash.to_ascii_lowercase()).collect(),
         origin: if from_civitai { civitai_origin(id(&body["ModelId"]), id(&body["VersionId"]), file) } else { None },
     }
 }

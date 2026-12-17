@@ -17,6 +17,9 @@ it("shows only recorded frequencies and inserts the original trigger word", asyn
     triggers: [
       { word: "Unmatched", from: "sidecar" },
       { word: "matched", from: "site" },
+      { word: "\u00c9lan", from: "site" },
+      { word: "Elan", from: "sidecar" },
+      { word: "\u03bf\u03c2", from: "site" },
       { word: "zero", from: "header" },
       { word: "malformed", from: "header" },
     ],
@@ -36,7 +39,10 @@ it("shows only recorded frequencies and inserts the original trigger word", asyn
   useCreate.getState().set({ prompt: "" });
   const tags = [
     { word: "unmatched", count: 12 },
+    { word: " MATCHED ", count: 3 },
+    { word: "\u03bf\u03c3", count: 5 },
     { word: "matched", count: 12345 },
+    { word: "\u0085\u00e9LAN\u2003", count: 12 },
     { word: "zero", count: 0 },
     { word: "malformed", count: 1.5 },
   ];
@@ -47,11 +53,14 @@ it("shows only recorded frequencies and inserts the original trigger word", asyn
   const buttons = [...host.querySelectorAll<HTMLButtonElement>(".md-words button")];
   const words = asset.triggers.map(({ word }) => word);
   expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(words);
-  expect(buttons.map((button) => button.textContent)).toEqual([
-    "Unmatched", `matched (${new Intl.NumberFormat("fr").format(12345)})`, "zero", "malformed",
+  expect(buttons.map((button) => button.firstChild?.textContent)).toEqual(words);
+  expect(buttons.map((button) => button.querySelector("small")?.textContent)).toEqual([
+    " (12)", ` (${new Intl.NumberFormat("fr").format(12345)})`, " (12)", undefined, " (5)", undefined, undefined,
   ]);
   act(() => buttons[1].click());
   expect(useCreate.getState().prompt).toBe("matched");
+  act(() => buttons[2].click());
+  expect(useCreate.getState().prompt).toBe("matched, \u00c9lan");
 
   await render({ ...asset, id: "without-header" });
   expect([...host.querySelectorAll(".md-words button")].map((button) => button.textContent)).toEqual(words);

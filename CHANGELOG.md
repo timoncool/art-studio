@@ -5,6 +5,12 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ## Unreleased
 
+### Fixed
+
+- **Project copies:** Finishing a copy no longer switches away from a newly opened project or borrows its settings.
+- **Idle models:** Recheck inactivity while holding the engine lock so a fresh run cannot lose its model to an earlier idle check.
+- **Model trigger words:** Keep trigger words and report malformed external sidecars when an installed model has its own metadata. Match recorded word frequencies regardless of case and surrounding Unicode whitespace while preserving the original prompt spelling.
+
 ## 2026-12-06 — 0.0.1
 
 ### Added

@@ -17,6 +17,8 @@ import { addToPrompt, sendToCreate } from "./toCreate";
 const EXAMPLE_TILE = 220;
 const HASH_SHOWN = 16;
 
+const triggerKey = (word: string) => word.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "").toLowerCase().replace(/\u03c2/g, "\u03c3");
+
 const mediaOf = (asset: Asset, example: KeptExample): Media => ({
   url: catalog.exampleUrl(asset.id, example.n, true), preview_url: catalog.exampleUrl(asset.id, example.n), width: example.width, height: example.height, kind: "image", adult_level: example.adult_level,
 });
@@ -46,6 +48,14 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
   );
   const base = baseWord(asset, families);
   const words = asset.triggers.map((one) => one.word);
+  const exactCounts = new Map<string, number>();
+  const normalizedCounts = new Map<string, number>();
+  for (const { word, count } of asset.header?.tags ?? []) {
+    if (!Number.isInteger(count) || count <= 0) continue;
+    const key = triggerKey(word);
+    if (!exactCounts.has(word)) exactCounts.set(word, count);
+    if (!normalizedCounts.has(key)) normalizedCounts.set(key, count);
+  }
   const frequencyFormat = new Intl.NumberFormat(i18n.language);
   const date = asset.installed_at === null ? null : new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(asset.installed_at * 1000);
   const { origin } = asset;
@@ -143,10 +153,8 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
                 <span className="md-kick">{t("models.page.triggers")}</span>
                 <div className="md-words">
                   {words.map((word) => {
-                    const count = asset.header?.tags.find((tag) => tag.word === word)?.count;
-                    const frequency = typeof count === "number" && Number.isInteger(count) && count > 0
-                      ? frequencyFormat.format(count)
-                      : null;
+                    const count = exactCounts.get(word) ?? normalizedCounts.get(triggerKey(word));
+                    const frequency = count === undefined ? null : frequencyFormat.format(count);
                     return (
                       <button key={word} type="button" className="md-pick" aria-label={word} onClick={() => { addToPrompt([word]); setAdded(true); }}>
                         {word}{frequency !== null && <small> ({frequency})</small>}

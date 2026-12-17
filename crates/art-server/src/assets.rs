@@ -103,7 +103,7 @@ pub(crate) fn merge_triggers(site: &[String], sidecar: &[String], header: &[Stri
     let mut merged = Vec::new();
     for (from, words) in [("site", site), ("sidecar", sidecar), ("header", header)] {
         for word in words.iter().map(|word| word.trim()).filter(|word| !word.is_empty()) {
-            if seen.insert(word.to_lowercase()) {
+            if seen.insert(word.to_lowercase().replace('ς', "σ")) {
                 merged.push(Trigger { word: word.to_string(), from });
             }
         }
@@ -262,7 +262,8 @@ fn describe(root: &Path, found: &scan::Found) -> Asset {
     let own = noted(&mut problems, sidecar::read(&found.path)).flatten().filter(|own| {
         own.bytes == found.known.bytes && own.sha256.eq_ignore_ascii_case(&found.known.sha256)
     });
-    let foreign = if own.is_some() { None } else { noted(&mut problems, sidecar::foreign(&found.path)).flatten() };
+    let foreign_source = noted(&mut problems, sidecar::foreign(&found.path)).flatten();
+    let foreign = foreign_source.as_ref().filter(|_| own.is_none());
     let id = layout::id_of(&found.known.sha256);
     let pictures = noted(&mut problems, previews::index(&layout::previews_dir(root, &id))).unwrap_or_default();
     problems.extend(pictures.failed.iter().map(|failed| format!("{}: {}", failed.url, failed.error)));
@@ -278,33 +279,36 @@ fn describe(root: &Path, found: &scan::Found) -> Asset {
     let family = own
         .as_ref()
         .and_then(|own| own.family.clone())
-        .or_else(|| named(foreign.as_ref().and_then(|foreign| foreign.base.as_deref())))
+        .or_else(|| named(foreign.and_then(|foreign| foreign.base.as_deref())))
         .or_else(|| (kind == Kind::Lora).then(|| found.known.tensor_family.clone()).flatten())
         .or_else(|| found.folder_family.clone())
         .or_else(|| named(own.as_ref().and_then(|own| own.base.as_deref())))
         .or_else(|| named(header.as_ref().and_then(|header| header.base.as_deref())));
-    let (site_words, sidecar_words): (&[String], &[String]) =
-        (own.as_ref().map_or(&[], |own| &own.triggers), foreign.as_ref().map_or(&[], |foreign| &foreign.triggers));
+    let site_words: &[String] = own.as_ref().map_or(&[], |own| &own.triggers);
+    let sidecar_words: &[String] = foreign_source
+        .as_ref()
+        .filter(|source| own.is_none() || source.file_hashes.is_empty() || source.file_hashes.iter().any(|hash| hash.eq_ignore_ascii_case(&found.known.sha256)))
+        .map_or(&[], |foreign| &foreign.triggers);
     Asset {
         triggers: merge_triggers(site_words, sidecar_words, &from_header),
-        name: own.as_ref().map(|own| own.name.clone()).or_else(|| foreign.as_ref().and_then(|foreign| foreign.name.clone())).or(title).unwrap_or(stem),
+        name: own.as_ref().map(|own| own.name.clone()).or_else(|| foreign.and_then(|foreign| foreign.name.clone())).or(title).unwrap_or(stem),
         kind,
-        sub_kind: own.as_ref().and_then(|own| own.sub_kind.clone()).or_else(|| foreign.as_ref().and_then(|foreign| foreign.sub_kind.clone())),
+        sub_kind: own.as_ref().and_then(|own| own.sub_kind.clone()).or_else(|| foreign.and_then(|foreign| foreign.sub_kind.clone())),
         family,
         base: own
             .as_ref()
             .and_then(|own| own.base.clone())
-            .or_else(|| foreign.as_ref().and_then(|foreign| foreign.base.clone()))
+            .or_else(|| foreign.and_then(|foreign| foreign.base.clone()))
             .or_else(|| header.as_ref().and_then(|header| header.base.clone())),
         file: found.rel.clone(),
         bytes: found.known.bytes,
         sha256: found.known.sha256.clone(),
         verified: own.as_ref().is_some_and(|own| own.verified),
-        origin: own.as_ref().and_then(|own| own.origin.clone()).or_else(|| foreign.as_ref().and_then(|foreign| foreign.origin.clone())),
+        origin: own.as_ref().and_then(|own| own.origin.clone()).or_else(|| foreign.and_then(|foreign| foreign.origin.clone())),
         licence: own.as_ref().and_then(|own| own.licence.clone()),
-        description: own.as_ref().and_then(|own| own.description.clone()).or_else(|| foreign.as_ref().and_then(|foreign| foreign.description.clone())),
+        description: own.as_ref().and_then(|own| own.description.clone()).or_else(|| foreign.and_then(|foreign| foreign.description.clone())),
         installed_at: own.as_ref().map(|own| own.installed_at),
-        sidecar: if own.is_some() { Some("art.json") } else { foreign.as_ref().map(|foreign| foreign.format) },
+        sidecar: if own.is_some() { Some("art.json") } else { foreign.map(|foreign| foreign.format) },
         header,
         cover: pictures.cover.is_some() || previews::beside(&found.path).is_some(),
         examples: pictures.examples,

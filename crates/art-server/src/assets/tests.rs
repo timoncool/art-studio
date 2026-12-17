@@ -169,7 +169,7 @@ fn the_sidecars_of_other_managers_are_read_and_never_written() {
     let (info, manager, matrix) = (&read[0], &read[1], &read[2]);
     assert_eq!((info.name.as_deref(), info.base.as_deref(), info.sub_kind.as_deref()), (Some("Ink Wash"), Some("Krea 2 Turbo"), Some("LORA")));
     assert_eq!(info.triggers, ["inkwash style", "sumi-e"]);
-    assert_eq!(info.sha256.as_deref(), Some("ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12"));
+    assert_eq!(info.file_hashes.first().map(String::as_str), Some("ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12"));
     let origin = info.origin.as_ref().unwrap();
     assert_eq!((origin.source.as_str(), origin.entry.as_str(), origin.version.as_str(), origin.url.as_str()), ("civitai", "3054036", "3473695", "https://civitai.com/models/3054036"));
     assert_eq!((manager.name.as_deref(), manager.base.as_deref(), manager.sub_kind.as_deref(), manager.description.as_deref()), (Some("Paper Cut"), Some("Flux.3 Klein"), Some("LoCon"), Some("Layered paper.")));
@@ -260,6 +260,7 @@ fn local_tensor_header_refuses_truncated_payload() {
 #[test]
 fn trigger_words_come_from_the_site_the_sidecar_and_the_header_each_once() {
     let words = |list: &[&str]| list.iter().map(|word| word.to_string()).collect::<Vec<_>>();
+    assert_eq!(merge_triggers(&words(&["ΟΣ"]), &words(&["οσ"]), &[]).len(), 1);
     let merged = merge_triggers(&words(&["inkwash style", " Sumi-e "]), &words(&["sumi-E", "brush"]), &words(&["INKWASH STYLE", "mountain", ""]));
     let shown: Vec<(&str, &str)> = merged.iter().map(|trigger| (trigger.word.as_str(), trigger.from)).collect();
     assert_eq!(shown, [("inkwash style", "site"), ("Sumi-e", "site"), ("brush", "sidecar"), ("mountain", "header")]);
@@ -279,6 +280,81 @@ fn trigger_words_come_from_the_site_the_sidecar_and_the_header_each_once() {
     let asset = assets.finish_install(&plain, &file, &sha_of(&bytes), bytes.len() as u64, &FakePictures).unwrap();
     let shown: Vec<(&str, &str)> = asset.triggers.iter().map(|trigger| (trigger.word.as_str(), trigger.from)).collect();
     assert_eq!(shown, [("inkwash style", "site"), ("mountain", "header"), ("river", "header"), ("Sumi-E", "header")]);
+}
+
+#[test]
+fn installed_asset_triggers_merge_three_sources_and_report_broken_sidecars() {
+    let root = tempfile::tempdir().unwrap();
+    let bytes = tiny_safetensors(trained());
+    let file = put(root.path(), "models/lora/krea2-turbo/ink.safetensors", &bytes);
+    let foreign = put(
+        root.path(),
+        "models/lora/krea2-turbo/ink.civitai.info",
+        json!({
+            "model": { "name": "Foreign title", "type": "LoCon" },
+            "modelId": 1,
+            "id": 2,
+            "baseModel": "Flux.3 Klein",
+            "description": "Foreign description.",
+            "trainedWords": ["mountain", "brush", "RIVER"],
+        }).to_string().as_bytes(),
+    );
+    let assets = Assets::new(root.path());
+    let mut plain = install("Catalogue title", None);
+    plain.base = None;
+    plain.description = None;
+    plain.sub_kind = None;
+    plain.triggers = vec![" Mountain ".into(), "site-only word".into()];
+    (plain.cover, plain.examples) = (None, Vec::new());
+    let asset = assets.finish_install(&plain, &file, &sha_of(&bytes), bytes.len() as u64, &FakePictures).unwrap();
+    let shown = |asset: &Asset| {
+        asset.triggers.iter().map(|trigger| (trigger.word.clone(), trigger.from)).collect::<Vec<_>>()
+    };
+    let expected = [
+        ("Mountain".to_string(), "site"),
+        ("site-only word".to_string(), "site"),
+        ("brush".to_string(), "sidecar"),
+        ("RIVER".to_string(), "sidecar"),
+        ("inkwash style".to_string(), "header"),
+        ("Sumi-E".to_string(), "header"),
+    ];
+    assert_eq!(shown(&asset), expected);
+    assert!(asset.problems.is_empty());
+    assert_eq!(asset.sidecar, Some("art.json"));
+    assert_eq!(asset.name, plain.name);
+    assert_eq!(asset.origin.as_ref(), Some(&plain.origin));
+    assert_eq!(asset.family.as_deref(), Some("krea2-turbo"));
+    assert_eq!(asset.base.as_deref(), Some("krea2_turbo"));
+    assert!(asset.description.is_none() && asset.sub_kind.is_none());
+
+    for (digest, accepted) in [("0".repeat(64), false), (sha_of(&bytes).to_uppercase(), true)] {
+        let data = json!({"files": [{"hashes": {"SHA256": "1".repeat(64)}}, {"hashes": {"SHA256": digest}}], "trainedWords": ["foreign-only"]});
+        std::fs::write(&foreign, data.to_string()).unwrap();
+        assets.scan().unwrap();
+        let card = assets.get(&asset.id).unwrap();
+        assert_eq!(card.triggers.iter().any(|tag| tag.word == "foreign-only"), accepted);
+    }
+
+    let partial = json!({"files": [{"name": "ink.safetensors"}, {"hashes": {"SHA256": "1".repeat(64)}}], "trainedWords": ["partial"]});
+    std::fs::write(&foreign, partial.to_string()).unwrap();
+    assets.scan().unwrap();
+    assert!(assets.get(&asset.id).unwrap().triggers.iter().any(|tag| tag.word == "partial"));
+
+    std::fs::write(&foreign, b"{ not json").unwrap();
+    assets.scan().unwrap();
+    let card = assets.get(&asset.id).unwrap();
+    let [problem] = card.problems.as_slice() else {
+        panic!("expected one sidecar problem: {:?}", card.problems);
+    };
+    let named = format!("{}: ", foreign.display()).replace('\\', "/");
+    assert!(problem.replace('\\', "/").starts_with(&named), "{problem}");
+    assert_eq!(shown(&card), [
+        ("Mountain".to_string(), "site"),
+        ("site-only word".to_string(), "site"),
+        ("inkwash style".to_string(), "header"),
+        ("river".to_string(), "header"),
+        ("Sumi-E".to_string(), "header"),
+    ]);
 }
 
 #[test]

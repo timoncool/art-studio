@@ -1362,26 +1362,35 @@ impl Engines {
         })
     }
 
-    /// Frees the card of the loaded model. `Err` while a run is going; `Ok(false)` when nothing was loaded.
-    pub(crate) fn unload(&self) -> Result<bool, Busy> {
+    fn unload_if(&self, should_unload: impl FnOnce(&Held) -> bool) -> Result<bool, Busy> {
         let _run = match self.run.try_lock() {
             Ok(run) => run,
             Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => return Err(Busy),
         };
-        let Some(was) = self.held().take() else { return Ok(false) };
-        if let Some(entry) = self.entry(&was.engine) {
+        let mut held = self.held();
+        let Some(was) = held.as_ref().filter(|was| should_unload(was)) else {
+            return Ok(false);
+        };
+        let entry = self.entry(&was.engine);
+        *held = None;
+        drop(held);
+        if let Some(entry) = entry {
             entry.engine.unload();
         }
         Ok(true)
+    }
+
+    /// Frees the card of the loaded model. `Err` while a run is going; `Ok(false)` when nothing was loaded.
+    pub(crate) fn unload(&self) -> Result<bool, Busy> {
+        self.unload_if(|_| true)
     }
 
     /// Frees the card of a model nothing has used for the time the settings name; a pinned model stays.
     pub(crate) fn unload_idle(&self) {
         let rules = self.rules();
         let Some(after) = rules.idle.filter(|_| !rules.pin) else { return };
-        let idle = self.held().as_ref().is_some_and(|held| held.last_used.elapsed() >= after);
-        if idle && self.unload() == Ok(true) {
+        if self.unload_if(|held| held.last_used.elapsed() >= after) == Ok(true) {
             tracing::info!("the model left the memory after {} s without work", after.as_secs());
         }
     }
@@ -1504,6 +1513,64 @@ pub(crate) mod tests {
         assert_eq!(engines.unload(), Ok(true));
         assert!(engines.status().loaded.is_none());
         assert_eq!(engines.unload(), Ok(false));
+    }
+
+    #[test]
+    fn the_unload_predicate_is_evaluated_under_run_ownership() {
+        let engines = Engines::bare();
+        let model = test_model(&engines);
+        engines.run(&model, &request(&model), &CancelFlag::new(), &mut Quiet).unwrap();
+
+        {
+            let _run = engines.run.lock().unwrap();
+            assert_eq!(engines.unload_if(|_| panic!("predicate must not run while busy")), Err(Busy));
+        }
+        assert_eq!(
+            engines.unload_if(|_| {
+                assert!(matches!(engines.run.try_lock(), Err(std::sync::TryLockError::WouldBlock)));
+                true
+            }),
+            Ok(true),
+        );
+        assert!(engines.entry(&model.engine).unwrap().engine.loaded().is_none());
+    }
+
+    #[test]
+    fn idle_unload_respects_run_ownership_and_idle_policy() {
+        let mut engines = Engines::bare();
+        let rules = Arc::new(Mutex::new(Rules { idle: Some(Duration::ZERO), ..Rules::default() }));
+        let read = rules.clone();
+        engines.rules = Box::new(move || *read.lock().unwrap());
+        let model = test_model(&engines);
+        let request = request(&model);
+        let cancel = CancelFlag::new();
+        engines.run(&model, &request, &cancel, &mut Quiet).unwrap();
+
+        {
+            let _run = engines.run.lock().unwrap();
+            engines.unload_idle();
+            assert!(engines.status().loaded.is_some(), "a busy model must not be unloaded");
+        }
+
+        rules.lock().unwrap().idle = Some(Duration::MAX);
+        let refreshed_at = Instant::now();
+        engines.run(&model, &request, &cancel, &mut Quiet).unwrap();
+        assert!(engines.held().as_ref().unwrap().last_used >= refreshed_at);
+        engines.unload_idle();
+        assert!(engines.status().loaded.is_some(), "a refreshed model is not idle");
+
+        *rules.lock().unwrap() = Rules { idle: Some(Duration::ZERO), pin: true, ..Rules::default() };
+        engines.unload_idle();
+        assert!(engines.status().loaded.is_some(), "a pinned model must stay loaded");
+
+        *rules.lock().unwrap() = Rules { idle: None, ..Rules::default() };
+        engines.unload_idle();
+        assert!(engines.status().loaded.is_some(), "idle unloading can be disabled");
+
+        rules.lock().unwrap().idle = Some(Duration::ZERO);
+        engines.unload_idle();
+        assert!(engines.status().loaded.is_none(), "an idle unpinned model must unload");
+        assert!(engines.entry(&model.engine).unwrap().engine.loaded().is_none());
     }
 
     #[test]

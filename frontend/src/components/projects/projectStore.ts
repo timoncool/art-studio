@@ -385,12 +385,12 @@ export const useProjects = create<State>((set, get) => {
     undoTimer = setTimeout(() => set({ undo: null }), UNDO_MS);
   };
   /** Runs one ask of the service; a refusal is said in `problem` with its code, and `again` asks it once more. */
-  const attempt = async <T,>(work: () => Promise<T>, again: (() => void) | null): Promise<T | null> => {
+  const attempt = async <T,>(work: () => Promise<T>, again: (() => void) | null, relevant = () => true): Promise<T | null> => {
     set({ problem: null, again: null, notice: null });
     try {
       return await work();
     } catch (problem) {
-      set({ problem: codedText(problem), again });
+      if (relevant()) set({ problem: codedText(problem), again });
       return null;
     }
   };
@@ -585,11 +585,17 @@ export const useProjects = create<State>((set, get) => {
       const current = get().current;
       const draft = saver.draft() ?? formNow();
       if (!current) return;
+      const copying = session;
+      const version = formVersion;
+      const stillCopying = () => copying === session && version === formVersion;
+      const settings = draft ? { ...otherSettings, form: draft } : null;
       const made = await attempt(async () => {
         const fresh = await projectsApi.create(i18n.t("projects.copyName", { name: current.name }));
-        return draft ? projectsApi.save(fresh.id, { settings: { ...otherSettings, form: draft } }, fresh.revision) : fresh;
-      }, () => void get().saveAsNew());
-      if (made) await enter(made, "saved");
+        return settings ? projectsApi.save(fresh.id, { settings }, fresh.revision) : fresh;
+      }, () => void get().saveAsNew(), () => copying === session);
+      if (!made) return;
+      if (stillCopying()) await enter(made, "saved");
+      else await get().refresh();
     },
     exportDraft: () => {
       const current = get().current;

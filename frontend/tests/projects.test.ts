@@ -221,6 +221,7 @@ function service(projects: Record<string, Project>) {
     missingRows: new Set<string>(),
     listGate: null as Promise<ServiceError | null> | null,
     projectRead: null as Promise<Project | ServiceError> | null,
+    createGate: null as Promise<void> | null,
     saveGate: null as Promise<ServiceError> | null,
     jobs: [] as { status: string; info: { project: string } }[],
     jobsError: null as ServiceError | null,
@@ -243,6 +244,9 @@ function service(projects: Record<string, Project>) {
       if (method === "POST") {
         const made = project(`new${Object.keys(projects).length}`, { name: String(body?.name ?? "Project 1") });
         projects[made.id] = made;
+        const gate = state.createGate;
+        state.createGate = null;
+        if (gate) await gate;
         return json(made);
       }
       const query = new URL(path, "http://stand.in").searchParams.get("q");
@@ -375,6 +379,95 @@ describe("the open project", () => {
     const put = fake.puts().find((call) => call.path === `/projects/${current?.id}`);
     expect((put?.body?.settings as typeof saved).form.prompt).toBe("my draft");
     expect([useProjects.getState().conflict, useProjects.getState().status, useCreate.getState().prompt]).toEqual([null, "saved", "my draft"]);
+  });
+
+  it("reports a failed copy even after another edit in the source session", async () => {
+    const fake = service({ sea: project("sea", { settings: saved }) });
+    const store = useProjects.getState();
+    await store.open("sea");
+    let refuse!: (error: ServiceError) => void;
+    fake.state.saveGate = new Promise((resolve) => { refuse = resolve; });
+    const copy = store.saveAsNew();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.state.saveGate).toBeNull();
+    useCreate.getState().set({ prompt: "still editing" });
+    refuse({ status: 409, body: { error: "project_conflict", detail: "copy refused" } });
+    await copy;
+    expect(useProjects.getState().problem).toContain("project_conflict");
+    expect(useProjects.getState().again).toBeTypeOf("function");
+    expect(useCreate.getState().prompt).toBe("still editing");
+  });
+
+  it("keeps edits made while copying and never offers a failed copy retry in another project", async () => {
+    const projects: Record<string, Project> = {
+      sea: project("sea", { settings: saved }),
+      kite: project("kite", { settings: saved }),
+    };
+    const fake = service(projects);
+    const store = useProjects.getState();
+    await store.open("sea");
+    let release!: () => void;
+    fake.state.createGate = new Promise((resolve) => { release = resolve; });
+    const copying = store.saveAsNew();
+    await vi.advanceTimersByTimeAsync(0);
+    useCreate.getState().set({ prompt: "changed during copy" });
+    release();
+    await copying;
+    expect(currentProjectId()).toBe("sea");
+    expect(useProjects.getState().status).toBe("pending");
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(projects.sea.settings).toMatchObject({ form: { prompt: "changed during copy" } });
+
+    let refuse!: (error: ServiceError) => void;
+    fake.state.saveGate = new Promise((resolve) => { refuse = resolve; });
+    const failing = store.saveAsNew();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.state.saveGate).toBeNull();
+    await store.open("kite");
+    refuse({ status: 409, body: { error: "project_conflict", detail: "stale copy" } });
+    await failing;
+    expect(currentProjectId()).toBe("kite");
+    expect(useProjects.getState()).toMatchObject({ problem: null, again: null });
+  });
+
+  it.each(["kite", "sea"] as const)("finishes a delayed copy without replacing the newer session for %s", async (next) => {
+    const newer = { ...saved, palette: "newer settings" };
+    const projects: Record<string, Project> = {
+      sea: project("sea", { settings: saved }),
+      kite: project("kite", { settings: newer }),
+    };
+    const fake = service(projects);
+    const store = useProjects.getState();
+    expect(await store.open("sea")).toBe(true);
+    useCreate.getState().set({ prompt: "draft to copy" });
+    let answerCreate!: () => void;
+    fake.state.createGate = new Promise((resolve) => { answerCreate = resolve; });
+    const copying = store.saveAsNew();
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fake.state.createGate).toBeNull();
+      if (next === "sea") {
+        expect(await store.leave()).toBe(true);
+        projects.sea = { ...projects.sea, settings: newer, revision: projects.sea.revision + 1 };
+      }
+      expect(await store.open(next)).toBe(true);
+      useCreate.getState().set({ prompt: "newer draft" });
+    } finally {
+      answerCreate();
+      await copying;
+    }
+
+    expect(fake.puts().find((call) => call.path === "/projects/new2")?.rev).toBe("1");
+    expect(projects.new2).toMatchObject({
+      revision: 2,
+      settings: { palette: saved.palette, form: { prompt: "draft to copy" } },
+    });
+    const { current, status, projects: listed } = useProjects.getState();
+    expect([current?.id, currentProjectId(), localStorage.getItem("art-studio:project")]).toEqual([next, next, next]);
+    expect([status, useCreate.getState().prompt]).toEqual(["pending", "newer draft"]);
+    expect(listed.find((row) => row.id === "new2")?.revision).toBe(2);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(projects[next].settings).toMatchObject({ palette: newer.palette, form: { prompt: "newer draft" } });
   });
 
   it("takes a version saved elsewhere at once while nothing here waits, and asks when something does", async () => {
