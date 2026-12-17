@@ -1,4 +1,32 @@
 {
+  "pose": {
+    "picker": {
+      "title": "Pose library",
+      "list": "Pose presets",
+      "loading": "Loading pose presets…",
+      "empty": "No pose presets are available.",
+      "rendering": "Rendering pose preview…",
+      "preview": "Skeleton preview",
+      "confirm": "Use pose",
+      "retry": "Retry",
+      "busy": "The pose renderer is busy. Try again in a moment.",
+      "missing": "This pose preset is missing.",
+      "unavailable": "The pose service is unavailable.",
+      "failed": "The pose library could not complete the request."
+    }
+  },
+  "studioTools": {
+    "color": "Color",
+    "hex": "Hex code",
+    "distance": "Tolerance",
+    "apply": "Apply",
+    "clear": "Clear",
+    "pending": "Indexing colors. Retry shortly.",
+    "failed": "Color indexing failed. Retry.",
+    "joint": "Joint",
+    "reference": "Add as reference",
+    "person": "Person"
+  },
   "app": {
     "name": "Art Studio",
     "tagline": "Create and edit images on your own computer."

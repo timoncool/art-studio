@@ -1,4 +1,32 @@
 {
+  "pose": {
+    "picker": {
+      "title": "Bibliothèque de poses",
+      "list": "Préréglages de pose",
+      "loading": "Chargement des préréglages de pose…",
+      "empty": "Aucun préréglage de pose disponible.",
+      "rendering": "Création de l’aperçu de la pose…",
+      "preview": "Aperçu du squelette",
+      "confirm": "Utiliser la pose",
+      "retry": "Réessayer",
+      "busy": "Le moteur de rendu des poses est occupé. Réessayez dans un instant.",
+      "missing": "Ce préréglage de pose est introuvable.",
+      "unavailable": "Le service de poses est indisponible.",
+      "failed": "La bibliothèque de poses n’a pas pu traiter la demande."
+    }
+  },
+  "studioTools": {
+    "color": "Couleur",
+    "hex": "Code hexadécimal",
+    "distance": "Tolérance",
+    "apply": "Appliquer",
+    "clear": "Effacer",
+    "pending": "Indexation des couleurs en cours. Réessayez bientôt.",
+    "failed": "Échec de l’indexation des couleurs. Réessayez.",
+    "joint": "Articulation",
+    "reference": "Ajouter comme référence",
+    "person": "Personne"
+  },
   "app": {
     "name": "Art Studio",
     "tagline": "Créez et retouchez des images sur votre ordinateur."

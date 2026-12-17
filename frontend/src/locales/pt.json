@@ -1,4 +1,32 @@
 {
+  "pose": {
+    "picker": {
+      "title": "Biblioteca de poses",
+      "list": "Predefinições de pose",
+      "loading": "Carregando predefinições de pose…",
+      "empty": "Nenhuma predefinição de pose disponível.",
+      "rendering": "Renderizando a prévia da pose…",
+      "preview": "Prévia do esqueleto",
+      "confirm": "Usar pose",
+      "retry": "Tentar novamente",
+      "busy": "O renderizador de poses está ocupado. Tente novamente em instantes.",
+      "missing": "Esta predefinição de pose não foi encontrada.",
+      "unavailable": "O serviço de poses está indisponível.",
+      "failed": "A biblioteca de poses não conseguiu concluir a solicitação."
+    }
+  },
+  "studioTools": {
+    "color": "Cor",
+    "hex": "Código HEX",
+    "distance": "Tolerância",
+    "apply": "Aplicar",
+    "clear": "Limpar",
+    "pending": "Indexando cores. Tente novamente em breve.",
+    "failed": "Erro ao indexar cores. Tente novamente.",
+    "joint": "Articulação",
+    "reference": "Adicionar como referência",
+    "person": "Pessoa"
+  },
   "app": {
     "name": "Art Studio",
     "tagline": "Crie e edite imagens no seu próprio computador."

@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { libraryQuery } from "../src/components/library/librarySearch";
 import { DEFAULTS, type SearchState } from "../src/components/create/search/worksQuery";
 import LibrarySavedViews from "../src/components/library/LibrarySavedViews";
 import {
@@ -33,6 +34,15 @@ afterEach(() => {
 });
 
 describe("saved Library search storage", () => {
+  it("restores the color filter without a project and rejects invalid tolerances", () => {
+    const color = { hex: "#88AAcc", distance: 0 };
+    const state = { ...DEFAULTS, color };
+    put([{ id: "blue", name: "Blue", state },
+      { id: "invalid", name: "Invalid", state: { ...state, color: { ...color, distance: 101 } } }]);
+    expect(readLibrarySavedViews()).toEqual({ views: [{ id: "blue", name: "Blue", state }] });
+    expect(libraryQuery(state, null)).toMatchObject({ color: color.hex, color_distance: 0 });
+  });
+
   it("keeps the exact supported fields, normalizes identifiers and validates old entries", () => {
     put([
       { id: "missing-terms", name: "Broken", state: { words: "old" } },

@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, Copy, Crop, ImagePlus, AtSign, Ratio, X } from "lucide-react";
+import { PoseReference } from "../../../pose/PoseReference";
 import type { ModelCard } from "../../../../lib/art";
 import { addFiles, carriesPicture, copyTag, cropToForm, insertTag, takeDrop, takeSizeFrom, workDropSlot } from "./actions";
 import { addVerdict, cropFrame, dragged, formatReferenceSize, limitOf, nudged, renderPlan, whole, type Detail, type Meaning, type Rect, type Slot } from "./logic";
@@ -194,6 +195,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         takeDrop(event.dataTransfer, slotId);
       }}
     >
+      <PoseReference disabled={why !== null} add={addFiles} />
       <div className="cr-ref-bar">
         <button type="button" className="cr-chip cr-small" disabled={why !== null} title={why ? t(why.key, why.values ?? {}) : undefined} onClick={() => picker.current?.click()}><ImagePlus size={16} />{t("create.refs.add")}</button>
         <input

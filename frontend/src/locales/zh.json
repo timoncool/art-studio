@@ -1,4 +1,32 @@
 {
+  "pose": {
+    "picker": {
+      "title": "姿势库",
+      "list": "姿势预设",
+      "loading": "正在加载姿势预设…",
+      "empty": "没有可用的姿势预设。",
+      "rendering": "正在渲染姿势预览…",
+      "preview": "骨架预览",
+      "confirm": "使用姿势",
+      "retry": "重试",
+      "busy": "姿势渲染器正忙，请稍后再试。",
+      "missing": "找不到此姿势预设。",
+      "unavailable": "姿势服务不可用。",
+      "failed": "姿势库无法完成请求。"
+    }
+  },
+  "studioTools": {
+    "color": "颜色",
+    "hex": "十六进制色值",
+    "distance": "容差",
+    "apply": "应用",
+    "clear": "清除",
+    "pending": "正在索引颜色，请稍后重试。",
+    "failed": "颜色索引失败，请重试。",
+    "joint": "关节",
+    "reference": "添加为参考图",
+    "person": "人物"
+  },
   "app": {
     "name": "Art Studio",
     "tagline": "在你自己的电脑上创作和编辑图片。"

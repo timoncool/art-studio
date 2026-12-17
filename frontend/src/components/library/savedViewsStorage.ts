@@ -43,6 +43,13 @@ function savedSearch(value: unknown): SearchState | null {
   }
   const filters: Omit<SearchState, "sort" | "randomSeed"> = { words: words.trim(), rating, models, operations, when, scope,
     ...(promptExact !== undefined && { promptExact }) };
+  if (value.color !== undefined) {
+    if (!record(value.color)) return null;
+    const { hex, distance } = value.color;
+    if (typeof hex !== "string" || !/^#[0-9a-f]{6}$/i.test(hex)
+      || typeof distance !== "number" || !Number.isInteger(distance) || distance < 0 || distance > 100) return null;
+    filters.color = { hex, distance };
+  }
   if (sort === "random") {
     if (typeof randomSeed !== "number" || !Number.isInteger(randomSeed) || randomSeed < 0 || randomSeed > 0xffff_ffff) return null;
     return { ...filters, sort, randomSeed };

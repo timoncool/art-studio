@@ -383,6 +383,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
       setFilters,
       resetFilters: () => setFilters({
         ...defaultFilters(),
+        ...(get().state.color && { color: undefined }),
         ...(get().state.promptExact !== undefined && { promptExact: undefined }),
       }),
       search,

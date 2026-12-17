@@ -7,6 +7,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Library color search:** Filter generated images by swatch or hex value and save the tolerance with the view.
+- **Pose references:** Pick a skeleton, adjust joints and add the rendered image to the generation references.
 - **Animation previews:** Request up to 120 consecutive frames in one MCP call, including audio-driven values and exact playback times.
 
 ### Fixed

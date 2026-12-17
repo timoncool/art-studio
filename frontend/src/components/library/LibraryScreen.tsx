@@ -15,6 +15,7 @@ import { faultOf, type Fault } from "../create/prompt/faults";
 import { SearchField } from "../create/search/SearchBar";
 import { SearchChips } from "../create/search/SearchChips";
 import { SearchFilterGroups } from "../create/search/FiltersMenu";
+import { LibraryColorFilter } from "./LibraryColorFilter";
 import { SearchFeedback, SearchMore } from "../create/search/SearchResults";
 import { searchOperationLabel } from "../create/search/searchLabels";
 import { isFiltered } from "../create/search/worksQuery";
@@ -427,6 +428,8 @@ export default function LibraryScreen() {
             </label>
           </div>
         </details>
+        {mode !== "prompts" && <LibraryColorFilter key={JSON.stringify(searchState.color)} value={searchState.color}
+          onChange={(color) => useLibrarySearch.getState().setFilters({ color })} />}
         <LibrarySearchHelp />
       </div>
       <div className="flex min-w-0 flex-wrap items-start gap-3">
@@ -436,7 +439,7 @@ export default function LibraryScreen() {
             {t("library.promptGroups.works")}
           </button>
           <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
-            ref={promptsModeButton} aria-pressed={mode === "prompts"} onClick={() => setMode("prompts")}>
+            disabled={!!searchState.color} ref={promptsModeButton} aria-pressed={mode === "prompts"} onClick={() => setMode("prompts")}>
             {t("library.promptGroups.prompts")}
           </button>
           <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
@@ -463,7 +466,7 @@ export default function LibraryScreen() {
           </label>
         </div>}
         <LibrarySavedViews state={searchState} onApply={(state) => {
-          if (state.sort === "random") setMode("works");
+          if (state.color || state.sort === "random") setMode("works");
           applySearchState(state);
         }} canSave={!queryIssue} />
       </div>

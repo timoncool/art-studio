@@ -2,6 +2,7 @@ import type { WorkFacet, WorksFacets, WorksQuery } from "../../../lib/art";
 
 export type SearchState = {
   words: string;
+  color?: { hex: string; distance: number };
   promptExact?: string;
   rating: "any" | "liked" | "disliked";
   models: string[];
@@ -42,7 +43,7 @@ export function chipsOf({ rating, models, operations, when, scope }: SearchState
 
 export const filterCount = (state: SearchState): number => chipsOf(state).length;
 export const isFiltered = (state: SearchState): boolean =>
-  state.promptExact !== undefined || state.words.trim() !== "" || filterCount(state) > 0;
+  state.color !== undefined || state.promptExact !== undefined || state.words.trim() !== "" || filterCount(state) > 0;
 
 const DAYS_AGO = { today: 0, week: 6, month: 29 };
 

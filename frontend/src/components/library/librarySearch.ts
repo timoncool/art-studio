@@ -13,6 +13,10 @@ export function libraryQuery(state: SearchState, projectId: string | null) {
   const query = worksQuery({ ...state, words: parsed.q }, projectId, { now });
   if (/[,|()"]/u.test(parsed.q)) query.syntax = "expression";
   if (state.promptExact !== undefined) query.prompt_exact = state.promptExact;
+  if (state.color) {
+    query.color = state.color.hex;
+    query.color_distance = state.color.distance;
+  }
   if (parsed.seed !== undefined) query.seed = parsed.seed;
   if (parsed.size !== undefined) query.size = parsed.size;
   if (parsed.steps !== undefined) query.steps = parsed.steps;

@@ -35,7 +35,8 @@ export function SearchFeedback({ store, projectName, modelName, hiddenCount = 0 
   if (error && error.kind !== "moreFailed") {
     const badQuery = error.kind === "badQuery";
     return <div className="cr-note warn">
-      <p role="alert">{t(`create.search.${error.kind}`)}{error.code && <small className="mono"> ({error.code})</small>}</p>
+      <p role="alert">{error.code === "color_index_pending" ? t("studioTools.pending")
+        : error.code === "color_index_failed" ? t("studioTools.failed") : t(`create.search.${error.kind}`)}{error.code && <small className="mono"> ({error.code})</small>}</p>
       <button className="cr-chip cr-small" type="button" onClick={badQuery ? resetFilters : () => void search()}>
         {t(badQuery ? "create.search.reset" : "create.search.retry")}
       </button>
