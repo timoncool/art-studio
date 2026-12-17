@@ -104,6 +104,7 @@ pub struct SdcppEngine {
     listing: Option<Arc<dyn Fn() -> Vec<Runtime> + Send + Sync>>,
     accepts: fn(&str) -> bool,
     protocol: Option<fn(&str) -> Option<&'static str>>,
+    permits_recipe: Option<fn(&str, &str) -> bool>,
     /// The families this adapter was built with.
     families: Vec<Known>,
     /// The families of the program's catalogue: a family there replaces a built-in one of its id.
@@ -431,7 +432,7 @@ impl Drop for ProgressRegistration<'_> {
 impl SdcppEngine {
     /// `runtimes` in the order of preference: the first whose library is on the disk is the one loaded.
     pub fn new(runtimes: Vec<Runtime>) -> Self {
-        SdcppEngine { runtimes, listing: None, accepts: pinned, protocol: None, families: recipes::known(), recipes: None, library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
+        SdcppEngine { runtimes, listing: None, accepts: pinned, protocol: None, permits_recipe: None, families: recipes::known(), recipes: None, library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
     }
 
     /// The builds are asked for each time they are needed, in the order of preference, so a build a newer
@@ -459,6 +460,19 @@ impl SdcppEngine {
     pub fn protocol_for(mut self, resolve: fn(&str) -> Option<&'static str>) -> Self {
         self.protocol = Some(resolve);
         self
+    }
+
+    /// A catalogue can advance while an older DLL remains mapped until restart.
+    pub fn permits_recipe(mut self, check: fn(&str, &str) -> bool) -> Self {
+        self.permits_recipe = Some(check);
+        self
+    }
+
+    fn check_recipe_release(&self, family: &str, commit: &str) -> Result<(), EngineError> {
+        if self.permits_recipe.is_some_and(|allows| !allows(family, commit)) {
+            return Err(EngineError::Unavailable { code: "needs_engine_update".into(), detail: format!("{family}: {commit}") });
+        }
+        Ok(())
     }
 
     /// The families of the catalogue are asked for each time, so a family a newer catalogue brings is run without a
@@ -712,13 +726,15 @@ impl Engine for SdcppEngine {
     fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
         let known = self.known(&set.family)?;
         let mut model = locked(&self.model);
-        if model.as_ref().is_some_and(|model| model.set == set.id) {
+        if let Some(active) = model.as_ref().filter(|model| model.set == set.id) {
+            self.check_recipe_release(&set.family, &active.library.commit())?;
             return Ok(());
         }
         *model = None;
         *locked(&self.loaded) = None;
         let files = slots(&known.recipe, set)?;
         let library = self.library()?;
+        self.check_recipe_release(&set.family, &library.commit())?;
         let started = Instant::now();
         let options = Options::context(&library)?;
         for (slot, path) in &files {
@@ -801,6 +817,7 @@ impl Engine for SdcppEngine {
             return Err(EngineError::Cancelled);
         }
         let library = model.library.clone();
+        self.check_recipe_release(&request.family, &library.commit())?;
         if request.operation == Operation::Upscale {
             return Self::upscale(&library, request, cancel, sink);
         }

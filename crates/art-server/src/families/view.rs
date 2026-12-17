@@ -207,6 +207,11 @@ pub(crate) struct FamilyView {
     pub(crate) original_access: Option<Access>,
     pub(crate) can: Vec<String>,
     pub(crate) defaults: Defaults,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) presets: Vec<super::doc::CataloguePreset>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) optional_files: Vec<PartFile>,
+    pub(crate) search_names: Vec<String>,
     pub(crate) lora_weight: f32,
     /// The smallest card a quantization of the model draws on ("at least N GB"): a card of this size is never
     /// `does_not_fit`, a smaller one always is. Where the model's set is stated for a card of N gigabytes, it
@@ -236,6 +241,8 @@ pub(crate) struct SetView {
     pub(crate) name: String,
     pub(crate) role: String,
     pub(crate) role_text: String,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) category_labels: std::collections::BTreeMap<String, String>,
     pub(crate) families: Vec<String>,
     pub(crate) for_gb: ForGb,
     /// Whether every model of the set works here; else the state and the reason of the first that does not.
@@ -479,6 +486,10 @@ pub(crate) fn family(doc: &Doc, family: &Family, cards: impl Into<Cards>, disk: 
         original_access: family.original_access,
         can: family.can.clone(),
         defaults: family.defaults.clone(),
+        presets: family.presets.clone(),
+        search_names: family.base.aliases.iter().chain(&family.base.civitai).chain(std::iter::once(&family.base.hf)).cloned().collect(),
+        optional_files: family.extras.iter().filter(|extra| !extra.default).filter_map(|extra| doc.file(&extra.file))
+            .map(|file| sets::part_file(file, None, false, disk)).collect(),
         lora_weight: family.defaults.lora_weight.unwrap_or(1.0),
         variants,
         selection: None,
@@ -514,6 +525,7 @@ fn set(doc: &Doc, set: &Set, families: &[FamilyView], recommended: Option<&str>,
         name: set.name.clone(),
         role: set.role.clone(),
         role_text: words::set_role(&set.role),
+        category_labels: set.category_labels.clone(),
         families: set.families.clone(),
         for_gb: set.for_gb.clone(),
         compat: compat::of_set(doc, set, runs),

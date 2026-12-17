@@ -173,7 +173,22 @@ pub(crate) struct Extra {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct CataloguePreset {
+    pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) steps: Option<u32>,
+    #[serde(default)]
+    pub(crate) guidance: Option<f32>,
+    #[serde(default)]
+    pub(crate) sampler: Option<String>,
+    #[serde(default)]
+    pub(crate) scheduler: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Family {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) presets: Vec<CataloguePreset>,
     /// The id of the engine's recipe.
     pub(crate) id: String,
     pub(crate) name: String,
@@ -236,6 +251,8 @@ pub(crate) struct Set {
     pub(crate) name: String,
     /// What the set is for: `main`, `light`, `top`, `text`, `composition`, `photo`.
     pub(crate) role: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) category_labels: BTreeMap<String, String>,
     pub(crate) families: Vec<String>,
     #[serde(default)]
     pub(crate) for_gb: ForGb,
@@ -428,6 +445,15 @@ fn check_program(program: &Program) -> Result<(), Refused> {
 fn check_family(family: &Family, files: &HashSet<&str>) -> Result<(), Refused> {
     if !is_id(&family.id) || family.engine.is_empty() {
         return Err(Refused::new("bad_id", family.id.clone()));
+    }
+    let mut presets = HashSet::new();
+    for preset in &family.presets {
+        if preset.name.trim().is_empty() || !presets.insert(preset.name.trim().to_lowercase())
+            || preset.steps == Some(0) || preset.guidance.is_some_and(|v| !v.is_finite() || v < 0.0)
+            || (preset.steps.is_none() && preset.guidance.is_none() && preset.sampler.is_none() && preset.scheduler.is_none())
+        {
+            return Err(Refused::new("bad_preset", family.id.clone()));
+        }
     }
     let known = |id: &String| files.contains(id.as_str()).then_some(()).ok_or_else(|| Refused::new("unknown_file", format!("{}: {id}", family.id)));
     let mut slots = HashSet::new();

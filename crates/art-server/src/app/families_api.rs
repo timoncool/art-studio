@@ -145,7 +145,18 @@ fn wanted(doc: &Doc, target: Target<'_>, quant: Option<&str>, root: &Path, vram:
 }
 
 fn wanted_install_files(doc: &Doc, target: Target<'_>, quant: Option<&str>, root: &Path, vram: u64, chosen: &dyn Fn(&str) -> Option<String>, only: Option<&[String]>) -> Result<Vec<PartFile>, Failure> {
-    let files = wanted(doc, target, quant, root, vram, chosen)?;
+    let mut files = wanted(doc, target, quant, root, vram, chosen)?;
+    // A single optional download is consented to separately, never added to an ordinary set install.
+    if let (Target::Family(id), Some(only)) = (target, only) {
+        let disk = Folder::new(root);
+        for extra in doc.family(id).into_iter().flat_map(|family| &family.extras) {
+            if !extra.default && only.contains(&extra.file) && !files.iter().any(|file| file.id == extra.file) {
+                if let Some(file) = doc.file(&extra.file) {
+                    files.push(families::part_file(file, None, false, &disk));
+                }
+            }
+        }
+    }
     if let Some(unknown) = only.into_iter().flatten().find(|id| !files.iter().any(|file| &file.id == *id)) {
         return Err(refused(StatusCode::BAD_REQUEST, "unknown_file", t!("families-unknown-file", id = unknown.clone())));
     }

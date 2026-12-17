@@ -163,8 +163,8 @@ export default function ModelsScreen() {
   const { overrides } = useKeymap();
   useEffect(() => {
     setStatusKeys([
+      { keys: keyLabel("models-search"), label: t("models.keysLine.search") },
       ...(tab === RECOMMENDED ? [] : [
-        { keys: keyLabel("models-search"), label: t("models.keysLine.search") },
         { keys: ["models-left", "models-right", "models-up", "models-down"].map(keyLabel).join(" "), label: t("models.keysLine.move") },
         { keys: keyLabel("models-open"), label: t("models.keysLine.open") },
         { keys: keyLabel("models-mark"), label: t("models.selectKey") },
@@ -209,7 +209,8 @@ export default function ModelsScreen() {
     return () => watch.disconnect();
   }, [tab, phase, items.length, favouritesOnly]);
 
-  const text = tab === MINE ? mineText : filters?.text ?? "";
+  const [catalogueQuery, setCatalogueQuery] = useState("");
+  const text = tab === RECOMMENDED ? catalogueQuery : tab === MINE ? mineText : filters?.text ?? "";
   const openFound = (typed: string): boolean => {
     const found = recognise(typed, source?.id);
     if (found.kind !== "entry") return false;
@@ -304,21 +305,22 @@ export default function ModelsScreen() {
               </button>
             ))}
           </div>
-          {tab !== RECOMMENDED && <label className="md-search" title={t("models.searchHint")}>
+          <label className="md-search" title={t(tab === RECOMMENDED ? "models.search" : "models.searchHint")}>
             <Search size={16} />
             <input ref={search} type="search" value={text} placeholder={t("models.search")} aria-label={t("models.search")} spellCheck={false}
               onChange={(event) => {
+                if (tab === RECOMMENDED) return setCatalogueQuery(event.target.value);
                 if (linkArrived(text, event.target.value) && openFound(event.target.value)) return;
                 act.setText(event.target.value);
               }}
-              onPaste={(event) => { if (openFound(event.clipboardData.getData("text"))) event.preventDefault(); }}
+              onPaste={(event) => { if (tab !== RECOMMENDED && openFound(event.clipboardData.getData("text"))) event.preventDefault(); }}
               onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
+                if (event.key !== "Enter" || tab === RECOMMENDED) return;
                 if (openFound(text)) act.setText("");
                 else if (source) void act.search();
               }} />
             <kbd className="mono">{keyLabel("models-search")}</kbd>
-          </label>}
+          </label>
           <button type="button" className="md-btn" title={t("models.links.hint")} onClick={() => setLinking(true)}><ListPlus size={14} />{t("models.links.open")}</button>
           <span className="md-grow" />
           {tab !== RECOMMENDED && <input type="range" className="md-slider" min={TILE_MIN} max={TILE_MAX} step={SLIDER_STEP} value={tile} {...named(t("models.tileSize"))}
@@ -373,7 +375,7 @@ export default function ModelsScreen() {
         {sourcesProblem && <Failure row view={sourcesProblem} onRetry={() => { void act.loadSources(); }} />}
         <ConsentDialog onStarted={reload} />
         <InstallTrouble />
-        {tab === RECOMMENDED && <FamilyBlock recommendedOnly />}
+        {tab === RECOMMENDED && <FamilyBlock recommendedOnly query={catalogueQuery} />}
         {tab === MINE && (
           <>
             {setsError && <p className="md-note md-status-text" role="alert"><CircleX size={14} className="tone-bad" aria-hidden="true" />{setsError}</p>}

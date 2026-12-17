@@ -10,7 +10,8 @@ import { checkProgram, shellChanged, useUpdateCheck } from "../../lib/shell";
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 import { askPromptFocus } from "../create/promptFocus";
-import { applySettings } from "./applySettings";
+import { categoryLabel, matchesCatalogue } from "./catalogueSearch";
+import { applySettings, supportsPreset } from "./applySettings";
 import { catalogueLine, chosenVariant, engineBytes, engineNeed, engineOf, fitOf, formatText, leastGb, membersOf, quantMark, slotChoices, statusOf, usableCard, wantedOf, type StatusView } from "./familiesLogic";
 import { useFamilies } from "./familiesStore";
 import { PartsList } from "./FamilyBits";
@@ -199,12 +200,27 @@ function Detail({ overview, status }: { overview: Overview; status: Extract<Stat
           </ul>
         ) : <p className="md-quiet">{t("models.families.selection.unavailable")}</p>}
       </section>
+      {family.optional_files?.map((file) => (
+        <div className="fm-row" key={file.id}>
+          <span>{file.name}</span>
+          {file.presence === "installed" ? <span className="md-quiet">{t("setup.installed")}</span> :
+            <button type="button" className="md-btn" onClick={() => useFamilies.getState().askFamily(family.id, [file.id], true)}>
+              <Download size={14} />{t("models.families.installSet", { name: file.name, size: fmtBytes(file.bytes) })}
+            </button>}
+        </div>
+      ))}
       <p className="md-quiet">{overview.lora_any_format}</p>
       <StatusReason exception={compatException} />
       <div className="fm-row">
         <button type="button" className="md-btn" disabled={!usable} onClick={() => applySettings(family)}>
           <SlidersHorizontal size={14} />{t("models.families.apply")}
         </button>
+        {family.presets?.map((preset) => (
+          <button key={preset.name} type="button" className="md-btn" disabled={!usable || !supportsPreset(preset)}
+            onClick={() => applySettings(family, preset)}>
+            <SlidersHorizontal size={14} />{preset.name}
+          </button>
+        ))}
         {!usable && <p className="md-quiet">{t("models.families.applyFirst", { name: family.name })}</p>}
       </div>
     </div>
@@ -261,7 +277,7 @@ function SetHead({ overview, set }: { overview: Overview; set: SetView }) {
   );
 }
 
-type SetCategory = "all" | "flagships" | "photo" | "text" | "edit" | "light";
+type SetCategory = string;
 
 const SET_CATEGORIES = [
   { id: "all", key: "models.sets.all" },
@@ -289,6 +305,7 @@ function matchesCategory(set: SetView, category: SetCategory): boolean {
     case "text": return set.role === "text";
     case "edit": return set.role === "composition";
     case "light": return set.role === "light";
+    default: return category === "role:" + set.role;
   }
 }
 
@@ -298,15 +315,15 @@ function SetShowcaseCard({ overview, set, expanded, onToggle }: {
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n: { language: overviewLanguage } } = useTranslation();
   const { total } = setSizes(set);
   const engine = useFamilies((s) => engineBytes(engineOf(overview, { set: set.id }, s.cards, s.components)));
   const cards = useCreate((s) => s.models);
   const setSection = useStore((s) => s.setSection);
   const cover = familyCoverUrl(set.families[0], set.id);
   const usableCard = cards.find((card) => !card.unavailable && set.families.includes(card.family));
-  const roleKey = set.role in ROLE_KEY ? ROLE_KEY[set.role as keyof typeof ROLE_KEY] : null;
-  const roleLabel = roleKey ? t(roleKey) : null;
+  const roleKey = Object.hasOwn(ROLE_KEY, set.role) ? ROLE_KEY[set.role as keyof typeof ROLE_KEY] : null;
+  const roleLabel = roleKey ? t(roleKey) : categoryLabel(set, overviewLanguage);
   const isLeader = set.recommended || set.role === "top" || set.role === "main";
   return (
     <article className={`fm-set-card${expanded ? " expanded" : ""}${set.complete ? " installed" : ""}`} data-set-card={set.id}>
@@ -334,7 +351,7 @@ function SetShowcaseCard({ overview, set, expanded, onToggle }: {
           <b>{set.name}</b>
           <span className="fm-set-vram mono">{t("models.families.forGb", { gb: set.for_gb.from })}</span>
         </div>
-        {set.role_text && <p className="md-quiet fm-set-desc">{set.role_text}</p>}
+        {roleKey && set.role_text && <p className="md-quiet fm-set-desc">{set.role_text}</p>}
         <div className="fm-set-meta">
           <StatusLine view={{ kind: "set", set }} />
           {total !== null && <span className="md-quiet mono">{fmtBytes(total)}</span>}
@@ -364,7 +381,7 @@ function SetShowcaseCard({ overview, set, expanded, onToggle }: {
   );
 }
 
-export default function FamilyBlock({ recommendedOnly = false }: { recommendedOnly?: boolean }) {
+export default function FamilyBlock({ recommendedOnly = false, query = "" }: { recommendedOnly?: boolean; query?: string }) {
   const { t, i18n } = useTranslation();
   const overview = useFamilies((s) => s.overview);
   const phase = useFamilies((s) => s.phase);
@@ -383,14 +400,23 @@ export default function FamilyBlock({ recommendedOnly = false }: { recommendedOn
   if (overview.sets.length === 0) return <p className="md-quiet">{t("models.families.none")}</p>;
   const reco = overview.sets.find((one) => one.id === overview.recommended_set) ?? null;
   const singleMode = overview.sets.length === 1;
+  const categories: { id: string; label: string }[] = SET_CATEGORIES.map((item) => ({ id: item.id, label: t(item.key) }));
+  for (const set of overview.sets) {
+    if (!categories.some((item) => item.id !== "all" && matchesCategory(set, item.id))) {
+      categories.push({ id: "role:" + set.role, label: categoryLabel(set, i18n.language) });
+    }
+  }
+  const selected = categories.some((item) => item.id === category) ? category : "all";
   const visibleSets = overview.sets.filter((one) => {
-    if (!matchesCategory(one, category)) return false;
+    if (!singleMode && !matchesCategory(one, selected)) return false;
+    const label = categories.find((item) => item.id !== "all" && matchesCategory(one, item.id))?.label ?? "";
+    if (!matchesCatalogue(one, membersOf(overview, one), query, label)) return false;
     if (fitsOnly && one.fit === "does_not_fit") return false;
     return true;
   });
   const activeSet = singleMode
-    ? overview.sets[0]
-    : (picked ? overview.sets.find((one) => one.id === picked) ?? null : null);
+    ? visibleSets[0]
+    : (picked ? visibleSets.find((one) => one.id === picked) ?? null : null);
   const { lead, tail, warn } = catalogueLine(catalogueBeforeRefresh ?? overview, refreshed, new Date(), i18n.language);
   return (
     <section className="fm-block" aria-label={t("models.families.title")}>
@@ -419,13 +445,14 @@ export default function FamilyBlock({ recommendedOnly = false }: { recommendedOn
           )}
         </div>
       )}
+      {singleMode && !activeSet && <p className="md-quiet">{t("models.sets.emptyFilter")}</p>}
       {!singleMode && (
         <>
           <div className="fm-filter-row">
             <div className="md-seg" role="group" aria-label={t("models.families.sets")}>
-              {SET_CATEGORIES.map((item) => (
-                <button key={item.id} type="button" className={category === item.id ? "on" : ""} aria-pressed={category === item.id} onClick={() => setCategory(item.id)}>
-                  {t(item.key)}
+              {categories.map((item) => (
+                <button key={item.id} type="button" className={selected === item.id ? "on" : ""} aria-pressed={selected === item.id} onClick={() => setCategory(item.id)}>
+                  {item.label}
                 </button>
               ))}
             </div>

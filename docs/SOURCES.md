@@ -26,7 +26,12 @@ Onest (SIL OFL 1.1, `crates/art-server/fonts/OFL-Onest.txt`), is built in from `
 |---|---|---|
 | `crates/art-server/src/families/signature.rs` | `crates/music-server/src/components.rs` (`verify`, `PUBLIC_KEYS`) of `timoncool/YuE2-Studio`, branch `next-5-0-1`, `801198b6` | Art Studio's updater key; refusals as the catalogue's codes |
 | `crates/art-server/src/families/store.rs` (`refresh`, the kept copy with its `.sig`) | same (`refresh`, `load_downloaded`) | the addresses of Art Studio, the settings' own address, the earlier pins beside the kept copy |
-| `scripts/publish-components.ps1` | `scripts/publish-components.ps1` | the catalogue is edited in place, not assembled from tables; the check is `cargo test families::` |
+| `scripts/publish-components.ps1` | `scripts/publish-components.ps1` | Art assembles its own engine and model tables before signing; see [components](../distribution/components-src/README.md) |
+
+The current reference for component-only delivery and the support choices in About is Ultimate Music Studio
+(`timoncool/YuE2-Studio` at `61f996d3`): `distribution/components-src/build_catalogue.py`,
+`crates/music-server/src/recipe_release.rs` and `app/components/SupportAuthor.tsx`. Art uses its own
+signature key, image recipes, model slots, platform matrix, and local donation instructions.
 
 ## The base: Speech Studio
 

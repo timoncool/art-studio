@@ -193,7 +193,7 @@ jobs:
         run: |
           node scripts/check-sdcpp-abi-manifest.mjs
           node scripts/check-sdcpp-lock-manifest.mjs
-          node --test scripts/check-sdcpp-abi-manifest.test.mjs scripts/check-sdcpp-lock-manifest.test.mjs
+          node --test scripts/check-sdcpp-abi-manifest.test.mjs scripts/check-sdcpp-lock-manifest.test.mjs scripts/build-components-catalogue.test.mjs
       - run: npm ci --no-audit --no-fund
       - name: Build
         run: npm run build

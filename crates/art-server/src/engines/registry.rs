@@ -62,7 +62,8 @@ pub(super) fn listed(root: &Path) -> Vec<Entry> {
     let recipes = move || catalogue_recipes(&home);
     let mut all = vec![Entry {
         id: art_engine_sdcpp::ENGINE_ID.to_string(),
-        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).recipes(Arc::new(recipes)).protocol_for(super::compat::protocol_for)),
+        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).recipes(Arc::new(recipes)).protocol_for(super::compat::protocol_for)
+            .permits_recipe(|family, commit| permits_recipe(crate::families::doc(), family, commit))),
         own_sets: Vec::new(),
     }];
     if test_engine_wanted() {
@@ -117,6 +118,20 @@ fn own_runtime(root: &Path, backend: BackendId, dir: &Path, published: &[Build])
 }
 
 
+fn permits_recipe(doc: &Doc, family: &str, commit: &str) -> bool {
+    let id = art_engine_sdcpp::ENGINE_ID;
+    let Some(recipe) = doc.families.iter().find(|row| row.engine == id && row.id == family).and_then(|row| row.recipe.as_ref()) else {
+        return true;
+    };
+    let Some(engine) = doc.engines.get(id) else { return false };
+    let mut matches = engine.releases.iter().enumerate().filter(|(_, release)| commit.starts_with(&release.version));
+    let Some((index, release)) = matches.next() else { return recipe.min_release.is_none() && art_engine_sdcpp::PINS.iter().any(|pin| commit.starts_with(pin)) };
+    if matches.next().is_some() || release.withdrawn || !builds::protocols(id).contains(&release.protocol.as_str()) {
+        return false;
+    }
+    recipe.min_release.as_ref().is_none_or(|minimum| engine.releases[index..].iter().any(|row| &row.version == minimum))
+}
+
 /// The families of the catalogue in use the engine runs by their recipe: a recipe this program reads, verified
 /// through the adapter, whose oldest release of the engine is not newer than a build on the disk.
 pub(crate) fn catalogue_recipes(root: &Path) -> Vec<art_engine_sdcpp::CatalogueRecipe> {
@@ -162,6 +177,25 @@ pub(crate) fn probe_folder(root: &Path, engine: &str, backend: BackendId, dir: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_recipe_checks_the_loaded_dll_not_a_newer_install_on_another_backend() {
+        let mut doc = crate::families::doc().clone();
+        let family = doc.families.iter_mut().find(|row| row.recipe.is_some()).unwrap();
+        let id = family.id.clone();
+        family.recipe.as_mut().unwrap().min_release = Some("c0ffee1".into());
+        let engine = doc.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap();
+        let older = engine.releases[0].version.clone();
+        let mut next = engine.releases[0].clone();
+        next.version = "c0ffee1".into();
+        next.protocol = "sdcpp-c-3".into();
+        engine.releases.insert(0, next);
+        assert!(!permits_recipe(&doc, &id, &older));
+        assert!(!permits_recipe(&doc, &id, "c0ff"));
+        assert!(permits_recipe(&doc, &id, "c0ffee1234"));
+        doc.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap().releases[0].withdrawn = true;
+        assert!(!permits_recipe(&doc, &id, "c0ffee1"));
+    }
 
     #[test]
     fn every_engine_is_registered_under_the_id_it_describes_itself_with() {

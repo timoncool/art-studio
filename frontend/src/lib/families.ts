@@ -47,7 +47,11 @@ export type SelectionRow = {
   platforms: PlatformSelection[]; recorded: RecordedSelection[];
 };
 
+export type CataloguePreset = { name: string; steps?: number | null; guidance?: number | null; sampler?: string | null; scheduler?: string | null };
 export type FamilyView = {
+  presets?: CataloguePreset[];
+  optional_files?: PartFile[];
+  search_names?: string[];
   id: string; name: string; engine: string; compat: Compat; licence: Licence; access: Access; original_access: Access | null;
   can: string[]; defaults: Defaults; lora_weight: number;
   memory_min_bytes: number | null;
@@ -59,6 +63,7 @@ export type FamilyView = {
 export type ModelTerms = { id: string; name: string; licence: Licence; access: Access; original_access: Access | null };
 
 export type SetView = {
+  category_labels?: Record<string, string>;
   id: string; name: string; role: string; role_text: string; families: string[]; for_gb: { from: number; with_swap_from: number };
   compat: Compat; wont_run: string[]; recommended: boolean; fit: Fit | null;
   total_bytes?: number | null; // Older servers omit this field; null means the set is not fully listed.

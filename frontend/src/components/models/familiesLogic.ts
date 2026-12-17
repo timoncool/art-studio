@@ -236,6 +236,12 @@ function modelTermsOf(families: FamilyView[], files: PartFile[], ask: InstallAsk
 }
 
 export function consentOfFamily(overview: Overview, family: FamilyView, chosen: string | null, only?: string[], engine: EngineNeed = []): Consent {
+  const optional = only?.length === 1 && family.optional_files?.find((file) => file.id === only[0]);
+  if (optional) {
+    const ask = { family: family.id, only };
+    const files = [optional];
+    return { ...consentFor(overview, ask, optional.name, files, []), modelTerms: modelTermsOf([{ ...family, files }], files, ask) };
+  }
   const quant = quantAsk(family, chosen);
   const wanted = wantedOf(family, chosen);
   const named = wanted.exact ? only : undefined;
@@ -261,6 +267,11 @@ export function consentOfUpdate(overview: Overview, last: Consent, engine: Engin
   const set = overview.sets.find((one) => one.id === ask.set);
   const family = familyOf(overview, ask.family);
   if (ask.family ? !family : !set) return null;
+  const optional = ask.only?.length === 1 && family?.optional_files?.find((file) => file.id === ask.only?.[0]);
+  if (family && optional) {
+    const files = [optional];
+    return { ...consentFor(overview, ask, optional.name, files, [], true), modelTerms: modelTermsOf([{ ...family, files }], files, ask) };
+  }
   const wanted = family ? wantedOf(family, ask.quant ?? null) : null;
   const listed = wanted ? wanted.files : set ? membersOf(overview, set).flatMap((member) => member.files) : [];
   const files = listed.filter((one, at) => listed.findIndex((other) => other.id === one.id) === at);

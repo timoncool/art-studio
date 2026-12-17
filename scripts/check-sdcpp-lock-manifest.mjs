@@ -9,11 +9,16 @@ const libraryByPlatform = new Map([
     ['macos-aarch64', 'libstable-diffusion.dylib'],
 ]);
 const accelerators = new Set(['cuda13', 'cuda12', 'vulkan', 'metal', 'cpu']);
-// The accepted release ledger identifies these builds in the active catalogue.
+// Coverage must be usable by the shipped adapter (art_engine_sdcpp::PROTOCOLS).
+export const compatibleProtocols = new Set(['sdcpp-c-3', 'sdcpp-c-2', 'sdcpp-c-1']);
 const required = ['windows-x86_64/cuda12', 'windows-x86_64/vulkan'];
 
 function positiveBytes(value) {
     return Number.isSafeInteger(value) && value > 0;
+}
+
+export function isActiveSdcppRelease(release) {
+    return release.withdrawn !== true && compatibleProtocols.has(release.protocol);
 }
 
 export function checkSdcppCatalogue(catalogue) {
@@ -24,8 +29,9 @@ export function checkSdcppCatalogue(catalogue) {
 
     const errors = [];
     const versions = new Set();
-    const active = releases.findIndex(release => release?.withdrawn !== true);
-    if (active < 0) errors.push('No active SDCPP release in the component catalogue');
+    const active = releases.some(release => release?.withdrawn !== true);
+    if (!active) errors.push('No active SDCPP release in the component catalogue');
+    const winners = new Map();
 
     for (const [index, release] of releases.entries()) {
         const revision = release?.version;
@@ -43,6 +49,7 @@ export function checkSdcppCatalogue(catalogue) {
             continue;
         }
 
+        const compatible = isActiveSdcppRelease(release);
         const targets = new Set();
         for (const [buildIndex, build] of release.builds.entries()) {
             const row = label + '.builds[' + buildIndex + ']';
@@ -55,6 +62,9 @@ export function checkSdcppCatalogue(catalogue) {
                 const target = platform + '/' + accelerator;
                 if (targets.has(target)) errors.push(row + ' duplicates target ' + target);
                 targets.add(target);
+                if (compatible && !winners.has(target)) {
+                    winners.set(target, { platform, build, location: `${row} (${revision})` });
+                }
                 if (typeof build.marker !== 'string' || build.marker.split('/').at(-1) !== expectedLibrary) {
                     errors.push(row + ' marker must name ' + expectedLibrary);
                 }
@@ -68,10 +78,33 @@ export function checkSdcppCatalogue(catalogue) {
                 errors.push(row + ' marker_bytes must be zero or a positive safe integer');
             }
         }
-        if (index === active) {
-            for (const target of required) {
-                if (!targets.has(target)) errors.push(label + ' is missing required target ' + target);
+    }
+    const activeIds = new Map();
+    const activePaths = new Map();
+    for (const [target, { platform, build, location }] of winners) {
+        if (typeof build.id === 'string') {
+            const key = `${platform}/${build.id}`;
+            const previous = activeIds.get(key);
+            if (previous) {
+                errors.push(`${previous.location} uses component ID ${build.id} for ${previous.target}, but the same ID is used for ${target} at ${location}`);
+            } else {
+                activeIds.set(key, { target, location });
             }
+        }
+        for (const [field, path] of [['destination', build.dest], ['marker', build.marker]]) {
+            if (typeof path !== 'string') continue;
+            const key = `${platform}/${path.toLowerCase()}`;
+            const previous = activePaths.get(key);
+            if (previous && previous.target !== target) {
+                errors.push(`${previous.location} uses ${previous.field} ${previous.path} for ${previous.target}, but the same install path is used as ${field} for ${target} at ${location}`);
+            } else if (!previous) {
+                activePaths.set(key, { target, location, field, path });
+            }
+        }
+    }
+    if (active) {
+        for (const target of required) {
+            if (!winners.has(target)) errors.push('Active compatible SDCPP releases are missing required target ' + target);
         }
     }
     return errors;

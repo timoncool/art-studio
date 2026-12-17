@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FamilyView, Overview, PartFile, SetView, Variant } from "../src/lib/families";
 import { absent, chosenVariant, compatMark, consentFor, consentOfFamily, consentOfSet, consentOfUpdate, countOf, criteriaOf, engineNeed, familyOf, fitMark, isEmpty, leastGb, mergeEngines, quantAsk, OWN_SETTINGS, quantMark, recommendedIn, slotChoices, stopsOf, usableCard, wantedOf } from "../src/components/models/familiesLogic";
+import { categoryLabel, matchesCatalogue } from "../src/components/models/catalogueSearch";
 import i18next from "i18next";
 import en from "../src/locales/en.json";
 import ru from "../src/locales/ru.json";
@@ -244,5 +245,26 @@ describe("families and sets of the overview", () => {
     expect(familyOf(null, "fam")).toBeNull();
     expect(recommendedIn(view, family())).toBe(true);
     expect(recommendedIn(overview([family()], [set]), family())).toBe(false);
+  });
+});
+
+describe("components delivered by the catalogue only", () => {
+  const accessory = file("Aurora", "missing", 231, { role: "lora", required: false });
+  const item = family({ optional_files: [accessory], presets: [{ name: "Draft", steps: 4 }], search_names: ["demo/future"] });
+
+  it("indexes category translations, aliases, presets and optional LoRAs", () => {
+    const set = { name: "Ocean", id: "sea", role: "marine", category_labels: { ru: "Вода", en: "Water" } };
+    expect(categoryLabel(set, "ru-RU")).toBe("Вода");
+    expect(categoryLabel(set, "fr")).toBe("Water");
+    expect(matchesCatalogue(set, [item], "ВОДА draft aurora LoRA demo/future", "Water")).toBe(true);
+    expect(matchesCatalogue(set, [item], "unlisted", "Water")).toBe(false);
+  });
+
+  it("asks only for the selected extra, even with a different quantization selected", () => {
+    const consent = consentOfFamily(overview([item]), item, "Q8", ["Aurora"]);
+    expect(consent.ask).toEqual({ family: item.id, only: ["Aurora"] });
+    expect(consent.files).toEqual(["Aurora"]);
+    expect(consent.bytes).toBe(231);
+    expect(consentOfFamily(overview([item]), item, null).files).not.toContain("Aurora");
   });
 });

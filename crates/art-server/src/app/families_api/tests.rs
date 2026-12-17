@@ -643,3 +643,26 @@ fn exact_part_download_proof_requires_a_missing_destination_and_online_install()
     assert_eq!(proof(), Some(original.len() as u64));
     assert!(!dest.exists());
 }
+
+#[test]
+fn optional_lora_is_downloaded_only_on_explicit_request_for_its_family() {
+    use super::{wanted_install_files, Target};
+    use crate::families;
+    let root = tempfile::tempdir().unwrap();
+    let mut doc = families::doc().clone();
+    let mut extra = doc.files[0].clone();
+    extra.id = "optional-lora".into();
+    extra.dest = "models/lora/optional.safetensors".into();
+    extra.role = families::PartRole::Lora;
+    doc.files.push(extra);
+    let row = doc.families.iter_mut().find(|row| !row.variants.is_empty()).unwrap();
+    row.extras = serde_json::from_value(json!([{"file":"optional-lora","default":false}])).unwrap();
+    let id = row.id.clone();
+    let only = ["optional-lora".to_string()];
+    let files = |ids: Option<&[String]>| wanted_install_files(&doc, Target::Family(&id), None, root.path(), 24 << 30, &|_| None, ids);
+    let ordinary = files(None).ok().unwrap();
+    assert!(!ordinary.iter().any(|file| file.id == only[0]));
+    let explicit = files(Some(&only)).ok().unwrap();
+    assert_eq!(families::plan(&explicit, Some(&only), false).ids, only);
+    assert!(files(Some(&["foreign".into()])).is_err());
+}

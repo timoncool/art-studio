@@ -210,6 +210,9 @@ the fields it acts on (`retry_after_seconds`, `url` of a gated repository).
 
 ## The catalogue of families
 
+[The source tables and component-only release procedure](../distribution/components-src/README.md)
+are separate from the application release. The publisher requires the builder; it never silently re-signs the old document.
+
 `docs/components/1/components.json` is one versioned document (decision 89): the families (the ids are the
 engine's recipes), every downloadable file once (`id`, the address at a revision, exact size, SHA-256, where it
 lies under the data folder), the quantizations of each model, its slots (required, "one of", fetched by default,

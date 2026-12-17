@@ -92,24 +92,8 @@ try {
 
     $next = Join-Path $work 'components.json'
     $generator = Join-Path $root 'scripts/build-components-catalogue.mjs'
-    if (Test-Path -LiteralPath $generator -PathType Leaf) {
-        Invoke-Native 'the catalogue tables do not assemble' 'node' (@($generator, $next) + $baselinePaths)
-    } else {
-        Copy-Item -LiteralPath $catalogue -Destination $next -Force
-        $candidateDoc = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($next))
-        foreach ($baselinePath in $baselinePaths) {
-            $earlier = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($baselinePath))
-            if (-not $earlier.engines) { continue }
-            foreach ($engine in $earlier.engines.PSObject.Properties) {
-                $now = @($candidateDoc.engines.($engine.Name).releases | ForEach-Object { $_.version })
-                foreach ($release in $engine.Value.releases) {
-                    if ($now -notcontains $release.version) {
-                        throw "[ERROR] release $($release.version) of $($engine.Name) was published and is gone; keep it (withdrawn: true stops offering it)"
-                    }
-                }
-            }
-        }
-    }
+    if (-not (Test-Path -LiteralPath $generator -PathType Leaf)) { throw '[ERROR] missing catalogue builder' }
+    Invoke-Native 'the catalogue tables do not assemble' 'node' (@($generator, $next) + $baselinePaths)
     $text = [IO.File]::ReadAllText($next)
     $data = ConvertFrom-Json -InputObject $text
     $sequence = [Math]::Max($sequence, (Get-CatalogueSequence $data 'candidate'))
