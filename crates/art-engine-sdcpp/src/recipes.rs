@@ -289,6 +289,17 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn ideogram_46_recipe_is_distilled_and_does_not_require_the_40_unconditional_model() {
+        let recipe: Recipe = serde_json::from_str(include_str!("../recipes/ideogram4-6.json")).unwrap();
+        assert_eq!(recipe.id, "ideogram4-6");
+        assert_eq!(recipe.defaults.steps, Some(12));
+        assert_eq!(recipe.defaults.cfg_scale, Some(1.0));
+        assert_eq!(recipe.defaults.scheduler.as_deref(), Some("logit_normal"));
+        assert_eq!(recipe.slots.iter().map(|slot| slot.id.as_str()).collect::<Vec<_>>(), ["diffusion_model", "llm", "vae"]);
+        assert!(recipe.slots.iter().all(|slot| slot.required && Recipe::key_of(&slot.id).is_some()));
+    }
+
+    #[test]
     fn every_checked_recipe_reads_and_every_slot_has_its_option_key() {
         let all = known();
         assert!(!all.is_empty());

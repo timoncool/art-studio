@@ -14,6 +14,10 @@ use super::text;
 use super::{Access, Card, CatalogError, Entry, Example, FileRef, Kind, Licence, Media, MediaKind, Page, Query, Sort, Version};
 
 const ID: &str = "hf";
+// Browse before a compatible signed engine has passed the generation gate.
+// This identifier is not an installed family or a claim of runtime compatibility.
+pub(super) const PREVIEW_FAMILY: &str = "ideogram4-6";
+const PREVIEW_REPO: &str = "ideogram-ai/Ideogram-4.6-dev";
 const HOST: &str = "huggingface.co";
 const SITE: &str = "https://huggingface.co";
 /// The only adult mark of the Hub: a tag, without a degree.
@@ -280,11 +284,13 @@ fn read<T: DeserializeOwned>(reply: &Reply, id: &str, keyed: bool) -> Result<T, 
 
 pub(crate) fn search_url(query: &Query) -> Result<Url, CatalogError> {
     let unsupported = |filter: &str| CatalogError::UnsupportedFilter { source: ID.into(), filter: filter.into() };
-    let family = query.families.first().and_then(|id| families::family(id));
+    let family = query.families.first().and_then(|id| {
+        families::family(id).map(|f| f.hf).or_else(|| (id == PREVIEW_FAMILY).then_some(PREVIEW_REPO))
+    });
     let filters: Vec<String> = match (family, query.kind) {
-        (Some(family), Some(Kind::Lora)) => vec![format!("base_model:adapter:{}", family.hf)],
-        (Some(family), Some(Kind::Checkpoint)) => vec![format!("base_model:quantized:{}", family.hf)],
-        (Some(family), None) => vec![format!("base_model:{}", family.hf)],
+        (Some(family), Some(Kind::Lora)) => vec![format!("base_model:adapter:{family}")],
+        // The Hub's parent tag includes fine-tunes, merges and quantizations.
+        (Some(family), Some(Kind::Checkpoint) | None) => vec![format!("base_model:{family}")],
         (None, Some(Kind::Lora)) => vec!["lora".into(), "text-to-image".into()],
         (None, Some(Kind::Checkpoint)) => vec!["gguf".into(), "text-to-image".into()],
         (None, None) => vec!["text-to-image".into()],
@@ -313,9 +319,20 @@ fn is_repo_id(id: &str) -> bool {
 }
 
 async fn search(ctx: &Ctx<'_>, query: &Query) -> Result<Page, CatalogError> {
-    let reply = ctx.net.get(search_url(query)?, Auth { host: HOST, key: ctx.key.as_deref() }).await?;
-    let models: Vec<Model> = read(&reply, "", ctx.key.is_some())?;
-    Ok(Page { items: models.iter().map(card).collect(), next: next_cursor(reply.link.as_deref()) })
+    let mut page = query.clone();
+    let checkpoint = query.kind == Some(Kind::Checkpoint) && !query.families.is_empty();
+    // Skip adapter-only pages without discarding the Hub cursor or scanning an unbounded feed.
+    for attempt in 0..4 {
+        let reply = ctx.net.get(search_url(&page)?, Auth { host: HOST, key: ctx.key.as_deref() }).await?;
+        let models: Vec<Model> = read(&reply, "", ctx.key.is_some())?;
+        let items: Vec<_> = models.iter().map(card).filter(|item| !checkpoint || item.kind == Kind::Checkpoint).collect();
+        let next = next_cursor(reply.link.as_deref()).filter(|cursor| Some(cursor) != page.cursor.as_ref());
+        if !items.is_empty() || next.is_none() || attempt == 3 || !checkpoint {
+            return Ok(Page { items, next });
+        }
+        page.cursor = next;
+    }
+    unreachable!()
 }
 
 async fn load(ctx: &Ctx<'_>, id: &str) -> Result<Entry, CatalogError> {
@@ -462,9 +479,23 @@ mod tests {
         assert!(pairs.contains(&("filter".into(), "base_model:adapter:Qwen/Qwen-Image-2.1".into())), "{url}");
         assert!(pairs.contains(&("sort".into(), "downloads".into())) && pairs.contains(&("direction".into(), "-1".into())));
         let checkpoints = Query { kind: Some(Kind::Checkpoint), families: vec!["krea2-turbo".into()], ..Query::default() };
-        assert!(search_url(&checkpoints).unwrap().as_str().contains("base_model%3Aquantized%3Akrea%2FKrea-2-Turbo"));
+        assert!(search_url(&checkpoints).unwrap().as_str().contains("base_model%3Akrea%2FKrea-2-Turbo"));
         assert_eq!(search_url(&Query { kind: Some(Kind::Vae), ..Query::default() }).unwrap_err().code(), "unsupported_filter");
         assert_eq!(search_url(&Query { sort: Sort::Rating, ..Query::default() }).unwrap_err().code(), "unsupported_sort");
+    }
+
+    #[test]
+    fn browse_new_family_and_find_older_checkpoint_derivatives_without_loras() {
+        let query = Query { kind: Some(Kind::Checkpoint), families: vec![PREVIEW_FAMILY.into()], ..Query::default() };
+        let url = search_url(&query).unwrap();
+        assert!(url.query_pairs().any(|(key, value)| key == "filter" && value == format!("base_model:{PREVIEW_REPO}")));
+        for (relation, expected) in [("finetune", Kind::Checkpoint), ("merge", Kind::Checkpoint),
+            ("quantized", Kind::Checkpoint), ("adapter", Kind::Lora)] {
+            let model: Model = serde_json::from_value(serde_json::json!({
+                "id":"example/variant", "tags":[format!("base_model:{PREVIEW_REPO}"), format!("base_model:{relation}:{PREVIEW_REPO}")]
+            })).unwrap();
+            assert_eq!(card(&model).kind, expected);
+        }
     }
 
     #[test]

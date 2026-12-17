@@ -7,6 +7,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Hugging Face:** Browse Ideogram 4.6 dev derivatives. Checkpoint searches by base now include fine-tunes and merges alongside quantized files. Browsing is not a guarantee of generation support.
 - **Discuss an image:** Reopen a generation’s conversation in the library. Completed text pairs are stored locally, separately from the original image and recipe. You can clear the discussion or return to general chat.
 - **Library color search:** Filter generated images by swatch or hex value and save the tolerance with the view.
 - **Pose references:** Pick a skeleton, adjust joints and add the rendered image to the generation references.

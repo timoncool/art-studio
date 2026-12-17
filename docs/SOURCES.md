@@ -8,8 +8,8 @@ made there can be carried over here and the other way round.
 
 | Crate | Repository | Revision |
 |---|---|---|
-| `dub-core` (feature `ort`), `dub-llm` (the proxy route of outgoing requests) | `timoncool/dub-studio` | `78d87e77736c34cfe02235591d6b5096cc3114d2` |
-| `studio-hub-client` | `timoncool/studio-hub-client` | `365c2b757bfddd45fff67e7264b41f4f961a0032` |
+| `dub-core` (feature `ort`), `dub-llm` (the proxy route of outgoing requests) | `timoncool/dub-studio` | `e7fa4cc914e621869400a0975776b0aec0e94112` |
+| `studio-hub-client` | `timoncool/studio-hub-client` | `096595d4c4b9ac07dcc5221d79aaa41b4667c36e` |
 | `vs-providers` (OpenRouter, Runware and fal) | `timoncool/videosos` | `03eabb3d4dbcaa345d81ce196e9c8b7ec7264c8a` |
 
 `minisign-verify` 0.3 checks the catalogue's signature, the crate Tauri's updater checks updates with; `minisign`
@@ -129,3 +129,17 @@ not the fixture excerpt; `crates/art-server/tests/fixtures/catalog/capture_prove
 | Tag dictionaries for autocomplete: `src/data/tags/*.json`, each an array of `[name, count]` pairs of booru tag names | `src/data/tags/danbooru.json`: the 50,000 most used names of `tags/danbooru.csv` of `DominikDoom/a1111-sd-webui-tagcomplete` (MIT licence), kept as `[name, count]` pairs (1.2 MB) | fetched 2026-11-17 from the repository's main branch with main's approval; the CSV columns name, category, count, aliases were reduced to name and count |
 | Licence lines of `create.guide.licence.*`: Apache-2.0 of the FLUX.3 Image Klein, Krea 2 and Ideogram 4.0 repositories, non-commercial weights of Ideogram 4.0, CC BY-NC weights of Fibo 2.0, the MiniMax community licence (all as recorded in `notes/model-defaults.md`); Qwen Research License Agreement of Qwen-Image 2.1 | the notes above; for Qwen-Image 2.1 the `cardData` of `huggingface.co/api/models/Qwen/Qwen-Image-2.1` (`license_name: qwen-research`) read on 17.11.2026 | read, not downloaded |
 | Colour palettes and the colour grade of the camera card (`palette` and `grade` of `src/data/frame-options.json`); the picture's closest palette is found by the studio's own counting of the 5 most common colours | written for the studio | `tests/promptFrame.test.ts` |
+
+## SD.cpp compatibility update — 18 December 2026
+
+- Upstream [9496c7b](https://github.com/leejet/stable-diffusion.cpp/commit/9496c7b72441f32fc82c5628110cc4a408000b3e):
+  [Ideogram 4.6 dev recipe](https://github.com/leejet/stable-diffusion.cpp/blob/9496c7b72441f32fc82c5628110cc4a408000b3e/examples/server/recipes/ideogram4-6.json).
+  Use the distilled defaults (12 steps, CFG 1, Euler, logit_normal), Qwen3-VL 8B and the Ideogram 4.6 or FLUX.2 VAE.
+  Unlike 4.0, this recipe does not use an unconditional transformer.
+  [Original model and access terms](https://huggingface.co/ideogram-ai/Ideogram-4.6-dev).
+- The upstream change [825c96f](https://github.com/leejet/stable-diffusion.cpp/commit/825c96f) changes
+  sd_set_log_callback without renaming its export. Only builds declaring the new sdcpp-c-3 contract use
+  the third argument; legacy c-1 and c-2 builds retain the original two-argument call.
+- The shipped signed catalogue still points to [engine-ffc9d39](https://github.com/timoncool/stable-diffusion.cpp/releases/tag/engine-ffc9d39).
+  No release of that build is relabelled as c-3. The new family is browse-only until compatible builds
+  and measured generation evidence exist. Search results are not automatically enabled or installed.

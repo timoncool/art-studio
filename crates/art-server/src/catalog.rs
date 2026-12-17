@@ -789,7 +789,9 @@ fn check_query(site: &dyn Source, query: &Query) -> Result<(), CatalogError> {
     if query.limit == 0 || query.limit > MAX_LIMIT {
         return Err(CatalogError::BadQuery { field: "limit".into(), detail: format!("1..={MAX_LIMIT}") });
     }
-    if let Some(unknown) = query.families.iter().find(|family| !families::is_family(family)) {
+    if let Some(unknown) = query.families.iter().find(|family| {
+        !(families::is_family(family) || (spec.id == "hf" && family.as_str() == hf::PREVIEW_FAMILY))
+    }) {
         return Err(CatalogError::BadQuery { field: "family".into(), detail: format!("{unknown} is not a family of the program") });
     }
     if !spec.sorts.contains(&query.sort) {

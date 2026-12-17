@@ -336,6 +336,11 @@ export default function ModelsScreen() {
             {source.family_filter !== false && (
               <div className="md-bases" role="group" aria-label={t("models.base")}>
                 {families.length > 0 && <BasesMenu families={families} />}
+                {source.id === "hf" && !families.some(family => family.id === "ideogram4-6") && (
+                  <button type="button" className="md-pick aria-pressed:border-[var(--color-accent)]!"
+                    aria-pressed={filters.families.includes("ideogram4-6")}
+                    onClick={() => act.toggleFamily("ideogram4-6")}>{t("studioTools.ideogramPreview")}</button>
+                )}
                 {chosenFamily && chosenSet && (
                   <button type="button" className={`md-pick${onlyChosen ? " on" : ""}`} aria-pressed={onlyChosen} title={t("models.forChosenHint")} onClick={() => (onlyChosen ? act.anyBase() : act.onlyBase(chosenFamily))}>
                     {t("models.forChosen", { name: chosenSet.name })}
