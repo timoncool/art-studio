@@ -343,8 +343,23 @@ impl Library {
         let engine = unsafe { open(&file) }.map_err(|error| load_failed(&file, &error))?;
         let api = unsafe { Api::load(&engine) }.map_err(|error| load_failed(&file, &error))?;
         let progress = unsafe { ProgressApi::load(&engine) }.map_err(|error| load_failed(&file, &error))?;
-        unsafe { (api.sd_set_log_callback)(on_log, std::ptr::null_mut()) };
         Ok(Library { api, progress, _engine: engine, _ggml: ggml })
+    }
+
+    pub(crate) fn install_log(&self, threaded_abi: bool) -> Result<(), EngineError> {
+        if threaded_abi {
+            type SetLogV3 = unsafe extern "C" fn(LogCb, *mut c_void, bool);
+            // SAFETY: only a signed sdcpp-c-3 release takes this branch. The callback
+            // and the null userdata remain valid for the lifetime of the engine.
+            unsafe {
+                let register = self._engine.get::<SetLogV3>(b"sd_set_log_callback\0")
+                    .map_err(|error| unavailable("engine_library_missing", error.to_string()))?;
+                register(on_log, std::ptr::null_mut(), true);
+            }
+        } else {
+            unsafe { (self.api.sd_set_log_callback)(on_log, std::ptr::null_mut()) };
+        }
+        Ok(())
     }
 
     pub(crate) fn commit(&self) -> String {

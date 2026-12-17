@@ -19,8 +19,24 @@ pub(crate) fn accepted() -> Vec<&'static str> {
     all
 }
 
+pub(crate) fn protocol_for(commit: &str) -> Option<&'static str> {
+    if commit.is_empty() { return None; }
+    let doc = crate::families::doc();
+    if let Some(engine) = doc.engines.get(art_engine_sdcpp::ENGINE_ID) {
+        let mut matching = engine.releases.iter().filter(|release| commit.starts_with(&release.version));
+        if let Some(release) = matching.next() {
+            if matching.next().is_some() || release.withdrawn || !art_engine_sdcpp::PROTOCOLS.contains(&release.protocol.as_str()) {
+                return None;
+            }
+            return Some(release.protocol.as_str());
+        }
+    }
+    // Original embedded pins all predate the three-argument log callback.
+    art_engine_sdcpp::PINS.iter().any(|pin| commit.starts_with(pin)).then_some("sdcpp-c-1")
+}
+
 pub(crate) fn is_accepted(commit: &str) -> bool {
-    !commit.is_empty() && accepted().iter().any(|known| commit.starts_with(known))
+    protocol_for(commit).is_some()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

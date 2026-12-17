@@ -33,3 +33,10 @@ test('keeps the ggml lookup conditional and distinct from required engine export
     const lookup = source.split('\n').find(line => line.includes(conditional));
     assert.deepEqual(checkSdcppAbi(source.replace(lookup, lookup + '\n' + lookup)), ['Duplicate conditional export: ' + conditional]);
 });
+
+test('checks both log callback ABIs independently', () => {
+    const oldOnly = source.replace('fn(LogCb, *mut c_void, bool)', 'fn(LogCb, *mut c_void)');
+    assert.deepEqual(checkSdcppAbi(oldOnly), ['Missing three-argument sdcpp-c-3 log registration']);
+    const newOnly = source.replace('fn(LogCb, *mut c_void),', 'fn(LogCb, *mut c_void, bool),');
+    assert.deepEqual(checkSdcppAbi(newOnly), ['Changed signature for required export: sd_set_log_callback']);
+});

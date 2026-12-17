@@ -43,7 +43,7 @@ sd_version: unsafe extern "C" fn() -> *const c_char`;
 export const conditional = 'ggml_backend_load_all_from_path';
 export const progressV2 = 'sd_ctx_set_progress_callback';
 export const progressV1 = Object.freeze(['sd_set_generation_progress_callback', 'sd_set_preview_callback']);
-const allowedDirectLookups = new Set([conditional, progressV2, ...progressV1]);
+const allowedDirectLookups = new Set([conditional, progressV2, ...progressV1, 'sd_set_log_callback']);
 const libraryPath = new URL('../crates/art-engine-sdcpp/src/library.rs', import.meta.url);
 const declaration = /^([a-z]\w*)\s*:\s*(.+?)(?:,)?$/;
 
@@ -88,6 +88,10 @@ export function checkSdcppAbi(source) {
     }
 
     const lookups = [...source.matchAll(/\.\s*get(?:::<[^>]+>)?\s*\(\s*b"(\w+)\\0"/g)];
+    if (!/type\s+SetLogV3\s*=\s*unsafe\s+extern\s+"C"\s+fn\(LogCb,\s*\*mut c_void,\s*bool\)/.test(source)
+        || !source.includes('get::<SetLogV3>(b"sd_set_log_callback\\0")')) {
+        errors.push('Missing three-argument sdcpp-c-3 log registration');
+    }
     const conditionalCount = lookups.filter(([, name]) => name === conditional).length;
     if (!conditionalCount) errors.push('Missing conditional export: ' + conditional);
     if (conditionalCount > 1) errors.push('Duplicate conditional export: ' + conditional);

@@ -38,7 +38,7 @@ pub const PINS: &[&str] = &["ffc9d39", "b19aac3", "4da3dd9", "b0d4b74", "532d2c1
 /// How this adapter talks to the library: the options and calls of the opaque C API (`docs/guides/c_api.md` of
 /// the fork) as of `PINS`. A release of the engine in the program's catalogue names its protocol; one this adapter
 /// does not list is not offered or loaded. A change of the C API that breaks the adapter is a new protocol.
-pub const PROTOCOLS: &[&str] = &["sdcpp-c-2", "sdcpp-c-1"];
+pub const PROTOCOLS: &[&str] = &["sdcpp-c-3", "sdcpp-c-2", "sdcpp-c-1"];
 
 fn pinned(commit: &str) -> bool {
     PINS.iter().any(|pin| commit.starts_with(pin))
@@ -103,6 +103,7 @@ pub struct SdcppEngine {
     /// Where the builds come from when they can change while the program runs: the program's catalogue.
     listing: Option<Arc<dyn Fn() -> Vec<Runtime> + Send + Sync>>,
     accepts: fn(&str) -> bool,
+    protocol: Option<fn(&str) -> Option<&'static str>>,
     /// The families this adapter was built with.
     families: Vec<Known>,
     /// The families of the program's catalogue: a family there replaces a built-in one of its id.
@@ -430,7 +431,7 @@ impl Drop for ProgressRegistration<'_> {
 impl SdcppEngine {
     /// `runtimes` in the order of preference: the first whose library is on the disk is the one loaded.
     pub fn new(runtimes: Vec<Runtime>) -> Self {
-        SdcppEngine { runtimes, listing: None, accepts: pinned, families: recipes::known(), recipes: None, library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
+        SdcppEngine { runtimes, listing: None, accepts: pinned, protocol: None, families: recipes::known(), recipes: None, library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
     }
 
     /// The builds are asked for each time they are needed, in the order of preference, so a build a newer
@@ -451,6 +452,12 @@ impl SdcppEngine {
     /// speak one of `PROTOCOLS`. Without it only `PINS` are.
     pub fn accepting(mut self, accepts: fn(&str) -> bool) -> Self {
         self.accepts = accepts;
+        self
+    }
+
+    /// Resolve approval and log ABI together from one trusted release catalogue snapshot.
+    pub fn protocol_for(mut self, resolve: fn(&str) -> Option<&'static str>) -> Self {
+        self.protocol = Some(resolve);
         self
     }
 
@@ -500,9 +507,16 @@ impl SdcppEngine {
         })?;
         let library = Library::load(&runtime.dir, &runtime.beside)?;
         let commit = library.commit();
-        if !(self.accepts)(&commit) {
-            return Err(EngineError::Unavailable { code: "engine_version_unknown".into(), detail: commit });
-        }
+        // No callback registration on unknown engines: the same symbol changed ABI in 825c96f.
+        let threaded = match self.protocol {
+            Some(resolve) => match resolve(&commit) {
+                Some("sdcpp-c-3") => Some(true),
+                Some("sdcpp-c-1" | "sdcpp-c-2") => Some(false),
+                _ => None,
+            },
+            None => (self.accepts)(&commit).then_some(false),
+        }.ok_or_else(|| EngineError::Unavailable { code: "engine_version_unknown".into(), detail: commit.clone() })?;
+        library.install_log(threaded)?;
         tracing::info!(target: "sdcpp", "engine {} ({commit}) from {}; devices: {}", library.version(), runtime.dir.display(), library.devices().join(" | "));
         let library = Arc::new(library);
         *held = Some(library.clone());

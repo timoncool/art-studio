@@ -62,7 +62,7 @@ pub(super) fn listed(root: &Path) -> Vec<Entry> {
     let recipes = move || catalogue_recipes(&home);
     let mut all = vec![Entry {
         id: art_engine_sdcpp::ENGINE_ID.to_string(),
-        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).recipes(Arc::new(recipes)).accepting(super::compat::is_accepted)),
+        engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).recipes(Arc::new(recipes)).protocol_for(super::compat::protocol_for)),
         own_sets: Vec::new(),
     }];
     if test_engine_wanted() {
@@ -152,7 +152,7 @@ pub(crate) fn probe_folder(root: &Path, engine: &str, backend: BackendId, dir: &
     if engine != art_engine_sdcpp::ENGINE_ID {
         return Err(art_engine_api::Unavailable { code: "engine_not_registered".into(), detail: engine.to_string() });
     }
-    let probe = art_engine_sdcpp::SdcppEngine::new(vec![own_runtime(root, backend, dir, builds::builds())]).accepting(super::compat::is_accepted);
+    let probe = art_engine_sdcpp::SdcppEngine::new(vec![own_runtime(root, backend, dir, builds::builds())]).protocol_for(super::compat::protocol_for);
     match probe.describe().backends.into_iter().find_map(|found| found.unavailable) {
         Some(reason) => Err(reason),
         None => Ok(()),
