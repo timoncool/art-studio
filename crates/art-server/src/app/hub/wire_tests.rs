@@ -36,7 +36,7 @@ fn hub_to(url: &str, data: &Path, lang: &str, env: &mut crate::test_env::EnvGuar
         data_dir: data.to_path_buf(),
         http: reqwest::Client::new(),
         os_label: "windows 11".into(),
-        gpu: studio_hub_client::Gpu { vendor: "nvidia".into(), vram_gb: "24+".into(), backend: "cuda".into() },
+        gpu: studio_hub_client::Gpu { active: None, compute: None, vendor: "nvidia".into(), vram_gb: "24+".into(), backend: "cuda".into() },
         ui_lang: lang.into(),
         urls: vec![url.to_string()],
     };

@@ -154,6 +154,8 @@ pub fn start(repo_root: &Path, models_root: &Path) {
             http,
             os_label,
             gpu: studio_hub_client::Gpu {
+                active: None,
+                compute: None,
                 vendor: vendor.into(),
                 vram_gb: studio_hub_client::Gpu::vram_bucket(crate::engines::hw::snapshot().total_vram),
                 backend: if gpu.cuda_build.is_some() { "cuda" } else { "cpu" }.into(),
@@ -426,7 +428,7 @@ mod tests {
             data_dir: data.path().to_path_buf(),
             http: gated_client(reqwest::Client::builder(), closed).unwrap(),
             os_label: "test".into(),
-            gpu: studio_hub_client::Gpu { vendor: "none".into(), vram_gb: "?".into(), backend: "cpu".into() },
+            gpu: studio_hub_client::Gpu { active: None, compute: None, vendor: "none".into(), vram_gb: "?".into(), backend: "cpu".into() },
             ui_lang: "en".into(),
             urls: vec![url],
         })

@@ -15,10 +15,10 @@ vs-providers = { git = "https://github.com/timoncool/videosos", rev = "03eabb3d4
 tempfile = "3"
 trash = "5"
 fluent-templates = "0.15.1"
-dub-core = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2", features = ["ort"] }
+dub-core = { git = "https://github.com/timoncool/dub-studio", rev = "e7fa4cc914e621869400a0975776b0aec0e94112", features = ["ort"] }
 # net: the proxy route every outgoing request of the studios takes
-dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2" }
-dub-tcpp = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2" }
+dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "e7fa4cc914e621869400a0975776b0aec0e94112" }
+dub-tcpp = { git = "https://github.com/timoncool/dub-studio", rev = "e7fa4cc914e621869400a0975776b0aec0e94112" }
 cpal = "0.18"
 hound = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
@@ -55,7 +55,7 @@ sysinfo = "0.40"
 rfd = "0.18"
 blake3 = "1"
 sha2 = "0.11"
-studio-hub-client = { git = "https://github.com/timoncool/studio-hub-client", rev = "365c2b757bfddd45fff67e7264b41f4f961a0032" }
+studio-hub-client = { git = "https://github.com/timoncool/studio-hub-client", rev = "096595d4c4b9ac07dcc5221d79aaa41b4667c36e" }
 regex = "1"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "tracing", "api-31", "cuda"] }
 
@@ -70,7 +70,7 @@ libc = "0.2"
 hub-new-fields = []
 
 [dev-dependencies]
-dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "78d87e77736c34cfe02235591d6b5096cc3114d2", features = ["test-support"] }
+dub-llm = { git = "https://github.com/timoncool/dub-studio", rev = "e7fa4cc914e621869400a0975776b0aec0e94112", features = ["test-support"] }
 art-engine-testkit = { path = "../art-engine-testkit" }
 minisign = "0.9"
 proc-macro2 = "=1.0.107"
