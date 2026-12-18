@@ -73,16 +73,14 @@ impl Slot {
     }
 
     pub(crate) fn put_owned(&self, image: Pixels) -> Option<u32> {
-        let Pixels {
-            width,
-            height,
-            channels,
-            data,
-        } = image;
-        let size = (width as usize)
-            .checked_mul(height as usize)?
-            .checked_mul(channels as usize)?;
-        if size == 0 || size != data.len() || !matches!(channels, 1 | 3) || size > MAX_RAW_BYTES {
+        if !image.valid_layout() {
+            tracing::warn!(?image, "Unexpected engine preview layout");
+            return None;
+        }
+        let Pixels { width, height, channels, data } = image;
+        let size = data.len();
+        if size > MAX_RAW_BYTES {
+            tracing::warn!(width, height, channels, "Engine preview exceeds the live frame budget");
             return None;
         }
         // Move the engine allocation into a shared body. Never encode on the sampler thread.

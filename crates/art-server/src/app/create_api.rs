@@ -745,6 +745,23 @@ mod preview_http_tests {
     }
 
     #[tokio::test]
+    async fn raw_preview_serves_all_engine_pixel_layouts() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let slot = Arc::new(create::Slot::default());
+        state.previews.bind("job", &slot);
+        let app = crate::build_router(state);
+        for channels in [1, 3, 4] {
+            let image = Pixels::filled(8, 8, channels, 47);
+            let number = slot.put(&image).unwrap();
+            let raw = get(&app, &format!("/jobs/job/preview?raw={number}"), StatusCode::OK).await;
+            assert_eq!(raw.headers()[header::CONTENT_TYPE], format!("application/octet-stream; width=8; height=8; channels={channels}"));
+            assert_eq!(to_bytes(raw.into_body(), usize::MAX).await.unwrap().as_ref(), image.data);
+            assert!(!jpeg(&app, "/jobs/job/preview").await.is_empty());
+        }
+    }
+
+    #[tokio::test]
     async fn retained_frames_are_exact_and_the_latest_path_still_works() {
         let root = tempfile::tempdir().unwrap();
         let state = AppState::new(root.path());

@@ -16,7 +16,7 @@ pub use manifest::{
     About, Backend, BackendId, Capabilities, ControlKind, Defaults, EngineManifest, Family, MaskSupport, ParamKind, ParamSpec, Place,
     SizeRule, Unavailable,
 };
-pub use pixels::Pixels;
+pub use pixels::{Pixels, PreviewLayout};
 pub use request::{Control, ExactColour, Lora, Mask, Operation, Reference, RegionCondition, Request, SketchHint, Source, Upscale};
 pub use run::{CancelFlag, CancelKind, Engine, Fit, Loaded, MemoryBudget, ModelFile, ModelPart, ModelSet, Output, Plan, Progress, Role, Sink, Stage, Timings, Watch};
 pub use validate::validate;

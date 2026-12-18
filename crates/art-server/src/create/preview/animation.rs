@@ -110,7 +110,11 @@ impl Recording {
             // Interpret pixels only here, after the work is saved. No JPEG round trip.
             let (width, height) = (raw.info.width, raw.info.height);
             let bytes = Vec::from(raw.data);
-            let img = if raw.channels == 3 {
+            let img = if raw.channels == 4 {
+                image::DynamicImage::ImageRgba8(
+                    image::RgbaImage::from_raw(width, height, bytes).expect("validated RGBA frame"),
+                )
+            } else if raw.channels == 3 {
                 image::DynamicImage::ImageRgb8(
                     image::RgbImage::from_raw(width, height, bytes).expect("validated RGB frame"),
                 )
@@ -191,6 +195,24 @@ mod tests {
             .frames
             .windows(2)
             .all(|w| w[0].info.number < w[1].info.number));
+    }
+
+    #[test]
+    fn rgba_steps_keep_color_and_transparency() {
+        let mut clip = Recording::default();
+        for n in 1..=2 {
+            let mut frame = sample(n);
+            frame.channels = 4;
+            frame.data = super::super::Bytes::from([255, 0, 0, 255, 0, 0, 0, 0].repeat(256));
+            clip.push(&frame);
+        }
+        let mut data = Vec::new();
+        clip.encode(&mut data).unwrap();
+        let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(data))
+            .unwrap().into_frames().collect_frames().unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].buffer()[(0, 0)].0, [255, 0, 0, 255]);
+        assert_eq!(frames[0].buffer()[(1, 0)][3], 0);
     }
 
     #[test]

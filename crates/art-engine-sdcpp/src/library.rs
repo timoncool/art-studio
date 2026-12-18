@@ -543,6 +543,34 @@ impl Drop for Options<'_> {
 }
 
 /// A picture read out of an image tensor; `None` when the tensor is not bytes of `[channels, width, height]`.
+pub(crate) unsafe fn preview_of(library: &Library, tensor: *const Tensor) -> Option<art_engine_api::Pixels> {
+    use art_engine_api::{Pixels, PreviewLayout};
+    if tensor.is_null() || (library.api.sd_tensor_type)(tensor) != TENSOR_U8 || (library.api.sd_tensor_rank)(tensor) != 3 {
+        tracing::warn!("SDCPP preview is not a packed byte image");
+        return None;
+    }
+    let channels = (library.api.sd_tensor_dim)(tensor, 0);
+    let layout = match channels {
+        1 => PreviewLayout::Gray,
+        3 => PreviewLayout::Rgb,
+        4 => PreviewLayout::Rgba,
+        _ => {
+            tracing::warn!(channels, "Unknown SDCPP preview layout");
+            return None;
+        }
+    };
+    let width = u32::try_from((library.api.sd_tensor_dim)(tensor, 1)).ok()?;
+    let height = u32::try_from((library.api.sd_tensor_dim)(tensor, 2)).ok()?;
+    let bytes = (library.api.sd_tensor_byte_size)(tensor);
+    let data = (library.api.sd_tensor_data)(tensor) as *const u8;
+    let stride = (width as usize).checked_mul(channels as usize)?;
+    if data.is_null() || bytes > isize::MAX as usize || stride.checked_mul(height as usize)? != bytes {
+        tracing::warn!(width, height, channels, bytes, "Unexpected SDCPP preview dimensions");
+        return None;
+    }
+    Pixels::from_preview(width, height, layout, stride, std::slice::from_raw_parts(data, bytes))
+}
+
 pub(crate) unsafe fn picture_of(library: &Library, tensor: *const Tensor) -> Option<art_engine_api::Pixels> {
     if tensor.is_null() || (library.api.sd_tensor_type)(tensor) != TENSOR_U8 || (library.api.sd_tensor_rank)(tensor) != 3 {
         return None;

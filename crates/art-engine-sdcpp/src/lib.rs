@@ -383,15 +383,16 @@ extern "C" fn on_progress_v2(event: *const ProgressEventV2, data: *mut c_void) {
                 let first = *telling.first_pass.get_or_insert(sample_pass);
                 let pass = (sample_pass - first).clamp(0, telling.passes as c_int - 1) as f32;
                 let share = (pass + done as f32 / total as f32) / telling.passes as f32;
-                telling.tell(Stage::Sampling, done, total, 0.05 + 0.87 * share);
                 if let Some(sampling) = sampling {
                     let frames = if telling.noisy_preview { &sampling.noisy } else { &sampling.denoised };
                     if !frames.frames.is_null() && frames.frame_count > 0 {
-                        if let Some(image) = unsafe { library::picture_of(telling.library, *frames.frames) } {
+                        if let Some(image) = unsafe { library::preview_of(telling.library, *frames.frames) } {
                             telling.sink.preview_owned(image);
                         }
                     }
                 }
+                // Publish the frame before the progress event reads its number.
+                telling.tell(Stage::Sampling, done, total, 0.05 + 0.87 * share);
             }
             "vae_decode" => telling.tell(Stage::Decoding, steps, steps, 0.94),
             "upscaling" if telling.passes > 1 => {}
@@ -437,7 +438,7 @@ extern "C" fn on_preview(_step: c_int, frame_count: c_int, frames: *const *const
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let telling = unsafe { &mut *(data as *mut Telling) };
-        if let Some(image) = unsafe { library::picture_of(telling.library, *frames) } {
+        if let Some(image) = unsafe { library::preview_of(telling.library, *frames) } {
             telling.sink.preview_owned(image);
         }
     }));
