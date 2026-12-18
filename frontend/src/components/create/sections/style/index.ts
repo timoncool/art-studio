@@ -64,7 +64,7 @@ export const section: Section = {
     const { chosen, list } = useStyle.getState();
     return chosen.length === 0 ? null : { key: "prompts.style.summary", values: { names: namesOf(chosen, list).join(", ") } };
   },
-  changed: () => useStyle.getState().chosen.length > 0,
+  changed: () => (useStyle.getState().paused ?? useStyle.getState().chosen).length > 0,
   problems,
   recall: (recipe) => {
     useStyle.getState().recall(recipe);

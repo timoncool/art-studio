@@ -53,7 +53,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", () => new Promise(() => {}));
   vi.spyOn(art, "grids").mockResolvedValue([]);
-  useCreate.setState({ tasks, activeTask: tasks[0].id, tasksOpen: true, panelOpen: true, load: vi.fn().mockResolvedValue(undefined) });
+  useCreate.setState({ tasks, activeTask: tasks[0].id, groupByTask: true, tasksOpen: true, panelOpen: true, load: vi.fn().mockResolvedValue(undefined) });
   useFeed.setState({ selection: { cells: [], anchor: null } });
   useStore.setState({ stage: "ready", section: "create" });
   host = document.body.appendChild(document.createElement("div"));

@@ -409,7 +409,7 @@ describe("the Create panel rails", () => {
     previousFeed = useFeed.getState();
     previousSearch = useFeedSearch.getState();
     useFeedSearch.getState().closeSearch();
-    useCreate.setState({ tasks, activeTask: tasks[0].id, panelOpen: true, tasksOpen: true });
+    useCreate.setState({ tasks, activeTask: tasks[0].id, groupByTask: true, panelOpen: true, tasksOpen: true });
     useFeed.setState({ density: "compact", selection: { cells: [], anchor: null } });
   });
 
@@ -433,7 +433,7 @@ describe("the Create panel rails", () => {
       const strip = document.querySelector<HTMLElement>(".cr-strip")!;
       const settingsButton = document.querySelector(`.cr-rail-left button[aria-label="${en.create.settings}"]`);
       const tasksButton = document.querySelector(`.cr-rail-right button[aria-label="${en.create.tasks}"]`);
-      const helpButton = document.querySelector(`.cr-rail-right button[aria-label="${en.frame.help.title}"]`);
+      const helpButton = strip.querySelector(`button[aria-label="${en.frame.help.title}"]`);
       const task = strip.querySelector('[aria-current="true"]');
       const widths = () => [getComputedStyle(settings).width, getComputedStyle(strip).width];
       await click(named(en.create.form.presets));
@@ -478,7 +478,7 @@ describe("the Create panel rails", () => {
     }
   });
 
-  it("opens search from the collapsed right rail and suspends load-more without losing the filter or selection", async () => {
+  it("opens search after expanding the task panel and suspends load-more without losing the filter or selection", async () => {
     const { useAllCommands } = await import("../src/lib/commands");
     const commands: { more?: Command } = {};
     const Commands = () => {
@@ -494,10 +494,11 @@ describe("the Create panel rails", () => {
     await mount(CreateScreen, Commands);
     const strip = document.querySelector<HTMLElement>(".cr-strip")!;
     const rail = document.querySelector(".cr-rail-right")!;
-    const searchButton = rail.querySelector(`button[aria-label="${en.create.search.open}"]`)!;
+    const searchButton = strip.querySelector(`button[aria-label="${en.create.search.open}"]`)!;
     const tasksButton = rail.querySelector(`button[aria-label="${en.create.tasks}"]`)!;
     const search = () => strip.querySelector<HTMLInputElement>('[role="searchbox"]');
     expect(strip.getAttribute("aria-hidden")).toBe("true");
+    await click(tasksButton);
     expect(searchButton.closest('[aria-hidden="true"], [inert]')).toBeNull();
     await click(searchButton);
     expect(searchButton.getAttribute("aria-expanded")).toBe("true");
@@ -522,7 +523,7 @@ describe("the Create panel rails", () => {
     expect(useFeedSearch.getState().next).toBe(9);
     expect(useFeed.getState().selection).toEqual(selection);
 
-    await click(searchButton);
+    await click(tasksButton);
     expect(search()?.value).toBe("forest");
     expect(document.activeElement).toBe(search());
     expect(commands.more?.label).toBe(en.create.search.showMore);
@@ -857,10 +858,10 @@ describe("the rail of sections", () => {
   it("follows a person's choice at any width and keeps it", async () => {
     await mount(Rail);
     await act(async () => { useFrame.getState().setWidth(1280); });
-    await click(named("Show the names of the sections"));
+    await act(async () => { useFrame.getState().setRail("words"); });
     expect(rail()).toBe("words");
     expect(localStorage.getItem("art-studio:rail")).toBe("words");
-    await click(named("Show icons only"));
+    await act(async () => { useFrame.getState().setRail("icons"); });
     expect(rail()).toBe("icons");
     await click(named("Models"));
     expect(useStore.getState().section).toBe("models");
@@ -872,7 +873,7 @@ describe("the rail of sections", () => {
     await mount(Rail);
     const items = () => Array.from(document.querySelectorAll("nav > button, nav > span > button")).map((button) => button.getAttribute("data-rail-item") ?? button.textContent);
     const assistant = () => document.querySelector('[data-rail-item="assistant"]');
-    expect(items().slice(-3)).toEqual(["Queue", "assistant", ""]);
+    expect(items().slice(-2)).toEqual(["Queue", "assistant"]);
     expect(assistant()?.textContent).toBe("Assistant");
     const section = useStore.getState().section;
     await click(assistant());

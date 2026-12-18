@@ -1264,7 +1264,7 @@ describe("saved model defaults", () => {
         return createElement(Panel, { model, open, install });
       }
 
-      create.setState({ models: [model], modelId: model.id });
+      create.setState({ panelOpen: false, models: [model], modelId: model.id });
       expect(reopened.getState().defaults[model.id]).toBeUndefined();
       expect(create.getState().panelOpen).toBe(false);
       act(() => root.render(createElement(SettingsPanel)));

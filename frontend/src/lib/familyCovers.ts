@@ -11,12 +11,10 @@ const BY_ID: Record<string, string> = Object.fromEntries(
 
 /** Static bundled SFW preview cover for a model family or set ID. */
 export function familyCoverUrl(family?: string | null, id?: string | null): string | null {
-  const candidates = [family, id].filter((one): one is string => Boolean(one));
+  const candidates = [id, family].filter((one): one is string => Boolean(one));
   for (const key of candidates) {
     if (BY_ID[key]) return BY_ID[key];
-  }
-  for (const key of candidates) {
-    const match = Object.keys(BY_ID).find((known) => key.startsWith(known) || known.startsWith(key));
+    const match = Object.keys(BY_ID).sort((a,b) => b.length - a.length).find(known => key.startsWith(known + "-"));
     if (match) return BY_ID[match];
   }
   return null;

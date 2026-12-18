@@ -388,7 +388,7 @@ it("restores the focused draft and rebinds caret and reference handlers after re
   const draftRow = "Keep this original draft\n";
   const draft = draftRow.repeat(8) + "Last main line";
   const selection = [4 * draftRow.length + 2, draft.length, "backward"] as const;
-  act(() => useCreate.setState({ models: [model], modelId: model.id, tasks: [task], activeTask: task.id, activeUnit: 0 }));
+  act(() => useCreate.setState({ groupByTask: true, models: [model], modelId: model.id, tasks: [task], activeTask: task.id, activeUnit: 0 }));
   const body = element(".cr-composer-body");
   const value = "A long prompt\n".repeat(8) + "Last line";
   const viewport = new DOMRect(0, 200, 384, 76);

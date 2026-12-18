@@ -1,3 +1,4 @@
+import { familyCoverUrl } from "../src/lib/familyCovers";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +17,7 @@ import { cancelExampleDownload } from "../src/components/models/toCreate";
 import en from "../src/locales/en.json";
 import "../src/lib/i18n";
 import {
-  baseWord, blurRadius, clampTile, columnsFor, coverWork, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
+  baseWord, blurRadius, clampTile, columnsFor, dateWord, DELETE_ARM_MS, deleteArmsIn, downloaderFree, downloadsSum, dueDeletes, exampleLoras, exampleRecipe, failureView,
   familiesFor, fileJobId, filtersFor, gridTakes, installCheck, isLink, keptFilters, linkArrived, loraCard, shownCards, matchesWord, PAGE_SIZE, plainText, primaryFile, programFamilies, recognise, rowsShown, searchQuery, setFor,
   duplicateCopyCounts, shownAssets, siteFamilies, sizeAccepted, stepIndex, TILE_DEFAULT, TILE_MAX, TILE_MIN, tileMark, toggleFamily, UNDO_MS, versionMarks, wantsKey, withTriggers,
   assetOf, authorKey, downloadsMark, earlierKey, failedDownloads, earlierOf, favouriteCards, favouriteOf, finishedRow, ignoredModel, ignoredOf, ignoredVersion, keptFavourites, keptFinished, keptHide, keptWords, NOT_IGNORED, oldFiles, replacedBy, withFinished,
@@ -330,15 +331,29 @@ describe("tiles", () => {
     expect(matchesWord("Krea 2 Turbo", "qwen")).toBe(false);
   });
 
-  it("takes the newest finished work of a set as its cover", () => {
-    const tasks = [
-      { model: "other", units: [{ work: "w0" }] },
-      { model: "krea", units: [{ work: null }] },
-      { model: "krea", units: [{ work: null }, { work: "w2" }] },
-      { model: "krea", units: [{ work: "w3" }] },
-    ];
-    expect(coverWork("krea", tasks)).toBe("w2");
-    expect(coverWork("none", tasks)).toBeNull();
+  it("uses distinct stable covers for model variants before falling back to their family", () => {
+    const family = familyCoverUrl("qwen-image-21");
+    const turbo = familyCoverUrl("qwen-image-21","qwen-image-21-turbo");
+    expect(turbo).toBeTruthy();
+    expect(turbo).not.toBe(family);
+    expect(familyCoverUrl("qwen-image-21","qwen-image-21-turbo-q8")).toBe(turbo);
+    expect(familyCoverUrl("qwen-image-21","custom")).toBe(family);
+  });
+
+  it("opens a single LoRA search with the chosen base rather than stale filters", async () => {
+    const prior = useModels.getState();
+    const search = vi.spyOn(catalog,"search").mockResolvedValue({ items: [], next: null });
+    try {
+      useModels.setState({sources:[civitai], favouritesOnly:true});
+      expect(await useModels.getState().browseLoras("qwen-image-21")).toBe(true);
+      expect(search).toHaveBeenCalledTimes(1);
+      const query = new URLSearchParams(search.mock.calls[0][0]);
+      expect(query.get("kind")).toBe("lora");
+      expect(query.get("family")).toBe("qwen-image-21");
+    } finally {
+      useModels.setState(prior);
+      search.mockRestore();
+    }
   });
 
   it("moves the focus by arrows and stays at the edges", () => {

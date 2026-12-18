@@ -320,7 +320,7 @@ describe("the stage and the action row while a new result is being made", () => 
     streams.clear();
     vi.stubGlobal("EventSource", Events);
     useCreate.setState({
-      tasks: [original], activeTask: "a", activeUnit: 0, held: null, mode: null, viewing: null, viewingCompare: false,
+      groupByTask: true, tasks: [original], activeTask: "a", activeUnit: 0, held: null, mode: null, viewing: null, viewingCompare: false,
       marks: {}, lineage: { original: { parent: null, operation: "create" }, fresh: { parent: null, operation: "create" } },
     });
   });

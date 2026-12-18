@@ -110,6 +110,7 @@ type State = {
   init: () => Promise<void>;
   loadSources: () => Promise<void>;
   setTab: (tab: string) => void;
+  browseLoras: (family: string) => Promise<boolean>;
   setText: (text: string) => void;
   setFilters: (patch: Partial<Omit<Filters, "text" | "families">>) => void;
   toggleFamily: (id: string) => void;
@@ -216,6 +217,20 @@ export const useModels = create<State>((set, get) => {
       } catch (problem) {
         set({ sourcesPhase: "failed", sourcesProblem: failureView(problem) });
       }
+    },
+    browseLoras: async (family) => {
+      if (!get().sources.length) await get().loadSources();
+      const sources = get().sources.filter(source => source.family_filter !== false &&
+        (!source.kind_filter || source.kind_filter.includes("lora")));
+      const source = sources.find(one => one.id === "civitai") ?? sources[0];
+      if (!source || !family) return false;
+      clearTimeout(typing);
+      get().close();
+      const filters: Filters = { ...filtersFor(source, [family]), kind: "lora", families: [family] };
+      set(state => ({ tab: source.id, favouritesOnly: false, presetProblem: null,
+        filters: { ...state.filters, [source.id]: filters } }));
+      void get().search();
+      return true;
     },
     setTab: (tab) => {
       const state = get();

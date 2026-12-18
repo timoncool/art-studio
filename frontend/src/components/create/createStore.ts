@@ -115,6 +115,7 @@ type State = {
   panelOpen: boolean;
   /** The task strip shows each task's prompt beside its tile; kept between sessions. */
   tasksOpen: boolean;
+  groupByTask: boolean;
   /** A mode works on the picture on screen; its own prompt stands in for the screen's prompt while it is on. */
   mode: Mode;
   /** One pending dialog handoff from a saved advanced task. */
@@ -191,9 +192,9 @@ export function replacementOf(state: Pick<State, "tasks" | "held" | "mode">, uni
   return state.tasks.find((task) => task.id === held.task) ?? null;
 }
 
-const TASKS_OPEN_KEY = "art-studio:create-tasks-open";
+const TASKS_OPEN_KEY = "art-studio:create-gallery-open";
 const savedTasksOpen = (): boolean => {
-  try { return localStorage.getItem(TASKS_OPEN_KEY) === "1"; } catch { return false; }
+  try { return (localStorage.getItem(TASKS_OPEN_KEY) ?? (window.innerWidth >= 1000 ? "1" : "0")) === "1"; } catch { return false; }
 };
 const message = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
@@ -445,8 +446,8 @@ export const useCreate = create<State>((set, get) => {
     budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false, loopbackCount: 1,
     setForm: (patch) => { set(patch); touchSections(); },
     tasks: [], activeTask: null, activeUnit: 0, followBatch: null, plan: { state: "idle" }, comparisonBasePlan: null,
-    submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: false,
-    tasksOpen: savedTasksOpen(), mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
+    submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: typeof window !== "undefined" && window.innerWidth >= 1000,
+    tasksOpen: savedTasksOpen(), groupByTask: false, mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null, viewingCompare: false,
     variation: "slight", strength: REFINE.initial, start: null, held: null, notice: null,
     queue,

@@ -1,0 +1,75 @@
+import interact from "interactjs";
+import { useEffect, useRef } from "react";
+import { pageZoom } from "../../lib/uiScale";
+
+export default function PanelResize({ left, floating, label }: { left: boolean; floating: boolean; label: string }) {
+  const grip = useRef<HTMLDivElement>(null);
+  const key = "art:panel:" + (left ? "gallery" : "settings") + (floating ? ":float" : ":dock");
+  const rightEdge = left || floating;
+  const min = left ? 190 : 284;
+  useEffect(() => {
+    const handle = grip.current!;
+    const panel = handle.parentElement!;
+    const width = (px: number) => {
+      const zoom = pageZoom();
+      const other = panel.parentElement?.querySelector<HTMLElement>(left ? ".cr-panel:not(.cr-float)" : ".cr-strip:not(.cr-strip-float)");
+      const room = floating ? (window.innerWidth - panel.getBoundingClientRect().left) / zoom - 4 :
+        (panel.parentElement?.clientWidth || window.innerWidth / zoom) - (other?.offsetWidth ?? 0) - 310;
+      const value = Math.max(min, Math.min(Math.max(min, room), Math.round(px)));
+      panel.style.setProperty("--panel-w", value + "px");
+      handle.setAttribute("aria-valuenow", String(value));
+      handle.setAttribute("aria-valuemax", String(Math.max(min, Math.round(room))));
+    };
+    const height = (px: number) => {
+      const room = (window.innerHeight - panel.getBoundingClientRect().top) / pageZoom() - 4;
+      panel.style.setProperty("--panel-h", Math.max(180, Math.min(room, Math.round(px))) + "px");
+    };
+    const restore = () => {
+      const w = Number(localStorage.getItem(key));
+      const h = Number(localStorage.getItem(key + ":h"));
+      if (w > 0) width(w);
+      else handle.setAttribute("aria-valuenow", String(panel.offsetWidth));
+      if (floating && h > 0) height(h);
+    };
+    const save = () => {
+      localStorage.setItem(key, String(panel.offsetWidth));
+      if (floating) localStorage.setItem(key + ":h", String(panel.offsetHeight));
+      panel.classList.remove("cr-sizing");
+    };
+    const keyboard = (event: KeyboardEvent) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      panel.classList.add("cr-sizing");
+      width(event.key === "Home" ? min : event.key === "End" ? window.innerWidth :
+        panel.offsetWidth + (event.key === "ArrowRight" === rightEdge ? 16 : -16));
+      save();
+    };
+    restore();
+    handle.addEventListener("keydown", keyboard);
+    window.addEventListener("resize", restore);
+    const instance = interact(panel).resizable({
+      edges: { left: !rightEdge && ".cr-width", right: rightEdge && ".cr-width", bottom: floating && ".cr-height" },
+      listeners: {
+        start: () => panel.classList.add("cr-sizing"),
+        move(event) {
+          if (event.edges.left || event.edges.right) width(event.rect.width / pageZoom());
+          if (event.edges.bottom) height(event.rect.height / pageZoom());
+        },
+        end: save,
+      },
+    });
+    return () => {
+      instance.unset();
+      handle.removeEventListener("keydown", keyboard);
+      window.removeEventListener("resize", restore);
+      panel.style.removeProperty("--panel-w");
+      panel.style.removeProperty("--panel-h");
+      panel.classList.remove("cr-sizing");
+    };
+  }, [key, left, min, floating, rightEdge]);
+  return <>
+    <div ref={grip} role="separator" aria-label={label} aria-orientation="vertical" aria-valuemin={min}
+      tabIndex={0} className={"cr-width " + (rightEdge ? "right" : "left")} />
+    {floating && <div className="cr-height" />}
+  </>;
+}

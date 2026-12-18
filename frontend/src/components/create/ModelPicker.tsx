@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { Check, Cloud, Images, LayoutGrid, List, X } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { art, type ModelCard } from "../../lib/art";
-import type { Media } from "../../lib/catalog";
 import { familyCoverMedia } from "../../lib/familyCovers";
 import Hint from "../Hint";
 import Cover from "../models/Cover";
@@ -16,7 +15,6 @@ import ModelList from "./ModelList";
 import { examplesOf, MAX_EXAMPLES, useModelPick, type ModelExample, type ModelView } from "./modelPick";
 import { useModelInstall } from "./useModelInstall";
 
-const COVER_WIDTH = 320;
 const EXAMPLE_WIDTH = 256;
 const TILE: CSSProperties & { "--md-tile": string } = { "--md-tile": "132px" };
 const VIEWS: { view: ModelView; Icon: typeof List; key: "create.pick.viewGrid" | "create.pick.viewList" }[] = [
@@ -25,7 +23,6 @@ const VIEWS: { view: ModelView; Icon: typeof List; key: "create.pick.viewGrid" |
 ];
 
 const reloadModels = () => { void useCreate.getState().load(); };
-const workCover = (work: string): Media => ({ url: art.thumbUrl(work, COVER_WIDTH), width: null, height: null, kind: "image", preview_url: null, adult_level: 0 });
 
 function Examples({ card, examples, pinned }: { card: ModelCard; examples: ModelExample[]; pinned: boolean }) {
   const { t } = useTranslation();
@@ -49,7 +46,6 @@ function Examples({ card, examples, pinned }: { card: ModelCard; examples: Model
   );
 }
 
-/** The models as cards: the newest picture made with a model is its cover; pointing at a card or its pictures button shows what was made with it. */
 function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCard[]; current: string | undefined; onPick: (id: string) => void; over: string | null; onOver: (id: string) => void }) {
   const { t } = useTranslation();
   const tasks = useCreate((s) => s.tasks);
@@ -65,7 +61,6 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
           const view = isNotInstalled(card) ? install.view(card) : null;
           const blocked = !!card.unavailable && view?.resolution?.kind !== "missing";
           const examples = examplesOf(card.id, tasks);
-          const cover = examples[0]?.work;
           const on = card.id === current;
           const names = view && !view.running && !view.paused && !view.failed ? cardLacks(card) : null;
           const lacks = names !== null ? t("models.families.lacks", { names }) : null;
@@ -77,7 +72,7 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
               onMouseEnter={() => onOver(card.id)} onFocus={() => onOver(card.id)}>
               <button type="button" className="cr-pick-main" disabled={blocked} aria-pressed={on} aria-label={t("create.pick.choose", { name: card.name })}
                 title={blocked ? card.unavailable?.detail : t("create.pick.choose", { name: card.name })} onClick={() => onPick(card.id)}>
-                <Cover key={cover ?? card.family} media={cover ? workCover(cover) : familyCoverMedia(card.family, card.id)} blur={0} label={card.engine_name} />
+                <Cover key={card.id} media={familyCoverMedia(card.family, card.id)} blur={0} label={card.engine_name} />
               </button>
               <span className="md-marks">
                 {on && <span className="md-mark good" {...named(t("create.pick.chosen"))}><Check size={14} /></span>}

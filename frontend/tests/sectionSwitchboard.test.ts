@@ -6,6 +6,7 @@ import { WORK_DRAG } from "../src/components/create/feedLogic";
 import { useKept } from "../src/components/create/form/kept";
 import Panel from "../src/components/create/Panel";
 import { contributed, problemsOf, toggleSection, useSections } from "../src/components/create/sections";
+import { useStyle } from "../src/components/create/sections/style/store";
 import { useLora } from "../src/components/create/sections/lora/store";
 import { useReferences } from "../src/components/create/sections/references/store";
 import type { ModelInstall } from "../src/components/create/useModelInstall";
@@ -32,6 +33,7 @@ beforeEach(() => {
   useKept.setState({ presets: [], undo: null, notice: null });
   useLora.setState({ entries: [], phase: "ready", assets: [], modelKey: null });
   useReferences.setState({ slots: [] });
+  useStyle.getState().clear();
 });
 
 it("omits a paused LoRA and its launch problems, then restores the exact draft", () => {
@@ -100,7 +102,20 @@ describe("section rows", () => {
     expect(problemsOf(required).map(({ id }) => id)).toContain("references.pending.pending");
   });
 
+  it("shows only populated layers and keeps styles intact while disabled", () => {
+    render();
+    for (const name of [en.create.layer.lora, en.create.layer.references, en.create.layer.style]) expect(toggle(name)).toBeNull();
+    act(() => useStyle.getState().toggle("ink"));
+    act(() => toggle(en.create.layer.style)!.click());
+    expect(contributed(recipe, model).styles).toBeUndefined();
+    act(() => toggle(en.create.layer.style)!.click());
+    expect(contributed(recipe, model).styles).toEqual(["ink"]);
+    act(() => useStyle.getState().clear());
+    expect(toggle(en.create.layer.style)).toBeNull();
+  });
+
   it("lets a user bypass LoRA without opening or closing its settings", () => {
+    useLora.getState().recall({ ...recipe, loras: [{asset:"detail", weight:0.64}] });
     render();
     const row = fold(en.create.layer.lora);
     const bypass = toggle(en.create.layer.lora)!;
@@ -117,6 +132,7 @@ describe("section rows", () => {
 
   it("resets at preset application, not at dismissal", () => {
     const preset = { id: "preset", name: "Saved", withPrompt: true, seedMode: "random", recipe } as const;
+    useLora.getState().recall({ ...recipe, loras: [{asset:"detail", weight:0.64}] });
     useKept.setState({ presets: [preset] });
     render();
     act(() => toggle(en.create.layer.lora)?.click());
@@ -133,7 +149,8 @@ describe("section rows", () => {
     expect(apply).toBeDefined();
     act(() => apply!.click());
     expect(presets.getAttribute("aria-expanded")).toBe("false");
-    expect(toggle(en.create.layer.lora)?.getAttribute("aria-pressed")).toBe("true");
+    expect(toggle(en.create.layer.lora)).toBeNull();
+    expect(useSections.getState().switches.lora).toBeUndefined();
   });
 
   it("temporarily discloses only References for accepted drags, without handling the drop", () => {

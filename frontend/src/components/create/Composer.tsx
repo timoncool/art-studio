@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type ComponentProps } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import QuickSettings from "./form/QuickSettings";
 import { Loader2, WandSparkles, X } from "lucide-react";
@@ -120,7 +120,7 @@ function ResultUpscale(props: ResultUpscaleProps) {
   );
 }
 
-export default function Composer({ model, task, busy, settingsControl }: { settingsControl?: ReactNode; model: ModelCard | undefined; task: TaskView | null; busy: boolean; busyPct?: number | null }) {
+export default function Composer({ model, task, busy }: { model: ModelCard | undefined; task: TaskView | null; busy: boolean; busyPct?: number | null }) {
   const { t } = useTranslation();
   const prompt = useCreate((s) => s.prompt);
   const modePrompt = useCreate((s) => s.modePrompt);
@@ -312,7 +312,6 @@ export default function Composer({ model, task, busy, settingsControl }: { setti
       <div ref={launchRow} className="cr-row cr-launch-row">
         <div className="cr-launch-options">
           <div className="cr-prompt-actions">
-            {settingsControl}
             <ReferenceButton />
             <Tip text={t("assistant.improvePrompt")}>
               <button type="button" className="cr-icon" aria-label={t("create.improve")} disabled={improving || !activePrompt.trim()} onClick={() => void runImprove()}>

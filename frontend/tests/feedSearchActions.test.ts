@@ -28,7 +28,7 @@ const showWork = vi.fn<(id: string) => Promise<TaskView | null>>();
 beforeEach(() => {
   showWork.mockReset().mockResolvedValue(task);
   useFeed.setState({ showWork, hidden: [], notice: null });
-  useCreate.setState({ tasks: [], prompt: "", seed: "", exactSize: null, viewing: "old-id", viewingCompare: true });
+  useCreate.setState({ groupByTask: true, tasks: [], prompt: "", seed: "", exactSize: null, viewing: "old-id", viewingCompare: true });
   const initial = useFeedSearch.getInitialState();
   useFeedSearch.setState({ ...initial, open: true, found: [found], state: { ...initial.state, words: "matching" } });
 });

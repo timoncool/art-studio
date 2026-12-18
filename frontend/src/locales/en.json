@@ -661,6 +661,8 @@
       "switchOff": "Switch it off"
     },
     "picker": {
+      "browse": "Find LoRAs for {{model}}",
+      "noCatalog": "No catalog with model family filtering is available.",
       "title": "Add LoRA",
       "search": "Search by name, base or trigger word",
       "view": "View",

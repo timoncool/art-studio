@@ -19,6 +19,7 @@ const ICONS: Record<MenuItemId, LucideIcon> = {
   similar: Shuffle, prompt: TextCursorInput, promptOnly: Quote, seed: Hash, size: Ruler, compare: Columns2, gallery: Search, open: ZoomIn, download: Download, remove: Trash2,
 };
 
+const TOOLBAR = new Set<MenuItemId>(["upscale", "extend", "reference", "compare"]);
 const UNFINISHED_REASONS = new Set(["create.soon", "create.feed.stage5", "create.feed.stage6"]);
 
 /** The groups of a picture's menu: Continue, Use as, Repeat, the rest. Unfinished stubs are hidden; where unavailable items are hidden, a group with none left goes too. */
@@ -28,7 +29,7 @@ function MenuGroups({ work, hideOff, done, repeat }: { work: string; hideOff: bo
     <>
       {menuOf(work).map((group) => ({
         ...group,
-        items: group.items.filter((item) => (!item.reason || !UNFINISHED_REASONS.has(item.reason)) && (!hideOff || item.enabled)),
+        items: group.items.filter((item) => (!repeat || !TOOLBAR.has(item.id)) && (!item.reason || !UNFINISHED_REASONS.has(item.reason)) && (!hideOff || item.enabled)),
       })).filter((group) => group.items.length > 0).map((group) => (
         <div key={group.id} role="group" aria-label={t(`create.feed.group.${group.id}`)} className="cr-mgroup">
           <span className="cr-mkick">{t(`create.feed.group.${group.id}`)}</span>

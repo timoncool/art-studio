@@ -663,6 +663,8 @@
       "switchOff": "Desactivarla"
     },
     "picker": {
+      "browse": "Buscar LoRA para {{model}}",
+      "noCatalog": "No hay catálogo con filtro por familia.",
       "title": "Añadir LoRA",
       "search": "Buscar por nombre, base o palabra gatillo",
       "view": "Vista",

@@ -61,7 +61,7 @@ function Detail({ pick, modelName, apply }: { pick: Pick; modelName: string; app
   );
 }
 
-export default function Picker({ quick }: { quick: boolean }) {
+export default function Picker({ quick, inline = false }: { quick: boolean; inline?: boolean }) {
   const { t } = useTranslation();
   const assets = useLora((s) => s.assets);
   const phase = useLora((s) => s.phase);
@@ -80,15 +80,28 @@ export default function Picker({ quick }: { quick: boolean }) {
   const dialog = useRef<HTMLDivElement>(null);
   const at = Math.max(0, Math.min(cursor, items.length - 1));
   const modelName = model ? model.name : "";
+  const browse = async () => {
+    if (!model || !model.caps.lora) return;
+    const ok = await useModels.getState().browseLoras(model.family);
+    if (!ok) { setSaid(t("lora.picker.noCatalog")); return; }
+    if (useCreate.getState().modelId !== model.id || useStore.getState().section !== "create") return;
+    close();
+    useStore.getState().setSection("models");
+  };
+  const download = model?.caps.lora
+    ? <button type="button" className="cr-chip" onClick={() => void browse()}>{t("lora.picker.browse", { model: modelName })}</button>
+    : <span className="lr-muted">{t("lora.reason.unsupported", { model: modelName })}</span>;
   useEffect(() => {
+    if (inline) return;
     const before = document.activeElement;
     input.current?.focus();
     return () => { if (before instanceof HTMLElement) before.focus(); };
   }, []);
   useEffect(() => {
-    document.querySelector(`[data-lora-index="${at}"]`)?.scrollIntoView({ block: "nearest" });
+    if (inline) return;
+    dialog.current?.querySelector(`[data-lora-index="${at}"]`)?.scrollIntoView({ block: "nearest" });
   }, [at, view]);
-  const close = () => useLora.getState().close();
+  const close = () => { if (!inline) useLora.getState().close(); };
   const apply = ({ asset }: Pick) => {
     const { models, modelId } = useCreate.getState();
     const currentModel = models.find((card) => card.id === modelId);
@@ -158,8 +171,7 @@ export default function Picker({ quick }: { quick: boolean }) {
       return (
         <div className="lr-state">
           <p><b>{t("lora.picker.empty")}</b></p>
-          <p className="lr-muted">{t("lora.picker.emptyHint")}</p>
-          <button type="button" className="cr-chip" onClick={() => { close(); useStore.getState().setSection("models"); }}>{t("lora.picker.openModels")}</button>
+          {download}
         </div>
       );
     }
@@ -176,9 +188,12 @@ export default function Picker({ quick }: { quick: boolean }) {
           const grey = stops(fit);
           const level = asset.examples.length > 0 ? asset.examples[0].adult_level : 0;
           const hint = asset.examples.length > 0 && asset.examples[0].prompt ? asset.examples[0].prompt : null;
-          const common = { role: "option" as const, "aria-selected": index === at, "data-lora-index": index, onClick: () => { setCursor(index); setSaid(null); } };
+          const common = inline ? {
+            "aria-pressed": !!entries.find(entry => entry.asset === asset.id)?.enabled,
+            onClick: () => { setSaid(null); apply(pick); },
+          } : { role: "option" as const, "aria-selected": index === at, "data-lora-index": index, onClick: () => { setCursor(index); setSaid(null); } };
           return view === "grid" ? (
-            <button key={asset.id} type="button" {...common} className={`md-tile lr-card${grey ? " grey" : ""}${index === at ? " cursor" : ""}`}>
+            <button key={asset.id} type="button" {...common} className={`md-tile lr-card${grey ? " grey" : ""}${!inline && index === at ? " cursor" : ""}`}>
               <Cover media={coverOf(asset)} blur={blurRadius(level, TILE, adult)} label={asset.name} />
               <span className="lr-top">{mark(pick)}</span>
               {hint && <span className="lr-hint mono">{hint}</span>}
@@ -189,7 +204,7 @@ export default function Picker({ quick }: { quick: boolean }) {
               </span>
             </button>
           ) : (
-            <button key={asset.id} type="button" {...common} className={`lr-row${grey ? " grey" : ""}${index === at ? " cursor" : ""}`}>
+            <button key={asset.id} type="button" {...common} className={`lr-row${grey ? " grey" : ""}${!inline && index === at ? " cursor" : ""}`}>
               <span className="lr-thumb"><Cover media={coverOf(asset)} blur={blurRadius(level, 40, adult)} label="" /></span>
               <span className="lr-row-text"><b>{asset.name}</b><small>{fit !== "ok" ? <Reason fit={fit} asset={asset} model={modelName} /> : asset.base}</small></span>
               <span className="lr-row-size mono">{fmtBytes(asset.bytes)}</span>
@@ -199,7 +214,7 @@ export default function Picker({ quick }: { quick: boolean }) {
     };
     let offset = 0;
     return (
-      <div role="listbox" aria-label={t("create.layer.lora")}>
+      <div role={inline ? "group" : "listbox"} aria-label={t("create.layer.lora")}>
         {groups.map((group) => {
           const first = offset;
           offset += group.picks.length;
@@ -216,6 +231,15 @@ export default function Picker({ quick }: { quick: boolean }) {
       </div>
     );
   };
+  if (inline) return <div className="cr-inline-loras">
+    {assets.length > 0 && <div className="cr-catalog-search">
+      <input type="search" ref={input} className="cr-input" value={text} placeholder={t("lora.picker.search")} aria-label={t("lora.picker.search")} onChange={event => { setText(event.target.value); setSaid(null); }} />
+      <button type="button" className="cr-icon" title={t("lora.picker.title")} aria-label={t("lora.picker.title")} onClick={() => useLora.getState().open(false)}><LayoutGrid size={16} /></button>
+    </div>}
+    {said && <div className="lr-reason" role="status">{said}</div>}
+    <div className="cr-inline-assets">{body()}</div>
+    {assets.length > 0 && download}
+  </div>;
   const shown = items.length > 0 ? items[at] : null;
   return (
     <div className="lr-scrim" onClick={close}>

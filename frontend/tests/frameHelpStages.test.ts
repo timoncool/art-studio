@@ -806,7 +806,9 @@ describe("Help placement and ownership", () => {
     await mount();
     await toStage("ready");
     Object.defineProperty(shell(), "clientWidth", { value: 500 });
-    const rail = document.querySelector(".cr-rail-right")!;
+    const { useCreate } = await import("../src/components/create/createStore");
+    act(() => useCreate.setState({ groupByTask: true, tasksOpen: true }));
+    const rail = document.querySelector(".cr-strip")!;
     const opener = rail.querySelector<HTMLButtonElement>(`button[aria-label="${en.frame.help.title}"]`)!;
     act(() => opener.click());
     await panelShown();

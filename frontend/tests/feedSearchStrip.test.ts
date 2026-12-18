@@ -46,7 +46,7 @@ beforeEach(() => {
     selection: { cells: [], anchor: null }, density: "comfortable", removeWorks: vi.fn(), branchFrom: vi.fn().mockResolvedValue(undefined),
   });
   useCreate.setState({
-    tasksOpen: false, toggleTasks: () => useCreate.setState(({ tasksOpen }) => ({ tasksOpen: !tasksOpen })),
+    groupByTask: true, tasksOpen: false, toggleTasks: () => useCreate.setState(({ tasksOpen }) => ({ tasksOpen: !tasksOpen })),
     select: vi.fn(), recall: vi.fn().mockResolvedValue(undefined),
   });
   vi.spyOn(art, "works").mockResolvedValue({ works: [], next: null, facets: { ...facets, total: 0 } });
@@ -114,10 +114,10 @@ describe("searching within the Create feed", () => {
     useCreate.setState({ tasksOpen });
     await mount([]);
     const feed = host.querySelector<HTMLElement>("[data-feed-host]")!;
-    const opener = tasksOpen ? headerSearch() :
-      host.querySelector<HTMLButtonElement>(`.cr-rail-right button[aria-label="${en.create.search.open}"]`)!;
     expect(feed.hasAttribute("inert")).toBe(!tasksOpen);
     expect(feed.getAttribute("aria-hidden")).toBe(String(!tasksOpen));
+    if (!tasksOpen) act(() => host.querySelector<HTMLButtonElement>(".cr-rail-right button")!.click());
+    const opener = headerSearch();
     expect(opener.closest('[inert], [aria-hidden="true"]')).toBeNull();
     expect(opener.getAttribute("aria-label")).toBe(en.create.search.open);
     act(() => { opener.focus(); });

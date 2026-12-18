@@ -263,17 +263,17 @@ describe("Create field help", () => {
     expect(launch).not.toHaveBeenCalled();
   });
 
-  it("refreshes the outside-fold summary without adding a principal action", () => {
+  it("keeps changed settings inside each section without adding a principal action", () => {
     mountCreate();
     const panel = host.querySelector(".cr-panel")!;
-    const summary = panel.querySelector('[role="status"]')!;
     expect(panel.querySelector(".cr-model-card")?.textContent).toContain(model.name);
     expect(panel.textContent).toContain("It cannot be made as set: The requested size is unavailable.");
     expect(panel.querySelector(".cr-fields")).toBeNull();
-    expect(summary.textContent).toBe("");
+    expect(panel.textContent).not.toContain("changed:");
     act(() => useCreate.setState({ guidance: "9", raw: { effects: ["bright"] } }));
     expect(panel.querySelector(".cr-fields")).toBeNull();
-    expect(summary.textContent).toBe("changed: 2");
+    expect(panel.textContent).not.toContain("changed: 2");
+    expect(panel.querySelector(".cr-quality .cr-dot")).not.toBeNull();
     expect(host.querySelectorAll("button.cr-main")).toHaveLength(1);
   });
 });

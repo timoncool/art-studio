@@ -8,6 +8,8 @@ export type Phase = "idle" | "loading" | "ready" | "error";
 
 type State = {
   chosen: string[];
+  paused: string[] | null;
+  toggleLayer: () => void;
   list: PromptStyle[];
   /** Per style, how many previews finished in this window: the cover address changes with it, so a cover made again under the same model and subject is fetched again. */
   covers: Record<string, number>;
@@ -45,6 +47,9 @@ let reading = false;
 let askedAgain = false;
 
 export const useStyle = create<State>((set, get) => ({
+  paused: null,
+  toggleLayer: () => set(({ chosen, paused }) => paused ? { chosen: paused, paused: null } :
+    chosen.length ? { chosen: [], paused: chosen } : {}),
   chosen: [], list: [], covers: {}, phase: "idle", error: null, picker: false, renderError: null, queuing: false, subject: "",
   load: async () => {
     if (reading) {
@@ -67,11 +72,11 @@ export const useStyle = create<State>((set, get) => ({
       reading = false;
     }
   },
-  toggle: (id) => set((state) => ({ chosen: toggled(state.chosen, id) })),
-  move: (id, step) => set((state) => ({ chosen: moved(state.chosen, id, step) })),
-  remove: (id) => set((state) => ({ chosen: state.chosen.filter((one) => one !== id) })),
-  clear: () => set({ chosen: [] }),
-  recall: (recipe) => set({ chosen: recipe.styles ?? [] }),
+  toggle: (id) => set((state) => { const next = toggled((state.paused ?? state.chosen), id); return state.paused ? { paused: next.length ? next : null } : { chosen: next }; }),
+  move: (id, step) => set((state) => { const next = moved((state.paused ?? state.chosen), id, step); return state.paused ? { paused: next.length ? next : null } : { chosen: next }; }),
+  remove: (id) => set((state) => { const next = (state.paused ?? state.chosen).filter((one) => one !== id); return state.paused ? { paused: next.length ? next : null } : { chosen: next }; }),
+  clear: () => set({ chosen: [], paused: null }),
+  recall: (recipe) => set({ chosen: recipe.styles ?? [], paused: null }),
   open: () => set({ picker: true }),
   close: () => set({ picker: false }),
   setSubject: (subject) => set({ subject }),
@@ -102,5 +107,5 @@ export const useStyle = create<State>((set, get) => ({
 }));
 
 useStyle.subscribe((state, before) => {
-  if (state.chosen !== before.chosen || state.list !== before.list || state.phase !== before.phase) touchSections();
+  if (state.paused !== before.paused || state.chosen !== before.chosen || state.list !== before.list || state.phase !== before.phase) touchSections();
 });

@@ -150,7 +150,7 @@ function columnCount(grid: HTMLDivElement) {
   return nextRow < 0 ? cells.length : nextRow;
 }
 
-function HoverPicture({id,width,height,thumbWidth}: {id:string; width:number; height:number; thumbWidth:number}) {
+export function HoverPicture({id,width,height,thumbWidth}: {id:string; width:number; height:number; thumbWidth:number}) {
   const [play, setPlay] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const stop = () => { setPlay(false); setLoaded(false); };

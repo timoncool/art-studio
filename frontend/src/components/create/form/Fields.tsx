@@ -75,21 +75,18 @@ export function RangeField({ model, field, label, hint, min, max, step, marks }:
           onChange={(event) => typed(event.target.value)} onBlur={() => setDraft(null)} />
       </div>
       {refused !== null && <div className="cr-note warn" role="alert">{t("create.form.numberOutside", { value: refused, min, max })}</div>}
-      <div className="cr-range">
+      <div className="cr-range" data-marked={marks ? true : undefined}>
         <input type="range" min={min} max={most} step={step} value={shown} aria-label={label} onChange={(event) => { setDraft(null); put(Number(event.target.value)); }} />
-        {typeof recommended === "number" && (
+        {marks?.map(mark => (
+          <button key={mark.value} type="button" className="cr-scale-mark mono" style={{ left: place(mark.value) }}
+            title={mark.label} aria-label={mark.label + " " + mark.value} aria-pressed={shown === mark.value}
+            onClick={() => { setDraft(null); put(mark.value); }}>{mark.value}</button>
+        ))}
+        {typeof recommended === "number" && !marks?.some(mark => mark.value === recommended) && (
           <button type="button" className="cr-rec" style={{ left: place(recommended) }} title={t("create.form.recommended", { value: recommended })} aria-label={t("create.form.recommended", { value: recommended })} onClick={() => { setDraft(null); put(recommended); }} />
         )}
       </div>
-      {marks && (
-        <div className="cr-words">
-          {marks.map((mark) => (
-            <button key={mark.value} type="button" className={shown === mark.value ? "on" : ""} aria-pressed={shown === mark.value} onClick={() => { setDraft(null); put(mark.value); }}>
-              {mark.label} <span className="mono">{mark.value}</span>
-            </button>
-          ))}
-        </div>
-      )}
+
     </div>
   );
 }

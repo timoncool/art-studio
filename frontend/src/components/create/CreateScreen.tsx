@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { SlidersHorizontal } from "lucide-react";
+import { PanelRightOpen } from "lucide-react";
 import type { WorkSummary } from "../../lib/art";
 import { areaAt } from "../../lib/keyArea";
 import { resolveKey } from "../../lib/keymap";
@@ -227,6 +227,12 @@ export default function CreateScreen() {
         set({ panelOpen: false });
       }
     }}>
+      <span className="cr-rail-left">
+            <button ref={settingsButton} type="button" className="cr-icon" title={t("create.settings")} aria-label={t("create.settings")}
+              aria-expanded={panelOpen} onClick={() => set({ panelOpen: !panelOpen })}>
+              <PanelRightOpen size={18} aria-hidden="true" />
+            </button>
+          </span>
       <Panel model={model} open={panelOpen} install={install} />
       <section ref={center} className="cr-center" onDragOver={(event) => {
         if (canDropWork && !event.defaultPrevented && event.dataTransfer.types.includes(WORK_DRAG)) {
@@ -253,14 +259,7 @@ export default function CreateScreen() {
           </>
         ))}
         <InstallTrouble />
-        <Composer settingsControl={
-          <span className="cr-rail-left">
-            <button ref={settingsButton} type="button" className="cr-icon" title={t("create.settings")} aria-label={t("create.settings")}
-              aria-expanded={panelOpen} onClick={() => set({ panelOpen: !panelOpen })}>
-              <SlidersHorizontal size={18} aria-hidden="true" />
-            </button>
-          </span>
-        } model={model} task={task} busy={busy} />
+        <Composer model={model} task={task} busy={busy} />
       </section>
       <Strip tasks={tasks} active={gridShown ? null : activeTask} grids={grids} order={feedOrder} found={found}
         projectId={project} projectName={projectName} hiddenCount={hiddenCount} onOpenFound={(id) => {

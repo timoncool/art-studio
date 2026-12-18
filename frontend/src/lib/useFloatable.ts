@@ -20,6 +20,21 @@ function clampPos(p: { x: number; y: number }): { x: number; y: number } {
   return { x, y };
 }
 
+export function snapPanel(x: number, y: number, w: number, h: number, vw: number, vh: number,
+  peer?: { left: number; right: number; top: number; bottom: number }) {
+  const axis = (value: number, max: number, adjacent: number[]) => {
+    const targets = [4, max, ...adjacent].filter(n => n >= 4 && n <= max);
+    const best = targets.sort((a,b) => Math.abs(value-a) - Math.abs(value-b))[0];
+    return Math.max(4, Math.min(max, Math.abs(best-value) <= 12 ? best : value));
+  };
+  const alongY = peer && y <= peer.bottom + 12 && y + h >= peer.top - 12;
+  const alongX = peer && x <= peer.right + 12 && x + w >= peer.left - 12;
+  return {
+    x: axis(x, vw - w - 4, alongY ? [peer.right, peer.left-w, peer.left, peer.right-w] : []),
+    y: axis(y, vh - h - 4, alongX ? [peer.bottom, peer.top-h, peer.top, peer.bottom-h] : []),
+  };
+}
+
 export function useFloatable(
   key: string,
   initial: { x: number; y: number },
@@ -35,6 +50,7 @@ export function useFloatable(
   });
   const [dragging, setDragging] = useState(false);
   const [, setViewportRevision] = useState(0);
+  const dragged = useRef<HTMLElement | null>(null);
   const off = useRef({ x: 0, y: 0 });
   const floating = geometry ? geometry.placement === "floating" : ownFloating;
   const raw = { x: geometry?.x ?? initial.x, y: geometry?.y ?? initial.y };
@@ -63,6 +79,7 @@ export function useFloatable(
   const onDragStart = useCallback((e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const z = pageZoom();
+    dragged.current = e.currentTarget?.closest<HTMLElement>(".cr-strip-float,.cr-float") ?? null;
     off.current = { x: e.clientX / z - pos.x, y: e.clientY / z - pos.y };
     setDragging(true);
     e.preventDefault();
@@ -72,13 +89,18 @@ export function useFloatable(
     if (!dragging) return;
     const move = (e: PointerEvent) => {
       const z = pageZoom();
+      const panel = dragged.current;
+      const rawX = e.clientX / z - off.current.x;
+      const rawY = e.clientY / z - off.current.y;
+      const peer = panel?.parentElement?.querySelector<HTMLElement>(panel.matches(".cr-strip-float")
+        ? '.cr-panel[aria-hidden="false"]' : '.cr-strip[aria-hidden="false"]')?.getBoundingClientRect();
+      const point = panel && panel.offsetWidth ? snapPanel(rawX, rawY, panel.offsetWidth, panel.offsetHeight,
+        window.innerWidth / z, window.innerHeight / z, peer && {
+          left: peer.left / z, right: peer.right / z, top: peer.top / z, bottom: peer.bottom / z,
+        }) : { x: rawX, y: rawY };
       if (writeGeometry) {
-        if (floating) writeGeometry({ placement: "floating", x: e.clientX / z - off.current.x, y: e.clientY / z - off.current.y });
-        return;
-      }
-      const x = Math.max(4, Math.min(window.innerWidth / z - 60, e.clientX / z - off.current.x));
-      const y = Math.max(4, Math.min(window.innerHeight / z - 40, e.clientY / z - off.current.y));
-      setPos({ x, y });
+        if (floating) writeGeometry({ placement: "floating", ...point });
+      } else setPos(clampPos(point));
     };
     const up = () => setDragging(false);
     window.addEventListener("pointermove", move);

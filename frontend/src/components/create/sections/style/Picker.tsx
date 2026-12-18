@@ -45,7 +45,8 @@ function Card({ style, order, model, onEdit, onFavorite }: { style: PromptStyle;
 /** The styles as cards with the picture each is shown by; a press puts the style on or takes it off, the numbers are the order they wrap the prompt in. */
 export default function Picker({ anchor, onClose }: { anchor: RefObject<HTMLElement | null>; onClose: () => void }) {
   const { t } = useTranslation();
-  const { list, chosen, phase, error, renderError, queuing, subject } = useStyle();
+  const { list, chosen: activeStyles, paused, phase, error, renderError, queuing, subject } = useStyle();
+  const chosen = paused ?? activeStyles;
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
   const work = useCreate((s) => shownOf(s).unit?.work ?? null);
   const [text, setText] = useState("");

@@ -213,15 +213,6 @@ export function matchesWord(name: string, word: string): boolean {
   return name.toLocaleLowerCase().includes(word.trim().toLocaleLowerCase());
 }
 
-/** The newest finished work made with a set, from the tasks the Create screen keeps (newest first). */
-export function coverWork(setId: string, tasks: { model: string; units: { work: string | null }[] }[]): string | null {
-  for (const task of tasks) {
-    if (task.model !== setId) continue;
-    const done = task.units.find((unit) => unit.work);
-    if (done?.work) return done.work;
-  }
-  return null;
-}
 
 /** The tile the focus moves to for an arrow key in a grid of `columns`; the same tile at an edge, null for another key. */
 export function stepIndex(index: number, key: string, columns: number, count: number): number | null {

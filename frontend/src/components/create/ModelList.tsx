@@ -1,3 +1,4 @@
+import { familyCoverUrl } from "../../lib/familyCovers";
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../lib/art";
 import { cardLacks } from "../models/familiesLogic";
@@ -5,6 +6,11 @@ import { useCreate } from "./createStore";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import { InstallBar, InstallButton, InstallConfirm } from "./ModelInstall";
 import { useModelInstall } from "./useModelInstall";
+
+export function ModelCover({ model }: { model: ModelCard | undefined }) {
+  const url = familyCoverUrl(model?.family, model?.id);
+  return url ? <img className="cr-cover" src={url} alt="" /> : <span className="cr-model-mark" />;
+}
 
 const reloadModels = () => { void useCreate.getState().load(); };
 
@@ -22,7 +28,7 @@ export default function ModelList({ models, current, onPick }: { models: ModelCa
         <span className="cr-model-text">
           <button type="button" className="cr-model-who text-left" disabled={view.resolution?.kind !== "missing"}
             aria-pressed={on} aria-label={t("create.pick.choose", { name: card.name })} onClick={() => onPick(card.id)}>
-            <span className="cr-model-mark" />
+            <ModelCover model={card} />
             <span className="cr-model-text">
               <b>{card.name}</b>
               <small className={view.failed ? "bad" : ""} title={view.cause ?? lacks ?? undefined}>{view.line}</small>
@@ -41,7 +47,7 @@ export default function ModelList({ models, current, onPick }: { models: ModelCa
       {models.map((card) => isNotInstalled(card) ? installable(card) : (
         <button key={card.id} type="button" className={`cr-model${card.id === current ? " on" : ""}`} disabled={!!card.unavailable}
           title={card.unavailable?.detail} onClick={() => onPick(card.id)}>
-          <span className="cr-model-mark" />
+          <ModelCover model={card} />
           <span className="cr-model-text">
             <b>{card.name}</b>
             <small className={card.unavailable ? "bad" : ""}>{card.unavailable ? t(unavailableKey(card.unavailable.code)) : card.engine_name}</small>

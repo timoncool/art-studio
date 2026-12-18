@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, Box, GraduationCap, House, Images, ListOrdered, PanelLeftClose, PanelLeftOpen, Puzzle, Sparkles, Workflow } from "lucide-react";
+import { Bot, Box, GraduationCap, House, Images, ListOrdered, Puzzle, Sparkles, Workflow } from "lucide-react";
 import { useAssistantStore } from "../../lib/assistant";
 import { useCommands } from "../../lib/commands";
 import { useFrame } from "../../lib/frame";
@@ -72,12 +72,6 @@ export default function Rail() {
       <span className="flex-1" />
       {item("queue")}
       <Tip text={t("assistant.title")}>{assistant}</Tip>
-      <Tip text={toggle}>
-        <button type="button" onClick={() => useFrame.getState().setRail(words ? "icons" : "words")} aria-label={toggle} aria-pressed={words}
-          className="mt-1 grid h-8 w-10 place-items-center rounded-lg text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-[var(--color-text)]">
-          {words ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-        </button>
-      </Tip>
     </nav>
   );
 }

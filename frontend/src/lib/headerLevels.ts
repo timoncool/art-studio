@@ -7,7 +7,7 @@ export type HeaderItem = "version" | "layouts" | "monitor" | "news" | "shortcuts
 /** Below this width buttons lose their words. */
 export const COMPACT_BELOW = 1280;
 /** Below this width the rare items go into the "more" menu (SCREENS section 16). */
-export const TIGHT_BELOW = 1100;
+export const TIGHT_BELOW = 880;
 /** Below this width the header can wrap and keeps only the palette in the command group. */
 export const NARROW_BELOW = 640;
 

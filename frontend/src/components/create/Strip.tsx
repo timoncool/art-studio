@@ -1,7 +1,11 @@
+import PanelResize from "./PanelResize";
+import PanelHelp from "../shell/PanelHelp";
+import GenerationGallery from "./GenerationGallery";
+import { Images, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import LiveFrame from "./LiveFrame";
 import { Fragment, useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, CircleHelp, Clock, Link2, ListOrdered, PanelRightDashed, PictureInPicture2, RotateCcw, Rows2, Rows3, Search, TriangleAlert, X } from "lucide-react";
+import { Check, CircleHelp, Clock, Link2, PanelRightDashed, PictureInPicture2, RotateCcw, Rows2, Rows3, Search, TriangleAlert, X } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useFrame } from "../../lib/frame";
 import { useKeyAction, useKeymap, withKey } from "../../lib/keyStore";
@@ -14,7 +18,6 @@ import { useFeed } from "./feedStore";
 import { runKeyItem } from "./pictureActions";
 import { askPromptFocus } from "./promptFocus";
 import { useUnitLabel } from "./useUnitLabel";
-import PanelHelp from "../shell/PanelHelp";
 import type { GridSummary } from "../../lib/grids";
 import { useGrids } from "./grid/gridsStore";
 import GridEntries from "./grid/GridEntries";
@@ -162,6 +165,8 @@ export default function Strip({
   const openSearch = useFeedSearch((s) => s.openSearch);
   const closeSearch = useFeedSearch((s) => s.closeSearch);
   const viewResult = onOpenFound ?? useFeedSearch.getState().view;
+  const byTask = useCreate(s => s.groupByTask);
+  const gallery = !byTask && !searchOpen;
   const searchVisible = tasksOpen && searchOpen;
   const searching = searchOpen && isFiltered(searchState);
   const searchLabel = t(searchVisible ? "create.search.close" : "create.search.open");
@@ -186,13 +191,18 @@ export default function Strip({
   const chosen = new Set(selection.cells);
   const floatLabel = t(float.floating ? "frame.panel.dock" : "frame.panel.detach");
   const zoom = pageZoom();
-  const floatWidth = density === "compact" ? 288 : 304;
+  const floatWidth = (float.floating && strip.current?.offsetWidth) || (density === "compact" ? 288 : 304);
   const left = Math.max(4, Math.min(float.pos.x, window.innerWidth / zoom - floatWidth - 4));
   const top = Math.max(4, Math.min(float.pos.y, window.innerHeight / zoom - 120));
 
   const showSearch = () => {
     if (searchVisible && searchInput.current) {
       searchInput.current.focus();
+      return;
+    }
+    if (gallery) {
+      if (!tasksOpen) toggleTasks();
+      requestAnimationFrame(() => strip.current?.querySelector<HTMLInputElement>('[role="searchbox"]')?.focus());
       return;
     }
     focusSearch.current = true;
@@ -326,7 +336,7 @@ export default function Strip({
     <aside ref={strip} className={`cr-strip${density === "compact" ? " dense" : ""}${float.floating ? " glass-panel cr-strip-float" : ""}`}
       data-feed-host={float.floating ? "floating" : "docked"}
       style={float.floating && tasksOpen ? { left, top, maxHeight: `calc(100% - ${top + 4}px)` } : undefined}
-      aria-label={t("create.tasks")} aria-hidden={!tasksOpen} inert={!tasksOpen} onKeyDown={(event) => {
+      aria-label={t(gallery ? "rail.library" : "create.tasks")} aria-hidden={!tasksOpen} inert={!tasksOpen} onKeyDown={(event) => {
         if (!float.floating || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
         event.preventDefault();
         event.stopPropagation();
@@ -337,25 +347,40 @@ export default function Strip({
           if ((event.target as Element).closest("button")) return;
           // Drag from the displayed origin even when the saved header was clamped.
           float.onDragStart({
-            ...event, preventDefault: () => event.preventDefault(),
+            ...event, currentTarget: event.currentTarget, preventDefault: () => event.preventDefault(),
             clientX: event.clientX + (float.pos.x - left) * zoom,
             clientY: event.clientY + (float.pos.y - top) * zoom,
           });
         } : undefined}>
-        <span className="cr-kick">{t("create.tasks")}</span>
+        <span className="cr-kick">{t(gallery ? "rail.library" : "create.tasks")}</span>
         <span className="cr-grow" />
+        {!gallery && <>
+        <button type="button" className="cr-icon" title={t("rail.library")} aria-label={t("rail.library")}
+          onClick={() => { closeSearch(); useCreate.setState({ groupByTask: false }); }}>
+          <Images size={16} />
+        </button>
         <button type="button" className="cr-icon" title={withKey(searchLabel, "feed-search", keymap.overrides)} aria-label={searchLabel}
           aria-expanded={searchVisible} onClick={searchVisible ? closeSearch : showSearch}>
           {searchVisible ? <X size={16} aria-hidden="true" /> : <Search size={16} aria-hidden="true" />}
         </button>
-        {tasksOpen && <PanelHelp topic="panels" />}
+        <button type="button" className="cr-icon" title={t("frame.help.title")} aria-label={t("frame.help.title")}
+          aria-expanded={helpOpen} onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true });
+            useFrame.getState().toggleHelp();
+          }}>
+          <CircleHelp size={18} aria-hidden="true" />
+        </button>
         <button type="button" className="cr-icon" title={t("create.feed.density")} aria-label={t("create.feed.density")} aria-pressed={density === "compact"} onClick={toggleDensity}>
           {density === "compact" ? <Rows2 size={16} /> : <Rows3 size={16} />}
         </button>
+        </>}
+        {gallery && tasksOpen && <PanelHelp topic="panels" />}
         <button ref={floatButton} type="button" className="cr-icon" title={floatLabel} aria-label={floatLabel} aria-pressed={float.floating} onClick={switchHost}>
           {float.floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
         </button>
+        <button type="button" className="cr-icon" title={t(gallery ? "rail.library" : "create.tasksToggle")} aria-label={t(gallery ? "rail.library" : "create.tasksToggle")} onClick={toggleTasks}><PanelLeftClose size={16} /></button>
       </div>
+      {gallery && tasksOpen ? <GenerationGallery projectId={projectId} tasks={tasks} /> : <>
       {searchVisible && (
         <div className="cr-search-panel grid min-w-0 gap-2" ref={searchPanel}>
           <div className="flex min-w-0 items-center gap-1">
@@ -400,27 +425,17 @@ export default function Strip({
       {searchVisible && searching && <SearchMore store={useFeedSearch} onAdded={focusAdded}
         command={{ id: "create-feed-search-more", group: t("palette.groups.create") }} />}
       {tasksOpen && peek && <div className="cr-peek" style={{ top: peek.top, left: peek.left }} aria-hidden="true"><img src={art.thumbUrl(peek.work, 384)} alt="" /></div>}
+      </>}
+      {tasksOpen && <PanelResize left={true} floating={float.floating} label={t("rail.library")} />}
     </aside>
   );
   return (
     <>
       {feed}
       <div className="cr-rail cr-rail-right">
-        <button type="button" className="cr-icon" title={t("create.tasksToggle")} aria-label={t("create.tasks")}
-          aria-expanded={tasksOpen} onClick={toggleTasks}>
-          <ListOrdered size={18} aria-hidden="true" />
-        </button>
-        <button type="button" className="cr-icon"
-          title={withKey(t("create.search.open"), "feed-search", keymap.overrides)} aria-label={t("create.search.open")}
-          aria-expanded={searchVisible} onClick={showSearch}>
-          <Search size={18} aria-hidden="true" />
-        </button>
-        <button type="button" className="cr-icon" title={t("frame.help.title")} aria-label={t("frame.help.title")}
-          aria-expanded={helpOpen} onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true });
-            useFrame.getState().toggleHelp();
-          }}>
-          <CircleHelp size={18} aria-hidden="true" />
+        <button type="button" className="cr-icon" title={t(gallery ? "rail.library" : "create.tasks")} aria-label={t(gallery ? "rail.library" : "create.tasks")}
+          aria-expanded={tasksOpen} onClick={() => { if (!tasksOpen && searchOpen) focusSearch.current = true; toggleTasks(); }}>
+          <PanelLeftOpen size={18} aria-hidden="true" />
         </button>
       </div>
     </>

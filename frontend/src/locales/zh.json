@@ -659,6 +659,8 @@
       "switchOff": "关闭它"
     },
     "picker": {
+      "browse": "查找适用于 {{model}} 的 LoRA",
+      "noCatalog": "没有可按模型系列筛选的目录。",
       "title": "添加 LoRA",
       "search": "按名称、底模或触发词搜索",
       "view": "视图",

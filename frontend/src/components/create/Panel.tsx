@@ -1,12 +1,14 @@
+import PanelResize from "./PanelResize";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronRight, Minus, PanelRightClose, PanelRightDashed, PictureInPicture2, Plus } from "lucide-react";
-import { art, type ModelCard } from "../../lib/art";
-import { familyCoverUrl } from "../../lib/familyCovers";
+import type { ModelCard } from "../../lib/art";
+import { ModelCover } from "./ModelList";
 import { useFloatable } from "../../lib/useFloatable";
 import { Tip } from "../Hint";
 import PanelHelp from "../shell/PanelHelp";
 import { useSettingsGeometry } from "../shell/framePanels";
+import { useStyle } from "./sections/style/store";
 import ModelFit from "./ModelFit";
 import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
@@ -14,12 +16,12 @@ import { basePlanForLaunch, useCreate } from "./createStore";
 import { ModelNeeds } from "./LaunchParts";
 import { followLaunches, setLoop } from "./form/actions";
 import { useFormCommands } from "./form/commands";
-import { useSettings, useSize } from "./form/hooks";
+import { useSize } from "./form/hooks";
 import { useKept } from "./form/kept";
 import { FormNotice, Presets, PresetsButton, UndoNote } from "./form/Presets";
 import { AdvancedRow, LoopRow, QualityRow, SeedRow } from "./form/Rows";
 import { canSwitchSection, sectionEnabled } from "./form/sectionSwitches";
-import { changedFields, isTuned } from "./form/settings";
+import { isTuned } from "./form/settings";
 import { SizePicker } from "./form/QuickSettings";
 import SizeMenu from "./form/SizeMenu";
 import { unavailableKey } from "./modelDownload";
@@ -34,19 +36,15 @@ import { limitOf } from "./sections/references/logic";
 
 const ADVANCED_SECTIONS = new Set(["parts", "grid"]);
 
-/** The newest picture made with the model, the model's look while it has none. */
-function Cover({ model }: { model: ModelCard | undefined }) {
-  const work = useCreate((s) => s.tasks.find((task) => task.model === model?.id && task.units.some((unit) => unit.work))?.units.find((unit) => unit.work)?.work);
-  const fallback = familyCoverUrl(model?.family, model?.id);
-  if (!work && !fallback) return <span className="cr-model-mark" />;
-  return <img className="cr-cover" src={work ? art.thumbUrl(work, 96) : fallback!} alt="" />;
-}
-
 /** A section of the form as a row of the panel: its summary and the dot of a change closed, its body open. */
 function SectionRow({ section, model }: { section: Section; model: ModelCard | undefined }) {
   const { t } = useTranslation();
   useSections((s) => s.revision + s.shown);
-  const enabled = useSections((s) => sectionEnabled(s.switches, section.id, model));
+  const permitted = useSections((s) => sectionEnabled(s.switches, section.id, model));
+  const stylePaused = useStyle(s => !!s.paused);
+  const style = section.id === "style";
+  const populated = section.changed();
+  const enabled = style ? !stylePaused : permitted;
   const [open, setOpen] = useState(false);
   const [dragOpen, setDragOpen] = useState(false);
   const asked = useSections((s) => (s.asked?.id === section.id ? s.asked.at : 0));
@@ -102,12 +100,12 @@ function SectionRow({ section, model }: { section: Section; model: ModelCard | u
           <span className="cr-l">
             <ChevronRight size={16} aria-hidden="true" />
             {name}
-            {section.changed() && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
+            {populated && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
           </span>
-          <span className="cr-lv">{summary ? t(summary.key, summary.values ?? {}) : enabled ? null : t("create.off")}</span>
+          <span className="cr-lv">{summary ? t(summary.key, summary.values ?? {}) : enabled || !populated ? null : t("create.off")}</span>
         </button>
-        {canSwitchSection(section.id, model) && (
-          <button type="button" className="cr-section-switch" aria-label={name} aria-pressed={enabled} title={t(enabled ? "lora.switchOff" : "lora.switchOn", { name })} onClick={() => toggleSection(section.id, model)}>
+        {populated && (style || canSwitchSection(section.id, model)) && (
+          <button type="button" className="cr-section-switch" aria-label={name} aria-pressed={enabled} title={t(enabled ? "lora.switchOff" : "lora.switchOn", { name })} onClick={() => style ? useStyle.getState().toggleLayer() : toggleSection(section.id, model)}>
             <span className={enabled ? "cr-tg on" : "cr-tg"} aria-hidden="true" />
           </button>
         )}
@@ -129,8 +127,6 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const askedSection = useSections((s) => s.asked?.id ?? null);
   const set = useCreate((s) => s.set);
   const kept = useKept((s) => model ? s.defaults[model.id] : undefined);
-  const settings = useSettings();
-  const changed = model ? changedFields(settings, model, kept).length : 0;
   const tuned = isTuned(kept);
   const [listOpen, setListOpen] = useState(false);
   const [sizesOpen, setSizesOpen] = useState(false);
@@ -185,7 +181,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
           <div className="cr-label gr-label">{t("create.model")}{model && <CompareButton what="model" values={[model.id]} name={t("create.model")} label={t("grid.compareModels")} />}</div>
           <button type="button" className="cr-chip cr-model-card" aria-label={t("create.chooseModel")} aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>
             <span className="cr-model-who">
-              <Cover model={model} />
+              <ModelCover model={model} />
               <span className="cr-model-text">
                 <b>{model?.name ?? t("create.noModel")}</b>
                 {model?.unavailable && <small className="bad">{t(unavailableKey(model.unavailable.code))}</small>}
@@ -198,10 +194,10 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
           {model && !model.unavailable && !mode && !gridOn && plan.state === "refused" && !plan.refusal.asset && (
             <p className="cr-note warn">{t("create.launch.problem.refused", { text: plan.text })}</p>
           )}
-          {model && <div role="status">{changed > 0 && <p className="cr-note">{t("create.form.changedN", { n: changed })}</p>}</div>}
           <ModelFit model={model} install={install} />
           {listOpen && <ModelPicker models={models} current={model?.id} onPick={(id) => { set({ modelId: id }); setListOpen(false); }} />}
         </div>
+        <QualityRow model={model} />
         <div className="cr-size-block">
           <div className="cr-pair cr-size-count">
             <div>
@@ -221,7 +217,6 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
         </div>
         <div className="cr-layers">
           {basicSections.map((section) => <SectionRow key={section.id} section={section} model={model} />)}
-          <QualityRow model={model} />
           <div className="cr-adv-group">
             <button type="button" className="cr-layer cr-adv-toggle" aria-expanded={advancedExpanded} onClick={() => setMoreOpen((was) => !was)}>
               <span className="cr-l">
@@ -241,6 +236,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
           </div>
         </div>
       </div>
+      {open && <PanelResize left={false} floating={float.floating} label={t("create.settings")} />}
     </aside>
   );
 }

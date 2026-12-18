@@ -74,7 +74,13 @@ export function toggleSection(id: SectionId, model: ModelCard | undefined): void
 export const openSection = (id: SectionId) => useSections.setState((state) => ({ asked: { id, at: (state.asked?.at ?? 0) + 1 } }));
 
 /** A section calls this after any change of its state; `store.subscribe(touchSections)` does it for a store. */
-export const touchSections = () => useSections.setState((state) => ({ revision: state.revision + 1 }));
+export const touchSections = () => useSections.setState((state) => {
+  const switches = { ...state.switches };
+  for (const section of SECTIONS) {
+    if (switches[section.id] && !section.changed()) delete switches[section.id];
+  }
+  return { revision: state.revision + 1, switches };
+});
 
 /** A section calls this when only its words or problems changed, not what goes into the recipe. */
 export const touchShown = () => useSections.setState((state) => ({ shown: state.shown + 1 }));

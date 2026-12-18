@@ -17,7 +17,7 @@ import { useField, useSettings, useSize } from "./hooks";
 import { useKept } from "./kept";
 import { fitting, SAMPLERS, SCHEDULERS } from "./sampling";
 import { MAX_SEED, modeOf, nextSeeds, RECENT_SEEDS, recentSeeds, SEED_MODES, seedTyped } from "./seed";
-import { changedFields, fieldsOf, GUIDANCE_MARKS, guidanceWord, isTuned, paramAvailability, QUALITIES, qualityBase, qualityNow, qualityOf, qualitySteps, typedNumber, valueOf, type FieldId } from "./settings";
+import { changedFields, fieldsOf, GUIDANCE_MARKS, isTuned, paramAvailability, QUALITIES, qualityNow, qualityOf, qualitySteps, typedNumber, valueOf, type FieldId } from "./settings";
 import { megapixels, sizeAt } from "./size";
 
 /** A row of the panel that opens its body in place: the name, the dot of a change, the summary. */
@@ -55,8 +55,8 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
   const fields = fieldsOf(model);
   const changed = changedFields(settings, model, kept);
   const steps = valueOf(settings, model, kept, "steps") as number;
-  const guidance = valueOf(settings, model, kept, "guidance");
   const now = qualityNow(model, kept, settings.steps, budget, exact);
+  const nearest = QUALITIES.reduce((a, b) => Math.abs(qualitySteps(model, kept, a) - steps) <= Math.abs(qualitySteps(model, kept, b) - steps) ? a : b);
   const stepsText = t("create.stepsN", { count: steps });
   const numbers = (quality: (typeof QUALITIES)[number]) => {
     const at = sizeAt(model, aspect, qualityOf(model, kept, quality).budget);
@@ -71,21 +71,22 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
     t("create.form.help.range", { min: number.format(GUIDANCE_RANGE.min), max: number.format(GUIDANCE_RANGE.max) }),
   ].join(" ");
   return (
-    <Row name={t("create.layer.quality")} summary={now ? `${t(`create.form.quality.${now}`)} · ${stepsText}` : stepsText} changed={changed.some((field) => SETTING_FIELDS.includes(field))}>
-      <div>
-        <div className="cr-label">{t("create.layer.quality")} <Hint text={t("create.form.hint.quality", { steps: qualityBase(model, kept) })} /></div>
-        <div className="cr-seg cr-wide-seg">
+    <div className="cr-quality">
+        <div className="cr-quality-scale">
+          <input type="range" min={0} max={QUALITIES.length - 1} step={1}
+            aria-label={t("create.layer.quality")} aria-valuetext={now ? t(`create.form.quality.${now}`) : stepsText}
+            value={QUALITIES.indexOf(now ?? nearest)}
+            onChange={event => chooseQuality(QUALITIES[Number(event.target.value)])} />
           {QUALITIES.map((quality) => (
             <button key={quality} type="button" className={now === quality ? "on" : ""} aria-pressed={now === quality} title={numbers(quality)} onClick={() => chooseQuality(quality)}>{t(`create.form.quality.${quality}`)}</button>
           ))}
         </div>
-        <div className="cr-note mono">{numbers(now ?? "balanced")}</div>
-      </div>
+    <Row name={t("create.layer.quality")} summary={stepsText} changed={changed.some((field) => SETTING_FIELDS.includes(field))}>
       <RangeField model={model} field="steps" label={t("create.steps")} hint={t("create.form.hint.steps", { value: model.defaults.steps })} min={1} max={Math.max(50, model.defaults.steps * 3)} step={1} />
       {fields.includes("guidance") && (
         <RangeField
           model={model} field="guidance" {...GUIDANCE_RANGE} step={0.5} hint={guidanceHint}
-          label={typeof guidance === "number" ? t("create.form.guidanceIs", { word: t(`create.form.guidanceWord.${guidanceWord(guidance)}`) }) : t("create.form.guidance")}
+          label={t("create.form.guidance")}
           marks={GUIDANCE_MARKS.map((mark) => ({ value: mark.value, label: t(`create.form.guidanceWord.${mark.word}`) }))}
         />
       )}
@@ -101,6 +102,7 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
         {tuned && <button type="button" className="cr-chip cr-small" onClick={followAllDefault}>{t("create.form.followAllDefault")}</button>}
       </div>
     </Row>
+    </div>
   );
 }
 
