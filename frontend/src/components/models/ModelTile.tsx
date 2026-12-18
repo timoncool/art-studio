@@ -1,3 +1,4 @@
+import { familyCoverMedia } from "../../lib/familyCovers";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUpCircle, BellOff, Check, CircleSlash, Clock, Coins, Download, Heart, ImageOff, Lock, Split, Star } from "lucide-react";
@@ -63,7 +64,7 @@ export default function ModelTile({ card, families, tile, adult, owned, ignored,
   }, [walks]);
 
   // The first example is the cover as a rule, so the walk starts from the second.
-  const shown = walks ? pictures[(step + 1) % pictures.length] : card.cover;
+  const shown = walks ? pictures[(step + 1) % pictures.length] : card.cover ?? familyCoverMedia(card.family, card.id);
   const toggle = () => usePicks.getState().toggle({ source: card.source, id: card.id, name: card.name, url: card.url });
   return (
     <div className="md-tilebox">

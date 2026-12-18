@@ -511,6 +511,21 @@ fn image_create_and_plan_expose_the_complete_recipe_and_forward_templates_and_em
 }
 
 #[test]
+fn task_stop_requires_a_job_id_only_for_runtime_reset() {
+    let tool = tools().iter().find(|tool| tool.name == "task_stop").unwrap();
+    for when in ["after_current", "now"] {
+        let call = (tool.call)(&json!({"id":"series", "when":when})).unwrap();
+        let Payload::Json(body) = call.payload else { panic!("a JSON stop request") };
+        assert_eq!(body, json!({"when":when}));
+    }
+    assert!((tool.call)(&json!({"id":"series", "when":"restart_runtime"})).is_err());
+    let call = (tool.call)(&json!({"id":"series", "when":"restart_runtime", "job_id":"active"})).unwrap();
+    assert_eq!(call.path, "/tasks/series/stop");
+    let Payload::Json(body) = call.payload else { panic!("a JSON reset request") };
+    assert_eq!(body, json!({"when":"restart_runtime", "job_id":"active"}));
+}
+
+#[test]
 fn task_duplicate_forwards_text_edits_as_a_merge_patch() {
     let tool = tools().iter().find(|tool| tool.name == "task_duplicate").unwrap();
     let schema = (tool.schema)();

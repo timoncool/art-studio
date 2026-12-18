@@ -3,7 +3,7 @@ import LiveFrame from "./LiveFrame";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { api, SELECTION_CHANGED } from "../../lib/api";
 import { useTranslation } from "react-i18next";
-import { Maximize, ThumbsUp, ThumbsDown, Download, Heart, Image as ImageIcon, ImagePlus, TriangleAlert } from "lucide-react";
+import { Maximize, Star, Trash2, Download, Check, Image as ImageIcon, ImagePlus, TriangleAlert } from "lucide-react";
 import { art, type MemoryExit, type Refusal, type Size } from "../../lib/art";
 import { MEMORY_CONSENT, readPrivacy, setConsent } from "../../lib/consents";
 import ConfirmDialog from "../ConfirmDialog";
@@ -216,15 +216,15 @@ function PictureTools({ id }: { id: string }) {
   const { t } = useTranslation();
   const marks = useCreate(s => s.marks[id]);
   const mark = useCreate(s => s.mark);
-  const labels = { favorite: t("create.like"), disliked: t("create.dislike") };
+  const labels = { favorite: t("libraryReview.favorite"), disliked: t("libraryReview.disliked"), kept: t("libraryReview.kept") };
   return <div className="cr-hover-tools">
     <a className="cr-icon" href={exportUrl(art.fileUrl(id), defaultWorkFormat())}
       download={defaultWorkFormat() === "original" ? true : id+"."+defaultWorkFormat()}
       title={t("create.cell.download")} aria-label={t("create.cell.download")}><Download size={17} /></a>
     <div className="cr-ratings">
-      {(["disliked", "favorite"] as const).map(kind => {
-        const Icon = kind === "favorite" ? ThumbsUp : ThumbsDown;
-        return <button type="button" key={kind} className={`cr-icon ${kind === "favorite" ? "cr-like" : "cr-dislike"}`}
+      {(["disliked", "kept", "favorite"] as const).map(kind => {
+        const Icon = { favorite: Star, kept: Check, disliked: Trash2 }[kind];
+        return <button type="button" key={kind} className={`cr-icon ${kind === "favorite" ? "cr-like" : kind === "kept" ? "cr-keep" : "cr-dislike"}`}
           title={labels[kind]} aria-label={labels[kind]} aria-pressed={!!marks?.[kind]}
           onClick={() => void mark(id, kind)}><Icon size={17} /></button>;
       })}
@@ -362,11 +362,11 @@ function Thumbs({ task, active }: { task: TaskView; active: number | null }) {
             >
               {unit.work && <img src={art.thumbUrl(unit.work, 192)} alt="" />}
               {failed && <TriangleAlert size={16} />}
-              <span className="cr-hrt" aria-hidden="true"><Heart size={11} /></span>
+              <span className="cr-hrt" aria-hidden="true"><Star size={11} /></span>
             </button>
             {unit.work && unit.status === "done" && (
               <div className="cr-cell-acts">
-                <button type="button" className="cr-cell-act" aria-pressed={liked} title={t("create.like")} aria-label={t("create.like")} onClick={() => void mark(unit.work as string, "favorite")}><Heart size={13} /></button>
+                <button type="button" className="cr-cell-act" aria-pressed={liked} title={t("libraryReview.favorite")} aria-label={t("libraryReview.favorite")} onClick={() => void mark(unit.work as string, "favorite")}><Star size={13} /></button>
                 <a className="cr-cell-act" href={exportUrl(art.fileUrl(unit.work), defaultWorkFormat())} download={defaultWorkFormat() === "original" ? true : unit.work+"."+defaultWorkFormat()} title={t("create.cell.download")} aria-label={t("create.cell.download")}><Download size={13} /></a>
                 <button type="button" className="cr-cell-act" aria-disabled={!referencesReady} disabled={!referencesReady} title={t(referencesReady ? "create.cell.toReference" : "create.feed.referencesMissing")} aria-label={t("create.cell.toReference")} onClick={() => { if (unit.work) takeAsReference([unit.work]); }}><ImageIcon size={13} /></button>
               </div>

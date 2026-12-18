@@ -1,4 +1,5 @@
 {
+  "libraryReview": {"kept": "Garder", "disliked": "Mettre à la corbeille", "favorite": "Favoris", "pending": "Non trié", "review": "Tri", "score": "Note technique", "tags": "Tags de l’image", "prompt": "Tag de la consigne", "all": "Tout", "restore": "Restaurer"},
   "media": {
     "metrics": "Analyse des images",
     "metricsHint": "Mesure locale des détails, de la luminosité et de la saturation des nouvelles œuvres, sans jugement esthétique.",
@@ -983,6 +984,16 @@
       "extend": "Extension"
     },
     "cancelled": "Arrêté.",
+    "drawReference": "Dessiner une référence",
+    "interrupt": {
+      "after": "Arrêter après cette image",
+      "cancel": "Annuler la série",
+      "now": "Fin en cours · Arrêter maintenant",
+      "reset": "Arrêt · Forcer le redémarrage du moteur",
+      "stopping": "Arrêt en cours…",
+      "resetting": "Redémarrage du moteur…",
+      "resetFailed": "Impossible de redémarrer le moteur. Réessayez."
+    },
     "useSize": "Créer en {{width}} × {{height}}",
     "stop": "Arrêter",
     "upscale": "Agrandir",

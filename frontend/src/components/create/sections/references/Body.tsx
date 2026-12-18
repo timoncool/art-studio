@@ -1,6 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, Copy, Crop, ImagePlus, AtSign, Ratio, X } from "lucide-react";
+import { useSize } from "../../form/hooks";
+import SketchReference from "./SketchReference";
 import { PoseReference } from "../../../pose/PoseReference";
 import type { ModelCard } from "../../../../lib/art";
 import { addFiles, carriesPicture, copyTag, cropToForm, insertTag, takeDrop, takeSizeFrom, workDropSlot } from "./actions";
@@ -173,6 +175,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const { t } = useTranslation();
   const slots = useReferences((s) => s.slots);
   const detail = useReferences((s) => s.detail);
+  const size = useSize(model);
   const [over, setOver] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const why = addVerdict(model, slots);
@@ -195,6 +198,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         takeDrop(event.dataTransfer, slotId);
       }}
     >
+      {size && <SketchReference size={size} disabled={why !== null} />}
       <PoseReference disabled={why !== null} add={addFiles} />
       <div className="cr-ref-bar">
         <button type="button" className="cr-chip cr-small" disabled={why !== null} title={why ? t(why.key, why.values ?? {}) : undefined} onClick={() => picker.current?.click()}><ImagePlus size={16} />{t("create.refs.add")}</button>

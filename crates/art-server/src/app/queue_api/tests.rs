@@ -76,6 +76,46 @@ async fn call(app: &axum::Router, method: &str, uri: &str, body: Option<Value>) 
     (status, serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&bytes))))
 }
 
+#[tokio::test]
+async fn runtime_reset_only_reaches_the_stopping_child_once() {
+    use crate::jobs::{self, JobKind, JobMeta};
+    let root = tempfile::tempdir().unwrap();
+    let state = AppState::new(root.path());
+    let q = state.jobs.clone();
+    let app = crate::build_router(state);
+    let (bound, ready) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let (signal, signals) = std::sync::mpsc::channel();
+    let body: jobs::JobFn = Box::new(move |_| {
+        let _guard = jobs::bind_runtime_reset(move || signal.send(()).is_ok());
+        bound.send(()).unwrap();
+        wait.recv_timeout(Duration::from_secs(10)).unwrap();
+        jobs::fail_details(json!({"code":jobs::ENGINE_PROCESS_EXITED}));
+        Err("broken pipe during load".to_string())
+    });
+    let id = q.enqueue(JobMeta::new(JobKind::Image, None).with_task("series"), body).await.unwrap();
+    ready.await.unwrap();
+    let route = "/tasks/series/stop";
+    let reset = || Some(json!({"when":"restart_runtime", "job_id":id}));
+    assert_eq!(call(&app, "POST", route, Some(json!({"when":"restart_runtime"}))).await.0, StatusCode::BAD_REQUEST);
+    q.stop(&Target::Task("series".into()), false).await.unwrap();
+    assert_eq!(call(&app, "POST", route, reset()).await.0, StatusCode::CONFLICT);
+    q.stop(&Target::Task("series".into()), true).await.unwrap();
+    assert_eq!(call(&app, "POST", "/tasks/other/stop", reset()).await.0, StatusCode::CONFLICT);
+    assert!(!q.restart_runtime("series", "stale").await);
+    assert!(signals.try_recv().is_err());
+    assert_eq!(call(&app, "POST", route, reset()).await, (StatusCode::OK, json!({"reset":true})));
+    assert_eq!(call(&app, "POST", route, reset()).await.0, StatusCode::CONFLICT);
+    assert_eq!(signals.try_iter().count(), 1);
+    release.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while q.snapshot(&id).await.unwrap()["status"] == "running" {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    assert_eq!(q.snapshot(&id).await.unwrap()["status"], "cancelled");
+}
+
 fn recipe(count: u32) -> Value {
     json!({ "model": "mock", "prompt": "route", "width": 64, "height": 64, "steps": 3, "seed": 5, "count": count })
 }
@@ -170,6 +210,46 @@ async fn the_queue_is_paused_ordered_stopped_and_cleared_through_its_routes() {
 
     let (status, nothing) = call(&app, "POST", "/queue/cancel", Some(json!({}))).await;
     assert_eq!((status, nothing["error"].as_str()), (StatusCode::CONFLICT, Some("nothing_to_do")));
+}
+
+#[tokio::test]
+async fn projectless_generation_keeps_the_recipe_history_chat_repeat_and_edit() {
+    let root = tempfile::tempdir().unwrap();
+    let app = crate::build_router(AppState::new(root.path()));
+    let (status, task) = call(&app, "POST", "/tasks", Some(recipe(1))).await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+    let id = task["id"].as_str().unwrap();
+    let done = until_task(&app, id, "done").await;
+    let work = done["units"][0]["work"].as_str().unwrap();
+    let (status, original) = call(&app, "GET", &format!("/works/{work}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(original["project"].is_null());
+    assert_eq!(original["recipe"]["prompt"], "route");
+    let (status, history) = call(&app, "GET", "/prompts/history", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(history["history"][0]["prompt"], "route");
+    let append = json!({"work_id":work,"action":"append","revision":0,"question":"Color?","answer":"Blue"});
+    let (status, chat) = call(&app, "POST", "/assistant/history", Some(append)).await;
+    assert_eq!(status, StatusCode::OK, "{chat}");
+    let (status, repeat) = call(&app, "POST", &format!("/tasks/{id}/repeat"), Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{repeat}");
+    let repeat = until_task(&app, repeat["id"].as_str().unwrap(), "done").await;
+    assert_eq!(repeat["units"][0]["seed"], done["units"][0]["seed"]);
+    assert_ne!(repeat["units"][0]["work"], work);
+    let mut edit = recipe(1);
+    edit["operation"] = json!("refine");
+    edit["source"] = json!({"work":work, "strength":0.5});
+    let (status, edit) = call(&app, "POST", "/tasks", Some(edit)).await;
+    assert_eq!(status, StatusCode::OK, "{edit}");
+    let edit = until_task(&app, edit["id"].as_str().unwrap(), "done").await;
+    let edited = edit["units"][0]["work"].as_str().unwrap();
+    let (_, child) = call(&app, "GET", &format!("/works/{edited}"), None).await;
+    assert_eq!(child["parent"]["work"], work);
+    assert!(child["project"].is_null());
+    let reopened = crate::build_router(AppState::new(root.path()));
+    let read = json!({"work_id":work,"action":"read"});
+    assert_eq!(call(&reopened, "POST", "/assistant/history", Some(read)).await.1, chat);
+    assert_eq!(call(&reopened, "GET", &format!("/works/{work}"), None).await.1, original);
 }
 
 #[tokio::test]

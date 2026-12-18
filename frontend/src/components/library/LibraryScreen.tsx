@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import BatchExport from "./BatchExport";
-import { Download, Heart, Images, SlidersHorizontal, Sparkles, ThumbsDown, Trash2, X } from "lucide-react";
+import { Download, Star, Images, SlidersHorizontal, Sparkles, Check, ArchiveX, Trash2, X } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { heard, useKeyAction } from "../../lib/keyStore";
@@ -348,10 +348,10 @@ export default function LibraryScreen() {
     setSelection(NO_SELECTION);
     useLibraryTrash.getState().remove(ids);
   };
-  const markSelected = (items: WorkSummary[], kind: "favorite" | "disliked") => {
+  const markSelected = (items: WorkSummary[], kind: "favorite" | "disliked" | "kept") => {
     void useLibraryBatch.getState().mark(items, kind);
   };
-  const markPressed = (kind: "favorite" | "disliked") => {
+  const markPressed = (kind: "favorite" | "disliked" | "kept") => {
     const marked = selectedWorks.filter((work) => work[kind]).length;
     return marked === selectedWorks.length ? true : marked > 0 ? "mixed" : false;
   };
@@ -371,7 +371,7 @@ export default function LibraryScreen() {
     if (search.state.promptExact !== prompt) search.applyState({ ...search.state, promptExact: prompt });
   };
   const blankLibrary = works.length === 0 && phase === "ready" && !filtered;
-  const groups = <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar"
+  const groups = <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar" reviewControls={mode === "works"}
     modelName={modelName} operationName={(id) => searchOperationLabel(t, id)} />;
   const readFeedback = askFault && <div className="lb-feedback">
     <p className="lb-problem" role="alert">{t("library.readFailed")} <span className="mono">[{askFault.fault.code}]</span></p>
@@ -457,12 +457,44 @@ export default function LibraryScreen() {
         </div>
         {mode === "works" && <div className="lb-gallery-fields py-0!">
           <label>
+            {t("libraryReview.review")}
+            <select value={searchState.rating === "any" ? searchState.review ?? "any" : searchState.rating}
+              onChange={event => {
+                const value = event.currentTarget.value;
+                applySearchState({ ...searchState, rating: value === "liked" || value === "disliked" ? value : "any",
+                  review: value === "pending" || value === "kept" ? value : undefined });
+              }}>
+              <option value="any">{t("libraryReview.all")}</option>
+              <option value="pending">{t("libraryReview.pending")}</option>
+              <option value="kept">{t("libraryReview.kept")}</option>
+              <option value="liked">{t("libraryReview.favorite")}</option>
+              <option value="disliked">{t("libraryReview.disliked")}</option>
+            </select>
+          </label>
+          <label>
+            {t("libraryReview.tags")}
+            <select value={searchState.metricTag ?? ""} onChange={event => {
+              const value = event.currentTarget.value;
+              applySearchState({ ...searchState, metricTag: value ? value as typeof searchState.metricTag : undefined });
+            }}>
+              <option value="">{t("libraryReview.all")}</option>
+              {(["dark","bright","monochrome","colorful"] as const).map(tag =>
+                <option key={tag} value={tag}>{t(`media.${tag}`)}</option>)}
+            </select>
+          </label>
+          <label>
+            {t("libraryReview.prompt")}
+            <input type="search" maxLength={80} key={searchState.promptTag ?? ""} defaultValue={searchState.promptTag}
+              onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+              onBlur={event => applySearchState({ ...searchState, promptTag: event.currentTarget.value.trim() || undefined })} />
+          </label>
+          <label>
             {t("library.sort.label")}
             <select value={searchState.sort} onChange={(event) => {
               const sort = event.currentTarget.value;
               const { state } = useLibrarySearch.getState();
               if (sort === state.sort) return;
-              if (sort === "detail") applySearchState({ ...state, sort, randomSeed: undefined });
+              if (sort === "detail" || sort === "score") applySearchState({ ...state, sort, randomSeed: undefined });
               if (sort === "recent") applySearchState({ ...state, sort, randomSeed: undefined });
               if (sort === "random") {
                 const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
@@ -470,6 +502,7 @@ export default function LibraryScreen() {
               }
             }}>
               <option value="recent">{t("library.sort.recent")}</option>
+              <option value="score">{t("libraryReview.score")}</option>
               <option value="detail">{t("media.detail")}</option>
               <option value="random">{t("library.sort.random")}</option>
             </select>
@@ -599,11 +632,15 @@ export default function LibraryScreen() {
                 <b role="status">{t("create.feed.selected", { count: visibleSelection.cells.length })}</b>
                 <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null} aria-pressed={markPressed("favorite")}
                   onClick={() => markSelected(selectedWorks, "favorite")}>
-                  <Heart size={14} aria-hidden="true" />{t("create.feed.batchAction.like")}
+                  <Star size={14} aria-hidden="true" />{t("libraryReview.favorite")}
+                </button>
+                <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null} aria-pressed={markPressed("kept")}
+                  onClick={() => markSelected(selectedWorks, "kept")}>
+                  <Check size={14} aria-hidden="true" />{t("libraryReview.kept")}
                 </button>
                 <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null} aria-pressed={markPressed("disliked")}
                   onClick={() => markSelected(selectedWorks, "disliked")}>
-                  <ThumbsDown size={14} aria-hidden="true" />{t("create.feed.batchAction.dislike")}
+                  <ArchiveX size={14} aria-hidden="true" />{markPressed("disliked") === true ? t("libraryReview.restore") : t("libraryReview.disliked")}
                 </button>
                 <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null}
                   onClick={() => void useLibraryBatch.getState().save(visibleSelection.cells)}>

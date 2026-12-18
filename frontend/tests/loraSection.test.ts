@@ -289,6 +289,28 @@ describe("what is removed can be taken back", () => {
 });
 
 describe("the picker's list", () => {
+  it("filters inline favorites without editing the stack and remembers them after reopening", () => {
+    useLora.setState({ favorites: [] });
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      act(() => root.render(createElement(Picker, { quick: false, inline: true })));
+      const favorite = host.querySelector<HTMLButtonElement>(".lr-favorite-tile > .cr-icon")!;
+      act(() => favorite.click());
+      expect(useLora.getState().entries).toEqual([]);
+      const first = useLora.getState().favorites;
+      expect(first).toHaveLength(1);
+      act(() => { useLora.setState({ favorites: [] }); useLora.getState().loadRecent(); });
+      expect(useLora.getState().favorites).toEqual(first);
+      act(() => host.querySelector<HTMLButtonElement>(".lr-favorites")!.click());
+      expect(host.querySelectorAll(".lr-card")).toHaveLength(1);
+      act(() => useLora.getState().toggleFavorite(first[0]));
+      expect(host.querySelectorAll(".lr-card")).toHaveLength(0);
+    } finally {
+      act(() => root.unmount());
+      localStorage.removeItem("art-studio:lora-favorites");
+    }
+  });
   it("applies the first result from the search field after ArrowDown during loading", async () => {
     const host = document.createElement("div");
     document.body.append(host);

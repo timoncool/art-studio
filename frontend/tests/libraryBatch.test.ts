@@ -101,3 +101,12 @@ describe("library batch actions", () => {
     expect(batch().busy).toBeNull();
   });
 });
+
+it("keeps only unmarked items in a mixed selection and can clear a keep mark", async () => {
+  const { batch, markWork } = fixture();
+  const kept = { ...work("yes"), kept: true };
+  await batch().mark([kept, work("new")], "kept");
+  expect(markWork.mock.calls).toEqual([["new", { kept: true }]]);
+  await batch().mark([kept], "kept");
+  expect(markWork).toHaveBeenLastCalledWith("yes", { kept: false });
+});

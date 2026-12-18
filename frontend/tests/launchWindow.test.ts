@@ -405,10 +405,64 @@ describe("the stage and the action row while a new result is being made", () => 
     expect(upscale).not.toHaveBeenCalled();
   });
 
+  it("keeps the stop local to one queued batch and never resets a cloud engine", async () => {
+    useCreate.setState({ models: [{ ...hiResModel, id: "m", place: "cloud" }] });
+    vi.spyOn(art, "create").mockResolvedValueOnce(answer("c"));
+    const stop = vi.spyOn(art, "taskStop").mockResolvedValue({ id: "c", status: "running", count: 2, units: [] });
+    const reset = vi.spyOn(art, "restartTaskRuntime");
+    show(createElement(Session));
+    await act(async () => { await useCreate.getState().enqueue(recipe); });
+    const control = button(".cr-stop-action");
+    await act(async () => { control.click(); control.click(); });
+    expect(stop.mock.calls).toEqual([["c", "after_current"]]);
+    send("c-0", { type: "running" });
+    await act(async () => { control.click(); control.click(); });
+    expect(stop.mock.calls).toEqual([["c", "after_current"], ["c", "now"]]);
+    expect(control.disabled).toBe(true);
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it("keeps or flags a result without deleting the picture", async () => {
+    const mark = vi.spyOn(art, "markWork").mockResolvedValueOnce({ favorite: false, disliked: false, kept: true })
+      .mockResolvedValueOnce({ favorite: false, disliked: true, kept: false });
+    const remove = vi.spyOn(art, "deleteWork");
+    show(createElement(Session));
+    await act(async () => button(".cr-keep").click());
+    expect(button(".cr-keep").getAttribute("aria-pressed")).toBe("true");
+    await act(async () => button(".cr-dislike").click());
+    expect(button(".cr-keep").getAttribute("aria-pressed")).toBe("false");
+    expect(mark.mock.calls).toEqual([["original", { kept: true }], ["original", { disliked: true }]]);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("serializes rapid presses during loading, retries a failed reset and clears escalation for another job", async () => {
+    useCreate.setState({ models: [{ ...hiResModel, id: "m", place: "local" }] });
+    vi.spyOn(art, "create").mockResolvedValueOnce(answer("b"));
+    const stop = vi.spyOn(art, "taskStop").mockResolvedValue({ id: "b", status: "running", count: 2, units: [] });
+    const reset = vi.spyOn(art, "restartTaskRuntime").mockRejectedValueOnce(new Error("busy")).mockResolvedValue({ reset: true });
+    show(createElement(Session));
+    await act(async () => { await useCreate.getState().enqueue(recipe); });
+    send("b-0", { type: "running" });
+    const control = button(".cr-stop-action");
+    await act(async () => { control.click(); control.click(); control.click(); control.click(); });
+    expect(stop.mock.calls).toEqual([["b", "after_current"], ["b", "now"]]);
+    expect(reset).toHaveBeenCalledExactlyOnceWith("b", "b-0");
+    expect(host.querySelector(".cr-actions [role=alert]")?.textContent).toBe("busy");
+    expect(control.textContent).toBe(i18n.t("create.interrupt.reset"));
+    await act(async () => control.click());
+    expect(reset).toHaveBeenCalledTimes(2);
+    expect(control.disabled).toBe(true);
+    send("b-0", { type: "cancelled" });
+    send("b-1", { type: "running" });
+    expect(button(".cr-stop-action").textContent).toBe(i18n.t("create.interrupt.after"));
+    await act(async () => useCreate.getState().stop("b", "b-0"));
+    expect(stop).toHaveBeenCalledTimes(2);
+  });
+
   it("shows live frames instead of stale actions and restores the result after cancellation", async () => {
     const create = vi.spyOn(art, "create").mockResolvedValueOnce(answer("b")).mockResolvedValueOnce(answer("retry"));
-    const cancel = vi.spyOn(art, "cancelJob").mockResolvedValue({});
-    const mark = vi.spyOn(art, "markWork").mockResolvedValue({ favorite: true, disliked: false } as Work);
+    const cancel = vi.spyOn(art, "taskStop").mockResolvedValue({ id: "b", status: "running", count: 2, units: [] });
+    const mark = vi.spyOn(art, "markWork").mockResolvedValue({ favorite: true, disliked: false, kept: false });
     show(createElement(Session));
     const favorite = button(".cr-hero .cr-like");
     await act(async () => { await useCreate.getState().enqueue(recipe); });
@@ -424,7 +478,7 @@ describe("the stage and the action row while a new result is being made", () => 
     expect(host.querySelector(".cr-picture-open")).toBeNull();
     expect(host.querySelector('.cr-bar, [role="timer"]')).toBeNull();
     await act(async () => { button(`${actions} > .cr-act`).click(); });
-    expect(cancel).toHaveBeenCalledExactlyOnceWith("b-0");
+    expect(cancel).toHaveBeenCalledExactlyOnceWith("b", "after_current");
     send("b-0", { type: "cancelled" });
     send("b-1", { type: "error", error: "failed" });
     expect(picture()).toBe(art.fileUrl("original"));

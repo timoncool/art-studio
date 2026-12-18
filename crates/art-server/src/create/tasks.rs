@@ -1107,7 +1107,8 @@ fn batch_of(id: &str, recipe: BatchRecipe, project: Option<String>, ahead: bool,
 }
 
 #[test]
-fn gif_batch_waits_for_ten_terminal_results() {
+fn apng_batch_waits_for_ten_terminal_results_and_reopens() {
+    use image::AnimationDecoder;
     let temp = tempfile::tempdir().unwrap();
     let library = Arc::new(Library::new(temp.path().join("data")));
     let (tasks, _) = Tasks::open(&temp.path().join("data"), &library);
@@ -1131,7 +1132,13 @@ fn gif_batch_waits_for_ten_terminal_results() {
         if paths.iter().all(|path| path.is_file()) { break; }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    for path in paths { assert!(std::fs::read(path).unwrap().starts_with(b"\x89PNG")); }
+    for (index, path) in paths.into_iter().enumerate() {
+        let file = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+        let frames = image::codecs::png::PngDecoder::new(file).unwrap().apng().unwrap().into_frames().collect_frames().unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].buffer()[(0, 0)][0], index as u8);
+        assert_eq!(frames[1].buffer()[(0, 0)][0], 128);
+    }
 }
 
 #[cfg(test)]

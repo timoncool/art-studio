@@ -4,7 +4,7 @@ export const ALLOW: Allow = {
   tokens: new Set<string>([
     "JPEG XL", "OpenRouter", "GitHub", "Telegram", "X", "Claude Code", "Nerual Dreming",
     "Hugging Face", "HTTP", "HTTPS", "SOCKS5", "SOCKS4", "GPU", "VRAM", "RAM", "VRAM ·",
-    "v", "Studio", "2K",
+    "v", "Studio",
     "Content-Type",
     "YuE2 Studio", "MiniMax Music3 Studio", "ACE-Step Studio", "Dub Studio", "Speech Studio", "Art Studio", "Dungeon Ultimate", "Bulka", "VideoSOS",
   ]),

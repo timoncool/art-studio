@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import type { WorkSummary } from "../../lib/art";
-import { marksToFlip } from "../create/feedLogic";
 
-type Marks = Pick<WorkSummary, "favorite" | "disliked">;
+
+type Marks = Pick<WorkSummary, "favorite" | "disliked" | "kept">;
 type MarkKind = keyof Marks;
 type MarkPatch = Partial<Marks>;
 
@@ -66,7 +66,7 @@ export function createLibraryBatch({ markWork, saveWork, onMarked, onMarksSettle
         const ids = [...new Set(works.map(({ id }) => id))];
         const marks = Object.fromEntries(works.map((work) => [work.id, work]));
         const patch = { [kind]: !ids.every((id) => marks[id][kind]) };
-        await run({ kind: "mark", ids: marksToFlip(ids, marks, kind), patch });
+        await run({ kind: "mark", ids: ids.filter(id => !!marks[id][kind] !== patch[kind]), patch });
       },
       save: (ids) => run({ kind: "save", ids: [...new Set(ids)] }),
       async retry() {

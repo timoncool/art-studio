@@ -8,7 +8,7 @@ pub struct Geometry {
 
 /// Why an engine refused or failed. Every variant has a stable code the window translates; an engine never
 /// answers a request it cannot honour by quietly doing something else.
-#[derive(Clone, Debug, thiserror::Error, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, thiserror::Error, PartialEq)]
 pub enum EngineError {
     #[error("{family} cannot {feature}")]
     Unsupported { family: String, feature: String },

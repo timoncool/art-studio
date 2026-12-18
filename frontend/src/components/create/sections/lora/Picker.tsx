@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, LayoutGrid, List, Power, Search, X } from "lucide-react";
+import { Check, LayoutGrid, List, Power, Search, Star, X } from "lucide-react";
 import { art, type Asset } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
 import { useStore } from "../../../../store";
@@ -66,6 +66,8 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
   const assets = useLora((s) => s.assets);
   const phase = useLora((s) => s.phase);
   const error = useLora((s) => s.error);
+  const favorites = useLora((s) => s.favorites);
+  const [likedOnly, setLikedOnly] = useState(false);
   const recent = useLora((s) => s.recent);
   const entries = useLora((s) => s.entries);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
@@ -75,11 +77,14 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
   const [cursor, setCursor] = useState(0);
   const [said, setSaid] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const groups = useMemo(() => pickerGroups(assets, model, text, recent), [assets, model, text, recent]);
+  const groups = useMemo(() => pickerGroups(
+    likedOnly ? assets.filter((asset) => favorites.includes(asset.id)) : assets, model, text, recent,
+  ), [assets, favorites, likedOnly, model, text, recent]);
   const items = useMemo(() => groups.flatMap((group) => group.picks), [groups]);
   const dialog = useRef<HTMLDivElement>(null);
   const at = Math.max(0, Math.min(cursor, items.length - 1));
   const modelName = model ? model.name : "";
+  const close = () => { if (!inline) useLora.getState().close(); };
   const browse = async () => {
     if (!model || !model.caps.lora) return;
     const ok = await useModels.getState().browseLoras(model.family);
@@ -96,12 +101,11 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
     const before = document.activeElement;
     input.current?.focus();
     return () => { if (before instanceof HTMLElement) before.focus(); };
-  }, []);
+  }, [inline]);
   useEffect(() => {
     if (inline) return;
     dialog.current?.querySelector(`[data-lora-index="${at}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [at, view]);
-  const close = () => { if (!inline) useLora.getState().close(); };
+  }, [at, view, inline]);
   const apply = ({ asset }: Pick) => {
     const { models, modelId } = useCreate.getState();
     const currentModel = models.find((card) => card.id === modelId);
@@ -179,7 +183,7 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
       return (
         <div className="lr-state">
           <p>{t("lora.picker.nothing", { text })}</p>
-          <button type="button" className="cr-chip" onClick={() => { setText(""); input.current?.focus(); }}>{t("lora.picker.reset")}</button>
+          <button type="button" className="cr-chip" onClick={() => { setText(""); setLikedOnly(false); input.current?.focus(); }}>{t("lora.picker.reset")}</button>
         </div>
       );
     }
@@ -223,7 +227,14 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
             <section key={group.id} role="group" aria-label={title} className="lr-group">
               <h3 className="lr-group-title">{title}</h3>
               <div className={view === "grid" ? "md-grid lr-grid" : "lr-list"} style={{ "--md-tile": `${TILE}px` } as React.CSSProperties}>
-                {group.picks.map((pick, index) => item(pick, first + index))}
+                {group.picks.map((pick, index) => !inline ? item(pick, first + index) : (
+                  <div key={pick.asset.id} className="lr-favorite-tile">
+                    {item(pick, first + index)}
+                    <button type="button" className="cr-icon" aria-pressed={favorites.includes(pick.asset.id)}
+                      aria-label={`${t("prompts.style.favorite")} · ${pick.asset.name}`} title={t("prompts.style.favorite")}
+                      onClick={() => useLora.getState().toggleFavorite(pick.asset.id)}><Star size={14} /></button>
+                  </div>
+                ))}
               </div>
             </section>
           );
@@ -234,6 +245,8 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
   if (inline) return <div className="cr-inline-loras">
     {assets.length > 0 && <div className="cr-catalog-search">
       <input type="search" ref={input} className="cr-input" value={text} placeholder={t("lora.picker.search")} aria-label={t("lora.picker.search")} onChange={event => { setText(event.target.value); setSaid(null); }} />
+      <button type="button" className="cr-icon lr-favorites" title={t("prompts.style.likedOnly")} aria-label={t("prompts.style.likedOnly")}
+        aria-pressed={likedOnly} onClick={() => setLikedOnly(!likedOnly)}><Star size={16} /></button>
       <button type="button" className="cr-icon" title={t("lora.picker.title")} aria-label={t("lora.picker.title")} onClick={() => useLora.getState().open(false)}><LayoutGrid size={16} /></button>
     </div>}
     {said && <div className="lr-reason" role="status">{said}</div>}

@@ -1,4 +1,5 @@
 {
+  "libraryReview": {"kept": "Manter", "disliked": "Mover para a lixeira", "favorite": "Melhores", "pending": "Não revisado", "review": "Revisão", "score": "Pontuação técnica", "tags": "Tags da imagem", "prompt": "Tag do prompt", "all": "Tudo", "restore": "Restaurar"},
   "media": {
     "metrics": "Análise de imagens",
     "metricsHint": "Mede detalhes, brilho e saturação localmente nas novas obras. Não é uma nota estética.",
@@ -983,6 +984,16 @@
       "extend": "Expansão"
     },
     "cancelled": "Parado.",
+    "drawReference": "Desenhar uma referência",
+    "interrupt": {
+      "after": "Parar após esta imagem",
+      "cancel": "Cancelar série",
+      "now": "Terminando · Parar agora",
+      "reset": "Parando · Forçar reinício do motor",
+      "stopping": "Parando…",
+      "resetting": "Reiniciando o motor…",
+      "resetFailed": "Não foi possível reiniciar o motor. Tente novamente."
+    },
     "useSize": "Criar em {{width}} × {{height}}",
     "stop": "Parar",
     "upscale": "Ampliar",

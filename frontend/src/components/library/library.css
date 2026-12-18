@@ -34,7 +34,7 @@
 .lb-gallery-settings summary { min-height: 32px; padding-block: 6px; cursor: pointer; }
 .lb-gallery-fields { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-block: 6px; }
 .lb-gallery-fields label { display: grid; min-width: 0; gap: 4px; color: var(--color-muted); }
-.lb-gallery-fields select { max-width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text); }
+.lb-gallery-fields select, .lb-gallery-fields input[type="search"] { max-width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text); }
 .lb-marquee-surface { position: relative; margin: -8px; padding: 8px; }
 .lb-grid { display: grid; grid-template-columns: repeat(auto-fill, min(100%, var(--lb-tile-size))); align-items: start; gap: clamp(8px, 1vw, 12px); }
 .lb-date-head { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--color-muted); padding: 10px 2px 2px; border-bottom: 1px solid var(--color-border); }
@@ -74,3 +74,17 @@
   .lb-tile, .lb-act { transition: none; }
   .lb-tile:hover, .lb-act:enabled:not([aria-disabled="true"]):active { transform: none; }
 }
+
+.lb-review {
+  display: flex; position: absolute; inset-block-end: 26px; inset-inline-end: 4px;
+  border-radius: var(--radius-md); background: var(--color-surface); max-width: calc(100% - 8px);
+  opacity: 0; pointer-events: none;
+}
+.lb-review button { display: grid; place-items: center; width: 32px; min-width: 0; height: 32px; cursor: pointer; }
+.lb-review button[aria-pressed="true"], .lb-review button:hover { color: var(--color-accent); }
+.lb-cell:not(:hover):not(:focus-within) .lb-review:has([aria-pressed="true"]) { opacity: 1; }
+@media (hover: hover) {
+  .lb-cell:not(:hover):not(:focus-within) .lb-review button[aria-pressed="false"] { display: none; }
+}
+.lb-cell:hover .lb-review, .lb-cell:focus-within .lb-review { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .lb-review { opacity: 1; pointer-events: auto; } }

@@ -31,7 +31,7 @@ type SearchStore = {
   resetFilters: () => void;
   search: () => Promise<void>;
   more: () => Promise<void>;
-  patchMarks: (id: string, marks: Pick<WorkSummary, "favorite" | "disliked">) => void;
+  patchMarks: (id: string, marks: Pick<WorkSummary, "favorite" | "disliked" | "kept">) => void;
   reread: () => void;
   forget: (ids: string[]) => void;
   view: (id: string | null) => void;
@@ -43,7 +43,7 @@ const defaultFilters = (): SearchFilters => ({ rating: DEFAULTS.rating, models: 
 const emptyResults = (): Pick<SearchStore, "found" | "facets" | "next" | "error" | "queryIssue" | "phase" | "viewing"> =>
   ({ found: [], facets: null, next: null, error: null, queryIssue: null, phase: "idle", viewing: null });
 type ReadKind = "search" | "more" | "refresh";
-type WorkMarks = Pick<WorkSummary, "favorite" | "disliked">;
+type WorkMarks = Pick<WorkSummary, "favorite" | "disliked" | "kept">;
 type MarkPatch = { marks: WorkMarks; generation: number };
 
 function searchError(problem: unknown, kind: ReadKind): SearchError {
@@ -119,6 +119,7 @@ async function readPage(query: WorksQuery, polled: boolean): Promise<Pick<WorksP
     for (const key of ["favorite", "disliked"] as const) {
       if (typeof work[key] !== "boolean") invalidPage(`${field}.${key}`);
     }
+    if (work.kept !== undefined && typeof work.kept !== "boolean") invalidPage(`${field}.kept`);
     previous = n;
   }
   let next: SearchStore["next"];
@@ -342,7 +343,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
       if (changeQuery({ state, chipOrder: [...chipOrder, ...ids] })) void search();
     };
 
-    const setFilters = (patch: Partial<SearchFilters>) => applyState({ ...get().state, ...patch });
+    const setFilters = (patch: Partial<SearchFilters>) => applyState({ ...get().state, ...(patch.rating && { review: undefined }), ...patch });
 
     const reread = () => {
       if (!enabled(get())) return;
@@ -384,6 +385,9 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
       resetFilters: () => setFilters({
         ...defaultFilters(),
         ...(get().state.color && { color: undefined }),
+        ...(get().state.review && { review: undefined }),
+        ...(get().state.metricTag && { metricTag: undefined }),
+        ...(get().state.promptTag && { promptTag: undefined }),
         ...(get().state.promptExact !== undefined && { promptExact: undefined }),
       }),
       search,

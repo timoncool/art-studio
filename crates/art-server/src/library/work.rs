@@ -129,6 +129,7 @@ pub(crate) struct Summary {
     pub(crate) purpose: Option<String>,
     pub(crate) favorite: bool,
     pub(crate) disliked: bool,
+    pub(crate) kept: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -55,7 +55,7 @@ export function applied(unit: UnitView, event: ArtJobEvent, now: number = Date.n
 }
 
 export const marksOf = (works: WorkSummary[]): Record<string, Marks> =>
-  Object.fromEntries(works.map((work) => [work.id, { favorite: work.favorite, disliked: !!work.disliked }]));
+  Object.fromEntries(works.map((work) => [work.id, { favorite: work.favorite, disliked: !!work.disliked, kept: work.kept }]));
 
 export const lineageOf = (works: WorkSummary[]): Record<string, Lineage> =>
   Object.fromEntries(works.map((work) => [work.id, { parent: work.parent, operation: work.operation }]));

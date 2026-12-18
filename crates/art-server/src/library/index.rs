@@ -21,7 +21,7 @@ use super::search_expression::MATCH_MEMBERSHIP;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
 
-const SCHEMA: i32 = 10;
+const SCHEMA: i32 = 11;
 const COLOR_BATCH: usize = 32;
 const COLOR_DISCOVERY_BATCH: usize = 128;
 pub(super) const FILE: &str = "library.db";
@@ -287,6 +287,13 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
         if !has_detail {conn.execute_batch("ALTER TABLE works ADD COLUMN detail INTEGER;").map_err(failed)?;}
         conn.execute_batch("CREATE INDEX IF NOT EXISTS works_detail ON works(coalesce(detail,-1) DESC, n DESC);").map_err(failed)?;
     }
+    if from < 11 {
+        for (column, ty) in [("kept","INTEGER NOT NULL DEFAULT 0"), ("score","INTEGER"), ("metric_tags","TEXT")] {
+            let present: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('works') WHERE name=?1)", [column], |row| row.get(0)).map_err(failed)?;
+            if !present { conn.execute_batch(&format!("ALTER TABLE works ADD COLUMN {column} {ty};")).map_err(failed)?; }
+        }
+        conn.execute_batch("CREATE INDEX IF NOT EXISTS works_score ON works(coalesce(score,-1) DESC, n DESC);").map_err(failed)?;
+    }
     conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
     Ok(())
 }
@@ -405,11 +412,11 @@ pub(super) fn upsert(
     let transaction = conn.unchecked_transaction().map_err(failed)?;
     let n: i64 = transaction.query_row(
         "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, parent, task, project, purpose,
-            recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest, color_palette, detail)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+            recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest, color_palette, detail, score, metric_tags)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
          ON CONFLICT(id) DO UPDATE SET created_at = ?2, file = ?3, width = ?4, height = ?5, prompt = ?6, operation = ?7,
             model = ?8, seed = ?9, parent = ?10, task = ?11, project = ?12, purpose = ?13,
-            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16, exact_pixel_digest = ?17, detail = ?19,
+            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16, exact_pixel_digest = ?17, detail = ?19, score = ?20, metric_tags = ?21,
             color_palette = CASE WHEN ?18 IS NULL AND file = ?3 AND width = ?4 AND height = ?5 THEN color_palette ELSE ?18 END,
             color_error = CASE WHEN ?18 IS NULL AND file = ?3 AND width = ?4 AND height = ?5 THEN color_error END
          RETURNING n",
@@ -432,6 +439,8 @@ pub(super) fn upsert(
             fields.cfg,
             exact_pixel_digest,
             palette, work.metrics.as_ref().map(|m|m.detail),
+            work.metrics.as_ref().and_then(|m|m.score),
+            work.metrics.as_ref().map(|m| serde_json::json!({"image":m.tags,"prompt":m.prompt_tags}).to_string()),
         ],
         |row| row.get(0),
     )
@@ -461,20 +470,24 @@ pub(super) fn file_of(conn: &Connection, id: &str) -> Result<Option<String>, Lib
     conn.query_row("SELECT file FROM works WHERE id = ?1", [id], |row| row.get(0)).optional().map_err(failed)
 }
 
-/// What the person marked a work with: (liked, disliked).
-pub(super) fn marks(conn: &Connection, id: &str) -> Result<(bool, bool), LibraryError> {
-    conn.query_row("SELECT favorite, disliked FROM works WHERE id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?))).map_err(failed)
+/// What the person marked a work with: (liked, disliked, kept).
+pub(super) fn marks(conn: &Connection, id: &str) -> Result<(bool, bool, bool), LibraryError> {
+    conn.query_row("SELECT favorite, disliked, kept FROM works WHERE id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).map_err(failed)
 }
 
 /// Sets the marks that are given and leaves the others. Liking takes a dislike away and the other way round.
-pub(super) fn set_marks(conn: &Connection, id: &str, favorite: Option<bool>, disliked: Option<bool>) -> Result<(), LibraryError> {
+pub(super) fn set_marks(conn: &Connection, id: &str, favorite: Option<bool>, disliked: Option<bool>, kept: Option<bool>) -> Result<(), LibraryError> {
+    let tx = conn.unchecked_transaction().map_err(failed)?;
+    if let Some(kept) = kept {
+        conn.execute("UPDATE works SET kept = ?2, favorite = CASE WHEN ?2 THEN 0 ELSE favorite END, disliked = CASE WHEN ?2 THEN 0 ELSE disliked END WHERE id = ?1", params![id, kept]).map_err(failed)?;
+    }
     if let Some(favorite) = favorite {
-        conn.execute("UPDATE works SET favorite = ?2, disliked = CASE WHEN ?2 THEN 0 ELSE disliked END WHERE id = ?1", params![id, favorite]).map_err(failed)?;
+        conn.execute("UPDATE works SET favorite = ?2, kept = CASE WHEN ?2 THEN 0 ELSE kept END, disliked = CASE WHEN ?2 THEN 0 ELSE disliked END WHERE id = ?1", params![id, favorite]).map_err(failed)?;
     }
     if let Some(disliked) = disliked {
-        conn.execute("UPDATE works SET disliked = ?2, favorite = CASE WHEN ?2 THEN 0 ELSE favorite END WHERE id = ?1", params![id, disliked]).map_err(failed)?;
+        conn.execute("UPDATE works SET disliked = ?2, kept = CASE WHEN ?2 THEN 0 ELSE kept END, favorite = CASE WHEN ?2 THEN 0 ELSE favorite END WHERE id = ?1", params![id, disliked]).map_err(failed)?;
     }
-    Ok(())
+    tx.commit().map_err(failed)
 }
 
 pub(super) fn mark_viewed(conn: &Connection, id: &str, viewed_at: i64) -> Result<(), LibraryError> {
@@ -511,6 +524,9 @@ pub(crate) struct Query {
     pub(crate) operation: Vec<String>,
     pub(crate) favorite: Option<bool>,
     pub(crate) disliked: Option<bool>,
+    pub(crate) kept: Option<bool>,
+    pub(crate) metric_tag: Option<String>,
+    pub(crate) prompt_tag: Option<String>,
     pub(crate) since: Option<i64>,
     pub(crate) until: Option<i64>,
     pub(crate) seed: Option<u64>,
@@ -557,6 +573,9 @@ impl std::fmt::Debug for Query {
         if let Some(color) = &self.color {
             query.field("color", color);
         }
+        if let Some(kept) = self.kept { query.field("kept", &kept); }
+        if let Some(tag) = &self.metric_tag { query.field("metric_tag", tag); }
+        if let Some(tag) = &self.prompt_tag { query.field("prompt_tag", tag); }
         query.finish()
     }
 }
@@ -645,6 +664,7 @@ pub(crate) enum SortOrder {
     Size = 5,
     LastViewed = 6,
     Detail = 7,
+    Score = 8,
 }
 
 impl SortOrder {
@@ -656,6 +676,7 @@ impl SortOrder {
             Self::Name => r#"json_extract('[' || replace(json_quote(file), '/', '","') || ']', '$[#-1]') COLLATE BINARY"#,
             // Shift the unsigned area into signed order without overflowing an intermediate.
             Self::Size => "((width * (height >> 1) + ((width * (height & 1)) >> 1)) - 4611686018427387904) * 2 + (width & height & 1)",
+            Self::Score => "coalesce(score,-1)",
             Self::Detail => "coalesce(detail,-1)",
             Self::LastViewed => "coalesce(last_viewed_at, -1)",
         }
@@ -705,6 +726,7 @@ impl Cursor {
             }),
             4 => CursorKey::Sorted(SortOrder::Name, std::str::from_utf8(key).ok()?.to_owned().into()),
             5 => CursorKey::Sorted(SortOrder::Size, integer()?.into()),
+            8 => CursorKey::Sorted(SortOrder::Score, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             7 => CursorKey::Sorted(SortOrder::Detail, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             6 => CursorKey::Sorted(SortOrder::LastViewed, match integer()? {
                 viewed_at @ -1..=i64::MAX => viewed_at.into(),
@@ -896,6 +918,9 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
         }
     }
     for (facet, clause, value) in [
+        (None, "kept = ?", query.kept.map(Value::from)),
+        (None, "EXISTS (SELECT 1 FROM json_each(works.metric_tags, '$.image') WHERE value = ?)", query.metric_tag.clone().map(Value::from)),
+        (None, "EXISTS (SELECT 1 FROM json_each(works.metric_tags, '$.prompt') WHERE value = ?)", query.prompt_tag.clone().map(Value::from)),
         (Some(Facet::Project), "project = ?", query.project.clone().map(Value::from)),
         (Some(Facet::Favorite), "favorite = ?", query.favorite.map(Value::from)),
         (Some(Facet::Disliked), "disliked = ?", query.disliked.map(Value::from)),
@@ -1401,7 +1426,7 @@ pub(super) fn prompt_similarity_candidates(
 }
 
 const SUMMARY_COLUMNS: &str =
-    "n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose";
+    "n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose, kept";
 
 fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
     Ok(Summary {
@@ -1420,6 +1445,7 @@ fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
         favorite: row.get(12)?,
         disliked: row.get(13)?,
         purpose: row.get(14)?,
+        kept: row.get(15)?,
     })
 }
 
@@ -2212,6 +2238,36 @@ mod tests {
     #[test]
     fn library_search_and_facets_on_5000_works() {
         assert_fast_search(5_000);
+    }
+
+    #[test]
+    #[ignore = "run with the release profile on an idle machine for stable large-library timings"]
+    fn mixed_library_scroll_100000() {
+        let root = tempfile::tempdir().unwrap();
+        let conn = open(root.path(), &root.path().join("works")).unwrap();
+        conn.execute(
+            "WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM ids WHERE i < 100000)
+             INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed)
+             SELECT i, i, i || CASE i % 3 WHEN 0 THEN '.jph' WHEN 1 THEN '.jxl' ELSE '.webp' END,
+                    1024, 1024, 'test', 'create', 'mock', i FROM ids", [],
+        ).unwrap();
+        let mut query = Query { limit: 60, ..Default::default() };
+        let mut remaining = 100_000;
+        let mut times = Vec::new();
+        loop {
+            let start = std::time::Instant::now();
+            let (page, next) = list(&conn, &query).unwrap();
+            times.push(start.elapsed());
+            for row in page {
+                assert_eq!(row.n, remaining);
+                remaining -= 1;
+            }
+            if next.is_none() { break; }
+            query.before = next;
+        }
+        assert_eq!(remaining, 0);
+        times.sort_unstable();
+        eprintln!("index only: {} pages, p50 {:?}, p95 {:?}, max {:?}", times.len(), times[times.len()/2], times[times.len()*95/100], times.last().unwrap());
     }
 
     #[test]

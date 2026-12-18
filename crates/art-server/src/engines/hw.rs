@@ -152,11 +152,11 @@ pub fn snapshot() -> HardwareSnapshot {
     sg.refresh_memory();
     snap.total_ram = sg.total_memory();
     snap.used_ram = sg.used_memory();
-    let pid = Pid::from(std::process::id() as usize);
-    sg.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
-    if let Some(p) = sg.process(pid) {
-        snap.process_ram = p.memory();
-    }
+    let mut pids=vec![Pid::from(std::process::id() as usize)];
+    let worker=super::runtime::PID.load(std::sync::atomic::Ordering::Acquire);
+    if worker!=0 {pids.push(Pid::from(worker as usize));}
+    sg.refresh_processes(sysinfo::ProcessesToUpdate::Some(&pids), true);
+    snap.process_ram=pids.iter().filter_map(|pid|sg.process(*pid)).map(|p|p.memory()).sum();
 
     snap
 }
@@ -204,11 +204,10 @@ pub fn process_vram() -> Option<u64> {
         *ng = Nvml::init().ok();
     }
     let device = our_device(ng.as_ref()?, pci.as_deref()).ok()?;
-    let ours = std::process::id();
     let mut held = 0u64;
     let mut seen = false;
     for list in [device.running_compute_processes(), device.running_graphics_processes()] {
-        for process in list.ok()?.into_iter().filter(|process| process.pid == ours) {
+        for process in list.ok()?.into_iter().filter(|process| super::runtime::ours(process.pid)) {
             match process.used_gpu_memory {
                 nvml_wrapper::enums::device::UsedGpuMemory::Used(bytes) => {
                     held += bytes;

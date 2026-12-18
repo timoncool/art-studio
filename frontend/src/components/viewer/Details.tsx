@@ -195,7 +195,9 @@ export default function Details({ item, compared, info, variant, actions, dockHa
         })}
       >{t("viewer.parameters")}</h2>
       {info.work?.id === item.id && info.work?.metrics && <p className="lx-note">
+        {info.work.metrics.score !== undefined && <span>{t("libraryReview.score")}: {info.work.metrics.score}/100 · </span>}
         {t("media.detail")}: {info.work.metrics.detail}/100
+        {info.work.metrics.prompt_tags?.length ? <span> · {t("libraryReview.prompt")}: {info.work.metrics.prompt_tags.join(", ")}</span> : null}
         {info.work.metrics.tags.map(tag => <span key={tag}> · {t(("media." + tag) as "media.dark")}</span>)}
       </p>}
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}

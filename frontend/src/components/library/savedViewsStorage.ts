@@ -50,6 +50,20 @@ function savedSearch(value: unknown): SearchState | null {
       || typeof distance !== "number" || !Number.isInteger(distance) || distance < 0 || distance > 100) return null;
     filters.color = { hex, distance };
   }
+  if (value.review !== undefined) {
+    if (value.review !== "kept" && value.review !== "pending") return null;
+    filters.review = value.review;
+  }
+  if (value.metricTag !== undefined) {
+    const tag = value.metricTag;
+    if (tag !== "dark" && tag !== "bright" && tag !== "monochrome" && tag !== "colorful") return null;
+    filters.metricTag = tag;
+  }
+  if (value.promptTag !== undefined) {
+    if (typeof value.promptTag !== "string" || !value.promptTag.trim() || value.promptTag.includes("\0")) return null;
+    filters.promptTag = value.promptTag;
+  }
+  if (sort === "score" && randomSeed === undefined) return { ...filters, sort };
   if (sort === "detail" && randomSeed === undefined) return { ...filters, sort };
   if (sort === "random") {
     if (typeof randomSeed !== "number" || !Number.isInteger(randomSeed) || randomSeed < 0 || randomSeed > 0xffff_ffff) return null;

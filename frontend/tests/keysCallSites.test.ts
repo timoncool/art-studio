@@ -458,7 +458,7 @@ describe("the task list command", () => {
       expect(row).toBeDefined();
       return row!;
     };
-    const tasksLabel = i18n.t("keys.showPanel", { name: i18n.t("create.tasks") });
+    const tasksLabel = i18n.t("keys.showPanel", { name: i18n.t("rail.library") });
     const detailsLabel = i18n.t("keys.showPanel", { name: i18n.t("viewer.parameters") });
 
     try {
@@ -509,9 +509,9 @@ describe("the task list command", () => {
     const row = (name: string) => Array.from(document.querySelectorAll('[role="option"]')).find((li) => li.textContent?.includes(`Show panel: ${name}`));
     await search();
     expect(row("Settings")).toBeDefined();
-    expect(row("Tasks")).toBeDefined();
+    expect(row(en.rail.library)).toBeDefined();
     for (let round = 0; round < 2; round += 1) {
-      await act(async () => row("Tasks")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      await act(async () => row(en.rail.library)!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
       expect(useCreate.getState().tasksOpen).toBe(true);
       await search();
     }

@@ -1,3 +1,4 @@
+import { familyCoverMedia } from "../../lib/familyCovers";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Copy, CopyCheck, FileSearch, FolderOpen, Loader2, Maximize2, RefreshCw, ShieldAlert, Sparkles, Square, SquareCheck, TextCursorInput, Trash2, TriangleAlert } from "lucide-react";
@@ -30,7 +31,7 @@ function arrowOfAction(id: string): string {
 }
 
 function coverOf(asset: Asset): Media | null {
-  if (!asset.cover) return null;
+  if (!asset.cover) return familyCoverMedia(asset.family, asset.id);
   const adult_level = asset.examples.reduce((most, example) => Math.max(most, example.adult_level), 0);
   return { url: catalog.coverUrl(asset.id, true), preview_url: catalog.coverUrl(asset.id), width: null, height: null, kind: "image", adult_level };
 }

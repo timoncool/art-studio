@@ -19,6 +19,7 @@ pub(crate) mod hw;
 mod layout;
 pub(crate) mod presets;
 mod registry;
+pub(crate) mod runtime;
 pub(crate) mod rules;
 pub(crate) mod selection;
 #[cfg(test)]

@@ -93,7 +93,7 @@ impl SharedSample {
     fn read(sample: &SharedSampler, adapter: u32) -> Option<Self> {
         match sample() {
             Ok(Some(reading)) if reading.adapter == adapter
-                && reading.pid == std::process::id()
+                && super::runtime::ours(reading.pid)
                 && Instant::now().checked_duration_since(reading.captured_at).is_some_and(|age| age <= PeakWatch::EVERY) => Some(reading),
             Ok(_) | Err(_) => None,
         }

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    art_server::init_runtime_process();
     // Killing art-server.exe must leave no orphaned helper processes behind.
     let bound = art_server::process_group::bind_children_to_this_process();
 

@@ -102,14 +102,20 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "task_stop",
-            description: "Stop a task. when after_current lets the picture being made end and cancels the rest (what was made is kept); when now also tells the picture being made to stop at its next step (the unit shows cancelling until the engine has stopped). Refused when nothing of the task waits or runs.",
+            description: "Stop a task. when after_current lets the picture being made end and cancels the rest (what was made is kept); when now also tells the picture being made to stop at its next step (the unit shows cancelling until the engine has stopped). If still stuck after now, restart_runtime with the running job_id terminates only that active runtime child.",
             schema: || {
                 object(
-                    json!({ "id": { "type": "string", "description": "task id" }, "when": { "type": "string", "enum": ["after_current", "now"] } }),
+                    json!({ "id": { "type": "string", "description": "task id" }, "when": { "type": "string", "enum": ["after_current", "now", "restart_runtime"] }, "job_id": { "type": "string", "description": "Required for restart_runtime: the current running unit job_id." } }),
                     &["id", "when"],
                 )
             },
-            call: |args| post(format!("/tasks/{}/stop", segment(&text(args, "id")?)), json!({ "when": text(args, "when")? })),
+            call: |args| {
+                let mut body = json!({ "when": text(args, "when")? });
+                if body["when"] == "restart_runtime" {
+                    body["job_id"] = json!(text(args, "job_id")?);
+                }
+                post(format!("/tasks/{}/stop", segment(&text(args, "id")?)), body)
+            },
         },
         Tool {
             name: "task_move",

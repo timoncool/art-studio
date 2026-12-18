@@ -151,8 +151,30 @@ By default, the library keeps **one lossless HTJ2K file (.jph)** per new image. 
 a smaller view directly for the grid. You can also choose JPEG XL or WebP lossless for new work.
 WebP is useful if you open library files in other apps. The generation recipe travels with the image.
 
-Export PNG for editors, JPEG for sharing without transparency, or the unchanged original. Changing the default
+Export PNG for editors, lossless WebP, JPEG flattened on white without the recipe, or the unchanged original. Changing the default
 does not convert existing files. Select works in the library to export a ZIP or convert originals explicitly.
+
+<details>
+<summary>Why HTJ2K? Compare two actual images</summary>
+
+HTJ2K reads just the resolution levels needed for a grid tile, without a second full-size file.
+On these images it also gave the smallest file. Each lossless format preserved every channel and the recipe.
+
+| Image | Format | Save (ms) | Read (ms) | 256 px tile (ms) | Bytes |
+|---|---|---:|---:|---:|---:|
+| 1024 × 1024 RGBA | HTJ2K | 153 | 10 | 8 | 1 184 254 |
+| | JPEG XL | 292 | 85 | 94 | 1 295 234 |
+| | WebP | 184 | 33 | 54 | 1 367 142 |
+| 1792 × 1008 RGB | HTJ2K | 247 | 8 | 5 | 1 690 018 |
+| | JPEG XL | 429 | 113 | 124 | 1 779 112 |
+| | WebP | 475 | 88 | 115 | 1 971 494 |
+
+Medians of three local Windows CPU runs in the Rust test profile, not release or GPU timings.
+Save includes the library entry. Read decodes the master. The tile uses an empty preview cache and includes PNG encoding.
+To compare your own image, set `ART_BENCH_IMAGE` to its path and run
+`cargo test -p art-server --lib real_master_cost -- --ignored --nocapture`. The test writes to a temporary library.
+
+</details>
 
 [How we chose the format](docs/DECISIONS.md#library-originals).
 

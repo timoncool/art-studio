@@ -72,7 +72,7 @@ pub fn init_logging() {
     use tracing_subscriber::util::SubscriberInitExt;
     let started = tracing_subscriber::registry()
         .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,ort=warn".into()))
-        .with(tracing_subscriber::fmt::layer())
+        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
         .with(RecentLog)
         .try_init();
     if let Err(e) = started {

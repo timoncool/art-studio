@@ -18,6 +18,12 @@ const search: SearchState = {
 const randomSearch: SearchState = { ...search, sort: "random", randomSeed: 0 };
 const wordsOnly = { ...DEFAULTS, words: "Other search" };
 
+it("distinguishes pending works from explicit keeps and passes both tag sources to the index", () => {
+  expect(libraryQuery({ ...DEFAULTS, review: "pending", metricTag: "dark", promptTag: "blue sky" }, null))
+    .toMatchObject({ favorite: false, disliked: false, kept: false, metric_tag: "dark", prompt_tag: "blue sky" });
+  expect(libraryQuery({ ...DEFAULTS, review: "kept" }, null)).toMatchObject({ kept: true });
+});
+
 function put(views: unknown[]) {
   localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify({ version: 1, views }));
 }

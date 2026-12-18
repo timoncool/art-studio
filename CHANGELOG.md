@@ -7,6 +7,9 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Generation recovery.** Finish the current image, stop immediately, or reset only the isolated SDCPP runtime if native code stops responding. The window and unrelated queued work stay open.
+- **Creation workspace.** A quick gallery, adjustable panels, stable model covers and inline quality presets keep controls close to the artwork.
+
 - **Library originals:** Save new works as lossless HTJ2K (default), JPEG XL or WebP. Convert selected originals after verification or export copies to a folder or ZIP, including PNG and JPEG for compatibility.
 - **Batch downloads:** Download a PNG grid of the results on demand. Enable local technical measurements to sort new works by detail.
 - **Generation previews:** See actual frames from the engine instead of simulated noise. Choose preview settings and optionally save the progress as a GIF.

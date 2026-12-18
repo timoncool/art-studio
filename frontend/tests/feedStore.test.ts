@@ -10,7 +10,7 @@ vi.mock("../src/lib/art", async (original) => {
   const actual = await original<typeof import("../src/lib/art")>();
   return {
     ...actual,
-    art: { ...actual.art, create: vi.fn(), cancelJob: vi.fn(), deleteWork: vi.fn(), work: vi.fn(), markWork: vi.fn() },
+    art: { ...actual.art, create: vi.fn(), taskStop: vi.fn(), deleteWork: vi.fn(), work: vi.fn(), markWork: vi.fn() },
     followJob: vi.fn(),
   };
 });
@@ -52,7 +52,7 @@ describe("a new task while a saved work is on screen", () => {
   beforeEach(() => {
     jobs.clear();
     vi.mocked(art.create).mockReset();
-    vi.mocked(art.cancelJob).mockReset();
+    vi.mocked(art.taskStop).mockReset();
     vi.mocked(followJob).mockImplementation((id, on) => { jobs.set(id, on); return () => jobs.delete(id); });
   });
 
@@ -63,8 +63,8 @@ describe("a new task while a saved work is on screen", () => {
     expect(shows()).toBe("w3");
     send("b-0", { type: "progress", preview: 1 });
     expect(shows()).toBe("w3");
-    await create.stop("b", 0);
-    expect(art.cancelJob).toHaveBeenCalledExactlyOnceWith("b-0");
+    await create.stop("b", "b-0");
+    expect(art.taskStop).toHaveBeenCalledExactlyOnceWith("b", "after_current");
     send("b-0", { type: "cancelled" });
     expect(useCreate.getState().tasks[0].units.map((cell) => cell.status)).toEqual(["cancelled", "queued"]);
     send("b-1", { type: "error", error: "out of memory" });
@@ -132,7 +132,7 @@ describe("feed search updates", () => {
 
   it("updates a found work from the server response to a batch mark", async () => {
     seedSearch();
-    markWorkMock.mockResolvedValue({ favorite: true, disliked: false });
+    markWorkMock.mockResolvedValue({ favorite: true, disliked: false, kept: false });
     await useFeed.getState().markWorks(["w1"], "favorite");
     expect(markWorkMock).toHaveBeenCalledExactlyOnceWith("w1", { favorite: true });
     expect(useFeedSearch.getState().found.map(({ favorite }) => favorite)).toEqual([true, false]);
@@ -250,7 +250,7 @@ describe("opening a work the feed has not loaded", () => {
       origin: { engine: "mock", engine_version: "1", model: "mock", family: "mock", place: "cpu", seed: 1, settings: {} },
       timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 },
     };
-    const local = { favorite: true, disliked: false };
+    const local = { favorite: true, disliked: false, kept: false };
     const newer = { favorite: false, disliked: true };
     const { knowMarks, mark } = useCreate.getState();
     const olderPage = nextWorkMarkGeneration();
@@ -272,7 +272,7 @@ describe("opening a work the feed has not loaded", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(useCreate.getState().marks[original.id]).toEqual(newer);
 
-    markWorkMock.mockResolvedValueOnce({ favorite: false, disliked: false });
+    markWorkMock.mockResolvedValueOnce({ favorite: false, disliked: false, kept: false });
     await mark(original.id, "disliked");
     expect(markWorkMock).toHaveBeenNthCalledWith(2, original.id, { disliked: false });
   });

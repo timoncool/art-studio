@@ -48,7 +48,7 @@ export const useLibrarySearch = createWorksSearch({
   buildQuery: (state, projectId) => {
     const query = libraryQuery(state, projectId);
     if ("issue" in query || state.sort === "recent") return query;
-    if (state.sort === "detail") return { ...query, sort: "detail" };
+    if (state.sort === "detail" || state.sort === "score") return { ...query, sort: state.sort };
     return { ...query, sort: "random", random_seed: state.randomSeed };
   },
   explainQueryError: explainLibraryQueryError,
@@ -77,7 +77,7 @@ async function saveWork(id: string) {
 export const useLibraryBatch = createLibraryBatch({
   markWork: (id, patch) => art.markWork(id, patch),
   saveWork,
-  onMarked: (id, marks) => useLibrarySearch.getState().patchMarks(id, marks),
+  onMarked: (id, { favorite, disliked, kept }) => useLibrarySearch.getState().patchMarks(id, { favorite, disliked, kept }),
   onMarksSettled: () => useLibrarySearch.getState().reread(),
 });
 

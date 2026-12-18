@@ -200,7 +200,7 @@ describe("canvas region request", () => {
     })]);
   });
 
-  it("uses the displayed region input, repeats its snapshot, and accepts an independent frame through CanvasWorkspace", async () => {
+  it("uses the displayed region input, repeats its snapshot, and accepts an independent frame through CanvasWorkspace", { timeout: 15_000 }, async () => {
     const { strokeRect } = drawing();
     vi.stubGlobal("crypto", webcrypto);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

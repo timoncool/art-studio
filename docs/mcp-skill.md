@@ -50,12 +50,15 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Pictures: `image_models` (what can make them), `image_plan` (check a picture before making it),
   `image_create` (queue it), `job_preview` (the frame of one being made), `input_add` and `input_image` (a mask
   or a start picture that is not a work).
-- The library: `works_list`, `work_get` (a work's recipe repeats it), `work_image`, `work_mark` (like or dislike),
+- The library: `works_list`, `work_get` (a work's recipe repeats it), `work_image`, `work_mark` (favorite, kept or disliked),
   `work_delete`.
   - For a technical detail ranking, use `sort=detail` and pass the opaque `next_cursor` as `cursor`. This measures local luminance differences, not aesthetic quality. Unmeasured works follow measured ones.
   - Use `work_image` with size `full` for a displayable image regardless of the library storage format.
     Use `work_get` for the recipe. Download the unmodified original via `GET /works/{id}/file`.
     Converting a stored original requires confirmation in the library, not an MCP call.
+  - `works_list` accepts `metric_tag` (dark, bright, monochrome, colorful), `prompt_tag` (exact prompt phrase),
+    or `sort=score` (technical contrast score, unscored last; use next_cursor for continuation).
+    Set `kept`, `favorite` and `disliked` all false to list unreviewed works. A mark never deletes a file.
   - `works_list` searches the prompt and negative prompt with `q`: all words must match, and the last word can
     be a prefix. Filter with `model` or `operation` (each accepts an array or comma-separated values and matches
     any of them), `favorite` and `disliked` (booleans), `since` and `until` (inclusive Unix seconds),
@@ -584,6 +587,8 @@ to overwrite an existing file. Project duplication and project archives preserve
   are absent while they are not known, and `eta_s` (seconds left) appears after two steps were measured.
 - `task_stop` with `after_current` lets the picture in hand end and cancels the rest; with `now` it also stops the
   picture in hand at its next step. A job being stopped shows `cancelling: true` until the engine has stopped.
+  If it remains stuck, use `when: restart_runtime` with that unit's `job_id` to terminate only the active runtime
+  child. A stale ID, a different task, or a job without an active child awaiting cancellation is refused.
 - A restart leaves the unfinished pictures of a task `interrupted`; `task_continue` queues only those, the pictures
   that were made are not made again. `task_retry` queues only the pictures that failed.
 - A job that says nothing for the stall limit (the setting `stall_seconds`, 600 by default, 30 to 86400 through
@@ -606,7 +611,7 @@ to overwrite an existing file. Project duplication and project archives preserve
   fragments added) and `drop` (the prompt as it is, then with each fragment taken out). At most 12 values on an
   axis and 256 cells.
 - `grids_list`, `grid_get` (each cell with `at`, `task`, `status`, `work`; `live` while a cell waits or runs),
-  `grid_stop` (`when` as for `task_stop`: the waiting cells from the end, the running one last), `grid_continue`
+  `grid_stop` (`when` is `after_current` or `now`: the waiting cells from the end, the running one last), `grid_continue`
   (the cells a restart interrupted), `grid_retry` (the cells that failed), `grid_delete` (the record only; the
   works stay; refused while the grid is `live`).
 - `grid_image` shows a page of the grid as one picture (the first axis over the columns, the second beside the

@@ -127,8 +127,7 @@
 .cr-under .cr-actions { position: relative; transform: none; transition-property: opacity; }
 .cr-result-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; max-width: 100%; }
 .cr-result-actions[inert], .cr-stop-action[inert] { visibility: hidden; display: none; }
-.cr-stop-action { position: absolute; left: 50%; translate: -50%; }
-.cr-stop-action.beside-result { left: auto; right: calc(100% + 8px); translate: none; }
+.cr-act.cr-stop-action { width: 264px; max-width: 100%; justify-content: center; white-space: normal; line-height: 1.15; }
 .editing .gs-actions { height: 0; overflow: hidden; }
 @keyframes cr-rise { from { opacity: 0; transform: translateY(8px); } }
 .cr-act { height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--color-border); background: var(--color-surface); display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; white-space: nowrap; transition: background var(--fast) var(--out), border-color var(--base), color var(--base), transform 80ms var(--out); }
@@ -885,10 +884,12 @@
 
 .cr-quality-scale { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:6px; align-items:center; }
 .cr-quality-scale input { grid-column:1/-1; width:100%; margin:0; height:20px; accent-color:var(--color-accent); cursor:pointer; }
-.cr-quality-scale button { min-height:26px; font-size:12px; color:var(--color-muted); overflow-wrap:anywhere; }
-.cr-quality-scale button:first-of-type { text-align:left; }
-.cr-quality-scale button:last-of-type { text-align:right; }
-.cr-quality-scale button:is(.on,:hover) { color:var(--color-accent); }
+.cr-quality-scale button { height: 20px; width: 24px; justify-self: center; display: flex; align-items: center; justify-content: center; color: var(--color-muted); }
+.cr-quality-scale button::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.cr-quality-scale button:first-of-type { justify-self: start; padding-right: 8px; }
+.cr-quality-scale button:last-of-type { justify-self: end; padding-left: 8px; }
+.cr-quality-scale button:is([aria-pressed=true],:hover) { color: var(--color-accent); }
+.cr-quality-scale button[aria-pressed=true]::after { outline: 1px solid currentColor; outline-offset: 2px; }
 .cr-models { container-type:inline-size; }
 @container (max-width: 318px) {
   .cr-models .cr-model.dl .cr-chip { font-size:0; gap:0; width:32px; justify-content:center; padding:0; }

@@ -8,7 +8,7 @@ export type ExtendAspect = (typeof EXTEND_ASPECTS)[number];
 export type Side = keyof Sides;
 export const SIDES: Side[] = ["left", "right", "top", "bottom"];
 export type Lineage = { parent: string | null; operation: string };
-export type Marks = { favorite: boolean; disliked: boolean };
+export type Marks = { favorite: boolean; disliked: boolean; kept?: boolean };
 export const NO_MARKS: Marks = { favorite: false, disliked: false };
 
 export type MainLabel = "go" | "again" | "enqueue" | "upscale" | "extend" | "vary" | "refine";

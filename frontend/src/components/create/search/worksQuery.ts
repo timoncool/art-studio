@@ -2,6 +2,9 @@ import type { WorkFacet, WorksFacets, WorksQuery } from "../../../lib/art";
 
 export type SearchState = {
   words: string;
+  review?: "kept" | "pending";
+  metricTag?: "dark" | "bright" | "monochrome" | "colorful";
+  promptTag?: string;
   color?: { hex: string; distance: number };
   promptExact?: string;
   rating: "any" | "liked" | "disliked";
@@ -11,6 +14,7 @@ export type SearchState = {
   scope: "project" | "all";
 } & (
   { sort: "recent"; randomSeed?: undefined }
+  | { sort: "score"; randomSeed?: undefined }
   | { sort: "detail"; randomSeed?: undefined }
   | { sort: "random"; randomSeed: number }
 );
@@ -44,7 +48,7 @@ export function chipsOf({ rating, models, operations, when, scope }: SearchState
 
 export const filterCount = (state: SearchState): number => chipsOf(state).length;
 export const isFiltered = (state: SearchState): boolean =>
-  state.color !== undefined || state.promptExact !== undefined || state.words.trim() !== "" || filterCount(state) > 0;
+  !!state.review || !!state.metricTag || !!state.promptTag || state.color !== undefined || state.promptExact !== undefined || state.words.trim() !== "" || filterCount(state) > 0;
 
 const DAYS_AGO = { today: 0, week: 6, month: 29 };
 
@@ -59,6 +63,14 @@ export function worksQuery(
   if (state.scope === "project" && projectId !== null) query.project = projectId;
   if (state.models.length) query.model = state.models;
   if (state.operations.length) query.operation = state.operations;
+  if (state.metricTag) query.metric_tag = state.metricTag;
+  if (state.promptTag) query.prompt_tag = state.promptTag;
+  if (state.rating === "any" && state.review === "kept") query.kept = true;
+  if (state.rating === "any" && state.review === "pending") {
+    query.favorite = false;
+    query.disliked = false;
+    query.kept = false;
+  }
   if (state.rating === "liked") query.favorite = true;
   if (state.rating === "disliked") query.disliked = true;
   if (state.when !== "all") {

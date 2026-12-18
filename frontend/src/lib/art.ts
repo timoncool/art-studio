@@ -131,20 +131,20 @@ export type Unit = { index: number; job_id: string; seed: number };
 export type Task = { id: string; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
   id: string; created_at: number; width: number; height: number; prompt: string; operation: string;
-  model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean;
+  model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean; kept?: boolean;
   /** The project the work was made in; absent for a work made outside one. */
   project?: string | null;
 };
 export type WorksQuery = {
   limit?: number; before?: number; task?: string; project?: string; q?: string; model?: string[];
-  operation?: string[]; favorite?: boolean; disliked?: boolean; since?: number; until?: number; facets?: true;
+  operation?: string[]; favorite?: boolean; disliked?: boolean; kept?: boolean; metric_tag?: string; prompt_tag?: string; since?: number; until?: number; facets?: true;
   syntax?: "expression";
   color?: string;
   color_distance?: number;
   prompt_exact?: string;
   seed?: string; size?: string;
   steps?: string; sampler?: string; cfg?: string;
-  sort?: "random" | "detail"; random_seed?: number; cursor?: string;
+  sort?: "random" | "detail" | "score"; random_seed?: number; cursor?: string;
 };
 export type WorkFacet<T> = { value: T; count: number };
 export type WorksFacets = {
@@ -166,11 +166,11 @@ let workMarkGeneration = 0;
 export const nextWorkMarkGeneration = () => ++workMarkGeneration;
 /** A whole work as its sidecar keeps it; the recipe is the prepared one, with every field the model needs filled. */
 export type Work = {
-  metrics?: {version:number; detail:number; brightness:number; saturation:number; tags: ("dark"|"bright"|"colorful"|"monochrome")[]};
+  metrics?: {version:number; score?:number; prompt_tags?:string[]; detail:number; brightness:number; saturation:number; tags: ("dark"|"bright"|"colorful"|"monochrome")[]};
   id: string; created_at: number; file: string; width: number; height: number; recipe: Recipe; prompt: string; operation: string;
   origin: { engine: string; engine_version: string; model: string; family: string; place: string; seed: number; settings: Record<string, unknown> };
   timings: { load_ms: number; steps_ms: number; decode_ms: number };
-  parent?: { work: string; relation: string }; task?: string; project?: string; favorite: boolean; disliked: boolean;
+  parent?: { work: string; relation: string }; task?: string; project?: string; favorite: boolean; disliked: boolean; kept?: boolean;
 };
 export type Size = { width: number; height: number };
 export type PreviewFrame = Size & { frame: number };
@@ -323,8 +323,8 @@ export const art = {
   work: (id: string, polled = false) => call<Work>(`/works/${encodeURIComponent(id)}`, polled ? POLLED : {}),
   deleteWork: (id: string, keepalive = false) => call<{ deleted: string }>(`/works/${encodeURIComponent(id)}`, { method: "DELETE", keepalive }),
   /** A like takes a dislike away and the other way round; the answer carries both marks as they now are. */
-  markWork: (id: string, marks: { favorite?: boolean; disliked?: boolean }) =>
-    call<{ favorite: boolean; disliked: boolean }>(`/works/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(marks) }),
+  markWork: (id: string, marks: { favorite?: boolean; disliked?: boolean; kept?: boolean }) =>
+    call<{ favorite: boolean; disliked: boolean; kept?: boolean }>(`/works/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(marks) }),
   cancelJob: (jobId: string) => post<unknown>(`/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
   queueTasks: () => call<{ tasks: QueueTask[]; queue: QueueState }>("/tasks"),
   queueTask: async (id: string): Promise<QueueTask | null> => {
@@ -344,6 +344,7 @@ export const art = {
   queueClearFinished: () => post<{ jobs: number; tasks: number }>("/jobs/clear", {}),
   queueCancel: () => post<{ waiting_cancelled: number; running_stopping: string[]; queue: QueueState }>("/queue/cancel", {}),
   queueSave: (path: string) => post<{ path: string; tasks: number }>("/queue/save", { path }),
+  restartTaskRuntime: (id: string, jobId: string) => post<{ reset: true }>(`/tasks/${encodeURIComponent(id)}/stop`, { when: "restart_runtime", job_id: jobId }),
   taskStop: (id: string, when: "after_current" | "now") => post<QueueTask & { stopped?: { running_finishing: string[] } }>(`/tasks/${encodeURIComponent(id)}/stop`, { when }),
   taskMove: (id: string, to: QueuePlace) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/move`, { to }),
   taskRemove: (id: string) => post<QueueTask>(`/tasks/${encodeURIComponent(id)}/remove`, {}),

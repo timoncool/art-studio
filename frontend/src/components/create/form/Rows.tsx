@@ -78,10 +78,12 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
             value={QUALITIES.indexOf(now ?? nearest)}
             onChange={event => chooseQuality(QUALITIES[Number(event.target.value)])} />
           {QUALITIES.map((quality) => (
-            <button key={quality} type="button" className={now === quality ? "on" : ""} aria-pressed={now === quality} title={numbers(quality)} onClick={() => chooseQuality(quality)}>{t(`create.form.quality.${quality}`)}</button>
+            <button key={quality} type="button" aria-pressed={now === quality}
+              aria-label={t(`create.form.quality.${quality}`)} title={`${t(`create.form.quality.${quality}`)} · ${numbers(quality)}`}
+              onClick={() => chooseQuality(quality)} />
           ))}
         </div>
-    <Row name={t("create.layer.quality")} summary={stepsText} changed={changed.some((field) => SETTING_FIELDS.includes(field))}>
+    <Row name={t("create.layer.quality")} summary={now ? `${t(`create.form.quality.${now}`)} · ${stepsText}` : stepsText} changed={changed.some((field) => SETTING_FIELDS.includes(field))}>
       <RangeField model={model} field="steps" label={t("create.steps")} hint={t("create.form.hint.steps", { value: model.defaults.steps })} min={1} max={Math.max(50, model.defaults.steps * 3)} step={1} />
       {fields.includes("guidance") && (
         <RangeField

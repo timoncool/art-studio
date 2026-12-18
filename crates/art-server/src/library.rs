@@ -84,6 +84,7 @@ pub(crate) struct Shown {
     pub(crate) work: Work,
     pub(crate) favorite: bool,
     pub(crate) disliked: bool,
+    pub(crate) kept: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -173,7 +174,7 @@ impl Library {
         let conn = guard.as_ref().expect("opened above");
         let settings = crate::engines::selection::load_selection(&crate::app::models_root(self.data.parent().unwrap_or(&self.data)));
         let work = Work {
-            metrics: if new.purpose.is_none() && settings["image_metrics"] == "on" {metrics::measure(&new.image)} else {None},
+            metrics: if new.purpose.is_none() && settings["image_metrics"] == "on" {metrics::measure(&new.image, &new.prompt)} else {None},
             id: uuid::Uuid::new_v4().simple().to_string(),
             created_at: crate::platform::time::unix_seconds(),
             file: self.next_file(&new.prompt, &new.image)?,
@@ -294,8 +295,8 @@ impl Library {
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
         let image = self.image_of(conn, id)?;
-        let (favorite, disliked) = index::marks(conn, id)?;
-        Ok(Shown { work: files::read_sidecar(&files::sidecar_of(&image))?, favorite, disliked })
+        let (favorite, disliked, kept) = index::marks(conn, id)?;
+        Ok(Shown { work: files::read_sidecar(&files::sidecar_of(&image))?, favorite, disliked, kept })
     }
 
     /// Keeps a picture handed to an operation: a mask, a painted-over copy.
@@ -310,11 +311,15 @@ impl Library {
 
     /// Marks a work as liked or disliked; a mark that is not given stays as it was.
     pub(crate) fn mark(&self, id: &str, favorite: Option<bool>, disliked: Option<bool>) -> Result<Shown, LibraryError> {
+        self.review(id, favorite, disliked, None)
+    }
+
+    pub(crate) fn review(&self, id: &str, favorite: Option<bool>, disliked: Option<bool>, kept: Option<bool>) -> Result<Shown, LibraryError> {
         {
             let guard = self.index()?;
             let conn = guard.as_ref().expect("opened above");
             index::file_of(conn, id)?.ok_or_else(|| LibraryError::NotFound(id.to_string()))?;
-            index::set_marks(conn, id, favorite, disliked)?;
+            index::set_marks(conn, id, favorite, disliked, kept)?;
         }
         self.get(id)
     }
@@ -1098,7 +1103,8 @@ pub(crate) mod tests {
         let backup = Connection::open_with_flags(data.join(format!("{}.schema-3.bak", index::FILE)), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(backup.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 3);
         assert_eq!(backup.query_row("SELECT COUNT(*) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 2);
-        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 10);
+        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 11);
+        assert_eq!(old.query_row("SELECT SUM(kept) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
         let legacy_digests: i64 = old.query_row("SELECT COUNT(exact_pixel_digest) FROM works", [], |row| row.get(0)).unwrap();
         assert_eq!(legacy_digests, 0);
     }

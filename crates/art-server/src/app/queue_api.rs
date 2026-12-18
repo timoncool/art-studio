@@ -125,6 +125,15 @@ pub(super) async fn task_get(State(st): State<AppState>, AxPath(id): AxPath<Stri
 }
 
 pub(super) async fn task_stop(State(st): State<AppState>, AxPath(id): AxPath<String>, Json(body): Json<Value>) -> Response {
+    if body["when"] == "restart_runtime" {
+        let Some(job) = body["job_id"].as_str().filter(|id| !id.trim().is_empty()) else {
+            return refuse(StatusCode::BAD_REQUEST, "bad_request", t!("queue-reset-job-required"));
+        };
+        if !st.jobs.restart_runtime(&id, job).await {
+            return refuse(StatusCode::CONFLICT, "runtime_reset_unavailable", t!("queue-reset-unavailable"));
+        }
+        return Json(json!({ "reset": true })).into_response();
+    }
     match stop_now(&body) {
         Ok(now) => answered(create::stop_task(&deps(&st), &id, now).await),
         Err(detail) => refuse(StatusCode::BAD_REQUEST, "bad_request", detail),

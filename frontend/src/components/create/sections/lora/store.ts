@@ -7,6 +7,7 @@ import { clampWeight, DEFAULT_WEIGHT, entryOf, fitOf, recommendedWeight, reconci
 
 const RECENT_KEY = "art-studio:lora-recent";
 const RECENT_KEPT = 12;
+const FAVORITE_KEY = "art-studio:lora-favorites";
 
 /** What a removal took out, with the place each entry had; what a model switch changed is told by the form's one notice. */
 export type Notice = { id: number; names: string[]; removed: { entry: Entry; index: number }[] };
@@ -21,6 +22,8 @@ type State = {
   error: string | null;
   notice: Notice | null;
   recent: string[];
+  favorites: string[];
+  toggleFavorite: (id: string) => void;
   picker: Picker;
   /** The model the stack was last put in line with: the form reloads its models list often, and a switch the person undid must stay undone. */
   modelKey: string | null;
@@ -54,7 +57,7 @@ const message = (problem: unknown) => (problem instanceof Error ? problem.messag
 const patch = (entries: Entry[], id: string, change: (entry: Entry) => Entry): Entry[] => entries.map((entry) => (entry.asset === id ? change(entry) : entry));
 
 export const useLora = create<State>((set, get) => ({
-  entries: [], assets: [], phase: "idle", error: null, notice: null, recent: [], picker: null, modelKey: null, bootError: null,
+  entries: [], assets: [], phase: "idle", error: null, notice: null, recent: [], favorites: [], picker: null, modelKey: null, bootError: null,
   load: async () => {
     if (reading) {
       askedAgain = true;
@@ -82,7 +85,23 @@ export const useLora = create<State>((set, get) => ({
       reading = false;
     }
   },
+  toggleFavorite: (id) => {
+    const before = get().favorites;
+    const favorites = before.includes(id) ? before.filter((one) => one !== id) : [...before, id];
+    try {
+      localStorage.setItem(FAVORITE_KEY, JSON.stringify(favorites));
+      set({ favorites });
+    } catch (problem) {
+      set({ bootError: message(problem) });
+    }
+  },
   loadRecent: () => {
+    try {
+      const ids: unknown = JSON.parse(localStorage.getItem(FAVORITE_KEY) ?? "[]");
+      if (Array.isArray(ids)) set({ favorites: ids.filter((id): id is string => typeof id === "string") });
+    } catch (problem) {
+      console.warn("[lora] favorites were not read:", problem);
+    }
     try {
       const kept: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
       if (Array.isArray(kept)) set({ recent: kept.filter((id): id is string => typeof id === "string").slice(0, RECENT_KEPT) });

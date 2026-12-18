@@ -1,4 +1,5 @@
 {
+  "libraryReview": {"kept": "Keep", "disliked": "Mark for removal", "favorite": "Best", "pending": "Not reviewed", "review": "Review", "score": "Technical score", "tags": "Image tags", "prompt": "Prompt tag", "all": "All", "restore": "Restore"},
   "media": {
     "metrics": "Image analysis",
     "metricsHint": "Measure detail, brightness and saturation locally for new works. Not an aesthetic rating.",
@@ -981,6 +982,16 @@
       "extend": "Extension"
     },
     "cancelled": "Stopped.",
+    "drawReference": "Sketch a reference",
+    "interrupt": {
+      "after": "Stop after this picture",
+      "cancel": "Cancel batch",
+      "now": "Finishing · Stop now",
+      "reset": "Stopping · Force engine reset",
+      "stopping": "Stopping…",
+      "resetting": "Resetting engine…",
+      "resetFailed": "Could not reset the engine. Try again."
+    },
     "useSize": "Create at {{width}} × {{height}}",
     "stop": "Stop",
     "upscale": "Enlarge",

@@ -1022,6 +1022,10 @@ mod tests {
         let model = Model::new(entry.id.clone(), entry.own_sets[0].clone());
         let request = art_engine_api::Request::new(model.set.family.clone(), art_engine_api::Operation::Create, "a red kite", 1024, 1024, 4, 7);
 
+        let auto = engines.plan(&model, &request).unwrap();
+        assert!(auto.problems.is_empty(), "automatic offload must not block generation");
+        // Check advice only when the user explicitly selected GPU-only placement.
+        crate::engines::selection::set_selection(&models_root, "memory_mode", "auto").unwrap();
         let mut advised = engines.plan(&model, &request).unwrap();
         let quant = smaller_quant_of(doc, listed, &disk, engines.card_for_choice(), engines.card_for_fit(), None, false);
         assert!(quant.as_ref().is_some_and(|quant| quant.installed), "{quant:?}");

@@ -1,4 +1,5 @@
 {
+  "libraryReview": {"kept": "保留", "disliked": "标记删除", "favorite": "精选", "pending": "未分类", "review": "筛选", "score": "技术评分", "tags": "图像标签", "prompt": "提示词标签", "all": "全部", "restore": "恢复"},
   "media": {
     "metrics": "图像分析",
     "metricsHint": "在本地分析新作品的细节、亮度和饱和度，不评价艺术价值。",
@@ -979,6 +980,16 @@
       "extend": "扩展"
     },
     "cancelled": "已停止。",
+    "drawReference": "绘制参考图",
+    "interrupt": {
+      "after": "本张完成后停止",
+      "cancel": "取消整批",
+      "now": "正在完成 · 立即停止",
+      "reset": "正在停止 · 强制重置引擎",
+      "stopping": "正在停止…",
+      "resetting": "正在重置引擎…",
+      "resetFailed": "无法重置引擎，请重试。"
+    },
     "useSize": "以 {{width}} × {{height}} 生成",
     "stop": "停止",
     "upscale": "放大",

@@ -41,6 +41,11 @@
 .lr-main { flex: 1; min-height: 0; display: flex; }
 .lr-results { flex: 1; min-width: 0; overflow-y: auto; padding: 16px; }
 .lr-grid { gap: 12px; }
+.lr-favorite-tile { position: relative; min-width: 0; }
+.lr-favorite-tile .lr-card { width: 100%; }
+.lr-favorite-tile > .cr-icon { position: absolute; top: 3px; right: 3px; z-index: 2; width: 24px; height: 24px; background: var(--color-overlay); }
+.lr-favorite-tile > [aria-pressed=true], .lr-favorites[aria-pressed=true] { color: var(--color-accent); }
+.lr-favorite-tile > [aria-pressed=true] svg, .lr-favorites[aria-pressed=true] svg { fill: currentColor; }
 .lr-group + .lr-group { margin-top: 16px; }
 .lr-group-title { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--color-muted); overflow-wrap: anywhere; }
 .lr-card.grey { opacity: 0.45; }

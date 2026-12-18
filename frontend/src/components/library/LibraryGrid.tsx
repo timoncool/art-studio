@@ -4,6 +4,9 @@ import { art, type WorkSummary } from "../../lib/art";
 import { interceptEscape } from "../../lib/escape";
 import { pageZoom } from "../../lib/uiScale";
 import { extendTo, NO_SELECTION, pick, selectAll, toggle, type Selection } from "../create/feedLogic";
+import { Check, Star, ArchiveX, Undo2 } from "lucide-react";
+import { useGalleryPeek } from "../create/GalleryPeek";
+import { useLibraryBatch } from "./librarySearch";
 import LibraryGrouped from "./LibraryGrouped";
 import { exactPromptStacks } from "./libraryGrouping";
 
@@ -166,6 +169,8 @@ export function HoverPicture({id,width,height,thumbWidth}: {id:string; width:num
 export default function LibraryGrid({
   works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, groupByDate = false, onFirstUp,
 }: LibraryGridProps) {
+  const { preview, events } = useGalleryPeek();
+  const batchBusy = useLibraryBatch(state => state.busy);
   const { t: translate } = useTranslation();
   const t = translate as typeof translate & ((key: StackKey, options: {
     defaultValue: string; count?: number; number?: string;
@@ -424,6 +429,7 @@ export default function LibraryGrid({
             <Fragment key={key}>
               {heading}
               <div className="lb-cell" role="listitem" data-grid-work={id} data-selected={checked}
+                {...events(work)}
                 onFocus={(event) => onCellFocus(event, key)}
                 onPointerDown={(event) => {
                   pointerStart.current = event.shiftKey ? { from: active?.work.id ?? null, ctrl: event.ctrlKey || event.metaKey } : null;
@@ -453,6 +459,17 @@ export default function LibraryGrid({
                       } else onSelection(toggle(selection, order, id));
                     }} />
                 </label>
+                <div className="lb-review">
+                  {(["disliked","kept","favorite"] as const).map(kind => {
+                    const Icon = kind === "favorite" ? Star : kind === "kept" ? Check : work.disliked ? Undo2 : ArchiveX;
+                    const label = kind === "disliked" && work.disliked ? translate("libraryReview.restore") : translate(`libraryReview.${kind}`);
+                    return <button key={kind} type="button" tabIndex={tabIndex} disabled={batchBusy !== null}
+                      title={label} aria-label={label} aria-pressed={!!work[kind]}
+                      onClick={() => void useLibraryBatch.getState().mark([work], kind)}>
+                      <Icon aria-hidden="true" size={16} />
+                    </button>;
+                  })}
+                </div>
                 {controls}
               </div>
             </Fragment>
@@ -463,6 +480,7 @@ export default function LibraryGrid({
 
   return (
     <>
+      {preview}
       <button type="button" className="cr-chip self-start" ref={toggleButton} aria-pressed={grouped}
         onClick={() => setGrouped((enabled) => !enabled)}>
         {t("library.stacks.toggle", { defaultValue: "Stack identical prompts" })}

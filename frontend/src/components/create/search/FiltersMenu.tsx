@@ -10,6 +10,7 @@ type SearchFilterGroupsProps = {
   modelName: (id: string) => string;
   operationName: (id: string) => string;
   mode: "menu" | "sidebar";
+  reviewControls?: boolean;
 };
 
 type Mode = SearchFilterGroupsProps["mode"];
@@ -67,7 +68,7 @@ const MODEL_LIMIT = 8;
 const RATINGS = [DEFAULTS.rating, "liked", "disliked"] as const;
 const DATES = [DEFAULTS.when, "today", "week", "month"] as const;
 
-export function SearchFilterGroups({ store, projectName, modelName, operationName, mode }: SearchFilterGroupsProps) {
+export function SearchFilterGroups({ store, projectName, modelName, operationName, mode, reviewControls }: SearchFilterGroupsProps) {
   const { t, i18n } = useTranslation();
   const state = store((current) => current.state);
   const facets = store((current) => current.facets);
@@ -103,10 +104,10 @@ export function SearchFilterGroups({ store, projectName, modelName, operationNam
 
   return (
     <>
-      <FilterGroup label={t("create.search.group.rating")} mode={mode} type="radio" format={format}
+      {!reviewControls && <FilterGroup label={t("create.search.group.rating")} mode={mode} type="radio" format={format}
         options={RATINGS.map((value) => ({
           value, label: t(`create.search.rating.${value}`), checked: state.rating === value, count: counts[value],
-        }))} onChoose={chooseRating} />
+        }))} onChoose={chooseRating} />}
       <FilterGroup label={t("create.search.group.model")} mode={mode} type="checkbox" format={format}
         options={visibleModels.map(({ value, count }) => ({
           value, label: modelName(value), checked: state.models.includes(value), count: facets ? count : null,

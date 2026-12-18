@@ -1,10 +1,10 @@
 import { useTranslation } from "react-i18next";
-import { Columns2, Expand, ImagePlus, Maximize2, Pencil, Square } from "lucide-react";
+import { Columns2, Expand, ImagePlus, Maximize2, Pencil, Power, Square, StepForward } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { Tip } from "../Hint";
 import { actionsFor, modelCan } from "./createLogic";
-import { replacementOf, useCreate, type TaskView, type UnitView } from "./createStore";
+import { replacementOf, stopLimit, useCreate, type TaskView, type UnitView } from "./createStore";
 import { useFeed } from "./feedStore";
 import { refineShown } from "./launchActions";
 import Lineage from "./Lineage";
@@ -46,7 +46,13 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
   const replacement = useCreate((s) => replacementOf(s, unit));
   const activity = replacement?.units.find((candidate) => candidate.status === "running") ?? replacement?.units[0] ?? unit;
   const activityTask = replacement ?? task;
-  const canStop = activity && activityTask && actionsFor(activity.status, !!activity.work, mode).includes("stop");
+  const local = useCreate((s) => s.models.some((card) => card.id === activityTask?.model && card.place === "local"));
+  const request = activity?.stopRequest?.job === activity?.jobId ? activity?.stopRequest : undefined;
+  const level = request?.level ?? 0;
+  const exhausted = !!activity && level >= stopLimit(activity, local);
+  const StopIcon = level === 0 ? StepForward : level === 1 ? Square : Power;
+  const label = exhausted ? (level === 3 ? "resetting" : "stopping") : level === 2 ? "reset" : level === 1 ? "now" : activity?.status === "queued" ? "cancel" : "after";
+  const canStop = activity?.jobId && activityTask && actionsFor(activity.status, !!activity.work, mode).includes("stop");
   const work = unit?.status === "done" ? unit.work : null;
   const currentWork = useCreate((s) => {
     const current = shownOf(s).unit;
@@ -76,9 +82,13 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
     <div className="cr-under">
       {work ? <Lineage work={work} /> : <div className="cr-steps" aria-hidden="true" />}
       <div className={`cr-actions${showResult || canStop ? " on" : ""}`}>
-        <button type="button" className={`cr-act cr-stop-action${showResult ? " beside-result" : ""}`}
-          inert={!canStop} disabled={!canStop}
-          onClick={() => { if (canStop) void stop(activityTask.id, activity.index); }}><Square size={15} />{t("create.stop")}</button>
+        <button type="button" className="cr-act cr-stop-action" key={activity?.jobId}
+          inert={!canStop} disabled={!canStop || exhausted} aria-live="polite"
+          onKeyDown={(event) => { if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault(); }}
+          onClick={() => { if (canStop && activity.jobId) void stop(activityTask.id, activity.jobId); }}>
+          <StopIcon size={15} />{t(`create.interrupt.${label}`)}
+        </button>
+        {canStop && request?.error && <span role="alert" className="cr-failure">{request.error}</span>}
         <div className="cr-result-actions" inert={!showResult} aria-hidden={!showResult}>
           {RESULT_STEPS.map(({ step, label, Icon }) => {
             const refusal: Words | null = canUseWork

@@ -6,6 +6,7 @@ license.workspace = true
 description = "Contract between Art Studio and an image engine: capability manifest, request, plan, run"
 
 [dependencies]
+serde_bytes = "0.11"
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

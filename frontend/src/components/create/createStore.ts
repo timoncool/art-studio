@@ -27,6 +27,7 @@ import type { UpscaleRequest, UpscaleRestore } from "../upscale/upscaleState";
 
 export type UnitView = {
   jobId: string | null;
+  stopRequest?: { job: string; level: number; error?: string };
   index: number;
   seed: number;
   status: "queued" | "running" | "done" | "error" | "cancelled";
@@ -68,7 +69,7 @@ export type PlanLine =
 
 type FormField = "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop" | "loopbackCount";
 export const MAX_LOOPBACK_COUNT = 64;
-type WorkMarks = Pick<WorkSummary, "id" | "favorite" | "disliked">;
+type WorkMarks = Pick<WorkSummary, "id" | "favorite" | "disliked" | "kept">;
 type MarkWrite = { pending: number; settled: number; overlap: boolean; reconciling: number | null };
 
 type State = {
@@ -181,7 +182,7 @@ type State = {
   recallUpscale: (restore: UpscaleRestore, read?: Work) => boolean;
   /** Gives the form one part of the settings a picture was made with; false when the picture has no such part. */
   recallWork: (work: Work, part: RecallPart) => boolean;
-  stop: (task: string, unit: number) => Promise<void>;
+  stop: (task: string, job: string) => Promise<void>;
   /** Queues a recipe as a task of its own; `expected` is the size of its pictures when the recipe does not name one. */
   enqueue: (recipe: Recipe, expected?: Size) => Promise<boolean>;
 };
@@ -191,6 +192,9 @@ export function replacementOf(state: Pick<State, "tasks" | "held" | "mode">, uni
   if (!held || mode || unit?.status !== "done" || unit.work !== held.work) return null;
   return state.tasks.find((task) => task.id === held.task) ?? null;
 }
+
+export const stopLimit = (unit: UnitView, local: boolean) => unit.status === "queued" ? 1 : local ? 3 : 2;
+const stopping = new Set<string>();
 
 const TASKS_OPEN_KEY = "art-studio:create-gallery-open";
 const savedTasksOpen = (): boolean => {
@@ -268,10 +272,10 @@ export const useCreate = create<State>((set, get) => {
     const reading = nextWorkMarkGeneration();
     const isCurrent = () => !write.pending && write.settled === settled && (latestMarkReads.get(id) ?? 0) < reading;
     try {
-      const { favorite, disliked } = await art.work(id, true);
+      const { favorite, disliked, kept } = await art.work(id, true);
       if (!isCurrent()) return;
       latestMarkReads.set(id, reading);
-      set((state) => ({ marks: { ...state.marks, [id]: { favorite, disliked } } }));
+      set((state) => ({ marks: { ...state.marks, [id]: { favorite, disliked, kept } } }));
     } catch (problem) {
       if (isCurrent()) {
         const like = i18n.t("create.feed.batchAction.like");
@@ -286,7 +290,7 @@ export const useCreate = create<State>((set, get) => {
 
   const marksFrom = (current: State["marks"], works: WorkMarks[], readGeneration?: number) => {
     const changed: [string, Marks][] = [];
-    for (const { id, favorite, disliked } of works) {
+    for (const { id, favorite, disliked, kept } of works) {
       const before = current[id];
       if (readGeneration === undefined) {
         if (before) continue;
@@ -300,8 +304,8 @@ export const useCreate = create<State>((set, get) => {
         }
         latestMarkReads.set(id, readGeneration);
       }
-      if (before?.favorite === favorite && before?.disliked === disliked) continue;
-      changed.push([id, { favorite, disliked }]);
+      if (before?.favorite === favorite && before?.disliked === disliked && before?.kept === kept) continue;
+      changed.push([id, { favorite, disliked, kept }]);
     }
     return changed.length ? { ...current, ...Object.fromEntries(changed) } : current;
   };
@@ -667,7 +671,7 @@ export const useCreate = create<State>((set, get) => {
     mark: async (work, kind) => {
       const before = get().marks[work] ?? NO_MARKS;
       const on = !before[kind];
-      const guess: Marks = kind === "favorite" ? { favorite: on, disliked: on ? false : before.disliked } : { favorite: on ? false : before.favorite, disliked: on };
+      const guess: Marks = { ...(on ? NO_MARKS : before), [kind]: on };
       const write = markWrites.get(work) ?? { pending: 0, settled: 0, overlap: false, reconciling: null };
       markWrites.set(work, write);
       write.pending += 1;
@@ -675,7 +679,7 @@ export const useCreate = create<State>((set, get) => {
       set((state) => ({ marks: { ...state.marks, [work]: guess } }));
       try {
         const shown = await art.markWork(work, { [kind]: on });
-        set((state) => ({ marks: { ...state.marks, [work]: { favorite: shown.favorite, disliked: shown.disliked } } }));
+        set((state) => ({ marks: { ...state.marks, [work]: { favorite: shown.favorite, disliked: shown.disliked, kept: shown.kept } } }));
       } catch (problem) {
         set((state) => ({ marks: { ...state.marks, [work]: before }, submitError: message(problem) }));
       } finally {
@@ -764,9 +768,48 @@ export const useCreate = create<State>((set, get) => {
       take(given, part === "all" || part === "noSeed" ? work.recipe : null);
       return true;
     },
-    stop: async (taskId, index) => {
-      const unit = get().tasks.find((task) => task.id === taskId)?.units.find((one) => one.index === index);
-      if (unit?.jobId) await art.cancelJob(unit.jobId);
+    stop: async (taskId, job) => {
+      const target = () => {
+        const state = get();
+        const shown = shownOf(state);
+        const held = replacementOf(state, shown.unit);
+        const task = held ?? shown.task;
+        const unit = held ? held.units.find((one) => one.status === "running") ?? held.units[0] : shown.unit;
+        if (task?.id !== taskId || unit?.jobId !== job || (unit.status !== "running" && unit.status !== "queued")) return null;
+        const local = state.models.some((model) => model.id === task.model && model.place === "local");
+        return { level: unit.stopRequest?.job === job ? unit.stopRequest.level : 0, limit: stopLimit(unit, local) };
+      };
+      const mark = (level: number, error?: string) => set(({ tasks }) => ({
+        tasks: tasks.map((task) => task.id !== taskId ? task : {
+          ...task, units: task.units.map((unit) => unit.jobId === job ? { ...unit, stopRequest: { job, level, error } } : unit),
+        }),
+      }));
+      const current = target();
+      if (!current || current.level >= current.limit) return;
+      if (get().loop) get().setForm({ loop: false });
+      mark(current.level + 1);
+      // One drain per job: clicks can advance the label before the previous HTTP reply.
+      if (stopping.has(job)) return;
+      stopping.add(job);
+      let sent = current.level;
+      try {
+        for (;;) {
+          const next = target();
+          if (!next || sent >= next.limit) return mark(sent);
+          if (sent >= next.level) return;
+          if (sent === 2) {
+            const reply = await art.restartTaskRuntime(taskId, job);
+            if (!reply.reset) throw new Error(i18n.t("create.interrupt.resetFailed"));
+          } else {
+            await art.taskStop(taskId, sent === 0 ? "after_current" : "now");
+          }
+          sent++;
+        }
+      } catch (problem) {
+        mark(sent, message(problem));
+      } finally {
+        stopping.delete(job);
+      }
     },
     enqueue: queue,
   };

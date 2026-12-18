@@ -117,6 +117,39 @@ fn convert_preserves_pixels_and_marks() {
 }
 
 #[test]
+#[ignore = "ART_BENCH_IMAGE points to a real master; run in release mode"]
+fn real_master_cost() {
+    let input = std::env::var_os("ART_BENCH_IMAGE").expect("ART_BENCH_IMAGE");
+    let original = super::open_picture(std::path::Path::new(&input)).unwrap();
+    let channels = original.color().channel_count();
+    let pixels = art_engine_api::Pixels::new(original.width(), original.height(), channels, original.into_bytes()).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::new(tmp.path().join("data"));
+    for ext in ["jph", "jxl", "webp"] {
+        crate::engines::selection::set_selection(&tmp.path().join("models"), "storage_format", ext).unwrap();
+        let mut new = super::tests::new_work("benchmark", 7);
+        new.image = pixels.clone();
+        let start = std::time::Instant::now();
+        let work = lib.add(new).unwrap();
+        let write = start.elapsed();
+        let path = lib.image(&work.id).unwrap();
+        assert!(work.file.ends_with(ext));
+        let start = std::time::Instant::now();
+        let file = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
+        let (decoded, params, record) = art_media::read_master(file, Some(&work.id)).unwrap();
+        let read = start.elapsed();
+        assert!(decoded == pixels, "{ext}: {}x{}x{} vs {}x{}x{}", decoded.width, decoded.height, decoded.channels, pixels.width, pixels.height, channels);
+        assert_eq!(record["recipe"], work.recipe);
+        assert!(params.contains("benchmark"));
+        let start = std::time::Instant::now();
+        let small = lib.preview_bytes(&work.id, 256).unwrap();
+        let grid = start.elapsed();
+        assert_eq!(image::load_from_memory(&small).unwrap().width(), 256);
+        eprintln!("{}x{}x{} {ext}: write {write:?}, read {read:?}, grid {grid:?}, {} bytes", pixels.width, pixels.height, channels, path.metadata().unwrap().len());
+    }
+}
+
+#[test]
 fn new_work_setting_and_mixed_thumbnails() {
     let tmp = tempfile::tempdir().unwrap();
     let lib = Library::new(tmp.path().join("data"));
@@ -128,7 +161,10 @@ fn new_work_setting_and_mixed_thumbnails() {
         assert!(work.file.ends_with(ext));
         works.push(work);
     }
+    drop(lib);
+    let lib = Library::new(tmp.path().join("data"));
     for work in works {
+        assert_eq!(lib.get(&work.id).unwrap().work.recipe, work.recipe);
         let one = lib.preview_bytes(&work.id, 8).unwrap();
         let two = lib.preview_bytes(&work.id, 8).unwrap();
         assert_eq!(one.as_ptr(), two.as_ptr());

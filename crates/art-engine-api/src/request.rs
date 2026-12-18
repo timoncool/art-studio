@@ -11,7 +11,7 @@ use crate::pixels::Pixels;
 ///
 /// `raw` carries the settings only this engine knows, by the keys of its [`crate::ParamSpec`]s: a recipe keeps
 /// both kinds, the normalised ones to search and move between models, the raw ones to repeat a picture exactly.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Request {
     pub family: String,
     pub operation: Operation,
@@ -111,7 +111,7 @@ pub enum Operation {
     Upscale,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Source {
     pub image: Pixels,
     /// 0 keeps the source, 1 ignores it.
@@ -119,7 +119,7 @@ pub struct Source {
 }
 
 /// One byte per pixel of the source: 255 is redrawn, 0 is kept.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Mask {
     pub image: Pixels,
 }
@@ -136,38 +136,38 @@ pub struct Mask {
 /// let request = Request::new("adapter-family", Operation::Fill, "garden", 64, 64, 4, 1);
 /// assert!(prompts(&request.region_conditions).is_empty());
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RegionCondition {
     pub mask: Mask,
     pub prompt: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SketchHint {
     /// RGB8 pixels aligned to the separate L8 fill mask.
     pub image: Option<Pixels>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Reference {
     pub image: Pixels,
     pub weight: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Control {
     pub kind: ControlKind,
     pub image: Pixels,
     pub strength: f32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lora {
     pub path: PathBuf,
     pub weight: f32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Upscale {
     pub factor: u32,
     /// The upscaler's weights; `None` asks for the engine's plain resampling.

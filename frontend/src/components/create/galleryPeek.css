@@ -1,0 +1,4 @@
+.gallery-peek { position: fixed; z-index: 80; pointer-events: none; padding: 8px; border-radius: 12px; background: var(--color-overlay); color: var(--color-text); box-shadow: var(--panel-shadow); border: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 6px; font-size: 12px; line-height: 1.4; overflow: hidden; }
+.gallery-peek img { object-fit: contain; width: 100%; max-height: 304px; min-height: 0; border-radius: 6px; }
+.gallery-peek div { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--color-muted); }
+.gallery-peek p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

@@ -286,7 +286,7 @@ pub(super) fn works_list_tool() -> Tool {
         schema: || object(json!({
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "page size, 60 by default" },
             "before": { "type": "integer", "description": "next value from the previous newest-first page" },
-            "sort": { "type": "string", "enum": ["random","detail"], "description": "seeded random order or descending local detail score; omit for newest first" },
+            "sort": { "type": "string", "enum": ["random","detail","score"], "description": "seeded random order, descending detail or technical score; omit for newest first" },
             "random_seed": { "type": "integer", "minimum": 0, "maximum": 4294967295u64, "description": "32-bit unsigned seed for sort=random; separate from the work's generation seed" },
             "cursor": { "type": "string", "description": "next_cursor from the previous random page, used with the same seed and filters" },
             "task": { "type": "string", "description": "works of this task id" },
@@ -298,6 +298,9 @@ pub(super) fn works_list_tool() -> Tool {
             "model": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these model ids; an array or a comma-separated string" },
             "operation": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these operations; an array or a comma-separated string" },
             "favorite": { "type": "boolean", "description": "true for favorites, false for works not marked favorite" },
+            "kept": { "type": "boolean", "description": "explicit keep mark; false for unkept" },
+            "metric_tag": { "type": "string", "description": "exact measured image tag: dark, bright, monochrome or colorful" },
+            "prompt_tag": { "type": "string", "description": "exact phrase tag extracted from the prompt" },
             "disliked": { "type": "boolean", "description": "true for dislikes, false for works not marked disliked" },
             "since": { "type": "integer", "minimum": 0, "description": "created at or after these Unix seconds" },
             "until": { "type": "integer", "minimum": 0, "description": "created at or before these Unix seconds" },
@@ -314,7 +317,10 @@ pub(super) fn works_list_tool() -> Tool {
         call: |args| {
             let mut pairs = works_list_query_pairs(args)?;
             pairs.extend(color_query_pairs(args)?);
-            for name in ["sort", "cursor"] {
+            if let Some(value) = args.get("kept") {
+                pairs.push(("kept", Some(if value.as_bool().ok_or("kept: expected boolean")? { "1" } else { "0" }.to_owned())));
+            }
+            for name in ["sort", "cursor", "metric_tag", "prompt_tag"] {
                 if args.get(name).is_some_and(|value| !value.is_string()) {
                     return Err(format!("{name}: expected text"));
                 }
@@ -768,11 +774,11 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "work_mark",
-            description: "Mark a work as the person would: favorite true likes it, disliked true dislikes it, false takes a mark away. A like takes a dislike away and the other way round. Answers the work with its marks.",
-            schema: || object(json!({ "id": { "type": "string", "description": "work id" }, "favorite": { "type": "boolean" }, "disliked": { "type": "boolean" } }), &["id"]),
+            description: "Mark a work as the person would: favorite true likes it, disliked true dislikes it, false takes a mark away. kept true keeps an image. Each mark clears the other two without deleting files. Answers the work with its marks.",
+            schema: || object(json!({ "id": { "type": "string", "description": "work id" }, "favorite": { "type": "boolean" }, "disliked": { "type": "boolean" }, "kept": { "type": "boolean" } }), &["id"]),
             call: |args| {
                 let mut marks = Map::new();
-                for key in ["favorite", "disliked"] {
+                for key in ["favorite", "disliked", "kept"] {
                     if let Some(on) = args.get(key).filter(|on| on.is_boolean()) {
                         marks.insert(key.into(), on.clone());
                     }

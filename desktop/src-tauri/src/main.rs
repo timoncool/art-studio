@@ -5,5 +5,6 @@
 // per-spawn-флагами — костыль, который не ловит спавны из зависимостей; одна консоль ловит всё.
 
 fn main() {
+    art_server::init_runtime_process();
     art_studio_desktop_lib::run();
 }

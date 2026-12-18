@@ -1,9 +1,10 @@
 /// A picture in memory: rows top to bottom, `channels` bytes per pixel (1 grey, 3 RGB, 4 RGBA).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Pixels {
     pub width: u32,
     pub height: u32,
     pub channels: u8,
+    #[serde(with = "serde_bytes")]
     pub data: Vec<u8>,
 }
 

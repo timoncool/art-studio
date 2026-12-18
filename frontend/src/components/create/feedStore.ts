@@ -246,7 +246,7 @@ export const useFeed = create<FeedState>((set, get) => {
           }
           useCreate.setState((state) => ({
             lineage: { ...state.lineage, [read.id]: { parent: read.parent?.work ?? null, operation: read.operation } },
-            marks: { ...state.marks, [read.id]: state.marks[read.id] ?? { favorite: read.favorite, disliked: read.disliked } },
+            marks: { ...state.marks, [read.id]: state.marks[read.id] ?? { favorite: read.favorite, disliked: read.disliked, kept: read.kept } },
           }));
         }
       } finally {

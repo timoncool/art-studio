@@ -147,6 +147,54 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "ART_BENCH_APNG points to an existing recording; CPU replay only"]
+    fn recording_replay_cost() {
+        use image::codecs::png::PngDecoder;
+        use std::time::Instant;
+        let source = std::fs::read(std::env::var_os("ART_BENCH_APNG").expect("ART_BENCH_APNG")).unwrap();
+        let frames = PngDecoder::new(std::io::Cursor::new(source)).unwrap().apng().unwrap().into_frames()
+            .map(|item| {
+                let image = item.unwrap().into_buffer();
+                art_engine_api::Pixels::new(image.width(), image.height(), 4, image.into_raw()).unwrap()
+            }).collect::<Vec<_>>();
+        assert!(frames.len() >= 2);
+        for record in [false, true, true, false] {
+            let mut clips = Vec::new();
+            let mut ingest = std::time::Duration::ZERO;
+            for _ in 0..10 {
+                let slot = super::super::Slot::default();
+                if record { slot.record((256 << 20) / 10); }
+                for image in &frames {
+                    let image = image.clone();
+                    let start = Instant::now();
+                    slot.put_owned(image).unwrap();
+                    ingest += start.elapsed();
+                }
+                let mut retained = slot.retained.lock().unwrap();
+                clips.extend(retained.recording.take());
+            }
+            eprintln!("record={record}, {} steps x10, ingest {ingest:?}, per step {:?}", frames.len(), ingest / (10 * frames.len() as u32));
+            let mut encode = std::time::Duration::ZERO;
+            let mut decode = std::time::Duration::ZERO;
+            let mut bytes = 0;
+            for clip in clips {
+                let retained = clip.frames.len();
+                let mut encoded = Vec::new();
+                let start = Instant::now();
+                clip.encode(&mut encoded).unwrap();
+                encode += start.elapsed();
+                bytes += encoded.len();
+                let start = Instant::now();
+                let count = PngDecoder::new(std::io::Cursor::new(encoded)).unwrap().apng().unwrap().into_frames()
+                    .map(|frame| frame.unwrap()).fold(0, |n, _| n + 1);
+                decode += start.elapsed();
+                assert_eq!(count, retained);
+            }
+            eprintln!("encode {encode:?}, decode {decode:?}, {bytes} bytes");
+        }
+    }
+
+    #[test]
     fn publishes_beside_a_saved_work_without_overwriting() {
         let root = tempfile::tempdir().unwrap();
         let library = Library::new(root.path().join("data"));

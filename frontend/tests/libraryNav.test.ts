@@ -277,12 +277,12 @@ describe("viewing work through gallery updates", () => {
       tile("a")!.focus();
       tile("a")!.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true }));
     });
-    await click(action("Like"));
-    expect(action("Like")?.getAttribute("aria-pressed")).toBe("mixed");
+    await click(action(en.libraryReview.favorite));
+    expect(action(en.libraryReview.favorite)?.getAttribute("aria-pressed")).toBe("mixed");
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("save the rating");
     await click(action("Try again"));
     expect(markWork.mock.calls).toEqual([["a", { favorite: true }], ["b", { favorite: true }], ["b", { favorite: true }]]);
-    expect(action("Like")?.getAttribute("aria-pressed")).toBe("true");
+    expect(action(en.libraryReview.favorite)?.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("offers downloaded images by MIME type and retries only the refused file", async () => {

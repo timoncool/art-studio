@@ -362,6 +362,7 @@ fn notify_completion(observer: Option<&CompletionObserver>, completion: &JobComp
 /// последнее событие, SSE-канал и запись стадии в job.json.
 pub struct JobCtl {
     cancel: AtomicBool,
+    runtime_reset: std::sync::Mutex<RuntimeReset>,
     /// What a failing body tells beside its message: a stable code and what the window can offer instead.
     failure: std::sync::Mutex<Option<Value>>,
     /// Called once when the job is cancelled: how a body that waits inside an engine learns of it at once.
@@ -392,6 +393,7 @@ impl JobCtl {
         let (tx, _rx) = broadcast::channel(256);
         JobCtl {
             cancel: AtomicBool::new(false),
+            runtime_reset: Default::default(),
             failure: std::sync::Mutex::new(None),
             on_cancel: std::sync::Mutex::new(Vec::new()),
             on_stall: std::sync::Mutex::new(None),
@@ -429,11 +431,16 @@ impl JobCtl {
     /// The watchdog's stop: the job is told to give up and ends as stalled, not as cancelled.
     fn stall(&self) {
         self.stalled.store(true, Ordering::SeqCst);
-        self.request_cancel();
+        self.signal_cancel();
     }
 
     /// Взвести отмену и убить дочерние процессы джобы.
     fn request_cancel(&self) {
+        self.runtime_reset.lock().unwrap_or_else(|p| p.into_inner()).requested = true;
+        self.signal_cancel();
+    }
+
+    fn signal_cancel(&self) {
         if !self.cancel.swap(true, Ordering::SeqCst) {
             for told in self.on_cancel.lock().unwrap_or_else(|p| p.into_inner()).iter() {
                 told();
@@ -622,6 +629,40 @@ pub fn fail_details(details: Value) {
     if let Some(ctl) = current() {
         *ctl.failure.lock().unwrap_or_else(|p| p.into_inner()) = Some(details);
     }
+}
+
+type ResetAction = Arc<dyn Fn() -> bool + Send + Sync>;
+
+#[derive(Default)]
+struct RuntimeReset {
+    action: Option<ResetAction>,
+    requested: bool,
+    fired: bool,
+}
+
+struct ResetGuard {
+    ctl: Option<Arc<JobCtl>>,
+    action: ResetAction,
+}
+
+impl Drop for ResetGuard {
+    fn drop(&mut self) {
+        let Some(ctl) = &self.ctl else { return };
+        let mut slot = ctl.runtime_reset.lock().unwrap_or_else(|p| p.into_inner());
+        if slot.action.as_ref().is_some_and(|action| Arc::ptr_eq(action, &self.action)) {
+            slot.action = None;
+        }
+    }
+}
+
+/// Only the current engine call owns the child. Never wait for it to exit in the callback.
+pub(crate) fn bind_runtime_reset(reset: impl Fn() -> bool + Send + Sync + 'static) -> impl Drop {
+    let ctl = current();
+    let action: ResetAction = Arc::new(reset);
+    if let Some(job) = &ctl {
+        job.runtime_reset.lock().unwrap_or_else(|p| p.into_inner()).action = Some(action.clone());
+    }
+    ResetGuard { ctl, action }
 }
 
 /// Calls `told` when the job of this thread is cancelled, at once if it already is. Outside a job it is never
@@ -1033,8 +1074,10 @@ impl JobQueue {
                     let mut g = worker_inner.lock().await;
                     g.running = None;
                     let failure = ctl.failure.lock().unwrap_or_else(|p| p.into_inner()).take();
-                    let exited = failure.as_ref().is_some_and(|details| details["code"] == ENGINE_PROCESS_EXITED);
-                    let stalled = res.is_err() && ctl.stalled() && !exited;
+                    // A deliberate child termination during load can surface as a broken pipe.
+                    let forced = ctl.runtime_reset.lock().unwrap_or_else(|p| p.into_inner()).fired;
+                    let exited = !forced && failure.as_ref().is_some_and(|details| details["code"] == ENGINE_PROCESS_EXITED);
+                    let stalled = res.is_err() && ctl.stalled() && !exited && !forced;
                     let cancelled = res.is_err() && ctl.is_cancelled() && !stalled && !exited;
                     if let Some(j) = g.jobs.get_mut(&job_id) {
                         j.finished_at = Some(now_ms());
@@ -1485,6 +1528,26 @@ impl JobQueue {
         let back: Vec<String> = back.into_iter().map(|(_, id)| id).collect();
         changed("restored", &back);
         Ok(back)
+    }
+
+    pub(crate) async fn restart_runtime(&self, task: &str, job_id: &str) -> bool {
+        let g = self.inner.lock().await;
+        let Some(job) = g.jobs.get(job_id) else { return false };
+        if g.running.as_deref() != Some(job_id) || job.status != JobStatus::Running || job.task.as_deref() != Some(task) || !job.ctl.is_cancelled() {
+            return false;
+        }
+        // Keep the binding locked through dispatch: the engine must not return the child to the pool meanwhile.
+        let mut slot = job.ctl.runtime_reset.lock().unwrap_or_else(|p| p.into_inner());
+        if !slot.requested || slot.fired {
+            return false;
+        }
+        let Some(reset) = slot.action.take() else { return false };
+        if !reset() {
+            slot.action = Some(reset);
+            return false;
+        }
+        slot.fired = true;
+        true
     }
 
     /// Stops what an order names: what waits is cancelled at once; the picture in hand either goes on to its end
@@ -1949,6 +2012,27 @@ mod tests {
         }
         until_status(&q, &other, "done").await;
         assert_eq!(q.stop(&Target::Task("t1".into()), false).await, Err(QueueError::Nothing));
+    }
+
+    #[tokio::test]
+    async fn a_finished_engine_call_cannot_be_reset_while_the_job_is_still_running() {
+        let q = JobQueue::new();
+        let (finished, ready) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let body: JobFn = Box::new(move |_| {
+            drop(bind_runtime_reset(|| panic!("stale engine call")));
+            finished.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
+            Err(CANCELLED.to_string())
+        });
+        let id = q.enqueue(JobMeta::new(JobKind::Image, None).with_task("t"), body).await.unwrap();
+        ready.await.unwrap();
+        let other = q.enqueue(JobMeta::new(JobKind::Image, None).with_task("other"), Box::new(|_| Ok(json!(1)))).await.unwrap();
+        q.stop(&Target::Task("t".into()), true).await.unwrap();
+        assert!(!q.restart_runtime("t", &id).await);
+        release.send(()).unwrap();
+        until_status(&q, &other, "done").await;
+        assert!(!q.restart_runtime("t", &id).await);
     }
 
     #[tokio::test]

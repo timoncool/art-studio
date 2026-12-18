@@ -6,6 +6,7 @@ license.workspace = true
 description = "The axum service of Art Studio: creating and editing images, the library, models, the queue and MCP"
 
 [dependencies]
+rmp-serde = "1.3"
 art-media = { path = "../art-media" }
 art-engine-api = { path = "../art-engine-api" }
 art-engine-cloud = { path = "../art-engine-cloud" }

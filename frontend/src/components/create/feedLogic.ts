@@ -280,7 +280,7 @@ export const sizeOfWork = (work: Work): Size => ({ width: work.width, height: wo
 /** The line of the feed for a work read whole, for a work the feed has not loaded. */
 export const summaryOf = (work: Work): WorkSummary => ({
   id: work.id, created_at: work.created_at, width: work.width, height: work.height, prompt: work.prompt, operation: work.operation as WorkSummary["operation"],
-  model: work.recipe.model, seed: work.origin.seed, parent: work.parent?.work ?? null, task: work.task ?? null, favorite: work.favorite, disliked: work.disliked,
+  model: work.recipe.model, seed: work.origin.seed, parent: work.parent?.work ?? null, task: work.task ?? null, favorite: work.favorite, disliked: work.disliked, kept: work.kept,
 });
 
 /** Puts the units of tasks read from works into the tasks the feed has: a known task takes the pictures it lacks, an unknown one is added behind. */

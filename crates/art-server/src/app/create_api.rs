@@ -445,6 +445,9 @@ fn parse_works_query(
         operation: list("operation")?,
         favorite: flag("favorite")?,
         disliked: flag("disliked")?,
+        kept: flag("kept")?,
+        metric_tag: id("metric_tag")?,
+        prompt_tag: id("prompt_tag")?.map(|tag|tag.to_lowercase()),
         since,
         until,
         seed,
@@ -500,17 +503,18 @@ fn works_page_query(asked: &[(String, String)]) -> Result<(library::Query, bool,
 }
 
 pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<Vec<(String, String)>>) -> Response {
-    if asked.iter().any(|(k,v)|k=="sort" && v=="detail"){
+    if asked.iter().any(|(k,v)|k=="sort" && (v=="detail" || v=="score")){
         let order = match single_works_parameter(&asked,"sort") {Ok(o)=>o,Err(e)=>return e.into_response()};
-        if order!=Some("detail") || asked.iter().any(|(k,_)|k=="random_seed"||k=="before"){return bad_works_parameter("sort","detail with cursor only").into_response();}
+        let sort = if order == Some("score") { library::SortOrder::Score } else { library::SortOrder::Detail };
+        if asked.iter().any(|(k,_)|k=="random_seed"||k=="before"){return bad_works_parameter("sort","detail or score with cursor only").into_response();}
         let cursor=match single_works_parameter(&asked,"cursor"){Ok(v)=>v.map(str::to_owned),Err(e)=>return e.into_response()};
         let clean:Vec<_>=asked.into_iter().filter(|(k,_)|k!="sort"&&k!="cursor").collect();
         let (query,facets)=match works_query(&clean){Ok(q)=>q,Err(e)=>return e.into_response()};
         let lib=state.library.clone();
-        return match joined(tokio::task::spawn_blocking(move||lib.list_sorted(&query,library::SortOrder::Detail,cursor.as_deref())).await){
+        return match joined(tokio::task::spawn_blocking(move||lib.list_sorted(&query,sort,cursor.as_deref())).await){
             Ok(Ok(mut page))=>{if !facets {page.facets=None;} Json(page).into_response()},
             Ok(Err(library::DatePagingError::Library(e)))=>lost(e),
-            Ok(Err(_))=>bad_works_parameter("cursor","detail cursor for this query").into_response(),
+            Ok(Err(_))=>bad_works_parameter("cursor","matching sort cursor for this query").into_response(),
             Err(resp)=>resp
         }
     }
@@ -562,7 +566,14 @@ pub(super) async fn work_mark(State(state): State<AppState>, AxPath(id): AxPath<
     };
     let library = state.library.clone();
     let marked = id.clone();
-    match joined(tokio::task::spawn_blocking(move || library.mark(&marked, favorite, disliked)).await) {
+    let kept = match flag("kept") { Ok(value) => value, Err(fail) => return fail.into_response() };
+    if kept == Some(true) && (favorite == Some(true) || disliked == Some(true)) {
+        return bad_works_parameter("kept", "only one active mark").into_response();
+    }
+    match joined(tokio::task::spawn_blocking(move || match kept {
+        Some(on) => library.review(&marked, favorite, disliked, Some(on)),
+        None => library.mark(&marked, favorite, disliked),
+    }).await) {
         Ok(Ok(shown)) => {
             super::publish(json!({ "changed": "works", "work": id, "marked": true }));
             Json(shown).into_response()
@@ -809,8 +820,22 @@ mod preview_http_tests {
         let url = format!("/works/{id}/progress");
         get(&app, &url, StatusCode::NOT_FOUND).await;
         let legacy = image.with_extension(format!("progress-{id}.gif"));
-        std::fs::write(&legacy, b"GIF89a").unwrap();
-        assert_eq!(get(&app, &url, StatusCode::OK).await.headers()[header::CONTENT_TYPE], "image/gif");
+        let mut gif = Vec::new();
+        {
+            let mut encoder = image::codecs::gif::GifEncoder::new(&mut gif);
+            for red in [16, 192] {
+                let pixels = image::RgbaImage::from_pixel(2, 1, image::Rgba([red, 32, 64, 255]));
+                encoder.encode_frame(image::Frame::new(pixels)).unwrap();
+            }
+        }
+        std::fs::write(&legacy, &gif).unwrap();
+        for route in [url.clone(), format!("{url}.gif")] {
+            let res = get(&app, &route, StatusCode::OK).await;
+            assert_eq!(res.headers()[header::CONTENT_TYPE], "image/gif");
+            assert_eq!(to_bytes(res.into_body(), usize::MAX).await.unwrap().as_ref(), gif);
+        }
+        get(&app, &format!("{url}.webp"), StatusCode::NOT_FOUND).await;
+        assert_eq!(std::fs::read(&legacy).unwrap(), gif);
         let path = image.with_extension(format!("progress-{id}.apng"));
         let mut data = Vec::new();
         art_media::write_progress(&mut data, 2, 1, 4, [[1,2,3,0,4,5,6,127], [2,3,4,5,6,7,8,9]].into_iter()).unwrap();
@@ -818,6 +843,30 @@ mod preview_http_tests {
         let res = get(&app, &url, StatusCode::OK).await;
         assert_eq!(res.headers()[header::CONTENT_TYPE], "image/apng");
         assert_eq!(to_bytes(res.into_body(), usize::MAX).await.unwrap().as_ref(), data);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ffmpeg with libwebp_anim and libx264"]
+    async fn exports_apng_as_gif_webp_and_mp4() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let id = state.library.add(crate::library::tests::new_work("steps", 1)).unwrap().id;
+        let path = state.library.image(&id).unwrap().with_extension(format!("progress-{id}.apng"));
+        let mut data = Vec::new();
+        art_media::write_progress(&mut data, 33, 17, 4, [16, 96, 240].into_iter().map(|v| [v, 32, 64, 255].repeat(33*17))).unwrap();
+        std::fs::write(&path, &data).unwrap();
+        let app = crate::build_router(state);
+        for (ext, mime) in [("gif", "image/gif"), ("webp", "image/webp"), ("mp4", "video/mp4")] {
+            let res = get(&app, &format!("/works/{id}/progress.{ext}"), StatusCode::OK).await;
+            assert_eq!(res.headers()[header::CONTENT_TYPE], mime);
+            let bytes = to_bytes(res.into_body(), 1 << 20).await.unwrap();
+            match ext {
+                "gif" => assert!(bytes.starts_with(b"GIF89a") && bytes.ends_with(&[0x3b])),
+                "webp" => assert!(&bytes[8..12] == b"WEBP" && bytes.windows(4).filter(|w| *w == b"ANMF").count() == 3),
+                _ => assert!(&bytes[4..8] == b"ftyp" && bytes.windows(4).any(|w| w == b"mdat")),
+            }
+            assert_eq!(std::fs::read(&path).unwrap(), data);
+        }
     }
 
     #[tokio::test]
@@ -975,7 +1024,16 @@ mod library_tests {
         assert!(reader.info().utf8_text.is_empty());
         assert!(reader.info().uncompressed_latin1_text.is_empty());
         assert!(reader.info().compressed_latin1_text.is_empty());
-        for suffix in ["", "?with_params=true"] {
+        let png = get(format!("{url}?format=png&with_params=true")).await.unwrap();
+        let png = axum::body::to_bytes(png.into_body(), 1 << 20).await.unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+        reader.finish().unwrap();
+        let chunks = &reader.info().utf8_text;
+        let parameters = chunks.iter().find(|chunk| chunk.keyword == "parameters").unwrap();
+        assert!(parameters.get_text().unwrap().contains("private prompt"));
+        let record = chunks.iter().find(|chunk| chunk.keyword == "art-studio").unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&record.get_text().unwrap()).unwrap()["recipe"], work.recipe);
+        for suffix in ["", "?with_params=true", "?original=true"] {
             let recorded = get(format!("{url}{suffix}")).await.unwrap();
             assert_eq!(recorded.status(), StatusCode::OK);
             assert_eq!(axum::body::to_bytes(recorded.into_body(), 64 * 1024).await.unwrap().as_ref(), original.as_slice());
