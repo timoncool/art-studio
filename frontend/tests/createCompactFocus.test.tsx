@@ -469,6 +469,9 @@ it("keeps separate batch inputs, shows their product and disables parallel runs 
   act(() => useReferences.setState({ slots: [] }));
   const gpu = { ...model, id: "gpu", caps: { ...model.caps, batch_size: 16 } };
   act(() => useCreate.setState({ models: [model, gpu], modelId: gpu.id, panelOpen: true, count: 1, batchSize: 1 }));
+  expect(host.querySelector(".cr-parallel")).toBeNull();
+  act(() => host.querySelector<HTMLButtonElement>(".cr-adv-toggle")!.click());
+  expect(element(".cr-parallel .cr-note").textContent).toContain("1");
   const [count, size] = host.querySelectorAll<HTMLSelectElement>(".cr-batch-fields select");
   const change = (field: HTMLSelectElement, value: string) => act(() => {
     field.value = value;
@@ -488,19 +491,19 @@ it("keeps separate batch inputs, shows their product and disables parallel runs 
   expect(element(".cr-batch-total").textContent).toContain("64");
   expect(useCreate.getState()).toMatchObject({ count: 16, batchSize: 4, loop: false });
   act(() => useCreate.setState({ modelId: model.id }));
-  expect(size.disabled).toBe(true);
-  expect(size.value).toBe("1");
-  expect(element(".cr-batch-total").textContent).toContain("16");
+  expect(host.querySelector(".cr-parallel")).toBeNull();
+  expect(host.querySelector(".cr-batch-total")).toBeNull();
   act(() => useCreate.setState({ modelId: gpu.id }));
   expect(size.value).toBe("4");
-  change(size, "auto");
+  const restored = host.querySelector<HTMLSelectElement>(".cr-parallel select")!;
+  change(restored, "auto");
   expect(count.options).toHaveLength(64);
   expect(element(".cr-batch-total").textContent).toContain("16");
   expect(useCreate.getState().batchSize).toBe("auto");
   act(() => useCreate.setState({ plan: { state: "ok", fit: "fits", seconds: 4, otherStart: false,
     width: 768, height: 512, problems: [], autoBatch: { reason: "selected", batch_count: 4, batch_size: 4 } } }));
-  expect(size.selectedOptions[0].text).toContain("4×4");
-  change(size, "1");
+  expect(restored.selectedOptions[0].text).toContain("4×4");
+  change(restored, "1");
   expect(useCreate.getState().batchSize).toBe(1);
 });
 

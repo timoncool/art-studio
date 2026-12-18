@@ -1,5 +1,7 @@
 {
   "batching": {
+    "parallel": "Taille du lot",
+    "advice": "Gardez la valeur 1. Générer les images une par une est généralement plus rapide.",
     "sending": "Ajout à la file…",
     "pictures": "Images",
     "autoHint": "Choisissez le nombre total d’images. Le mode automatique ajuste le lot selon les mesures de vitesse et de mémoire. Sans mesures, il génère une image à la fois.",

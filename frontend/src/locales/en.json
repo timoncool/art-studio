@@ -1,5 +1,7 @@
 {
   "batching": {
+    "parallel": "Batch size",
+    "advice": "Leave this at 1. Generating one picture at a time is usually faster than generating several at once.",
     "sending": "Adding to the queue…",
     "pictures": "Pictures",
     "autoHint": "Choose the total number of pictures. Auto uses measured speed and memory to choose the batch size. Without measurements it runs one at a time.",

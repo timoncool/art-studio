@@ -1,5 +1,7 @@
 {
   "batching": {
+    "parallel": "Tamanho do lote",
+    "advice": "Mantenha o valor 1. Gerar uma imagem por vez costuma ser mais rápido.",
     "sending": "Adicionando à fila…",
     "pictures": "Imagens",
     "autoHint": "Escolha o total de imagens. O modo automático ajusta o lote conforme as medições de velocidade e memória. Sem medições, gera uma de cada vez.",

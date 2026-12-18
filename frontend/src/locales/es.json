@@ -1,5 +1,7 @@
 {
   "batching": {
+    "parallel": "Tamaño del lote",
+    "advice": "Deja el valor en 1. Generar las imágenes de una en una suele ser más rápido.",
     "sending": "Añadiendo a la cola…",
     "pictures": "Imágenes",
     "autoHint": "Elige el número total de imágenes. El modo automático ajusta el lote según las mediciones de velocidad y memoria. Sin mediciones, genera una a la vez.",

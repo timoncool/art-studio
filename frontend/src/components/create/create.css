@@ -289,7 +289,8 @@
 .cr-wide { width: 100%; justify-content: space-between; }
 .cr-size-count { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
 .cr-batch-total { line-height:24px; font-size:12px; color:var(--color-muted); }
-.cr-batch-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.cr-batch-fields { display:grid; gap:6px; }
+.cr-parallel { padding-block:10px; }
 .cr-batch-fields label { display:flex; flex-direction:column; justify-content:end; gap:4px; }
 .cr-batch-fields select { width:100%; cursor:pointer; }
 .cr-batch-fields select:disabled { opacity:.65; cursor:not-allowed; }

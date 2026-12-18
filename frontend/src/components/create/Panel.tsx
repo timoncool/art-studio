@@ -211,25 +211,17 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
         <div className="cr-size-block">
           <div className="cr-size-count">
             <div className="cr-label gr-label">{t("create.size")}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
-            <output className="cr-batch-total mono">{t("batching.total", { total })}</output>
+            {(batchSize > 1 || automatic) && <output className="cr-batch-total mono">{automatic && t("settings.auto") + " · "}{t("batching.total", { total })}</output>}
           </div>
           {model && <SizeMenu key={model.id} model={model} open={sizesOpen} toggle={() => setSizesOpen(!sizesOpen)} />}
-          <div className="cr-batch-fields" title={batchHint}>
+          <div className="cr-batch-fields">
             <label>
-              <span className="cr-label">{t(automatic ? "batching.pictures" : "batching.count")}</span>
+              <span className="cr-label">{t(batchSize === 1 ? "batching.pictures" : "batching.count")}</span>
               <select className="cr-input mono" value={count} onChange={e => set({ count: Number(e.currentTarget.value) })}>
                 {Array.from({ length: maxCount }, (_, i) => <option key={i}>{i + 1}</option>)}
               </select>
             </label>
-            <label>
-              <span className="cr-label">{t("batching.size")}</span>
-              <select className="cr-input mono" value={automatic ? "auto" : batchSize} disabled={limit <= 1} aria-description={batchHint}
-                onChange={e => setForm({ batchSize: e.currentTarget.value === "auto" ? "auto" : Number(e.currentTarget.value) })}>
-                {limit > 1 && <option value="auto">{autoPlan
-                  ? `${t("settings.auto")} · ${autoPlan.batch_count}×${autoPlan.batch_size}` : t("settings.auto")}</option>}
-                {Array.from({ length: limit }, (_, i) => <option key={i} disabled={(i + 1) * count > MAX_COUNT}>{i + 1}</option>)}
-              </select>
-            </label>
+
           </div>
         </div>
         <div className="cr-layers">
@@ -247,6 +239,20 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
                 {advancedSections.map((section) => <SectionRow key={section.id} section={section} model={model} />)}
                 <SeedRow onResize={() => setSizesOpen(true)} />
                 <AdvancedRow model={model} />
+                {limit > 1 && (
+                  <div className="cr-batch-fields cr-parallel">
+                    <label>
+                      <span className="cr-label">{t("batching.parallel")}</span>
+                      <select className="cr-input mono" value={automatic ? "auto" : batchSize} disabled={limit <= 1} aria-description={batchHint}
+                        onChange={e => setForm({ batchSize: e.currentTarget.value === "auto" ? "auto" : Number(e.currentTarget.value) })}>
+                        {limit > 1 && <option value="auto">{autoPlan
+                          ? `${t("settings.auto")} · ${autoPlan.batch_count}×${autoPlan.batch_size}` : t("settings.auto")}</option>}
+                        {Array.from({ length: limit }, (_, i) => <option key={i} disabled={(i + 1) * count > MAX_COUNT}>{i + 1}</option>)}
+                      </select>
+                    </label>
+                    <p className="cr-note">{t("batching.advice")}</p>
+                  </div>
+                )}
                 <LoopRow />
               </div>
             )}
