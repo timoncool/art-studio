@@ -116,6 +116,34 @@ async fn canvas_extend_replays_the_uploaded_rgba_and_refuses_ambiguous_or_dead_r
     let original = get(&router, &parent_file).await;
     let original_receipt = get_json(&router, &format!("/works/{parent}")).await;
 
+    assert!(initial_task["project"].is_null());
+    assert!(original_receipt["project"].is_null());
+    let library = get_json(&router, "/works?limit=10").await;
+    assert_eq!(library["works"][0]["id"], parent);
+    assert_eq!(library["works"][0]["task"], initial_task["id"]);
+    let mcp = post(
+        &router,
+        "/mcp",
+        &json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"work_get","arguments":{"id":parent}}}),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(
+        mcp["result"]["structuredContent"]["recipe"], original_receipt["recipe"],
+        "{mcp}"
+    );
+    post(
+        &router,
+        "/assistant/history",
+        &json!({
+            "action":"append","revision":0,"work_id":parent,
+            "question":"Which image?","answer":"The original coast."
+        }),
+        StatusCode::OK,
+    )
+    .await;
+
     let source = RgbaImage::from_fn(640, 480, |x, y| {
         Rgba([x as u8, y as u8, 171, [0, 85, 255][((x + y) % 3) as usize]])
     });
@@ -156,6 +184,16 @@ async fn canvas_extend_replays_the_uploaded_rgba_and_refuses_ambiguous_or_dead_r
     // Rebuild the application state against the same data after the original task is complete.
     drop(router);
     let router = build_router(AppState::new(root.path()));
+    let discussion = post(
+        &router,
+        "/assistant/history",
+        &json!({
+            "action":"read","work_id":parent
+        }),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(discussion["pairs"][0]["answer"], "The original coast.");
     let history = get_json(&router, &task_path).await;
     assert_eq!(history["recipe"]["source"], kept_source);
     assert_eq!(history["units"][0]["work"], first_done["result"]["work"]);
@@ -171,6 +209,17 @@ async fn canvas_extend_replays_the_uploaded_rgba_and_refuses_ambiguous_or_dead_r
         assert_ne!(work, parent);
         let receipt = get_json(&router, &format!("/works/{work}")).await;
         assert_eq!(receipt["recipe"]["source"], kept_source);
+        assert!(receipt["project"].is_null());
+        let child = post(
+            &router,
+            "/assistant/history",
+            &json!({
+                "action":"read","work_id":work
+            }),
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(child["pairs"], json!([]));
         assert_eq!(
             receipt["parent"],
             json!({ "work": parent, "relation": "extend" })
