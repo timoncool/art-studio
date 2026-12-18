@@ -1263,6 +1263,181 @@
       "bytes": 253806246,
       "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
       "dest": "models/image/qwen_image_vae.safetensors"
+    },
+    {
+      "dest": "models/image/ideogram_4.6-Q4_K_M.gguf",
+      "bytes": 5808999520,
+      "sha256": "9eab2ae11245f83db74bae76af1a6fae24d68f5de6fdcfb90ff8bd84a4323f0e",
+      "url": "https://huggingface.co/leejet/Ideogram-4.6-dev-GGUF/resolve/b04f25e3dbe125cfbcd83d4eeea372eef9ebd70b/ideogram_4.6-Q4_K_M.gguf",
+      "id": "image-ideogram46-dev-q4_k_m",
+      "name": "Ideogram 4.6 dev Q4_K_M",
+      "role": "diffusion",
+      "quant": "Q4_K_M"
+    }
+  ],
+  "sets": [
+    {
+      "id": "qwen-image-21",
+      "name": "Qwen-Image 2.1",
+      "role": "main",
+      "families": [
+        "qwen-image-21-turbo",
+        "qwen-image-21",
+        "qwen-image-21-uncensored"
+      ],
+      "for_gb": {
+        "from": 12,
+        "with_swap_from": 8
+      },
+      "recommend_from_gb": 12
+    },
+    {
+      "id": "flux3-klein",
+      "name": "FLUX.3 Image Klein",
+      "role": "light",
+      "families": [
+        "flux3-klein"
+      ],
+      "for_gb": {
+        "from": 8,
+        "with_swap_from": 4
+      },
+      "recommend_from_gb": 0
+    },
+    {
+      "id": "z-image-turbo",
+      "name": "Z-Image Turbo",
+      "role": "photo",
+      "families": [
+        "z-image-turbo",
+        "z-image-turbo-nsfw"
+      ],
+      "for_gb": {
+        "from": 8,
+        "with_swap_from": 6
+      }
+    },
+    {
+      "id": "moss-image-sft",
+      "name": "MOSS Image SFT",
+      "role": "main",
+      "families": [
+        "moss-image-sft"
+      ],
+      "for_gb": {
+        "from": 8,
+        "with_swap_from": 6
+      }
+    },
+    {
+      "id": "iris-3b",
+      "name": "Iris 3B",
+      "role": "light",
+      "families": [
+        "iris-3b",
+        "sakura-iris-3b-uncensored"
+      ],
+      "for_gb": {
+        "from": 4,
+        "with_swap_from": 4
+      }
+    },
+    {
+      "id": "p-h3-image",
+      "name": "P-H3-Image",
+      "role": "top",
+      "families": [
+        "p-h3-image"
+      ],
+      "for_gb": {
+        "from": 16,
+        "with_swap_from": 12
+      }
+    },
+    {
+      "id": "minimax-h3-image",
+      "name": "MiniMax H3-Image",
+      "role": "top",
+      "families": [
+        "minimax-h3-image"
+      ],
+      "for_gb": {
+        "from": 24,
+        "with_swap_from": 16
+      }
+    },
+    {
+      "id": "ming-image",
+      "name": "Ming-Image 0.2 Design",
+      "role": "text",
+      "families": [
+        "ming-image"
+      ],
+      "for_gb": {
+        "from": 16,
+        "with_swap_from": 12
+      }
+    },
+    {
+      "id": "ideogram4",
+      "name": "Ideogram 4.0",
+      "role": "text",
+      "families": [
+        "ideogram4"
+      ],
+      "for_gb": {
+        "from": 12,
+        "with_swap_from": 12
+      }
+    },
+    {
+      "id": "fibo2-dev",
+      "name": "Fibo 2.0",
+      "role": "composition",
+      "families": [
+        "fibo2-dev",
+        "fibo2-edit-turbo"
+      ],
+      "for_gb": {
+        "from": 12,
+        "with_swap_from": 8
+      }
+    },
+    {
+      "id": "krea2-turbo",
+      "name": "Krea 2 Turbo",
+      "role": "photo",
+      "families": [
+        "krea2-turbo"
+      ],
+      "for_gb": {
+        "from": 12,
+        "with_swap_from": 12
+      }
+    },
+    {
+      "id": "nucleus-image",
+      "name": "Nucleus-Image (Sparse MoE)",
+      "role": "top",
+      "families": [
+        "nucleus-image"
+      ],
+      "for_gb": {
+        "from": 16,
+        "with_swap_from": 12
+      }
+    },
+    {
+      "id": "ideogram4-6",
+      "name": "Ideogram 4.6 dev",
+      "role": "text",
+      "families": [
+        "ideogram4-6"
+      ],
+      "for_gb": {
+        "with_swap_from": 12,
+        "from": 16
+      }
     }
   ],
   "families": [
@@ -1293,7 +1468,7 @@
       ],
       "defaults": {
         "steps": 8,
-        "guidance": 1,
+        "guidance": 1.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -1444,7 +1619,7 @@
             "width": 1024,
             "height": 1024,
             "custom_sigmas": [
-              1,
+              1.0,
               0.978453,
               0.95418,
               0.926626,
@@ -1452,7 +1627,7 @@
               0.845148,
               0.704534,
               0.414568,
-              0
+              0.0
             ]
           },
           "features": [
@@ -1502,7 +1677,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 1,
+        "guidance": 1.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -1705,7 +1880,7 @@
       ],
       "defaults": {
         "steps": 16,
-        "guidance": 1,
+        "guidance": 1.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -1834,7 +2009,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 4,
+        "guidance": 4.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2010,7 +2185,7 @@
       ],
       "defaults": {
         "steps": 6,
-        "guidance": 1,
+        "guidance": 1.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2132,13 +2307,13 @@
             "width": 1024,
             "height": 1024,
             "custom_sigmas": [
-              1,
+              1.0,
               0.9675236940383911,
               0.8875485062599182,
               0.75,
               0.5327739119529724,
               0.23200887441635132,
-              0
+              0.0
             ]
           },
           "features": [
@@ -2185,7 +2360,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 7,
+        "guidance": 7.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2354,7 +2529,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 5,
+        "guidance": 5.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2506,7 +2681,7 @@
       ],
       "defaults": {
         "steps": 8,
-        "guidance": 1,
+        "guidance": 1.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2663,7 +2838,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 1,
+        "guidance": 1.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2860,7 +3035,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 3,
+        "guidance": 3.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3052,7 +3227,7 @@
       ],
       "defaults": {
         "steps": 9,
-        "guidance": 1,
+        "guidance": 1.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3208,7 +3383,7 @@
       ],
       "defaults": {
         "steps": 9,
-        "guidance": 1,
+        "guidance": 1.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3336,7 +3511,7 @@
       ],
       "defaults": {
         "steps": 8,
-        "guidance": 1,
+        "guidance": 1.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3464,7 +3639,7 @@
             "width": 1024,
             "height": 1024,
             "custom_sigmas": [
-              1,
+              1.0,
               0.984753,
               0.967905,
               0.951688,
@@ -3472,7 +3647,7 @@
               0.881923,
               0.810083,
               0.528718,
-              0
+              0.0
             ]
           },
           "features": [
@@ -3520,7 +3695,7 @@
       ],
       "defaults": {
         "steps": 12,
-        "guidance": 1,
+        "guidance": 1.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3691,7 +3866,7 @@
       ],
       "defaults": {
         "steps": 4,
-        "guidance": 1,
+        "guidance": 1.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3851,7 +4026,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 3,
+        "guidance": 3.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3974,7 +4149,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 3,
+        "guidance": 3.0,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -4208,158 +4383,137 @@
           "cache": true
         }
       }
-    }
-  ],
-  "sets": [
+    },
     {
-      "id": "qwen-image-21",
-      "name": "Qwen-Image 2.1",
-      "role": "main",
-      "families": [
-        "qwen-image-21-turbo",
-        "qwen-image-21",
-        "qwen-image-21-uncensored"
-      ],
-      "for_gb": {
-        "from": 12,
-        "with_swap_from": 8
+      "id": "ideogram4-6",
+      "name": "Ideogram 4.6 dev",
+      "engine": "sdcpp",
+      "base": {
+        "hf": "ideogram-ai/Ideogram-4.6-dev-Comfy",
+        "aliases": [
+          "Ideogram 4.6",
+          "Ideogram-4.6-dev",
+          "ideogram4.6"
+        ],
+        "civitai": []
       },
-      "recommend_from_gb": 12
-    },
-    {
-      "id": "flux3-klein",
-      "name": "FLUX.3 Image Klein",
-      "role": "light",
-      "families": [
-        "flux3-klein"
-      ],
-      "for_gb": {
-        "from": 8,
-        "with_swap_from": 4
+      "licence": {
+        "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev"
       },
-      "recommend_from_gb": 0
-    },
-    {
-      "id": "z-image-turbo",
-      "name": "Z-Image Turbo",
-      "role": "photo",
-      "families": [
-        "z-image-turbo",
-        "z-image-turbo-nsfw"
+      "access": "open",
+      "original_access": "on_request",
+      "can": [
+        "create",
+        "text_on_picture"
       ],
-      "for_gb": {
-        "from": 8,
-        "with_swap_from": 6
-      }
-    },
-    {
-      "id": "moss-image-sft",
-      "name": "MOSS Image SFT",
-      "role": "main",
-      "families": [
-        "moss-image-sft"
+      "defaults": {
+        "steps": 12,
+        "guidance": 1,
+        "sampler": "euler",
+        "width": 1024,
+        "height": 1024,
+        "size_multiple": 16
+      },
+      "memory": {
+        "work_bytes": 1500000000
+      },
+      "lora_markers": [],
+      "variants": [
+        {
+          "quant": "Q4_K_M",
+          "files": {
+            "diffusion_model": "image-ideogram46-dev-q4_k_m"
+          }
+        }
       ],
-      "for_gb": {
-        "from": 8,
-        "with_swap_from": 6
-      }
-    },
-    {
-      "id": "iris-3b",
-      "name": "Iris 3B",
-      "role": "light",
-      "families": [
-        "iris-3b",
-        "sakura-iris-3b-uncensored"
+      "slots": [
+        {
+          "slot": "diffusion_model",
+          "role": "diffusion",
+          "required": true
+        },
+        {
+          "slot": "llm",
+          "role": "text_encoder",
+          "required": true,
+          "encoder": {
+            "kind": "qwen3vl",
+            "width": 4096
+          },
+          "files": [
+            "image-encoder-qwen3-vl-8b-q4_k_m"
+          ]
+        },
+        {
+          "slot": "vae",
+          "role": "vae",
+          "required": true,
+          "files": [
+            "image-vae-flux2"
+          ]
+        },
+        {
+          "slot": "tae",
+          "role": "preview_decoder",
+          "required": false,
+          "default": true,
+          "files": [
+            "image-tae-flux2"
+          ]
+        }
       ],
-      "for_gb": {
-        "from": 4,
-        "with_swap_from": 4
-      }
-    },
-    {
-      "id": "p-h3-image",
-      "name": "P-H3-Image",
-      "role": "top",
-      "families": [
-        "p-h3-image"
-      ],
-      "for_gb": {
-        "from": 16,
-        "with_swap_from": 12
-      }
-    },
-    {
-      "id": "minimax-h3-image",
-      "name": "MiniMax H3-Image",
-      "role": "top",
-      "families": [
-        "minimax-h3-image"
-      ],
-      "for_gb": {
-        "from": 24,
-        "with_swap_from": 16
-      }
-    },
-    {
-      "id": "ming-image",
-      "name": "Ming-Image 0.2 Design",
-      "role": "text",
-      "families": [
-        "ming-image"
-      ],
-      "for_gb": {
-        "from": 16,
-        "with_swap_from": 12
-      }
-    },
-    {
-      "id": "ideogram4",
-      "name": "Ideogram 4.0",
-      "role": "text",
-      "families": [
-        "ideogram4"
-      ],
-      "for_gb": {
-        "from": 12,
-        "with_swap_from": 12
-      }
-    },
-    {
-      "id": "fibo2-dev",
-      "name": "Fibo 2.0",
-      "role": "composition",
-      "families": [
-        "fibo2-dev",
-        "fibo2-edit-turbo"
-      ],
-      "for_gb": {
-        "from": 12,
-        "with_swap_from": 8
-      }
-    },
-    {
-      "id": "krea2-turbo",
-      "name": "Krea 2 Turbo",
-      "role": "photo",
-      "families": [
-        "krea2-turbo"
-      ],
-      "for_gb": {
-        "from": 12,
-        "with_swap_from": 12
-      }
-    },
-    {
-      "id": "nucleus-image",
-      "name": "Nucleus-Image (Sparse MoE)",
-      "role": "top",
-      "families": [
-        "nucleus-image"
-      ],
-      "for_gb": {
-        "from": 16,
-        "with_swap_from": 12
+      "recipe": {
+        "schema": 1,
+        "spec": {
+          "schema_version": 1,
+          "id": "ideogram4-6",
+          "name": "Ideogram 4.6 dev",
+          "size_multiple": 16,
+          "description": "Supports text-to-image and reference-image editing.",
+          "model_url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+          "slots": [
+            {
+              "id": "diffusion_model",
+              "required": true
+            },
+            {
+              "id": "llm",
+              "required": true,
+              "label": "Qwen 3 VL 8B Text Encoder"
+            },
+            {
+              "id": "vae",
+              "required": true,
+              "label": "Ideogram 4.6 or FLUX.2 VAE"
+            },
+            {
+              "id": "tae",
+              "required": false
+            }
+          ],
+          "defaults": {
+            "cfg_scale": 1,
+            "steps": 12,
+            "width": 1024,
+            "height": 1024,
+            "sampling_method": "euler",
+            "scheduler": "logit_normal"
+          },
+          "features": [
+            "ref_images"
+          ]
+        },
+        "min_release": "a5bbabb",
+        "verified": {
+          "refine": false,
+          "mask": false,
+          "lora": false,
+          "size_multiple": 16,
+          "references": 0,
+          "edit_by_words": false,
+          "hires": false,
+          "cache": false
+        }
       }
     }
   ]

@@ -19,6 +19,10 @@
       "id": "vae",
       "required": true,
       "label": "Ideogram 4.6 or FLUX.2 VAE"
+    },
+    {
+      "id": "tae",
+      "required": false
     }
   ],
   "defaults": {

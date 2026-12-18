@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "product": "art-studio",
-  "sequence": 5,
-  "published": "2026-12-06",
+  "sequence": 6,
+  "published": "2026-12-18",
   "files": [
     {
       "id": "image-qwen-image-21-turbo-q4_k_s",
@@ -1267,6 +1267,16 @@
       "bytes": 253806246,
       "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
       "dest": "models/image/qwen_image_vae.safetensors"
+    },
+    {
+      "dest": "models/image/ideogram_4.6-Q4_K_M.gguf",
+      "bytes": 5808999520,
+      "sha256": "9eab2ae11245f83db74bae76af1a6fae24d68f5de6fdcfb90ff8bd84a4323f0e",
+      "url": "https://huggingface.co/leejet/Ideogram-4.6-dev-GGUF/resolve/b04f25e3dbe125cfbcd83d4eeea372eef9ebd70b/ideogram_4.6-Q4_K_M.gguf",
+      "id": "image-ideogram46-dev-q4_k_m",
+      "name": "Ideogram 4.6 dev Q4_K_M",
+      "role": "diffusion",
+      "quant": "Q4_K_M"
     }
   ],
   "families": [
@@ -1297,7 +1307,7 @@
       ],
       "defaults": {
         "steps": 8,
-        "guidance": 1.0,
+        "guidance": 1,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -1448,7 +1458,7 @@
             "width": 1024,
             "height": 1024,
             "custom_sigmas": [
-              1.0,
+              1,
               0.978453,
               0.95418,
               0.926626,
@@ -1456,7 +1466,7 @@
               0.845148,
               0.704534,
               0.414568,
-              0.0
+              0
             ]
           },
           "features": [
@@ -1506,7 +1516,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 1.0,
+        "guidance": 1,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -1709,7 +1719,7 @@
       ],
       "defaults": {
         "steps": 16,
-        "guidance": 1.0,
+        "guidance": 1,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -1838,7 +1848,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 4.0,
+        "guidance": 4,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2014,7 +2024,7 @@
       ],
       "defaults": {
         "steps": 6,
-        "guidance": 1.0,
+        "guidance": 1,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2136,13 +2146,13 @@
             "width": 1024,
             "height": 1024,
             "custom_sigmas": [
-              1.0,
+              1,
               0.9675236940383911,
               0.8875485062599182,
               0.75,
               0.5327739119529724,
               0.23200887441635132,
-              0.0
+              0
             ]
           },
           "features": [
@@ -2189,7 +2199,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 7.0,
+        "guidance": 7,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2358,7 +2368,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 5.0,
+        "guidance": 5,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2510,7 +2520,7 @@
       ],
       "defaults": {
         "steps": 8,
-        "guidance": 1.0,
+        "guidance": 1,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2667,7 +2677,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 1.0,
+        "guidance": 1,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -2864,7 +2874,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 3.0,
+        "guidance": 3,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3056,7 +3066,7 @@
       ],
       "defaults": {
         "steps": 9,
-        "guidance": 1.0,
+        "guidance": 1,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3212,7 +3222,7 @@
       ],
       "defaults": {
         "steps": 9,
-        "guidance": 1.0,
+        "guidance": 1,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3340,7 +3350,7 @@
       ],
       "defaults": {
         "steps": 8,
-        "guidance": 1.0,
+        "guidance": 1,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3468,7 +3478,7 @@
             "width": 1024,
             "height": 1024,
             "custom_sigmas": [
-              1.0,
+              1,
               0.984753,
               0.967905,
               0.951688,
@@ -3476,7 +3486,7 @@
               0.881923,
               0.810083,
               0.528718,
-              0.0
+              0
             ]
           },
           "features": [
@@ -3524,7 +3534,7 @@
       ],
       "defaults": {
         "steps": 12,
-        "guidance": 1.0,
+        "guidance": 1,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3695,7 +3705,7 @@
       ],
       "defaults": {
         "steps": 4,
-        "guidance": 1.0,
+        "guidance": 1,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3855,7 +3865,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 3.0,
+        "guidance": 3,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -3978,7 +3988,7 @@
       ],
       "defaults": {
         "steps": 20,
-        "guidance": 3.0,
+        "guidance": 3,
         "sampler": "euler",
         "width": 1024,
         "height": 1024,
@@ -4212,6 +4222,138 @@
           "cache": true
         }
       }
+    },
+    {
+      "id": "ideogram4-6",
+      "name": "Ideogram 4.6 dev",
+      "engine": "sdcpp",
+      "base": {
+        "hf": "ideogram-ai/Ideogram-4.6-dev-Comfy",
+        "aliases": [
+          "Ideogram 4.6",
+          "Ideogram-4.6-dev",
+          "ideogram4.6"
+        ],
+        "civitai": []
+      },
+      "licence": {
+        "url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev"
+      },
+      "access": "open",
+      "original_access": "on_request",
+      "can": [
+        "create",
+        "text_on_picture"
+      ],
+      "defaults": {
+        "steps": 12,
+        "guidance": 1,
+        "sampler": "euler",
+        "width": 1024,
+        "height": 1024,
+        "size_multiple": 16
+      },
+      "memory": {
+        "work_bytes": 1500000000
+      },
+      "lora_markers": [],
+      "variants": [
+        {
+          "quant": "Q4_K_M",
+          "files": {
+            "diffusion_model": "image-ideogram46-dev-q4_k_m"
+          }
+        }
+      ],
+      "slots": [
+        {
+          "slot": "diffusion_model",
+          "role": "diffusion",
+          "required": true
+        },
+        {
+          "slot": "llm",
+          "role": "text_encoder",
+          "required": true,
+          "encoder": {
+            "kind": "qwen3vl",
+            "width": 4096
+          },
+          "files": [
+            "image-encoder-qwen3-vl-8b-q4_k_m"
+          ]
+        },
+        {
+          "slot": "vae",
+          "role": "vae",
+          "required": true,
+          "files": [
+            "image-vae-flux2"
+          ]
+        },
+        {
+          "slot": "tae",
+          "role": "preview_decoder",
+          "required": false,
+          "default": true,
+          "files": [
+            "image-tae-flux2"
+          ]
+        }
+      ],
+      "recipe": {
+        "schema": 1,
+        "spec": {
+          "schema_version": 1,
+          "id": "ideogram4-6",
+          "name": "Ideogram 4.6 dev",
+          "size_multiple": 16,
+          "description": "Supports text-to-image and reference-image editing.",
+          "model_url": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev-Comfy",
+          "slots": [
+            {
+              "id": "diffusion_model",
+              "required": true
+            },
+            {
+              "id": "llm",
+              "required": true,
+              "label": "Qwen 3 VL 8B Text Encoder"
+            },
+            {
+              "id": "vae",
+              "required": true,
+              "label": "Ideogram 4.6 or FLUX.2 VAE"
+            },
+            {
+              "id": "tae",
+              "required": false
+            }
+          ],
+          "defaults": {
+            "cfg_scale": 1,
+            "steps": 12,
+            "width": 1024,
+            "height": 1024,
+            "sampling_method": "euler",
+            "scheduler": "logit_normal"
+          },
+          "features": [
+            "ref_images"
+          ]
+        },
+        "min_release": "a5bbabb",
+        "verified": {
+          "refine": false,
+          "mask": false,
+          "lora": false,
+          "size_multiple": 16,
+          "references": 0,
+          "edit_by_words": false,
+          "hires": false,
+          "cache": false
+        }
+      }
     }
   ],
   "sets": [
@@ -4365,11 +4507,295 @@
         "from": 16,
         "with_swap_from": 12
       }
+    },
+    {
+      "id": "ideogram4-6",
+      "name": "Ideogram 4.6 dev",
+      "role": "text",
+      "families": [
+        "ideogram4-6"
+      ],
+      "for_gb": {
+        "with_swap_from": 12,
+        "from": 16
+      }
     }
   ],
   "engines": {
     "sdcpp": {
       "releases": [
+        {
+          "version": "a5bbabb",
+          "protocol": "sdcpp-c-3",
+          "builds": [
+            {
+              "id": "sd-engine-cuda13",
+              "platform": "windows-x86_64",
+              "accelerator": "cuda13",
+              "needs": [
+                "cuda13-runtime"
+              ],
+              "label": {
+                "en": "Picture engine, CUDA 13",
+                "ru": "Движок картинок, CUDA 13",
+                "zh": "图片引擎，CUDA 13",
+                "es": "Motor de imágenes, CUDA 13",
+                "fr": "Moteur d'images, CUDA 13",
+                "pt": "Motor de imagens, CUDA 13"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for newer NVIDIA cards and drivers (CUDA 13)",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для свежих видеокарт и драйверов NVIDIA (CUDA 13)",
+                "zh": "生成图片：适用于较新 NVIDIA 显卡和驱动的 stable-diffusion.cpp（CUDA 13）",
+                "es": "Crea las imágenes: stable-diffusion.cpp para tarjetas y controladores NVIDIA recientes (CUDA 13)",
+                "fr": "Crée les images : stable-diffusion.cpp pour les cartes et pilotes NVIDIA récents (CUDA 13)",
+                "pt": "Cria as imagens: stable-diffusion.cpp para placas e drivers NVIDIA recentes (CUDA 13)"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-a5bbabb/sd-a5bbabb-win-cuda13-x64.zip",
+              "bytes": 158366057,
+              "sha256": "98c9e8b8d2df50b9b63b91a3044f763686cd89328f83e10fe68e556bbb81f1c3",
+              "dest": "models/engine/sd-cuda13/_engine.zip",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cuda13/stable-diffusion.dll",
+              "marker_bytes": 114243072
+            },
+            {
+              "id": "sd-engine-cuda12",
+              "platform": "windows-x86_64",
+              "accelerator": "cuda12",
+              "needs": [
+                "cuda12-runtime"
+              ],
+              "label": {
+                "en": "Picture engine, CUDA 12",
+                "ru": "Движок картинок, CUDA 12",
+                "zh": "图片引擎，CUDA 12",
+                "es": "Motor de imágenes, CUDA 12",
+                "fr": "Moteur d'images, CUDA 12",
+                "pt": "Motor de imagens, CUDA 12"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for NVIDIA cards including older GPUs and drivers (CUDA 12)",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для видеокарт NVIDIA, включая старые карты и драйверы (CUDA 12)",
+                "zh": "生成图片：适用于 NVIDIA 显卡（含旧卡和旧驱动）的 stable-diffusion.cpp（CUDA 12）",
+                "es": "Crea las imágenes: stable-diffusion.cpp para tarjetas NVIDIA, incluidas GPU y controladores antiguos (CUDA 12)",
+                "fr": "Crée les images : stable-diffusion.cpp pour cartes NVIDIA, y compris anciens GPU et pilotes (CUDA 12)",
+                "pt": "Cria as imagens: stable-diffusion.cpp para placas NVIDIA, incluindo GPUs e drivers antigos (CUDA 12)"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-a5bbabb/sd-a5bbabb-win-cuda12-x64.zip",
+              "bytes": 218954066,
+              "sha256": "e3085565ca14e18386312048b16366f9759aa8be2f0ccc966f9ade1b28d05800",
+              "dest": "models/engine/sd-cuda12/_engine.zip",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cuda12/stable-diffusion.dll",
+              "marker_bytes": 153161216
+            },
+            {
+              "id": "sd-engine-vulkan",
+              "platform": "windows-x86_64",
+              "accelerator": "vulkan",
+              "label": {
+                "en": "Picture engine, Vulkan",
+                "ru": "Движок картинок, Vulkan",
+                "zh": "图片引擎，Vulkan",
+                "es": "Motor de imágenes, Vulkan",
+                "fr": "Moteur d'images, Vulkan",
+                "pt": "Motor de imagens, Vulkan"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for any graphics card with a Vulkan driver",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для любой видеокарты с драйвером Vulkan",
+                "zh": "生成图片：适用于任何带 Vulkan 驱动的显卡的 stable-diffusion.cpp",
+                "es": "Crea las imágenes: stable-diffusion.cpp para cualquier tarjeta gráfica con controlador Vulkan",
+                "fr": "Crée les images : stable-diffusion.cpp pour toute carte graphique avec un pilote Vulkan",
+                "pt": "Cria as imagens: stable-diffusion.cpp para qualquer placa de vídeo com driver Vulkan"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-a5bbabb/sd-a5bbabb-win-vulkan-x64.zip",
+              "bytes": 33284985,
+              "sha256": "3b85f3f718a570bee92eb57a787bd1f7f5edc3010191fb020d4a36b763c01156",
+              "dest": "models/engine/sd-vulkan/_engine.zip",
+              "unpack": "flat",
+              "marker": "models/engine/sd-vulkan/stable-diffusion.dll",
+              "marker_bytes": 39825408
+            },
+            {
+              "id": "sd-engine-cpu",
+              "platform": "windows-x86_64",
+              "accelerator": "cpu",
+              "label": {
+                "en": "Picture engine, CPU",
+                "ru": "Движок картинок, CPU",
+                "zh": "图片引擎，CPU",
+                "es": "Motor de imágenes, CPU",
+                "fr": "Moteur d'images, CPU",
+                "pt": "Motor de imagens, CPU"
+              },
+              "purpose": {
+                "en": "Makes the pictures on the processor when no compatible graphics card is available",
+                "ru": "Создаёт картинки на процессоре, если подходящей видеокарты нет",
+                "zh": "在没有兼容显卡时使用处理器生成图片",
+                "es": "Crea las imágenes en el procesador cuando no hay una tarjeta gráfica compatible",
+                "fr": "Crée les images sur le processeur lorsqu'aucune carte graphique compatible n'est disponible",
+                "pt": "Cria as imagens no processador quando não há placa de vídeo compatível"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-a5bbabb/sd-a5bbabb-win-cpu-x64.zip",
+              "bytes": 19688615,
+              "sha256": "9582b1e17cf27d5fbe8f2095e9e4f77638e47afaa6739a17a8aa4b59795e1a61",
+              "dest": "models/engine/sd-cpu/_engine.zip",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cpu/stable-diffusion.dll",
+              "marker_bytes": 39220224
+            },
+            {
+              "id": "sd-engine-cuda13",
+              "platform": "linux-x86_64",
+              "accelerator": "cuda13",
+              "needs": [
+                "cuda13-cudart-linux",
+                "cuda13-cublas-linux"
+              ],
+              "label": {
+                "en": "Picture engine, CUDA 13",
+                "ru": "Движок картинок, CUDA 13",
+                "zh": "图片引擎，CUDA 13",
+                "es": "Motor de imágenes, CUDA 13",
+                "fr": "Moteur d'images, CUDA 13",
+                "pt": "Motor de imagens, CUDA 13"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for newer NVIDIA cards and drivers (CUDA 13)",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для свежих видеокарт и драйверов NVIDIA (CUDA 13)",
+                "zh": "生成图片：适用于较新 NVIDIA 显卡和驱动的 stable-diffusion.cpp（CUDA 13）",
+                "es": "Crea las imágenes: stable-diffusion.cpp para tarjetas y controladores NVIDIA recientes (CUDA 13)",
+                "fr": "Crée les images : stable-diffusion.cpp pour les cartes et pilotes NVIDIA récents (CUDA 13)",
+                "pt": "Cria as imagens: stable-diffusion.cpp para placas e drivers NVIDIA recentes (CUDA 13)"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-a5bbabb/sd-a5bbabb-linux-cuda13-x64.tar.gz",
+              "bytes": 168020280,
+              "sha256": "75731d6a84f4aa332604e38bb4fc218e43b4b87e3566a3c6f1cac695913f6e5d",
+              "dest": "models/engine/sd-cuda13/_engine.tar.gz",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cuda13/libstable-diffusion.so",
+              "marker_bytes": 128667456
+            },
+            {
+              "id": "sd-engine-cuda12",
+              "platform": "linux-x86_64",
+              "accelerator": "cuda12",
+              "needs": [
+                "cuda12-cudart-linux",
+                "cuda12-cublas-linux"
+              ],
+              "label": {
+                "en": "Picture engine, CUDA 12",
+                "ru": "Движок картинок, CUDA 12",
+                "zh": "图片引擎，CUDA 12",
+                "es": "Motor de imágenes, CUDA 12",
+                "fr": "Moteur d'images, CUDA 12",
+                "pt": "Motor de imagens, CUDA 12"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for NVIDIA cards including older GPUs and drivers (CUDA 12)",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для видеокарт NVIDIA, включая старые карты и драйверы (CUDA 12)",
+                "zh": "生成图片：适用于 NVIDIA 显卡（含旧卡和旧驱动）的 stable-diffusion.cpp（CUDA 12）",
+                "es": "Crea las imágenes: stable-diffusion.cpp para tarjetas NVIDIA, incluidas GPU y controladores antiguos (CUDA 12)",
+                "fr": "Crée les images : stable-diffusion.cpp pour cartes NVIDIA, y compris anciens GPU et pilotes (CUDA 12)",
+                "pt": "Cria as imagens: stable-diffusion.cpp para placas NVIDIA, incluindo GPUs e drivers antigos (CUDA 12)"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-a5bbabb/sd-a5bbabb-linux-cuda12-x64.tar.gz",
+              "bytes": 228062172,
+              "sha256": "5227fa5c834c21e30f8649164ea1950628ed3f9d59b0ebdd0b1723b7916607f5",
+              "dest": "models/engine/sd-cuda12/_engine.tar.gz",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cuda12/libstable-diffusion.so",
+              "marker_bytes": 166476176
+            },
+            {
+              "id": "sd-engine-vulkan",
+              "platform": "linux-x86_64",
+              "accelerator": "vulkan",
+              "label": {
+                "en": "Picture engine, Vulkan",
+                "ru": "Движок картинок, Vulkan",
+                "zh": "图片引擎，Vulkan",
+                "es": "Motor de imágenes, Vulkan",
+                "fr": "Moteur d'images, Vulkan",
+                "pt": "Motor de imagens, Vulkan"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for any graphics card with a Vulkan driver",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для любой видеокарты с драйвером Vulkan",
+                "zh": "生成图片：适用于任何带 Vulkan 驱动的显卡的 stable-diffusion.cpp",
+                "es": "Crea las imágenes: stable-diffusion.cpp para cualquier tarjeta gráfica con controlador Vulkan",
+                "fr": "Crée les images : stable-diffusion.cpp pour toute carte graphique avec un pilote Vulkan",
+                "pt": "Cria as imagens: stable-diffusion.cpp para qualquer placa de vídeo com driver Vulkan"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-a5bbabb/sd-a5bbabb-linux-vulkan-x64.tar.gz",
+              "bytes": 40816471,
+              "sha256": "63cb468c61a090976368815b9d805405c2c504019f8271e74d178c83c2a89f7a",
+              "dest": "models/engine/sd-vulkan/_engine.tar.gz",
+              "unpack": "flat",
+              "marker": "models/engine/sd-vulkan/libstable-diffusion.so",
+              "marker_bytes": 53051096
+            },
+            {
+              "id": "sd-engine-cpu",
+              "platform": "linux-x86_64",
+              "accelerator": "cpu",
+              "label": {
+                "en": "Picture engine, CPU",
+                "ru": "Движок картинок, CPU",
+                "zh": "图片引擎，CPU",
+                "es": "Motor de imágenes, CPU",
+                "fr": "Moteur d'images, CPU",
+                "pt": "Motor de imagens, CPU"
+              },
+              "purpose": {
+                "en": "Makes the pictures on the processor when no compatible graphics card is available",
+                "ru": "Создаёт картинки на процессоре, если подходящей видеокарты нет",
+                "zh": "在没有兼容显卡时使用处理器生成图片",
+                "es": "Crea las imágenes en el procesador cuando no hay una tarjeta gráfica compatible",
+                "fr": "Crée les images sur le processeur lorsqu'aucune carte graphique compatible n'est disponible",
+                "pt": "Cria as imagens no processador quando não há placa de vídeo compatível"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-a5bbabb/sd-a5bbabb-linux-cpu-x64.tar.gz",
+              "bytes": 27253597,
+              "sha256": "999170bf66b97170a4c01f44d607f894cb9c4648d0013d1eb397405891a500e0",
+              "dest": "models/engine/sd-cpu/_engine.tar.gz",
+              "unpack": "flat",
+              "marker": "models/engine/sd-cpu/libstable-diffusion.so",
+              "marker_bytes": 52296432
+            },
+            {
+              "id": "sd-engine-metal",
+              "platform": "macos-aarch64",
+              "accelerator": "metal",
+              "label": {
+                "en": "Picture engine, Metal",
+                "ru": "Движок картинок, Metal",
+                "zh": "图片引擎，Metal",
+                "es": "Motor de imágenes, Metal",
+                "fr": "Moteur d'images, Metal",
+                "pt": "Motor de imagens, Metal"
+              },
+              "purpose": {
+                "en": "Makes the pictures: stable-diffusion.cpp for Apple Silicon (Metal)",
+                "ru": "Создаёт картинки: stable-diffusion.cpp для Apple Silicon (Metal)",
+                "zh": "生成图片：适用于 Apple Silicon（Metal）的 stable-diffusion.cpp",
+                "es": "Crea las imágenes: stable-diffusion.cpp para Apple Silicon (Metal)",
+                "fr": "Crée les images : stable-diffusion.cpp pour Apple Silicon (Metal)",
+                "pt": "Cria as imagens: stable-diffusion.cpp para Apple Silicon (Metal)"
+              },
+              "url": "https://github.com/timoncool/stable-diffusion.cpp/releases/download/engine-a5bbabb/sd-a5bbabb-macos-metal-arm64.tar.gz",
+              "bytes": 21117791,
+              "sha256": "052976b6279033a9e14c15c61e51e3dfcf5ce81a25bf96130582715a5ed57aba",
+              "dest": "models/engine/sd-metal/_engine.tar.gz",
+              "unpack": "flat",
+              "marker": "models/engine/sd-metal/libstable-diffusion.dylib",
+              "marker_bytes": 54022552
+            }
+          ]
+        },
         {
           "version": "ffc9d39",
           "protocol": "sdcpp-c-2",
