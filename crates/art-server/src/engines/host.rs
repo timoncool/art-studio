@@ -547,6 +547,10 @@ impl Sink for StepClock<'_> {
     fn preview_owned(&mut self, image: art_engine_api::Pixels) {
         self.sink.preview_owned(image);
     }
+
+    fn preview_batch(&mut self, index: u32, image: art_engine_api::Pixels) {
+        self.sink.preview_batch(index, image);
+    }
 }
 
 /// What a run of a calibration is doing: waiting for the card, loading the model, or what the engine reported.
@@ -1048,8 +1052,18 @@ impl Engines {
         self.run_phased_inner(model, request, cancel, sink, started).map(|(output, _)| output)
     }
 
+    pub(crate) fn supports_batch(&self, engine: &str, request: &Request) -> bool {
+        self.entry(engine).is_some_and(|entry| entry.engine.supports_batch(request))
+    }
+
     pub(crate) fn run_phased_with_build(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<(Output, String), EngineError> {
-        let (output, build) = self.run_phased_inner(model, request, cancel, sink, started)?;
+        self.run_group_with_build(model, request, &[request.seed], cancel, sink, started)
+            .map(|(mut outputs, build)| (outputs.remove(0), build))
+    }
+
+    pub(crate) fn run_group_with_build(&self, model: &Model, request: &Request, seeds: &[u64], cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<(Vec<Output>, String), EngineError> {
+        let _run = self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (output, build) = self.run_now(model, request, seeds, cancel, sink, started, None)?;
         let build = build.filter(|build| !build.trim().is_empty()).ok_or_else(|| EngineError::Backend {
             code: "engine_version_missing".into(),
             detail: format!("{} completed a run without identifying its loaded build", model.engine),
@@ -1059,10 +1073,12 @@ impl Engines {
 
     fn run_phased_inner(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<(Output, Option<String>), EngineError> {
         let _run = self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.run_now(model, request, cancel, sink, started, None)
+        self.run_now(model, request, &[request.seed], cancel, sink, started, None)
+            .map(|(mut outputs, build)| (outputs.remove(0), build))
     }
 
-    fn run_now(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn(), calibration: Option<&mut Vec<(bool, Sample)>>) -> Result<(Output, Option<String>), EngineError> {
+    fn run_now(&self, model: &Model, request: &Request, seeds: &[u64], cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn(), calibration: Option<&mut Vec<(bool, Sample)>>) -> Result<(Vec<Output>, Option<String>), EngineError> {
+        art_engine_api::validate_batch(request, seeds)?;
         let request = &*super::benchmark::with_decisions(&self.root, request);
         let calibrating = calibration.is_some();
         if cancel.requested().is_some() {
@@ -1138,14 +1154,23 @@ impl Engines {
         }
         let phase_watch = watch.as_ref().filter(|_| calibrating);
         let mut clock = StepClock::new(sink, self.probe.as_ref(), phase_watch);
-        let mut output = entry.engine.run(request, cancel, &mut clock);
+        let mut outputs = if seeds.len() == 1 {
+            entry.engine.run(request, cancel, &mut clock).map(|output| vec![output])
+        } else {
+            entry.engine.run_batch(request, seeds, cancel, &mut clock)
+        };
         let warm_step_ms = clock.warm_step_ms().filter(|_| loaded_now);
         let (peak, phases) = watch.map(|watch| watch.finish(others.unwrap_or(0))).unzip();
-        if let Ok(output) = output.as_mut() {
+        if let Ok(outputs) = outputs.as_mut() {
+            for output in outputs.iter_mut() {
             if let (None, Some(peak)) = (output.peak_vram_bytes, peak.as_ref()) {
                 output.peak_vram_bytes = Some(peak.ours);
                 output.peak_source = Some(peak.source);
             }
+            }
+        }
+        // A joint pass must not train the single-image timing and memory predictor.
+        if let Some(output) = outputs.as_ref().ok().and_then(|items| items.first()).filter(|_| seeds.len() == 1) {
             let free_at_peak = peak.as_ref().and_then(|peak| machine.cards.first().map(|card| card.total.saturating_sub(peak.card)));
             let shared = peak.map_or(SharedPressure::Unknown, |peak| peak.shared);
             let phase_peaks = calibrating.then(|| phases.unwrap_or(PhasePeaks { pre_decode_peak_bytes: None, decode_peak_bytes: None }));
@@ -1163,9 +1188,12 @@ impl Engines {
         if let Some(held) = self.held().as_mut() {
             held.last_used = Instant::now();
         }
-        let output = output?;
-        let build = entry.engine.run_build(&output);
-        Ok((output, build))
+        let outputs = outputs?;
+        if outputs.is_empty() || outputs.len() > seeds.len() || (seeds.len() > 1 && outputs.iter().zip(seeds).any(|(item, seed)| item.seed != *seed)) {
+            return Err(EngineError::Backend { code: "generation_failed".into(), detail: "batch returned an invalid count or seed order".into() });
+        }
+        let build = entry.engine.run_build(&outputs[0]);
+        Ok((outputs, build))
     }
 
     /// Measures what a finished run took and compares it with its plan.
@@ -1252,7 +1280,7 @@ impl Engines {
             let at = Measuring { run, runs: count, width: size.0, height: size.1, doing: Doing::Waiting };
             report(at);
             let mut sink = Reporting { report, at };
-            self.run_now(model, &request, cancel, &mut sink, &|| report(Measuring { doing: Doing::Starting, ..at }), Some(&mut runs))?;
+            self.run_now(model, &request, &[request.seed], cancel, &mut sink, &|| report(Measuring { doing: Doing::Starting, ..at }), Some(&mut runs))?;
         }
         if cancel.requested().is_some() {
             return Err(EngineError::Cancelled);

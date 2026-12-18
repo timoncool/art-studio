@@ -1,10 +1,11 @@
 //! stable-diffusion.cpp behind the engine contract.
 //!
 //! The engine's shared library is loaded into the process and driven through its C API: one context is one
-//! loaded model, one call makes one picture. The library has one preview callback for the whole process and a
-//! context makes one picture at a time, which is the service's rule too, so nothing here runs two at once.
+//! loaded model, one call makes one picture or one joint batch. The library has one preview callback for
+//! the process, so contexts never run concurrently.
 //! What a family needs and defaults to comes from the engine's own recipes ([`recipes`]).
 
+mod batch;
 mod extras;
 mod library;
 mod lora_keys;
@@ -336,6 +337,7 @@ fn tell_lora_counts(request: &Request, settings: &mut Map<String, Value>) -> Res
 
 /// What a run tells the sink, kept on the stack of the run and reached from the engine's callbacks.
 struct Telling<'a> {
+    batch_size: u32,
     noisy_preview: bool,
     library: &'a Library,
     sink: &'a mut dyn Sink,
@@ -386,9 +388,9 @@ extern "C" fn on_progress_v2(event: *const ProgressEventV2, data: *mut c_void) {
                 if let Some(sampling) = sampling {
                     let frames = if telling.noisy_preview { &sampling.noisy } else { &sampling.denoised };
                     if !frames.frames.is_null() && frames.frame_count > 0 {
-                        if let Some(image) = unsafe { library::preview_of(telling.library, *frames.frames) } {
-                            telling.sink.preview_owned(image);
-                        }
+                        batch::previews(telling.sink, telling.batch_size, frames.frame_count, |i| unsafe {
+                            library::preview_of(telling.library, *frames.frames.add(i))
+                        });
                     }
                 }
                 // Publish the frame before the progress event reads its number.
@@ -438,9 +440,9 @@ extern "C" fn on_preview(_step: c_int, frame_count: c_int, frames: *const *const
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let telling = unsafe { &mut *(data as *mut Telling) };
-        if let Some(image) = unsafe { library::preview_of(telling.library, *frames) } {
-            telling.sink.preview_owned(image);
-        }
+        batch::previews(telling.sink, telling.batch_size, frame_count, |i| unsafe {
+            library::preview_of(telling.library, *frames.add(i))
+        });
     }));
 }
 
@@ -689,7 +691,7 @@ impl SdcppEngine {
         }
         let scale = scale as u32;
         let steps = extras::passes(scale, asked.factor);
-        let mut telling = Telling { noisy_preview: false, library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
+        let mut telling = Telling { batch_size: 1, noisy_preview: false, library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
         telling.tell(Stage::Loading, 0, steps, 0.0);
         let started = Instant::now();
         let load = Options::upscaler_load(library)?;
@@ -872,6 +874,20 @@ impl Engine for SdcppEngine {
     }
 
     fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
+        self.run_batch(request, &[request.seed], cancel, sink)?.pop().ok_or_else(|| EngineError::Backend {
+            code: "generation_failed".into(), detail: "the engine returned no picture".into(),
+        })
+    }
+
+    fn supports_batch(&self, request: &Request) -> bool {
+        let Ok(known) = self.known(&request.family) else { return false };
+        let sampler = request.sampler.as_deref().or(known.recipe.defaults.sampling_method.as_deref());
+        batch::eligible(request, sampler) && matches!(second_pass(&known.family, request), Ok(None))
+    }
+
+    fn run_batch(&self, request: &Request, seeds: &[u64], cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Vec<Output>, EngineError> {
+        art_engine_api::validate_batch(request, seeds)?;
+        let batch_size = seeds.len() as u32;
         let known = self.known(&request.family)?;
         validate(&known.family, request)?;
         let mut held = locked(&self.model);
@@ -885,7 +901,8 @@ impl Engine for SdcppEngine {
         let library = model.library.clone();
         self.check_recipe_release(&request.family, &library.commit())?;
         if request.operation == Operation::Upscale {
-            return Self::upscale(&library, request, cancel, sink);
+            if batch_size > 1 { return Err(batch::unsupported(request)); }
+            return Self::upscale(&library, request, cancel, sink).map(|output| vec![output]);
         }
         let context = model.context.0;
         let defaults = &known.recipe.defaults;
@@ -899,7 +916,8 @@ impl Engine for SdcppEngine {
         options.int("width", request.width as i64)?;
         options.int("height", request.height as i64)?;
         options.int("seed", request.seed as i64)?;
-        options.int("batch_count", 1)?;
+        let sampler = request.sampler.as_deref().or(defaults.sampling_method.as_deref());
+        batch::configure(request, seeds, sampler, |key, value| options.int(key, value), |key, value| options.string(key, value))?;
         // A picture changed by words is a reference of the engine, not the start of the denoising.
         let redrawn = request.source.as_ref().filter(|_| request.operation != Operation::Edit);
         let from_source = redrawn.map(|source| Schedule::from_source(request.steps, source.strength));
@@ -980,6 +998,7 @@ impl Engine for SdcppEngine {
         }
         let hires = second_pass(&known.family, request)?;
         if let Some(hires) = &hires {
+            if batch_size > 1 { return Err(batch::unsupported(request)); }
             options.bool("hires.enabled", true)?;
             options.string("hires.upscaler", "latent")?;
             options.int("hires.target_width", hires.width as i64)?;
@@ -1004,6 +1023,7 @@ impl Engine for SdcppEngine {
         let (preview_mode, interval, noisy_preview) = preview_settings.for_run(request.preview_every, model.preview_mode, model.has_vae, request.steps);
         let preview_enabled = preview_mode != "none";
         let mut telling = Telling {
+            batch_size,
             noisy_preview,
             library: &library,
             sink,
@@ -1058,9 +1078,7 @@ impl Engine for SdcppEngine {
         };
         let stop = library.api.sd_cancel_generation;
         let stopped = context as usize;
-        // The engine reads "no new latent" only before each latent of the batch, and a run is a batch of one:
-        // asked for while the latent is being prepared it ends the run with no picture, asked for later it
-        // changes nothing. The picture in hand is the current one, so only an abandon reaches the engine.
+        // A joint pass is indivisible. AfterCurrent prevents the next pass; only Abandon interrupts this one.
         let _watch = cancel.watch(move |kind| {
             if kind == CancelKind::Abandon {
                 unsafe { stop(stopped as *mut library::Ctx, library::CANCEL_ALL) };
@@ -1071,56 +1089,60 @@ impl Engine for SdcppEngine {
         library::forget_lora_counts();
         let mut outcome: *mut library::Outcome = std::ptr::null_mut();
         let status = unsafe { (library.api.sd_generate_image)(context, options.raw(), &mut outcome) };
+        struct OwnedResult(*mut library::Outcome, unsafe extern "C" fn(*mut library::Outcome));
+        impl Drop for OwnedResult {
+            fn drop(&mut self) {
+                if !self.0.is_null() { unsafe { (self.1)(self.0) } }
+            }
+        }
+        let result = OwnedResult(outcome, library.api.sd_result_free);
         if status != library::STATUS_OK || outcome.is_null() {
             let detail = library.last_error();
             return Err(if status == library::STATUS_CANCELLED || cancel.abandoned() {
                 EngineError::Cancelled
             } else if status == library::STATUS_OUT_OF_MEMORY {
                 EngineError::OutOfMemory { needed_bytes: 0, budget_bytes: 0 }
+            } else if batch_size > 1 && status == library::STATUS_UNSUPPORTED {
+                batch::unsupported(request)
             } else {
                 EngineError::Backend { code: if extras::device_lost(&detail) { "device_lost" } else { "generation_failed" }.into(), detail }
             });
         }
-        let (image, resolved) = unsafe {
-            let made = (library.api.sd_result_get_image_count)(outcome) > 0;
-            let image = if made { library::picture_of(&library, (library.api.sd_result_get_image)(outcome, 0)) } else { None };
-            let resolved = if made { library::text((library.api.sd_result_get_generation_info)(outcome, 0)) } else { String::new() };
-            (library.api.sd_result_free)(outcome);
-            (image, resolved)
-        };
+        if cancel.abandoned() { return Err(EngineError::Cancelled); }
         if !request.loras.is_empty() {
             tell_lora_counts(request, &mut settings)?;
         }
-        if let Some(resolved) = resolved_settings(&resolved) {
-            settings.insert("resolved".into(), resolved);
-        }
-        let mut image = image.ok_or_else(|| EngineError::Backend { code: "generation_failed".into(), detail: "the engine returned no picture".into() })?;
-        // The engine drops a second pass it finds nothing to do for with a warning and the first picture comes back.
-        if let Some(hires) = hires.filter(|hires| (image.width, image.height) != (hires.width, hires.height)) {
-            return Err(EngineError::Backend {
-                code: "hires_not_applied".into(),
-                detail: format!("{}x{} asked, the engine returned {}x{}", hires.width, hires.height, image.width, image.height),
-            });
-        }
-        if let (Some(source), Some(mask)) = (&request.source, &request.mask) {
-            keep_unmasked(&mut image, &source.image, &mask.image);
+        let count = unsafe { (library.api.sd_result_get_image_count)(result.0) };
+        let mut outputs = batch::outputs(request, seeds, count, &settings, cancel, |index| unsafe {
+            let image = library::picture_of(&library, (library.api.sd_result_get_image)(result.0, index));
+            let record = library::text((library.api.sd_result_get_generation_info)(result.0, index));
+            (image, record)
+        })?;
+        drop(result);
+        for output in &mut outputs {
+            let image = &mut output.image;
+            if let Some(hires) = hires.as_ref().filter(|hires| (image.width, image.height) != (hires.width, hires.height)) {
+                return Err(EngineError::Backend {
+                    code: "hires_not_applied".into(),
+                    detail: format!("{}x{} asked, the engine returned {}x{}", hires.width, hires.height, image.width, image.height),
+                });
+            }
+            if let (Some(source), Some(mask)) = (&request.source, &request.mask) {
+                keep_unmasked(image, &source.image, &mask.image);
+            }
         }
         let ended = Instant::now();
         let since = telling.sampling_since.unwrap_or(started);
         let until = telling.sampling_until.unwrap_or(ended);
+        let timings = Timings {
+            load_ms: load_ms.unwrap_or(0) + since.duration_since(started).as_millis() as u64,
+            steps_ms: until.duration_since(since).as_millis() as u64,
+            decode_ms: ended.duration_since(until).as_millis() as u64,
+        };
+        for output in &mut outputs { output.timings = timings; }
+        if cancel.abandoned() { return Err(EngineError::Cancelled); }
         telling.tell(Stage::Decoding, request.steps, request.steps, 1.0);
-        Ok(Output {
-            image,
-            seed: request.seed,
-            timings: Timings {
-                load_ms: load_ms.unwrap_or(0) + since.duration_since(started).as_millis() as u64,
-                steps_ms: until.duration_since(since).as_millis() as u64,
-                decode_ms: ended.duration_since(until).as_millis() as u64,
-            },
-            peak_vram_bytes: None,
-            peak_source: None,
-            settings,
-        })
+        Ok(outputs)
     }
 }
 

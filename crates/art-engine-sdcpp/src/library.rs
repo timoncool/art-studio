@@ -18,6 +18,7 @@ pub(crate) type Tensor = c_void;
 pub(crate) type Upscaler = c_void;
 
 pub(crate) const STATUS_OK: c_int = 0;
+pub(crate) const STATUS_UNSUPPORTED: c_int = 5;
 pub(crate) const STATUS_OUT_OF_MEMORY: c_int = 6;
 pub(crate) const STATUS_CANCELLED: c_int = 10;
 
@@ -583,7 +584,14 @@ pub(crate) unsafe fn picture_of(library: &Library, tensor: *const Tensor) -> Opt
     if data.is_null() || channels <= 0 || width <= 0 || height <= 0 {
         return None;
     }
-    art_engine_api::Pixels::new(width as u32, height as u32, channels as u8, std::slice::from_raw_parts(data, bytes).to_vec())
+    let width = u32::try_from(width).ok()?;
+    let height = u32::try_from(height).ok()?;
+    let channels = u8::try_from(channels).ok()?;
+    if !matches!(channels, 1 | 3 | 4) || bytes > isize::MAX as usize
+        || (width as usize).checked_mul(height as usize)?.checked_mul(channels as usize)? != bytes {
+        return None;
+    }
+    art_engine_api::Pixels::new(width, height, channels, std::slice::from_raw_parts(data, bytes).to_vec())
 }
 
 #[cfg(test)]

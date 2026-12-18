@@ -10,6 +10,17 @@ use crate::manifest::{EngineManifest, Family};
 use crate::pixels::Pixels;
 use crate::request::Request;
 
+/// Batch slots follow the supplied seeds exactly, including intentional duplicates.
+pub fn validate_batch(request: &Request, seeds: &[u64]) -> Result<(), EngineError> {
+    if !(1..=8).contains(&seeds.len()) {
+        return Err(EngineError::OutOfRange { field: "batch_size".into(), min: Some(1.0), max: Some(8.0) });
+    }
+    if seeds[0] != request.seed {
+        return Err(EngineError::BadRequest { field: "batch_seeds".into(), detail: "the first seed must match the request".into() });
+    }
+    Ok(())
+}
+
 /// An image engine behind the contract.
 ///
 /// The service owns the order of calls: `plan` before `load`, `load` before `run`, one `run` at a time. An
@@ -49,6 +60,20 @@ pub trait Engine: Send + Sync {
 
     /// Makes one picture. Progress never goes back; a cancelled run ends with [`EngineError::Cancelled`].
     fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError>;
+
+    /// Request-level eligibility, without loading a model. The actual runtime
+    /// may still reject an unsupported network or older native ABI.
+    fn supports_batch(&self, _request: &Request) -> bool { false }
+
+    /// One joint pass, not repeated calls to run. Results are ordered by zero-based
+    /// preview index. A short successful response contains only a completed prefix.
+    fn run_batch(&self, request: &Request, seeds: &[u64], cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Vec<Output>, EngineError> {
+        validate_batch(request, seeds)?;
+        match seeds.len() {
+            1 => self.run(request, cancel, sink).map(|output| vec![output]),
+            _ => Err(EngineError::Unsupported { family: request.family.clone(), feature: "batch_size".into() }),
+        }
+    }
 
     /// Identifies the loaded build that produced this output. Override when the manifest version is only a display label.
     fn run_build(&self, _output: &Output) -> Option<String> {
@@ -160,6 +185,10 @@ pub trait Sink: Send {
     fn preview(&mut self, image: &Pixels);
     /// Transfer a detached frame without another RGB copy. Borrowing sinks remain compatible.
     fn preview_owned(&mut self, image: Pixels) { self.preview(&image); }
+    /// The index is local to this joint pass. Legacy viewers follow one image.
+    fn preview_batch(&mut self, index: u32, image: Pixels) {
+        if index == 0 { self.preview_owned(image); }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

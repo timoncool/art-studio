@@ -25,6 +25,7 @@ pub(super) fn ours(pid: u32) -> bool {
 enum Order {
     Load(ModelSet, MemoryBudget, bool),
     Render(Request),
+    Batch(Request, Vec<u64>),
     Abort,
     Ping,
 }
@@ -32,10 +33,42 @@ enum Order {
 enum Reply {
     Loaded(Loaded, String),
     Progress(Progress),
-    Frame(Pixels),
-    Done(Pixels, u64, Timings, Option<u64>, Map<String, Value>),
+    Frame(u32, Pixels),
+    Done(Vec<Picture>),
     Failed(EngineError),
     Ready(u32),
+}
+
+#[derive(Serialize)]
+enum Borrowed<'a> {
+    Render(&'a Request),
+    Batch(&'a Request, &'a [u64]),
+}
+
+#[derive(Serialize, Deserialize)]
+struct Picture {
+    image: Pixels,
+    seed: u64,
+    timings: Timings,
+    peak_vram_bytes: Option<u64>,
+    settings: Map<String, Value>,
+}
+impl From<Output> for Picture {
+    fn from(o: Output) -> Self {
+        Self { image: o.image, seed: o.seed, timings: o.timings, peak_vram_bytes: o.peak_vram_bytes, settings: o.settings }
+    }
+}
+
+fn complete(pictures: Vec<Picture>, seeds: &[u64]) -> io::Result<Vec<Output>> {
+    if pictures.is_empty() || pictures.len() > seeds.len() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid batch length"));
+    }
+    pictures.into_iter().zip(seeds).map(|(p, &seed)| {
+        if !p.image.valid_layout() || p.seed != seed {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid pixels or seed order"));
+        }
+        Ok(Output { image: p.image, seed, timings: p.timings, peak_vram_bytes: p.peak_vram_bytes, peak_source: None, settings: p.settings })
+    }).collect()
 }
 
 fn send(w: &mut impl Write, data: &impl Serialize) -> io::Result<()> {
@@ -59,10 +92,13 @@ impl Sink for Relay {
         Self::tell(Reply::Progress(p))
     }
     fn preview(&mut self, p: &Pixels) {
-        Self::tell(Reply::Frame(p.clone()))
+        Self::tell(Reply::Frame(0, p.clone()))
     }
     fn preview_owned(&mut self, p: Pixels) {
-        Self::tell(Reply::Frame(p))
+        Self::tell(Reply::Frame(0, p))
+    }
+    fn preview_batch(&mut self, index: u32, p: Pixels) {
+        Self::tell(Reply::Frame(index, p))
     }
 }
 
@@ -99,7 +135,10 @@ fn serve(engine: Arc<dyn Engine>) {
             }
             Order::Render(request) => engine
                 .run(&request, &cancel, &mut Relay)
-                .map(|o| Reply::Done(o.image, o.seed, o.timings, o.peak_vram_bytes, o.settings)),
+                .map(|o| Reply::Done(vec![o.into()])),
+            Order::Batch(request, seeds) => engine
+                .run_batch(&request, &seeds, &cancel, &mut Relay)
+                .map(|items| Reply::Done(items.into_iter().map(Picture::from).collect())),
             Order::Ping => Ok(Reply::Ready(std::process::id())),
             Order::Abort => unreachable!(),
         };
@@ -184,7 +223,8 @@ impl Worker {
         &mut self,
         order: &impl Serialize,
         cancel: Option<&CancelFlag>,
-        mut sink: Option<&mut dyn Sink>,
+        sink: Option<&mut dyn Sink>,
+        slots: usize,
     ) -> io::Result<Reply> {
         let child = self.child.clone();
         let reset = self.reset.clone();
@@ -211,8 +251,10 @@ impl Worker {
         let _watch = cancel.map(|flag| {
             flag.watch(move |kind| {
                 if kind == CancelKind::Abandon {
+                    let mut pending = pending.lock().unwrap();
+                    if pending.is_some() { return; }
                     let pipe = input.clone();
-                    *pending.lock().unwrap() = std::thread::Builder::new()
+                    *pending = std::thread::Builder::new()
                         .name("sd-abort".into())
                         .spawn(move || {
                             if let Err(e) = send(&mut *pipe.lock().unwrap(), &Order::Abort) {
@@ -224,20 +266,34 @@ impl Worker {
                 }
             })
         });
-        loop {
-            match read(&mut self.output)? {
-                Reply::Progress(p) => {
-                    if let Some(s) = sink.as_mut() {
-                        s.progress(p)
-                    }
-                }
-                Reply::Frame(p) => {
-                    if let Some(s) = sink.as_mut() {
-                        s.preview_owned(p)
-                    }
-                }
-                end => return Ok(end),
+        receive(&mut self.output, sink, slots, cancel)
+    }
+}
+
+fn receive(
+    output: &mut impl Read,
+    mut sink: Option<&mut dyn Sink>,
+    slots: usize,
+    cancel: Option<&CancelFlag>,
+) -> io::Result<Reply> {
+    loop {
+        // Even after Abandon, consume through the terminal response so that the
+        // next request cannot see a stale frame or a prior completion.
+        let reply = read(output)?;
+        let active = !cancel.is_some_and(CancelFlag::abandoned);
+        match reply {
+            Reply::Progress(p) => {
+                if let Some(s) = sink.as_mut().filter(|_| active) { s.progress(p) }
             }
+            Reply::Frame(index, p) => {
+                if index as usize >= slots || !p.valid_layout() {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid worker preview"));
+                }
+                if let Some(s) = sink.as_mut().filter(|_| active) {
+                    if slots == 1 { s.preview_owned(p) } else { s.preview_batch(index, p) }
+                }
+            }
+            end => return Ok(end),
         }
     }
 }
@@ -283,7 +339,7 @@ impl Isolated {
             Some(child) => child,
             None => Worker::start(&self.root).map_err(failed)?,
         };
-        let result = worker.exchange(&Order::Load(set.clone(), *budget, auto), None, None);
+        let result = worker.exchange(&Order::Load(set.clone(), *budget, auto), None, None, 0);
         if worker.reset.load(Ordering::Acquire) {
             drop(worker);
             self.restart();
@@ -344,18 +400,22 @@ impl Engine for Isolated {
     ) -> Option<&'a str> {
         self.local.recorded_build(v, s)
     }
+    fn supports_batch(&self, request: &Request) -> bool {
+        self.local.supports_batch(request)
+    }
     fn run(&self, r: &Request, c: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
+        self.run_batch(r, &[r.seed], c, sink)?.pop().ok_or_else(|| failed(io::Error::other("empty worker response")))
+    }
+    fn run_batch(&self, r: &Request, seeds: &[u64], c: &CancelFlag, sink: &mut dyn Sink) -> Result<Vec<Output>, EngineError> {
+        validate_batch(r, seeds)?;
         if c.abandoned() {
             return Err(EngineError::Cancelled);
         }
         // Match Order's wire representation without cloning source images.
-        #[derive(Serialize)]
-        enum Borrowed<'a> {
-            Render(&'a Request),
-        }
         let mut slot = self.worker.lock().unwrap();
         let worker = slot.as_mut().ok_or(EngineError::NotLoaded)?;
-        let reply = worker.exchange(&Borrowed::Render(r), Some(c), Some(sink));
+        let command = if seeds.len() == 1 { Borrowed::Render(r) } else { Borrowed::Batch(r, seeds) };
+        let reply = worker.exchange(&command, Some(c), Some(sink), seeds.len());
         if worker.reset.load(Ordering::Acquire) {
             slot.take();
             drop(slot);
@@ -364,18 +424,16 @@ impl Engine for Isolated {
             return Err(EngineError::Cancelled);
         }
         match reply {
-            Ok(Reply::Done(image, seed, timings, peak_vram_bytes, settings))
-                if image.valid_layout() =>
-            {
-                Ok(Output {
-                    image,
-                    seed,
-                    timings,
-                    peak_vram_bytes,
-                    peak_source: None,
-                    settings,
-                })
+            Ok(Reply::Done(pictures)) => {
+                let result = complete(pictures, seeds);
+                if result.is_err() {
+                    slot.take();
+                    self.state.lock().unwrap().take();
+                }
+                if c.abandoned() { return Err(EngineError::Cancelled); }
+                result.map_err(failed)
             }
+            Ok(Reply::Failed(_)) if c.abandoned() => Err(EngineError::Cancelled),
             Ok(Reply::Failed(e)) => Err(e),
             other => {
                 slot.take();
@@ -396,10 +454,6 @@ mod tests {
     use super::*;
     #[test]
     fn binary_request_and_raw_rgba_are_lossless() {
-        #[derive(Serialize)]
-        enum Borrowed<'a> {
-            Render(&'a Request),
-        }
         let mut request = Request::new(
             "qwen",
             Operation::Refine,
@@ -429,15 +483,91 @@ mod tests {
         assert_eq!(decoded.raw, request.raw);
         assert!(matches!(read(&mut stream).unwrap(), Order::Abort));
     }
+    #[derive(Default)]
+    struct Captured(Vec<(u32, u8)>);
+    impl Sink for Captured {
+        fn progress(&mut self, _: Progress) {}
+        fn preview(&mut self, _: &Pixels) { panic!("lost slot index") }
+        fn preview_batch(&mut self, i: u32, frame: Pixels) { self.0.push((i, frame.data[0])); }
+    }
+    fn picture(seed: u64) -> Picture {
+        Picture {
+            image: Pixels::filled(2, 2, 4, seed as u8),
+            seed,
+            timings: Timings::default(),
+            peak_vram_bytes: Some(12345),
+            settings: Map::from_iter([("seed".into(), Value::from(seed))]),
+        }
+    }
+    #[test]
+    fn batch_round_trip_preserves_independent_seeds_and_slot_indices() {
+        let seeds = [17, (1_u64 << 53) - 1, 17, 0];
+        let request = Request::new("sd", Operation::Create, "test", 2, 2, 12, seeds[0]);
+        let mut data = Vec::new();
+        send(&mut data, &Borrowed::Batch(&request, &seeds)).unwrap();
+        let Order::Batch(r, sent) = read(&mut data.as_slice()).unwrap() else { panic!() };
+        assert_eq!(r.seed, sent[0]);
+        assert_eq!(sent, seeds);
+        data.clear();
+        for index in [3, 0, 2] {
+            send(&mut data, &Reply::Frame(index, Pixels::filled(2, 2, 4, index as u8))).unwrap();
+        }
+        send(&mut data, &Reply::Done(seeds.into_iter().map(picture).collect())).unwrap();
+        let mut sink = Captured::default();
+        let Reply::Done(batch) = receive(&mut data.as_slice(), Some(&mut sink), seeds.len(), None).unwrap() else { panic!() };
+        assert_eq!(sink.0, [(3, 3), (0, 0), (2, 2)]);
+        let decoded = complete(batch, &seeds).unwrap();
+        for (i, output) in decoded.into_iter().enumerate() {
+            assert_eq!(output.seed, seeds[i]);
+            assert_eq!(output.settings["seed"], seeds[i]);
+            assert_eq!(output.image.data, vec![seeds[i] as u8; 16]);
+            assert_eq!(output.peak_vram_bytes, Some(12345));
+        }
+    }
+
+    #[test]
+    fn abort_drains_the_old_command_before_the_next_one() {
+        let mut data = Vec::new();
+        send(&mut data, &Reply::Frame(1, Pixels::filled(1, 1, 3, 99))).unwrap();
+        send(&mut data, &Reply::Failed(EngineError::Cancelled)).unwrap();
+        send(&mut data, &Reply::Frame(0, Pixels::filled(1, 1, 3, 20))).unwrap();
+        send(&mut data, &Reply::Done(vec![picture(20)])).unwrap();
+        let mut stream = data.as_slice();
+        let mut sink = Captured::default();
+        let cancel = CancelFlag::new();
+        cancel.request(CancelKind::Abandon);
+        assert!(matches!(receive(&mut stream, Some(&mut sink), 2, Some(&cancel)), Ok(Reply::Failed(EngineError::Cancelled))));
+        assert!(sink.0.is_empty());
+        let next = CancelFlag::new();
+        next.request(CancelKind::AfterCurrent);
+        let Reply::Done(prefix) = receive(&mut stream, Some(&mut sink), 2, Some(&next)).unwrap() else { panic!() };
+        assert_eq!(sink.0, [(0, 20)]);
+        assert_eq!(complete(prefix, &[20, 10]).unwrap().len(), 1);
+        assert!(stream.is_empty());
+    }
+
+    #[test]
+    fn rejects_malformed_or_reordered_worker_output() {
+        let mut data = Vec::new();
+        send(&mut data, &Reply::Frame(2, Pixels::filled(1, 1, 1, 0))).unwrap();
+        assert!(receive(&mut data.as_slice(), None, 2, None).is_err());
+        assert!(complete(vec![], &[2, 3]).is_err());
+        assert!(complete(vec![picture(3), picture(2)], &[2, 3]).is_err());
+        assert!(complete(vec![picture(2), picture(3)], &[2]).is_err());
+        let mut broken = picture(2);
+        broken.image.data.clear();
+        assert!(complete(vec![broken], &[2]).is_err());
+    }
+
     #[test]
     fn frame_and_status_share_an_ordered_stream() {
         let mut data = Vec::new();
         let image = Pixels::filled(64, 64, 4, 235);
-        send(&mut data, &Reply::Frame(image.clone())).unwrap();
+        send(&mut data, &Reply::Frame(0, image.clone())).unwrap();
         assert!(data.len() < image.data.len() + 128);
         send(&mut data, &Reply::Failed(EngineError::Cancelled)).unwrap();
         let mut stream = data.as_slice();
-        assert!(matches!(read(&mut stream).unwrap(),Reply::Frame(p) if p==image));
+        assert!(matches!(read(&mut stream).unwrap(),Reply::Frame(0, p) if p==image));
         assert!(matches!(
             read(&mut stream).unwrap(),
             Reply::Failed(EngineError::Cancelled)

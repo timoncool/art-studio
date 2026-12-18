@@ -18,5 +18,5 @@ pub use manifest::{
 };
 pub use pixels::{Pixels, PreviewLayout};
 pub use request::{Control, ExactColour, Lora, Mask, Operation, Reference, RegionCondition, Request, SketchHint, Source, Upscale};
-pub use run::{CancelFlag, CancelKind, Engine, Fit, Loaded, MemoryBudget, ModelFile, ModelPart, ModelSet, Output, Plan, Progress, Role, Sink, Stage, Timings, Watch};
+pub use run::{validate_batch, CancelFlag, CancelKind, Engine, Fit, Loaded, MemoryBudget, ModelFile, ModelPart, ModelSet, Output, Plan, Progress, Role, Sink, Stage, Timings, Watch};
 pub use validate::validate;
