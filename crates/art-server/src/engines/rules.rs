@@ -87,6 +87,13 @@ fn seconds<S: serde::Serializer>(idle: &Option<Duration>, to: S) -> Result<S::Ok
     }
 }
 
+impl Rules {
+    /// Manual limits and "ask before offloading" are explicit user choices.
+    pub(crate) fn native_placement(&self) -> bool {
+        self.mode == Mode::Ram && self.limit_bytes.is_none() && self.automatic_reserve
+    }
+}
+
 impl Default for Rules {
     fn default() -> Self {
         Rules { mode: Mode::Ram, reserve_bytes: DEFAULT_RESERVE, automatic_reserve: true, limit_bytes: None, idle: Some(DEFAULT_IDLE), pin: false, weights: Weights::Quant }
@@ -149,6 +156,15 @@ pub(crate) fn load(models_root: &Path) -> Rules {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn native_placement_preserves_manual_controls() {
+        assert!(of(&json!({})).native_placement());
+        assert!(of(&json!({"memory_mode":"ram","vram_limit_mb":"0"})).native_placement());
+        for setting in [json!({"memory_mode":"auto"}), json!({"vram_limit_mb":"8192"}), json!({"vram_reserve_mb":"2048"})] {
+            assert!(!of(&setting).native_placement(), "{setting}");
+        }
+    }
 
     #[test]
     fn an_empty_selection_is_the_spec_s_defaults() {

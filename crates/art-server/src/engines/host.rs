@@ -329,6 +329,8 @@ pub(crate) enum LibraryHeld {
 /// The memory a plan was made against.
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct PlanMemory {
+    /// Weight placement is determined by SDCPP at runtime. Fit is diagnostic only.
+    pub(crate) native_placement: bool,
     /// What the model may take of the card; None when it computes on the processor.
     pub(crate) card_budget_bytes: Option<u64>,
     pub(crate) card_total_bytes: Option<u64>,
@@ -847,9 +849,12 @@ impl Engines {
             checked.entry.engine.plan(&model.set, &other, budget).ok()
         };
         let asked = Asked { family: &checked.family, request, budget, rules, planned: &planned, offload_seconds };
-        let problems = advice::before_launch(&plan, &asked);
+        let native_placement = model.engine == art_engine_sdcpp::ENGINE_ID
+            && rules.native_placement() && budget.vram_bytes.is_some();
+        let problems = if native_placement { Vec::new() } else { advice::before_launch(&plan, &asked) };
         let card = machine.cards.first().map(|card| arbiter::limited(card, rules));
         let memory = PlanMemory {
+            native_placement,
             card_budget_bytes: budget.vram_bytes,
             card_total_bytes: card.as_ref().map(|card| card.total),
             card_free_bytes: card.as_ref().map(|card| card.free),
@@ -861,7 +866,7 @@ impl Engines {
             mode: rules.mode,
         };
         // the engine computes on one card: a second card holds nothing of the model
-        let weights_layout = budget.vram_bytes.filter(|_| problems.iter().all(|problem| !problem.blocks)).and_then(|_| {
+        let weights_layout = budget.vram_bytes.filter(|_| !native_placement && problems.iter().all(|problem| !problem.blocks)).and_then(|_| {
             // the plan names the whole of the model with its work and what of it the card takes
             let weights_on_card = plan.vram_bytes - peak_overrun_bytes.unwrap_or(0);
             let places = layout::Places { card: weights_on_card, ram: budget.ram_bytes.min(machine.free_ram), second_card: 0 };
@@ -1114,7 +1119,11 @@ impl Engines {
             if calibrating && has_card {
                 watch = PeakWatch::start(self.probe.clone(), true, self.shared_sampler.clone());
             }
-            entry.engine.load(&model.set, &budget)?;
+            if rules.native_placement() {
+                entry.engine.load_auto(&model.set, &budget)?;
+            } else {
+                entry.engine.load(&model.set, &budget)?;
+            }
             if let Some(watch) = &watch {
                 watch.sample_now();
             }

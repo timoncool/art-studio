@@ -99,7 +99,7 @@ export type MemoryProblem = {
 };
 /** A known cause from the symptom guide, in the window's language. */
 export type Symptom = { code: string; text: string };
-export type Planned = { recipe: Recipe; plan: Plan; problems: MemoryProblem[]; time_source: "measured" | "measured_other_start" | "engine" | "journal" | "unknown"; time_stale: boolean };
+export type Planned = { memory?: { native_placement?: boolean }; recipe: Recipe; plan: Plan; problems: MemoryProblem[]; time_source: "measured" | "measured_other_start" | "engine" | "journal" | "unknown"; time_stale: boolean };
 /** The memory rules of the settings as the service reads them. */
 export type MemoryRules = { mode: "auto" | "ram" | "disk"; reserve_bytes: number; limit_bytes: number | null; idle: number | null; pin: boolean; weights: "quant" | "full" };
 export type MemoryCard = { index: number; name: string; total_bytes: number; free_bytes: number; shared: boolean; live: boolean; counted_total_bytes: number; counted_free_bytes: number };

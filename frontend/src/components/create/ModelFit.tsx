@@ -32,8 +32,9 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
   const diagnostics = model?.model_parts;
   const variant = diagnostics ? family?.variants.find((one) => one.quant === diagnostics.quant) : wanted?.variant;
   const plan = useCreate((state) => state.modelId === model?.id ? state.plan : null);
-  const limited = plan?.state === "ok" && (plan.fit !== "fits" || plan.problems.some((problem) => problem.blocks));
-  const fit = !limited && family && (variant || (!diagnostics && wanted)) ? fitOf(family, variant ?? null) : null;
+  const native = model?.engine === "sdcpp" && (plan?.state !== "ok" || plan.nativePlacement);
+  const limited = !native && plan?.state === "ok" && (plan.fit !== "fits" || plan.problems.some((problem) => problem.blocks));
+  const fit = !native && !limited && family && (variant || (!diagnostics && wanted)) ? fitOf(family, variant ?? null) : null;
   const lacking = !!wanted && wanted.missing.length > 0;
   const lacks = model ? cardLacks(model) : null;
   const group = t("palette.groups.create");
@@ -43,7 +44,7 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
       run: () => { if (family) useFamilies.getState().askFamily(family.id, undefined, true); },
     },
   ]);
-  const gb = family && !limited ? leastGb(family.memory_min_bytes) : null;
+  const gb = family && !native && !limited ? leastGb(family.memory_min_bytes) : null;
   const view = model ? install.view(model) : null;
   return (
     <>

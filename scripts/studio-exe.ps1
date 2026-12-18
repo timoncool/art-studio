@@ -59,6 +59,8 @@ try {
         Copy-Item -LiteralPath $binary -Destination $exe -Force
     }
     if ($BuildOnly) { Write-Output $exe; return }
+    # Keep native placement and allocation diagnostics even when the parent exports RUST_LOG=warn.
+    $env:RUST_LOG = if ($env:RUST_LOG) { "$env:RUST_LOG,sdcpp=info" } else { "info,ort=warn" }
     $env:ART_STUDIO_ROOT = $root
     $process = Start-Process -FilePath $exe -WorkingDirectory $root -WindowStyle Hidden -PassThru
     for ($n = 0; $n -lt 100; $n++) {

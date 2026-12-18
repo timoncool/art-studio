@@ -180,7 +180,7 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
     const { exit, word } = fixes;
     // the service names the memory that is short and the ways out; without them the refusal stays a plain one
     if (memory.length > 0 && exit && word) memory.forEach((problem, at) => found.push(memoryProblem(problem, at, word, exit)));
-    else if (plan?.state === "ok" && plan.fit === "does_not_fit") add("does-not-fit", { key: "create.launch.problem.doesNotFit" }, anotherModel);
+    else if (plan?.state === "ok" && !plan.nativePlacement && plan.fit === "does_not_fit") add("does-not-fit", { key: "create.launch.problem.doesNotFit" }, anotherModel);
   }
   return mode === "upscale" || mode === "extend" ? found : [...found, ...state.sections];
 }
@@ -223,7 +223,7 @@ export function routeOf(state: {
   return {
     model: state.model?.name ?? null, size,
     pictures: mode === "upscale" || mode === "extend" ? 1 : state.count,
-    seconds: planned?.seconds ?? null, otherStart: planned?.otherStart === true, slower: planned?.fit === "with_offload",
+    seconds: planned?.seconds ?? null, otherStart: planned?.otherStart === true, slower: !planned?.nativePlacement && planned?.fit === "with_offload",
   };
 }
 

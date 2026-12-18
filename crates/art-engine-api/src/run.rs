@@ -31,6 +31,12 @@ pub trait Engine: Send + Sync {
 
     fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError>;
 
+    /// No user VRAM limit: adapters with native placement may query the device
+    /// at allocation time instead of treating a planning snapshot as a hard cap.
+    fn load_auto(&self, set: &ModelSet, estimate: &MemoryBudget) -> Result<(), EngineError> {
+        self.load(set, estimate)
+    }
+
     fn unload(&self);
 
     /// Whether the engine's native library is mapped into the process for the rest of the run: `unload` does not

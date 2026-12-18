@@ -63,7 +63,7 @@ export type PlanLine =
   | { state: "idle" }
   | { state: "asking" }
   /** `otherStart`: the seconds were measured on pictures that started otherwise (loading the model or not) than this one will. */
-  | { state: "ok"; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; otherStart: boolean; width: number; height: number; problems: MemoryProblem[] }
+  | { state: "ok"; nativePlacement?: boolean; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; otherStart: boolean; width: number; height: number; problems: MemoryProblem[] }
   | { state: "refused"; text: string; refusal: Refusal };
 
 type FormField = "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop" | "loopbackCount";
@@ -509,10 +509,10 @@ export const useCreate = create<State>((set, get) => {
       }
       if (!options.keepRefusal || get().plan.state !== "refused") set({ plan: { state: "asking" } });
       try {
-        const { plan, recipe: filled, problems, time_source: source } = await (options.selection && !grid.on ? art.plan(recipe, true) : art.plan(recipe));
+        const { plan, memory, recipe: filled, problems, time_source: source } = await (options.selection && !grid.on ? art.plan(recipe, true) : art.plan(recipe));
         if (!isCurrent()) return;
         const seconds = plan.seconds == null ? null : plan.seconds * (recipe.count ?? 1);
-        const line: PlanLine = { state: "ok", fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems };
+        const line: PlanLine = { state: "ok", ...(memory?.native_placement ? { nativePlacement: true } : {}), fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems };
         set({ plan: line, comparisonBasePlan: { key: JSON.stringify(recipe), line } });
       } catch (problem) {
         if (!isCurrent()) return;

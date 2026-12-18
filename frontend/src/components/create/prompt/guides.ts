@@ -25,7 +25,7 @@ export const GUIDE_PARTS = ["what", "form", "build", "avoid"] as const;
 /** What the service's plan for the prompt in the field says about this computer, as the locale key that words it. */
 export function hardwareKey(plan: PlanLine): { key: string; detail?: string } {
   switch (plan.state) {
-    case "ok": return { key: plan.fit === "fits" ? "create.guide.hw.fits" : plan.fit === "with_offload" ? "create.guide.hw.offload" : "create.guide.hw.no" };
+    case "ok": return { key: plan.nativePlacement ? "create.guide.hw.idle" : plan.fit === "fits" ? "create.guide.hw.fits" : plan.fit === "with_offload" ? "create.guide.hw.offload" : "create.guide.hw.no" };
     case "asking": return { key: "create.guide.hw.asking" };
     case "refused": return { key: "create.guide.hw.refused", detail: plan.text };
     default: return { key: "create.guide.hw.idle" };

@@ -479,6 +479,69 @@ impl Drop for ProgressRegistration<'_> {
 }
 
 impl SdcppEngine {
+    fn load_context(&self, set: &ModelSet, budget: &MemoryBudget, cap: Option<u64>) -> Result<(), EngineError> {
+        let known = self.known(&set.family)?;
+        let mut model = locked(&self.model);
+        if let Some(active) = model.as_ref().filter(|model| model.set == set.id) {
+            self.check_recipe_release(&set.family, &active.library.commit())?;
+            return Ok(());
+        }
+        *model = None;
+        *locked(&self.loaded) = None;
+        let files = slots(&known.recipe, set)?;
+        let library = self.library()?;
+        self.check_recipe_release(&set.family, &library.commit())?;
+        let started = Instant::now();
+        let options = Options::context(&library)?;
+        for (slot, path) in &files {
+            options.path(known.recipe.option_of(slot).ok_or_else(|| bad("set.parts", format!("the slot {slot} has no place in the engine")))?, path)?;
+        }
+        if let Some(format) = &known.recipe.context.vae_format {
+            options.string("vae_format", format)?;
+        }
+        if let Some(args) = &known.recipe.context.model_args {
+            options.string("model_args", args)?;
+        }
+        let tiny_decoder = files.contains_key("tae") || files.contains_key("taesd");
+        if tiny_decoder && files.contains_key("vae") {
+            options.bool("tae_preview_only", true)?;
+        }
+        // No placement is named: naming one turns the engine's own fitting of weights to the card off.
+        if let Some(card) = cap {
+            options.string("max_vram", &format!("{:.2}", card as f64 / GIB as f64))?;
+        }
+        // Fast attention and direct convolution are chosen by the engine for each module of the model.
+        options.string("flash_attn_mode", "auto")?;
+        options.string("conv_direct_mode", "auto")?;
+        // At run time the engine counts every LoRA's placed tensors on each run (`lora_stat`); merged into the
+        // weights it counts only when it merges, so a missing count would not mean "nothing placed".
+        options.string("lora_apply_mode", "at_runtime")?;
+        library::forget_logged_error();
+        let mut context: *mut library::Ctx = std::ptr::null_mut();
+        let status = unsafe { (library.api.sd_ctx_create)(options.raw(), &mut context) };
+        drop(options);
+        if status != library::STATUS_OK || context.is_null() {
+            let detail = library.last_error();
+            return Err(if status == library::STATUS_OUT_OF_MEMORY {
+                EngineError::OutOfMemory { needed_bytes: Self::weights(&files, self.backend())?, budget_bytes: budget.vram_bytes.unwrap_or(budget.ram_bytes) }
+            } else {
+                EngineError::Backend { code: if extras::device_lost(&detail) { "device_lost" } else { "load_failed" }.into(), detail }
+            });
+        }
+        *model = Some(Model {
+            library,
+            context: ContextPointer(context),
+            set: set.id.clone(),
+            family: known.family.id.clone(),
+            has_vae: files.contains_key("vae"),
+            preview_mode: if tiny_decoder { "tae" } else { "proj" },
+            load_ms: Some(started.elapsed().as_millis() as u64),
+        });
+        *locked(&self.loaded) = Some(Loaded { set: set.id.clone(), family: set.family.clone(), vram_bytes: None });
+        Ok(())
+    }
+
+
     /// `runtimes` in the order of preference: the first whose library is on the disk is the one loaded.
     pub fn new(runtimes: Vec<Runtime>) -> Self {
         SdcppEngine { runtimes, preview_settings: None, listing: None, accepts: pinned, protocol: None, permits_recipe: None, families: recipes::known(), recipes: None, library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
@@ -779,65 +842,11 @@ impl Engine for SdcppEngine {
     }
 
     fn load(&self, set: &ModelSet, budget: &MemoryBudget) -> Result<(), EngineError> {
-        let known = self.known(&set.family)?;
-        let mut model = locked(&self.model);
-        if let Some(active) = model.as_ref().filter(|model| model.set == set.id) {
-            self.check_recipe_release(&set.family, &active.library.commit())?;
-            return Ok(());
-        }
-        *model = None;
-        *locked(&self.loaded) = None;
-        let files = slots(&known.recipe, set)?;
-        let library = self.library()?;
-        self.check_recipe_release(&set.family, &library.commit())?;
-        let started = Instant::now();
-        let options = Options::context(&library)?;
-        for (slot, path) in &files {
-            options.path(known.recipe.option_of(slot).ok_or_else(|| bad("set.parts", format!("the slot {slot} has no place in the engine")))?, path)?;
-        }
-        if let Some(format) = &known.recipe.context.vae_format {
-            options.string("vae_format", format)?;
-        }
-        if let Some(args) = &known.recipe.context.model_args {
-            options.string("model_args", args)?;
-        }
-        let tiny_decoder = files.contains_key("tae") || files.contains_key("taesd");
-        if tiny_decoder && files.contains_key("vae") {
-            options.bool("tae_preview_only", true)?;
-        }
-        // No placement is named: naming one turns the engine's own fitting of weights to the card off.
-        if let Some(card) = budget.vram_bytes {
-            options.string("max_vram", &format!("{:.2}", card as f64 / GIB as f64))?;
-        }
-        // Fast attention and direct convolution are chosen by the engine for each module of the model.
-        options.string("flash_attn_mode", "auto")?;
-        options.string("conv_direct_mode", "auto")?;
-        // At run time the engine counts every LoRA's placed tensors on each run (`lora_stat`); merged into the
-        // weights it counts only when it merges, so a missing count would not mean "nothing placed".
-        options.string("lora_apply_mode", "at_runtime")?;
-        library::forget_logged_error();
-        let mut context: *mut library::Ctx = std::ptr::null_mut();
-        let status = unsafe { (library.api.sd_ctx_create)(options.raw(), &mut context) };
-        drop(options);
-        if status != library::STATUS_OK || context.is_null() {
-            let detail = library.last_error();
-            return Err(if status == library::STATUS_OUT_OF_MEMORY {
-                EngineError::OutOfMemory { needed_bytes: Self::weights(&files, self.backend())?, budget_bytes: budget.vram_bytes.unwrap_or(budget.ram_bytes) }
-            } else {
-                EngineError::Backend { code: if extras::device_lost(&detail) { "device_lost" } else { "load_failed" }.into(), detail }
-            });
-        }
-        *model = Some(Model {
-            library,
-            context: ContextPointer(context),
-            set: set.id.clone(),
-            family: known.family.id.clone(),
-            has_vae: files.contains_key("vae"),
-            preview_mode: if tiny_decoder { "tae" } else { "proj" },
-            load_ms: Some(started.elapsed().as_millis() as u64),
-        });
-        *locked(&self.loaded) = Some(Loaded { set: set.id.clone(), family: set.family.clone(), vram_bytes: None });
-        Ok(())
+        self.load_context(set, budget, budget.vram_bytes)
+    }
+
+    fn load_auto(&self, set: &ModelSet, estimate: &MemoryBudget) -> Result<(), EngineError> {
+        self.load_context(set, estimate, None)
     }
 
     fn unload(&self) {

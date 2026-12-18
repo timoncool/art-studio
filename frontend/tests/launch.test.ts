@@ -76,6 +76,7 @@ describe("launchProblems", () => {
   it("blocks a picture that does not fit and a refusal, and offers the size the model takes", () => {
     expect(ids(launchProblems(form({ plan: { ...fits, fit: "does_not_fit" } as PlanLine }), fixes))).toEqual(["does-not-fit"]);
     expect(launchProblems(form({ plan: { ...fits, fit: "with_offload" } as PlanLine }), fixes)).toEqual([]);
+    expect(launchProblems(form({ plan: { ...fits, nativePlacement: true, fit: "does_not_fit" } as PlanLine }), fixes)).toEqual([]);
     const refused = launchProblems(form({ plan: { state: "refused", text: "too large", refusal: { alternative: { width: 1024, height: 768 } } } }), fixes);
     expect(refused[0].words.values).toEqual({ text: "too large" });
     refused[0].fix?.run();
@@ -423,6 +424,7 @@ describe("routeOf", () => {
     expect(routeOf({ ...base, mode: null })).toEqual({ model: "M1", size: square, pictures: 4, seconds: 24, otherStart: false, slower: false });
     expect(routeOf({ ...base, mode: null, plan: { ...fits, otherStart: true } })).toMatchObject({ seconds: 24, otherStart: true });
     expect(routeOf({ ...base, mode: null, plan: { ...fits, fit: "with_offload" } as PlanLine }).slower).toBe(true);
+    expect(routeOf({ ...base, mode: null, plan: { ...fits, nativePlacement: true, fit: "with_offload" } as PlanLine }).slower).toBe(false);
     expect(routeOf({ ...base, mode: null, plan: { state: "asking" } }).seconds).toBeNull();
   });
   it("gives a mode the size of what it makes from the picture on screen", () => {
