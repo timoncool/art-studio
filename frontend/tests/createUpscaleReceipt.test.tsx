@@ -71,7 +71,7 @@ it("native Upscale queues once and keeps the shown source on refusal", async () 
 
   const dialog = () => host.querySelector<HTMLFormElement>('form[role="dialog"]');
   const button = (label: string, container: ParentNode = host) =>
-    Array.from(container.querySelectorAll("button")).find((control) => control.textContent === label)!;
+    Array.from(container.querySelectorAll("button")).find((control) => control.textContent === label || control.getAttribute("aria-label") === label)!;
   const open = () => act(async () => button(en.create.upscale).click());
   const submit = () => dialog()!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   const scale = () => dialog()!.querySelectorAll("select")[1];

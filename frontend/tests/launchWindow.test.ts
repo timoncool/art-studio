@@ -410,10 +410,10 @@ describe("the stage and the action row while a new result is being made", () => 
     const cancel = vi.spyOn(art, "cancelJob").mockResolvedValue({});
     const mark = vi.spyOn(art, "markWork").mockResolvedValue({ favorite: true, disliked: false } as Work);
     show(createElement(Session));
-    const favorite = button(`${actions} .cr-like`);
+    const favorite = button(".cr-hero .cr-like");
     await act(async () => { await useCreate.getState().enqueue(recipe); });
     expect(picture()).toBe(art.fileUrl("original"));
-    expect(button(`${actions} .cr-like`)).toBe(favorite);
+    expect(button(".cr-hero .cr-like")).toBe(favorite);
     await act(async () => { favorite.click(); });
     expect(mark).toHaveBeenCalledExactlyOnceWith("original", { favorite: true });
     act(() => { button(".cr-picture-open").click(); });
@@ -428,7 +428,7 @@ describe("the stage and the action row while a new result is being made", () => 
     send("b-0", { type: "cancelled" });
     send("b-1", { type: "error", error: "failed" });
     expect(picture()).toBe(art.fileUrl("original"));
-    const restored = button(`${actions} .cr-like`);
+    const restored = button(".cr-hero .cr-like");
     expect(restored.getAttribute("aria-pressed")).toBe("true");
     await act(async () => { button(".cr-retry").click(); });
     expect(create).toHaveBeenCalledTimes(2);

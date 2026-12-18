@@ -315,7 +315,7 @@ describe("the dice", () => {
       expect(edit).toHaveBeenCalledTimes(1);
       await act(async () => button("Undo")!.click());
       expect(boxRef.current!.value).toBe("draft");
-      expect(button("Undo")).toBeUndefined();
+      expect(button("Undo")?.disabled).toBe(true);
 
       await roll();
       await act(async () => input("typed"));
@@ -337,7 +337,7 @@ describe("the dice", () => {
       expect(boxRef.current!.value).toBe("typed");
       await render(model);
       expect(host.textContent).not.toContain(failure.message);
-      expect(button("Undo")).toBeUndefined();
+      expect(button("Undo")?.disabled).toBe(true);
 
       await roll();
       await reject(6);

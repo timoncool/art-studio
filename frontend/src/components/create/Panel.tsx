@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronRight, Layers, Minus, PanelRightClose, PanelRightDashed, PictureInPicture2, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Minus, PanelRightClose, PanelRightDashed, PictureInPicture2, Plus } from "lucide-react";
 import { art, type ModelCard } from "../../lib/art";
 import { familyCoverUrl } from "../../lib/familyCovers";
 import { useFloatable } from "../../lib/useFloatable";
@@ -12,7 +12,7 @@ import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
 import { basePlanForLaunch, useCreate } from "./createStore";
 import { ModelNeeds } from "./LaunchParts";
-import { chooseAspect, followLaunches, setLoop } from "./form/actions";
+import { followLaunches, setLoop } from "./form/actions";
 import { useFormCommands } from "./form/commands";
 import { useSettings, useSize } from "./form/hooks";
 import { useKept } from "./form/kept";
@@ -20,8 +20,8 @@ import { FormNotice, Presets, PresetsButton, UndoNote } from "./form/Presets";
 import { AdvancedRow, LoopRow, QualityRow, SeedRow } from "./form/Rows";
 import { canSwitchSection, sectionEnabled } from "./form/sectionSwitches";
 import { changedFields, isTuned } from "./form/settings";
-import { megapixels } from "./form/size";
-import SizeMenu, { SizeLine } from "./form/SizeMenu";
+import { SizePicker } from "./form/QuickSettings";
+import SizeMenu from "./form/SizeMenu";
 import { unavailableKey } from "./modelDownload";
 import type { ModelInstall } from "./useModelInstall";
 import { SECTIONS, toggleSection, useSections, type Section } from "./sections";
@@ -31,7 +31,7 @@ import { useGridCommands } from "./sections/grid/useGridCommands";
 import { carriesPicture } from "./sections/references/actions";
 import { limitOf } from "./sections/references/logic";
 
-const QUICK_ASPECTS = ["1:1", "4:3", "3:4", "16:9", "9:16"] as const;
+
 const ADVANCED_SECTIONS = new Set(["parts", "grid"]);
 
 /** The newest picture made with the model, the model's look while it has none. */
@@ -100,15 +100,15 @@ function SectionRow({ section, model }: { section: Section; model: ModelCard | u
       <div className="flex items-center">
         <button ref={row} type="button" className="cr-layer min-w-0" aria-expanded={expanded} onClick={() => setOpen(!open)}>
           <span className="cr-l">
-            <span className={`cr-tg${summary ? " on" : ""}`} aria-hidden="true" />
+            <ChevronRight size={16} aria-hidden="true" />
             {name}
             {section.changed() && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
           </span>
-          <span className="cr-lv">{summary ? t(summary.key, summary.values ?? {}) : t("create.off")}</span>
+          <span className="cr-lv">{summary ? t(summary.key, summary.values ?? {}) : enabled ? null : t("create.off")}</span>
         </button>
         {canSwitchSection(section.id, model) && (
-          <button type="button" className="cr-icon cr-icon-s" aria-label={name} aria-pressed={enabled} title={t(enabled ? "lora.switchOff" : "lora.switchOn", { name })} onClick={() => toggleSection(section.id, model)}>
-            <Layers size={16} aria-hidden="true" />
+          <button type="button" className="cr-section-switch" aria-label={name} aria-pressed={enabled} title={t(enabled ? "lora.switchOff" : "lora.switchOn", { name })} onClick={() => toggleSection(section.id, model)}>
+            <span className={enabled ? "cr-tg on" : "cr-tg"} aria-hidden="true" />
           </button>
         )}
       </div>
@@ -120,8 +120,6 @@ function SectionRow({ section, model }: { section: Section; model: ModelCard | u
 export default function Panel({ model, open, install }: { model: ModelCard | undefined; open: boolean; install: ModelInstall }) {
   const { t } = useTranslation();
   const models = useCreate((s) => s.models);
-  const aspect = useCreate((s) => s.aspect);
-  const exact = useCreate((s) => s.exactSize !== null);
   const count = useCreate((s) => s.count);
   const mode = useCreate((s) => s.mode);
   const plan = useCreate(basePlanForLaunch);
@@ -208,9 +206,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
           <div className="cr-pair cr-size-count">
             <div>
               <div className="cr-label gr-label">{t("create.size")}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
-              <button type="button" className="cr-chip cr-wide" aria-label={t("create.chooseSize")} aria-expanded={sizesOpen} disabled={!model} title={size ? `${size.width} × ${size.height}` : t("create.noModel")} onClick={() => setSizesOpen(!sizesOpen)}>
-                <span className="mono">{exact && size ? `${size.width} × ${size.height}` : <>{aspect}{size && <> · {t("create.mp", { value: megapixels(size) })}</>}</>}</span><ChevronDown size={16} />
-              </button>
+              {model && <SizePicker model={model} />}
             </div>
             <div>
               <div className="cr-label">{t("create.count")}</div>
@@ -221,18 +217,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
               </div>
             </div>
           </div>
-          {model && (
-            <div className="cr-quick-aspects" role="group" aria-label={t("create.form.aspects")}>
-              {QUICK_ASPECTS.map((ratio) => (
-                <button key={ratio} type="button" className={`cr-aspect-pill mono${aspect === ratio ? " on" : ""}`} aria-pressed={aspect === ratio}
-                  onClick={() => chooseAspect(ratio)}>
-                  {ratio}
-                </button>
-              ))}
-            </div>
-          )}
-          {model && <SizeLine model={model} />}
-          {sizesOpen && model && <SizeMenu model={model} />}
+          {model && <SizeMenu model={model} open={sizesOpen} toggle={() => setSizesOpen(!sizesOpen)} />}
         </div>
         <div className="cr-layers">
           {basicSections.map((section) => <SectionRow key={section.id} section={section} model={model} />)}
@@ -240,7 +225,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
           <div className="cr-adv-group">
             <button type="button" className="cr-layer cr-adv-toggle" aria-expanded={advancedExpanded} onClick={() => setMoreOpen((was) => !was)}>
               <span className="cr-l">
-                {advancedExpanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                <ChevronRight size={16} aria-hidden="true" />
                 {t("create.advancedGroup")}
                 {advancedChanged && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
               </span>

@@ -211,7 +211,6 @@ export default function CreateScreen() {
     return () => document.removeEventListener("keydown", toggle);
   }, [previewKey]);
   const units = tasks.flatMap((one) => one.units);
-  const running = units.find((one) => one.status === "running");
   const busy = units.some((one) => one.status === "queued" || one.status === "running");
   const state = [
     panelOpen && "panel-open", tasksOpen && "tasks-open", unit?.status === "done" && "has-result",
@@ -228,12 +227,6 @@ export default function CreateScreen() {
         set({ panelOpen: false });
       }
     }}>
-      <div className="cr-rail cr-rail-left">
-        <button ref={settingsButton} type="button" className="cr-icon" title={t("create.settings")} aria-label={t("create.settings")}
-          aria-expanded={panelOpen} onClick={() => set({ panelOpen: !panelOpen })}>
-          <SlidersHorizontal size={18} aria-hidden="true" />
-        </button>
-      </div>
       <Panel model={model} open={panelOpen} install={install} />
       <section ref={center} className="cr-center" onDragOver={(event) => {
         if (canDropWork && !event.defaultPrevented && event.dataTransfer.types.includes(WORK_DRAG)) {
@@ -253,14 +246,21 @@ export default function CreateScreen() {
         </div>
         {!showCanvas && (gridShown ? <GridStage id={gridShown} /> : (
           <>
-            <Stage task={task} unit={unit} />
             <div className="cr-stage-actions">
               <Actions task={task} unit={unit} />
             </div>
+            <Stage task={task} unit={unit} />
           </>
         ))}
         <InstallTrouble />
-        <Composer model={model} task={task} busy={busy} busyPct={running ? running.pct : null} />
+        <Composer settingsControl={
+          <span className="cr-rail-left">
+            <button ref={settingsButton} type="button" className="cr-icon" title={t("create.settings")} aria-label={t("create.settings")}
+              aria-expanded={panelOpen} onClick={() => set({ panelOpen: !panelOpen })}>
+              <SlidersHorizontal size={18} aria-hidden="true" />
+            </button>
+          </span>
+        } model={model} task={task} busy={busy} />
       </section>
       <Strip tasks={tasks} active={gridShown ? null : activeTask} grids={grids} order={feedOrder} found={found}
         projectId={project} projectName={projectName} hiddenCount={hiddenCount} onOpenFound={(id) => {

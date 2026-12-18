@@ -6,9 +6,9 @@ import { useCommands } from "../../../../lib/commands";
 import { Tip } from "../../../Hint";
 import { useCreate } from "../../createStore";
 import { useSize } from "../../form/hooks";
-import { addFiles, carriesPicture, copyTag, cropToForm, layOutToForm, takeComposerDrop, takeDrop, workDropSlot, WORK_TYPE } from "./actions";
+import { addFiles, carriesPicture, cropToForm, layOutToForm, takeComposerDrop, takeDrop, workDropSlot, WORK_TYPE } from "./actions";
 import { addVerdict, formatReferenceSize, layoutSize, limitOf, mentionAt, offered, pasteIsPicture, problemList, withMention, type Mention } from "./logic";
-import { applyFix, clear, cutTo, dismissNotice, dismissOffer, undoRemoval, urlOf, useReferences } from "./store";
+import { applyFix, clear, cutTo, dismissNotice, dismissOffer, remove, undoRemoval, urlOf, useReferences } from "./store";
 
 const PICK = "art:pick-reference";
 
@@ -228,19 +228,20 @@ export default function ReferencesHost({ field, model }: { field: HTMLTextAreaEl
                 type="button"
                 className={`cr-ref-chip ${slot.sent.state}`}
                 data-reference-slot={slot.id}
-                title={t("create.refs.copy", { n: at + 1 })}
-                aria-label={t("create.refs.copy", { n: at + 1 })}
-                onClick={() => void copyTag(at + 1)}
+                title={t("create.refs.remove", { n: at + 1 })}
+                aria-label={t("create.refs.remove", { n: at + 1 })}
+                onClick={() => remove(slot.id)}
               >
                 <img src={urlOf(slot.source)} alt="" draggable={false} />
                 <b className="mono">@{at + 1}</b>
+                <X size={14} aria-hidden="true" />
               </button>
             </li>
           ))}
         </ul>
       )}
       {notice && (
-        <p className="cr-ref-line cr-ref-notice" role="status">
+        <p className={`cr-ref-line cr-ref-notice${notice.key === "create.refs.removed" ? " cr-ref-undo" : ""}`} role="status">
           <span>{t(notice.key, notice.values ?? {})}</span>
           {undo && <button type="button" className="cr-link" onClick={undoRemoval}>{t("create.refs.undo")}</button>}
           <button type="button" className="cr-icon cr-small-icon" title={t("create.refs.dismiss")} aria-label={t("create.refs.dismiss")} onClick={dismissNotice}><X size={14} /></button>

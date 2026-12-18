@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, Dices, Expand, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Dices, Expand, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { useKeymap, withKey } from "../../lib/keyStore";
 import { modalOpen } from "../../lib/modal";
@@ -162,12 +162,13 @@ export function MainButton({ launch, formula }: { launch: Launch; formula?: { te
       type="button" className={`cr-main gap-2${off ? " off" : ""}`} disabled={submitting} aria-label={time ? `${launch.name} · ${time}` : launch.name}
       aria-describedby={formula?.id} aria-expanded={off ? launch.listOpen : undefined} onClick={(event) => launch.go({ ahead: event.shiftKey })}
     >
-      <span className={swapping ? "sw" : ""}>{shown}</span>
-      {time && <span className="mono" role="timer">{time}</span>}
+      {formula ? <ArrowUp className="cr-send" size={21} aria-hidden="true" />
+        : <span className={swapping ? "sw" : ""}>{shown}</span>}
     </button>
   );
   return (
     <span className="cr-split">
+      {time && <span className="sr-only" role="timer">{time}</span>}
       {formula ? (
         <Tip text={formula.text} className="inline-flex [@media(max-width:600px)]:min-w-0 [@media(max-width:600px)]:flex-1">
           {button}

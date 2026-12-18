@@ -100,6 +100,21 @@ describe("section rows", () => {
     expect(problemsOf(required).map(({ id }) => id)).toContain("references.pending.pending");
   });
 
+  it("lets a user bypass LoRA without opening or closing its settings", () => {
+    render();
+    const row = fold(en.create.layer.lora);
+    const bypass = toggle(en.create.layer.lora)!;
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    act(() => bypass.click());
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    expect(bypass.getAttribute("aria-pressed")).toBe("false");
+    act(() => row.click());
+    expect(bypass.getAttribute("aria-pressed")).toBe("false");
+    act(() => bypass.click());
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    expect(bypass.getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("resets at preset application, not at dismissal", () => {
     const preset = { id: "preset", name: "Saved", withPrompt: true, seedMode: "random", recipe } as const;
     useKept.setState({ presets: [preset] });

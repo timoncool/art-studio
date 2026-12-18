@@ -1,32 +1,16 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeftRight, Check, Lock, LockOpen, Plus, X } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, RotateCcw, Lock, LockOpen, Plus, X } from "lucide-react";
 import type { ModelCard, Size } from "../../../lib/art";
 import Hint from "../../Hint";
 import { useCreate } from "../createStore";
-import { chooseAspect, chooseBudget, chooseFamilySize, fixSize, resetSize, swapSides, toggleSizeLock, type SizeReset } from "./actions";
-import { useSize } from "./hooks";
+import { chooseAspect, chooseFamilySize, fixSize, resetSize, swapSides, toggleSizeLock } from "./actions";
+import AspectTrack from "./AspectTrack";
 import { useKept } from "./kept";
-import { accepts, budgetsFor, canonicalSizes, familySizePresets, MAX_OWN_ASPECTS, nearest, reduced, reproportioned, size2k, sizeNow, typedSide, type OwnAspectProblem } from "./size";
+import { accepts, canonicalSizes, familySizePresets, MAX_OWN_ASPECTS, nearest, reduced, reproportioned, sizeNow, typedSide, type OwnAspectProblem } from "./size";
 
 const ASPECT_NAMES = { "1:1": "square", "4:3": "classic", "3:4": "classicTall", "3:2": "photo", "2:3": "photoTall", "16:9": "wide", "9:16": "tall" } as const;
-const RESETS: SizeReset[] = ["optimal", "model", "square"];
 const PROBLEM_KEYS = { name: "create.form.ownNoName", ratio: "create.form.ownBadRatio", limit: "create.form.ownLimit", taken: "create.form.ownTaken" } as const satisfies Record<OwnAspectProblem, string>;
-
-/** Under the size: megapixels, the exact pixels, the mark of the model's own size and the time the plan gives. */
-export function SizeLine({ model }: { model: ModelCard }) {
-  const { t } = useTranslation();
-  const size = useSize(model);
-  if (!size) return null;
-  const own = size.width === model.defaults.width && size.height === model.defaults.height;
-  return (
-    <div className="cr-size-line mono">
-      <span className="cr-frame-room" aria-hidden="true"><span className="cr-size-outline" style={{ aspectRatio: `${size.width} / ${size.height}` }} /></span>
-      <span>{size.width} × {size.height}</span>
-      {own && <span className="cr-good"><Check size={12} />{t("create.form.recommendedSize")}</span>}
-    </div>
-  );
-}
 
 type SideDraft = { side: keyof Size; text: string } | null;
 
@@ -87,7 +71,6 @@ function OwnAspects() {
   };
   return (
     <div>
-      <div className="cr-label">{t("create.form.ownAspect", { n: aspects.length, max: MAX_OWN_ASPECTS })} <Hint text={t("create.form.hint.ownAspect", { max: MAX_OWN_ASPECTS })} /></div>
       <div className="cr-own">
         <input className="cr-input" value={name} maxLength={40} placeholder={t("create.form.ownName")} aria-label={t("create.form.ownName")} onChange={(event) => setName(event.target.value)} />
         <input className="cr-input cr-num mono" value={ratio} maxLength={11} placeholder="21:9" aria-label={t("create.form.ownRatio")} title={t("create.form.ownRatio")} onChange={(event) => setRatio(event.target.value.replace(/[^\d:.]/g, ""))} onKeyDown={(event) => { if (event.key === "Enter") add(); }} />
@@ -98,8 +81,7 @@ function OwnAspects() {
   );
 }
 
-/** The size menu: the model's own sizes first, the person's proportions, megapixels with 2K, exact pixels, the ways back. */
-export default function SizeMenu({ model }: { model: ModelCard }) {
+export default function SizeMenu({ model, open = true, toggle }: { model: ModelCard; open?: boolean; toggle?: () => void }) {
   const { t, i18n } = useTranslation();
   const aspect = useCreate((s) => s.aspect);
   const budget = useCreate((s) => s.budget);
@@ -131,7 +113,7 @@ export default function SizeMenu({ model }: { model: ModelCard }) {
     const previewId = `${menuId}-${id}-preview`;
     const showPreview = activePreview === id;
     return (
-      <button key={id} type="button" className={className} aria-pressed={ratio === aspect}
+      <button key={id} type="button" className={className} title={name} aria-pressed={ratio === aspect}
         aria-labelledby={labelId} aria-describedby={showPreview ? previewId : undefined}
         onMouseEnter={() => setHovered(id)} onMouseLeave={() => setHovered(null)}
         onFocus={(event) => setKeyboardPreview(event.currentTarget.matches(":focus-visible") ? id : null)}
@@ -140,17 +122,26 @@ export default function SizeMenu({ model }: { model: ModelCard }) {
           if (event.key === "Enter" || event.key === " ") setKeyboardPreview(id);
         }}
         onClick={() => { commitDraft(); chooseAspect(ratio); }}>
-        <span className="grid w-full min-w-0 grid-cols-1 leading-tight">
-          <span id={labelId} className="flex min-w-0 items-baseline gap-2"><b className="mono">{ratio}</b>{" "}<small>{name}</small></span>
-          <span id={previewId} aria-hidden={!showPreview} className={showPreview ? "mono text-xs" : "mono text-xs invisible"}>{pixels.format(width)} × {pixels.format(height)}</span>
+        <span className="cr-shape" aria-hidden="true" style={{ width: 20 * width / Math.max(width,height), height: 20 * height / Math.max(width,height) }} />
+        <span className="cr-ratio-label">
+          <span id={labelId} className="flex min-w-0 items-baseline gap-2"><b className="mono">{ratio}</b>{" "}<small className={id.startsWith("own-") ? "" : "sr-only"}>{name}</small></span>
+          <span id={previewId} aria-hidden={!showPreview} className={showPreview ? "mono text-xs" : "mono text-xs hidden invisible"}>{pixels.format(width)} × {pixels.format(height)}</span>
         </span>
       </button>
     );
   };
-  const native2k = size2k(model.size, aspect);
   const presets = familySizePresets(model);
   return (
-    <div className="cr-size-menu">
+    <>
+      <div className="cr-aspect-track">
+        <button type="button" className="cr-ratio-toggle mono" aria-label={t("create.chooseSize")} aria-expanded={open} onClick={toggle}>
+          {aspect}<ChevronDown size={13} />
+        </button>
+        <AspectTrack model={model} />
+        <button type="button" className="cr-icon cr-icon-s" title={t("create.form.sizeReset.model")} aria-label={t("create.form.sizeReset.model")} onClick={() => resetSize("model")}><RotateCcw size={15} /></button>
+      </div>
+      {(open || !accepts(model.size, size)) && <ExactSize model={model} size={size} lock={lock} draft={draft} setDraft={setDraft} commit={commitDraft} />}
+      {open && <div className="cr-size-menu">
       {presets.length > 0 && <div>
         <div className="cr-label">{t("create.form.recommendedSize")}</div>
         <div className="cr-aspect-grid">
@@ -188,26 +179,11 @@ export default function SizeMenu({ model }: { model: ModelCard }) {
           })}
         </div>
       </div>
-      <div>
-        <div className="cr-label">{t("create.form.megapixels")} <Hint text={t("create.form.hint.megapixels")} /></div>
-        <div className="cr-seg cr-budgets">
-          <button type="button" className={budget === null && !exactSize ? "on" : ""} aria-pressed={budget === null && !exactSize} title={t("create.form.budgetModel")} onClick={() => chooseBudget(null)}>{t("create.form.budgetOwn")}</button>
-          {budgetsFor(model).map((value) => (
-            <button key={value} type="button" className={budget === value && !exactSize ? "on" : ""} aria-pressed={budget === value && !exactSize} onClick={() => chooseBudget(value)}>{value}</button>
-          ))}
-          <button type="button" className={budget === "2k" && !exactSize ? "on" : ""} aria-pressed={budget === "2k" && !exactSize} disabled={!native2k} title={native2k ? `${native2k.width} × ${native2k.height}` : t("create.form.no2k")} onClick={() => chooseBudget("2k")}>2K</button>
-        </div>
-        {!native2k && <div className="cr-note">{t("create.form.no2k")}</div>}
-      </div>
-      <div>
-        <div className="cr-label">{t("create.form.exact")} <Hint text={t("create.form.hint.exact", { min: model.size.min_side, max: model.size.max_side })} /></div>
-        <ExactSize model={model} size={size} lock={lock} draft={draft} setDraft={setDraft} commit={commitDraft} />
-        <div className="cr-note">{t("create.form.sizeMultiple", { multiple: Math.max(1, model.size.multiple), min: model.size.min_side, max: model.size.max_side })}</div>
-      </div>
-      <div className="cr-resets">
-        {RESETS.map((to) => <button key={to} type="button" className="cr-chip cr-small" onClick={() => resetSize(to)}>{t(`create.form.sizeReset.${to}`)}</button>)}
-      </div>
-      <OwnAspects />
-    </div>
+      <details>
+        <summary>{t("create.form.ownAspect", { n: own.length, max: MAX_OWN_ASPECTS })}</summary>
+        <OwnAspects />
+      </details>
+      </div>}
+    </>
   );
 }

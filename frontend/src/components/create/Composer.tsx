@@ -1,6 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, Loader2, WandSparkles, X } from "lucide-react";
+import QuickSettings from "./form/QuickSettings";
+import { Loader2, WandSparkles, X } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { assistantApi, useAssistantStore } from "../../lib/assistant";
 import { Tip } from "../Hint";
@@ -119,16 +120,13 @@ function ResultUpscale(props: ResultUpscaleProps) {
   );
 }
 
-export default function Composer({ model, task, busy, busyPct }: { model: ModelCard | undefined; task: TaskView | null; busy: boolean; busyPct: number | null }) {
+export default function Composer({ model, task, busy, settingsControl }: { settingsControl?: ReactNode; model: ModelCard | undefined; task: TaskView | null; busy: boolean; busyPct?: number | null }) {
   const { t } = useTranslation();
   const prompt = useCreate((s) => s.prompt);
   const modePrompt = useCreate((s) => s.modePrompt);
   const mode = useCreate((s) => s.mode);
   const factor = useCreate((s) => s.factor);
   const upscaleRestore = useCreate((s) => s.upscaleRestore);
-  const aspect = useCreate((s) => s.aspect);
-  const exactSize = useCreate((s) => s.exactSize);
-  const count = useCreate((s) => s.count);
   const submitError = useCreate((s) => s.submitError);
   const panelOpen = useCreate((s) => s.panelOpen);
   const set = useCreate((s) => s.set);
@@ -147,6 +145,7 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
     const { unit } = shownOf(s);
     return unit?.status === "done" ? unit.work : null;
   });
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   const models = useCreate((s) => s.models);
   const refiners = models.filter((card) =>
     card.place === "local" && !card.unavailable && card.caps.refine && !card.caps.required_mask &&
@@ -275,10 +274,11 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
   const placeholder = t(mode ? PLACEHOLDER_KEYS[mode] : "create.placeholder");
   return (
     <div className={`cr-composer${shaking ? " shake" : ""}${mode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
-      {busyPct != null && <div className="cr-composer-clip"><div className="cr-composer-progress" style={{ width: `${busyPct}%` }} /></div>}
       <div ref={body} className="cr-composer-body" onFocusCapture={(event) => {
         const target = event.target;
-        if (target instanceof HTMLTextAreaElement && target === box.current) revealPrompt(event.currentTarget, target);
+        if (target instanceof HTMLTextAreaElement && target === box.current) {
+          revealPrompt(event.currentTarget, target);
+        }
       }}>
         <ModeRow />
         <PromptBlock
@@ -286,7 +286,7 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
           onFieldChange={setField}
           model={model}
           mode={!!mode}
-          showImprove={false}
+          showImprove={false} toolSlot={toolSlot}
           value={activePrompt}
           placeholder={placeholder}
           onChange={(text) => set(mode ? { modePrompt: text } : { prompt: text })}
@@ -312,41 +312,21 @@ export default function Composer({ model, task, busy, busyPct }: { model: ModelC
       <div ref={launchRow} className="cr-row cr-launch-row">
         <div className="cr-launch-options">
           <div className="cr-prompt-actions">
+            {settingsControl}
             <ReferenceButton />
             <Tip text={t("assistant.improvePrompt")}>
-              <button type="button" className="cr-chip gh" disabled={improving || !activePrompt.trim()} onClick={() => void runImprove()}>
-                {improving ? <Loader2 size={16} className="animate-spin" /> : <WandSparkles size={16} />}{t("create.improve")}
+              <button type="button" className="cr-icon" aria-label={t("create.improve")} disabled={improving || !activePrompt.trim()} onClick={() => void runImprove()}>
+                {improving ? <Loader2 size={16} className="animate-spin" /> : <WandSparkles size={16} />}
               </button>
             </Tip>
             <VoiceMicButton onText={(spoken) => {
               const joined = activePrompt.trim() ? `${activePrompt.trim()} ${spoken}` : spoken;
               set(mode ? { modePrompt: joined } : { prompt: joined });
             }} />
+            <div className="cr-tool-slot" ref={setToolSlot} />
           </div>
-          <div className={`cr-sum${panelOpen || mode ? " off" : ""}`} inert={panelOpen || !!mode}>
-            <Tip text={t("create.openSettings")}>
-              <button type="button" className="cr-chip" aria-expanded={panelOpen} onClick={() => set({ panelOpen: true })}>
-                <Box size={16} aria-hidden="true" />
-                <span>{model?.name ?? t("create.noModel")}</span>
-                <span className="cr-muted mono">· {exactSize ? `${exactSize.width}×${exactSize.height}` : aspect} · ×{count}</span>
-              </button>
-            </Tip>
-          </div>
+          <QuickSettings model={model} hidden={panelOpen || !!mode} />
         </div>
-        {!mode && (
-          <div className="cr-quick-count" role="group" aria-label={t("create.count")}>
-            {([1, 2, 4] as const).map((n) => (
-              <button key={n} type="button" className={`cr-qc-pill mono${count === n ? " on" : ""}`} aria-pressed={count === n} onClick={() => set({ count: n })}>
-                ×{n}
-              </button>
-            ))}
-            {![1, 2, 4].includes(count) && (
-              <button type="button" className="cr-qc-pill mono on" aria-pressed="true" onClick={() => set({ panelOpen: true })}>
-                ×{count}
-              </button>
-            )}
-          </div>
-        )}
         <MainButton launch={launch} formula={{ text: estimate.formula, id: formulaId }} />
       </div>
       <LaunchRouteLine current={estimate} busy={busy} formulaId={formulaId} />

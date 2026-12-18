@@ -229,7 +229,7 @@ it("names missing inputs under the model and on the button, and Ctrl+Enter canno
     });
     expect(host.querySelector("small")?.textContent).toContain("Composition reference");
     expect(host.querySelector("small")?.textContent).toContain("Subject mask");
-    expect(host.querySelector(".cr-main")?.textContent).toContain("Composition reference");
+    expect(host.querySelector(".cr-main")?.getAttribute("aria-label")).toContain("Composition reference");
     act(() => host.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })));
     expect(press).not.toHaveBeenCalled();
     expect(host.querySelector(".cr-problems")?.textContent).toContain("Composition reference");
@@ -249,7 +249,7 @@ it("names missing inputs under the model and on the button, and Ctrl+Enter canno
       useCreate.setState({ models: [maskOnly] });
       root.render(createElement(Composer, { model: maskOnly, task: null, busy: false, busyPct: null }));
     });
-    expect(host.querySelector(".cr-main")?.textContent).toContain("Subject mask");
+    expect(host.querySelector(".cr-main")?.getAttribute("aria-label")).toContain("Subject mask");
     act(() => host.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })));
     expect(press).not.toHaveBeenCalled();
     expect(host.querySelector(".cr-problems")?.textContent).toContain("Subject mask");
@@ -579,6 +579,8 @@ it("puts measured seconds only in the still-pressable launch button, not a plan"
     expect(timers()).toHaveLength(1);
     expect(host.querySelector('.cr-hero [role="timer"]')).toBeNull();
     expect(timers()[0].textContent).toBe("~3 s left");
+    expect(timers()[0].closest("button")).toBeNull();
+    expect(host.querySelector<HTMLButtonElement>(".cr-main")?.disabled).toBe(false);
     act(() => { host.querySelector<HTMLButtonElement>(".cr-main")!.click(); });
     expect(go).toHaveBeenCalledWith({ ahead: false });
     act(() => { vi.advanceTimersByTime(2_000); });

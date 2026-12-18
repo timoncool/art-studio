@@ -11,7 +11,7 @@ const NOT_KEPT_CODE = "layouts.not_kept";
 
 /** The layouts of the workplace in the header: the one in force with a dot when the panels differ from it, the list
  * to switch, and saving the panels as they are. With `words` false the button is its icon alone. */
-export default function LayoutMenu({ words }: { words: boolean }) {
+export default function LayoutMenu({ words, hideSingle = false }: { words: boolean; hideSingle?: boolean }) {
   const { t } = useTranslation();
   const kept = useLayouts((s) => s.kept);
   const now = useLayouts((s) => s.now);
@@ -71,6 +71,7 @@ export default function LayoutMenu({ words }: { words: boolean }) {
     ] : []),
   ]);
 
+  if (hideSingle && all.length === 1 && !open && !trouble) return null;
   const row = "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-2)] disabled:opacity-45 disabled:hover:bg-transparent";
   const label = `${t("frame.layout.button")}: ${active.name}${changed ? `, ${t("frame.layout.changed")}` : ""}${trouble ? `. ${trouble}` : ""}`;
   return (

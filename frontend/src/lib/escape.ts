@@ -12,7 +12,7 @@ export const LocalEscapeScope = createContext<Scope | undefined>(undefined);
 export const LAYER_OPENED = "art:layer-opened";
 
 function onKey(e: KeyboardEvent) {
-  if (e.key !== "Escape") return;
+  if (e.key !== "Escape" || e.isComposing) return;
   if (!e.repeat && heldEscape) releaseEscape();
   if (!heldEscape && [...interceptors].some((intercept) => intercept(e))) {
     heldEscape = true;

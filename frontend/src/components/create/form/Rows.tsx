@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
-import { Dices, Lock, Minus, Plus, Scaling, X } from "lucide-react";
+import { ChevronRight, Dices, Lock, Minus, Plus, Scaling, X } from "lucide-react";
 import { art, type ModelCard, type ParamSpec } from "../../../lib/art";
 import Hint from "../../Hint";
 import { MAX_LOOPBACK_COUNT, useCreate } from "../createStore";
@@ -28,7 +28,7 @@ function Row({ name, summary, collapsedSummary, changed, children }: { name: str
     <>
       <button type="button" className="cr-layer" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="cr-l">
-          <span className="cr-tg-room" />
+          <ChevronRight size={16} aria-hidden="true" />
           {name}
           {changed && <span className="cr-dot" role="img" aria-label={t("create.changed")} />}
         </span>

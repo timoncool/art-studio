@@ -1,6 +1,7 @@
+import { createPortal } from "react-dom";
 import { lazy, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { CircleHelp, Dices, Eraser, Eye, History, Library, Loader2, MoreHorizontal, Palette, ScanSearch, Shuffle, Wand2 } from "lucide-react";
+import { Undo2, PanelsTopLeft, CircleHelp, Dices, Eraser, Eye, History, Library, Loader2, MoreHorizontal, Palette, ScanSearch, Shuffle, Wand2 } from "lucide-react";
 import { art, type ModelCard } from "../../../lib/art";
 import { assistantApi, useAssistantStore } from "../../../lib/assistant";
 import { useCommands } from "../../../lib/commands";
@@ -36,7 +37,7 @@ const WildcardsPanel = lazy(() => import("./WildcardsPanel"));
 const EXAMPLES = ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"] as const;
 
 /** The prompt of the Create screen: its toolbar, the box with the syntax and the suggestions, the camera card, "Avoid" and the guide. */
-export default function PromptBlock({ boxRef, onFieldChange, model, mode, value, onChange, placeholder, showImprove = true }: {
+export default function PromptBlock({ boxRef, onFieldChange, model, mode, value, onChange, placeholder, showImprove = true, toolSlot }: {
   boxRef: RefObject<HTMLTextAreaElement | null>;
   onFieldChange?: (field: HTMLTextAreaElement | null) => void;
   model: ModelCard | undefined;
@@ -45,6 +46,7 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   onChange: (text: string) => void;
   placeholder: string;
   showImprove?: boolean;
+  toolSlot?: HTMLElement | null;
 }) {
   const { t, i18n } = useTranslation();
   const view = usePromptUi((s) => s.view);
@@ -225,17 +227,21 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   };
 
   if (mode) return <PromptField boxRef={boxRef} value={value} onChange={changePrompt} placeholder={placeholder} wildcards={wildcards.names} />;
-  return (
-    <>
+  const tools = (
       <div className="pf-bar">
-        <span className="cr-seg" role="group" aria-label={t("create.prompt.view")}>
+        {toolSlot ? (
+          <Tip text={t(view === "text" ? "create.prompt.viewFrame" : "create.prompt.viewText")}>
+            <button type="button" className={`cr-icon${view === "frame" ? " on" : ""}`} aria-pressed={view === "frame"}
+              aria-label={t(view === "text" ? "create.prompt.viewFrame" : "create.prompt.viewText")}
+              onClick={() => setView(view === "frame" ? "text" : "frame")}><PanelsTopLeft size={16} /></button>
+          </Tip>
+        ) : <span className="cr-seg" role="group" aria-label={t("create.prompt.view")}>
           {(["text", "frame"] as const).map((id) => (
             <button key={id} type="button" className={view === id ? "on" : ""} aria-pressed={view === id} onClick={() => setView(id)}>
               {t(id === "text" ? "create.prompt.viewText" : "create.prompt.viewFrame")}
             </button>
           ))}
-        </span>
-        <span className="pf-sp" />
+        </span>}
         <Tip text={t("create.prompt.styles")}>
           <button ref={stylesButton} type="button" className={`cr-icon pf-icon-count${stylesOpen || chosenCount > 0 ? " on" : ""}`} aria-label={t("create.prompt.styles")} aria-expanded={stylesOpen}
             onClick={() => (stylesOpen ? closeStyles() : useStyle.getState().open())}>
@@ -264,14 +270,11 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
             </button>
           </Tip>
         )}
+        <Tip text={t("create.prompt.undo")}>
+          <button type="button" className={`cr-icon${undo ? " on" : ""}`} disabled={!undo} aria-label={t("create.prompt.undo")} onClick={back}><Undo2 size={16} /></button>
+        </Tip>
         <Tip text={t("create.history.title")}>
           <button ref={historyButton} type="button" className={`cr-icon${historyOpen ? " on" : ""}`} aria-label={t("create.history.title")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}><History size={16} /></button>
-        </Tip>
-        <Tip text={t("create.prompt.dice")}>
-          <button type="button" className="cr-icon" aria-label={t("create.prompt.dice")} onClick={() => void roll()}><Dices size={16} /></button>
-        </Tip>
-        <Tip text={t("create.prompt.clear")}>
-          <button type="button" className="cr-icon" aria-label={t("create.prompt.clear")} disabled={value === ""} onClick={clear}><Eraser size={16} /></button>
         </Tip>
         <span className="cr-more" ref={moreBox}>
           <Tip text={t("create.prompt.moreTools")}>
@@ -310,6 +313,18 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
           )}
         </span>
       </div>
+  );
+  return (
+    <>
+      {toolSlot ? createPortal(tools, toolSlot) : tools}
+      <div className="pf-rail">
+        <Tip text={t("create.prompt.clear")}>
+          <button type="button" className="cr-icon" aria-label={t("create.prompt.clear")} disabled={value === ""} onClick={clear}><Eraser size={16} /></button>
+        </Tip>
+        <Tip text={t("create.prompt.dice")}>
+          <button type="button" className="cr-icon" aria-label={t("create.prompt.dice")} onClick={() => void roll()}><Dices size={16} /></button>
+        </Tip>
+      </div>
       {view === "frame" && <FrameCard value={value} onChange={fromCard} />}
       <PromptField boxRef={boxRef} value={value} onChange={changePrompt} placeholder={placeholder} wildcards={wildcards.names} fault={fault?.field === "prompt" ? fault : null} />
       {model && <PromptBudget model={model} value={value} />}
@@ -319,12 +334,6 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
         <div className="pf-fail" role="alert">
           <span>{t("create.prompt.wildcardsFailed", { detail: wildcards.failure })}</span>
           <button type="button" className="cr-chip cr-small" onClick={wildcards.retry}>{t("create.prompt.retry")}</button>
-        </div>
-      )}
-      {undo && (
-        <div className="pf-note" role="status">
-          <span>{t("create.prompt.replaced")}</span>
-          <button type="button" className="cr-chip cr-small" onClick={back}>{t("create.prompt.undo")}</button>
         </div>
       )}
       {aiError && (

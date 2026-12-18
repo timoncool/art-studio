@@ -409,6 +409,8 @@ describe("comparing intermediate frames on Stage", () => {
 
   it("discards a late response after switching jobs and reports an expired list", async () => {
     await progress(1, [1]);
+    expect(trigger()).toBeNull();
+    await progress(2, [1, 2]);
     const oldList = present(1, 2);
     let release!: (response: Response) => void;
     readList = () => new Promise((resolve) => { release = resolve; });
@@ -417,6 +419,8 @@ describe("comparing intermediate frames on Stage", () => {
     readList = () => Response.json({ error: "no_preview", detail: job }, { status: 404 });
     await act(async () => { await useCreate.getState().enqueue({ model: plain.id }); });
     await progress(1, [1]);
+    expect(trigger()).toBeNull();
+    await progress(2, [1, 2]);
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     await act(async () => {
       trigger().click();

@@ -492,6 +492,18 @@ describe("a work dropped on a reference slot", () => {
     return outerDrop;
   }
 
+  it("removes from the prompt strip and restores the original numbering on undo", async () => {
+    await renderReferences();
+    act(() => mount.querySelector<HTMLButtonElement>(".cr-ref-strip .cr-ref-chip")!.click());
+    expect(useReferences.getState().slots.map(slot => slot.id)).toEqual([second.id]);
+    expect(mount.querySelector(".cr-ref-strip b")?.textContent).toBe("@1");
+    expect(useCreate.getState().prompt).not.toContain("@2");
+    expect(useCreate.getState().prompt).toContain("@1");
+    act(() => undoButton()!.click());
+    expect(useReferences.getState().slots.map(slot => slot.id)).toEqual([first.id, second.id]);
+    expect(useCreate.getState().prompt).toBe("@1 next to @2");
+  });
+
   function drop(surface: "card" | "chip", id: string) {
     const selector = surface === "card" ? ".cr-ref-list li:nth-child(2) img" : ".cr-ref-strip li:nth-child(2) img";
     const target = mount.querySelector(selector)!;

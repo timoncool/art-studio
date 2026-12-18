@@ -525,7 +525,7 @@ export default function TopBar() {
       </span>
       {ready && <div className="min-w-0 max-w-full [&_.pj-chip]:min-w-0 [&_.pj-chip>svg]:shrink-0"><ProjectChip quiet /></div>}
       {ready && section === "create" && <div className={narrow ? "[&>div]:static [&_[role=menu]]:inset-x-2 [&_[role=menu]]:w-auto [&_[role=menu]]:max-w-72" : undefined}>
-        <LayoutMenu words={placeOf(level, "layouts") === "words"} />
+        <LayoutMenu hideSingle words={placeOf(level, "layouts") === "words"} />
       </div>}
       <StatusBar narrow={narrow} />
       {ready && <DownloadsMark />}

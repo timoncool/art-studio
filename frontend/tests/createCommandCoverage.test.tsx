@@ -101,9 +101,24 @@ describe("Create Settings commands", () => {
     vi.unstubAllGlobals();
   });
 
+  it("changes any batch count and aspect directly without opening the panel", () => {
+    act(() => useCreate.setState({ panelOpen: false }));
+    const controls = host.querySelectorAll<HTMLSelectElement>(".cr-sum select");
+    expect(controls).toHaveLength(4);
+    expect(controls[3].options).toHaveLength(16);
+    for (const [index, value] of [[1, "16:9"], [3, "3"]] as const) {
+      act(() => {
+        controls[index].value = value;
+        controls[index].dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    }
+    expect(useCreate.getState()).toMatchObject({ panelOpen: false, aspect: "16:9", count: 3, prompt: draft.prompt });
+    expect(controls[2].value).toMatch(/^\d+×\d+$/);
+  });
+
   it.each(["pointer", "focused button with Enter", "palette"])("closes once via %s and preserves the draft and summaries", (path) => {
     const close = panelButton(en.create.closeSettings);
-    const summary = host.querySelector<HTMLButtonElement>(".cr-sum button")!;
+    const summary = host.querySelector<HTMLSelectElement>(".cr-sum select")!;
     const prompt = host.querySelector<HTMLTextAreaElement>(".cr-composer textarea")!;
     const layerSummaries = Array.from(panel().querySelectorAll(".cr-layer .cr-lv"), (summary) => summary.textContent);
     expect(summary.closest(".cr-sum")?.hasAttribute("inert")).toBe(true);
@@ -133,9 +148,9 @@ describe("Create Settings commands", () => {
     expect(panel().hasAttribute("inert")).toBe(true);
     expect(panel().getAttribute("aria-hidden")).toBe("true");
     expect(summary.closest(".cr-sum")?.hasAttribute("inert")).toBe(false);
-    expect(summary.getAttribute("aria-expanded")).toBe("false");
+    expect(summary.value).toBe(model.id);
     expect(summary.textContent).toContain(model.name);
-    expect(summary.textContent).toContain("3:2");
+    expect(host.querySelectorAll<HTMLSelectElement>(".cr-sum select")[1].value).toBe("3:2");
     expect(prompt.value).toBe(draft.prompt);
     expect(Array.from(panel().querySelectorAll(".cr-layer .cr-lv"), (summary) => summary.textContent)).toEqual(layerSummaries);
 

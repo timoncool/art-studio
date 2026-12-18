@@ -1,0 +1,67 @@
+import { useTranslation } from "react-i18next";
+import { Box, ChevronDown } from "lucide-react";
+import { ASPECTS, type ModelCard, type Size } from "../../../lib/art";
+import { MAX_COUNT } from "../createLogic";
+import { useCreate } from "../createStore";
+import { chooseAspect, chooseBudget } from "./actions";
+import { accepts, budgetsFor, canonicalSizes, size2k, sizeAt } from "./size";
+import { useSize } from "./hooks";
+import { useKept } from "./kept";
+
+const dimensions = (size: Size) => `${size.width}×${size.height}`;
+
+// A native select keeps keyboard navigation, type-ahead and the touch picker.
+function Choice({ label, value, items, change, model = false }: {
+  label: string; value: string; items: { id: string; text: string; disabled?: boolean }[];
+  change: (id: string) => void; model?: boolean;
+}) {
+  const current = items.find(item => item.id === value)?.text ?? value;
+  return (
+    <label className={model ? "cr-choice cr-choice-model" : "cr-choice mono"} title={`${label}: ${current}`}>
+      {model && <Box size={15} aria-hidden="true" />}
+      <span aria-hidden="true">{current}</span><ChevronDown size={13} aria-hidden="true" />
+      <select aria-label={label} value={value} onChange={e => change(e.currentTarget.value)}>
+        {items.map(item => <option key={item.id} value={item.id} disabled={item.disabled}>{item.text}</option>)}
+      </select>
+    </label>
+  );
+}
+
+export default function QuickSettings({ model, hidden }: { model?: ModelCard; hidden: boolean }) {
+  const { t } = useTranslation();
+  const models = useCreate(s => s.models);
+  const aspect = useCreate(s => s.aspect);
+  const count = useCreate(s => s.count);
+  const set = useCreate(s => s.set);
+  const custom = useKept(s => s.aspects);
+  const ratios = [...new Set([...(model ? canonicalSizes(model).map(item => item.aspect) : ASPECTS), ...custom.map(item => item.ratio), aspect])];
+  const choices = models.map(card => ({ id: card.id, text: card.name, disabled: !!card.unavailable }));
+  if (!model) choices.unshift({ id: "", text: t("create.noModel"), disabled: true });
+  return (
+    <div className={`cr-sum${hidden ? " off" : ""}`} inert={hidden}>
+      <Choice model label={t("create.chooseModel")} value={model?.id ?? ""} items={choices} change={modelId => set({ modelId })} />
+      <Choice label={t("create.form.aspects")} value={aspect} items={ratios.map(id => ({ id, text: id }))} change={chooseAspect} />
+      {model && <SizePicker model={model} />}
+      <Choice label={t("create.count")} value={String(count)}
+        items={Array.from({ length: MAX_COUNT }, (_, i) => ({ id: String(i+1), text: `×${i+1}` }))}
+        change={value => set({ count: Number(value) })} />
+    </div>
+  );
+}
+
+export function SizePicker({ model }: { model: ModelCard }) {
+  const { t } = useTranslation();
+  const aspect = useCreate(s => s.aspect);
+  const size = useSize(model);
+  if (!size) return null;
+  const options = new Map<string, Parameters<typeof chooseBudget>[0]>();
+  for (const budget of [null, ...budgetsFor(model), "2k" as const]) {
+    const item = budget === "2k" ? size2k(model.size, aspect) : sizeAt(model, aspect, budget);
+    if (item && accepts(model.size, item) && !options.has(dimensions(item))) options.set(dimensions(item), budget);
+  }
+  const current = dimensions(size);
+  const items = [...options.keys()].sort((a,b) => parseInt(a) - parseInt(b)).map(id => ({ id, text: id }));
+  if (!options.has(current)) items.unshift({ id: current, text: current });
+  return <Choice label={t("create.chooseSize")} value={current} items={items}
+    change={id => { const budget = options.get(id); if (budget !== undefined) chooseBudget(budget); }} />;
+}
