@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn a_run_that_ran_out_while_decoding_is_offered_tiles_first() {
-        let rules = Rules::default();
+        let rules = Rules { mode: Mode::Auto, ..Rules::default() };
         let (family, request) = (family(true), request(2048));
         let asked = Asked { family: &family, request: &request, budget: MemoryBudget { vram_bytes: Some(22 * GIB), ram_bytes: 64 * GIB }, rules: &rules, planned: &engine, offload_seconds: None };
         let decoding = after_failure(Some(Stage::Decoding), 0, 0, true, &asked);

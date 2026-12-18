@@ -856,7 +856,7 @@ impl Engines {
             card_shared: card.as_ref().is_some_and(|card| card.shared),
             card_live: card.as_ref().is_some_and(|card| card.live),
             ram_budget_bytes: arbiter::budget_of(machine.cards.first(), machine.free_ram, 0, rules).ram_bytes,
-            reserve_bytes: rules.reserve_bytes,
+            reserve_bytes: arbiter::effective_reserve(machine.cards.first(), self.freeable(machine), rules),
             limit_bytes: rules.limit_bytes,
             mode: rules.mode,
         };
@@ -905,6 +905,37 @@ impl Engines {
 
     pub(crate) fn plan_with_options(&self, model: &Model, request: &Request) -> Result<Advised, EngineError> {
         self.plan_for(model, request, AdviceFor::PlanWithOptions)
+    }
+
+    /// Only the active Create form may rotate an idle model. Estimates for
+    /// grids, the catalogue and external callers must remain side-effect free.
+    pub(crate) fn plan_selection(&self, model: &Model, request: &Request) -> Result<Advised, EngineError> {
+        let checked = self.checked(model, request)?;
+        let inspect = || self.plan_with_options(model, request);
+        let Ok(_run) = self.run.try_lock() else { return inspect() };
+        let rules = self.rules();
+        if rules.pin || !arbiter::computes_on_a_card(&checked.manifest) {
+            return inspect();
+        }
+        let owner = self.held().as_ref().map(|held| held.engine.clone());
+        let Some(owner) = owner else { return inspect() };
+        let Some(entry) = self.entry(&owner) else { return inspect() };
+        let Some(loaded) = entry.engine.loaded() else { return inspect() };
+        if owner == model.engine && loaded.set == model.set.id {
+            return inspect();
+        }
+        let machine = self.machine(&checked);
+        let beside = self.budget(&machine, &rules, 0);
+        if beside.vram_bytes.is_none() || checked.entry.engine.plan(&model.set, request, &beside)?.fit == Fit::Fits {
+            return inspect();
+        }
+        let before = machine.cards.first().map_or(0, |card| card.free);
+        let released = loaded.vram_bytes.unwrap_or(0);
+        entry.engine.unload();
+        *self.held() = None;
+        let fresh = self.wait_free(true, before.saturating_add(released));
+        let budget = self.budget(&fresh, &rules, self.freeable(&fresh));
+        self.advise(&checked, model, request, &rules, &fresh, budget, AdviceFor::PlanWithOptions)
     }
 
     fn plan_for(&self, model: &Model, request: &Request, purpose: AdviceFor) -> Result<Advised, EngineError> {
@@ -1344,6 +1375,7 @@ impl Engines {
             .collect();
         json!({
             "rules": rules,
+            "effective_reserve_bytes": arbiter::effective_reserve(machine.cards.first(), self.freeable(&machine), &rules),
             "quants": quants,
             "limits": {
                 "vram_reserve_mb": [rules::RESERVE_MB.start(), rules::RESERVE_MB.end()],
@@ -1689,6 +1721,7 @@ pub(crate) mod tests {
             own_sets: vec![set],
         });
         engines.probe = FakeMachine::new(vec![FakeMachine::card(8 * GIB, 8 * GIB)], 64 * GIB);
+        engines.rules = Box::new(|| Rules { mode: Mode::Auto, ..Rules::default() });
         (engines, model, engine)
     }
 
@@ -1798,8 +1831,44 @@ pub(crate) mod tests {
         Request::new(model.set.family.clone(), Operation::Create, "a red kite", 1024, 1024, 4, 7)
     }
 
+    #[test]
+    fn selection_rotates_only_a_different_idle_unpinned_model_under_pressure() {
+        let b = bench(12 * GIB, Rules::default());
+        let req = megapixel(&b.model);
+        b.engines.run(&b.model, &req, &CancelFlag::new(), &mut Quiet).unwrap();
+        let mut next = b.model.clone();
+        next.set.id.push_str("-next");
+        b.engines.plan_selection(&b.model, &req).unwrap();
+        b.engines.plan_with_options(&next, &req).unwrap();
+        assert!(b.engine.loaded().is_some());
+        b.rules.lock().unwrap().pin = true;
+        b.engines.plan_selection(&next, &req).unwrap();
+        assert!(b.engine.loaded().is_some());
+        b.rules.lock().unwrap().pin = false;
+        {
+            let _busy = b.engines.run.lock().unwrap();
+            b.engines.plan_selection(&next, &req).unwrap();
+            assert!(b.engine.loaded().is_some());
+        }
+        let estimate = b.engines.plan_selection(&next, &req).unwrap();
+        assert!(b.engine.loaded().is_none());
+        assert_eq!(estimate.plan.fit, Fit::Fits);
+        assert_eq!(estimate.memory.card_free_bytes, Some(24 * GIB));
+    }
+
+    #[test]
+    fn selection_keeps_the_warm_model_when_both_fit() {
+        let b = bench(3 * GIB, Rules::default());
+        let req = megapixel(&b.model);
+        b.engines.run(&b.model, &req, &CancelFlag::new(), &mut Quiet).unwrap();
+        let mut next = b.model.clone();
+        next.set.id.push_str("-next");
+        b.engines.plan_selection(&next, &req).unwrap();
+        assert!(b.engine.loaded().is_some());
+    }
+
     fn eight_gigabytes() -> Rules {
-        Rules { limit_bytes: Some(8 * GIB), ..Rules::default() }
+        Rules { mode: Mode::Auto, limit_bytes: Some(8 * GIB), ..Rules::default() }
     }
 
     #[test]
@@ -1855,12 +1924,11 @@ pub(crate) mod tests {
 
     #[test]
     fn with_swapping_the_picture_is_made_within_the_plan_s_memory_and_time() {
-        let mut bench = bench(12 * GIB, eight_gigabytes());
+        let mut bench = bench(12 * GIB, Rules { limit_bytes: Some(8 * GIB), ..Rules::default() });
         bench.model.set.id = "mock-heavy-q4".into();
         let request = megapixel(&bench.model);
-        bench.rules.lock().unwrap().mode = Mode::Ram;
         let first = bench.engines.plan(&bench.model, &request).unwrap();
-        assert!(first.problems.is_empty(), "the person chose: {:?}", first.problems);
+        assert!(first.problems.is_empty(), "automatic fallback: {:?}", first.problems);
         assert_eq!((first.plan.fit, first.plan.vram_bytes), (Fit::WithOffload, 6 * GIB + RECORDED_OVERRUN_BYTES));
         assert_eq!(first.peak_overrun_source, Some("recorded"));
         let layout = first.weights_layout.unwrap();
@@ -1932,7 +2000,7 @@ pub(crate) mod tests {
         let processor = test_model(&bench.engines);
         bench.engines.run(&processor, &request(&processor), &CancelFlag::new(), &mut Quiet).unwrap();
         let advised = bench.engines.plan(&bench.model, &megapixel(&bench.model)).unwrap();
-        assert_eq!(advised.memory.card_budget_bytes, Some(18 * GIB), "what other programs hold is not the program's to free");
+        assert_eq!(advised.memory.card_budget_bytes, Some(20 * GIB - (512 << 20)), "what other programs hold is not the program's to free");
     }
 
     #[test]
@@ -1995,7 +2063,7 @@ pub(crate) mod tests {
         small.engines.run(&small.model, &megapixel(&small.model), &CancelFlag::new(), &mut Quiet).unwrap();
         assert!(!left.load(std::sync::atomic::Ordering::SeqCst), "7 GB fit beside the helper: it stays");
 
-        let large = bench_with(7 * GIB, Rules::default(), cards, |_| {});
+        let large = bench_with(8 * GIB, Rules::default(), cards, |_| {});
         let left = Arc::new(std::sync::atomic::AtomicBool::new(false));
         helper(&large, left.clone());
         // the driver answers the old numbers three more times after the unload
@@ -2003,7 +2071,7 @@ pub(crate) mod tests {
         let request = megapixel(&large.model);
         assert_eq!(large.engines.plan(&large.model, &request).unwrap().plan.fit, Fit::Fits, "the helper's memory counts as the program's own");
         large.engines.run(&large.model, &request, &CancelFlag::new(), &mut Quiet).unwrap();
-        assert!(left.load(std::sync::atomic::Ordering::SeqCst), "8 GB do not fit beside it");
+        assert!(left.load(std::sync::atomic::Ordering::SeqCst), "9 GB do not fit beside it");
         assert_eq!(large.machine.lag.load(std::sync::atomic::Ordering::SeqCst), 0, "the load waited until the memory was back");
         assert_eq!(large.engine.loads.lock().unwrap()[0].vram_bytes, Some(10 * GIB), "the budget of the whole card, counted after the memory came back");
     }

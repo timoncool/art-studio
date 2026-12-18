@@ -26,9 +26,9 @@ pub(crate) const SHARED_RAM_RESERVE: u64 = 4096 * MIB;
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Mode {
     /// The whole model on the card, or the launch stops and offers the ways out.
-    #[default]
     Auto,
     /// What the card does not hold is kept in the computer's memory and fed to the card in parts.
+    #[default]
     Ram,
     /// And what the computer's memory does not hold is read from the disk as it is needed.
     Disk,
@@ -68,6 +68,8 @@ pub(crate) struct Rules {
     pub(crate) mode: Mode,
     /// Left free on the card.
     pub(crate) reserve_bytes: u64,
+    #[serde(skip)]
+    pub(crate) automatic_reserve: bool,
     /// The card counts as one of this size; None is the card as it is.
     pub(crate) limit_bytes: Option<u64>,
     /// A model nothing has used for this long leaves the memory; None keeps it until the program ends.
@@ -87,7 +89,7 @@ fn seconds<S: serde::Serializer>(idle: &Option<Duration>, to: S) -> Result<S::Ok
 
 impl Default for Rules {
     fn default() -> Self {
-        Rules { mode: Mode::Auto, reserve_bytes: DEFAULT_RESERVE, limit_bytes: None, idle: Some(DEFAULT_IDLE), pin: false, weights: Weights::Quant }
+        Rules { mode: Mode::Ram, reserve_bytes: DEFAULT_RESERVE, automatic_reserve: true, limit_bytes: None, idle: Some(DEFAULT_IDLE), pin: false, weights: Weights::Quant }
     }
 }
 
@@ -126,6 +128,7 @@ pub(crate) fn of(selection: &Value) -> Rules {
     let defaults = Rules::default();
     Rules {
         mode: slot("memory_mode").and_then(Mode::parse).unwrap_or(defaults.mode),
+        automatic_reserve: megabytes("vram_reserve_mb").is_none(),
         reserve_bytes: megabytes("vram_reserve_mb").map_or(defaults.reserve_bytes, |megabytes| megabytes * MIB),
         limit_bytes: megabytes("vram_limit_mb").filter(|megabytes| *megabytes > 0).map(|megabytes| megabytes * MIB),
         idle: match megabytes("idle_unload_seconds") {
@@ -153,7 +156,8 @@ mod tests {
         assert_eq!(rules, Rules::default());
         assert_eq!(rules.reserve_bytes, 2 << 30, "free memory minus 2 GiB");
         assert_eq!(rules.idle, Some(Duration::from_secs(600)));
-        assert_eq!(rules.mode, Mode::Auto);
+        assert_eq!(rules.mode, Mode::Ram);
+        assert_eq!(of(&json!({"memory_mode": "auto"})).mode, Mode::Auto);
     }
 
     #[test]
@@ -164,7 +168,7 @@ mod tests {
         }));
         assert_eq!(
             rules,
-            Rules { mode: Mode::Ram, reserve_bytes: 1 << 30, limit_bytes: Some(8 << 30), idle: Some(Duration::from_secs(120)), pin: true, weights: Weights::Full }
+            Rules { mode: Mode::Ram, reserve_bytes: 1 << 30, automatic_reserve: false, limit_bytes: Some(8 << 30), idle: Some(Duration::from_secs(120)), pin: true, weights: Weights::Full }
         );
     }
 

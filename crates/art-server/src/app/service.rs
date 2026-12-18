@@ -18,6 +18,25 @@ use serde_json::{json, Value};
 use crate::AppState;
 
 pub const APP_ID: &str = "art-studio";
+/// The desktop and standalone servers share one GPU owner per OS user, even
+/// with different ports or portable roots. The OS drops the lock on exit.
+/// Never unlink the file: a second inode would defeat mutual exclusion.
+pub fn claim_instance() -> std::io::Result<std::fs::File> {
+    let home = std::env::home_dir().ok_or_else(|| std::io::Error::other("Art Studio: missing home directory"))?;
+    lock_instance(&home.join(".art-studio"))
+}
+
+fn lock_instance(dir: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::create_dir_all(dir)?;
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(dir.join("instance.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists, "Art Studio is already running. Use the existing instance.")),
+        Err(std::fs::TryLockError::Error(error)) => Err(error),
+    }
+}
+
 pub const DEFAULT_PORT: u16 = 8798;
 pub const PORT_ENV: &str = "ART_STUDIO_PORT";
 
@@ -270,6 +289,15 @@ pub(crate) fn record_port(port: u16) {
 mod tests {
     use super::*;
     use std::io::BufRead;
+
+    #[test]
+    fn instance_lock_survives_port_changes_but_not_owner_exit() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner = lock_instance(dir.path()).unwrap();
+        assert_eq!(lock_instance(dir.path()).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        drop(owner);
+        let _next = lock_instance(dir.path()).unwrap();
+    }
 
     #[test]
     fn port_comes_from_the_variable_or_defaults_to_8793() {

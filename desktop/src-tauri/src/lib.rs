@@ -72,14 +72,6 @@ fn open_in_browser(app: &tauri::AppHandle, url: &tauri::Url) {
     }
 }
 
-/// tauri-plugin-single-instance называет мьютекс и окно только по identifier, общему у установленной,
-/// портативной и дев-сборок: с ним дев-копия рядом с открытой установленной молча выходила бы, подняв
-/// старое окно. Замок нужен только релизной сборке на порту по умолчанию; дев-сборка и копия с явным
-/// `ART_STUDIO_PORT` живут на своём порту, а на том же — открывают окно на уже работающий сервис.
-fn single_instance_wanted() -> bool {
-    !cfg!(debug_assertions) && !service::port_is_explicit()
-}
-
 fn owner_is_staging(port: u16) -> io::Result<bool> {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&addr, STARTUP_PROBE_TIMEOUT)?;
@@ -180,12 +172,17 @@ fn announce_while_staging(
 fn start_or_reuse_service(layout: &layout::Layout) -> Result<u16, String> {
     let port = service::listen_port()?;
     let claim = claim_desktop_port(port, PORT_RELEASE_TIMEOUT).map_err(|busy| busy.to_string())?;
+    let instance = match &claim {
+        Claim::Bound(_) => Some(service::claim_instance().map_err(|error| error.to_string())?),
+        Claim::AlreadyRunning(_) => None,
+    };
     with_service_claim(layout, port, claim, |listener| {
         let root = layout.server_root.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("art-server".into())
             .spawn(move || {
+                let _instance = instance;
                 let result = art_server::serve_blocking(&root, listener).map_err(|e| format!("{e:#}"));
                 if let Err(e) = &result {
                     eprintln!("[ERROR] встроенный art-server остановился: {e}");
@@ -723,7 +720,7 @@ pub fn run() {
     service::set_app_version(context.package_info().version.to_string());
 
     let mut builder = tauri::Builder::default();
-    if single_instance_wanted() {
+    {
         // Первым: второй запуск должен уйти до остальной настройки, отдав фокус открытому окну.
         // Сервис поднимается только в .setup(), который Tauri зовёт после setup плагинов: второй
         // запуск выходит здесь, не тронув порт, и сервер живёт в процессе, чьё окно останется.

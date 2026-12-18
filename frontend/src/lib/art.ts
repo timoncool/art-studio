@@ -270,7 +270,7 @@ function workSearchParams(query: WorksQuery): URLSearchParams {
 
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
-  plan: (recipe: Recipe) => post<Planned>("/tasks/plan", recipe),
+  plan: (recipe: Recipe, selection = false) => post<Planned>(selection ? "/tasks/plan?selection=1" : "/tasks/plan", recipe),
   memory: () => call<MemoryStatus>("/memory"),
   /** Runs the model at three sizes; its plans are then made from what the runs took. */
   calibrate: (model: string) => post<{ memory: MemoryStatus }>("/memory/calibrate", { model }).then((answer) => answer.memory),

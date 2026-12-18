@@ -123,6 +123,16 @@ pub(crate) fn limited(card: &CardNow, rules: &Rules) -> CardNow {
     CardNow { total: limit, free: limit.saturating_sub(held), ..card.clone() }
 }
 
+/// A live discrete card already excludes desktop allocations. Do not reserve that
+/// portion twice. Keep the engine peak margin, and honour any explicit user reserve.
+pub(crate) fn effective_reserve(card: Option<&CardNow>, freeable: u64, rules: &Rules) -> u64 {
+    let Some(card) = card.filter(|c| c.live && !c.shared && rules.automatic_reserve && rules.limit_bytes.is_none()) else {
+        return rules.reserve_bytes;
+    };
+    let occupied = card.total.saturating_sub(card.free.saturating_add(freeable));
+    rules.reserve_bytes.saturating_sub(occupied.min(1536 << 20))
+}
+
 /// `min(total - reserve, free + freeable - reserve)` for the card: what other programs hold is never counted
 /// as ours, and what the program frees is never counted past the card's size. A card that shares the
 /// computer's memory also leaves 4 GiB of it free, and so does the budget of the computer's memory then.
@@ -131,7 +141,7 @@ pub(crate) fn budget_of(card: Option<&CardNow>, free_ram: u64, freeable: u64, ru
     let Some(card) = card else { return MemoryBudget { vram_bytes: None, ram_bytes: free_ram } };
     let card = limited(card, rules);
     let whole = card.total.saturating_sub(rules.reserve_bytes);
-    let now = card.free.saturating_add(freeable).saturating_sub(rules.reserve_bytes);
+    let now = card.free.saturating_add(freeable).saturating_sub(effective_reserve(Some(&card), freeable, rules));
     let vram = whole.min(now);
     if card.shared {
         let ram = free_ram.saturating_add(freeable).saturating_sub(SHARED_RAM_RESERVE);
@@ -211,13 +221,18 @@ mod tests {
 
     #[test]
     fn the_card_keeps_its_reserve() {
-        assert_eq!(vram(24, 10, 0), Some(8));
+        assert_eq!(vram(24, 10, 0), Some(9));
+        let gpu = CardNow { free: 21603 << 20, ..card(24, 24) };
+        let budget = |rules: Rules| budget_of(Some(&gpu), 32 * GIB, 0, &rules).vram_bytes.unwrap();
+        assert_eq!(budget(Rules::default()), (21603 - 512) << 20);
+        let chosen = super::super::rules::of(&serde_json::json!({"vram_reserve_mb": "2048"}));
+        assert_eq!(budget(chosen), (21603 - 2048) << 20);
         assert_eq!(vram(24, 1, 0), Some(0));
     }
 
     #[test]
     fn what_the_program_frees_counts_but_not_past_the_card() {
-        assert_eq!(vram(24, 1, 6), Some(5));
+        assert_eq!(vram(24, 1, 6), Some(6));
         assert_eq!(vram(8, 7, 6), Some(6));
     }
 

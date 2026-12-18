@@ -252,14 +252,18 @@ pub(crate) fn engine_error(prepared: &Prepared, error: EngineError) -> CreateErr
 
 /// Memory and time of a recipe before anything is queued or loaded.
 pub(crate) fn plan(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts) -> Result<Planned, CreateError> {
-    plan_recipe(asked, library, engines, assets, prompts, false)
+    plan_recipe(asked, library, engines, assets, prompts, false, false)
+}
+
+pub(crate) fn plan_selection(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts) -> Result<Planned, CreateError> {
+    plan_recipe(asked, library, engines, assets, prompts, false, true)
 }
 
 pub(crate) fn plan_cell(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts) -> Result<Planned, CreateError> {
-    plan_recipe(asked, library, engines, assets, prompts, true)
+    plan_recipe(asked, library, engines, assets, prompts, true, false)
 }
 
-fn plan_recipe(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts, comparison_cell: bool) -> Result<Planned, CreateError> {
+fn plan_recipe(asked: Recipe, library: &Library, engines: &Engines, assets: &Assets, prompts: &Prompts, comparison_cell: bool, selection: bool) -> Result<Planned, CreateError> {
     let asked = prompting::with_style_params(asked, prompts)?;
     let mut prepared = prepare(asked, library, engines, assets)?;
     if comparison_cell {
@@ -269,6 +273,8 @@ fn plan_recipe(asked: Recipe, library: &Library, engines: &Engines, assets: &Ass
     let request = recipe::planned(&prepared);
     let mut advised = if comparison_cell {
         engines.plan(&prepared.model.model, &request)
+    } else if selection {
+        engines.plan_selection(&prepared.model.model, &request)
     } else {
         engines.plan_with_options(&prepared.model.model, &request)
     }.map_err(|error| engine_error(&prepared, error))?;

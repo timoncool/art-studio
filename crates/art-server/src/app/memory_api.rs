@@ -151,7 +151,7 @@ mod tests {
         let (app, _dir) = api();
         let (status, memory) = call(&app, "GET", "/memory", None).await;
         assert_eq!(status, 200, "{memory}");
-        assert_eq!(memory["rules"]["mode"], "auto");
+        assert_eq!(memory["rules"]["mode"], "ram");
         assert_eq!(memory["rules"]["reserve_bytes"], 2u64 << 30);
         assert_eq!(memory["rules"]["idle"], 600);
         assert_eq!(memory["rules"]["pin"], false);
@@ -198,6 +198,12 @@ mod tests {
         let recipe = json!({ "model": "mock-heavy", "prompt": "a red kite", "width": 1024, "height": 1024, "steps": 4, "seed": 3 });
 
         let (status, _) = call(&app, "POST", "/engine/select", Some(json!({ "key": "vram_limit_mb", "value": "8192" }))).await;
+        assert_eq!(status, 200);
+        let (status, automatic) = call(&app, "POST", "/tasks/plan", Some(recipe.clone())).await;
+        assert_eq!(status, 200, "{automatic}");
+        assert_eq!(automatic["plan"]["fit"], "with_offload");
+        assert_eq!(automatic["problems"], json!([]), "{automatic}");
+        let (status, _) = call(&app, "POST", "/engine/select", Some(json!({ "key": "memory_mode", "value": "auto" }))).await;
         assert_eq!(status, 200);
         let (status, planned) = call(&app, "POST", "/tasks/plan", Some(recipe.clone())).await;
         assert_eq!(status, 200, "{planned}");

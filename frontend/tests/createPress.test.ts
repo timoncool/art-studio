@@ -298,6 +298,38 @@ describe("press sends the prompt without its comments", () => {
   });
 });
 
+it("requests memory rotation only for a settled model change, never for prompt edits", async () => {
+  function Probe() { usePlanAsk(); return null; }
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const previous = useCreate.getState();
+  const root = createRoot(document.createElement("div"));
+  const plan = vi.spyOn(art, "plan").mockImplementation(async (recipe) => ({
+    recipe, plan: { fit: "fits", vram_bytes: 0, ram_bytes: 0, seconds: null, strategy: "" },
+    problems: [], time_source: "unknown", time_stale: false,
+  }));
+  const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(320); });
+  try {
+    useCreate.setState(useCreate.getInitialState(), true);
+    useCreate.setState({ loaded: true, models: [card("a", false), card("b", false)], modelId: "a", prompt: "sea" });
+    act(() => root.render(createElement(Probe)));
+    await settle();
+    act(() => useCreate.setState({ modelId: "b" }));
+    await settle();
+    act(() => useCreate.setState({ prompt: "sky" }));
+    await settle();
+    expect(plan.mock.calls.map(([recipe, rotate]) => [recipe.model, !!rotate])).toEqual([
+      ["a", false], ["b", true], ["b", false],
+    ]);
+  } finally {
+    act(() => root.unmount());
+    useCreate.setState(previous, true);
+    plan.mockRestore();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
 it("replans after editing and clearing retained Avoid", async () => {
   function PlanProbe() {
     usePlanAsk();

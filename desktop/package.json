@@ -6,6 +6,9 @@
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
+    "start:exe": "pwsh -NoProfile -File ../scripts/studio-exe.ps1",
+    "build:exe": "pwsh -NoProfile -File ../scripts/studio-exe.ps1 -BuildOnly",
+    "refresh:ui": "pwsh -NoProfile -File ../scripts/studio-exe.ps1 -UiOnly",
     "build": "tauri build --no-bundle",
     "bundle": "tauri build --config src-tauri/tauri.bundle.conf.json"
   },

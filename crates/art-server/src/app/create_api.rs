@@ -162,7 +162,7 @@ pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): J
     Json(answer).into_response()
 }
 
-pub(super) async fn task_plan(State(state): State<AppState>, Json(mut body): Json<Value>) -> Response {
+pub(super) async fn task_plan(State(state): State<AppState>, Query(query): Query<HashMap<String, String>>, Json(mut body): Json<Value>) -> Response {
     if let Err(fail) = lift_project(&mut body) {
         return fail.into_response();
     }
@@ -171,7 +171,8 @@ pub(super) async fn task_plan(State(state): State<AppState>, Json(mut body): Jso
         Err(fail) => return fail.into_response(),
     };
     let (library, engines, assets, prompts) = (state.library.clone(), state.engines.clone(), state.assets.clone(), state.prompts.clone());
-    match joined(tokio::task::spawn_blocking(move || create::plan(recipe, &library, &engines, &assets, &prompts)).await) {
+    let plan = if query.get("selection").is_some_and(|v| v == "1") { create::plan_selection } else { create::plan };
+    match joined(tokio::task::spawn_blocking(move || plan(recipe, &library, &engines, &assets, &prompts)).await) {
         Ok(Ok(planned)) => Json(planned).into_response(),
         Ok(Err(error)) => refused(&error),
         Err(response) => response,

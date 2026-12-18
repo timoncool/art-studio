@@ -157,7 +157,7 @@ type State = {
   startFrom: (file: Blob) => Promise<void>;
   /** Takes an example's recipe from the Models screen: the prompt and the settings it carries replace the screen's. */
   fill: (example: { modelId: string | null; prompt: string; negative: string; size: Size | null; steps: number | null; seed: number | null }) => void;
-  askPlan: (options?: { keepRefusal?: boolean }) => Promise<void>;
+  askPlan: (options?: { keepRefusal?: boolean; selection?: boolean }) => Promise<void>;
   submit: (size?: { width: number; height: number }) => Promise<void>;
   /** The main button: the mode's action, else a task from the prompt; false when there was nothing to start. */
   press: (options?: { ahead?: boolean; loopIteration?: { refuse: (reason: string) => void } }) => Promise<boolean>;
@@ -509,7 +509,7 @@ export const useCreate = create<State>((set, get) => {
       }
       if (!options.keepRefusal || get().plan.state !== "refused") set({ plan: { state: "asking" } });
       try {
-        const { plan, recipe: filled, problems, time_source: source } = await art.plan(recipe);
+        const { plan, recipe: filled, problems, time_source: source } = await (options.selection && !grid.on ? art.plan(recipe, true) : art.plan(recipe));
         if (!isCurrent()) return;
         const seconds = plan.seconds == null ? null : plan.seconds * (recipe.count ?? 1);
         const line: PlanLine = { state: "ok", fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems };

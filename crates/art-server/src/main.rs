@@ -19,6 +19,7 @@ async fn main() -> anyhow::Result<()> {
     let repo_root = std::env::var("ART_STUDIO_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::current_dir().expect("cwd"));
+    let _instance = service::claim_instance()?;
     art_server::diagnostics::log_to_file(&repo_root);
     art_server::ensure_library_path(&repo_root);
 

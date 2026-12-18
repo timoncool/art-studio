@@ -31,7 +31,9 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
   const wanted = family ? wantedOf(family, null) : null;
   const diagnostics = model?.model_parts;
   const variant = diagnostics ? family?.variants.find((one) => one.quant === diagnostics.quant) : wanted?.variant;
-  const fit = family && (variant || (!diagnostics && wanted)) ? fitOf(family, variant ?? null) : null;
+  const plan = useCreate((state) => state.modelId === model?.id ? state.plan : null);
+  const limited = plan?.state === "ok" && (plan.fit !== "fits" || plan.problems.some((problem) => problem.blocks));
+  const fit = !limited && family && (variant || (!diagnostics && wanted)) ? fitOf(family, variant ?? null) : null;
   const lacking = !!wanted && wanted.missing.length > 0;
   const lacks = model ? cardLacks(model) : null;
   const group = t("palette.groups.create");
@@ -41,11 +43,14 @@ export default function ModelFit({ model, install }: { model: ModelCard | undefi
       run: () => { if (family) useFamilies.getState().askFamily(family.id, undefined, true); },
     },
   ]);
-  const gb = family ? leastGb(family.memory_min_bytes) : null;
+  const gb = family && !limited ? leastGb(family.memory_min_bytes) : null;
   const view = model ? install.view(model) : null;
   return (
     <>
       {local && !family && <CatalogueState />}
+      {limited && <div className="fm-fit-line"><span className="md-status-text">
+        <StatusIcon tone="warn" />{t(plan.fit === "with_offload" ? "models.fitShort.offload" : "models.fitShort.no")}
+      </span></div>}
       {(fit || gb !== null) && (
         <div className="fm-fit-line">
           {fit && <StatusLine view={fit} />}
