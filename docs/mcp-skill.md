@@ -56,7 +56,11 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   - Use `work_image` with size `full` for a displayable image regardless of the library storage format.
     Use `work_get` for the recipe. Download the unmodified original via `GET /works/{id}/file`.
     Converting a stored original requires confirmation in the library, not an MCP call.
-  - `works_list` accepts `metric_tag` (dark, bright, monochrome, colorful), `prompt_tag` (exact prompt phrase),
+  - With explicit consent, `assistant_settings_set` accepts `semantic_review: true`. It is off by default.
+    Requires image metrics and a running local assistant with vision. It never starts a model or uses a remote
+    provider. Check `assistant_status` for `semantic_review_ready`. A completed background review is in
+    `work_get` under `metrics.semantic` (model, tags and a separate 0–100 visual score).
+  - `works_list` accepts `metric_tag` (dark, bright, monochrome, colorful, or a semantic tag), `prompt_tag` (exact prompt phrase),
     or `sort=score` (technical contrast score, unscored last; use next_cursor for continuation).
     Set `kept`, `favorite` and `disliked` all false to list unreviewed works. A mark never deletes a file.
   - `works_list` searches the prompt and negative prompt with `q`: all words must match, and the last word can

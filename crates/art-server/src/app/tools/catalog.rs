@@ -247,6 +247,7 @@ pub(super) fn tools() -> &'static [Tool] {
                     "runtime_backend": { "type": "string", "enum": ["auto", "cuda13", "cuda12", "vulkan", "metal", "cpu"] },
                     "external_url": { "type": "string" },
                     "external_model": { "type": "string" },
+                    "semantic_review": { "type": "boolean", "description": "Explicit opt-in for measured new images. Requires an already running local vision assistant. Never starts or downloads a model." },
                     "openrouter_model": { "type": "string" }
                 }), &[]),
                 call: |args| send(Method::PUT, "/assistant/settings".into(), args.clone()),

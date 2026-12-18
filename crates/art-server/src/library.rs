@@ -69,6 +69,7 @@ pub(crate) struct Library {
     index: Mutex<Option<Connection>>,
     thumb_lock: Mutex<()>,
     preview_cache: Mutex<thumb_cache::Recent>,
+    on_measured: std::sync::OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -153,7 +154,7 @@ fn io(path: &Path, error: impl std::fmt::Display) -> LibraryError {
 impl Library {
     /// The library of a data folder (`<root>/data`). Nothing is opened until the first use.
     pub(crate) fn new(data: PathBuf) -> Self {
-        Library { data, index: Mutex::new(None), thumb_lock: Mutex::new(()), preview_cache: Mutex::default() }
+        Library { data, index: Mutex::new(None), thumb_lock: Mutex::new(()), preview_cache: Mutex::default(), on_measured: Default::default() }
     }
 
     fn works(&self) -> PathBuf {
@@ -193,6 +194,10 @@ impl Library {
         work.negative_prompt()?;
         let digest = files::write_work(&self.works(), &work, &new.image, &new.shared_text)?;
         index::upsert(conn, &work, digest.as_deref(), Some(&new.image))?;
+        drop(guard);
+        if work.metrics.is_some() {
+            if let Some(notify) = self.on_measured.get() { notify(&work.id); }
+        }
         Ok(work)
     }
 
@@ -492,7 +497,7 @@ impl Library {
         if !gone.is_empty() {
             trash::delete_all(&gone).map_err(|error| io(&image, error))?;
         }
-        index::remove(conn, id)?;
+        index::remove_trashed(conn, id)?;
         Ok(())
     }
 }
@@ -526,6 +531,37 @@ pub(crate) mod tests {
             project: None,
             purpose: None,
         }
+    }
+
+    #[test]
+    fn restored_master_and_sidecar_rejoin_the_library_only_as_a_matching_pair() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let lib = Library::new(data.clone());
+        let work = lib.add(new_work("restore test", 1)).unwrap();
+        lib.review(&work.id, None, None, Some(true)).unwrap();
+        let path = lib.image(&work.id).unwrap();
+        let side = files::sidecar_of(&path);
+        let saved = std::fs::read(&side).unwrap();
+        index::remove_trashed(lib.index().unwrap().as_ref().unwrap(), &work.id).unwrap();
+        drop(lib);
+        // Simulate the OS returning the image before the JSON record, without touching the user's bin.
+        std::fs::rename(&side, root.path().join("saved.json")).unwrap();
+        assert!(Library::new(data.clone()).get(&work.id).is_err());
+        let mut wrong: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        wrong["id"] = json!("somebody-else");
+        std::fs::write(&side, wrong.to_string()).unwrap();
+        assert!(Library::new(data.clone()).get(&work.id).is_err());
+        std::fs::write(&side, saved).unwrap();
+        let lib = Library::new(data.clone());
+        let back = lib.get(&work.id).unwrap();
+        assert!(back.kept && !back.disliked && !back.favorite);
+        assert_eq!(back.work.recipe, work.recipe);
+        lib.review(&work.id, None, None, Some(false)).unwrap();
+        drop(lib);
+        let lib = Library::new(data);
+        assert!(!lib.get(&work.id).unwrap().kept);
+        assert_eq!(lib.list(&Query { limit: 3, ..Default::default() }).unwrap().works.len(), 1);
     }
 
     #[test]

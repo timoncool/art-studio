@@ -1,4 +1,13 @@
 {
+  "semanticReview": {
+    "invalidTag": "Lettres, chiffres, espaces, traits d’union et tirets bas uniquement. 80 octets maximum.",
+    "title": "Analyse locale des images",
+    "hint": "Ajoute des étiquettes descriptives et une note IA distincte aux nouvelles images. Les images restent sur cet ordinateur.",
+    "inactive": "Activez les mesures des images et lancez un modèle de vision local dans l’assistant. Aucun modèle ne sera téléchargé ni lancé automatiquement.",
+    "error": "Impossible de lire ou d’enregistrer le réglage d’analyse. Réessayez.",
+    "score": "Note IA",
+    "tags": "Étiquettes descriptives"
+  },
   "libraryReview": {"kept": "Garder", "disliked": "Mettre à la corbeille", "favorite": "Favoris", "pending": "Non trié", "review": "Tri", "score": "Note technique", "tags": "Tags de l’image", "prompt": "Tag de la consigne", "all": "Tout", "restore": "Restaurer"},
   "media": {
     "metrics": "Analyse des images",

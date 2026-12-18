@@ -446,7 +446,7 @@ fn parse_works_query(
         favorite: flag("favorite")?,
         disliked: flag("disliked")?,
         kept: flag("kept")?,
-        metric_tag: id("metric_tag")?,
+        metric_tag: id("metric_tag")?.map(|tag|tag.trim().to_lowercase()),
         prompt_tag: id("prompt_tag")?.map(|tag|tag.to_lowercase()),
         since,
         until,
@@ -567,6 +567,9 @@ pub(super) async fn work_mark(State(state): State<AppState>, AxPath(id): AxPath<
     let library = state.library.clone();
     let marked = id.clone();
     let kept = match flag("kept") { Ok(value) => value, Err(fail) => return fail.into_response() };
+    if favorite == Some(true) && disliked == Some(true) {
+        return bad_works_parameter("favorite", "only one active mark").into_response();
+    }
     if kept == Some(true) && (favorite == Some(true) || disliked == Some(true)) {
         return bad_works_parameter("kept", "only one active mark").into_response();
     }
@@ -847,6 +850,38 @@ mod preview_http_tests {
 
     #[tokio::test]
     #[ignore = "requires ffmpeg with libwebp_anim and libx264"]
+    async fn animation_playback_cost() {
+        use image::AnimationDecoder;
+        use std::time::Instant;
+        let source = std::path::PathBuf::from(std::env::var_os("ART_BENCH_APNG").expect("ART_BENCH_APNG"));
+        let root = tempfile::tempdir().unwrap();
+        let mut expected = Vec::new();
+        for ext in ["apng", "webp", "gif"] {
+            let path = root.path().join(format!("test.{ext}"));
+            let start = Instant::now();
+            let data = if ext == "apng" {
+                std::fs::read(&source).unwrap()
+            } else {
+                export_steps(std::path::Path::new("ffmpeg"), &source, &path, ext).await.unwrap();
+                std::fs::read(path).unwrap()
+            };
+            let transcode = start.elapsed();
+            let input = std::io::Cursor::new(&data);
+            let start = Instant::now();
+            let decoded = match ext {
+                "apng" => image::codecs::png::PngDecoder::new(input).unwrap().apng().unwrap().into_frames(),
+                "webp" => image::codecs::webp::WebPDecoder::new(input).unwrap().into_frames(),
+                _ => image::codecs::gif::GifDecoder::new(input).unwrap().into_frames(),
+            }.collect_frames().unwrap();
+            let decode = start.elapsed();
+            let equal = decoded.iter().zip(&expected).filter(|(a, b): &(&image::Frame, &image::Frame)| a.buffer() == b.buffer()).count();
+            eprintln!("{ext} {} bytes, transcode+read {transcode:?}, decode {decode:?}, frames {} identical {equal}", data.len(), decoded.len());
+            if expected.is_empty() { expected = decoded; } else { assert_eq!(expected.len(), decoded.len()); }
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires ffmpeg with libwebp_anim and libx264"]
     async fn exports_apng_as_gif_webp_and_mp4() {
         let root = tempfile::tempdir().unwrap();
         let state = AppState::new(root.path());
@@ -883,6 +918,28 @@ mod preview_http_tests {
             assert_eq!(raw.headers()[header::CONTENT_TYPE], format!("application/octet-stream; width=8; height=8; channels={channels}"));
             assert_eq!(to_bytes(raw.into_body(), usize::MAX).await.unwrap().as_ref(), image.data);
             assert!(!jpeg(&app, "/jobs/job/preview").await.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn adapter_previews_keep_padded_rows_alpha_and_channel_order() {
+        use art_engine_api::PreviewLayout::{Bgr, Bgra, GrayAlpha};
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let slot = Arc::new(create::Slot::default());
+        state.previews.bind("job", &slot);
+        let app = crate::build_router(state);
+        get(&app, "/jobs/job/preview?raw=1", StatusCode::NOT_FOUND).await;
+        for (layout, expected) in [
+            (GrayAlpha, vec![1,1,1,2, 5,5,5,6]),
+            (Bgr, vec![3,2,1, 7,6,5]),
+            (Bgra, vec![3,2,1,4, 7,6,5,0]),
+        ] {
+            let frame = Pixels::from_preview(1, 2, layout, 5, &[1,2,3,4,255, 5,6,7,0]).unwrap();
+            let number = slot.put_owned(frame).unwrap();
+            let res = get(&app, &format!("/jobs/job/preview?raw={number}"), StatusCode::OK).await;
+            assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store");
+            assert_eq!(to_bytes(res.into_body(), 64).await.unwrap().as_ref(), expected);
         }
     }
 
@@ -977,6 +1034,34 @@ mod library_tests {
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(status, StatusCode::OK, "{uri}: {body:?}");
         serde_json::from_slice(&body).unwrap()
+    }
+
+    #[tokio::test]
+    async fn review_marks_are_exclusive_reversible_and_filterable() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let id = state.library.add(library::tests::new_work("review", 7)).unwrap().id;
+        let app = crate::build_router(state);
+        let set = |patch: Value| app.clone().oneshot(Request::builder().method("PATCH").uri(format!("/works/{id}"))
+            .header(header::HOST, "127.0.0.1:8798").header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(patch.to_string())).unwrap());
+        let pending = "/works?kept=0&disliked=0&favorite=0";
+        assert_eq!(get_json(&app, pending).await["works"][0]["id"], id);
+        for key in ["favorite", "disliked", "kept"] {
+            assert_eq!(set(json!({(key):true})).await.unwrap().status(), StatusCode::OK);
+            let selected = get_json(&app, &format!("/works?{key}=1")).await;
+            let row = &selected["works"][0];
+            assert_eq!(row["id"], id);
+            for flag in ["favorite", "disliked", "kept"] {
+                assert_eq!(row[flag], flag == key);
+            }
+            assert!(get_json(&app, pending).await["works"].as_array().unwrap().is_empty());
+        }
+        for patch in [json!({"favorite":true,"disliked":true}), json!({"kept":true,"favorite":true})] {
+            assert_eq!(set(patch).await.unwrap().status(), StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(set(json!({"kept":false})).await.unwrap().status(), StatusCode::OK);
+        assert_eq!(get_json(&app, pending).await["works"][0]["id"], id);
     }
 
     #[tokio::test]

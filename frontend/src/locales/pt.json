@@ -1,4 +1,13 @@
 {
+  "semanticReview": {
+    "invalidTag": "Use apenas letras, números, espaços, hífens e sublinhados. Até 80 bytes.",
+    "title": "Análise local de imagens",
+    "hint": "Adiciona etiquetas descritivas e uma nota de IA separada às novas imagens. As imagens ficam neste computador.",
+    "inactive": "Ative as métricas de imagem e inicie um modelo de visão local no assistente. Nenhum modelo será baixado ou iniciado automaticamente.",
+    "error": "Não foi possível ler ou salvar a configuração de análise. Tente novamente.",
+    "score": "Nota de IA",
+    "tags": "Etiquetas descritivas"
+  },
   "libraryReview": {"kept": "Manter", "disliked": "Mover para a lixeira", "favorite": "Melhores", "pending": "Não revisado", "review": "Revisão", "score": "Pontuação técnica", "tags": "Tags da imagem", "prompt": "Tag do prompt", "all": "Tudo", "restore": "Restaurar"},
   "media": {
     "metrics": "Análise de imagens",

@@ -1,12 +1,57 @@
 import { formatNames } from "../../lib/workExport";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Film, Activity } from "lucide-react";
+import { assistantApi, useAssistantStore } from "../../lib/assistant";
+import { Film, Activity, ScanEye } from "lucide-react";
 import { api, slot, SELECTION_CHANGED, type EngineSettings } from "../../lib/api";
 import SettingSwitch from "./SettingSwitch";
 
 const defaults = { preview_mode: "proj", preview_interval: "auto", preview_source: "denoised" };
 type Field = keyof typeof defaults;
+
+function SemanticReview({ metrics, disabled }: { metrics: boolean; disabled: boolean }) {
+  const { t } = useTranslation();
+  const status = useAssistantStore(state => state.status);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [reading, setReading] = useState(true);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setReading(true);
+    void assistantApi.status().then(next => {
+      if (!current) return;
+      useAssistantStore.setState({ status: next });
+      setFailed(typeof next.config.semantic_review !== "boolean");
+    }).catch(() => { if (current) setFailed(true); }).finally(() => { if (current) setReading(false); });
+    return () => { current = false; };
+  }, [metrics, retry]);
+  const on = status?.config.semantic_review;
+  const change = async () => {
+    if (reading || saving || typeof on !== "boolean") return;
+    setSaving(true);
+    setFailed(false);
+    try {
+      const next = await assistantApi.updateSettings({ semantic_review: !on });
+      useAssistantStore.setState({ status: next });
+      setFailed(next.config.semantic_review !== !on);
+    } catch {
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const hint = !metrics || !status?.semantic_review_ready
+    ? t("semanticReview.hint") + " " + t("semanticReview.inactive")
+    : t("semanticReview.hint");
+  return <>
+    <SettingSwitch icon={ScanEye} label={t("semanticReview.title")} hint={hint} on={on === true}
+      busy={saving} disabled={disabled || reading || saving || typeof on !== "boolean"} onToggle={() => void change()} />
+    {failed && <p role="alert" className="px-3 text-xs">{t("semanticReview.error")}{" "}
+      <button type="button" disabled={reading || saving} className="cr-link" onClick={() => setRetry(n => n + 1)}>{t("create.prompt.retry")}</button>
+    </p>}
+  </>;
+}
 
 export default function PreviewSettings() {
   const { t } = useTranslation();
@@ -53,6 +98,7 @@ export default function PreviewSettings() {
     {choices.image_metrics && <SettingSwitch icon={Activity} label={t("media.metrics")} hint={t("media.metricsHint")}
       on={slot(selection,"image_metrics")==="on"} disabled={busy}
       onToggle={() => void change("image_metrics",slot(selection,"image_metrics")==="on" ? "off" : "on")} />}
+    {choices.image_metrics && <SemanticReview metrics={slot(selection, "image_metrics") === "on"} disabled={busy} />}
     <fieldset className="max-w-2xl rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)]/40">
       <legend className="mx-2 px-1 text-[13px] font-medium">{t("prefs.preview.title")}</legend>
       <div className="flex flex-wrap gap-3 px-3 py-2">

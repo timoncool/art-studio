@@ -1,4 +1,13 @@
 {
+  "semanticReview": {
+    "invalidTag": "Use letters, numbers, spaces, hyphens and underscores only. Up to 80 bytes.",
+    "title": "Local image analysis",
+    "hint": "Add descriptive tags and a separate AI score to new pictures. Images stay on this computer.",
+    "inactive": "To start analysis, enable image metrics and run a local vision model in Assistant. No model will be downloaded or started automatically.",
+    "error": "Could not read or save the analysis setting. Try again.",
+    "score": "AI score",
+    "tags": "Descriptive tags"
+  },
   "libraryReview": {"kept": "Keep", "disliked": "Mark for removal", "favorite": "Best", "pending": "Not reviewed", "review": "Review", "score": "Technical score", "tags": "Image tags", "prompt": "Prompt tag", "all": "All", "restore": "Restore"},
   "media": {
     "metrics": "Image analysis",

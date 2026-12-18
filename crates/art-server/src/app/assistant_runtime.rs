@@ -23,6 +23,8 @@ pub struct AssistantConfig {
     /// `local`, `agent`, `openrouter`, or `external`.
     #[serde(default = "default_provider")]
     pub provider: String,
+    #[serde(default)]
+    pub semantic_review: bool,
     /// `auto`, dedicated model id (`qwen35-4b-uncensored`, `qwen35-4b`, `qwen35-2b-uncensored`, `lfm3-vl-2b`),
     /// or `shared:<filename>` for a Qwen encoder already in `models/image/`.
     #[serde(default = "default_model_id")]
@@ -48,6 +50,7 @@ impl Default for AssistantConfig {
     fn default() -> Self {
         Self {
             provider: default_provider(),
+            semantic_review: false,
             model_id: default_model_id(),
             runtime_backend: default_auto(),
             external_url: default_external_url(),
@@ -499,6 +502,7 @@ pub struct AssistantRuntime {
     running: Arc<tokio::sync::Mutex<Option<RunningLlama>>>,
     download: Arc<Mutex<DownloadStatus>>,
     cancel_dl: Arc<AtomicBool>,
+    review_enabled: Arc<AtomicBool>,
 }
 
 impl AssistantRuntime {
@@ -507,7 +511,22 @@ impl AssistantRuntime {
             running: Arc::new(tokio::sync::Mutex::new(None)),
             download: Arc::new(Mutex::new(DownloadStatus::default())),
             cancel_dl: Arc::new(AtomicBool::new(false)),
+            review_enabled: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    pub(super) fn configure_review(&self, cfg: &AssistantConfig) {
+        self.review_enabled.store(cfg.semantic_review && cfg.provider == "local", Ordering::Release);
+    }
+
+    /// Never start a model or consult an external endpoint for background work.
+    pub(super) fn review_target(&self) -> Option<(String, String)> {
+        if !self.review_enabled.load(Ordering::Acquire) { return None; }
+        let guard = self.running.try_lock().ok()?;
+        let live = guard.as_ref()?;
+        live.mmproj_path.as_ref()?;
+        let port = live.base_url.strip_prefix("http://127.0.0.1:")?.parse::<u16>().ok()?;
+        Some((format!("http://127.0.0.1:{port}/v1/chat/completions"), live.model_id.clone()))
     }
 
     pub fn download_status(&self) -> DownloadStatus {

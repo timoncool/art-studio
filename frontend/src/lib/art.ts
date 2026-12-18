@@ -166,7 +166,7 @@ let workMarkGeneration = 0;
 export const nextWorkMarkGeneration = () => ++workMarkGeneration;
 /** A whole work as its sidecar keeps it; the recipe is the prepared one, with every field the model needs filled. */
 export type Work = {
-  metrics?: {version:number; score?:number; prompt_tags?:string[]; detail:number; brightness:number; saturation:number; tags: ("dark"|"bright"|"colorful"|"monochrome")[]};
+  metrics?: {version:number; semantic?: { model: string; tags: string[]; score: number }; score?:number; prompt_tags?:string[]; detail:number; brightness:number; saturation:number; tags: ("dark"|"bright"|"colorful"|"monochrome")[]};
   id: string; created_at: number; file: string; width: number; height: number; recipe: Recipe; prompt: string; operation: string;
   origin: { engine: string; engine_version: string; model: string; family: string; place: string; seed: number; settings: Record<string, unknown> };
   timings: { load_ms: number; steps_ms: number; decode_ms: number };

@@ -4,6 +4,7 @@ export type AssistantProvider = "local" | "agent" | "openrouter" | "external";
 
 export type AssistantConfig = {
   provider: AssistantProvider;
+  semantic_review: boolean;
   model_id: string;
   runtime_backend: string;
   external_url: string;
@@ -48,6 +49,7 @@ export type AssistantDownloadStatus = {
 
 export type AssistantStatus = {
   config: AssistantConfig;
+  semantic_review_ready: boolean;
   runtime_installed: string | null;
   preferred_backend: string;
   resolved_model: { id: string; label: string; vision: boolean } | null;

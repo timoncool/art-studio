@@ -12,6 +12,65 @@ pub(crate) struct Metrics {
     pub(super) tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) prompt_tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    semantic: Option<Semantic>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Semantic {
+    model: String,
+    score: u8,
+    tags: Vec<String>,
+}
+
+impl Metrics {
+    pub(super) fn indexed_tags(&self) -> String {
+        let mut tags = self.tags.clone();
+        if let Some(review) = &self.semantic { tags.extend(review.tags.iter().cloned()); }
+        serde_json::json!({"image":tags, "prompt":self.prompt_tags}).to_string()
+    }
+}
+
+impl Library {
+    pub(crate) fn watch_measured(&self, notify: impl Fn(&str) + Send + Sync + 'static) {
+        assert!(self.on_measured.set(Box::new(notify)).is_ok());
+    }
+
+    /// The generated original never changes. A late review updates the companion JSON and tag index.
+    pub(crate) fn save_semantic_review(&self, id: &str, model: String, score: u8, tags: Vec<String>) -> Result<(), LibraryError> {
+        if score > 100 || model.is_empty() || tags.is_empty() || tags.len() > 24 {
+            return Err(LibraryError::Io("invalid semantic review".into()));
+        }
+        let mut normalized = Vec::new();
+        for tag in tags {
+            let tag = tag.trim().to_lowercase();
+            if tag.is_empty() || tag.len() > 80 || !tag.chars().all(|c| c.is_alphanumeric() || " -_".contains(c)) {
+                return Err(LibraryError::Io("invalid visual tag".into()));
+            }
+            if !normalized.contains(&tag) { normalized.push(tag); }
+        }
+        let guard = self.index()?;
+        let conn = guard.as_ref().expect("opened above");
+        let path = files::sidecar_of(&self.image_of(conn, id)?);
+        let original = std::fs::read(&path).map_err(|err| io(&path, err))?;
+        let mut row: serde_json::Value = serde_json::from_slice(&original).map_err(|err| io(&path, err))?;
+        if row["id"] != id || !row["metrics"].is_object() || !row["metrics"]["semantic"].is_null() {
+            return Err(LibraryError::Io("missing or stale metrics".into()));
+        }
+        let mut metrics: Metrics = serde_json::from_value(row["metrics"].clone()).map_err(|err| io(&path,err))?;
+        metrics.semantic = Some(Semantic { model, score, tags: normalized });
+        row["metrics"]["semantic"] = serde_json::json!(metrics.semantic);
+        let bytes = serde_json::to_vec_pretty(&row).map_err(|err| io(&path, err))?;
+        let tx = conn.unchecked_transaction().map_err(index::failed)?;
+        tx.execute("UPDATE works SET metric_tags = ? WHERE id = ?", rusqlite::params![metrics.indexed_tags(), id]).map_err(index::failed)?;
+        crate::platform::fs::write_atomic(&path, &bytes).map_err(LibraryError::Io)?;
+        if let Err(err) = tx.commit() {
+            crate::platform::fs::write_atomic(&path, &original).map_err(LibraryError::Io)?;
+            return Err(index::failed(err));
+        }
+        Ok(())
+    }
+
 }
 pub(super) fn measure(p: &Pixels, prompt: &str) -> Option<Metrics> {
     let c = p.channels as usize;
@@ -83,6 +142,7 @@ pub(super) fn measure(p: &Pixels, prompt: &str) -> Option<Metrics> {
     }
     Some(Metrics {
         version: 2,
+        semantic: None,
         score: Some(score),
         prompt_tags,
         detail,
@@ -91,6 +151,34 @@ pub(super) fn measure(p: &Pixels, prompt: &str) -> Option<Metrics> {
         tags,
     })
 }
+#[test]
+fn semantic_review_is_separate_from_technical_metrics_and_survives_reindexing() {
+    let root = tempfile::tempdir().unwrap();
+    let lib = Library::new(root.path().join("data"));
+    let (sent, received) = std::sync::mpsc::channel();
+    lib.watch_measured(move |id| sent.send(id.to_string()).unwrap());
+    lib.add(super::tests::new_work("off", 1)).unwrap();
+    assert!(received.try_recv().is_err());
+    crate::engines::selection::set_selection(&root.path().join("models"), "image_metrics", "on").unwrap();
+    let work = lib.add(super::tests::new_work("landscape", 2)).unwrap();
+    let id = received.try_recv().unwrap();
+    assert_eq!(id, work.id);
+    let path = lib.image(&id).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let tags = vec!["Oak tree".into(), "oak tree".into()];
+    assert!(lib.save_semantic_review(&id, "test-model".into(), 101, tags.clone()).is_err());
+    assert!(lib.save_semantic_review(&id, "test-model".into(), 35, vec![]).is_err());
+    lib.save_semantic_review(&id, "test-model".into(), 35, tags).unwrap();
+    index::rescan(lib.index().unwrap().as_ref().unwrap(), &lib.works()).unwrap();
+    let after = lib.get(&id).unwrap().work.metrics.unwrap();
+    assert_eq!(after.score, work.metrics.unwrap().score);
+    assert_eq!(after.semantic.as_ref().unwrap().score, 35);
+    assert_eq!(after.semantic.as_ref().unwrap().tags, ["oak tree"]);
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    let query = Query { limit: 2, metric_tag: Some("oak tree".into()), ..Default::default() };
+    assert_eq!(lib.list(&query).unwrap().works[0].id, id);
+}
+
 #[test]
 fn detail_is_opt_in_preserved_and_sorted() {
     let temp = tempfile::tempdir().unwrap();
@@ -137,6 +225,44 @@ fn detail_is_opt_in_preserved_and_sorted() {
         meta["metrics"],
         serde_json::to_value(&sharp.metrics).unwrap()
     );
+}
+
+#[test]
+fn score_ties_and_unrated_items_page_once_even_after_reopening() {
+    let root = tempfile::tempdir().unwrap();
+    let models = root.path().join("models");
+    let data = root.path().join("data");
+    let library = Library::new(data.clone());
+    let mut rated = Vec::new();
+    let mut unscored = Vec::new();
+    for index in 0..8 {
+        let enabled = index % 2 == 0;
+        crate::engines::selection::set_selection(&models, "image_metrics", if enabled { "on" } else { "off" }).unwrap();
+        let mut input = super::tests::new_work("Winter, BLUE SKY", index);
+        input.image = Pixels::filled(16, 16, 3, 23);
+        let work = library.add(input).unwrap();
+        if enabled { rated.push(work.id); } else { unscored.push(work.id); }
+    }
+    drop(library);
+    let library = Library::new(data);
+    let query = Query { limit: 3, ..Default::default() };
+    let mut ids = Vec::new();
+    let mut cursor = None;
+    for _ in 0..3 {
+        let page = library.list_sorted(&query, SortOrder::Score, cursor.as_deref()).unwrap();
+        ids.extend(page.works.into_iter().map(|row| row.id));
+        cursor = page.next_cursor.flatten();
+    }
+    assert!(cursor.is_none());
+    assert_eq!(ids, rated.iter().rev().chain(unscored.iter().rev()).cloned().collect::<Vec<_>>());
+    let tagged = Query { metric_tag: Some("dark".into()), prompt_tag: Some("blue sky".into()), ..query.clone() };
+    let page = library.list_sorted(&tagged, SortOrder::Score, None).unwrap();
+    assert_eq!(page.works.len(), 3);
+    let cursor = page.next_cursor.flatten().unwrap();
+    assert!(library.list_sorted(&query, SortOrder::Score, Some(&cursor)).is_err());
+    let last = library.list_sorted(&tagged, SortOrder::Score, Some(&cursor)).unwrap();
+    assert_eq!(last.works.len(), 1);
+    assert_eq!(last.works[0].id, rated[0]);
 }
 
 #[test]

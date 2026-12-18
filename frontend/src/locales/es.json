@@ -1,4 +1,13 @@
 {
+  "semanticReview": {
+    "invalidTag": "Solo letras, números, espacios, guiones y guiones bajos. Hasta 80 bytes.",
+    "title": "Análisis local de imágenes",
+    "hint": "Añade etiquetas descriptivas y una puntuación de IA independiente a las imágenes nuevas. Las imágenes se quedan en este equipo.",
+    "inactive": "Activa las métricas de imagen e inicia un modelo de visión local en el asistente. No se descargará ni iniciará ningún modelo automáticamente.",
+    "error": "No se pudo leer o guardar el ajuste de análisis. Inténtalo de nuevo.",
+    "score": "Puntuación de IA",
+    "tags": "Etiquetas descriptivas"
+  },
   "libraryReview": {"kept": "Conservar", "disliked": "Marcar para borrar", "favorite": "Mejores", "pending": "Sin revisar", "review": "Revisión", "score": "Puntuación técnica", "tags": "Etiquetas de imagen", "prompt": "Etiqueta del texto", "all": "Todo", "restore": "Restaurar"},
   "media": {
     "metrics": "Análisis de imágenes",

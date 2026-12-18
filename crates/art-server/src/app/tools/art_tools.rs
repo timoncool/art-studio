@@ -299,7 +299,7 @@ pub(super) fn works_list_tool() -> Tool {
             "operation": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these operations; an array or a comma-separated string" },
             "favorite": { "type": "boolean", "description": "true for favorites, false for works not marked favorite" },
             "kept": { "type": "boolean", "description": "explicit keep mark; false for unkept" },
-            "metric_tag": { "type": "string", "description": "exact measured image tag: dark, bright, monochrome or colorful" },
+            "metric_tag": { "type": "string", "description": "exact measured image tag (dark, bright, monochrome, colorful) or local semantic review tag" },
             "prompt_tag": { "type": "string", "description": "exact phrase tag extracted from the prompt" },
             "disliked": { "type": "boolean", "description": "true for dislikes, false for works not marked disliked" },
             "since": { "type": "integer", "minimum": 0, "description": "created at or after these Unix seconds" },

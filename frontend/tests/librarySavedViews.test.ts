@@ -40,6 +40,15 @@ afterEach(() => {
 });
 
 describe("saved Library search storage", () => {
+  it("restores exact semantic tags and checks the UTF-8 byte limit rather than the letter count", () => {
+    const state = { ...DEFAULTS, metricTag: "Синий лес_2" };
+    put([{ id: "forest", name: "Forest", state },
+      { id: "long", name: "Long", state: { ...state, metricTag: "я".repeat(41) } },
+      { id: "bad", name: "Invalid", state: { ...state, metricTag: "foo/bar" } }]);
+    expect(readLibrarySavedViews()).toEqual({ views: [{ id: "forest", name: "Forest", state }] });
+    expect(libraryQuery(state, null)).toMatchObject({ metric_tag: "Синий лес_2" });
+  });
+
   it("restores the color filter without a project and rejects invalid tolerances", () => {
     const color = { hex: "#88AAcc", distance: 0 };
     const state = { ...DEFAULTS, color };

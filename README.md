@@ -168,13 +168,34 @@ On these images it also gave the smallest file. Each lossless format preserved e
 | 1792 × 1008 RGB | HTJ2K | 247 | 8 | 5 | 1 690 018 |
 | | JPEG XL | 429 | 113 | 124 | 1 779 112 |
 | | WebP | 475 | 88 | 115 | 1 971 494 |
+| 3840 × 2160 RGB* | HTJ2K | 1 112 | 33 | 7 | 7 565 681 |
+| | JPEG XL | 2 143 | 773 | 846 | 7 967 223 |
+| | WebP | 2 940 | 614 | 675 | 8 780 326 |
 
 Medians of three local Windows CPU runs in the Rust test profile, not release or GPU timings.
 Save includes the library entry. Read decodes the master. The tile uses an empty preview cache and includes PNG encoding.
 To compare your own image, set `ART_BENCH_IMAGE` to its path and run
 `cargo test -p art-server --lib real_master_cost -- --ignored --nocapture`. The test writes to a temporary library.
 
+The 3840 × 2160 codec stress test tiles the 1792 × 1008 RGB source (`ART_BENCH_TILE_4K=1`); it is not native 4K output.
+On Windows 11, open originals in Art Studio without installing a system codec. For apps without JPH or JXL support, export PNG or WebP.
+These results compare our Rust paths: [j2k](https://github.com/frames-sg/j2k), [zune-jpegxl](https://docs.rs/zune-jpegxl/latest/zune_jpegxl/) + [jxl-oxide](https://github.com/tirr-c/jxl-oxide), and image-webp. They do not benchmark [OpenJPH](https://github.com/aous72/OpenJPH) or libjxl.
+The [j2k authors’ CPU comparison](https://github.com/frames-sg/j2k/blob/main/book/performance.md) reports faster full-image OpenJPH decoding on a 16-thread x86 host but not on their Apple systems. We use j2k for its reduced-resolution reads, not a universal speed advantage.
+The [Rust JPEG XL encoder](https://docs.rs/zune-jpegxl/latest/zune_jpegxl/) describes itself as a proof of concept without palette support. Our JPEG XL results cover that implementation only.
+The encoder receives 8-bit grayscale, RGB or RGBA; this is not a test of HDR or ICC profile preservation.
+
+**Step playback.** One eight-frame recording took 94 ms to decode as APNG (10.23 MB), 336 ms as animated lossless WebP (5.14 MB) and 564 ms as GIF (3.81 MB).
+All eight WebP frames matched the decoded APNG pixels; none of the GIF frames did. WebP saved space but took 2.72 s to transcode.
+These CPU measurements use Rust decoders, not browser playback or GPU sampling. [Google's WebP comparison](https://developers.google.com/speed/webp/faq) uses different decoders and distinguishes continuous playback from seeking.
+For live preview, the same frames occupied 33.82 MB as raw RGBA without codec work, 0.44 MB as lossy JPEG (quality 82), or 7.39 MB as individual lossless WebP files.
+
 </details>
+
+### Reviewing and restoring pictures
+
+Favorite, keep and reject are reversible, mutually exclusive marks. Removing a mark returns the picture to the unreviewed list. Deleting is a separate operation: restore the image and its matching JSON from the system bin to their original location, then reopen the studio. Restore the associated progress file too if you want its animation.
+
+Automatic technical scores measure contrast, not taste. Optional visual review also requires a separate opt-in and an already running local vision assistant. It processes a preview in the background, never downloads or starts a model and never uses external providers. Its score and tags live in the companion JSON, not the original image. Prompt phrases are indexed separately.
 
 [How we chose the format](docs/DECISIONS.md#library-originals).
 

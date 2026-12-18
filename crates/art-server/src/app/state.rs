@@ -139,6 +139,9 @@ impl AppState {
             tracing::error!("[ERROR] projects that do not open: {broken}; the list shows why");
         }
         let library = std::sync::Arc::new(crate::library::Library::new(repo_root.join("data")));
+        let assistant = super::assistant_runtime::AssistantRuntime::new();
+        assistant.configure_review(&super::assistant_runtime::AssistantConfig::load(&mroot));
+        super::assistant_api::watch_reviews(&library, &assistant);
         let (tasks, unfinished) = crate::create::Tasks::open(&repo_root.join("data"), &library);
         if unfinished > 0 {
             tracing::info!("[jobs] interrupted pictures of tasks: {unfinished} (they can be continued)");
@@ -163,7 +166,7 @@ impl AppState {
             catalog,
             assets,
             prompts: std::sync::Arc::new(crate::prompts::Prompts::new(repo_root.join("data"))),
-            assistant: super::assistant_runtime::AssistantRuntime::new(),
+            assistant,
             pipelines: std::sync::Arc::new(crate::pipelines::PipelineStore::new(repo_root.clone())),
             plugins: std::sync::Arc::new(crate::plugins::PluginService::new(repo_root.clone())),
             trainer: std::sync::Arc::new(crate::trainer::TrainerService::new(repo_root.clone())),

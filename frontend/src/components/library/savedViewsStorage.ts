@@ -1,4 +1,4 @@
-import { WORKS_PAGE_SIZE, type SearchState } from "../create/search/worksQuery";
+import { WORKS_PAGE_SIZE, validMetricTag, type SearchState } from "../create/search/worksQuery";
 
 export const SAVED_VIEWS_KEY = "art-studio:librarySavedViews";
 export const SAVED_VIEW_NAME_LIMIT = 80;
@@ -56,7 +56,7 @@ function savedSearch(value: unknown): SearchState | null {
   }
   if (value.metricTag !== undefined) {
     const tag = value.metricTag;
-    if (tag !== "dark" && tag !== "bright" && tag !== "monochrome" && tag !== "colorful") return null;
+    if (!validMetricTag(tag)) return null;
     filters.metricTag = tag;
   }
   if (value.promptTag !== undefined) {

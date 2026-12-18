@@ -20,7 +20,7 @@ import { discussWork, useAssistantStore } from "../../lib/assistant";
 import { LibraryColorFilter } from "./LibraryColorFilter";
 import { SearchFeedback, SearchMore } from "../create/search/SearchResults";
 import { searchOperationLabel } from "../create/search/searchLabels";
-import { isFiltered } from "../create/search/worksQuery";
+import { isFiltered, metricPresets, validMetricTag } from "../create/search/worksQuery";
 import { useLibraryNav } from "./libraryNav";
 import { libraryQuery, subscribeLibraryTrash, useLibraryBatch, useLibrarySearch, useLibraryTrash } from "./librarySearch";
 import LibrarySavedViews from "./LibrarySavedViews";
@@ -106,6 +106,8 @@ export default function LibraryScreen() {
   const selectedIds = new Set(visibleSelection.cells);
   const selectedWorks = visibleWorks.filter(({ id }) => selectedIds.has(id));
   const phase = useLibrarySearch((state) => state.phase);
+  const metricOptions = metricPresets.map(tag => ({ tag, label: t(`media.${tag}`) }));
+  const metricValue = metricOptions.find(item => item.tag === searchState.metricTag)?.label ?? searchState.metricTag ?? "";
   const applySearchState = useLibrarySearch((state) => state.applyState);
   const queryIssue = useLibrarySearch((state) => state.queryIssue);
   const invalidWords = useLibrarySearch((state) => state.queryIssue ? state.state.words : "");
@@ -473,14 +475,24 @@ export default function LibraryScreen() {
           </label>
           <label>
             {t("libraryReview.tags")}
-            <select value={searchState.metricTag ?? ""} onChange={event => {
-              const value = event.currentTarget.value;
-              applySearchState({ ...searchState, metricTag: value ? value as typeof searchState.metricTag : undefined });
-            }}>
-              <option value="">{t("libraryReview.all")}</option>
-              {(["dark","bright","monochrome","colorful"] as const).map(tag =>
-                <option key={tag} value={tag}>{t(`media.${tag}`)}</option>)}
-            </select>
+            <input type="search" maxLength={80} list="library-metric-tags" key={metricValue}
+              defaultValue={metricValue} placeholder={t("semanticReview.tags")}
+              onChange={event => event.currentTarget.setCustomValidity("")}
+              onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+              onBlur={event => {
+                const input = event.currentTarget;
+                const value = input.value.trim();
+                const tag = metricOptions.find(item => item.label === value)?.tag ?? value;
+                if (tag && !validMetricTag(tag)) {
+                  input.setCustomValidity(t("semanticReview.invalidTag"));
+                  input.reportValidity();
+                  return;
+                }
+                if (tag !== (searchState.metricTag ?? "")) applySearchState({ ...searchState, metricTag: tag || undefined });
+              }} />
+            <datalist id="library-metric-tags">
+              {metricOptions.map(({ tag, label }) => <option key={tag} value={label} />)}
+            </datalist>
           </label>
           <label>
             {t("libraryReview.prompt")}

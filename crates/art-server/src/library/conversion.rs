@@ -121,6 +121,20 @@ fn convert_preserves_pixels_and_marks() {
 fn real_master_cost() {
     let input = std::env::var_os("ART_BENCH_IMAGE").expect("ART_BENCH_IMAGE");
     let original = super::open_picture(std::path::Path::new(&input)).unwrap();
+    let original = if std::env::var_os("ART_BENCH_TILE_4K").is_some() {
+        use image::GenericImage;
+        let mut tiled = image::DynamicImage::new(3840, 2160, original.color());
+        for y in (0..2160).step_by(original.height() as usize) {
+            for x in (0..3840).step_by(original.width() as usize) {
+                let tile = original.crop_imm(0, 0, (3840 - x).min(original.width()), (2160 - y).min(original.height()));
+                tiled.copy_from(&tile, x, y).unwrap();
+            }
+        }
+        eprintln!("Tiled input, not native 4K");
+        tiled
+    } else {
+        original
+    };
     let channels = original.color().channel_count();
     let pixels = art_engine_api::Pixels::new(original.width(), original.height(), channels, original.into_bytes()).unwrap();
     let tmp = tempfile::tempdir().unwrap();
@@ -172,6 +186,51 @@ fn new_work_setting_and_mixed_thumbnails() {
         assert_eq!(lib.pixels(&work.id).unwrap().data[0], 7);
     }
     assert!(!tmp.path().join("data/thumbs").exists());
+}
+
+#[test]
+fn mixed_rgba_exports_preserve_hidden_color_and_keep_metadata_optional() {
+    use art_media::Format;
+    let root = tempfile::tempdir().unwrap();
+    let models = root.path().join("models");
+    crate::engines::selection::set_selection(&models, "image_metrics", "on").unwrap();
+    let lib = Library::new(root.path().join("data"));
+    let rgba = [23, 147, 59, 0, 5, 9, 12, 123, 77, 91, 101, 255].repeat(128);
+    let mut works = Vec::new();
+    for ext in ["jph", "jxl", "webp"] {
+        crate::engines::selection::set_selection(&models, "storage_format", ext).unwrap();
+        let mut input = super::tests::new_work("hidden color, лес", 7);
+        input.image = art_engine_api::Pixels::new(24, 16, 4, rgba.clone()).unwrap();
+        works.push(lib.add(input).unwrap());
+    }
+    drop(lib);
+    let lib = Library::new(root.path().join("data"));
+    for work in works {
+        let path = lib.image(&work.id).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let (pixels, text, meta) = art_media::read_master(std::io::Cursor::new(&before), Some(&work.id)).unwrap();
+        assert_eq!(pixels.data, rgba);
+        assert_eq!(meta, files::embedded(&work));
+        assert!(meta["metrics"]["score"].is_number());
+        assert!(text.contains("лес"));
+        for fmt in [Format::Png, Format::Webp] {
+            let clean = lib.export_raster(&work.id, fmt, false).unwrap();
+            assert_eq!(image::load_from_memory(&clean).unwrap().into_rgba8().into_raw(), rgba);
+            let marked = lib.export_raster(&work.id, fmt, true).unwrap();
+            let mut temp = tempfile::tempfile().unwrap();
+            use std::io::{Seek, Write};
+            temp.write_all(&marked).unwrap();
+            temp.rewind().unwrap();
+            let (roundtrip, parameters, record) = files::read_managed(temp, &work.id).unwrap();
+            assert_eq!(roundtrip.data, rgba);
+            assert_eq!(parameters, text);
+            assert_eq!(record, meta);
+        }
+        assert!(lib.export_raster(&work.id, Format::Jpeg(95), true).is_err());
+        let jpeg = lib.export_raster(&work.id, Format::Jpeg(95), false).unwrap();
+        assert_eq!(image::load_from_memory(&jpeg).unwrap().color(), image::ColorType::Rgb8);
+        assert_eq!(std::fs::read(path).unwrap(), before);
+    }
 }
 
 #[test]

@@ -1,4 +1,13 @@
 {
+  "semanticReview": {
+    "invalidTag": "只能使用字母、数字、空格、连字符和下划线。最多 80 字节。",
+    "title": "本地图片分析",
+    "hint": "为新图片添加内容标签和独立的 AI 评分。图片不会离开此电脑。",
+    "inactive": "请启用图片指标，并在助手中运行本地视觉模型。模型不会自动下载或启动。",
+    "error": "无法读取或保存分析设置，请重试。",
+    "score": "AI 评分",
+    "tags": "内容标签"
+  },
   "libraryReview": {"kept": "保留", "disliked": "标记删除", "favorite": "精选", "pending": "未分类", "review": "筛选", "score": "技术评分", "tags": "图像标签", "prompt": "提示词标签", "all": "全部", "restore": "恢复"},
   "media": {
     "metrics": "图像分析",

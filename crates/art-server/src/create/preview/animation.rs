@@ -148,6 +148,35 @@ mod tests {
 
     #[test]
     #[ignore = "ART_BENCH_APNG points to an existing recording; CPU replay only"]
+    fn preview_transport_cost() {
+        use std::time::Instant;
+        let source = std::fs::read(std::env::var_os("ART_BENCH_APNG").expect("ART_BENCH_APNG")).unwrap();
+        let frames = image::codecs::png::PngDecoder::new(std::io::Cursor::new(source)).unwrap().apng().unwrap()
+            .into_frames().map(|frame| frame.unwrap().into_buffer()).collect::<Vec<_>>();
+        for stride in [1, 2, 4] {
+            for (name, format) in [("raw", None), ("jpeg82", Some(art_media::Format::Jpeg(82))), ("webp", Some(art_media::Format::Webp))] {
+                let mut bytes = 0;
+                let mut encode = std::time::Duration::ZERO;
+                let mut decode = std::time::Duration::ZERO;
+                for frame in frames.iter().step_by(stride) {
+                    let Some(format) = format else { bytes += frame.len(); continue };
+                    let start = Instant::now();
+                    let data = art_media::encode_raw(frame, frame.width(), frame.height(), 4, format, None).unwrap();
+                    encode += start.elapsed();
+                    bytes += data.len();
+                    let start = Instant::now();
+                    let decoded = image::load_from_memory(&data).unwrap().into_rgba8();
+                    decode += start.elapsed();
+                    assert_eq!(decoded.dimensions(), frame.dimensions());
+                    if name == "webp" { assert!(decoded == *frame); }
+                }
+                eprintln!("stride {stride} {name} {bytes} bytes, encode {encode:?}, decode {decode:?}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "ART_BENCH_APNG points to an existing recording; CPU replay only"]
     fn recording_replay_cost() {
         use image::codecs::png::PngDecoder;
         use std::time::Instant;

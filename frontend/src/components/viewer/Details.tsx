@@ -200,6 +200,10 @@ export default function Details({ item, compared, info, variant, actions, dockHa
         {info.work.metrics.prompt_tags?.length ? <span> · {t("libraryReview.prompt")}: {info.work.metrics.prompt_tags.join(", ")}</span> : null}
         {info.work.metrics.tags.map(tag => <span key={tag}> · {t(("media." + tag) as "media.dark")}</span>)}
       </p>}
+      {info.work?.id === item.id && info.work.metrics?.semantic && <p className="lx-note">
+        {t("semanticReview.score")}: {info.work.metrics.semantic.score.toLocaleString(i18n.language)}/100 · {info.work.metrics.semantic.model}
+        {info.work.metrics.semantic.tags.length > 0 && <span className="block">{t("semanticReview.tags")}: {info.work.metrics.semantic.tags.join(", ")}</span>}
+      </p>}
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}
       {compared && (
         <>

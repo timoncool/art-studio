@@ -1,9 +1,15 @@
 import type { WorkFacet, WorksFacets, WorksQuery } from "../../../lib/art";
 
+export const metricPresets = ["dark", "bright", "monochrome", "colorful"] as const;
+export function validMetricTag(tag: unknown): tag is string {
+  return typeof tag === "string" && tag === tag.trim() && /^[\p{L}\p{N} _-]+$/u.test(tag)
+    && new TextEncoder().encode(tag).length <= 80;
+}
+
 export type SearchState = {
   words: string;
   review?: "kept" | "pending";
-  metricTag?: "dark" | "bright" | "monochrome" | "colorful";
+  metricTag?: string;
   promptTag?: string;
   color?: { hex: string; distance: number };
   promptExact?: string;

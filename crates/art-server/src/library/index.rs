@@ -379,6 +379,12 @@ pub(super) fn open(data: &Path, works: &Path) -> Result<Connection, LibraryError
         }
     }
     conn.pragma_update(None, "journal_mode", "WAL").map_err(failed)?;
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS trashed_works (
+        id TEXT PRIMARY KEY, file TEXT NOT NULL, favorite INTEGER NOT NULL, disliked INTEGER NOT NULL, kept INTEGER NOT NULL
+    )").map_err(failed)?;
+    if existed {
+        restore_returned(&conn, works)?;
+    }
     if !existed {
         let rebuilt = rescan(&conn, works)?;
         if rebuilt > 0 {
@@ -406,10 +412,15 @@ pub(super) fn upsert(
     exact_pixel_digest: Option<&str>,
     image: Option<&Pixels>,
 ) -> Result<(), LibraryError> {
+    let tx = conn.unchecked_transaction().map_err(failed)?;
+    upsert_row(&tx, work, exact_pixel_digest, image)?;
+    tx.commit().map_err(failed)
+}
+
+fn upsert_row(transaction: &Connection, work: &Work, exact_pixel_digest: Option<&str>, image: Option<&Pixels>) -> Result<(), LibraryError> {
     let negative = work.negative_prompt()?;
     let fields = work.recipe_search_fields();
     let palette = image.map(color_palette).transpose()?;
-    let transaction = conn.unchecked_transaction().map_err(failed)?;
     let n: i64 = transaction.query_row(
         "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, parent, task, project, purpose,
             recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest, color_palette, detail, score, metric_tags)
@@ -440,13 +451,13 @@ pub(super) fn upsert(
             exact_pixel_digest,
             palette, work.metrics.as_ref().map(|m|m.detail),
             work.metrics.as_ref().and_then(|m|m.score),
-            work.metrics.as_ref().map(|m| serde_json::json!({"image":m.tags,"prompt":m.prompt_tags}).to_string()),
+            work.metrics.as_ref().map(|m| m.indexed_tags()),
         ],
         |row| row.get(0),
     )
     .map_err(failed)?;
     transaction.execute("INSERT OR REPLACE INTO works_text (rowid, prompt, negative) VALUES (?1, ?2, ?3)", params![n, work.prompt, negative]).map_err(failed)?;
-    transaction.commit().map_err(failed)
+    Ok(())
 }
 
 /// Reads every sidecar under the works folder into the index. A sidecar that does not read is named in the log
@@ -501,8 +512,65 @@ pub(super) fn mark_viewed(conn: &Connection, id: &str, viewed_at: i64) -> Result
     Ok(())
 }
 
+/// Only check paths removed through the library, not every file in a large collection.
+/// A partial OS restore is left pending until both files with the same work ID are back.
+fn restore_returned(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
+    let mut statement = conn.prepare("SELECT id, file FROM trashed_works").map_err(failed)?;
+    let candidates = statement.query_map([], |row| Ok((row.get::<_,String>(0)?, row.get::<_,String>(1)?)))
+        .map_err(failed)?.collect::<Result<Vec<_>, _>>().map_err(failed)?;
+    for (id, file) in candidates {
+        if !Path::new(&file).components().all(|part| matches!(part, Component::Normal(_))) {
+            continue;
+        }
+        let image = works.join(&file);
+        let sidecar = files::sidecar_of(&image);
+        if !image.is_file() || !sidecar.is_file() { continue; }
+        let restore = || -> Result<(), LibraryError> {
+            let root = works.canonicalize().map_err(|e| super::io(works, e))?;
+            for path in [&image, &sidecar] {
+                if !path.canonicalize().map_err(|e| super::io(path, e))?.starts_with(&root) {
+                    return Err(LibraryError::Io("restored path outside works".into()));
+                }
+            }
+            let (work, digest) = files::read_indexable_sidecar(&sidecar)?;
+            if work.id != id || work.file != file {
+                return Err(LibraryError::Io("restored sidecar does not match the removed work".into()));
+            }
+            let source = File::open(&image).map_err(|e| super::io(&image, e))?;
+            let (pixels, _, _) = files::read_managed(source, &id)?;
+            if (pixels.width, pixels.height) != (work.width, work.height) {
+                return Err(LibraryError::Io("restored dimensions do not match the sidecar".into()));
+            }
+            let tx = conn.unchecked_transaction().map_err(failed)?;
+            if file_of(&tx, &id)?.is_none() {
+                upsert_row(&tx, &work, digest.as_deref(), Some(&pixels))?;
+                tx.execute("UPDATE works SET (favorite, disliked, kept) =
+                    (SELECT favorite, disliked, kept FROM trashed_works WHERE id=?1) WHERE id=?1", [&id]).map_err(failed)?;
+            }
+            tx.execute("DELETE FROM trashed_works WHERE id=?1", [&id]).map_err(failed)?;
+            tx.commit().map_err(failed)
+        };
+        if let Err(error) = restore() {
+            tracing::warn!("[ERROR] Could not index restored work {id}: {error}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
 pub(super) fn remove(conn: &Connection, id: &str) -> Result<(), LibraryError> {
+    remove_row(conn, id, false)
+}
+
+pub(super) fn remove_trashed(conn: &Connection, id: &str) -> Result<(), LibraryError> {
+    remove_row(conn, id, true)
+}
+
+fn remove_row(conn: &Connection, id: &str, trashed: bool) -> Result<(), LibraryError> {
     let transaction = conn.unchecked_transaction().map_err(failed)?;
+    if trashed {
+        transaction.execute("INSERT OR REPLACE INTO trashed_works SELECT id,file,favorite,disliked,kept FROM works WHERE id=?1", [id]).map_err(failed)?;
+    }
     transaction.execute("DELETE FROM works_text WHERE rowid = (SELECT n FROM works WHERE id = ?1)", [id]).map_err(failed)?;
     transaction.execute("DELETE FROM works WHERE id = ?1", [id]).map_err(failed)?;
     transaction.commit().map_err(failed)
