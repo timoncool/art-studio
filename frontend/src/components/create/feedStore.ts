@@ -166,7 +166,7 @@ export const useFeed = create<FeedState>((set, get) => {
       const everyGone = [...get().hidden, ...works];
       const viewing = viewingAfter(create.tasks, create.viewing, everyGone);
       if (viewing !== create.viewing) useCreate.setState({ viewing });
-      if (next.moved) useCreate.setState({ activeTask: next.task, activeUnit: next.unit, mode: null, modePrompt: "", held: null });
+      if (next.moved) useCreate.setState({ activeTask: next.task, activeUnit: next.unit, followBatch: null, mode: null, modePrompt: "", held: null });
       set((state) => ({ hidden: [...new Set([...state.hidden, ...works])], notice: null }));
       timer = window.setTimeout(() => { void commit(false); }, UNDO_MS);
     },

@@ -56,12 +56,9 @@
 .cr-hero-empty .cr-empty { position: static; overflow-wrap: anywhere; }
 .cr-failure { color: var(--color-bad); font-size: 13px; max-width: 520px; text-align: center; }
 
-.cr-preview-pending { position: absolute; inset: 0; display: grid; place-items: center; color: var(--color-muted); pointer-events: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .cr-preview-pending svg { animation: cr-preview-spin 1.1s linear infinite; }
-}
-@keyframes cr-preview-spin { to { transform: rotate(1turn); } }
-.cr-hero > .cr-frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cr-preview-pending { position: absolute; inset: 0; display: grid; place-items: center; color: var(--color-muted); letter-spacing: 4px; pointer-events: none; }
+.cr-hero > .cr-frame { position: absolute; inset: 0; isolation: isolate; pointer-events: none; }
+.cr-frame > canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .cr-picture-open { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .cr-picture-open:disabled { cursor: default; }
 .cr-picture-open:focus-visible { outline-offset: -3px; }
@@ -70,8 +67,6 @@
 @keyframes cr-settle { from { opacity: 0; transform: scale(1.02); } }
 
 .cr-glab { position: absolute; left: 16px; right: 16px; bottom: 16px; font-size: 13px; text-shadow: 0 1px 6px var(--color-bg); animation: cr-appear var(--base); }
-.cr-bar { height: 4px; border-radius: 2px; margin-top: 8px; overflow: hidden; background: color-mix(in oklab, var(--color-text) 15%, transparent); }
-.cr-bar i { display: block; height: 100%; background: var(--color-accent-fill); transition: width 360ms linear; }
 
 .cr-oc { position: absolute; inset: 0; background: var(--color-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; container-type: size; animation: cr-appear var(--base); }
 .cr-xframe { width: min(92cqw, calc((100cqh - 48px) * var(--cr-fr, 1))); aspect-ratio: var(--cr-fr, 1); position: relative; border: 1px dashed var(--color-accent); border-radius: 8px; background: repeating-linear-gradient(45deg, color-mix(in oklab, var(--color-text) 4%, transparent) 0 8px, transparent 8px 16px); transition: width var(--slow) var(--out); }

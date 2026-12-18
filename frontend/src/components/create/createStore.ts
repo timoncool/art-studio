@@ -103,6 +103,7 @@ type State = {
   tasks: TaskView[];
   activeTask: string | null;
   activeUnit: number;
+  followBatch: string | null;
   plan: PlanLine;
   comparisonBasePlan: { key: string; line: PlanLine } | null;
   submitting: boolean;
@@ -306,6 +307,11 @@ export const useCreate = create<State>((set, get) => {
   const patchUnit = (taskId: string, jobId: string, index: number, event: Parameters<typeof applied>[1]) =>
     set((state) => {
       const tasks = state.tasks.map((task) => (task.id === taskId ? { ...task, units: task.units.map((unit) => (unit.jobId === jobId ? applied(unit, event) : unit)) } : task));
+      if (event.type === "progress" && state.followBatch === taskId && state.activeTask === taskId &&
+          state.activeUnit !== index && !state.held && !state.mode && !state.viewing && !useGrids.getState().shown &&
+          tasks.find((task) => task.id === taskId)?.units[index]?.status === "running") {
+        return { tasks, activeUnit: index };
+      }
       if (event.type !== "done" || state.held?.task !== taskId) return { tasks };
       const replacement = replacementOf(state, shownOf(state).unit);
       if (!replacement || state.viewing || useGrids.getState().shown || (replacement.project ?? null) !== currentProjectId()) {
@@ -339,7 +345,8 @@ export const useCreate = create<State>((set, get) => {
       set((state) => {
         const queued = { tasks: [view, ...state.tasks], submitting: false };
         if (!followOnStage) return queued;
-        return held ? { ...queued, held } : { ...queued, activeTask: view.id, activeUnit: 0, held: null };
+        const followBatch = view.operation === "create" && view.units.length > 1 ? view.id : null;
+        return held ? { ...queued, held, followBatch } : { ...queued, followBatch, activeTask: view.id, activeUnit: 0, held: null };
       });
       if (followOnStage) useGrids.getState().close();
       follow(view);
@@ -437,7 +444,7 @@ export const useCreate = create<State>((set, get) => {
     models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, steps: "", seed: "", negative: "", exactSize: null,
     budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false, loopbackCount: 1,
     setForm: (patch) => { set(patch); touchSections(); },
-    tasks: [], activeTask: null, activeUnit: 0, plan: { state: "idle" }, comparisonBasePlan: null,
+    tasks: [], activeTask: null, activeUnit: 0, followBatch: null, plan: { state: "idle" }, comparisonBasePlan: null,
     submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: false,
     tasksOpen: savedTasksOpen(), mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null, viewingCompare: false,
@@ -679,7 +686,7 @@ export const useCreate = create<State>((set, get) => {
     select: (task, unit = 0) => {
       selectionRevision++;
       useGrids.getState().close();
-      set({ activeTask: task, activeUnit: unit, mode: null, upscaleRestore: null, modePrompt: "", start: null, held: null });
+      set({ activeTask: task, activeUnit: unit, followBatch: null, mode: null, upscaleRestore: null, modePrompt: "", start: null, held: null });
     },
     recall: async (id) => {
       const task = get().tasks.find((one) => one.id === id);

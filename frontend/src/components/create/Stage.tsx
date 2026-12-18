@@ -12,7 +12,6 @@ import { useQueue } from "../queue/queueStore";
 import Compare, { type CompareOption } from "../viewer/Compare";
 import { itemOfPreview, type PreviewItem } from "../viewer/lightboxLogic";
 import { reasonOf, ViewerError, type CompareMode } from "../viewer/viewerLogic";
-import { LoaderCircle } from "lucide-react";
 import { exitTime, exitWords, whereWords } from "./memoryExits";
 import { againOf, runMemoryExit, type Again } from "./useMemoryExit";
 import ExtendFrame from "./ExtendFrame";
@@ -20,7 +19,7 @@ import { replacementOf, useCreate, type TaskView, type UnitView } from "./create
 import { contextOf, dragWork } from "./feedDrag";
 import { referencesReady, useFeed } from "./feedStore";
 import { accepts, canonicalSizes, reduced } from "./form/size";
-import { countdown, loadingSpeed, progressLine, remaining, startOnStage } from "./launch";
+import { loadingSpeed, progressLine, startOnStage } from "./launch";
 import { stripComments } from "./prompt/syntax";
 import { shownOf } from "./taskViews";
 import { useNow } from "./useLaunch";
@@ -214,12 +213,12 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   const mode = useCreate((s) => s.mode);
   const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
   const replacement = useCreate((s) => replacementOf(s, unit));
-  const activity = replacement?.units[0] ?? unit;
+  const activity = replacement?.units.find((candidate) => candidate.status === "running") ?? replacement?.units[0] ?? unit;
   const busy = working(activity);
   const now = useNow(busy);
   const alternative = activity?.refusal.alternative;
   const again = activity?.status === "error" ? againOf(replacement ?? task, activity) : null;
-  const finished = unit?.status === "done" ? unit.work : null;
+  const finished = unit?.status === "done" && activity?.status !== "running" ? unit.work : null;
   const decimal = (value: number) => value.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const runningTask = replacement ?? task;
   const previewCapable = useCreate((s) => s.models.find((card) => card.id === runningTask?.model)?.caps?.preview === true);
@@ -242,9 +241,6 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   const phase = runningTask && activity && busy ? progressLine(runningTask, activity, now, decimal, false).map((words) => t(words.key, words.values ?? {})) : [];
   const rate = activity?.stage === "loading" ? loadingSpeed(loadingBps, i18n.language) : null;
   const line = [...phase, rate].filter(Boolean).join(" · ");
-  const left = activity?.status === "running" ? countdown(activity.eta, activity.etaAt, now) : null;
-  const estimate = left === null ? null : remaining(left, true);
-  const time = estimate ? t(estimate.key, estimate.values ?? {}) : null;
   const over = (event: DragEvent<HTMLDivElement>) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); };
   const drop = (event: DragEvent<HTMLDivElement>) => {
     if (event.dataTransfer.files.length === 0) return;
@@ -265,7 +261,7 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
       {!unit && <Empty />}
       {activity && busy && !finished && (
         <>
-          {activity.frame === 0 && <span className="cr-preview-pending" aria-hidden="true"><LoaderCircle size={24} /></span>}
+          {activity.frame === 0 && <span className="cr-preview-pending" aria-hidden="true"><span>···</span></span>}
           {activity.frame > 0 && activity.jobId && (activity.status === "running"
             ? <RunningPreview key={activity.jobId} jobId={activity.jobId} frame={activity.frame} />
             : <LiveFrame key={activity.jobId} className="cr-frame" jobId={activity.jobId} frame={activity.frame} />)}
@@ -278,19 +274,12 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
       )}
       {finished && unit && mode === "extend" && <ExtendFrame source={unit.size} src={art.fileUrl(finished)} />}
       {activity && busy && (
-        <div className={left === null ? "cr-glab" : "cr-glab flex items-center gap-3"} style={{ pointerEvents: "none" }}>
+        <div className="cr-glab sr-only" style={{ pointerEvents: "none" }}>
           <span>
             {line}
             {line && waitingForPreview && <span aria-hidden="true">{" · "}</span>}
             <span role="status">{waitingForPreview ? t("create.previewWaiting") : null}</span>
           </span>
-          {left === null ? <div className="cr-bar"><i style={{ width: `${activity.pct}%` }} /></div> : (
-            <div className="ml-auto shrink-0 rounded-full p-0.5" style={{ background: `conic-gradient(var(--color-accent-fill) ${activity.pct}%, var(--color-border) 0)` }}>
-              <span className="mono flex h-14 min-w-14 items-center justify-center rounded-full bg-surface px-2" role="timer" aria-label={time ?? undefined}>
-                {estimate?.key === "create.launch.leftSeconds" ? left.toLocaleString(i18n.language, { style: "unit", unit: "second", unitDisplay: "narrow" }) : time}
-              </span>
-            </div>
-          )}
         </div>
       )}
       {previous && <img className="cr-picture cr-held" src={art.fileUrl(previous.work)} alt="" />}
@@ -454,7 +443,8 @@ export default function Stage({ task, unit }: { task: TaskView | null; unit: Uni
     ? task?.units.filter((picture) => picture.status === "done" && picture.work).at(-1)
     : null;
   const previous = last?.work ? { work: last.work, size: last.size } : null;
-  const size = start?.size ?? previous?.size ?? unit?.size;
+  const live = replacement?.units.find((candidate) => candidate.status === "running");
+  const size = start?.size ?? live?.size ?? previous?.size ?? unit?.size;
   const ratio = size && size.width > 0 && size.height > 0 ? size.width / size.height : 1;
   const thumbs = thumbTask && thumbTask.units.length > 1;
   const room = { "--cr-ratio": ratio, "--cr-thumbs": thumbs ? "108px" : "0px" } as CSSProperties;
@@ -464,7 +454,7 @@ export default function Stage({ task, unit }: { task: TaskView | null; unit: Uni
         <Hero task={task} unit={unit} previous={previous} />
         {thumbs && <Thumbs key={thumbTask.id} task={thumbTask} active={thumbTask.id === task?.id ? unit?.index ?? 0 : null} />}
       </div>
-      {editModel && unit?.status === "done" && unit.work && unit.work === currentWork && (
+      {!live && editModel && unit?.status === "done" && unit.work && unit.work === currentWork && (
         <Reframe key={JSON.stringify([unit.work, editModel.id])} work={unit.work} source={unit.size} model={editModel}
           busy={working(replacement?.units[0] ?? null)} />
       )}

@@ -5,7 +5,7 @@ import { BASE, WINDOW_ID } from "../../lib/api";
 // The stage and its thumbnail share one request and one RGB -> RGBA conversion.
 // Keep the previous canvas visible until a complete newer frame is available.
 type Stream = {
-  targets: Set<HTMLCanvasElement>;
+  targets: Set<(image: ImageData) => void>;
   controller: AbortController;
   last: number;
   requested: number;
@@ -33,7 +33,7 @@ async function pump(job: string, stream: Stream) {
         const bytes = new Uint8Array(await response.arrayBuffer());
         if (stream.controller.signal.aborted) return;
         stream.image = unpackFrame(response.headers.get("content-type") ?? "", bytes, stream.image);
-        for (const canvas of stream.targets) draw(canvas, stream.image);
+        for (const render of stream.targets) render(stream.image);
       } catch {
         // A frame may have expired or the unit may already have ended.
         if (stream.requested === n) return;
@@ -45,6 +45,7 @@ async function pump(job: string, stream: Stream) {
 
 export default function LiveFrame({ jobId, frame, className }: { jobId: string; frame: number; className?: string }) {
   const target = useRef<HTMLCanvasElement>(null);
+  const alternate = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = target.current;
     if (!canvas) return;
@@ -52,10 +53,29 @@ export default function LiveFrame({ jobId, frame, className }: { jobId: string; 
       targets: new Set(), controller: new AbortController(), last: 0, requested: 0, loading: false,
     };
     streams.set(jobId, stream);
-    stream.targets.add(canvas);
-    if (stream.image) draw(canvas, stream.image);
+    const second = alternate.current;
+    let front: HTMLCanvasElement | null = null;
+    let transition: Animation | undefined;
+    const render = (image: ImageData) => {
+      // Paint once into the back buffer. The compositor blends the new layer
+      // over an opaque previous frame; no RGB copy or timer on the hot path.
+      const next = second && front === canvas ? second : canvas;
+      draw(next, image);
+      if (second) {
+        transition?.cancel();
+        if (front) front.style.zIndex = "0";
+        next.style.zIndex = "1";
+        if (front && next.animate && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+          transition = next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+        }
+      }
+      front = next;
+    };
+    stream.targets.add(render);
+    if (stream.image) render(stream.image);
     return () => {
-      stream.targets.delete(canvas);
+      transition?.cancel();
+      stream.targets.delete(render);
       if (!stream.targets.size) {
         stream.controller.abort();
         streams.delete(jobId);
@@ -68,5 +88,11 @@ export default function LiveFrame({ jobId, frame, className }: { jobId: string; 
     stream.requested = Math.max(stream.requested, frame);
     void pump(jobId, stream);
   }, [jobId, frame]);
+  if (className === "cr-frame") return (
+    <span className={className} data-frame={frame} aria-hidden="true">
+      <canvas ref={target} />
+      <canvas ref={alternate} />
+    </span>
+  );
   return <canvas ref={target} className={className} data-frame={frame} aria-hidden="true" />;
 }

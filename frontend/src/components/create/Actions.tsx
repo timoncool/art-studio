@@ -45,7 +45,7 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
   const loadError = useCreate((s) => s.loadError);
   const replacement = useCreate((s) => replacementOf(s, unit));
-  const activity = replacement?.units[0] ?? unit;
+  const activity = replacement?.units.find((candidate) => candidate.status === "running") ?? replacement?.units[0] ?? unit;
   const activityTask = replacement ?? task;
   const canStop = activity && activityTask && actionsFor(activity.status, !!activity.work, mode).includes("stop");
   const work = unit?.status === "done" ? unit.work : null;
@@ -56,7 +56,7 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
   const hidden = useFeed((s) => work !== null && s.hidden.includes(work));
   const slots = useReferences((s) => s.slots);
   const marks = useCreate((s) => (work ? s.marks[work] ?? NO_MARKS : NO_MARKS));
-  const showResult = work !== null && !mode;
+  const showResult = work !== null && !mode && activity?.status !== "running";
   const canUseWork = showResult && currentWork === work && !hidden;
   const canExtend = modelCan(model, "extend");
 

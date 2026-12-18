@@ -225,16 +225,16 @@ describe("the stage while a refinement of a picture file is set up", () => {
   };
   afterEach(() => useCreate.setState({ mode: null, start: null, tasks: [], activeTask: null }));
 
-  it("keeps the progress line, the bar and the shape of the picture being made", () => {
+  it("keeps accessible progress without an overlay and preserves the shape of the picture being made", () => {
     stage(made(unit({})));
     expect(host.querySelector(".cr-glab span")!.textContent).toContain("7/20");
-    expect(host.querySelector<HTMLElement>(".cr-bar i")!.style.width).toBe("35%");
+    expect(host.querySelector('.cr-bar, [role="timer"]')).toBeNull();
     expect(host.querySelector('img[src*="in1"]')).toBeNull();
     expect(ratio()).toBe("2");
   });
   it("keeps a queued picture's view too", () => {
     stage(made(unit({ status: "queued", stage: null, step: 0, pct: 0 })));
-    expect(host.querySelector(".cr-bar")).not.toBeNull();
+    expect(host.querySelector('.cr-bar, [role="timer"]')).toBeNull();
     expect(host.querySelector('img[src*="in1"]')).toBeNull();
   });
   it("does not swap the result for the start picture when the picture is finished", () => {
@@ -405,7 +405,7 @@ describe("the stage and the action row while a new result is being made", () => 
     expect(upscale).not.toHaveBeenCalled();
   });
 
-  it("keeps the old picture and its live actions while Stop and Retry apply to the new task", async () => {
+  it("shows live frames instead of stale actions and restores the result after cancellation", async () => {
     const create = vi.spyOn(art, "create").mockResolvedValueOnce(answer("b")).mockResolvedValueOnce(answer("retry"));
     const cancel = vi.spyOn(art, "cancelJob").mockResolvedValue({});
     const mark = vi.spyOn(art, "markWork").mockResolvedValue({ favorite: true, disliked: false } as Work);
@@ -414,28 +414,29 @@ describe("the stage and the action row while a new result is being made", () => 
     await act(async () => { await useCreate.getState().enqueue(recipe); });
     expect(picture()).toBe(art.fileUrl("original"));
     expect(button(`${actions} .cr-like`)).toBe(favorite);
-    send("b-0", { type: "progress", pct: 25, preview: 1 });
-    expect(host.querySelector(".cr-frame")).toBeNull();
-    expect(host.querySelector<HTMLElement>(".cr-bar i")?.style.width).toBe("25%");
     await act(async () => { favorite.click(); });
     expect(mark).toHaveBeenCalledExactlyOnceWith("original", { favorite: true });
     act(() => { button(".cr-picture-open").click(); });
     expect(useCreate.getState().viewing).toBe("original");
     act(() => { useCreate.getState().set({ viewing: null }); });
+    send("b-0", { type: "progress", pct: 25, preview: 1 });
+    expect(host.querySelector(".cr-frame")).not.toBeNull();
+    expect(host.querySelector(".cr-picture-open")).toBeNull();
+    expect(host.querySelector('.cr-bar, [role="timer"]')).toBeNull();
     await act(async () => { button(`${actions} > .cr-act`).click(); });
     expect(cancel).toHaveBeenCalledExactlyOnceWith("b-0");
     send("b-0", { type: "cancelled" });
     send("b-1", { type: "error", error: "failed" });
     expect(picture()).toBe(art.fileUrl("original"));
-    expect(button(`${actions} .cr-like`)).toBe(favorite);
-    expect(favorite.getAttribute("aria-pressed")).toBe("true");
+    const restored = button(`${actions} .cr-like`);
+    expect(restored.getAttribute("aria-pressed")).toBe("true");
     await act(async () => { button(".cr-retry").click(); });
     expect(create).toHaveBeenCalledTimes(2);
     expect(picture()).toBe(art.fileUrl("original"));
     send("retry-0", { type: "done", result: { work: "fresh", seed: 2, width: 512, height: 512 } });
     expect(picture()).toBe(art.fileUrl("fresh"));
-    expect(favorite.getAttribute("aria-pressed")).toBe("false");
-    await act(async () => { favorite.click(); });
+    expect(restored.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { restored.click(); });
     expect(mark).toHaveBeenLastCalledWith("fresh", { favorite: true });
     expect(useCreate.getState().tasks.find((task) => task.id === "a")?.units).toEqual(original.units);
   });

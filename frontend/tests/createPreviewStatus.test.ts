@@ -71,7 +71,7 @@ describe("waiting for the first preview on the Create stage", () => {
     expect(host.querySelector(".cr-glab")?.textContent).toContain(
       i18n.t("create.launch.stepOf", { step: running.step, steps: running.steps }),
     );
-    expect(host.querySelector<HTMLElement>(".cr-bar i")?.style.width).toBe("25%");
+    expect(host.querySelector('.cr-bar, [role="timer"]')).toBeNull();
     expect(host.querySelector(".cr-preview-pending")).not.toBeNull();
     expect(host.querySelector(".cr-hero canvas")).toBeNull();
     expect(host.querySelector(".cr-frame")).toBeNull();
@@ -94,7 +94,7 @@ describe("waiting for the first preview on the Create stage", () => {
     }));
     expect(host.querySelector(".cr-frame")).toBe(first);
     expect(first?.getAttribute("data-frame")).toBe("2");
-    expect(host.querySelector(".cr-hero canvas")).toBe(first);
+    expect(first?.querySelectorAll("canvas")).toHaveLength(2);
   });
 
   it.each(["queued", "running"] as const)("does not wait for a %s unit without a job ID", (status) => {
@@ -114,28 +114,28 @@ describe("waiting for the first preview on the Create stage", () => {
     useCreate.setState({ modelId: previewModel.id });
     render(running, { ...task, model });
     expect(host.textContent).not.toContain(waiting);
-    expect(host.querySelector<HTMLElement>(".cr-bar i")?.style.width).toBe("25%");
+    expect(host.querySelector('.cr-bar, [role="timer"]')).toBeNull();
     expect(host.querySelector(".cr-preview-pending")).not.toBeNull();
     expect(host.querySelector(".cr-hero canvas")).toBeNull();
   });
 
-  it("uses the replacement model without changing the earlier picture", () => {
+  it("uses the replacement model and shows its live frames instead of the earlier picture", () => {
     const previous = { ...running, jobId: "previous-job", status: "done", work: "previous-work" } satisfies UnitView;
     const previousTask = { ...task, id: "previous-task", model: noPreviewModel.id, units: [previous] };
     useCreate.setState({
       held: { task: task.id, work: previous.work, size: previous.size },
     });
     render(previous, previousTask, [task]);
-    const picture = host.querySelector(".cr-picture-open img");
-    expect(picture?.getAttribute("src")).toBe(art.fileUrl(previous.work));
+    expect(host.querySelector(".cr-picture-open img")).toBeNull();
+    expect(host.querySelector(".cr-preview-pending")).not.toBeNull();
     expect(host.querySelector(".cr-glab")?.textContent).toContain(waiting);
 
     act(() => useCreate.setState({ tasks: [{ ...task, model: noPreviewModel.id }, previousTask] }));
     expect(host.textContent).not.toContain(waiting);
 
     act(() => useCreate.setState({ tasks: [{ ...task, units: [applied(running, { type: "progress", preview: 1 })] }, previousTask] }));
-    expect(host.querySelector(".cr-picture-open img")).toBe(picture);
-    expect(host.querySelector(".cr-frame")).toBeNull();
+    expect(host.querySelector(".cr-picture-open img")).toBeNull();
+    expect(host.querySelector(".cr-frame")?.getAttribute("data-frame")).toBe("1");
     expect(host.textContent).not.toContain(waiting);
 
     const result = { work: "new-work", seed: running.seed, ...running.size };
@@ -212,6 +212,30 @@ describe("a Create batch queued over a finished picture", () => {
   });
 
   afterEach(() => vi.unstubAllGlobals());
+
+  it("replaces a held work with the running job's frames and restores it on cancellation", () => {
+    send(0, { type: "progress", step: 1 });
+    expect(picture()).toBeNull();
+    expect(host.querySelector(".cr-preview-pending")).not.toBeNull();
+    send(0, { type: "progress", preview: 1 });
+    expect(host.querySelector(".cr-frame")?.getAttribute("data-frame")).toBe("1");
+    send(0, { type: "cancelled" });
+    expect(picture()?.getAttribute("src")).toBe(art.fileUrl(previous.work));
+    send(1, { type: "progress", preview: 2 });
+    expect(picture()).toBeNull();
+    expect(host.querySelector(".cr-frame")?.getAttribute("data-frame")).toBe("2");
+  });
+
+  it("follows the second live picture until the user picks a result", () => {
+    send(0, { type: "done", result: { work: "first", seed: 1, width: 1024, height: 1024 } });
+    send(1, { type: "progress", preview: 1 });
+    expect(useCreate.getState().activeUnit).toBe(1);
+    expect(host.querySelector(".cr-hero .cr-frame")).not.toBeNull();
+    act(() => cells()[0].click());
+    send(1, { type: "progress", preview: 2 });
+    expect(useCreate.getState().activeUnit).toBe(0);
+    expect(picture()?.getAttribute("src")).toBe(art.fileUrl("first"));
+  });
 
   it("shows three unselected placeholders immediately and fills each cell in place as it finishes", () => {
     expect(picture()?.getAttribute("src")).toBe(art.fileUrl(previous.work));
