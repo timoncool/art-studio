@@ -303,7 +303,7 @@ describe("viewing work through gallery updates", () => {
     await act(async () => {
       tile("a")!.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true }));
     });
-    await click(action("Download"));
+    await act(async () => useLibraryBatch.getState().save(["a", "b"]));
     expect(offered).toEqual(["a.png"]);
     await click(action("Try again"));
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([art.fileUrl("a"), art.fileUrl("b"), art.fileUrl("b")]);

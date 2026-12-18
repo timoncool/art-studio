@@ -8,7 +8,7 @@ import { defaultWorkFormat, exportUrl, type WorkFormat } from "../../lib/workExp
 
 type Picker = { showSaveFilePicker?: (options:{suggestedName: string}) => Promise<FileSystemFileHandle>; showDirectoryPicker?: (options: {mode: "readwrite"}) => Promise<FileSystemDirectoryHandle> };
 
-export default function BatchExport({ids, disabled}: {ids: string[]; disabled: boolean}) {
+export default function BatchExport({ids, disabled, quickZip}: {ids: string[]; disabled: boolean; quickZip?: boolean}) {
   const {t} = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const [format, setFormat] = useState<WorkFormat>(defaultWorkFormat);
@@ -19,7 +19,7 @@ export default function BatchExport({ids, disabled}: {ids: string[]; disabled: b
   const picker = (window as Picker).showDirectoryPicker;
   const title = t("viewer.fileFormat");
   const [confirming,setConfirming] = useState(false);
-  async function run(mode: "folder" | "zip" | "convert") {
+  async function run(mode: "folder" | "zip" | "convert", direct = false) {
     if (busy || !ids.length) return;
     if (mode === "convert" && !confirming) {setConfirming(true);return;}
     setConfirming(false);
@@ -34,7 +34,7 @@ export default function BatchExport({ids, disabled}: {ids: string[]; disabled: b
       const folder = mode === "folder" && picker ? await picker.call(window,{mode:"readwrite"}) : null;
       const dir = folder && await folder.getDirectoryHandle("Art Studio " + crypto.randomUUID(),{create:true});
       const save = (window as Picker).showSaveFilePicker;
-      if (mode === "zip" && save) {
+      if (mode === "zip" && save && !direct) {
         const target = await save.call(window, {suggestedName: "Art Studio.zip"});
         stream = await target.createWritable();
       }
@@ -83,14 +83,18 @@ export default function BatchExport({ids, disabled}: {ids: string[]; disabled: b
           await stream.close();
           stream = undefined;
         } else {
-        const a = document.createElement("a");
-        const url = URL.createObjectURL(new Blob(parts,{type:"application/zip"}));
-        a.href=url;
-        a.download="Art Studio.zip";
-        a.click();
-        window.setTimeout(()=>URL.revokeObjectURL(url),30000);
+          const a = document.createElement("a");
+          const url = URL.createObjectURL(new Blob(parts, {type:"application/zip"}));
+          a.href = url;
+          a.download = "Art Studio.zip";
+          document.body.append(a);
+          try { a.click(); } finally {
+            a.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+          }
         }
       }
+      if (direct) dialog.current?.close();
       setProgress(t("media.done")+" · "+done);
     } catch(error) {
       if (stream) await stream.abort().catch(()=>undefined);
@@ -100,6 +104,10 @@ export default function BatchExport({ids, disabled}: {ids: string[]; disabled: b
     } finally {setBusy(false);}
   }
   return <>
+    {quickZip && <button type="button" className="cr-chip cr-small" disabled={disabled || busy}
+      onClick={() => { dialog.current?.showModal(); void run("zip", true); }}>
+      <Download size={14} aria-hidden="true" />{t("media.zip")}
+    </button>}
     <button type="button" className="cr-chip cr-small" disabled={disabled || busy} onClick={() => {setProgress("");setConfirming(false);dialog.current?.showModal();}}>
       <Download size={14} aria-hidden="true" />{title}
     </button>

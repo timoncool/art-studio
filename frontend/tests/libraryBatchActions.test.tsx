@@ -5,7 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useProjects } from "../src/components/projects/projectStore";
 import LibraryScreen from "../src/components/library/LibraryScreen";
-import { useLibrarySearch } from "../src/components/library/librarySearch";
+import { useLibraryBatch, useLibrarySearch } from "../src/components/library/librarySearch";
 import { art, type IndexedWork } from "../src/lib/art";
 import en from "../src/locales/en.json";
 
@@ -110,6 +110,21 @@ it("downloads only the keyboard selection still visible after filtering", async 
   expect(alert()).toBeNull();
 });
 
+it("sends one ZIP rather than triggering browser multiple-download blocking", async () => {
+  const filenames = captureDownloads();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    new Response("webp bytes", { headers: { "Content-Type": "image/webp" } }));
+  await mount();
+  await select("A");
+  await select("B");
+  expect(action(download)).toBeUndefined();
+  await act(async () => {
+    action(en.media.zip).click();
+    await vi.waitFor(() => expect(filenames).toEqual(["Art Studio.zip"]));
+  });
+  expect(host.querySelector("dialog")?.open).toBe(false);
+});
+
 it("retries only the failed work from the original download despite a new search and selection", async () => {
   let finishFirstImage!: (response: Response) => void;
   const firstImage = new Promise<Response>((resolve) => { finishFirstImage = resolve; });
@@ -122,7 +137,8 @@ it("retries only the failed work from the original download despite a new search
   await select("A");
   await select("B");
 
-  await click(action(download));
+  // Programmatic callers can still retry individual downloads; the toolbar uses one ZIP.
+  await act(async () => { void useLibraryBatch.getState().save(["A", "B"]); });
   expect(fetchImage.mock.calls).toEqual([[art.fileUrl("A")]]);
   expect(host.querySelector(".lb-search-results")?.textContent).toContain(en.library.downloading);
 

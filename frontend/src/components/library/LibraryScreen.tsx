@@ -656,11 +656,11 @@ export default function LibraryScreen() {
                   onClick={() => markSelected(selectedWorks, "disliked")}>
                   <ArchiveX size={14} aria-hidden="true" />{markPressed("disliked") === true ? t("libraryReview.restore") : t("libraryReview.disliked")}
                 </button>
-                <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null}
+                {visibleSelection.cells.length === 1 && <button type="button" className="cr-chip cr-small" disabled={batchBusy !== null}
                   onClick={() => void useLibraryBatch.getState().save(visibleSelection.cells)}>
                   <Download size={14} aria-hidden="true" />{t("create.feed.batchAction.download")}
-                </button>
-                <BatchExport ids={visibleSelection.cells} disabled={batchBusy !== null} />
+                </button>}
+                <BatchExport ids={visibleSelection.cells} disabled={batchBusy !== null} quickZip={visibleSelection.cells.length > 1} />
                 <button type="button" className="cr-chip cr-small bad" disabled={batchBusy !== null} onClick={() => removeSelected(visibleSelection.cells)}>
                   <Trash2 size={14} aria-hidden="true" />{t("library.delete")}
                 </button>
