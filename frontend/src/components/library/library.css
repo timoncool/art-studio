@@ -75,6 +75,15 @@
   .lb-tile:hover, .lb-act:enabled:not([aria-disabled="true"]):active { transform: none; }
 }
 
+.lb-download {
+  position: absolute; inset-block-start: 5px; inset-inline-end: 5px;
+  display: grid; place-items: center; width: 32px; height: 32px;
+  border-radius: var(--radius-md); background: var(--color-surface);
+}
+.lb-download:hover { color: var(--color-accent); }
+@media (hover: hover) {
+  .lb-cell:not(:hover):not(:focus-within) .lb-download { opacity: 0; pointer-events: none; }
+}
 .lb-review {
   display: flex; position: absolute; inset-block-end: 26px; inset-inline-end: 4px;
   border-radius: var(--radius-md); background: var(--color-surface); max-width: calc(100% - 8px);

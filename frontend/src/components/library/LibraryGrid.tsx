@@ -4,7 +4,8 @@ import { art, type WorkSummary } from "../../lib/art";
 import { interceptEscape } from "../../lib/escape";
 import { pageZoom } from "../../lib/uiScale";
 import { extendTo, NO_SELECTION, pick, selectAll, toggle, type Selection } from "../create/feedLogic";
-import { Check, Star, ArchiveX, Undo2 } from "lucide-react";
+import { defaultWorkFormat, exportUrl } from "../../lib/workExport";
+import { Check, Star, ArchiveX, Undo2, Download } from "lucide-react";
 import { useGalleryPeek } from "../create/GalleryPeek";
 import { useLibraryBatch } from "./librarySearch";
 import LibraryGrouped from "./LibraryGrouped";
@@ -173,6 +174,8 @@ export default function LibraryGrid({
   const { preview, events, describedBy } = useGalleryPeek(selection.cells.length > 0);
   const batchBusy = useLibraryBatch(state => state.busy);
   const { t: translate } = useTranslation();
+  const downloadFormat = defaultWorkFormat();
+  const downloadLabel = translate("create.cell.download");
   const t = translate as typeof translate & ((key: StackKey, options: {
     defaultValue: string; count?: number; number?: string;
   }) => string);
@@ -437,7 +440,7 @@ export default function LibraryGrid({
                   pointerStart.current = event.shiftKey ? { from: active?.work.id ?? null, ctrl: event.ctrlKey || event.metaKey } : null;
                 }}
                 onPointerCancel={() => { pointerStart.current = null; }}>
-                <button type="button" className="lb-tile" data-work-id={id} title={title} tabIndex={tabIndex}
+                <button type="button" className="lb-tile" data-work-id={id} tabIndex={tabIndex}
                   aria-label={title} aria-describedby={describedBy(work) ?? dimensionId}
                   onClick={(event) => {
                     const from = pointerStart.current?.from ?? active?.work.id ?? null;
@@ -463,6 +466,12 @@ export default function LibraryGrid({
                       } else onSelection(toggle(selection, order, id));
                     }} />
                 </label>
+                {!stack && <a className="lb-download" tabIndex={tabIndex}
+                  title={downloadLabel} aria-label={downloadLabel}
+                  href={exportUrl(art.fileUrl(id), downloadFormat)}
+                  download={downloadFormat === "original" ? true : id + "." + downloadFormat}>
+                  <Download size={16} aria-hidden="true" />
+                </a>}
                 <div className="lb-review">
                   {(["disliked","kept","favorite"] as const).map(kind => {
                     const Icon = kind === "favorite" ? Star : kind === "kept" ? Check : work.disliked ? Undo2 : ArchiveX;

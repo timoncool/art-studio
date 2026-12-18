@@ -126,6 +126,20 @@ async function pointer(element: HTMLElement, type: string, clientX: number, clie
 const nextFrame = () => act(async () => { vi.advanceTimersToNextFrame(); });
 
 describe("library grid", () => {
+  it("downloads the correct work independently of selection and avoids a second prompt tooltip", async () => {
+    const { onOpen, onSelection } = await mount();
+    const first = tiles()[0];
+    expect(first.hasAttribute("title")).toBe(false);
+    const link = first.closest(".lb-cell")!.querySelector<HTMLAnchorElement>("a.lb-download")!;
+    expect(link.download).toBe("a.webp");
+    expect(link.href).toContain("/works/a/file?format=webp");
+    expect(link.tabIndex).toBe(first.tabIndex);
+    link.addEventListener("click", e => e.preventDefault());
+    await click(link);
+    expect(onSelection).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("exposes separate native controls and preserves thumbnail metadata and the open action", async () => {
     const { onOpen, onSelection } = await mount();
     const first = tiles()[0];
