@@ -1,8 +1,9 @@
+import "./launch-feedback.css";
 import { modelLabelById } from "./modelLabel";
 import { useBatch } from "./form/useBatch";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowUp, Check, ChevronDown, Dices, Expand, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Dices, Expand, Loader2, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { useKeymap, withKey } from "../../lib/keyStore";
 import { modalOpen } from "../../lib/modal";
@@ -141,6 +142,13 @@ function ModeMenu({ off }: { off: boolean }) {
 export function MainButton({ launch, formula }: { launch: Launch; formula?: { text: string; id: string } }) {
   const { t } = useTranslation();
   const submitting = useCreate((s) => s.submitting);
+  const refused = useCreate((s) => s.submitError !== null);
+  const receipt = !submitting && !refused && !launch.listOpen && launch.receipt;
+  const status = useCreate((s) => receipt && receipt.task !== null
+    ? s.tasks.find((task) => task.id === receipt.task)?.units[0]?.status : null);
+  const confirmed = receipt && status !== "error" && status !== "cancelled" && status !== undefined;
+  const message = confirmed ? t(status === "running" || status === "done" ? "batching.started" : "batching.queued") : "";
+  const SendIcon = submitting ? Loader2 : refused ? TriangleAlert : confirmed ? Check : ArrowUp;
   const running = useCreate((s) => s.tasks.find((task) => task.units.some((unit) => unit.status === "running"))
     ?.units.find((unit) => unit.status === "running"));
   const now = useNow(running !== undefined);
@@ -161,10 +169,10 @@ export function MainButton({ launch, formula }: { launch: Launch; formula?: { te
   const off = launch.stops.length > 0;
   const button = (
     <button
-      type="button" className={`cr-main gap-2${off ? " off" : ""}`} disabled={submitting} aria-busy={submitting} aria-label={submitting ? t("batching.sending") : time ? `${launch.name} · ${time}` : launch.name}
-      aria-describedby={formula?.id} aria-expanded={off ? launch.listOpen : undefined} onClick={(event) => launch.go({ ahead: event.shiftKey })}
+      type="button" className={`cr-main gap-2${off ? " off" : ""}`} disabled={!formula && submitting} aria-disabled={submitting} aria-busy={submitting} aria-label={submitting ? t("batching.sending") : time ? `${launch.name} · ${time}` : launch.name}
+      aria-describedby={formula?.id} aria-expanded={off ? launch.listOpen : undefined} onClick={(event) => { if (!submitting) launch.go({ ahead: event.shiftKey }); }}
     >
-      {formula ? <ArrowUp className="cr-send" size={21} aria-hidden="true" />
+      {formula ? <SendIcon className="cr-send" size={21} strokeWidth={confirmed ? 3 : 2} aria-hidden="true" />
         : <span className={swapping ? "sw" : ""}>{shown}</span>}
     </button>
   );
@@ -172,8 +180,9 @@ export function MainButton({ launch, formula }: { launch: Launch; formula?: { te
     <span className="cr-split">
       {time && <span className="sr-only" role="timer">{time}</span>}
       {formula ? (
-        <Tip text={submitting ? t("batching.sending") : formula.text} className="inline-flex [@media(max-width:600px)]:min-w-0 [@media(max-width:600px)]:flex-1">
+        <Tip text={confirmed ? null : submitting ? t("batching.sending") : formula.text} className="cr-send-anchor inline-flex [@media(max-width:600px)]:min-w-0 [@media(max-width:600px)]:flex-1">
           {button}
+          <span className="cr-send-receipt" role="status" aria-atomic="true">{message}</span>
         </Tip>
       ) : button}
       <ModeMenu off={off} />

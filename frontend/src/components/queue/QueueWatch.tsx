@@ -29,6 +29,7 @@ const COMMANDS: { action: Action; id: string; label: ParseKeys }[] = [
   { action: "repeat", id: "queue-repeat", label: "queue.command.repeat" },
   { action: "duplicate", id: "queue-duplicate", label: "queue.command.duplicate" },
   { action: "open", id: "queue-open-result", label: "queue.command.open" },
+  { action: "editFailure", id: "queue-edit-failure", label: "queue.action.editFailure" },
   { action: "retry", id: "queue-retry", label: "queue.command.retry" },
   { action: "continue", id: "queue-continue", label: "queue.command.continue" },
   { action: "discard", id: "queue-discard", label: "queue.command.discard" },

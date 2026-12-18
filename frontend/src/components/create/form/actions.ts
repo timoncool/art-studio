@@ -1,4 +1,5 @@
 import type { ModelCard, Recipe, Size } from "../../../lib/art";
+import { currentProjectVersion } from "../../projects/current";
 import { batchChoice } from "../batch";
 import { MAX_COUNT } from "../createLogic";
 import { formRecipe, useCreate } from "../createStore";
@@ -247,6 +248,7 @@ const ended = (status: string) => status === "done" || status === "error" || sta
  */
 export function followLaunches(): () => void {
   let loopTask: string | null = null;
+  let walkProject: number | null = null;
   let pressing = false;
   const next = async () => {
     if (pressing) return;
@@ -281,7 +283,14 @@ export function followLaunches(): () => void {
   };
   return useCreate.subscribe((state, before) => {
     const made = state.tasks[0];
-    if (before.submitting && !state.submitting && made && made !== before.tasks[0] && made.operation === "create") {
+    // Advance only the seed that started this request. A late receipt must
+    // not advance a different draft, even if its model has been switched back.
+    if (state.submitting && !before.submitting) walkProject = state.mode ? null : currentProjectVersion();
+    if (before.submitting && (state.seed !== before.seed || state.seedMode !== before.seedMode ||
+        state.modelId !== before.modelId || state.mode !== before.mode ||
+        (state.submitting && state.activeTask !== before.activeTask))) walkProject = null;
+    if (before.submitting && !state.submitting && walkProject === currentProjectVersion() &&
+        made && made !== before.tasks[0] && made.operation === "create" && made.model === state.modelId) {
       const seed = seedAfter(state.seedMode, state.seed, made.units.length);
       if (seed !== state.seed) return state.setForm({ seed });
     }

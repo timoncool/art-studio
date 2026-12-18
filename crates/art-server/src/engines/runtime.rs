@@ -52,11 +52,13 @@ struct Picture {
     seed: u64,
     timings: Timings,
     peak_vram_bytes: Option<u64>,
+    #[serde(default)]
+    peak_source: Option<String>,
     settings: Map<String, Value>,
 }
 impl From<Output> for Picture {
     fn from(o: Output) -> Self {
-        Self { image: o.image, seed: o.seed, timings: o.timings, peak_vram_bytes: o.peak_vram_bytes, settings: o.settings }
+        Self { image: o.image, seed: o.seed, timings: o.timings, peak_vram_bytes: o.peak_vram_bytes, peak_source: o.peak_source.map(str::to_owned), settings: o.settings }
     }
 }
 
@@ -68,7 +70,13 @@ fn complete(pictures: Vec<Picture>, seeds: &[u64]) -> io::Result<Vec<Output>> {
         if !p.image.valid_layout() || p.seed != seed {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid pixels or seed order"));
         }
-        Ok(Output { image: p.image, seed, timings: p.timings, peak_vram_bytes: p.peak_vram_bytes, peak_source: None, settings: p.settings })
+        let peak_source = match p.peak_source.as_deref() {
+            Some("engine") => Some("engine"),
+            Some("process") => Some("process"),
+            Some("card") => Some("card"),
+            _ => None,
+        };
+        Ok(Output { image: p.image, seed, timings: p.timings, peak_vram_bytes: p.peak_vram_bytes, peak_source, settings: p.settings })
     }).collect()
 }
 
@@ -193,7 +201,10 @@ impl Drop for Worker {
     fn drop(&mut self) {
         let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
         let _ = child.kill();
-        let _ = child.wait();
+        match child.wait() {
+            Ok(status) => tracing::info!(pid = child.id(), parent = std::process::id(), ?status, "ART_WORKER_REAPED"),
+            Err(error) => tracing::warn!(pid = child.id(), parent = std::process::id(), %error, "ART_WORKER_WAIT_FAILED"),
+        }
         let _ = PID.compare_exchange(child.id(), 0, Ordering::AcqRel, Ordering::Relaxed);
     }
 }
@@ -241,7 +252,7 @@ impl Worker {
             .stdout(Stdio::piped())
             .spawn()?;
         PID.store(child.id(), Ordering::Release);
-        tracing::info!("SDCPP runtime started pid={}", child.id());
+        tracing::info!("SDCPP runtime started pid={} parent={}", child.id(), std::process::id());
         let input = Arc::new(Mutex::new(BufWriter::new(child.stdin.take().unwrap())));
         let output = BufReader::new(child.stdout.take().unwrap());
         Ok(Self {
@@ -530,6 +541,7 @@ mod tests {
             seed,
             timings: Timings::default(),
             peak_vram_bytes: Some(12345),
+            peak_source: Some("engine".into()),
             settings: Map::from_iter([("seed".into(), Value::from(seed))]),
         }
     }
@@ -556,6 +568,7 @@ mod tests {
             assert_eq!(output.settings["seed"], seeds[i]);
             assert_eq!(output.image.data, vec![seeds[i] as u8; 16]);
             assert_eq!(output.peak_vram_bytes, Some(12345));
+            assert_eq!(output.peak_source, Some("engine"));
         }
     }
 
@@ -577,6 +590,32 @@ mod tests {
         let Reply::Done(prefix) = receive(&mut stream, Some(&mut sink), 2, Some(&next)).unwrap() else { panic!() };
         assert_eq!(sink.0, [(0, 20)]);
         assert_eq!(complete(prefix, &[20, 10]).unwrap().len(), 1);
+        assert!(stream.is_empty());
+    }
+
+    #[test]
+    fn late_success_after_abort_cannot_be_the_next_same_seed_pass() {
+        let mut wire = Vec::new();
+        for marker in [11, 77] {
+            let mut p = picture(42);
+            p.image = Pixels::filled(2, 2, 4, marker);
+            p.settings.insert("marker".into(), Value::from(marker));
+            send(&mut wire, &Reply::Frame(1, p.image.clone())).unwrap();
+            send(&mut wire, &Reply::Done(vec![p])).unwrap();
+        }
+        let mut stream = wire.as_slice();
+        let mut sink = Captured::default();
+        let cancelled = CancelFlag::new();
+        cancelled.request(CancelKind::Abandon);
+        let old = receive(&mut stream, Some(&mut sink), 2, Some(&cancelled)).unwrap();
+        assert!(matches!(old, Reply::Done(_)));
+        assert!(sink.0.is_empty());
+        let next = CancelFlag::new();
+        let Reply::Done(prefix) = receive(&mut stream, Some(&mut sink), 2, Some(&next)).unwrap() else { panic!() };
+        let outputs = complete(prefix, &[42, 42]).unwrap();
+        assert_eq!(sink.0, [(1, 77)]);
+        assert_eq!(outputs[0].settings["marker"], 77);
+        assert_eq!(outputs[0].image.data, vec![77; 16]);
         assert!(stream.is_empty());
     }
 

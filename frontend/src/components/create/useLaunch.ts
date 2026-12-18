@@ -1,5 +1,6 @@
+import { useStore } from "../../store";
 import { useBatch } from "./form/useBatch";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ModelCard, Size } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
@@ -49,6 +50,7 @@ export function askToNotify() {
 
 export type Launch = {
   label: string;
+  receipt?: { task: string | null } | null;
   /** The button's name for a screen reader: the label and every reason it does not launch. */
   name: string;
   problems: Problem[];
@@ -86,6 +88,31 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
   const context = canvasContext(!mode && !upscaleRestore && !start && !gridOn && !allVariants ? tab : undefined, model, prompt);
   useSections((s) => s.revision + s.shown);
   const [listOpen, setListOpen] = useState(false);
+  const attempt = useRef(0);
+  const [receipt, setReceipt] = useState<Launch["receipt"]>(null);
+  useEffect(() => {
+    if (!receipt) return;
+    const timer = window.setTimeout(() => setReceipt(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [receipt]);
+
+  async function send(options?: { ahead?: boolean }) {
+    const before = useCreate.getState();
+    const ticket = ++attempt.current;
+    const grid = !before.mode && useGrid.getState().on;
+    setReceipt(null);
+    try {
+      // press() can report a handled action even when the POST was refused.
+      if (!(await press(options)) || ticket !== attempt.current) return;
+      const after = useCreate.getState();
+      if (after.submitError !== null || after.submitting) return;
+      const task = after.tasks[0];
+      if (grid) setReceipt({ task: null });
+      else if (task && task.id !== before.tasks[0]?.id) setReceipt({ task: task.id });
+    } catch (error) {
+      useCreate.setState({ submitError: error instanceof Error ? error.message : String(error) });
+    }
+  }
   const ordinaryProblems = launchProblems(
     {
       mode, variation, model, prompt, plan: gridOn ? null : plan, sides, hasStart: !!start || hasPicture,
@@ -109,7 +136,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
     // the refusal itself is still listed until the plan is asked again; any other reason keeps the launch stopped
     if (submitting || stops.some((problem) => problem.id !== "refused")) return;
     askToNotify();
-    void press();
+    void send();
   }
   if (listOpen && stops.length === 0) setListOpen(false);
   const sent = model && prompt.trim() ? contributed({ model: model.id, prompt: prompt.trim() }, model).prompt ?? prompt : prompt;
@@ -125,6 +152,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
   const go = (options: { ahead?: boolean } = {}) => {
     const state = useCreate.getState();
     if (state.submitting) return;
+    setReceipt(null);
     // The upscale dialog submits its current draft, not the legacy Create recipe.
     if (canvas && (state.upscaleRestore || (state.mode === "upscale" && shownOf(state).unit?.work))) return;
     if (canvas && !state.mode && !state.start && !useGrid.getState().on && useVariants.getState().launch !== "all") {
@@ -146,11 +174,28 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
         const maxStrength = decision.kind === "refine" ? selectedModel.caps.max_refine_strength ?? 1 : 1;
         askToNotify();
         useCreate.setState({ submitting: true, submitError: null });
+        const ticket = ++attempt.current;
+        let accepted = false;
         void launchCanvasContext(tab, selectedModel, {
           model: selectedModel.id, prompt: words, strength: Math.min(state.strength / 100, maxStrength),
-        }, new AbortController()).catch((error: unknown) => {
-          useCreate.setState({ submitError: regionError(error) });
-        }).finally(() => useCreate.setState({ submitting: false }));
+        }, new AbortController(), () => {
+          // Watching the submitted jobs must not hold the next POST open.
+          accepted = true;
+          useCreate.setState({ submitting: false });
+          setReceipt({ task: null });
+        }).catch((error: unknown) => {
+          // A late watch error belongs to the previous job, not a later POST.
+          if (accepted) {
+            if (ticket !== attempt.current || useCreate.getState().submitting) {
+              useStore.getState().pushActivity(regionError(error), "error");
+            } else {
+              setReceipt(null);
+              useCreate.setState({ submitError: regionError(error) });
+            }
+          } else {
+            useCreate.setState({ submitting: false, submitError: regionError(error) });
+          }
+        });
         return;
       }
     }
@@ -164,9 +209,9 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
       return;
     }
     askToNotify();
-    void press(options);
+    void send(options);
   };
-  return { label, name: reasons ? `${label}: ${reasons}` : label, problems, stops, listOpen: listOpen && stops.length > 0, closeList: () => setListOpen(false), go };
+  return { label, receipt, name: reasons ? `${label}: ${reasons}` : label, problems, stops, listOpen: listOpen && stops.length > 0, closeList: () => setListOpen(false), go };
 }
 
 const KINDS = { slight: "create.launch.variation.slight", strong: "create.launch.variation.strong", alike: "create.launch.variation.alike" } as const;

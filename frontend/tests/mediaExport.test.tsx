@@ -53,3 +53,32 @@ it.each([false,true])("writes only complete ZIPs, write failure=%s",async fail=>
     Reflect.deleteProperty(window,"showSaveFilePicker");act(()=>root.unmount());host.remove();
   }
 });
+it.each(["duplicate", "wrong-format", "cancel"] as const)("does not publish an incomplete ZIP: %s", async reason => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const stream = { close: vi.fn(), abort: vi.fn(async () => {}), write: vi.fn() };
+  const picker = vi.fn(async () => {
+    if (reason === "cancel") throw new DOMException("Cancelled", "AbortError");
+    return { createWritable: async () => stream };
+  });
+  Object.defineProperty(window, "showSaveFilePicker", { configurable: true, value: picker });
+  const request = vi.fn(async () => new Response(Uint8Array.of(1), { headers: { "content-type": "image/png" } }));
+  vi.stubGlobal("fetch", request);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<BatchExport ids={reason === "duplicate" ? ["one","one"] : ["one"]} disabled={false} />));
+    await act(async () => host.querySelector("button")!.click());
+    const zip = Array.from(host.querySelectorAll("button")).find(b => b.textContent === "media.zip")!;
+    await act(async () => {
+      zip.click();
+      if (reason === "wrong-format") await vi.waitFor(() => expect(stream.abort).toHaveBeenCalledOnce());
+    });
+    expect(stream.close).not.toHaveBeenCalled();
+    if (reason === "duplicate") expect(picker).not.toHaveBeenCalled();
+    if (reason !== "wrong-format") expect(request).not.toHaveBeenCalled();
+    if (reason === "cancel") expect(host.textContent).not.toContain("media.error");
+    else expect(host.textContent).toContain("media.error");
+  } finally {
+    Reflect.deleteProperty(window,"showSaveFilePicker"); act(() => root.unmount()); host.remove();
+  }
+});

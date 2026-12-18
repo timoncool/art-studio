@@ -68,6 +68,18 @@ afterEach(() => {
 });
 
 describe("next actions of the finished Create result", () => {
+  it("does not retarget an open More menu when the selected picture changes", () => {
+    act(() => root.render(<Panel />));
+    act(() => host.querySelector<HTMLButtonElement>(".cr-more button")!.click());
+    const menu = host.querySelector(".cr-more [role=menu]")!;
+    act(() => { menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true })); });
+    expect(menu.isConnected).toBe(true);
+    act(() => useCreate.getState().select(batch.id, 0));
+    expect(host.querySelector(".cr-more [role=menu]")).toBeNull();
+    expect(host.querySelector(".cr-more button")?.getAttribute("aria-expanded")).toBe("false");
+    expect(shownOf(useCreate.getState()).unit?.work).toBe("work-neighbor");
+  });
+
   it("offers only additional actions in More, keeping refine and hover tools out", () => {
     act(() => root.render(<Panel />));
     act(() => host.querySelector<HTMLButtonElement>(".cr-more button")!.click());

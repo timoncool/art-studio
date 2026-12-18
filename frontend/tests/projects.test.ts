@@ -225,6 +225,7 @@ function service(projects: Record<string, Project>) {
     saveGate: null as Promise<ServiceError> | null,
     jobs: [] as { status: string; info: { project: string } }[],
     jobsError: null as ServiceError | null,
+    models: [card],
     historyError: null as null | { code: string; detail: string },
     historyRead: null as null | { status: number; body: Record<string, unknown> },
     /** The pictures of each project the service counts as queued or being made. */
@@ -236,7 +237,7 @@ function service(projects: Record<string, Project>) {
     const method = init.method ?? "GET";
     const body = typeof init.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
     calls.push({ method, path, body, rev: new Headers(init.headers).get("x-project-rev") });
-    if (path === "/models") return json({ models: [card] });
+    if (path === "/models") return json({ models: state.models });
     if (path.startsWith("/works")) return json({ works: [], next: null });
     if (path.startsWith("/prompts/history")) return state.historyRead ? json(state.historyRead.body, state.historyRead.status) : json({ history: [], kept: 100 });
     if (path === "/jobs") return state.jobsError ? json(state.jobsError.body, state.jobsError.status) : json({ jobs: state.jobs });
@@ -322,6 +323,57 @@ describe("the open project", () => {
     form: { recipe: { model: "m", prompt: "a red kite", width: 1024, height: 1024, count: 2, steps: 30 }, seedMode: "random", prompt: "a red kite", negative: "" },
     palette: "kept by an agent",
   };
+
+  it.each([true, false])("restores the non-project draft, not the first model or a running series (catalogue first: %s)", async first => {
+    const fake = service({});
+    fake.state.models = [card, { ...card, id: "klein", caps: { ...card.caps, batch_size: 8 } }];
+    await useCreate.getState().load();
+    useCreate.getState().set({ modelId: "klein", prompt: "fox", count: 3 });
+    useCreate.getState().setForm({ seed: "0", seedMode: "up", sizeLock: false, batchSize: "auto", loop: true });
+    useCreate.setState(useCreate.getInitialState(), true);
+    if (first) await useCreate.getState().load();
+    await useProjects.getState().boot();
+    if (!first) await useCreate.getState().load();
+    expect(useCreate.getState()).toMatchObject({
+      modelId: "klein", prompt: "fox", count: 3, batchSize: "auto", seed: "0", seedMode: "up",
+      sizeLock: false, loop: false, tasks: [], activeTask: null,
+    });
+    expect(fake.calls.some(call => call.method === "POST")).toBe(false);
+  });
+
+  it("keeps a project out of the local draft and saves a batch-only project edit", async () => {
+    const fake = service({ p1: project("p1", { settings: saved }) });
+    fake.state.models = [{ ...card, caps: { ...card.caps, batch_size: 8 }, defaults: { ...card.defaults, sampler: "euler" } }];
+    await useCreate.getState().load();
+    useCreate.getState().set({ prompt: "outside" });
+    useCreate.setState(useCreate.getInitialState(), true);
+    localStorage.setItem("art-studio:project", "p1");
+    await useProjects.getState().boot();
+    expect(useCreate.getState().prompt).toBe("a red kite");
+    useCreate.getState().setForm({ batchSize: 4 });
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS);
+    expect(fake.puts()[0].body?.settings).toMatchObject({ form: { recipe: { batch_count: 2, batch_size: 4 } } });
+    await useProjects.getState().leave();
+    useCreate.setState(useCreate.getInitialState(), true);
+    await useProjects.getState().boot();
+    expect(useCreate.getState().prompt).toBe("outside");
+  });
+
+  it("ignores malformed drafts and cannot resume a loop from storage", async () => {
+    const key = "art-studio:create:draft:v1";
+    await useCreate.getState().load();
+    useCreate.getState().set({ prompt: "fox" });
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    useCreate.setState(useCreate.getInitialState(), true);
+    for (const invalid of ["{", JSON.stringify({ ...draft, count: 33, batchSize: 2 })]) {
+      localStorage.setItem(key, invalid);
+      await useProjects.getState().boot();
+      expect(useCreate.getState().prompt).toBe("");
+    }
+    localStorage.setItem(key, JSON.stringify({ ...draft, loop: true, tasks: [{}], load: "bad" }));
+    await useProjects.getState().boot();
+    expect(useCreate.getState()).toMatchObject({ prompt: "fox", loop: false, tasks: [], load: expect.any(Function) });
+  });
 
   it("gives the form the project's settings without saving them back, then saves an edit half a second later on the revision it read", async () => {
     const fake = service({ p1: project("p1", { settings: saved, revision: 4 }) });

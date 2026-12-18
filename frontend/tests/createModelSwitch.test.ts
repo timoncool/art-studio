@@ -263,6 +263,27 @@ describe("callers that bring their own settings", () => {
     expect(useSwitchNotice.getState().notice).toBeNull();
   });
 
+  it.each(["edit", "model", "selection", "error"])("a pending recall cannot overwrite a newer %s, even after a round trip", async action => {
+    const unit = { index: 0, work: "w-1", status: "done", size: { width: 1024, height: 1024 } };
+    useCreate.setState({ submitError: null, activeTask: "t1", tasks: [{ id: "t1", prompt: "owl", model: "fine", operation: "create", units: [unit] }] as never });
+    const read = vi.spyOn(art, "work");
+    if (action === "error") read.mockRejectedValue(new Error("stale"));
+    else read.mockResolvedValue({ recipe: { model: "fine", count: 1, seed: 90, seed_mode: "locked" } } as Awaited<ReturnType<typeof art.work>>);
+    const pending = useCreate.getState().recall("t1");
+    if (action === "model") {
+      useCreate.getState().set({ modelId: "roomy" });
+      useCreate.getState().set({ modelId: "fine" });
+    } else if (action === "selection") {
+      useCreate.setState({ activeTask: null });
+      useCreate.setState({ activeTask: "t1" });
+    } else {
+      useCreate.getState().set({ prompt: "fox", count: 4 });
+    }
+    const { prompt, count, seed } = useCreate.getState();
+    await pending;
+    expect(useCreate.getState()).toMatchObject({ prompt, count, seed, submitError: null });
+  });
+
   it("Undo of a recall switch is not undone by the recipe that arrives later", async () => {
     let arrive: (answer: { recipe: Recipe }) => void = () => {};
     vi.spyOn(art, "work").mockReturnValue(new Promise((resolve) => { arrive = resolve as typeof arrive; }));

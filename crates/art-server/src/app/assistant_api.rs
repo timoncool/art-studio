@@ -190,13 +190,19 @@ struct Review {
     score: u8,
 }
 
+// Native image writers can call the measured-work hook outside Tokio.
+fn review_runtime(app: Option<&tokio::runtime::Handle>) -> Option<tokio::runtime::Handle> {
+    app.cloned().or_else(|| tokio::runtime::Handle::try_current().ok())
+}
+
 pub(super) fn watch_reviews(library: &std::sync::Arc<crate::library::Library>, runtime: &super::assistant_runtime::AssistantRuntime) {
     let weak = std::sync::Arc::downgrade(library);
     let assistant = runtime.clone();
     let sender = std::sync::OnceLock::new();
+    let app_runtime = tokio::runtime::Handle::try_current().ok();
     library.watch_measured(move |id| {
         let Some(target) = assistant.review_target() else { return };
-        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        let Some(handle) = review_runtime(app_runtime.as_ref()) else {
             tracing::warn!("[ERROR] No runtime for local review of {id}");
             return;
         };
@@ -640,6 +646,17 @@ mod history_tests {
     use super::*;
     use axum::{body::Body, http::Request, routing::post};
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn image_writers_outside_tokio_can_schedule_reviews_on_the_app_runtime() {
+        let app = tokio::runtime::Handle::current();
+        let task = std::thread::spawn(move || {
+            assert!(review_runtime(None).is_none());
+            review_runtime(Some(&app)).unwrap().spawn(async { 42 })
+        }).join().unwrap();
+        assert_eq!(task.await.unwrap(), 42);
+        assert!(review_runtime(None).is_some());
+    }
 
     #[tokio::test]
     async fn semantic_review_is_explicit_and_never_starts_an_assistant() {

@@ -42,7 +42,9 @@ export function useFloatable(
 ): Floatable {
   const geometry = controlled?.geometry;
   const writeGeometry = controlled?.writeGeometry;
-  const [ownFloating, setFloating] = useState(() => !controlled && localStorage.getItem(`fl:${key}:on`) === "1");
+  const [ownFloating, setFloating] = useState(() => {
+    try { return !controlled && localStorage.getItem(`fl:${key}:on`) === "1"; } catch { return false; }
+  });
   const [ownPos, setPos] = useState(() => {
     if (controlled) return initial;
     try { const s = localStorage.getItem(`fl:${key}:pos`); if (s) return clampPos(JSON.parse(s)); } catch { /* ignore */ }
@@ -58,10 +60,10 @@ export function useFloatable(
   const isControlled = controlled !== undefined;
 
   useEffect(() => {
-    if (!isControlled) localStorage.setItem(`fl:${key}:on`, ownFloating ? "1" : "0");
+    try { if (!isControlled) localStorage.setItem(`fl:${key}:on`, ownFloating ? "1" : "0"); } catch { /* Session only. */ }
   }, [isControlled, key, ownFloating]);
   useEffect(() => {
-    if (!isControlled) localStorage.setItem(`fl:${key}:pos`, JSON.stringify(ownPos));
+    try { if (!isControlled) localStorage.setItem(`fl:${key}:pos`, JSON.stringify(ownPos)); } catch { /* Session only. */ }
   }, [isControlled, key, ownPos]);
   useEffect(() => {
     const onResize = () => {

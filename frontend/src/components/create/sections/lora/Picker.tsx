@@ -82,7 +82,7 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
   const filter = category.startsWith("folder:") && !folders.includes(category.slice(7)) ? "all" : category;
   const groups = useMemo(() => pickerGroups(assets.filter((asset) =>
     (!likedOnly || favorites.includes(asset.id)) &&
-    (filter === "all" || (filter === "compatible" ? fitOf(model, asset.family) === "ok" : filter === "folder:" + folderOf(asset)))
+    (filter === "all" || (filter === "compatible" ? !!model && fitOf(model, asset.family) === "ok" : filter === "folder:" + folderOf(asset)))
   ), model, text, recent), [assets, favorites, filter, likedOnly, model, text, recent]);
   const items = useMemo(() => groups.flatMap((group) => group.picks), [groups]);
   const dialog = useRef<HTMLDivElement>(null);
@@ -90,7 +90,19 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
   const modelName = model ? model.name : "";
   const close = () => { if (!inline) useLora.getState().close(); };
   const request = useRef(0);
-  useEffect(() => () => { request.current++; }, [model?.id, model?.family]);
+  // Clear the previous model's refusal at the switch, not after rendering:
+  // an option activated in this same turn can already have a new refusal.
+  useEffect(() => {
+    const stop = useCreate.subscribe((state, before) => {
+      if (state.modelId === before.modelId && state.models === before.models) return;
+      const next = state.models.find(card => card.id === state.modelId);
+      const prior = before.models.find(card => card.id === before.modelId);
+      if (next?.id === prior?.id && next?.family === prior?.family && next?.caps.lora === prior?.caps.lora) return;
+      request.current++;
+      setSaid(null);
+    });
+    return () => { stop(); request.current++; };
+  }, []);
   const browse = async () => {
     if (!model?.caps.lora) return;
     const token = ++request.current;
@@ -212,6 +224,7 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
           const level = asset.examples.length > 0 ? asset.examples[0].adult_level : 0;
           const hint = asset.examples.length > 0 && asset.examples[0].prompt ? asset.examples[0].prompt : null;
           const common = inline ? {
+            "aria-disabled": grey,
             "aria-pressed": !!entries.find(entry => entry.asset === asset.id)?.enabled,
             onClick: () => { setSaid(null); apply(pick); },
           } : { role: "option" as const, "aria-selected": index === at, "data-lora-index": index,

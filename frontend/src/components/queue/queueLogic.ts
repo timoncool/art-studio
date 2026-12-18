@@ -136,7 +136,7 @@ export function placeFor(tasks: QueueTask[], id: string, slot: Slot, inHand = fa
   return wanted === 0 ? after((entry) => entry.running) : after((entry) => entry.task === others[wanted - 1].id);
 }
 
-export type Action = "stopAfter" | "stopNow" | "cancel" | "up" | "down" | "top" | "remove" | "restore" | "repeat" | "duplicate" | "open" | "retry" | "continue" | "discard";
+export type Action = "stopAfter" | "stopNow" | "cancel" | "up" | "down" | "top" | "remove" | "restore" | "repeat" | "duplicate" | "open" | "editFailure" | "retry" | "continue" | "discard";
 
 const DUPLICABLE = new Set(["create", "refine", "upscale", "extend"]);
 
@@ -159,7 +159,10 @@ export function actionsOf(row: QueueRow, waiting: number): Action[] {
     case "removed": return ["restore", "cancel"];
     case "interrupted": return ["continue", "discard"];
     case "broken": return ["discard"];
-    case "failed": return [...(row.failed > 0 ? ["retry" as const] : []), ...again, ...(made ? ["open" as const] : [])];
+    case "failed":
+      // A failed image reopens its recipe; only the user's next Create submits it.
+      if (DUPLICABLE.has(row.operation) || editInQueue) return [...(row.recipe ? ["editFailure" as const] : []), ...(made ? ["open" as const] : [])];
+      return [...(row.failed > 0 ? ["retry" as const] : []), ...again, ...(made ? ["open" as const] : [])];
     case "done":
     case "cancelled": return [...again, ...(made ? ["open" as const] : [])];
   }

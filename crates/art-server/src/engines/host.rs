@@ -18,6 +18,12 @@ use super::{registry, Entry};
 use crate::models::{LocalEncoder, LOCAL_ENCODER_CHANGED, LOCAL_ENCODER_UNTRUSTED};
 use crate::runs::Runs;
 
+// A GPU can be selected even when the driver does not expose memory
+// counters. Missing counters must not turn a CUDA run into a CPU RAM veto.
+fn native_card_placement(engine: &str, manifest: &EngineManifest, rules: &Rules) -> bool {
+    engine == art_engine_sdcpp::ENGINE_ID && rules.native_placement() && arbiter::computes_on_a_card(manifest)
+}
+
 /// A model set and the engine that runs it.
 #[derive(Clone, Debug)]
 pub(crate) struct Model {
@@ -853,8 +859,7 @@ impl Engines {
             checked.entry.engine.plan(&model.set, &other, budget).ok()
         };
         let asked = Asked { family: &checked.family, request, budget, rules, planned: &planned, offload_seconds };
-        let native_placement = model.engine == art_engine_sdcpp::ENGINE_ID
-            && rules.native_placement() && budget.vram_bytes.is_some();
+        let native_placement = native_card_placement(&model.engine, &checked.manifest, rules);
         let problems = if native_placement { Vec::new() } else { advice::before_launch(&plan, &asked) };
         let card = machine.cards.first().map(|card| arbiter::limited(card, rules));
         let memory = PlanMemory {
@@ -1081,6 +1086,11 @@ impl Engines {
         if installed.0 != backend { return None; }
         let mut digest = Sha256::new();
         digest.update(serde_json::to_vec(&(backend, device.uuid().ok()?, (self.driver)()?, card.total, rules.mode)).ok()?);
+        // Keep the ordinary profile stable. Explicit placement limits change
+        // offload costs even with the same hardware and memory mode.
+        if !rules.native_placement() {
+            digest.update(serde_json::to_vec(&(rules.limit_bytes, rules.automatic_reserve, rules.reserve_bytes)).ok()?);
+        }
         let mut file = std::fs::File::open(installed.1).ok()?;
         let mut buf = [0u8; 32768];
         loop {
@@ -1173,6 +1183,14 @@ impl Engines {
             others = arbiter::card_used(&machine).filter(|_| has_card);
             if calibrating && has_card {
                 watch = PeakWatch::start(self.probe.clone(), true, self.shared_sampler.clone());
+            }
+            if model.engine == art_engine_sdcpp::ENGINE_ID {
+                tracing::info!("ART_LOAD {}", serde_json::json!({
+                    "set": model.set.id, "family": model.set.family, "pin": rules.pin,
+                    "native": rules.native_placement(), "limit": rules.limit_bytes,
+                    "manual_reserve": (!rules.automatic_reserve).then_some(rules.reserve_bytes),
+                    "sent_cap": if rules.native_placement() { None } else { budget.vram_bytes }
+                }));
             }
             if rules.native_placement() {
                 entry.engine.load_auto(&model.set, &budget)?;
@@ -1905,6 +1923,19 @@ pub(crate) mod tests {
 
     fn megapixel(model: &Model) -> Request {
         Request::new(model.set.family.clone(), Operation::Create, "a red kite", 1024, 1024, 4, 7)
+    }
+
+    #[test]
+    fn native_card_fit_does_not_require_a_memory_sample_or_override_explicit_limits() {
+        let b = bench_with(12 * GIB, Rules::default(), vec![], |_| {});
+        let mut manifest = b.engine.describe();
+        let id = art_engine_sdcpp::ENGINE_ID;
+        assert!(native_card_placement(id, &manifest, &Rules::default()));
+        assert!(!native_card_placement(HEAVY, &manifest, &Rules::default()));
+        assert!(!native_card_placement(id, &manifest, &Rules { limit_bytes: Some(8 * GIB), ..Rules::default() }));
+        assert!(!native_card_placement(id, &manifest, &Rules { automatic_reserve: false, ..Rules::default() }));
+        manifest.backends[0].id = art_engine_api::BackendId::Cpu;
+        assert!(!native_card_placement(id, &manifest, &Rules::default()));
     }
 
     #[test]

@@ -715,6 +715,7 @@ export const useQueue = create<State>((set, get) => {
         tell({ problem: windowProblem(`form_${failure.why}`, i18n.t(FORM_FAILS[failure.why], { model: "model" in failure ? failure.model : "" })) });
         return false;
       }
+      if (row.state === "failed" && row.operation === "create") useCreate.setState({ canvasPinned: true });
       set({ problem: null, panelOpen: false, editingDuplicate: null });
       askPromptFocus();
       useStore.getState().setSection("create");

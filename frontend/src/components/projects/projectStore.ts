@@ -8,6 +8,7 @@ import { projectsApi, ProjectChangedError, type Board, type Project, type Projec
 import { useStore } from "../../store";
 import { useCreate } from "../create/createStore";
 import { applyRecipe, snapshot, type Snapshot } from "../create/form/actions";
+import { formChanged, keepDraft, localDraft } from "../create/form/localDraft";
 import { stripComments } from "../create/prompt/syntax";
 import { useSections, type Words } from "../create/sections";
 import { createAutosave, type SaveOutcome, type SaveStatus } from "./autosave";
@@ -123,14 +124,14 @@ const gone = (problem: unknown): boolean => problem instanceof ArtError && probl
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 type CreateState = ReturnType<typeof useCreate.getState>;
-const TYPED = ["steps", "guidance", "sampler", "scheduler", "raw", "aspect", "budget", "exactSize"] as const;
+const TYPED = ["steps", "guidance", "sampler", "scheduler", "raw", "aspect", "budget", "exactSize", "sizeLock"] as const;
 /** The settings and the size as the form types them: a field left empty stays empty, so it goes on following the person's defaults. */
-export type Typed = Pick<CreateState, (typeof TYPED)[number]>;
+export type Typed = Pick<CreateState, Exclude<(typeof TYPED)[number], "sizeLock">> & { sizeLock?: boolean };
 /** What a project keeps of the form: the recipe for the model, the seed and the sections, and the fields as typed. */
 export type ProjectForm = Snapshot & { typed?: Typed };
 
 function typedOk(typed: unknown): boolean {
-  if (!isObject(typed)) return false;
+  if (!isObject(typed) || (typed.sizeLock !== undefined && typeof typed.sizeLock !== "boolean")) return false;
   const { steps, guidance, sampler, scheduler, raw, aspect, budget, exactSize } = typed;
   const budgetOk = budget === null || typeof budget === "number" || isText(budget);
   const sizeOk = exactSize === null || (isObject(exactSize) && typeof exactSize.width === "number" && typeof exactSize.height === "number");
@@ -412,6 +413,15 @@ export const useProjects = create<State>((set, get) => {
         void get().refresh();
         const pid = remembered();
         if (!pid) {
+          // Boot runs before the first async catalogue reply. Set the form in
+          // one update so load() retains its model rather than selecting #1.
+          const state = useCreate.getState();
+          const first = state.models.find(card => !card.unavailable) ?? state.models[0];
+          const untouched = { ...useCreate.getInitialState(), modelId: first?.id ?? null };
+          if (!currentProjectId() && !state.mode && !formChanged(state, untouched)) {
+            const draft = localDraft();
+            if (draft) useCreate.setState(draft);
+          }
           void usePromptHistory.getState().refresh();
           return;
         }
@@ -644,12 +654,14 @@ export const useProjects = create<State>((set, get) => {
   };
 });
 
-const FORM_FIELDS = ["modelId", "prompt", "negative", "aspect", "count", "steps", "seed", "exactSize", "budget", "guidance", "sampler", "scheduler", "raw", "seedMode"] as const;
-
 useCreate.subscribe((state, before) => {
   // a task just queued put its prompt into the history
   if (state.tasks[0]?.id !== before.tasks[0]?.id && state.tasks[0]?.recipe) void usePromptHistory.getState().refresh();
-  if (FORM_FIELDS.some((field) => state[field] !== before[field])) touchForm();
+  if (formChanged(state, before)) {
+    if (currentProjectId()) touchForm();
+    // A catalogue refresh (including the first default choice) isn't an edit.
+    else if (!applying && state.models === before.models && !remembered()) keepDraft(state);
+  }
   if (state.tasks !== before.tasks) {
     const settled = settledByProject(before.tasks, state.tasks);
     if (settled.size > 0) {

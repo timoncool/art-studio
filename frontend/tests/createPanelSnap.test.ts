@@ -60,6 +60,12 @@ it.each([true, false])("restores independent docked and floating widths and resp
     localStorage.setItem(float, "720");
     act(() => { window.dispatchEvent(new Event(UI_SCALE_EVENT)); });
     expect(width()).toBe(596);
+    // A transient viewport clamp must not become the preferred height on a horizontal resize.
+    localStorage.setItem(float + ":h", "720");
+    act(() => { window.dispatchEvent(new Event(UI_SCALE_EVENT)); });
+    expect(panel.style.getPropertyValue("--panel-h")).toBe("446px");
+    key("ArrowLeft");
+    expect(localStorage.getItem(float + ":h")).toBe("720");
     document.documentElement.style.zoom = prior;
     render(false);
     expect(width()).toBe(510);
@@ -77,6 +83,12 @@ it.each([true, false])("restores independent docked and floating widths and resp
     host.addEventListener("keydown", parentKey);
     key("ArrowRight");
     expect(parentKey).not.toHaveBeenCalled();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+    act(() => { window.dispatchEvent(new Event(UI_SCALE_EVENT)); });
+    key("Home");
+    expect(width()).toBe(left ? 190 : 284);
+    expect(panel.classList.contains("cr-sizing")).toBe(false);
   } finally {
     act(() => root.unmount());
     host.remove();

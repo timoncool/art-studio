@@ -373,8 +373,31 @@ fn tell_lora_counts(request: &Request, settings: &mut Map<String, Value>) -> Res
     Ok(())
 }
 
+// sd_cancel_generation ignores a stop before GenerationRun::begin marks the
+// context executing. Redeliver once from inside this run, not on a timer that
+// could outlive the context. Later callbacks need not copy cancelled frames.
+struct StartupAbort<'a> {
+    cancel: &'a CancelFlag,
+    context: *mut library::Ctx,
+    delivered: bool,
+}
+
+impl StartupAbort<'_> {
+    fn check(&mut self, stop: impl FnOnce(*mut library::Ctx)) -> bool {
+        if !self.cancel.abandoned() {
+            return false;
+        }
+        if !self.delivered {
+            self.delivered = true;
+            stop(self.context);
+        }
+        true
+    }
+}
+
 /// What a run tells the sink, kept on the stack of the run and reached from the engine's callbacks.
 struct Telling<'a> {
+    abort: Option<StartupAbort<'a>>,
     batch_size: u32,
     noisy_preview: bool,
     preview_missing: u64,
@@ -391,6 +414,13 @@ struct Telling<'a> {
 }
 
 impl Telling<'_> {
+    fn abandoned(&mut self) -> bool {
+        let stop = self.library.api.sd_cancel_generation;
+        self.abort.as_mut().is_some_and(|abort| abort.check(|ctx| unsafe {
+            stop(ctx, library::CANCEL_ALL);
+        }))
+    }
+
     /// Neither the fraction nor the stage goes back: a second pass of the engine reads as more of the same stage.
     fn tell(&mut self, stage: Stage, step: u32, steps: u32, fraction: f32) {
         self.fraction = self.fraction.max(fraction.clamp(0.0, 1.0));
@@ -405,6 +435,7 @@ extern "C" fn on_progress_v2(event: *const ProgressEventV2, data: *mut c_void) {
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let telling = unsafe { &mut *(data as *mut Telling) };
+        if telling.abandoned() { return; }
         let event = unsafe { &*event };
         let stage = unsafe { library::text(event.stage) };
         let steps = telling.steps;
@@ -452,6 +483,7 @@ extern "C" fn on_progress(event: *const ProgressEvent, data: *mut c_void) {
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let telling = unsafe { &mut *(data as *mut Telling) };
+        if telling.abandoned() { return; }
         let event = unsafe { &*event };
         let stage = unsafe { library::text(event.stage) };
         let steps = telling.steps;
@@ -482,6 +514,7 @@ extern "C" fn on_preview(_step: c_int, frame_count: c_int, frames: *const *const
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let telling = unsafe { &mut *(data as *mut Telling) };
+        if telling.abandoned() { return; }
         let accepted = batch::previews(telling.sink, telling.batch_size, frame_count, |i| unsafe {
             library::preview_of(telling.library, *frames.add(i))
         });
@@ -764,7 +797,7 @@ impl SdcppEngine {
         }
         let scale = scale as u32;
         let steps = extras::passes(scale, asked.factor);
-        let mut telling = Telling { batch_size: 1, noisy_preview: false, preview_missing: 0, library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
+        let mut telling = Telling { abort: None, batch_size: 1, noisy_preview: false, preview_missing: 0, library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
         telling.tell(Stage::Loading, 0, steps, 0.0);
         let started = Instant::now();
         let load = Options::upscaler_load(library)?;
@@ -1115,6 +1148,7 @@ impl Engine for SdcppEngine {
             "mode": preview_mode, "interval": interval, "noisy": noisy_preview,
         }));
         let mut telling = Telling {
+            abort: Some(StartupAbort { cancel, context, delivered: false }),
             batch_size,
             noisy_preview,
             preview_missing: 0,
@@ -1182,6 +1216,7 @@ impl Engine for SdcppEngine {
         library::forget_lora_counts();
         let _ = library::take_diffusion_report();
         let mut outcome: *mut library::Outcome = std::ptr::null_mut();
+        if cancel.abandoned() { return Err(EngineError::Cancelled); }
         let status = unsafe { (library.api.sd_generate_image)(context, options.raw(), &mut outcome) };
         struct OwnedResult(*mut library::Outcome, unsafe extern "C" fn(*mut library::Outcome));
         impl Drop for OwnedResult {

@@ -237,6 +237,7 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   const enqueue = useCreate((s) => s.enqueue);
   const startFrom = useCreate((s) => s.startFrom);
   const mode = useCreate((s) => s.mode);
+  const original = useCreate((s) => s.gallerySource);
   const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
   const replacement = useCreate((s) => replacementOf(s, unit));
   const activity = replacement?.units.find((candidate) => candidate.status === "running") ?? replacement?.units[0] ?? unit;
@@ -309,7 +310,9 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
         </button>
       )}
       {finished && !mode && <PictureTools id={finished} />}
-      {finished && unit && mode === "extend" && <ExtendFrame source={unit.size} src={art.fileUrl(finished)} />}
+      {finished && unit && mode === "extend" && <ExtendFrame source={original?.size ?? unit.size}
+        src={original?.source.input ? art.inputUrl(original.source.input) : art.fileUrl(original?.source.work ?? finished)}
+        preview={original?.sides ? { sides: original.sides, url: art.fileUrl(finished) } : undefined} />}
       {activity && busy && (
         <div className="cr-glab sr-only" style={{ pointerEvents: "none" }}>
           <span>
@@ -338,14 +341,77 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   );
 }
 
-function Thumbs({ task, active }: { task: TaskView; active: number | null }) {
+/** Fit two symmetric side gutters or one bottom gutter, whichever leaves the
+ * larger picture. Grow the tiles only into space the image cannot use. */
+export function thumbLayout(width: number, height: number, ratio: number) {
+  const gap = 16; // 4px focus padding on each edge + 8px clear of the image
+  const minimum = Math.min(72, Math.max(60, Math.floor(width * 0.075)));
+  const reserve = minimum + gap;
+  const beside = Math.min(width - 2 * reserve, height * ratio);
+  const below = Math.min(width, (height - reserve) * ratio);
+  const bottom = below > beside;
+  const space = bottom ? height - below / ratio : (width - beside) / 2;
+  const tile = Math.max(48, Math.min(Math.floor(bottom ? width : height) - 8, 88, Math.max(minimum, Math.floor(space) - gap)));
+  return { bottom, tile, gutter: tile + gap };
+}
+
+// Keep a selection made from outside the strip visible without scrolling
+// the page or moving focus away from the prompt.
+function revealThumb(strip: HTMLElement) {
+  const cell = strip.querySelector<HTMLElement>(".cr-thumb.on")?.parentElement;
+  if (!cell) return;
+  const horizontal = strip.parentElement?.hasAttribute("data-thumbs-below");
+  const start = horizontal ? cell.offsetLeft : cell.offsetTop;
+  const end = start + (horizontal ? cell.offsetWidth : cell.offsetHeight);
+  const extent = horizontal ? strip.clientWidth : strip.clientHeight;
+  const axis = horizontal ? "scrollLeft" : "scrollTop";
+  if (start - 4 < strip[axis]) strip[axis] = Math.max(0, start - 4);
+  else if (end + 4 > strip[axis] + extent) strip[axis] = end + 4 - extent;
+}
+
+function Thumbs({ task, active, ratio }: { task: TaskView; active: number | null; ratio: number }) {
+  const rail = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const strip = rail.current!;
+    const stage = strip.parentElement!;
+    const place = (width: number, height: number) => {
+      if (width <= 0 || height <= 0) return;
+      const { bottom, tile, gutter } = thumbLayout(width, height, ratio);
+      stage.toggleAttribute("data-thumbs-below", bottom);
+      stage.style.setProperty("--cr-tile", tile + "px");
+      stage.style.setProperty("--cr-gutter", gutter + "px");
+      revealThumb(strip);
+    };
+    // Measure the contained stage, never its children. Changing the rail cannot
+    // resize the observer target, even while the opposite panels are dragged.
+    place(stage.clientWidth, stage.clientHeight);
+    const sizing = new ResizeObserver(([entry]) => place(entry.contentRect.width, entry.contentRect.height));
+    sizing.observe(stage);
+    const wheel = (event: WheelEvent) => {
+      if (!stage.hasAttribute("data-thumbs-below") || event.ctrlKey || event.shiftKey ||
+          event.deltaX || !event.deltaY || strip.scrollWidth <= strip.clientWidth) return;
+      const before = strip.scrollLeft;
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? strip.clientWidth : 1;
+      strip.scrollLeft += event.deltaY * unit;
+      if (strip.scrollLeft !== before) event.preventDefault();
+    };
+    strip.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      sizing.disconnect();
+      strip.removeEventListener("wheel", wheel);
+      stage.removeAttribute("data-thumbs-below");
+      stage.style.removeProperty("--cr-tile");
+      stage.style.removeProperty("--cr-gutter");
+    };
+  }, [ratio]);
+  useLayoutEffect(() => { revealThumb(rail.current!); }, [active]);
   const { t } = useTranslation();
   const select = useCreate((s) => s.select);
   const marks = useCreate((s) => s.marks);
   const mark = useCreate((s) => s.mark);
   const takeAsReference = useFeed((s) => s.takeAsReference);
   return (
-    <div className="cr-thumbs">
+    <div ref={rail} className="cr-thumbs">
       {task.units.map((unit, at) => {
         const failed = unit.status === "error" || unit.status === "cancelled";
         const reason = unit.status === "cancelled" ? t("create.cancelled") : unit.error;
@@ -394,12 +460,12 @@ export default function Stage({ task, unit }: { task: TaskView | null; unit: Uni
   const size = start?.size ?? live?.size ?? previous?.size ?? unit?.size;
   const ratio = size && size.width > 0 && size.height > 0 ? size.width / size.height : 1;
   const thumbs = thumbTask && thumbTask.units.length > 1;
-  const room = { "--cr-ratio": ratio, "--cr-thumbs": thumbs ? "112px" : "0px" } as CSSProperties;
+  const room = { "--cr-ratio": ratio } as CSSProperties;
   return (
     <>
       <div className="cr-stage" style={room}>
         <Hero task={task} unit={unit} previous={previous} />
-        {thumbs && <Thumbs key={thumbTask.id} task={thumbTask} active={thumbTask.id === task?.id ? unit?.index ?? 0 : null} />}
+        {thumbs && <Thumbs key={thumbTask.id} task={thumbTask} ratio={ratio} active={thumbTask.id === task?.id ? unit?.index ?? 0 : null} />}
       </div>
     </>
   );

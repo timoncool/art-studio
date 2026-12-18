@@ -283,6 +283,16 @@ describe("sending a work to the references", () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it("keeps a newer canvas choice when the library reference resolves to a known preset", async () => {
+    vi.spyOn(art, "work").mockImplementationOnce(async () => {
+      useCreate.getState().setForm({ aspect: "4:3", exactSize: { width: 800, height: 600 } });
+      return { width: 1024, height: 1024 } as Awaited<ReturnType<typeof art.work>>;
+    });
+    await addReference("preset");
+    expect(useCreate.getState()).toMatchObject({ aspect: "4:3", exactSize: { width: 800, height: 600 } });
+    expect(useReferences.getState().slots[0]).toMatchObject({ offer: true, source: { work: "preset" } });
+  });
+
   it("switches to the matching model preset even when the form had an exact size", async () => {
     vi.spyOn(art, "work").mockResolvedValue({ width: 1024, height: 1024 } as Awaited<ReturnType<typeof art.work>>);
     await addReference("preset");

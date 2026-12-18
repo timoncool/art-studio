@@ -49,16 +49,8 @@ const recalledFields = [
   "aspect", "budget", "exactSize", "count", "batchSize", "steps", "guidance", "sampler", "scheduler", "raw", "seed", "seedMode",
 ] as const;
 
-/** Only the prompt composer interprets native PNG metadata as a recipe. */
-export async function takeComposerDrop(data: DataTransfer, signal: AbortSignal): Promise<void> {
-  const work = data.getData(WORK_TYPE);
-  if (work) return recallWork(work);
-  const files = Array.from(data.files);
-  const file = files[0];
-  if (files.length !== 1 || !file || (!["image/png", "image/webp","image/jph","image/jxl"].includes(file.type) && !/\.(jph|jxl)$/i.test(file.name))) {
-    return takeDrop(data);
-  }
-
+/** A late file or work read must not replace a newer draft. */
+function watchDrop(signal?: AbortSignal) {
   let stale = false;
   const project = currentProjectVersion();
   const stops = [
@@ -69,19 +61,36 @@ export async function takeComposerDrop(data: DataTransfer, signal: AbortSignal):
       if (next.revision !== prior.revision) stale = true;
     }),
   ];
+  return {
+    current: () => !stale && !signal?.aborted && currentProjectVersion() === project,
+    stop: () => stops.forEach(stop => stop()),
+  };
+}
+
+/** Only the prompt composer interprets native PNG metadata as a recipe. */
+export async function takeComposerDrop(data: DataTransfer, signal: AbortSignal): Promise<void> {
+  const work = data.getData(WORK_TYPE);
+  if (work) return recallWork(work, signal);
+  const files = Array.from(data.files);
+  const file = files[0];
+  if (files.length !== 1 || !file || (!["image/png", "image/webp","image/jph","image/jxl"].includes(file.type) && !/\.(jph|jxl)$/i.test(file.name))) {
+    return takeDrop(data);
+  }
+
+  const drop = watchDrop(signal);
 
   let read;
   try {
     read = await readPngRecipe(file);
   } catch {
-    if (!stale && !signal.aborted && currentProjectVersion() === project) {
+    if (drop.current()) {
       setNotice({ key: "create.refs.recallFileUnreadable" });
     }
     return;
   } finally {
-    stops.forEach((stop) => stop());
+    drop.stop();
   }
-  if (stale || signal.aborted || currentProjectVersion() !== project) return;
+  if (!drop.current()) return;
   if (read.kind === "none") {
     await addFiles(files);
     return;
@@ -114,7 +123,8 @@ export async function takeComposerDrop(data: DataTransfer, signal: AbortSignal):
 }
 
 /** A work dropped on the prompt field brings its prompt and settings back, as a click on its task does. */
-export async function recallWork(work: string): Promise<void> {
+export async function recallWork(work: string, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return;
   const form = useCreate.getState();
   const task = form.tasks.find((one) => one.units.some((unit) => unit.work === work));
   if (task) {
@@ -125,8 +135,18 @@ export async function recallWork(work: string): Promise<void> {
     form.select(task.id);
     return form.recall(task.id);
   }
+  const drop = watchDrop(signal);
+  let found;
   try {
-    const found = await art.work(work);
+    found = await art.work(work);
+  } catch (problem) {
+    if (drop.current()) setNotice({ key: "create.refs.recallFailed", values: { code: codeOf(problem, "recall_failed") } });
+    return;
+  } finally {
+    drop.stop();
+  }
+  if (!drop.current()) return;
+  try {
     const [view] = fromWorks([{
       id: found.id, created_at: found.created_at, width: found.width, height: found.height, prompt: found.prompt, operation: found.recipe.operation ?? "create",
       model: found.origin.model, seed: found.origin.seed, parent: found.parent?.work ?? null, task: found.task ?? null, favorite: found.favorite, disliked: found.disliked,
@@ -148,6 +168,7 @@ export async function recallWork(work: string): Promise<void> {
 /** Sends a work into the references and offers a conversion when neither the current size nor a preset matches its pixels. */
 export function addReference(work: string, slotId?: string): Promise<void> {
   const project = currentProjectVersion();
+  const requested = useCreate.getState();
   if (slotId !== undefined) {
     return inTurn(async () => {
       if (currentProjectVersion() !== project) return;
@@ -180,6 +201,10 @@ export function addReference(work: string, slotId?: string): Promise<void> {
       dismissOffer(slot.id);
       return;
     }
+    // The user may have changed the canvas during a queued metadata read.
+    // Keep the reference and its conversion offer, not the now-stale auto preset.
+    if (form.modelId !== requested.modelId || form.aspect !== requested.aspect ||
+        form.budget !== requested.budget || form.exactSize !== requested.exactSize) return;
     const canonical = canonicalSizes(model).find(({ size }) => size.width === slot.width && size.height === slot.height);
     const preset = canonical ? { aspect: canonical.aspect, budget: null } : choiceOf(model, slot, useKept.getState().aspects);
     if (preset) {

@@ -20,6 +20,7 @@ import Lightbox from "../viewer/Lightbox";
 import { itemOfWork, itemsOfTask } from "../viewer/lightboxLogic";
 import { CREATE_STEPS } from "../viewer/repeat";
 import { useCreate } from "./createStore";
+import { useRunningCanvas } from "../queue/runningCanvas";
 import { inProject, useProjects } from "../projects/projectStore";
 import { usePlanAsk } from "./usePlanAsk";
 import { LaunchWorkActions } from "./LaunchParts";
@@ -67,6 +68,7 @@ function useModeKeys() {
 }
 
 export default function CreateScreen() {
+  useRunningCanvas();
   const { t } = useTranslation();
   const loadError = useCreate((s) => s.loadError);
   const load = useCreate((s) => s.load);
@@ -84,7 +86,8 @@ export default function CreateScreen() {
   const owner = useMemo(() => gridTasks(gridList), [gridList]);
   const grids = useMemo(() => gridList.filter((grid) => (grid.project ?? null) === project), [gridList, project]);
   const gridShown = useGrids((s) => s.shown);
-  const tasks = useMemo(() => inProject(withoutWorks(stored, hidden), project).filter((task) => !owner.has(task.id)), [stored, hidden, project, owner]);
+  const available = useMemo(() => inProject(withoutWorks(stored, hidden), project), [stored, hidden, project]);
+  const tasks = useMemo(() => available.filter((task) => !owner.has(task.id)), [available, owner]);
   const searching = useFeedSearch((s) => s.open && isFiltered(s.state));
   const matches = useFeedSearch((s) => s.found);
   const foundViewing = useFeedSearch((s) => s.viewing);
@@ -95,7 +98,13 @@ export default function CreateScreen() {
   }, [matches, feedOrder]);
   const hiddenCount = matches.filter(({ id }) => hidden.includes(id)).length;
   const chosenTask = useCreate((s) => s.activeTask);
-  const activeTask = tasks.some((one) => one.id === chosenTask) ? chosenTask : tasks[0]?.id ?? null;
+  // The queue is global. Show its live preview without moving work into the current project's feed.
+  const watched = useCreate(s => s.followBatch === s.activeTask ? s.tasks.find(t => t.id === s.activeTask) : undefined);
+  const external = watched && !tasks.some(t => t.id === watched.id) && watched.units.some(u => u.status === "running") ? watched : null;
+  // A grid owns its cells in the task strip, but a gallery pick still opens that exact cell on stage.
+  const pinned = useCreate(s => s.canvasPinned);
+  const stageTasks = pinned ? available : tasks;
+  const activeTask = external?.id ?? (stageTasks.some((one) => one.id === chosenTask) ? chosenTask : tasks[0]?.id ?? null);
   const activeUnit = useCreate((s) => s.activeUnit);
   const panelOpen = useCreate((s) => s.panelOpen);
   const tasksOpen = useCreate((s) => s.tasksOpen);
@@ -170,7 +179,8 @@ export default function CreateScreen() {
   useChanged(QUEUE_CHANGED, madeElsewhere);
   useChanged(FAMILIES_CHANGED, () => void load());
   usePlanAsk();
-  const { task, unit } = shownOf({ tasks, activeTask, activeUnit });
+  const { task, unit } = shownOf({ tasks: external ? [external] : stageTasks, activeTask, activeUnit });
+  const viewingTask = viewing ? available.find(item => item.units.some(u => u.work === viewing)) ?? task : null;
   const previewKey = canvasTab && !canvasOpening && !gridShown && task && unit?.status === "done" && unit.work
     ? JSON.stringify([canvasTab.incarnation, task.id, unit.index, unit.work]) : null;
   const [preview, setPreview] = useState<string | null>(null);
@@ -211,7 +221,7 @@ export default function CreateScreen() {
     return () => document.removeEventListener("keydown", toggle);
   }, [previewKey]);
   const units = tasks.flatMap((one) => one.units);
-  const busy = units.some((one) => one.status === "queued" || one.status === "running");
+  const busy = !!external || units.some((one) => one.status === "queued" || one.status === "running");
   const state = [
     panelOpen && "panel-open", tasksOpen && "tasks-open", unit?.status === "done" && "has-result",
     mode && "editing", mode === "upscale" && "m-up", mode === "extend" && "m-out",
@@ -271,9 +281,9 @@ export default function CreateScreen() {
       <FieldMenu />
       <ModelSwitchNotice />
       <ConsentDialog onStarted={install.reload} />
-      {viewing && task && (
+      {viewing && viewingTask && (
         <Lightbox
-          items={itemsOfTask(task)}
+          items={itemsOfTask(viewingTask)}
           currentId={viewing}
           steps={CREATE_STEPS}
           startCompare={viewingCompare}

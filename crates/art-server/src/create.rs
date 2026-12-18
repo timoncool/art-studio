@@ -3,6 +3,12 @@
 //! on the model's engine through the one owner of the card and ends as a work of the library.
 
 mod auto_batch;
+
+// A process-relative clock shared by task submission, saving and deferred publication.
+fn event_ms() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
 mod preview;
 mod prompting;
 mod recipe;
@@ -14,7 +20,7 @@ use art_engine_api::{CancelFlag, CancelKind, EngineError, Pixels, Place, Progres
 use serde::Serialize;
 use serde_json::{json, Value};
 
-pub(crate) use preview::Previews;
+pub(crate) use preview::{publishing_previews, Previews};
 #[cfg(test)]
 pub(crate) use preview::Slot;
 pub(crate) use recipe::{new_seed, prepare_canvas_request, seed_of, LoraRef, Recipe};
@@ -373,6 +379,10 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
     let ahead = batch.ahead;
     let groups = batch.units.clone();
     deps.tasks.create(batch).map_err(|detail| CreateError::Queue(t!("queue-store-failed", detail = detail)))?;
+    tracing::info!("ART_SERIES {}", json!({
+        "pid": std::process::id(), "ms": event_ms(), "task": task, "count": count, "size": prepared.recipe.batch_size, "auto": auto_batch,
+        "repeat": stored_repeat, "seeds": groups.iter().map(|u| u.group()).collect::<Vec<_>>()
+    }));
     let mut units: Vec<Unit> = Vec::with_capacity(count as usize);
     for (group, launch) in groups.into_iter().zip(written) {
         let index = group.index;
@@ -536,10 +546,23 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let planned = deps.engines.plan(&prepared.model.model, &request).map_err(|error| failed(engine_error(prepared, error)))?.plan;
     let profile = (offset == 0 && deps.engines.batch_limit(&prepared.model.model.engine, &request) > 1)
         .then(|| auto_batch::profile(&deps.engines, prepared)).flatten().map(|(profile, _)| profile);
+    let pass_started = std::time::Instant::now();
+    tracing::info!("ART_BEGIN {}", json!({
+        "task": task, "index": index, "offset": offset, "seeds": &seeds[offset..], "family": prepared.model.family.id
+    }));
     let (outputs, engine_version) = match deps.engines.run_group_with_build(&prepared.model.model, &request, &seeds[offset..], &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
         Ok(output) => output,
-        Err(EngineError::Cancelled) => return Err(jobs::CANCELLED.to_string()),
+        Err(EngineError::Cancelled) => {
+            tracing::info!("ART_CANCEL {}", json!({
+                "task": task, "index": index, "stage": sink.stage.map(stage_name),
+                "elapsed_ms": pass_started.elapsed().as_millis() as u64
+            }));
+            return Err(jobs::CANCELLED.to_string());
+        }
         Err(error) => {
+            tracing::warn!("ART_FAILURE {}", json!({
+                "task": task, "index": index, "stage": sink.stage.map(stage_name), "code": error.code()
+            }));
             let memory = memory_details(deps, prepared, &request, &error, sink.stage);
             let error = engine_error(prepared, error);
             let mut details = error.details();
@@ -613,6 +636,9 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         result.get_or_insert(answer);
     }
     if works.len() != seeds.len() {
+        tracing::warn!("ART_PREFIX {}", json!({
+            "task": task, "index": index, "expected": seeds.len(), "works": works, "seeds": &seeds[..works.len()]
+        }));
         return Err(failed(CreateError::Engine(EngineError::Backend {
             code: "generation_failed".into(),
             detail: format!("batch stopped after {}/{} images", works.len(), seeds.len()),
@@ -621,6 +647,23 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let mut answer = result.expect("host validated a nonempty result");
     // A saved prefix or an interrupted disk write must not teach the automatic batch planner.
     if let Some(run) = journal {
+        // No free-form prompt, path or general engine settings in the diagnostic log.
+        use sha2::{Digest, Sha256};
+        let recipe_tag = serde_json::to_vec(recipe).ok().map(|data| {
+            Sha256::digest(data).iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+        });
+        tracing::info!("ART_PASS {}", json!({
+            "pid": std::process::id(), "ms": event_ms(), "recipe": recipe_tag,
+            "task": task, "index": index, "offset": offset, "works": works, "seeds": seeds,
+            "model": run.model, "family": run.family, "quant": run.quant, "build": run.build_id,
+            "backend": run.backend, "dimensions": [run.width, run.height], "steps": run.steps,
+            "load_ms": run.load_ms, "steps_ms": run.steps_ms, "decode_ms": run.decode_ms,
+            "elapsed_ms": pass_started.elapsed().as_millis() as u64,
+            "peak": run.peak_vram_bytes, "peak_source": run.peak_source,
+            "preview": run.settings["preview"], "record": run.settings["preview_recording"],
+            "stats": run.settings["preview_stats"], "missing": run.settings["preview_missing"],
+            "attention": run.settings["attn_type"], "attention_report": run.settings["diffusion_attention_reported"]
+        }));
         if let Err(detail) = deps.engines.runs().record(run) {
             tracing::error!("[ERROR] the run journal: {detail}");
             answer["run_journal_error"] = json!({ "code": "run_journal_unwritable", "detail": detail });
@@ -702,7 +745,6 @@ fn save_output(pass: &CompletedPass<'_>, member: u32, first: bool, mut output: a
             image: output.image,
         })
         .map_err(|error| failed(CreateError::Library(error)))?;
-    if record { deps.tasks.defer_gif(task, member, slot, deps.library.clone(), work.id.clone()); }
     let answer = json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height });
     let sample = applied.map(|mut applied| {
         let stats = slot.stats();
@@ -747,6 +789,8 @@ fn save_output(pass: &CompletedPass<'_>, member: u32, first: bool, mut output: a
             settings: Value::Object(applied),
         }
     });
+    // Take the pass snapshot before removing the first member's recording.
+    if record { deps.tasks.defer_gif(task, member, slot, deps.library.clone(), work.id.clone()); }
     crate::app::publish(json!({ "changed": "works", "work": work.id, "task": task, "purpose": work.purpose }));
     if loopback && cancel.abandoned() {
         return Err(jobs::CANCELLED.to_string());

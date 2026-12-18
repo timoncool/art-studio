@@ -103,7 +103,7 @@ export function LaunchModeRow({ leave }: { leave: ReactNode }) {
   const mode = useCreate((s) => s.mode);
   const variation = useCreate((s) => s.variation);
   const start = useCreate((s) => s.start);
-  const shown = useCreate((s) => { const { unit } = shownOf(s); return unit?.status === "done" ? unit.work : null; });
+  const shown = useCreate((s) => { const { unit } = shownOf(s); return unit?.status === "done" ? s.gallerySource?.source.work ?? unit.work : null; });
   const set = useCreate((s) => s.set);
   if (mode === "vary") {
     return (

@@ -47,6 +47,7 @@ pub(crate) struct FrameInfo {
 }
 
 mod animation;
+pub(crate) use animation::publishing_previews;
 use animation::Recording;
 pub(super) use animation::Pending;
 
@@ -79,13 +80,29 @@ impl Slot {
     /// Cumulative counters, independent of history eviction and the deferred APNG encoder.
     pub(super) fn stats(&self) -> serde_json::Value {
         let retained = self.retained.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        serde_json::json!({
+        let mut stats = serde_json::json!({
             "frames": retained.last_number,
             "members": retained.members_seen.count_ones(),
             "raw_bytes": retained.raw_bytes,
             "live_bytes": retained.live_bytes,
             "rejected": retained.rejected,
-        })
+        });
+        if !retained.recordings.is_empty() {
+            let mut frames = 0;
+            let mut bytes = 0;
+            let mut ready = 0;
+            for recording in retained.recordings.values() {
+                let (count, size) = recording.retained();
+                frames += count;
+                bytes += size;
+                ready += usize::from(count >= 2);
+            }
+            // Captured samples, not proof of later successful APNG publication.
+            stats["recording"] = serde_json::json!({
+                "members": retained.recordings.len(), "ready": ready, "frames": frames, "bytes": bytes
+            });
+        }
+        stats
     }
 
     fn rejected(&self) -> Option<u32> {
@@ -318,6 +335,22 @@ mod tests {
         slot.put_indexed(Some(5), large).unwrap();
         let saved = slot.raw(None).unwrap();
         assert_eq!((saved.info.width,saved.info.height,saved.channels,saved.data[3]),(512,512,4,99));
+    }
+
+    #[test]
+    fn recording_counters_distinguish_live_previews_from_usable_clips_on_a_retry() {
+        let slot = Slot::for_pass(4, 1);
+        for index in 1..=3 {
+            slot.record(index, 256);
+        }
+        for index in [2, 1, 1] {
+            slot.put_indexed(Some(index), Pixels::filled(3, 2, 4, index as u8)).unwrap();
+        }
+        let stats = slot.stats();
+        assert_eq!(stats["members"], 2);
+        assert_eq!(stats["recording"], serde_json::json!({
+            "members": 3, "ready": 1, "frames": 3, "bytes": 72
+        }));
     }
 
     #[test]

@@ -3,6 +3,8 @@
     "parallel": "批次大小",
     "advice": "建议保持为 1。逐张生成通常比同时生成多张图片更快。",
     "sending": "正在加入队列…",
+    "queued": "已加入队列",
+    "started": "已启动",
     "pictures": "图片总数",
     "autoHint": "选择图片总数。自动模式根据速度和显存实测数据确定每批大小。没有实测数据时逐张生成。",
     "enabled": "每批最多同时生成 {{limit}} 张，整个系列最多生成 {{total}} 张。",
@@ -462,6 +464,8 @@
     }
   },
   "queue": {
+    "showCanvas": "在画布上显示",
+    "returnToLive": "返回当前生成任务",
     "title": "队列",
     "now": "进行中 {{n}}",
     "waiting": "等待中 {{n}}",
@@ -590,6 +594,7 @@
       "repeat": "重复",
       "duplicate": "复制并修改",
       "open": "打开结果",
+      "editFailure": "在编辑器中打开",
       "retry": "重试失败项",
       "continue": "继续",
       "discard": "丢弃"

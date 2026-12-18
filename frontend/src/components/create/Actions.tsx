@@ -110,7 +110,7 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
           <Tip text={t("create.compare")}>
             <button type="button" className="cr-icon" disabled={!showResult} aria-label={t("create.compare")} onClick={() => set({ viewing: work, viewingCompare: true })}><Columns2 size={16} /></button>
           </Tip>
-          {work && showResult ? <PictureMenu work={work} /> : <span className="cr-icon" />}
+          {work && showResult ? <PictureMenu key={work} work={work} /> : <span className="cr-icon" />}
         </div>
       </div>
     </div>

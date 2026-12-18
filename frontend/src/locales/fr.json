@@ -3,6 +3,8 @@
     "parallel": "Taille du lot",
     "advice": "Gardez la valeur 1. Générer les images une par une est généralement plus rapide.",
     "sending": "Ajout à la file…",
+    "queued": "En attente",
+    "started": "Démarré",
     "pictures": "Images",
     "autoHint": "Choisissez le nombre total d’images. Le mode automatique ajuste le lot selon les mesures de vitesse et de mémoire. Sans mesures, il génère une image à la fois.",
     "enabled": "Jusqu’à {{limit}} images à la fois et {{total}} par série.",
@@ -466,6 +468,8 @@
     }
   },
   "queue": {
+    "showCanvas": "Afficher sur la toile",
+    "returnToLive": "Revenir à la génération",
     "title": "File d’attente",
     "now": "En cours {{n}}",
     "waiting": "En attente {{n}}",
@@ -594,6 +598,7 @@
       "repeat": "Répéter",
       "duplicate": "Dupliquer avec changements",
       "open": "Ouvrir le résultat",
+      "editFailure": "Ouvrir dans l’éditeur",
       "retry": "Réessayer les échecs",
       "continue": "Continuer",
       "discard": "Abandonner"

@@ -58,7 +58,12 @@ pub(super) fn stop_now(body: &Value) -> Result<bool, String> {
 }
 
 pub(super) async fn queue_get(State(st): State<AppState>) -> Response {
-    Json(st.jobs.state().await).into_response()
+    // A close decision needs only live activity, not a scan of the model
+    // directory. The terminal unit notifies the exporter under the queue lock.
+    let mut snapshot = st.jobs.state().await;
+    snapshot["downloading"] = json!(st.downloads.downloading());
+    snapshot["publishing_previews"] = json!(create::publishing_previews());
+    Json(snapshot).into_response()
 }
 
 pub(super) async fn queue_pause(State(st): State<AppState>) -> Response {

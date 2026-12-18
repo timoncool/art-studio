@@ -9,7 +9,7 @@ export function useMenu() {
     if (!open) return;
     const away = (event: MouseEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
       const focused = document.activeElement;
       if (trigger.current && focused !== trigger.current && box.current?.contains(focused)) {
         trigger.current.focus();

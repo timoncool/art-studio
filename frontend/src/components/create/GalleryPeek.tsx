@@ -44,7 +44,7 @@ export function useGalleryPeek(selecting = false) {
   useEffect(() => {
     if (!anchor) return;
     const stopEscape = interceptEscape(() => {
-      if (modalOpen() || !anchor.tile.isConnected) return false;
+      if (modalOpen() || !anchor.tile.isConnected || !peekBounds(anchor.tile)) return false;
       show(null);
       return true;
     });

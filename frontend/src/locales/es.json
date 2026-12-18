@@ -3,6 +3,8 @@
     "parallel": "Tamaño del lote",
     "advice": "Deja el valor en 1. Generar las imágenes de una en una suele ser más rápido.",
     "sending": "Añadiendo a la cola…",
+    "queued": "En cola",
+    "started": "En marcha",
     "pictures": "Imágenes",
     "autoHint": "Elige el número total de imágenes. El modo automático ajusta el lote según las mediciones de velocidad y memoria. Sin mediciones, genera una a la vez.",
     "enabled": "Hasta {{limit}} imágenes a la vez y {{total}} por serie.",
@@ -466,6 +468,8 @@
     }
   },
   "queue": {
+    "showCanvas": "Mostrar en el lienzo",
+    "returnToLive": "Volver a la generación",
     "title": "Cola",
     "now": "Ahora {{n}}",
     "waiting": "En espera {{n}}",
@@ -594,6 +598,7 @@
       "repeat": "Repetir",
       "duplicate": "Duplicar con cambios",
       "open": "Abrir el resultado",
+      "editFailure": "Abrir en el editor",
       "retry": "Reintentar las fallidas",
       "continue": "Continuar",
       "discard": "Descartar"

@@ -532,19 +532,22 @@ describe("the Create panel rails", () => {
     expect(search()).toBeNull();
   });
 
-  it("clamps a saved floating task header and docks the same host with the selected task", async () => {
+  it.each([[400, 216], [464, 280]])("clamps a saved floating task header at %i px and docks the same host with the selected task", async (viewport, top) => {
     localStorage.setItem("fl:create.tasks:on", "1");
     localStorage.setItem("fl:create.tasks:pos", JSON.stringify({ x: 900, y: 580 }));
     const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(500);
-    const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(400);
+    const height = vi.spyOn(window, "innerHeight", "get").mockReturnValue(viewport);
     try {
       await mount(CreateScreen);
       const strip = document.querySelector<HTMLElement>(".cr-strip")!;
       const title = byText(".cr-sh .cr-kick", en.create.tasks)!;
       expect(strip.dataset.feedHost).toBe("floating");
-      expect([strip.style.left, strip.style.top]).toEqual(["208px", "280px"]);
+      expect([strip.style.left, strip.style.top]).toEqual(["208px", top + "px"]);
+      const grip = strip.querySelector(".cr-height")!;
+      expect(grip.getAttribute("aria-valuemin")).toBe("180");
+      expect(viewport - top - 4).toBe(180);
       await act(async () => {
-        title.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 228, clientY: 300 }));
+        title.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 228, clientY: top + 20 }));
       });
       await act(async () => {
         window.dispatchEvent(new MouseEvent("pointermove", { clientX: 140, clientY: 180 }));

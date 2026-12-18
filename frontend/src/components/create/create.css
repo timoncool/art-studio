@@ -31,7 +31,7 @@
 .cr-ti small { font-size: 12px; color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; }
 
 .cr-center { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: 24px 32px; position: relative; container: create-center / inline-size; }
-.cr-stage { flex: 1; min-height: min(104px, 15dvh); width: 100%; display: flex; gap: 16px; justify-content: center; align-items: center; container-type: size; }
+.cr-stage { flex: 1; min-height: min(104px, 15dvh); width: 100%; display: flex; position: relative; justify-content: center; align-items: center; container-type: size; }
 
 .cr-tools { flex: none; display: flex; flex-direction: column; gap: 8px; max-height: 100cqh; justify-content: safe center; overflow-y: auto; opacity: 0; transform: translateX(8px); pointer-events: none; transition: opacity var(--base) var(--out), transform var(--base) var(--out); }
 .has-result:not(.editing) .cr-stage:hover .cr-tools { opacity: 1; transform: none; pointer-events: auto; }
@@ -39,7 +39,19 @@
 .cr-tool:hover:not(:disabled) { color: var(--color-text); background: var(--color-surface-2); }
 .cr-tool:disabled { cursor: default; }
 
-.cr-hero { --cr-room: calc(100cqw - var(--cr-thumbs, 0px) - 56px); width: min(var(--cr-room), calc(100cqh * var(--cr-ratio, 1))); height: min(100cqh, calc(var(--cr-room) / var(--cr-ratio, 1))); flex: none; border-radius: 16px; position: relative; overflow: hidden; border: 1px solid var(--color-border); background: var(--color-surface); box-shadow: var(--hero-shadow); transition: box-shadow var(--slow); }
+.cr-hero {
+  --cr-room: max(0px, calc(100cqw - 2 * var(--cr-gutter, 0px)));
+  --cr-height: 100cqh;
+  width: min(var(--cr-room), calc(var(--cr-height) * var(--cr-ratio, 1)));
+  height: min(var(--cr-height), calc(var(--cr-room) / var(--cr-ratio, 1)));
+  flex: none; border-radius: 16px; position: relative; overflow: hidden; border: 1px solid var(--color-border); background: var(--color-surface); box-shadow: var(--hero-shadow); transition: box-shadow var(--slow);
+}
+.cr-stage[data-thumbs-below] > .cr-hero {
+  --cr-room: 100cqw;
+  --cr-height: max(0px, calc(100cqh - var(--cr-gutter)));
+  /* Only move up when the bottom rail needs more than the unused letterbox. */
+  bottom: max(0px, calc(var(--cr-gutter) - (100cqh - min(var(--cr-height), 100cqw / var(--cr-ratio, 1))) / 2));
+}
 .cr-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 32px; color: var(--color-muted); animation: cr-appear var(--base); }
 .cr-empty > svg { opacity: 0.5; }
 .cr-empty-title { font-size: 16px; font-weight: 600; color: var(--color-text); margin-bottom: 4px; }
@@ -95,7 +107,32 @@
 .cr-handle.bottom { bottom: -4px; }
 .cr-osz { font-size: 12px; color: var(--color-muted); }
 
-.cr-thumbs { flex: none; max-height: 100cqh; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; scrollbar-width: none; padding: 4px; }
+/* Only the picture participates in flex centering. The variant rail never
+   depends on the left panel's gallery/task mode, its scroll position or count. */
+.cr-thumbs {
+  position: absolute; box-sizing: border-box; right: 0; top: 50%; transform: translateY(-50%);
+  display: flex; flex-direction: column; gap: 8px; padding: 4px;
+  max-height: 100%; overflow: hidden auto; scrollbar-width: none;
+  overscroll-behavior: contain; scroll-padding: 4px;
+}
+@container create-center (width < 220px) {
+  .cr-stage:has(> .cr-thumbs) { min-height: 136px; }
+}
+.cr-stage[data-thumbs-below] > .cr-thumbs {
+  inset: auto auto 0 50%; transform: translateX(-50%); flex-direction: row;
+  width: max-content; max-width: 100%; overflow: auto hidden;
+}
+.cr-thumbs > .cr-cell, .cr-thumbs .cr-thumb { width: var(--cr-tile, 72px); height: var(--cr-tile, 72px); }
+.cr-thumbs .cr-cell-acts { gap: 0; pointer-events: none; }
+.cr-thumbs .cr-cell-act { width: min(28px, 33.333%); height: 24px; min-width: 0; }
+.cr-thumbs .cr-cell:is(:hover,:focus-within) .cr-cell-acts { pointer-events: auto; }
+.cr-thumbs .cr-cell-error {
+  position: absolute; inset: auto 2px 2px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; pointer-events: none;
+}
+@media (hover: none) {
+  .cr-thumbs .cr-cell-acts { opacity: 1; pointer-events: auto; }
+}
 .cr-thumb { width: 88px; height: 88px; flex: none; border-radius: 10px; background: var(--color-surface-2); position: relative; overflow: hidden; display: grid; place-items: center; color: var(--color-muted); outline: 2px solid transparent; outline-offset: 0; animation: cr-thumb-in var(--slow) var(--spring) backwards; transition: transform var(--slow) var(--spring), outline-color var(--base); }
 .cr-cell { position: relative; width: 88px; flex: none; }
 .cr-cell:nth-child(2) .cr-thumb { animation-delay: 80ms; }
@@ -697,7 +734,6 @@
 }
 
 /* The picture determines the workspace, not the length of its prompt. */
-.cr-stage:not(:has(> .cr-tools)) .cr-hero { --cr-room: calc(100cqw - var(--cr-thumbs, 0px)); }
 .cr-center:has(.cr-hero:not(.cr-hero-empty)) { padding: clamp(10px, 1.7dvh, 20px) clamp(12px, 1.5vw, 28px); }
 .cr-center .cr-composer .pf textarea { max-height: 80px; }
 .cr-center:has(.cr-hero:not(.cr-hero-empty)) .cr-under { margin-block: 0 10px; }
@@ -917,14 +953,6 @@
   .cr-tile-tools button:not(.cr-tile-more) { display:none; }
   .cr-tile-tools button.cr-tile-more { display:grid; }
 }
-.cr-screen:has(.cr-gallery) .cr-stage:has(.cr-thumbs) { flex-direction:column; gap:10px; }
-.cr-screen:has(.cr-gallery) .cr-stage:has(.cr-thumbs) .cr-hero {
-  --cr-thumbs:0px!important;
-  width:min(var(--cr-room),calc((100cqh - 82px)*var(--cr-ratio,1)));
-  height:min(calc(100cqh - 82px),calc(var(--cr-room)/var(--cr-ratio,1)));
-}
-.cr-screen:has(.cr-gallery) .cr-thumbs { flex:none; flex-direction:row; max-width:100%; overflow:auto; gap:8px; }
-.cr-screen:has(.cr-gallery) .cr-thumbs :is(.cr-cell,.cr-thumb) { width:64px; height:64px; }
 
 /* Align each clickable caption with its stop; leave thumb travel at both ends. */
 .cr-quality-presets { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px; margin-top:6px; padding:3px; border:1px solid var(--color-border); border-radius:10px; }

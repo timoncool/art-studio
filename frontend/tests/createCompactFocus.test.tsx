@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CreateScreen from "../src/components/create/CreateScreen";
+import { thumbLayout } from "../src/components/create/Stage";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
 import { useFeed } from "../src/components/create/feedStore";
 import { useGrids } from "../src/components/create/grid/gridsStore";
@@ -417,6 +418,65 @@ it("uses engine ids for ambiguous display names and drops qualifiers on catalogu
   expect(names()).toEqual(["Model"]);
 });
 
+it.each([
+  [1520, 1296, 1, false, 1296],
+  [1100, 800, 1520 / 1296, false, 924],
+  [900, 800, 1520 / 1296, true, 717 * 1520 / 1296],
+  [1100, 1000, 1, false, 924],
+  [900, 1000, 1, true, 900],
+  [900, 750, 1, false, 734],
+  [900, 800, 0.5, false, 400],
+  [900, 800, 1.5, true, 900],
+  [350, 420, 1, true, 344],
+  [350, 104, 1, false, 104],
+] as const)("keeps the result centred in %i by %i with ratio %s", (width, height, ratio, below, expected) => {
+  const { bottom, tile, gutter } = thumbLayout(width, height, ratio);
+  expect(bottom).toBe(below);
+  const pictureWidth = Math.min(bottom ? width : width - 2 * gutter, (bottom ? height - gutter : height) * ratio);
+  expect(pictureWidth).toBeCloseTo(expected);
+  if (bottom) expect(pictureWidth / ratio + tile + 16).toBeLessThanOrEqual(height);
+  else expect(width / 2 + pictureWidth / 2 + tile + 16).toBeLessThanOrEqual(width);
+});
+
+it("keeps the rail out of flex centering, scrolls a bottom row and restores the entire stage for one result", () => {
+  const { model, task } = exampleSeries();
+  const units = Array.from({ length: 16 }, (_, index) => ({
+    ...task.units[0], index, work: "picture-" + index, size: { width: 1024, height: 1024 },
+  }));
+  act(() => useCreate.setState({ models: [model], modelId: model.id, tasks: [{ ...task, units }],
+    activeTask: task.id, activeUnit: 0, prompt: "next", groupByTask: true }));
+  const stage = element(".cr-stage");
+  const rail = element(".cr-thumbs");
+  const hero = element(".cr-hero");
+  const editor = prompt();
+  const css = readFileSync(resolve(process.cwd(), "src", "components", "create", "create.css"), "utf8");
+  expect(css).toMatch(/\.cr-thumbs\s*\{\s*position:\s*absolute/);
+  expect(css).toContain("100cqw - 2 * var(--cr-gutter, 0px)");
+  expect(css).not.toContain(".cr-screen:has(.cr-gallery) .cr-stage");
+  resize(stage, 1100, 1000);
+  expect(stage.hasAttribute("data-thumbs-below")).toBe(false);
+  expect(stage.style.getPropertyValue("--cr-gutter")).toBe("88px");
+  expect(rail.querySelectorAll(".cr-thumb")).toHaveLength(16);
+  resize(stage, 900, 1000);
+  expect(stage.hasAttribute("data-thumbs-below")).toBe(true);
+  vi.spyOn(rail, "clientWidth", "get").mockReturnValue(900);
+  vi.spyOn(rail, "scrollWidth", "get").mockReturnValue(1500);
+  Object.defineProperty(rail, "scrollLeft", { value: 0, writable: true });
+  const wheel = new WheelEvent("wheel", { deltaY: 90, cancelable: true });
+  rail.dispatchEvent(wheel);
+  expect(wheel.defaultPrevented).toBe(true);
+  expect(rail.scrollLeft).toBe(90);
+  act(() => useCreate.setState({ activeUnit: 1 }));
+  expect(element(".cr-hero")).toBe(hero);
+  expect(element(".cr-thumbs")).toBe(rail);
+  expect(prompt()).toBe(editor);
+  expect(editor.value).toBe("next");
+  act(() => useCreate.setState({ activeUnit: 0, tasks: [task] }));
+  expect(host.querySelector(".cr-thumbs")).toBeNull();
+  expect(stage.style.getPropertyValue("--cr-gutter")).toBe("");
+  expect(stage.hasAttribute("data-thumbs-below")).toBe(false);
+});
+
 function enterQuantity(field: HTMLInputElement, text: string) {
   act(() => {
     field.focus();
@@ -450,6 +510,26 @@ it("edits four compact choices without reopening settings or mutating a running 
     tasks: [{ prompt: "An earlier result", model: "m", units: [{ status: "running", jobId: "job" }] }] });
 });
 
+it("keeps model selection and draft through compact layout changes and IME Escape", () => {
+  const { model } = exampleSeries();
+  act(() => useCreate.setState({ models: [model], modelId: model.id, panelOpen: true, prompt: "fox" }));
+  const field = prompt();
+  const chooser = element<HTMLButtonElement>(".cr-panel .cr-model-card");
+  activate(chooser);
+  const center = element(".cr-center");
+  for (const width of [360, 980, 390]) {
+    resize(center, width, 550);
+    expect(prompt()).toBe(field);
+    expect(field.value).toBe("fox");
+    expect(chooser.getAttribute("aria-expanded")).toBe("true");
+  }
+  press(chooser, "Escape", { isComposing: true });
+  expect(chooser.getAttribute("aria-expanded")).toBe("true");
+  expect(press(chooser, "Escape")).toBe(true);
+  expect(chooser.getAttribute("aria-expanded")).toBe("false");
+  expect(useCreate.getState().panelOpen).toBe(true);
+});
+
 it("accepts a distinct series between groups and locks only until the new POST returns", async () => {
   const { model, task } = exampleSeries();
   task.units.push({ ...task.units[0], index: 1, jobId: "second", status: "queued", work: null });
@@ -465,11 +545,37 @@ it("accepts a distinct series between groups and locks only until the new POST r
   act(() => main().click());
   expect(post).toHaveBeenCalledTimes(1);
   expect(main().getAttribute("aria-busy")).toBe("true");
+  expect(main().getAttribute("aria-disabled")).toBe("true");
+  expect(main().querySelector(".cr-send.lucide-loader-2, .cr-send.lucide-loader-circle")).not.toBeNull();
+  expect(main().textContent).toBe("");
+  expect(element(".cr-send-receipt").textContent).toBe("");
   act(() => main().click());
   expect(post).toHaveBeenCalledTimes(1);
+  const editor = prompt();
+  typePrompt(editor, "third prompt");
+  enterQuantity(element(".cr-sum:not(.off) .cr-quantity input"), "5");
+  expect(post.mock.calls[0][0]).toMatchObject({ prompt: "next prompt", count: 1 });
   await act(async () => resolve({ id: "new-task", recipe: post.mock.calls[0][0], units: [{ index: 0, seed: 1, job_id: "new-job" }] }));
+  expect(prompt()).toBe(editor);
+  expect(useCreate.getState()).toMatchObject({ prompt: "third prompt", count: 5 });
   expect(main().disabled).toBe(false);
   expect(useCreate.getState().tasks.map(one => one.prompt)).toEqual(["next prompt", "An earlier result"]);
+  expect(main().querySelector(".cr-send.lucide-check")).not.toBeNull();
+  expect(main().textContent).toBe("");
+  const confirmation = element('.cr-send-receipt[role="status"]');
+  expect(confirmation.textContent).toBe(en.batching.queued);
+  act(() => useCreate.setState(({ tasks }) => ({
+    tasks: tasks.map(task => task.id === "new-task"
+      ? { ...task, units: task.units.map(unit => ({ ...unit, status: "running" as const })) } : task),
+  })));
+  expect(confirmation.textContent).toBe(en.batching.started);
+  post.mockRejectedValueOnce(new Error("submission refused"));
+  await act(async () => { main().click(); });
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(confirmation.textContent).toBe("");
+  expect(main().querySelector(".lucide-check")).toBeNull();
+  expect(element('.cr-composer-feedback [role="alert"]').textContent).toContain("submission refused");
+  expect(main().getAttribute("aria-disabled")).toBe("false");
 });
 
 it("keeps separate batch inputs, shows their product and disables parallel runs for an unsupported model", () => {
@@ -612,11 +718,17 @@ it("keeps three quality buttons without a slider between model and size and swap
   const names = en.create.form.quality;
   expect([...labels].map(button => button.textContent)).toEqual([names.fast, names.balanced, names.quality]);
   expect(host.querySelector(".cr-quality-presets input")).toBeNull();
+  expect(element(".cr-quality-presets").getAttribute("role")).toBe("group");
+  const qualityGroup = element(".cr-quality-presets");
+  const originalCount = useCreate.getState().count;
   for (const index of [0, 1, 2, 0]) {
     labels[index].focus();
     activate(labels[index]);
     expect(document.activeElement).toBe(labels[index]);
     expect([...labels].filter(b => b.getAttribute("aria-pressed") === "true")).toEqual([labels[index]]);
+    expect(labels[index].title).toMatch(/\d/);
+    expect(element(".cr-quality-presets")).toBe(qualityGroup);
+    expect(useCreate.getState().count).toBe(originalCount);
     expect(details.querySelector(".cr-lv")?.textContent).toMatch(/\d/);
     expect(details.querySelector("svg")).not.toBeNull();
     expect(details.getAttribute("aria-expanded")).toBe("false");

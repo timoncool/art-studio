@@ -576,6 +576,7 @@ describe("work search mounted in Library", () => {
     const remove = vi.spyOn(art, "deleteWork");
     const mark = vi.spyOn(art, "markWork")
       .mockResolvedValueOnce({ favorite: false, kept: true, disliked: false })
+      .mockResolvedValueOnce({ favorite: true, kept: false, disliked: false })
       .mockResolvedValueOnce({ favorite: false, kept: false, disliked: true })
       .mockResolvedValueOnce({ favorite: false, kept: false, disliked: false });
     await mount();
@@ -583,12 +584,14 @@ describe("work search mounted in Library", () => {
     const pressed = () => buttons().map(button => button.getAttribute("aria-pressed") === "true");
     await click(buttons()[1]);
     expect(pressed()).toEqual([false, true, false]);
+    await click(buttons()[2]);
+    expect(pressed()).toEqual([false, false, true]);
     await click(buttons()[0]);
     expect(pressed()).toEqual([true, false, false]);
     expect(buttons()[0].getAttribute("aria-label")).toBe(en.libraryReview.restore);
     await click(buttons()[0]);
     expect(pressed()).toEqual([false, false, false]);
-    expect(mark.mock.calls).toEqual([[item.id, { kept: true }], [item.id, { disliked: true }], [item.id, { disliked: false }]]);
+    expect(mark.mock.calls).toEqual([[item.id, { kept: true }], [item.id, { favorite: true }], [item.id, { disliked: true }], [item.id, { disliked: false }]]);
     await act(async () => { await vi.advanceTimersByTimeAsync(UNDO_MS + 1); });
     expect(remove).not.toHaveBeenCalled();
   });

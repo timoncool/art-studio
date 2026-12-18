@@ -17,6 +17,7 @@ import { JOURNAL_CHANGED, bridgeError, takeArgs, textArg, useBridgeCommand, useC
 import { errorText } from "../../lib/errorText";
 import { useCommands, type Command } from "../../lib/commands";
 import { useStore, type Activity } from "../../store";
+import ReturnToLive from "../queue/ReturnToLive";
 import { useAssistantStore } from "../../lib/assistant";
 import { useVoiceStore, voiceApi } from "../../lib/voiceApi";
 import type { JobKind } from "../../lib/api";
@@ -537,6 +538,7 @@ export default function TopBar() {
         <LayoutMenu hideSingle words={placeOf(level, "layouts") === "words"} />
       </div>}
       <StatusBar narrow={narrow} />
+      {ready && section === "create" && <ReturnToLive narrow={narrow} />}
       {ready && <DownloadsMark />}
       {ready && <VoiceMicPill />}
       {ready && <MemoryPin />}

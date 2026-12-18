@@ -135,6 +135,25 @@ describe("the main button", () => {
     click(main, { shiftKey: true });
     expect(presses).toEqual([{ ahead: false }, { ahead: true }]);
   });
+  it("keeps keyboard focus and a stable accessible name while acknowledging a launch", () => {
+    const formula = { id: "formula", text: "2 pictures" };
+    show(createElement(MainButton, { launch, formula }));
+    const main = host.querySelector<HTMLButtonElement>(".cr-main")!;
+    act(() => main.focus());
+    act(() => useCreate.setState({ submitting: true, submitError: null }));
+    click(main);
+    expect(presses).toHaveLength(0);
+    expect(document.activeElement).toBe(main);
+    act(() => useCreate.setState({ submitting: false }));
+    show(createElement(MainButton, { launch: { ...launch, receipt: { task: null } }, formula }));
+    expect(main.getAttribute("aria-label")).toBe("Create");
+    expect(main.textContent).toBe("");
+    expect(document.activeElement).toBe(main);
+    expect(host.querySelector(".cr-send-receipt")?.textContent).toBe(i18n.t("batching.queued"));
+    click(main, { shiftKey: true });
+    expect(presses).toEqual([{ ahead: true }]);
+  });
+
   it("has a menu beside it that sets the mode by hand", () => {
     show(createElement(MainButton, { launch }));
     const caret = host.querySelector<HTMLButtonElement>(".cr-caret")!;
@@ -201,6 +220,16 @@ describe("the fix 'Create at W × H' of a refused plan", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ width: 768, height: 768 });
   });
+  it("acknowledges the accepted task briefly, not until generation ends", async () => {
+    vi.useFakeTimers();
+    show(createElement(Probe));
+    await fix();
+    expect(launch.receipt).toEqual({ task: "t9" });
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(launch.receipt).toBeNull();
+    expect(useCreate.getState().tasks[0].id).toBe("t9");
+  });
+
   it("gives the form that size and launches nothing while another reason stops the launch", async () => {
     useCreate.setState({ prompt: "" });
     show(createElement(Probe));

@@ -10,7 +10,7 @@ const OUTWARD: Record<Side, string> = { left: "ArrowLeft", right: "ArrowRight", 
 const INWARD: Record<Side, string> = { left: "ArrowRight", right: "ArrowLeft", top: "ArrowDown", bottom: "ArrowUp" };
 
 /** The frame an extension fills: the picture where it stands on the new canvas, an edge to drag on each side. */
-export default function ExtendFrame({ source, src }: { source: Size; src: string }) {
+export default function ExtendFrame({ source, src, preview }: { source: Size; src: string; preview?: { sides: Sides; url: string } }) {
   const { t } = useTranslation();
   const sides = useCreate((s) => s.sides);
   const set = useCreate((s) => s.set);
@@ -56,7 +56,9 @@ export default function ExtendFrame({ source, src }: { source: Size; src: string
   return (
     <div className="cr-oc">
       <div ref={frame} className={`cr-xframe${dragging ? " dragging" : ""}`} style={ratio}>
-        <div className="cr-xpic" style={picture} />
+        <div className="cr-xpic" style={preview?.sides === sides
+          ? { left: 0, top: 0, width: "100%", height: "100%", backgroundImage: `url("${preview.url}")` }
+          : picture} />
         {SIDES.map((side) => (
           <button
             key={side}

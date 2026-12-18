@@ -39,7 +39,8 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
   const [columns, setColumns] = useState(initialColumns);
   const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target;
-    if (!(target instanceof HTMLButtonElement) || !target.classList.contains("cr-tile-image") ||
+    if (event.defaultPrevented || event.nativeEvent.isComposing ||
+      !(target instanceof HTMLButtonElement) || !target.classList.contains("cr-tile-image") ||
       event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const tiles = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".cr-tile-image"));
     const index = tiles.indexOf(target);

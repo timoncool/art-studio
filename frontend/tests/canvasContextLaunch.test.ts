@@ -135,7 +135,10 @@ describe("Create canvas context", () => {
   ])("prepares and sends the $kind request once, then stages it for the source canvas", async ({ kind, frame, mask, empty, bounds }) => {
     const tab = open(frame, mask, empty);
     expect(canvasContext(tab, model, options.prompt)).toEqual({ kind, reason: null });
-    await launchCanvasContext(tab, model, options, new AbortController());
+    const accepted = vi.fn();
+    await launchCanvasContext(tab, model, options, new AbortController(), accepted);
+    expect(accepted).toHaveBeenCalledTimes(1);
+    expect(accepted.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(regionApi.watch).mock.invocationCallOrder[0]);
     expect(regionApi.launch).toHaveBeenCalledTimes(1);
     const run = vi.mocked(regionApi.launch).mock.calls[0][0];
     expect(run).toMatchObject({ bounds, pid: "project", source_work: "source" });

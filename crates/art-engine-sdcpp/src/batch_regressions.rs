@@ -54,3 +54,28 @@ fn truncated_pixel_buffers_are_not_successful_partial_results() {
     });
     assert!(matches!(response, Err(EngineError::Backend { .. })));
 }
+
+#[test]
+fn startup_abort_reaches_only_the_running_generation_even_when_context_is_reused() {
+    use super::{CancelFlag, CancelKind, StartupAbort};
+    let mut marker = 0u8;
+    let context = std::ptr::addr_of_mut!(marker).cast::<super::library::Ctx>();
+    let first = CancelFlag::new();
+    let mut early = StartupAbort { cancel: &first, context, delivered: false };
+    first.request(CancelKind::AfterCurrent);
+    assert!(!early.check(|_| panic!("must finish this pass")));
+    first.request(CancelKind::Abandon);
+    let mut calls = 0;
+    for _ in 0..3 {
+        assert!(early.check(|observed| {
+            assert_eq!(observed, context);
+            calls += 1;
+        }));
+    }
+    assert_eq!(calls, 1);
+    let next = CancelFlag::new();
+    let mut later = StartupAbort { cancel: &next, context, delivered: false };
+    assert!(!later.check(|_| panic!("previous abort leaked into a new run")));
+    next.request(CancelKind::Abandon);
+    assert!(later.check(|observed| assert_eq!(observed, context)));
+}

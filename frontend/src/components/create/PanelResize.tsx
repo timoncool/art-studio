@@ -32,17 +32,24 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
       bottom?.setAttribute("aria-valuenow", String(Math.round(value)));
       bottom?.setAttribute("aria-valuemax", String(Math.max(180, Math.round(room))));
     };
+    const saved = (name: string) => {
+      try { return Number(localStorage.getItem(name)); } catch { return 0; }
+    };
+    const persist = (name: string, value: number) => {
+      try { localStorage.setItem(name, String(value)); } catch { /* Resize still works without storage. */ }
+    };
     const restore = () => {
-      const w = Number(localStorage.getItem(key));
-      const h = Number(localStorage.getItem(key + ":h"));
+      const w = saved(key);
+      const h = saved(key + ":h");
       if (Number.isFinite(w) && w > 0) width(w);
       else width(panel.offsetWidth, false);
       if (floating && Number.isFinite(h) && h > 0) height(h);
       else if (floating) height(panel.offsetHeight, false);
     };
-    const save = () => {
-      localStorage.setItem(key, String(panel.offsetWidth));
-      if (floating) localStorage.setItem(key + ":h", String(panel.offsetHeight));
+    const save = (saveWidth: boolean, saveHeight: boolean) => {
+      // Don't save a viewport-clamped dimension the user didn't touch.
+      if (saveWidth) persist(key, panel.offsetWidth);
+      if (floating && saveHeight) persist(key + ":h", panel.offsetHeight);
       panel.classList.remove("cr-sizing");
     };
     const keyboard = (event: KeyboardEvent) => {
@@ -52,7 +59,7 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
       panel.classList.add("cr-sizing");
       width(event.key === "Home" ? min : event.key === "End" ? window.innerWidth / pageZoom() :
         panel.offsetWidth + (event.key === "ArrowRight" === rightEdge ? 16 : -16));
-      save();
+      save(true, false);
     };
     const keyboardHeight = (event: KeyboardEvent) => {
       if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
@@ -60,7 +67,7 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
       event.stopPropagation();
       height(event.key === "Home" ? 180 : event.key === "End" ? window.innerHeight / pageZoom() :
         panel.offsetHeight + (event.key === "ArrowDown" ? 16 : -16));
-      localStorage.setItem(key + ":h", String(panel.offsetHeight));
+      persist(key + ":h", panel.offsetHeight);
     };
     restore();
     bottom?.addEventListener("keydown", keyboardHeight);
@@ -86,7 +93,7 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
           if (event.edges.left || event.edges.right) width(event.rect.width / pageZoom());
           if (event.edges.bottom) height(event.rect.height / pageZoom());
         },
-        end: save,
+        end(event) { save(!!(event.edges.left || event.edges.right), !!event.edges.bottom); },
       },
     });
     return () => {

@@ -181,6 +181,10 @@ impl Downloads {
         }
     }
 
+    pub(super) fn downloading(&self) -> bool {
+        lock(&self.inner.state).active.as_ref().is_some_and(|job| job.status == DownloadStatus::Downloading)
+    }
+
     pub fn active(&self) -> Option<DownloadJob> {
         lock(&self.inner.state).active.clone()
     }

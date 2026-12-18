@@ -962,6 +962,24 @@ describe("the form in the store", () => {
     expect(formFrom({ model: "m", width: 1000, height: 600 }, model, useKept.getState())).toMatchObject({ aspect: "5:3", exactSize: { width: 1000, height: 600 } });
   });
 
+  it.each(["seed", "model", "series"])("keeps a new %s while the previous launch is awaiting its receipt", change => {
+    const stop = followLaunches();
+    try {
+      chooseSeedMode("up", 10);
+      useCreate.setState({ submitting: true });
+      if (change === "seed") useCreate.getState().setForm({ seed: "0" });
+      if (change === "model") {
+        useCreate.getState().set({ modelId: "small" });
+        useCreate.getState().set({ modelId: "m" });
+      }
+      if (change === "series") useCreate.setState({ activeTask: "other" });
+      useCreate.setState({ submitting: false, tasks: [task("old", [unit("queued"), unit("queued")])] });
+      expect(form().seed).toBe(change === "seed" ? "0" : "10");
+    } finally {
+      stop();
+    }
+  });
+
   it("walks the seed on after a batch is started", () => {
     const stop = followLaunches();
     chooseSeedMode("up", 10);

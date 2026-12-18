@@ -17,9 +17,11 @@ import { stripComments } from "./prompt/syntax";
 import { countingFor, useVariants } from "./prompt/variantsStore";
 import { batchChoice, batchLimit, batchRecipe, fitsBatch, singlePicture, type BatchChoice } from "./batch";
 import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
-import { applied, fromTask, fromWorks, lineageOf, queuedUnit, shownOf } from "./taskViews";
+import { applied, fromTask, fromWorks, lineageOf, queuedUnit, runningView, shownOf } from "./taskViews";
+import type { QueueTask } from "../../lib/art";
 import { mergedTasks, summaryOf } from "./feedLogic";
-import { currentProjectId } from "../projects/current";
+import { currentProjectId, currentProjectVersion } from "../projects/current";
+import { formChanged } from "./form/localDraft";
 import { usePromptHistory } from "../projects/historyStore";
 import { gridPlanKey, useGrid, type GridPlanLine } from "./sections/grid/store";
 import { fieldsNow, promptNow } from "./sections/grid/fields";
@@ -110,6 +112,8 @@ type State = {
   activeTask: string | null;
   activeUnit: number;
   followBatch: string | null;
+  canvasPinned: boolean;
+  watchRunning: (task: QueueTask) => boolean;
   plan: PlanLine;
   comparisonBasePlan: { key: string; line: PlanLine } | null;
   submitting: boolean;
@@ -142,6 +146,8 @@ type State = {
   strength: number;
   /** A picture file handed in as the start of a refinement; null starts from the picture on screen. */
   start: { input: string; size: Size } | null;
+  // Keep the inspected result on stage. A repeat reads the original source, never the result.
+  gallerySource: { result: string; source: NonNullable<Recipe["source"]>; size: Size; sides?: Sides } | null;
   /** The work that stays on screen until the named task saves a result. */
   held: { task: string; work: string; size: Size } | null;
   /** What an action left as it was, in the window's words. */
@@ -183,6 +189,7 @@ type State = {
    * the source picture. Null when it was done, else why not. A missing model, operation or source changes nothing; a mode
    * the form refuses to open is found only after the model and the source picture were chosen.
    */
+  recallGallery: (recipe: Recipe) => void;
   recallRecipe: (recipe: Recipe) => RecallFailure | null;
   recallUpscale: (restore: UpscaleRestore, read?: Work) => boolean;
   /** Gives the form one part of the settings a picture was made with; false when the picture has no such part. */
@@ -267,6 +274,7 @@ export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | 
 }
 
 let selectionRevision = 0;
+let draftRevision = 0;
 const subscriptions = new Map<string, { task: string; stop: () => void }>();
 
 export const useCreate = create<State>((set, get) => {
@@ -321,8 +329,10 @@ export const useCreate = create<State>((set, get) => {
   };
   const patchUnit = (taskId: string, jobId: string, index: number, event: Parameters<typeof applied>[1]) =>
     set((state) => {
+      // A pooled listener can replay a queue position older than the running task snapshot.
+      if (event.type === "queued" && state.tasks.find(t => t.id === taskId)?.units.some(u => u.jobId === jobId && u.status === "running")) return state;
       const tasks = state.tasks.map((task) => (task.id === taskId ? { ...task, units: task.units.map((unit) => (unit.jobId === jobId ? applied(unit, event) : unit)) } : task));
-      if (event.type === "progress" && state.followBatch === taskId && state.activeTask === taskId &&
+      if ((event.type === "progress" || event.type === "running") && state.followBatch === taskId && state.activeTask === taskId &&
           state.activeUnit !== index && !state.held && !state.mode && !state.viewing && !useGrids.getState().shown &&
           tasks.find((task) => task.id === taskId)?.units[index]?.status === "running") {
         return { tasks, activeUnit: index };
@@ -337,8 +347,7 @@ export const useCreate = create<State>((set, get) => {
   const follow = (task: TaskView) => {
     for (const unit of task.units) {
       const jobId = unit.jobId;
-      if (!jobId || unit.batchIndex) continue;
-      subscriptions.get(jobId)?.stop();
+      if (!jobId || unit.batchIndex || subscriptions.has(jobId) || (unit.status !== "queued" && unit.status !== "running")) continue;
       const stop = followJob(jobId, (event) => {
         if (event.type === "done" || event.type === "cancelled" || event.type === "error") subscriptions.delete(jobId);
         patchUnit(task.id, jobId, unit.index, event);
@@ -364,10 +373,10 @@ export const useCreate = create<State>((set, get) => {
       const followOnStage = revision === selectionRevision && project === currentProjectId() && (source === undefined || shown?.work === source);
       const held = !showingGrid && shown?.status === "done" && shown.work ? { task: view.id, work: shown.work, size: shown.size } : null;
       set((state) => {
-        const queued = { tasks: [view, ...state.tasks], submitting: false };
+        const queued = { tasks: [view, ...state.tasks.filter(t => t.id !== view.id)], submitting: false };
         if (!followOnStage) return queued;
         const followBatch = view.operation === "create" && view.units.length > 1 ? view.id : null;
-        return held ? { ...queued, held, followBatch } : { ...queued, followBatch, activeTask: view.id, activeUnit: 0, held: null };
+        return held ? { ...queued, held, followBatch, canvasPinned: false } : { ...queued, followBatch, activeTask: view.id, activeUnit: 0, held: null, canvasPinned: false };
       });
       if (followOnStage) useGrids.getState().close();
       follow(view);
@@ -451,7 +460,7 @@ export const useCreate = create<State>((set, get) => {
   };
   let planAsk = 0;
   const take = (given: Recalled, recipe: Recipe | null) => {
-    get().moveTo({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" }, recipe !== null);
+    get().moveTo({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "", gallerySource: null }, recipe !== null);
     const card = get().models.find((one) => one.id === given.modelId);
     if (recipe && card) get().setForm({
       ...formFrom(recipe, card, useKept.getState()), batchSize: batchChoice(recipe),
@@ -470,26 +479,28 @@ export const useCreate = create<State>((set, get) => {
     models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, batchSize: 1, steps: "", seed: "", negative: "", exactSize: null,
     budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false, loopbackCount: 1,
     setForm: (patch) => { set(patch); touchSections(); },
-    tasks: [], activeTask: null, activeUnit: 0, followBatch: null, plan: { state: "idle" }, comparisonBasePlan: null,
+    tasks: [], activeTask: null, activeUnit: 0, followBatch: null, canvasPinned: false, plan: { state: "idle" }, comparisonBasePlan: null,
     submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: typeof window !== "undefined" && window.innerWidth >= 1000,
     tasksOpen: savedTasksOpen(), groupByTask: false, mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null, viewingCompare: false,
-    variation: "slight", strength: REFINE.initial, start: null, held: null, notice: null,
+    variation: "slight", strength: REFINE.initial, start: null, gallerySource: null, held: null, notice: null,
     queue,
     queueUpscale,
     startFrom: async (file) => {
       set({ submitError: null });
       try {
         const kept = await art.addInput(file);
-        set({ start: { input: kept.id, size: { width: kept.width, height: kept.height } }, mode: "refine", modePrompt: "" });
+        set({ gallerySource: null, start: { input: kept.id, size: { width: kept.width, height: kept.height } }, mode: "refine", modePrompt: "" });
       } catch (problem) {
         set({ submitError: message(problem) });
       }
     },
     load: async () => {
+      const project = currentProjectVersion();
       const readGeneration = nextWorkMarkGeneration();
       try {
         const [models, page] = await Promise.all([art.models(), art.works({ limit: 120, project: currentProjectId() ?? undefined })]);
+        if (project !== currentProjectVersion()) return;
         const usable = models.find((card) => !card.unavailable) ?? models[0];
         const kept = fromWorks(page.works);
         set((state) => {
@@ -503,7 +514,7 @@ export const useCreate = create<State>((set, get) => {
           };
         });
       } catch (problem) {
-        set({ loaded: true, loadError: message(problem) });
+        if (project === currentProjectVersion()) set({ loaded: true, loadError: message(problem) });
       }
     },
     set: (patch) => get().moveTo(patch),
@@ -562,7 +573,7 @@ export const useCreate = create<State>((set, get) => {
         const start = state.mode === "refine" ? state.start : null;
         const typed = stripComments(state.modePrompt).trim();
         const sent = (queued: boolean) => {
-          if (queued) set({ mode: null, modePrompt: "", start: null });
+          if (queued && get().mode === state.mode && get().gallerySource === state.gallerySource) set({ mode: null, modePrompt: "", start: null, gallerySource: null });
           return true;
         };
         if (ownsRecipe(state.mode, state.variation)) {
@@ -571,6 +582,25 @@ export const useCreate = create<State>((set, get) => {
           return sent(await queue(async () => withNewSeeds(await art.work(work), count, typed), unit.size, { ahead }));
         }
         if (!model || (!work && !start)) return false;
+        const original = state.gallerySource;
+        if (original) {
+          if (original.result !== work) return false;
+          const { source, size } = original;
+          if (state.mode === "upscale") {
+            return sent(await queue({ model: model.id, operation: "upscale", source, upscale: { factor: state.factor } },
+              { width: size.width * state.factor, height: size.height * state.factor }, { ahead }));
+          }
+          const base = formRecipe({ ...state, prompt: typed }, model);
+          if (state.mode === "extend") {
+            const target = extended(size, state.sides);
+            return sent(await queue({ ...base, operation: "extend", source, extend: state.sides, ...target }, target, { ahead }));
+          }
+          if (state.mode === "refine") {
+            const repeat = { ...base, operation: "refine" as const, source: { ...source, strength: heldStrength(state.strength, model) / 100 } };
+            const request = state.loopbackCount > 1 ? { ...repeat, count: 1, loopback_count: state.loopbackCount } : repeat;
+            return sent(await queue(request, { width: base.width ?? size.width, height: base.height ?? size.height }, { ahead }));
+          }
+        }
         const refine = (source: { work: string } | { input: string }, strength: number, words: string) => {
           const base = refineRecipe(formRecipe({ ...state, prompt: words }, model), source, strength, words);
           if (state.mode !== "refine" || state.loopbackCount === 1) return base;
@@ -672,13 +702,13 @@ export const useCreate = create<State>((set, get) => {
         return;
       }
       const sides = mode === "extend" && unit && model ? sidesFor(unit.size, state.extendAspect, model.size) : state.sides;
-      set({ mode, upscaleRestore: null, modePrompt: "", sides, start: mode === "refine" ? state.start : null });
+      set({ mode, gallerySource: null, upscaleRestore: null, modePrompt: "", sides, start: mode === "refine" ? state.start : null });
     },
     setExtendAspect: (extendAspect) => {
       const state = get();
       const { unit } = shownOf(state);
       const model = modelOf(state);
-      set({ extendAspect, sides: unit && model ? sidesFor(unit.size, extendAspect, model.size) : state.sides });
+      set({ extendAspect, sides: unit && model ? sidesFor(state.gallerySource?.size ?? unit.size, extendAspect, model.size) : state.sides });
     },
     toggleTasks: () => {
       const tasksOpen = !get().tasksOpen;
@@ -709,27 +739,74 @@ export const useCreate = create<State>((set, get) => {
         void reconcileMarks(work, write);
       }
     },
+    watchRunning: (task) => {
+      const old = get().tasks.find(t => t.id === task.id);
+      const view = runningView(task, old);
+      const job = task.units.find(u => u.status === "running")?.job_id;
+      const current = view?.units.find(u => u.jobId === job && u.status === "running");
+      if (!view || !job || !current) return false;
+      // Retry replaces individual jobs in place. Do not keep listeners to retired attempts.
+      const jobs = new Set(view.units.map(u => u.jobId));
+      for (const [id, sub] of subscriptions) if (sub.task === view.id && !jobs.has(id)) {
+        subscriptions.delete(id);
+        sub.stop();
+      }
+      selectionRevision++;
+      set(state => ({
+        tasks: old ? state.tasks.map(t => t === old ? view : t) : [view, ...state.tasks],
+        activeTask: view.id, activeUnit: current.index, followBatch: view.id, canvasPinned: false,
+        held: null, viewing: null, viewingCompare: false,
+      }));
+      follow(view);
+      // An SSE replay may contain only the most recent stage (no preview number).
+      if (!get().tasks.find(t => t.id === view.id)?.units.find(u => u.jobId === job)?.frame) {
+        const controller = new AbortController();
+        void art.previewFrames(job, controller.signal).then(({ frames }) => {
+          const frame = frames.reduce((max, f) => Math.max(max, f.number), 0);
+          if (!frame) return;
+          set(state => {
+            const live = state.tasks.find(t => t.id === view.id);
+            if (!live?.units.some(u => u.jobId === job && u.status === "running" && u.frame < frame)) return state;
+            return { tasks: state.tasks.map(t => t !== live ? t : { ...t,
+              units: t.units.map(u => u.jobId === job && u.status === "running" ? { ...u, frame: Math.max(frame, u.frame) } : u) }) };
+          });
+        }).catch((error: unknown) => {
+          if (!(error instanceof ArtError && error.code === "no_preview")) console.warn("[create] preview snapshot:", error);
+        });
+      }
+      return true;
+    },
     select: (task, unit = 0) => {
       selectionRevision++;
       useGrids.getState().close();
-      set({ activeTask: task, activeUnit: unit, followBatch: null, mode: null, upscaleRestore: null, modePrompt: "", start: null, held: null });
+      set({ activeTask: task, activeUnit: unit, followBatch: null, canvasPinned: true, mode: null, gallerySource: null, upscaleRestore: null, modePrompt: "", start: null, held: null });
     },
     recall: async (id) => {
       const task = get().tasks.find((one) => one.id === id);
       if (!task) return;
       const mine = ++recallAsk;
       if (!recallFrom(task, task.recipe ?? null) || task.recipe) return;
-      const movedTo = get().modelId;
+      const project = currentProjectVersion();
+      const selection = selectionRevision;
+      const draft = draftRevision;
+      const sections = useSections.getState().revision;
+      const current = () => mine === recallAsk && selection === selectionRevision && draft === draftRevision &&
+        sections === useSections.getState().revision && project === currentProjectVersion() && get().activeTask === id;
       const work = task.units.find((unit) => unit.work)?.work;
       if (!work) return;
       try {
         const { recipe } = await art.work(work);
-        set((state) => ({ tasks: state.tasks.map((one) => (one.id === id ? { ...one, recipe } : one)) }));
+        if (project !== currentProjectVersion()) return;
+        set((state) => ({ tasks: state.tasks.map((one) => (one.id === id && !one.recipe ? { ...one, recipe } : one)) }));
         const now = get().tasks.find((one) => one.id === id);
-        if (now && mine === recallAsk && get().activeTask === id && get().modelId === movedTo) recallFrom(now, recipe);
+        if (now && current()) recallFrom(now, now.recipe ?? recipe);
       } catch (problem) {
-        set({ submitError: message(problem) });
+        if (current()) set({ submitError: message(problem) });
       }
+    },
+    recallGallery: (recipe) => {
+      recallAsk++;
+      take(recalledOfRecipe(recipe, get().models), recipe);
     },
     recallRecipe: (recipe) => {
       const operation = recipe.operation ?? "create";
@@ -837,6 +914,7 @@ export const useCreate = create<State>((set, get) => {
 });
 
 useCreate.subscribe((state, before) => {
+  if (formChanged(state, before) || state.mode !== before.mode) draftRevision++;
   // Navigation does not drop queued work. Only retire listeners when the store drops their task.
   if (subscriptions.size && state.tasks !== before.tasks && state.tasks.length <= before.tasks.length &&
       (state.tasks.length < before.tasks.length || state.tasks[0]?.id !== before.tasks[0]?.id)) {

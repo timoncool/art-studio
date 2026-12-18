@@ -32,6 +32,12 @@ const model = (patch: Partial<ModelCard> = {}) => ({ id: "krea", family: "krea2-
 const example = (patch: Partial<Example>): Example => ({ media: { url: "u", width: 1, height: 1, kind: "image", preview_url: null, adult_level: 0 }, prompt: "a cat", negative: null, params: {}, ...patch });
 
 vi.mock("../src/components/create/sections/lora/watch", () => ({ start: vi.fn() }));
+// assetsStore starts its first drive on import. Intercept that read too, so
+// a live localhost request can't hold the queue past the first test's click.
+vi.mock("../src/lib/api", async (original) => {
+  const actual = await original<typeof import("../src/lib/api")>();
+  return { ...actual, api: { ...actual.api, setupStatus: vi.fn(async () => ({ active: null })) } };
+});
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -75,8 +81,10 @@ describe("sending a catalogue example to Create", () => {
     let resolve!: (value: { installed: string }) => void;
     let reject!: (problem: Error) => void;
     const response = new Promise<{ installed: string }>((done, fail) => { resolve = done; reject = fail; });
-    vi.spyOn(catalog, "install").mockReturnValue(response);
-    finishInstall = () => reject(new CatalogFailure("cancelled", "Test ended before download completed.", { source }));
+    const installMock = vi.spyOn(catalog, "install").mockReturnValue(response);
+    finishInstall = () => {
+      if (installMock.mock.calls.length) reject(new CatalogFailure("cancelled", "Test ended before download completed.", { source }));
+    };
     return { resolve, reject };
   }
 
@@ -95,7 +103,7 @@ describe("sending a catalogue example to Create", () => {
     useLora.setState({ entries: [], modelKey: null });
     useAssets.setState({ assets: [style], phase: "ready", waiting: [], finished: [], flying: null, flyingJob: null, job: null, aside: null });
     useModels.setState({ sources: [civitai], opened: { source, id: card.id }, entry: card, entryPhase: "ready", version: version.id });
-    vi.spyOn(api, "setupStatus").mockResolvedValue({ active: null } as Awaited<ReturnType<typeof api.setupStatus>>);
+    vi.mocked(api.setupStatus).mockResolvedValue({ active: null } as Awaited<ReturnType<typeof api.setupStatus>>);
     vi.spyOn(catalog, "search").mockResolvedValue({ items: [detailPage], next: null });
     vi.spyOn(catalog, "entry").mockResolvedValue(detailPage);
   });

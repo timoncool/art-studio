@@ -456,7 +456,7 @@ fn parse_works_query(
         disliked: flag("disliked")?,
         kept: flag("kept")?,
         metric_tag: id("metric_tag")?.map(|tag|tag.trim().to_lowercase()),
-        prompt_tag: id("prompt_tag")?.map(|tag|tag.to_lowercase()),
+        prompt_tag: id("prompt_tag")?.map(|tag|tag.trim().to_lowercase()),
         since,
         until,
         seed,
@@ -1284,6 +1284,40 @@ mod library_tests {
         assert_eq!(works[0]["id"], matching.id);
         assert_eq!(works[0]["prompt"], prompt);
         assert!(Request::builder().uri(format!("{uri}x")).body(Body::empty()).is_err());
+    }
+
+    #[tokio::test]
+    async fn opted_in_review_filters_match_whole_labels_and_distinguish_zero_from_missing() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let old = state.library.add(library::tests::new_work("red fox", 1)).unwrap();
+        crate::engines::selection::set_selection(&state.models_root, "image_metrics", "on").unwrap();
+        let measured = state.library.add(library::tests::new_work("Red Fox, лес", 2)).unwrap();
+        let original = state.library.image(&measured.id).unwrap();
+        let bytes = std::fs::read(&original).unwrap();
+        state.library.save_semantic_review(&measured.id, "vision".into(), 0, vec!["Night sky".into()]).unwrap();
+        assert_eq!(std::fs::read(original).unwrap(), bytes);
+        let app = crate::build_router(state);
+        for (uri, expected) in [
+            ("/works?sort=visual_score&facets=1", vec![measured.id.as_str(), old.id.as_str()]),
+            ("/works?sort=visual_score&prompt_tag=+RED+FOX+&metric_tag=+Night+Sky+&facets=1", vec![measured.id.as_str()]),
+            ("/works?sort=score&prompt_tag=red+fo&facets=1", vec![]),
+            ("/works?sort=visual_score&metric_tag=night&facets=1", vec![]),
+            ("/works?sort=score&prompt_tag=night+sky&facets=1", vec![]),
+        ] {
+            let request = Request::builder().uri(uri).header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{uri}");
+            let page: Value = serde_json::from_slice(&axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+            let rows = page["works"].as_array().unwrap();
+            assert_eq!(page["facets"]["total"], expected.len());
+            assert_eq!(rows.iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), expected, "{uri}");
+            if !rows.is_empty() {
+                assert_eq!(rows[0]["visual_score"], 0);
+                assert!(rows[0]["score"].is_number());
+                if rows.len() == 2 { assert!(rows[1]["visual_score"].is_null()); }
+            }
+        }
     }
 
     #[tokio::test]

@@ -411,6 +411,7 @@ struct Shell {
     asking: std::sync::atomic::AtomicBool,
     hidden_for: std::sync::atomic::AtomicU8,
     next_canvas_close: AtomicU64,
+    reopened: AtomicU64,
     canvas_close: Mutex<Option<(u64, CanvasCloseReply)>>,
 }
 
@@ -474,7 +475,8 @@ fn work_goes_on(queue: &serde_json::Value) -> Option<bool> {
     let running = !queue.get("running")?.is_null();
     let paused = queue.get("paused")?.as_bool()?;
     let waiting = queue.get("waiting")?.as_u64()?;
-    Some(running || (!paused && waiting > 0))
+    let publishing = queue.get("publishing_previews").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    Some(running || (!paused && waiting > 0) || publishing)
 }
 
 /// Whether a model download runs, from the answer of `GET /setup/status`: its `active` download with the status
@@ -553,14 +555,18 @@ fn get_json(port: u16, path: &str, timeout: Duration) -> Option<serde_json::Valu
     serde_json::from_str(body).ok()
 }
 
-/// Asks the studio's service which work goes on. `/setup/status` walks the models folder, so it gets a longer wait.
+/// A previous service may lack the download flag. Only that case needs
+/// /setup/status; recheck the queue after that potentially slow directory scan.
 fn work_in_service(port: u16) -> Option<Option<Work>> {
-    let queue = get_json(port, "/queue", Duration::from_secs(2)).and_then(|answer| work_goes_on(&answer));
-    if queue == Some(true) {
-        return work_from(queue, None);
+    let snapshot = || get_json(port, "/queue", Duration::from_secs(2));
+    let answer = snapshot();
+    let queue = answer.as_ref().and_then(work_goes_on);
+    let download = answer.as_ref().and_then(|v| v.get("downloading")?.as_bool());
+    if queue == Some(true) || download.is_some() {
+        return work_from(queue, download);
     }
     let download = get_json(port, "/setup/status", Duration::from_secs(5)).and_then(|answer| download_runs(&answer));
-    work_from(queue, download)
+    work_from(snapshot().as_ref().and_then(work_goes_on), download)
 }
 
 /// Closing the window while work goes on (jobs of the queue or a model download) hides it instead: the work goes on,
@@ -572,14 +578,28 @@ fn close_or_hide(app: &tauri::AppHandle) {
     if shell.asking.swap(true, Ordering::SeqCst) {
         return;
     }
+    let generation = shell.reopened.load(Ordering::SeqCst);
+    art_server::diagnostics::desktop_phase("close_requested");
     if let Some(win) = app.get_webview_window("main") {
         if let Some(completion) = check_canvas_close(&win, &shell) {
+            art_server::diagnostics::desktop_phase("canvas_ready");
             let port = shell.port.load(Ordering::SeqCst);
-            match work_in_service(port) {
-                Some(None) => app.exit(0),
+            let decision = work_in_service(port);
+            if generation != shell.reopened.load(Ordering::SeqCst) {
+                let _ = completion.try_send(());
+                shell.asking.store(false, Ordering::SeqCst);
+                art_server::diagnostics::desktop_phase("reopened_during_close");
+                return;
+            }
+            match decision {
+                Some(None) => {
+                    art_server::diagnostics::desktop_phase("idle_exit_requested");
+                    app.exit(0);
+                }
                 Some(Some(work)) => {
                     match win.hide() {
                         Ok(()) => {
+                            art_server::diagnostics::desktop_phase("hidden_for_work");
                             shell.hidden_for.store(work.code(), Ordering::SeqCst);
                             let app = app.clone();
                             std::thread::spawn(move || close_when_work_ends(&app, port));
@@ -593,6 +613,8 @@ fn close_or_hide(app: &tauri::AppHandle) {
                     app.exit(0);
                 }
             }
+        } else {
+            art_server::diagnostics::desktop_phase("canvas_not_ready");
         }
     }
     shell.asking.store(false, Ordering::SeqCst);
@@ -667,6 +689,10 @@ fn gives_up(silent_in_a_row: u32) -> bool {
 /// A second launch (or, on a Mac, opening the app again) shows the window; a window hidden while work went on is
 /// brought to that work (the queue, or the models for a download), any other stays where it was.
 fn bring_window_back(app: &tauri::AppHandle) {
+    if let Some(shell) = app.try_state::<Shell>() {
+        shell.reopened.fetch_add(1, Ordering::SeqCst);
+        art_server::diagnostics::desktop_phase("reopen_requested");
+    }
     let Some(win) = app.get_webview_window("main") else { return };
     let shown = win.unminimize().and_then(|_| win.show()).and_then(|_| win.set_focus());
     if let Err(e) = shown {
@@ -744,6 +770,7 @@ pub fn run() {
                     return Ok(());
                 }
             };
+            art_server::diagnostics::desktop_phase("service_ready");
             app.manage(Shell::default());
             app.state::<Shell>().port.store(port, std::sync::atomic::Ordering::SeqCst);
             let url = format!("http://127.0.0.1:{port}/");
@@ -806,9 +833,12 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => bring_window_back(app),
             tauri::RunEvent::Exit => {
+                art_server::diagnostics::desktop_phase("exit_entered");
                 art_server::flush_hub_on_exit();
+                art_server::diagnostics::desktop_phase("hub_flushed");
                 // the servers and engines the studio started end with it, also where no job object ends them (macOS)
                 art_server::process_group::terminate_group_members();
+                art_server::diagnostics::desktop_phase("cleanup_returned");
             }
             _ => {}
         });
@@ -973,6 +1003,12 @@ mod tests {
         assert_eq!(work_goes_on(&queue(false, Some("j1"), 0)), Some(true));
         assert_eq!(work_goes_on(&queue(false, None, 3)), Some(true));
         assert_eq!(work_goes_on(&queue(true, None, 3)), Some(false));
+        let mut idle = queue(true, None, 3);
+        idle["publishing_previews"] = json!(true);
+        assert_eq!(work_goes_on(&idle), Some(true));
+        idle["publishing_previews"] = json!(false);
+        idle["worker_pid"] = json!(1234);
+        assert_eq!(work_goes_on(&idle), Some(false), "an idle worker is not ongoing work");
         assert_eq!(work_goes_on(&queue(true, Some("j1"), 3)), Some(true));
         assert_eq!(work_goes_on(&json!({ "error": "boom" })), None);
     }

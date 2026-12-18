@@ -230,6 +230,14 @@ describe("lineage walk", () => {
 });
 
 describe("a read that comes back after the person moved on", () => {
+  it("does not announce a failed read of the previous selection", async () => {
+    readWorkMock.mockRejectedValueOnce(new Error("stale"));
+    const asked = useFeed.getState().showWork("w9");
+    useCreate.getState().select("t1", 1);
+    expect(await asked).toBeNull();
+    expect(useFeed.getState().notice).toBeNull();
+  });
+
   it("does not move the screen back", async () => {
     let answer: (work: Work) => void = () => undefined;
     readWorkMock.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
@@ -237,6 +245,7 @@ describe("a read that comes back after the person moved on", () => {
     useCreate.getState().select("t1", 1);
     answer({ ...readWork("w9", null), task: "tx", created_at: 1, width: 8, height: 8, prompt: "p", recipe: { model: "m" }, origin: { seed: 1 } } as unknown as Work);
     expect(await asked).toBeNull();
+    expect(worksLeft()).not.toContain("w9");
     expect(useCreate.getState().activeTask).toBe("t1");
     expect(useCreate.getState().activeUnit).toBe(1);
   });

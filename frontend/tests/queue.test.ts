@@ -157,7 +157,7 @@ describe("what a row offers", () => {
   it("offers Put back to a removed task and repeat and duplicate to a finished one", () => {
     expect(offered(task("g", "removed", [unit(0, "removed")]))).toEqual(["restore", "cancel"]);
     expect(offered(task("d", "done", [unit(0, "done", { work: "w" })]))).toEqual(["repeat", "duplicate", "open"]);
-    expect(offered(task("f", "failed", [unit(0, "error")]))).toEqual(["retry", "repeat", "duplicate"]);
+    expect(offered(task("f", "failed", [unit(0, "error")]))).toEqual(["editFailure"]);
   });
 
   it("keeps Open the result alongside duplication for a finished fill", () => {
@@ -525,7 +525,7 @@ describe("the orders of the window", () => {
       expect(stopApi).toHaveBeenCalledExactlyOnceWith("a", "after_current");
 
       read.mockResolvedValue({ tasks: [running, failed], queue: { ...answer([]).queue, running: "a-0" } });
-      await act(async () => click(row("b"), "Retry the failed"));
+      await act(async () => useQueue.getState().retry("b"));
       expect(retryApi).toHaveBeenCalledExactlyOnceWith("b");
       expect(row("a")?.getAttribute("data-state")).toBe("running");
       expect(host.textContent).toContain("The retry was refused.");
@@ -784,6 +784,21 @@ describe("the orders of the window", () => {
     });
   });
 
+  it("opens failed generation settings without posting a retry or repeat", async () => {
+    const { runAction } = await import("../src/components/queue/queueActions");
+    const original = recipe({ prompt: "a pier at dusk", count: 3, width: 768, height: 768, steps: 18 });
+    await given([task("bad", "failed", [unit(0, "error")], { recipe: original })]);
+    useCreate.setState({ loaded: true, models: [model], modelId: "m1", prompt: "old" });
+    useStore.setState({ section: "queue" });
+    const retry = vi.spyOn(art, "taskRetry");
+    const repeat = vi.spyOn(art, "taskRepeat");
+    runAction("editFailure", "bad");
+    await vi.waitFor(() => expect(useStore.getState().section).toBe("create"));
+    expect(useCreate.getState()).toMatchObject({ prompt: "a pier at dusk", count: 3, modelId: "m1" });
+    expect(retry).not.toHaveBeenCalled();
+    expect(repeat).not.toHaveBeenCalled();
+  });
+
   it("fills the Create form with the recipe of a duplicated task and says why when it cannot", async () => {
     await given([task("d", "done", [unit(0, "done", { work: "w" })], { recipe: recipe({ prompt: "a pier at dusk", count: 3 }) })]);
     useCreate.setState({ loaded: true, models: [], prompt: "typed" });
@@ -836,7 +851,7 @@ describe("the orders of the window", () => {
       });
       const row = (id: string) => host.querySelector(`[data-row="${id}"]`)!;
       const button = (id: string, label: string) => [...row(id).querySelectorAll("button")].find((control) => control.textContent === label)!;
-      const opener = (id: string) => button(id, "Duplicate with changes");
+      const opener = (id: string) => button(id, row(id).getAttribute("data-state") === "failed" ? "Open in editor" : "Duplicate with changes");
       const form = () => host.querySelector("form")!;
       const field = (key?: typeof boundaries[number]) => key
         ? form().querySelectorAll("input")[boundaries.indexOf(key)] : form().querySelector("textarea")!;
@@ -1309,7 +1324,7 @@ describe("the orders of the window", () => {
 
         const retryResponse = deferred<QueueTask>();
         const retry = vi.spyOn(art, "taskRetry").mockReturnValueOnce(retryResponse.promise);
-        ui.act(() => ui.button(queued.id, "Retry the failed").click());
+        ui.act(() => { void useQueue.getState().retry(queued.id); });
         await ui.show([fill]);
         expect(ui.field().readOnly).toBe(true);
         vi.mocked(art.queueTasks).mockRejectedValueOnce(new Error("Queue unavailable"));
@@ -1357,7 +1372,7 @@ describe("the orders of the window", () => {
 
         const retryResponse = deferred<QueueTask>();
         const retry = vi.spyOn(art, "taskRetry").mockReturnValueOnce(retryResponse.promise);
-        ui.act(() => ui.button(queued.id, "Retry the failed").click());
+        ui.act(() => { void useQueue.getState().retry(queued.id); });
         expect(retry).toHaveBeenCalledExactlyOnceWith(queued.id);
         const read = vi.mocked(art.queueTasks);
         read.mockRejectedValue(new Error("Queue unavailable"));
@@ -1419,7 +1434,7 @@ describe("the orders of the window", () => {
 
         const response = deferred<QueueTask>();
         const retry = vi.spyOn(art, "taskRetry").mockReturnValueOnce(response.promise);
-        ui.act(() => ui.button(queued.id, "Retry the failed").click());
+        ui.act(() => { void useQueue.getState().retry(queued.id); });
         expect(retry).toHaveBeenCalledExactlyOnceWith(queued.id);
         expect(ui.field().readOnly).toBe(true);
         await ui.show([fill, failedAgain]);
@@ -1466,7 +1481,7 @@ describe("the orders of the window", () => {
         ui.act(() => { void useQueue.getState().load(); });
         const response = deferred<QueueTask>();
         const retry = vi.spyOn(art, "taskRetry").mockReturnValueOnce(response.promise);
-        ui.act(() => ui.button(queued.id, "Retry the failed").click());
+        ui.act(() => { void useQueue.getState().retry(queued.id); });
         expect(retry).toHaveBeenCalledExactlyOnceWith(queued.id);
         const stale = answer([fill, failed]);
         const unsubscribe = useQueue.subscribe((state) => {
@@ -1560,7 +1575,7 @@ describe("the orders of the window", () => {
         expect(ui.field("blend").readOnly).toBe(false);
         const response = deferred<QueueTask>();
         const retry = vi.spyOn(art, "taskRetry").mockReturnValue(response.promise);
-        ui.act(() => ui.button(queued.id, "Retry the failed").click());
+        ui.act(() => { void useQueue.getState().retry(queued.id); });
         expect(retry).toHaveBeenCalledExactlyOnceWith(queued.id);
         expect(ui.field("blend").readOnly).toBe(true);
         await ui.act(async () => ui.confirm());

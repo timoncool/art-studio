@@ -3,6 +3,8 @@
     "parallel": "Tamanho do lote",
     "advice": "Mantenha o valor 1. Gerar uma imagem por vez costuma ser mais rápido.",
     "sending": "Adicionando à fila…",
+    "queued": "Na fila",
+    "started": "Iniciado",
     "pictures": "Imagens",
     "autoHint": "Escolha o total de imagens. O modo automático ajusta o lote conforme as medições de velocidade e memória. Sem medições, gera uma de cada vez.",
     "enabled": "Até {{limit}} imagens de uma vez e {{total}} por série.",
@@ -466,6 +468,8 @@
     }
   },
   "queue": {
+    "showCanvas": "Mostrar na tela",
+    "returnToLive": "Voltar à geração",
     "title": "Fila",
     "now": "Agora {{n}}",
     "waiting": "Em espera {{n}}",
@@ -594,6 +598,7 @@
       "repeat": "Repetir",
       "duplicate": "Duplicar com alterações",
       "open": "Abrir o resultado",
+      "editFailure": "Abrir no editor",
       "retry": "Repetir as que falharam",
       "continue": "Continuar",
       "discard": "Descartar"

@@ -885,6 +885,22 @@ describe("a work dropped on the prompt field", () => {
     expect(slots.map((one) => one.meaning)).toEqual(["none", "object"]);
   });
 
+  it.each(["edit", "abort", "error"])("ignores stale drops outside the loaded feed: %s", async reason => {
+    const controller = new AbortController();
+    useCreate.setState({ models: [model("m", 2)], modelId: "m", tasks: [], prompt: "draft", count: 3 });
+    useReferences.setState({ notice: null });
+    vi.spyOn(art, "work").mockImplementationOnce(async () => {
+      if (reason === "abort") controller.abort();
+      else useCreate.getState().set({ prompt: "fox" });
+      if (reason === "error") throw new Error("stale");
+      return { id: "outside", width: 1024, height: 1024, recipe: { model: "m", prompt: "old" },
+        prompt: "old", origin: { model: "m", seed: 0 } } as Awaited<ReturnType<typeof art.work>>;
+    });
+    await recallWork("outside", controller.signal);
+    expect(useCreate.getState()).toMatchObject({ prompt: reason === "abort" ? "draft" : "fox", count: 3 });
+    expect(useReferences.getState().notice).toBeNull();
+  });
+
   it("reads a work whose task is not in the list and brings back its recipe", async () => {
     const recipe: Recipe = { model: "qwen-image-21", prompt: "the object from <image2> next to <image1>", references: [{ work: "a" }, { work: "b" }], count: 2 };
     vi.spyOn(art, "work").mockResolvedValue({

@@ -3,6 +3,8 @@
     "parallel": "Batch size",
     "advice": "Leave this at 1. Generating one picture at a time is usually faster than generating several at once.",
     "sending": "Adding to the queue…",
+    "queued": "Queued",
+    "started": "Started",
     "pictures": "Pictures",
     "autoHint": "Choose the total number of pictures. Auto uses measured speed and memory to choose the batch size. Without measurements it runs one at a time.",
     "enabled": "Up to {{limit}} pictures at once and {{total}} per series.",
@@ -464,6 +466,8 @@
     }
   },
   "queue": {
+    "showCanvas": "Show on canvas",
+    "returnToLive": "Back to generation",
     "title": "Queue",
     "now": "Now {{n}}",
     "waiting": "Waiting {{n}}",
@@ -592,6 +596,7 @@
       "repeat": "Repeat",
       "duplicate": "Duplicate with changes",
       "open": "Open the result",
+      "editFailure": "Open in editor",
       "retry": "Retry the failed",
       "continue": "Continue",
       "discard": "Discard"

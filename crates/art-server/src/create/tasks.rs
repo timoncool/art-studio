@@ -243,6 +243,11 @@ impl Tasks {
             }
         }
         tasks.forget_oldest_finished();
+        let remaining = tasks.lock().values().flat_map(|batch| &batch.units)
+            .filter(|unit| unit.state == "interrupted").count();
+        tracing::info!("ART_RECOVERY {}", json!({
+            "pid": std::process::id(), "interrupted": interrupted, "resumable": remaining
+        }));
         (tasks, interrupted)
     }
 
@@ -940,7 +945,9 @@ pub(crate) async fn load_queue(deps: &Deps, path: &Path) -> Result<Value, TaskEr
 /// The same task again, seeds included: the recipe as it was kept.
 pub(crate) async fn repeat(deps: &Deps, id: &str) -> Result<super::Task, TaskError> {
     let batch = known(deps, id)?;
-    Ok(super::submit_with(deps, batch.recipe.image()?, batch.project, false, None, None, true).await?)
+    let repeated = super::submit_with(deps, batch.recipe.image()?, batch.project, false, None, None, true).await?;
+    tracing::info!("ART_REPEAT {}", json!({ "original": id, "task": repeated.id }));
+    Ok(repeated)
 }
 
 impl Deps {
@@ -1037,6 +1044,10 @@ fn merge_patch(target: &mut Value, patch: &Value) {
 pub(crate) async fn stop(deps: &Deps, id: &str, now: bool) -> Result<Value, TaskError> {
     known(deps, id)?;
     let stopped = deps.jobs.stop(&Target::Task(id.to_string()), now).await.map_err(|error| about("stop", error))?;
+    tracing::info!("ART_STOP {}", json!({
+        "task": id, "when": if now { "now" } else { "after_current" },
+        "waiting": stopped.waiting_cancelled.len(), "stopping": stopped.running_stopping, "finishing": stopped.running_finishing
+    }));
     let mut answer = view_of(deps, id).await?;
     answer["stopped"] = json!({
         "waiting_cancelled": stopped.waiting_cancelled.len(),

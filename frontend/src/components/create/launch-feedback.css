@@ -1,0 +1,25 @@
+.cr-send-anchor { position: relative; }
+.cr-send-anchor .cr-main[aria-busy="true"] { cursor: progress; }
+.cr-send-receipt {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  width: max-content;
+  pointer-events: none;
+  color: var(--color-good);
+  font: 600 13px/18px var(--font-ui);
+}
+.cr-send-receipt:not(:empty) {
+  padding: 4px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-overlay);
+  box-shadow: var(--panel-shadow);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cr-send-anchor .cr-main[aria-busy="true"] .cr-send {
+    animation: cr-send-spin 800ms linear infinite;
+  }
+}
+@keyframes cr-send-spin { to { transform: rotate(1turn); } }

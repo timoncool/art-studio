@@ -14,17 +14,33 @@ pub(super) struct Recording {
 use std::sync::atomic::{AtomicUsize, Ordering};
 const CAP: usize = 384 * 1024 * 1024;
 static PENDING_BYTES: AtomicUsize = AtomicUsize::new(0);
-struct Reservation(usize);
+// Deferred clips of a paused task do not run. Count only jobs handed to
+// the exporter, including the one actually publishing its final file.
+static EXPORTING: AtomicUsize = AtomicUsize::new(0);
+pub(crate) fn publishing_previews() -> bool {
+    EXPORTING.load(Ordering::Acquire) != 0
+}
+struct Reservation {
+    bytes: usize,
+    submitted: bool,
+}
 impl Drop for Reservation {
     fn drop(&mut self) {
-        PENDING_BYTES.fetch_sub(self.0, Ordering::Relaxed);
+        PENDING_BYTES.fetch_sub(self.bytes, Ordering::Relaxed);
+        if self.submitted {
+            EXPORTING.fetch_sub(1, Ordering::AcqRel);
+        }
     }
 }
 type Job = (Recording, Arc<Library>, String, Reservation);
 pub(in crate::create) struct Pending(Job);
 impl Pending {
     pub(in crate::create) fn submit(self) {
-        Recording::submit(self.0);
+        let mut job = self.0;
+        EXPORTING.fetch_add(1, Ordering::AcqRel);
+        job.3.submitted = true;
+        // Reservation drops on failed enqueue as well as after publication.
+        Recording::submit(job);
     }
 }
 type QueuedJob = (Job, std::time::Instant);
@@ -37,6 +53,10 @@ impl Recording {
             ..Self::default()
         }
     }
+    pub(super) fn retained(&self) -> (usize, usize) {
+        (self.frames.len(), self.bytes)
+    }
+
     // Share raw allocations. On long runs discard the most redundant interior sample.
     pub(super) fn push(&mut self, frame: &RawFrame) {
         let budget = self
@@ -74,7 +94,7 @@ impl Recording {
             tracing::warn!("Preview animation skipped for {id}: memory budget exhausted");
             return None;
         }
-        Some(Pending((self, library, id, Reservation(bytes))))
+        Some(Pending((self, library, id, Reservation { bytes, submitted: false })))
     }
 
     fn submit(job: Job) {
@@ -84,8 +104,9 @@ impl Recording {
                 .name("preview-animation".into())
                 .spawn(move || {
                     for ((recording, library, id, _memory), submitted) in rx {
+                        let queued_us = submitted.elapsed().as_micros() as u64;
                         match recording.save(&library, &id) {
-                            Ok(bytes) => tracing::info!(work = id, bytes, publish_us = submitted.elapsed().as_micros() as u64, "Preview animation published"),
+                            Ok(bytes) => tracing::info!(work = id, bytes, queued_us, publish_us = submitted.elapsed().as_micros() as u64, "Preview animation published"),
                             Err(error) => tracing::warn!("Preview animation not saved for {id}: {error}"),
                         }
                     }
@@ -108,6 +129,9 @@ impl Recording {
         tracing::info!(work = id, frames = count, elapsed_us = started.elapsed().as_micros() as u64, "Preview animation encoded");
         let bytes = tmp.as_file().metadata().map_err(|error| error.to_string())?.len();
         library.publish_progress(id, tmp).map_err(|e| e.detail().to_owned())?;
+        tracing::info!("ART_EXPORT {}", serde_json::json!({
+            "work": id, "pid": std::process::id(), "ms": crate::create::event_ms(), "frames": count, "bytes": bytes
+        }));
         Ok(bytes)
     }
 

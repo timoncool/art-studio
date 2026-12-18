@@ -1,4 +1,4 @@
-import type { ArtJobEvent, Size, Task, Unit, WorkSummary } from "../../lib/art";
+import type { ArtJobEvent, QueueTask, Size, Task, Unit, WorkSummary } from "../../lib/art";
 import type { Lineage, Marks } from "./createLogic";
 import type { TaskView, UnitView } from "./createStore";
 import { paceAfter } from "./launch";
@@ -34,6 +34,36 @@ export function fromTask(task: Task, expected?: Size): TaskView {
       }));
     }),
   };
+}
+
+/** A retry retains the task id, not the job id. Restore the real group slots,
+ * including completed siblings, without borrowing progress from an old attempt. */
+export function runningView(task: QueueTask, previous?: TaskView): TaskView | null {
+  const { recipe } = task;
+  if (!recipe || task.status !== "running" || !task.units.some(u => u.status === "running" && u.job_id)) return null;
+  const view = fromTask({ ...task, recipe }, previous?.units[0]?.size);
+  const units = new Map(task.units.map(u => [u.index, u]));
+  const prior = new Map(previous?.units.map(u => [u.index, u]));
+  view.project = previous?.project;
+  view.planned = previous?.planned;
+  view.units = view.units.map((unit): UnitView => {
+    const source = units.get(Math.floor(unit.index / (unit.batchSize ?? 1)))!;
+    const old = prior.get(unit.index);
+    const same = old?.jobId === unit.jobId ? old : undefined;
+    const member = unit.batchIndex ?? 0;
+    const work = source.works?.[member] ?? (member === 0 ? source.work : null);
+    if (work) return { ...unit, work, status: "done", pct: 100, size: old?.work === work ? old.size : unit.size };
+    if (source.status === "running" || source.status === "queued") {
+      if (same?.status === "done") return same;
+      if (same?.status === "running") return { ...same, frame: Math.max(same.frame, source.preview ?? 0),
+        step: Math.max(same.step, source.step ?? 0), pct: Math.max(same.pct, source.pct ?? 0) };
+      return { ...unit, status: source.status, position: source.position ?? null, stage: source.stage ?? null,
+        pct: source.pct ?? 0, step: source.step ?? 0, steps: source.steps ?? recipe.steps ?? 0, frame: source.preview ?? 0,
+        eta: source.eta_s, stopRequest: same?.stopRequest };
+    }
+    return { ...unit, status: source.status === "error" ? "error" : "cancelled", error: source.error_text ?? source.error };
+  });
+  return view;
 }
 
 export function queuedUnit(unit: Unit, size: Size): UnitView {

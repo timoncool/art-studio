@@ -8,6 +8,7 @@ import {
 } from "./feedLogic";
 import { branchedFrom, LIVE, stepHistory, type HistoryState } from "./promptHistory";
 import { historyEntries } from "../projects/historyStore";
+import { currentProjectVersion } from "../projects/current";
 import { fromWorks } from "./taskViews";
 import { useFeedSearch } from "./search/feedSearch";
 import type { Words } from "./sections";
@@ -85,23 +86,23 @@ const walking = new Set<string>();
 export const useFeed = create<FeedState>((set, get) => {
   const fail = (words: Words, problem: unknown) => set({ notice: failed(words, problem) });
 
-  const fetchWork = async (id: string): Promise<Work | null> => {
+  const fetchWork = async (id: string, current = () => true): Promise<Work | null> => {
     try {
       return await art.work(id);
     } catch (problem) {
-      fail({ key: "create.feed.readFailed" }, problem);
+      if (current()) fail({ key: "create.feed.readFailed" }, problem);
       return null;
     }
   };
 
   /** The task that holds the work; one the feed did not load is read and added behind the others. */
-  const taskOf = async (work: string) => {
+  const taskOf = async (work: string, current: () => boolean) => {
     const find = () => useCreate.getState().tasks.find((task) => task.units.some((unit) => unit.work === work));
     const known = find();
     if (known) return known;
     const readGeneration = nextWorkMarkGeneration();
-    const read = await fetchWork(work);
-    if (!read) return null;
+    const read = await fetchWork(work, current);
+    if (!read || !current()) return null;
     useCreate.getState().knowMarks([read], readGeneration);
     useCreate.setState((state) => ({
       tasks: mergedTasks(state.tasks, fromWorks([summaryOf(read)])),
@@ -229,8 +230,10 @@ export const useFeed = create<FeedState>((set, get) => {
     showWork: async (work) => {
       if (get().hidden.includes(work)) return null;
       const mine = ++selectAsk;
-      const task = await taskOf(work);
-      if (!task || mine !== selectAsk || get().hidden.includes(work)) return null;
+      const project = currentProjectVersion();
+      const current = () => mine === selectAsk && currentProjectVersion() === project && !get().hidden.includes(work);
+      const task = await taskOf(work, current);
+      if (!task || !current()) return null;
       useCreate.getState().select(task.id, task.units.find((one) => one.work === work)?.index ?? 0);
       return task;
     },

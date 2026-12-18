@@ -84,6 +84,11 @@ pub fn init_logging() {
 /// file (no buffer of ours to lose). Past `LOG_FILE_MAX` the file becomes `art-studio.old.log`, replacing the older.
 pub const LOG_FILE: &str = "art-studio.log";
 pub const LOG_FILE_OLD: &str = "art-studio.old.log";
+
+/// Distinguish a desktop lifecycle from the worker/probe startup banners.
+pub fn desktop_phase(phase: &'static str) {
+    tracing::info!(pid = std::process::id(), phase, "ART_DESKTOP");
+}
 const LOG_FILE_MAX: u64 = 8 * 1024 * 1024;
 
 struct LogSink {

@@ -160,7 +160,8 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const closeSettings = () => set({ panelOpen: false });
   useFormCommands(model, { sizes: () => setSizesOpen(true), presets: () => setPresetsOpen(true), models: () => setListOpen(true) }, open ? closeSettings : undefined);
   const onEscape = (event: ReactKeyboardEvent) => {
-    if (event.key !== "Escape" || (!presetsOpen && !sizesOpen && !listOpen)) return;
+    if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || (!presetsOpen && !sizesOpen && !listOpen)) return;
+    event.preventDefault();
     event.stopPropagation();
     if (presetsOpen) setPresetsOpen(false);
     else if (sizesOpen) setSizesOpen(false);

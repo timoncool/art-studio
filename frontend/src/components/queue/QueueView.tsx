@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleX, Clock, CopyPlus, Eraser, Eye, GripVertical, Loader2, OctagonX, Pause, Play, RefreshCw, RotateCcw, Save, Square, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, ChevronRight, ChevronsUp, CircleCheck, CircleX, Clock, CopyPlus, Eraser, Eye, GripVertical, Loader2, OctagonX, Pause, Pencil, Play, RefreshCw, RotateCcw, Save, Square, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import type { ParseKeys } from "i18next";
 import { named } from "../../lib/a11y";
 import type { Operation, TaskDuplicatePatch, ZoneBoundarySettings } from "../../lib/art";
@@ -13,6 +13,7 @@ import { loadingSpeed, remaining } from "../create/launch";
 import { band, DEFAULT_AREA, MAX_BAND } from "../canvas/region/regionState";
 import { actionsOf, countsOf, runningLine, rowsOf, secondsLeft, waitingLeft, type Action, type QueueProblem, type QueueRow } from "./queueLogic";
 import { runAction } from "./queueActions";
+import { livePicture, showOnCanvas } from "./runningCanvas";
 import { duplicateBusy, useQueue, type DuplicateDraft, type LiveProgress } from "./queueStore";
 import "./queue.css";
 
@@ -25,11 +26,11 @@ const FIXES: Record<string, ParseKeys> = { engine_stalled: "queue.fix.engine_sta
 const LABELS = {
   stopAfter: "queue.action.stopAfter", stopNow: "queue.action.stopNow", cancel: "queue.action.cancel", up: "queue.action.up", down: "queue.action.down", top: "queue.action.top",
   remove: "queue.action.remove", restore: "queue.action.restore", repeat: "queue.action.repeat", duplicate: "queue.action.duplicate", open: "queue.action.open",
-  retry: "queue.action.retry", continue: "queue.action.continue", discard: "queue.action.discard",
+  editFailure: "queue.action.editFailure", retry: "queue.action.retry", continue: "queue.action.continue", discard: "queue.action.discard",
 } as const satisfies Record<Action, ParseKeys>;
 
 const ACTION_ICONS = {
-  cancel: Square, up: ArrowUp, down: ArrowDown, top: ChevronsUp, remove: X, restore: Undo2, repeat: RotateCcw, duplicate: CopyPlus, open: Eye, retry: RefreshCw, continue: Play, discard: Trash2,
+  cancel: Square, up: ArrowUp, down: ArrowDown, top: ChevronsUp, remove: X, restore: Undo2, repeat: RotateCcw, duplicate: CopyPlus, open: Eye, editFailure: Pencil, retry: RefreshCw, continue: Play, discard: Trash2,
 } as const;
 
 function StopMenu({ id, label }: { id: string; label: string }) {
@@ -119,6 +120,7 @@ type RowProps = {
 };
 
 function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProblem, drag }: RowProps) {
+  const watchable = useQueue(s => row.state === "running" && s.tasks.some(t => t.id === row.id && livePicture(t)));
   const { t } = useTranslation();
   const duplicateNotice = useId();
   const [open, setOpen] = useState(false);
@@ -146,6 +148,9 @@ function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProbl
         {open && <Units row={row} />}
       </span>
       <span className="qu-acts">
+        {watchable && <button type="button" className="qu-btn" onClick={() => showOnCanvas(row.id)}>
+          <Eye size={14} aria-hidden="true" />{t("queue.showCanvas")}
+        </button>}
         {row.count > 1 && (
           <button type="button" className="qu-btn quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
             <ChevronRight size={14} className={open ? "qu-turn" : undefined} />{t(open ? "queue.hide" : "queue.details")}
@@ -159,12 +164,12 @@ function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProbl
         {actions.filter((action) => action !== "stopAfter" && action !== "stopNow").map((action) => {
           const Glyph = ACTION_ICONS[action as keyof typeof ACTION_ICONS];
           const label = t(LABELS[action]);
-          const text = action === "cancel" || action === "continue" || action === "retry" || action === "restore" || action === "discard" || action === "repeat" || action === "duplicate" || action === "open";
+          const text = action === "editFailure" || action === "cancel" || action === "continue" || action === "retry" || action === "restore" || action === "discard" || action === "repeat" || action === "duplicate" || action === "open";
           return (
             <button key={action} type="button" className={`qu-btn${text ? "" : " icon"}`} {...(text ? {} : named(label))}
-              aria-describedby={action === "duplicate" && duplicateProblem ? duplicateNotice : undefined}
+              aria-describedby={(action === "duplicate" || action === "editFailure") && duplicateProblem ? duplicateNotice : undefined}
               onClick={(event) => {
-                if (action === "duplicate") event.currentTarget.focus();
+                if (action === "duplicate" || action === "editFailure") event.currentTarget.focus();
                 runAction(action, row.id);
               }}>
               <Glyph size={14} />{text && label}
@@ -302,16 +307,17 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
   const info = useQueue((s) => s.info);
   const paces = useQueue((s) => s.paces);
   const setStatusKeys = useStore((s) => s.setStatusKeys);
+  const enterCanvas = tasks.some(task => (!selected || task.id === selected) && livePicture(task));
   useEffect(() => {
     if (compact) return;
     setStatusKeys([
       { keys: "↑ ↓", label: t("queue.keys.choose") },
       { keys: "Alt+↑ ↓", label: t("queue.keys.move") },
       { keys: "Shift+X", label: t("queue.keys.stop") },
-      { keys: "Enter", label: t("queue.keys.open") },
+      { keys: "Enter", label: t(enterCanvas ? "queue.showCanvas" : "queue.keys.open") },
     ]);
     return () => setStatusKeys(null);
-  }, [compact, setStatusKeys, t]);
+  }, [compact, enterCanvas, setStatusKeys, t]);
   const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
   const counts = countsOf(rows);
   const now = useNow(counts.running > 0);
@@ -344,14 +350,15 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
     if (combo === "ArrowDown") return choose(at + 1);
     if (combo === "ArrowUp") return choose(at < 0 ? 0 : at - 1);
     if (owned) event.preventDefault();
-    const row = rows[at];
+    const row = rows[at] ?? (combo === "Enter" ? rows.find(r => r.state === "running") : undefined);
     if (!row) return;
+    if (combo === "Enter" && row.state === "running") return showOnCanvas(row.id);
     const allowed = actionsOf(row, waiting);
     const act = (action: Action) => { if (allowed.includes(action)) runAction(action, row.id); };
     if (combo === "Alt+ArrowUp") act("up");
     else if (combo === "Alt+ArrowDown") act("down");
     else if (combo === "Shift+X") act(row.state === "running" ? "stopAfter" : "cancel");
-    else if (combo === "Enter") act("open");
+    else if (combo === "Enter") act(allowed.includes("editFailure") ? "editFailure" : "open");
   };
   return (
     <section className={`qu${compact ? " compact" : ""}`} aria-label={t("queue.title")}>

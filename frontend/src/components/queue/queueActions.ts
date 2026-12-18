@@ -18,6 +18,11 @@ export function runAction(action: Action, id: string): void {
     case "remove": return void queue.remove(id);
     case "restore": return void queue.restore(id);
     case "repeat": return void queue.repeat(id);
+    case "editFailure":
+      if (rows.some(row => row.id === id && row.state === "failed" && row.recipe)) {
+        void queue.duplicate(id);
+      }
+      return;
     case "duplicate": queue.duplicate(id); return;
     case "open": return void queue.open(id);
     case "retry": return void queue.retry(id);

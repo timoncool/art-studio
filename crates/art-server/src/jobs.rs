@@ -1553,6 +1553,7 @@ impl JobQueue {
             return false;
         }
         slot.fired = true;
+        tracing::info!("ART_RESET {}", json!({ "task": task, "job": job_id }));
         true
     }
 

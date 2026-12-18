@@ -344,6 +344,17 @@ describe("the picker's list", () => {
       choose("folder:krea2");
       expect(host.querySelectorAll(".lr-card")).toHaveLength(2);
       expect(host.querySelectorAll(".lr-card.grey")).toHaveLength(2);
+      const incompatible = host.querySelector<HTMLButtonElement>(".lr-card.grey")!;
+      expect(incompatible.getAttribute("aria-disabled")).toBe("true");
+      act(() => incompatible.click());
+      expect(useLora.getState().entries).toEqual([]);
+      expect(host.querySelector(".lr-reason[role=status]")).not.toBeNull();
+      act(() => useCreate.setState({ modelId: null }));
+      expect(host.querySelector(".lr-reason[role=status]")).toBeNull();
+      choose("compatible");
+      expect(host.querySelectorAll(".lr-card")).toHaveLength(0);
+      act(() => useCreate.setState({ modelId: krea.id }));
+      expect(host.querySelectorAll(".lr-card")).toHaveLength(2);
     } finally {
       act(() => root.unmount());
     }

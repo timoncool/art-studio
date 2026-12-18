@@ -144,7 +144,7 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
   const upscaleButton = useRef<HTMLButtonElement>(null);
   const shown = useCreate((s) => {
     const { unit } = shownOf(s);
-    return unit?.status === "done" ? unit.work : null;
+    return unit?.status === "done" ? s.gallerySource?.source.work ?? unit.work : null;
   });
   const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   const models = useCreate((s) => s.models);

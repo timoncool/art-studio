@@ -28,6 +28,9 @@ export default function BatchExport({ids, disabled}: {ids: string[]; disabled: b
     let done = 0;
     let stream: FileSystemWritableFileStream | undefined;
     try {
+      // Reject duplicate names before opening a destination or doing partial work.
+      if (new Set(ids).size !== ids.length) throw new Error("duplicate ID");
+      if (mode === "zip" && ids.length >= 65535) throw new Error("ZIP32");
       const folder = mode === "folder" && picker ? await picker.call(window,{mode:"readwrite"}) : null;
       const dir = folder && await folder.getDirectoryHandle("Art Studio " + crypto.randomUUID(),{create:true});
       const save = (window as Picker).showSaveFilePicker;
@@ -58,7 +61,7 @@ export default function BatchExport({ids, disabled}: {ids: string[]; disabled: b
           if (!response.ok) throw new Error("HTTP " + response.status);
           const file = await response.blob();
           const ext = extensionOf(file.type);
-          if (!ext || !file.size) throw new Error(file.type);
+          if (!ext || !file.size || (format !== "original" && ext !== format)) throw new Error(file.type);
           const name = id + "." + ext;
           if (dir) {
             const handle = await dir.getFileHandle(name,{create:true});

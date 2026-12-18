@@ -194,7 +194,7 @@ export default function Strip({
   const zoom = pageZoom();
   const floatWidth = (float.floating && strip.current?.offsetWidth) || (density === "compact" ? 288 : 304);
   const left = Math.max(4, Math.min(float.pos.x, window.innerWidth / zoom - floatWidth - 4));
-  const top = Math.max(4, Math.min(float.pos.y, window.innerHeight / zoom - 120));
+  const top = Math.max(4, Math.min(float.pos.y, window.innerHeight / zoom - 184));
 
   const showSearch = () => {
     if (searchVisible && searchInput.current) {

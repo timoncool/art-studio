@@ -250,6 +250,7 @@ export type QueuePlace = "top" | "up" | "down" | number;
 export type QueueUnitStatus = "queued" | "running" | "done" | "error" | "cancelled" | "interrupted" | "removed";
 /** A picture of a task as the service tells it now: `position` counts the picture in hand, `error` is the stable code and `error_text` its words. */
 export type QueueUnit = {
+  step?: number; steps?: number; preview?: number;
   seeds?: number[]; works?: string[];
   index: number; seed: number; job_id: string; status: QueueUnitStatus; work: string | null; error: string | null; error_text?: string;
   stage?: string | null; pct?: number | null; eta_s?: number | null; position?: number | null; cancelling?: boolean;
@@ -260,6 +261,7 @@ export type ZoneBoundarySettings = { expansion: number; blend: number; softness:
 export type TaskDuplicatePatch = { prompt?: string; settings?: Partial<ZoneBoundarySettings> };
 /** A task of the queue; a `broken` one has no recipe and no pictures, only the code and the words of what is wrong with its record. */
 export type QueueTask = {
+  grid?: unknown;
   batch_count?: number; batch_size?: number;
   id: string; status: QueueTaskStatus; count: number; units: QueueUnit[]; created_at?: number; stopping?: boolean; partial?: boolean;
   counts?: Record<string, number>; eta_s?: number | null;
