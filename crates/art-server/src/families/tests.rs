@@ -1123,6 +1123,7 @@ fn a_file_of_the_pinned_length_is_told_by_its_hash_once_it_was_read_whole() {
 #[test]
 fn a_local_encoder_must_match_the_slot_profile_and_width_before_it_can_replace_a_missing_file() {
     use serde_json::json;
+    let _language = crate::i18n::test_language("en");
     let root = tempfile::tempdir().unwrap();
     let local = root.path().join("models/image");
     std::fs::create_dir_all(&local).unwrap();

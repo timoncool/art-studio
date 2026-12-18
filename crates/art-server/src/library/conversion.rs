@@ -185,7 +185,7 @@ fn new_work_setting_and_mixed_thumbnails() {
         assert_eq!(image::load_from_memory(&one).unwrap().width(), 8);
         assert_eq!(lib.pixels(&work.id).unwrap().data[0], 7);
     }
-    assert!(!tmp.path().join("data/thumbs").exists());
+    assert!(!tmp.path().join("data/cache/thumbs").exists());
 }
 
 #[test]
@@ -230,6 +230,41 @@ fn mixed_rgba_exports_preserve_hidden_color_and_keep_metadata_optional() {
         let jpeg = lib.export_raster(&work.id, Format::Jpeg(95), false).unwrap();
         assert_eq!(image::load_from_memory(&jpeg).unwrap().color(), image::ColorType::Rgb8);
         assert_eq!(std::fs::read(path).unwrap(), before);
+    }
+}
+
+#[test]
+fn reviewed_copies_include_late_metadata_but_clean_copies_and_originals_do_not() {
+    use art_media::Format;
+    let root = tempfile::tempdir().unwrap();
+    let models = root.path().join("models");
+    crate::engines::selection::set_selection(&models, "image_metrics", "on").unwrap();
+    let lib = Library::new(root.path().join("data"));
+    for ext in ["jph", "jxl", "webp"] {
+        crate::engines::selection::set_selection(&models, "storage_format", ext).unwrap();
+        let work = lib.add(super::tests::new_work("evening", 7)).unwrap();
+        let path = lib.image(&work.id).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(!lib.has_visual_review(&work.id).unwrap());
+        lib.save_semantic_review(&work.id, "local".into(), 82, vec!["red maple".into()]).unwrap();
+        assert!(lib.has_visual_review(&work.id).unwrap());
+        for format in [Format::Webp, Format::Jph, Format::Jxl, Format::Png] {
+            let copy = lib.export_raster(&work.id, format, true).unwrap();
+            let mut temp = tempfile::tempfile().unwrap();
+            use std::io::{Seek, Write};
+            temp.write_all(&copy).unwrap();
+            temp.rewind().unwrap();
+            let (_, _, record) = files::read_managed(temp, &work.id).unwrap();
+            assert_eq!(record["metrics"]["semantic"]["score"], 82);
+            assert_eq!(record["metrics"]["semantic"]["tags"][0], "red maple");
+            assert_eq!(record["recipe"], work.recipe);
+            let clean = lib.export_raster(&work.id, format, false).unwrap();
+            assert!(!clean.windows(10).any(|v| v == b"art:recipe"));
+            assert!(!clean.windows(9).any(|v| v == b"red maple"));
+        }
+        assert_eq!(std::fs::read(path).unwrap(), before);
+        let (_, _, original) = art_media::read_master(std::io::Cursor::new(before), Some(&work.id)).unwrap();
+        assert!(original["metrics"]["semantic"].is_null());
     }
 }
 

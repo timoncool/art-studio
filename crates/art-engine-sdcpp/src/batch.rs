@@ -5,6 +5,14 @@ pub(super) fn unsupported(request: &Request) -> EngineError {
     EngineError::Unsupported { family: request.family.clone(), feature: "batch_size".into() }
 }
 
+fn requires_extended(family: &str) -> bool {
+    matches!(family, "krea2-turbo" | "ideogram4" | "ideogram4-6" | "minimax-h3-image")
+}
+
+pub(super) fn family_limit(commit: &str, family: &str) -> u32 {
+    if requires_extended(family) && !extended_image_batch(commit) { 1 } else { joint_batch_limit(commit) }
+}
+
 impl SdcppEngine {
     /// The host checks its installation record or delegates the options probe to a separate process.
     pub fn batch_probe(mut self, probe: BatchProbe) -> Self {
@@ -12,21 +20,21 @@ impl SdcppEngine {
         self
     }
 
-    pub(super) fn batch_available(&self) -> u32 {
+    pub(super) fn batch_available(&self, family: &str) -> u32 {
         if let Some(library) = locked(&self.library).as_ref() {
-            return joint_batch_limit(&library.commit());
+            return family_limit(&library.commit(), family);
         }
         let Some(probe) = &self.batch_probe else { return 1 };
-        self.runtimes().iter().find(|r| Self::present(r)).map_or(1, |runtime| probe(runtime))
+        self.runtimes().iter().find(|r| Self::present(r)).map_or(1, |runtime| probe(runtime, requires_extended(family)))
     }
 
     /// Only for the disposable worker. No model, callbacks or device enumeration.
-    pub fn probe_joint_batch(&self) -> Result<u32, EngineError> {
+    pub fn probe_joint_batch(&self, extended: bool) -> Result<u32, EngineError> {
         let runtimes = self.runtimes();
         let Some(runtime) = runtimes.iter().find(|r| Self::present(r)) else { return Ok(1) };
         let library = Library::load(&runtime.dir, &runtime.beside)?;
         let commit = library.commit();
-        if !joint_batch_revision(&commit) || self.protocol.is_some_and(|resolve| resolve(&commit).is_none()) {
+        if (extended && !extended_image_batch(&commit)) || !joint_batch_revision(&commit) || self.protocol.is_some_and(|resolve| resolve(&commit).is_none()) {
             return Ok(1);
         }
         let options = Options::image(&library)?;
@@ -38,7 +46,7 @@ impl SdcppEngine {
 }
 
 pub(super) fn eligible(request: &Request, sampler: Option<&str>) -> bool {
-    matches!(request.family.as_str(), "qwen-image-21" | "qwen-image-21-turbo" | "flux3-klein")
+    (requires_extended(&request.family) || matches!(request.family.as_str(), "qwen-image-21" | "qwen-image-21-turbo" | "flux3-klein"))
         && request.operation == Operation::Create && request.source.is_none() && request.mask.is_none()
         && request.references.is_empty() && request.control.is_empty() && request.region_conditions.is_empty()
         && request.sketch_hint.is_none() && request.exact_colour.is_none() && request.upscale.is_none()
@@ -145,7 +153,14 @@ mod tests {
             assert!(eligible(&request, Some("dpm++2m")));
             assert!(!eligible(&request, Some("euler_a")));
         }
-        for family in ["sd1-5", "custom-sdxl", "krea2-turbo", "flux3-klein-base"] {
+        for family in ["krea2-turbo", "ideogram4", "ideogram4-6", "minimax-h3-image"] {
+            request.family = family.into();
+            assert!(eligible(&request, Some("euler")));
+            assert_eq!(family_limit("862b312", family), 1);
+            assert_eq!(family_limit("3e73864", family), 64);
+            assert_eq!(family_limit("3e738640", family), 1);
+        }
+        for family in ["sd1-5", "custom-sdxl", "flux3-klein-base"] {
             request.family = family.into();
             assert!(!eligible(&request, Some("euler")));
         }

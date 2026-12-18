@@ -444,7 +444,9 @@ fn image_create_and_plan_expose_the_complete_recipe_and_forward_templates_and_em
     assert_eq!(plan_schema["required"], json!(["model"]));
 
     let properties = plan_schema["properties"].as_object().unwrap();
-    assert_eq!(properties.len(), 36);
+    assert_eq!(properties.len(), 37);
+    assert_eq!(properties["auto_batch"]["type"], "boolean");
+    assert_eq!(properties["auto_batch"]["default"], false);
     for (kind, names) in [
         ("string", &[
             "model", "prompt", "template", "negative_template", "variants", "negative", "operation", "seed_mode",
@@ -494,7 +496,7 @@ fn image_create_and_plan_expose_the_complete_recipe_and_forward_templates_and_em
 
     let args = json!({
         "model": "mock", "prompt": "ink drawing of a red kite", "template": "a {red|blue} kite",
-        "batch_count": 3, "batch_size": 2, "seed_mode": "random",
+        "batch_count": 3, "batch_size": 2, "auto_batch": true, "seed_mode": "random",
         "negative": "{blur}, color", "negative_template": r"{\{blur\}|grain}", "styles": ["ink"],
         "embeddings": [{ "asset": "embedding-id", "token": "<ink>" }],
     });

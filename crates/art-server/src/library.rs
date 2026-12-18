@@ -178,7 +178,7 @@ impl Library {
             metrics: if new.purpose.is_none() && settings["image_metrics"] == "on" {metrics::measure(&new.image, &new.prompt)} else {None},
             id: uuid::Uuid::new_v4().simple().to_string(),
             created_at: crate::platform::time::unix_seconds(),
-            file: self.next_file(&new.prompt, &new.image)?,
+            file: self.next_file(&new.prompt, &new.image, &settings)?,
             width: new.image.width,
             height: new.image.height,
             recipe: new.recipe,
@@ -202,11 +202,9 @@ impl Library {
     }
 
     /// The file a picture made now gets, relative to the works folder: today's folder, the next number, the prompt.
-    fn next_file(&self, prompt: &str, image: &Pixels) -> Result<String, LibraryError> {
+    fn next_file(&self, prompt: &str, image: &Pixels, settings: &serde_json::Value) -> Result<String, LibraryError> {
         let day = chrono::Local::now().format("%Y-%m-%d").to_string();
         let number = files::next_number(&self.works().join(&day))?;
-        let root = crate::app::models_root(self.data.parent().unwrap_or(&self.data));
-        let settings = crate::engines::selection::load_selection(&root);
         let ext = match settings["storage_format"].as_str() {
             Some("webp") if image.width.max(image.height)<=art_media::MAX_WEBP_SIDE => "webp",
             Some("jxl") if image.width.min(image.height)>=2 => "jxl",
@@ -232,7 +230,9 @@ impl Library {
         if !crate::platform::workspace::is_pid(&work.id) || index::file_of(conn, &work.id)?.is_some() {
             return Err(LibraryError::Io(format!("{}: not a new work id", work.id)));
         }
-        work.file = self.next_file(&work.prompt, &image)?;
+        let root = crate::app::models_root(self.data.parent().unwrap_or(&self.data));
+        let settings = crate::engines::selection::load_selection(&root);
+        work.file = self.next_file(&work.prompt, &image, &settings)?;
         work.width = image.width;
         work.height = image.height;
         work.negative_prompt()?;
@@ -266,12 +266,30 @@ impl Library {
         self.image_of(guard.as_ref().expect("opened above"), id)
     }
 
+    /// Only late image analysis lives outside the immutable original. A parameterized
+    /// copy includes it, but must never copy arbitrary fields from a companion file.
+    pub(crate) fn has_visual_review(&self, id: &str) -> Result<bool, LibraryError> {
+        let guard = self.index()?;
+        let conn = guard.as_ref().expect("opened above");
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM works WHERE id = ? AND visual_score IS NOT NULL)", [id], |r| r.get(0))
+            .map_err(index::failed)
+    }
+
     /// Keep the library master intact. PNG-only consumers and explicit downloads get their own bytes.
     pub(crate) fn export_raster(&self, id: &str, format: art_media::Format, params: bool) -> Result<Vec<u8>, LibraryError> {
         let path = self.image(id)?;
         let file = std::fs::File::open(&path).map_err(|e| io(&path,e))?;
-        let (pixels, text, metadata) = files::read_managed(file,id)?;
+        let (pixels, text, mut metadata) = files::read_managed(file,id)?;
         if params {
+            if self.has_visual_review(id)? {
+                let work = self.get(id)?.work;
+                if work.id != id || self.works().join(&work.file) != path || !metadata["metrics"].is_object() {
+                    return Err(LibraryError::Io("stale work metadata".into()));
+                }
+                let review = work.metrics.as_ref().and_then(|m| m.embedded_review())
+                    .ok_or_else(|| LibraryError::Io("missing visual review".into()))?;
+                metadata["metrics"]["semantic"] = review;
+            }
             art_media::encode(&pixels,format,Some(art_media::Recipe { parameters: &text,embedded: &metadata })).map_err(LibraryError::Image)
         } else {
             art_media::encode(&pixels,format,None).map_err(LibraryError::Image)
@@ -366,13 +384,13 @@ impl Library {
         })
     }
 
-    fn with_work_colors<T>(
+    fn with_work_colors<T, E: From<LibraryError>>(
         &self,
         query: &Query,
         with_facets: bool,
         duplicates: bool,
-        read: impl FnOnce(&Connection) -> Result<T, LibraryError>,
-    ) -> Result<Result<T, ColorIndexing>, LibraryError> {
+        read: impl FnOnce(&Connection) -> Result<T, E>,
+    ) -> Result<Result<T, ColorIndexing>, E> {
         let mut guard = self.index()?;
         let conn = guard.as_mut().expect("opened above");
         let active = query.color.is_some();
@@ -396,6 +414,21 @@ impl Library {
         self.list_ordered(query, SortOrder::Date, cursor, true)
     }
 
+    pub(crate) fn query_sorted(
+        &self,
+        query: &Query,
+        order: SortOrder,
+        cursor: Option<&str>,
+        with_facets: bool,
+    ) -> Result<Result<Page, ColorIndexing>, DatePagingError> {
+        self.with_work_colors(query, with_facets, false, |conn| {
+            let (works, next_cursor) = index::list_sorted(conn, query, order, cursor, false)?;
+            let facets = with_facets.then(|| index::facets(conn, query)).transpose()?;
+            Ok(Page { works, next: None, next_cursor: Some(next_cursor), facets })
+        })
+    }
+
+    #[cfg(test)]
     pub(crate) fn list_sorted(
         &self,
         query: &Query,
@@ -1139,7 +1172,7 @@ pub(crate) mod tests {
         let backup = Connection::open_with_flags(data.join(format!("{}.schema-3.bak", index::FILE)), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(backup.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 3);
         assert_eq!(backup.query_row("SELECT COUNT(*) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 2);
-        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 11);
+        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 12);
         assert_eq!(old.query_row("SELECT SUM(kept) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
         let legacy_digests: i64 = old.query_row("SELECT COUNT(exact_pixel_digest) FROM works", [], |row| row.get(0)).unwrap();
         assert_eq!(legacy_digests, 0);

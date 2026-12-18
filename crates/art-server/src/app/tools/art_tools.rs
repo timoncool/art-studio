@@ -35,6 +35,7 @@ fn recipe_properties() -> Value {
         "seed": { "type": "integer", "minimum": 0, "description": "absent asks for a new one; the pictures of one task take the seeds that follow it" },
         "count": { "type": "integer", "minimum": 1, "maximum": 64, "description": "how many serial passes, 1 by default; alias of batch_count" },
     });
+    properties["auto_batch"] = json!({"type":"boolean","default":false,"description":"With batch_size 1, use only measured faster passes fitting this GPU and dividing the requested count. Never mixes tasks."});
     properties["batch_count"] = json!({"type":"integer","minimum":1,"maximum":64,"description":"Serial groups, alias for count; never supply both. batch_count × batch_size must not exceed 64."});
     properties["batch_size"] = json!({"type":"integer","minimum":1,"maximum":64,"description":"Images per joint engine pass; requires batch support. No serial fallback."});
     properties["seed_mode"] = json!({"type":"string","enum":["random","up","locked"],"description":"Distinct reproducible draws, consecutive seeds, or one seed repeated across the series."});
@@ -190,7 +191,7 @@ fn vision_text_field() -> Value {
 fn recipe(args: &Value) -> Result<Value, String> {
     let mut recipe = Map::new();
     recipe.insert("model".into(), json!(text(args, "model")?));
-    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "batch_count", "batch_size", "seed_mode", "loopback_count", "guidance", "sampler", "scheduler", "variants", "template", "negative_template"] {
+    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "batch_count", "batch_size", "auto_batch", "seed_mode", "loopback_count", "guidance", "sampler", "scheduler", "variants", "template", "negative_template"] {
         if let Some(value) = args.get(key).filter(|value| !value.is_null()) {
             recipe.insert(key.into(), value.clone());
         }
@@ -289,7 +290,7 @@ pub(super) fn works_list_tool() -> Tool {
         schema: || object(json!({
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "page size, 60 by default" },
             "before": { "type": "integer", "description": "next value from the previous newest-first page" },
-            "sort": { "type": "string", "enum": ["random","detail","score"], "description": "seeded random order, descending detail or technical score; omit for newest first" },
+            "sort": { "type": "string", "enum": ["random","detail","score","visual_score"], "description": "seeded random order, descending detail, technical score or local visual review score (unrated last); omit for newest first" },
             "random_seed": { "type": "integer", "minimum": 0, "maximum": 4294967295u64, "description": "32-bit unsigned seed for sort=random; separate from the work's generation seed" },
             "cursor": { "type": "string", "description": "next_cursor from the previous random page, used with the same seed and filters" },
             "task": { "type": "string", "description": "works of this task id" },

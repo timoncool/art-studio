@@ -154,6 +154,9 @@ WebP is useful if you open library files in other apps. The generation recipe tr
 Export PNG for editors, lossless WebP, JPEG flattened on white without the recipe, or the unchanged original. Changing the default
 does not convert existing files. Select works in the library to export a ZIP or convert originals explicitly.
 
+The original retains its recipe. Later ratings and tags from the local assistant live in a separate file.
+Export PNG or WebP with parameters to include the review. To share without the recipe or tags, turn off parameters or choose JPEG.
+
 <details>
 <summary>Why HTJ2K? Compare two actual images</summary>
 

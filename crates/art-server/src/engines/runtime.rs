@@ -163,7 +163,7 @@ pub fn init_runtime_process() {
     crate::families::open(&root);
     let engine = super::registry::sdcpp(&root);
     if args.next().as_deref() == Some(std::ffi::OsStr::new(PROBE)) {
-        let supported = engine.probe_joint_batch().unwrap_or_else(|e| {
+        let supported = engine.probe_joint_batch(args.next().as_deref() == Some(std::ffi::OsStr::new("--extended"))).unwrap_or_else(|e| {
             tracing::warn!("Joint image options probe failed: {e}");
             1
         });
@@ -210,10 +210,10 @@ fn worker_command(root: &Path) -> io::Result<Command> {
 
 // A local library has no signed installation record. Do not load it in the shell,
 // share the rendering worker's pipe, or register the probe as the active GPU owner.
-pub(super) fn probe_joint_batch(root: &Path) -> u32 {
+pub(super) fn probe_joint_batch(root: &Path, extended: bool) -> u32 {
     if !ENABLED.load(Ordering::Acquire) { return 1; }
     let probe = || -> io::Result<u32> {
-        let mut child = worker_command(root)?.arg(PROBE)
+        let mut child = worker_command(root)?.arg(PROBE).args(extended.then_some("--extended"))
             .stdin(Stdio::null()).stdout(Stdio::null()).spawn()?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {

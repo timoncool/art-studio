@@ -2,6 +2,7 @@
 //! picture, so the queue can stop between pictures, let a change to a picture go ahead and resume. A unit runs
 //! on the model's engine through the one owner of the card and ends as a work of the library.
 
+mod auto_batch;
 mod preview;
 mod prompting;
 mod recipe;
@@ -202,6 +203,8 @@ pub(crate) struct Task {
     pub(crate) units: Vec<Unit>,
     pub(crate) batch_count: u32,
     pub(crate) batch_size: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) auto_batch: Option<auto_batch::Decision>,
     /// Ids of the styles whose negative part was left out: the model takes no negative prompt.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) negative_dropped: Vec<String>,
@@ -217,6 +220,8 @@ pub(crate) struct Unit {
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct Planned {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) auto_batch: Option<auto_batch::Decision>,
     pub(crate) recipe: Recipe,
     /// The plan, what stops it for lack of memory with the ways out, and the memory it was made against.
     #[serde(flatten)]
@@ -272,7 +277,7 @@ fn plan_recipe(asked: Recipe, library: &Library, engines: &Engines, assets: &Ass
     if comparison_cell {
         prompting::omit_ignored_negative(&mut prepared);
     }
-    let written = prompting::texts(&prepared, prompts, &seeds_of(&prepared.recipe))?;
+    let mut written = prompting::texts(&prepared, prompts, &seeds_of(&prepared.recipe))?;
     let request = recipe::planned(&prepared);
     let mut advised = if comparison_cell {
         engines.plan(&prepared.model.model, &request)
@@ -285,7 +290,8 @@ fn plan_recipe(asked: Recipe, library: &Library, engines: &Engines, assets: &Ass
         models::with_smaller_quant(&mut advised.problems, models::smaller_quant(engines, &prepared.model.family.id));
     }
     let negative_dropped = written.first().map(|launch| launch.negative_dropped.clone()).unwrap_or_default();
-    Ok(Planned { recipe: prepared.recipe, advised, loras: prepared.lora_notes, negative_dropped })
+    let auto_batch = auto_batch::resolve(engines, &mut prepared, &mut written);
+    Ok(Planned { auto_batch, recipe: prepared.recipe, advised, loras: prepared.lora_notes, negative_dropped })
 }
 
 fn kind_of(operation: Op) -> JobKind {
@@ -334,7 +340,7 @@ pub(crate) async fn withdraw(deps: &Deps, task: &Task) {
 
 async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first: bool, purpose: Option<&'static str>, grid: Option<String>, stored_repeat: bool) -> Result<Task, CreateError> {
     let (library, engines, assets, prompts) = (deps.library.clone(), deps.engines.clone(), deps.assets.clone(), deps.prompts.clone());
-    let (mut prepared, written, negative_dropped) = tokio::task::spawn_blocking(move || {
+    let (mut prepared, written, negative_dropped, auto_batch) = tokio::task::spawn_blocking(move || {
         let mut prepared = prepare(prompting::with_style_params(asked, &prompts)?, &library, &engines, &assets)?;
         if stored_repeat {
             prompting::omit_ignored_negative(&mut prepared);
@@ -351,7 +357,8 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
             prepared.recipe.template = prepared.recipe.template.as_deref().map(strip_comments);
             prepared.recipe.negative_template = prepared.recipe.negative_template.as_deref().map(strip_comments);
         }
-        Ok::<_, CreateError>((prepared, written, negative_dropped))
+        let auto_batch = auto_batch::resolve(&engines, &mut prepared, &mut written);
+        Ok::<_, CreateError>((prepared, written, negative_dropped, auto_batch))
     })
     .await
     .map_err(|error| CreateError::Queue(error.to_string()))??;
@@ -360,6 +367,7 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
     let first_seed = prepared.recipe.seed.expect("a prepared recipe has its seed");
     let count = prepared.recipe.unit_count();
     let mut batch = tasks::new_batch(&task, prepared.recipe.clone(), project.clone(), first || prepared.recipe.source.is_some(), first_seed, count);
+    batch.auto_batch = auto_batch.clone();
     batch.purpose = prepared.purpose.clone();
     batch.grid = grid;
     let ahead = batch.ahead;
@@ -384,7 +392,7 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
             }
         }
     }
-    Ok(Task { id: task, batch_count: count, batch_size: prepared.recipe.batch_size, recipe: prepared.recipe, units, negative_dropped })
+    Ok(Task { id: task, auto_batch, batch_count: count, batch_size: prepared.recipe.batch_size, recipe: prepared.recipe, units, negative_dropped })
 }
 
 pub(crate) fn stage_name(stage: Stage) -> &'static str {
@@ -524,6 +532,8 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     }
     let mut sink = UnitSink { progress, slot: slot.clone(), stage: None, batch_size: seeds.len() as u32, offset: offset as u32 };
     let planned = deps.engines.plan(&prepared.model.model, &request).map_err(|error| failed(engine_error(prepared, error)))?.plan;
+    let profile = (offset == 0 && deps.engines.batch_limit(&prepared.model.model.engine, &request) > 1)
+        .then(|| auto_batch::profile(&deps.engines, prepared)).flatten().map(|(profile, _)| profile);
     let (outputs, engine_version) = match deps.engines.run_group_with_build(&prepared.model.model, &request, &seeds[offset..], &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
         Ok(output) => output,
         Err(EngineError::Cancelled) => return Err(jobs::CANCELLED.to_string()),
@@ -568,6 +578,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         });
     }
     let pass = CompletedPass {
+        profile: profile.as_deref().filter(|_| outputs.len() == seeds.len()),
         deps, prepared, task, project, index, slot, loopback, record,
         cancel: &cancel, request: &request, engine_version: &engine_version, planned: &planned,
     };
@@ -610,6 +621,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
 }
 
 struct CompletedPass<'a> {
+    profile: Option<&'a str>,
     deps: &'a Deps,
     prepared: &'a Prepared,
     task: &'a str,
@@ -625,7 +637,7 @@ struct CompletedPass<'a> {
 }
 
 fn save_output(pass: &CompletedPass<'_>, member: u32, first: bool, mut output: art_engine_api::Output) -> Result<Value, String> {
-    let CompletedPass { deps, prepared, task, project, index, slot, loopback, record, cancel, request, engine_version, planned } = *pass;
+    let CompletedPass { profile, deps, prepared, task, project, index, slot, loopback, record, cancel, request, engine_version, planned } = *pass;
     let recipe = &prepared.recipe;
     let applied = first.then(|| output.settings.clone());
     if prepared.model.place == Place::Local {
@@ -677,7 +689,12 @@ fn save_output(pass: &CompletedPass<'_>, member: u32, first: bool, mut output: a
         .map_err(|error| failed(CreateError::Library(error)))?;
     if record { deps.tasks.defer_gif(task, member, slot, deps.library.clone(), work.id.clone()); }
     let mut answer = json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height });
-    if let Some(applied) = applied {
+    if let Some(mut applied) = applied {
+        // Per-pass evidence only. Neither partial batches nor shortened retries time a full pass.
+        if let Some(profile) = profile {
+            applied.insert("batch_profile".into(), json!(profile));
+            applied.insert("batch_size".into(), json!(recipe.batch_size));
+        }
         let run = Run {
             at: crate::platform::time::unix_seconds(),
             task: Some(task.to_string()),
@@ -782,6 +799,31 @@ mod tests {
         assert_eq!(task["units"][1]["seeds"],json!([7,7,7]));
     }
 
+    #[tokio::test]
+    async fn auto_batch_is_opt_in_never_changes_manual_groups_or_combines_different_prompts() {
+        let root = tempfile::tempdir().unwrap();
+        let (d,_) = joint_deps(root.path(),None);
+        d.jobs.set_paused(true).await;
+        for (size,reason) in [(1,"no_measurements"),(2,"manual")] {
+            let ask = recipe(json!({"model":"mock","prompt":"same","seed":7,"count":4,
+                "batch_size":size,"auto_batch":true,"width":64,"height":64,"steps":2}));
+            let plan = plan(ask.clone(),&d.library,&d.engines,&d.assets,&d.prompts).unwrap();
+            let task = submit(&d, ask).await.unwrap();
+            let view = task_view(&d,&task.id).await.unwrap();
+            assert_eq!(view["auto_batch"]["reason"],reason);
+            assert_eq!(view["auto_batch"],json!(plan.auto_batch));
+            assert_eq!(view["auto_batch"],json!(task.auto_batch));
+            assert_eq!((task.batch_count,task.batch_size),(4,size));
+            assert!(view["recipe"].get("auto_batch").is_none());
+            let repeated = tasks::repeat(&d,&task.id).await.unwrap();
+            assert!(repeated.auto_batch.is_none());
+            assert_eq!(repeated.units[3].seeds,task.units[3].seeds);
+        }
+        let variants = submit(&d,recipe(json!({"model":"mock","prompt":"{red|blue}","variants":"all",
+            "count":2,"auto_batch":true,"width":64,"height":64,"steps":2}))).await.unwrap();
+        assert_eq!(json!(variants.auto_batch)["reason"],"different_prompts");
+    }
+
     #[test]
     fn joint_preview_indexes_are_relative_to_the_original_pass_after_a_retry() {
         let previews = Previews::default();
@@ -827,6 +869,32 @@ mod tests {
             id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
         }));
         (d, runs)
+    }
+
+    #[tokio::test]
+    async fn joint_queue_matrix_keeps_every_member_in_order() {
+        for (count,size) in [(1,1),(1,4),(3,4),(1,16),(1,32),(1,64)] {
+            let root = tempfile::tempdir().unwrap();
+            let (d,runs) = joint_deps(root.path(),None);
+            let task = submit(&d,recipe(json!({"model":"mock","prompt":"matrix","seed":70,"batch_count":count,
+                "batch_size":size,"seed_mode":"up","width":64,"height":64,"steps":2}))).await.unwrap();
+            let jobs = finished(&d,&task).await;
+            assert_eq!(runs.lock().unwrap().len(), count);
+            assert!(jobs.iter().all(|job| job["status"] == "done"), "{count}×{size}: {jobs:?}");
+            let view = task_view(&d,&task.id).await.unwrap();
+            let mut works = std::collections::HashSet::new();
+            for group in 0..count {
+                let unit = &view["units"][group];
+                for member in 0..size {
+                    let seed = 70 + group * size + member;
+                    let id = unit["works"][member].as_str().unwrap();
+                    assert!(works.insert(id));
+                    assert_eq!(unit["seeds"][member],seed);
+                    assert_eq!(d.library.get(id).unwrap().work.origin.seed,seed as u64);
+                }
+            }
+            assert_eq!(works.len(),count * size);
+        }
     }
 
     #[tokio::test]
@@ -1609,8 +1677,13 @@ mod tests {
         let task = submit(&deps, recipe(json!({ "model": "mock", "prompt": "long", "width": 64, "height": 64, "steps": 4000, "count": 4 }))).await.unwrap();
         until_unit(&deps, &task.id, 0, "running").await;
         let mut events = deps.jobs.subscribe(&task.units[0].job_id).await.unwrap().rx;
+        use tokio::sync::broadcast::error::{RecvError, TryRecvError};
         let mut reached = loop {
-            let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv()).await.unwrap().unwrap();
+            let event = match tokio::time::timeout(std::time::Duration::from_secs(20), events.recv()).await.unwrap() {
+                Ok(event) => event,
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => panic!("job closed before sampling"),
+            };
             let step = event["step"].as_u64().unwrap_or(0);
             if event["type"] == "progress" && event["stage"] == "sampling" && step >= 1 {
                 break step;
@@ -1621,18 +1694,24 @@ mod tests {
         assert_eq!(stopped["units"][0]["cancelling"], true);
         // the flag was set when stop_task returned: the steps already queued in the channel were made before or
         // while the stop was told, and what comes after them is what the engine did after the stop
-        while let Ok(event) = events.try_recv() {
-            if event["type"] == "progress" {
-                reached = reached.max(event["step"].as_u64().unwrap_or(0));
+        // Lagged moves the cursor to the oldest retained event, not beyond the backlog.
+        let mut cancelled = loop {
+            match events.try_recv() {
+                Ok(event) if event["type"] == "progress" => reached = reached.max(event["step"].as_u64().unwrap_or(0)),
+                Ok(event) if event["type"] == "cancelled" => break true,
+                Ok(event) => panic!("unexpected event while draining: {event}"),
+                Err(TryRecvError::Lagged(_)) => continue,
+                Err(TryRecvError::Empty) => break false,
+                Err(TryRecvError::Closed) => panic!("job closed without cancellation"),
             }
-        }
+        };
         assert!(reached >= 1);
         let mut last = reached;
-        loop {
+        while !cancelled {
             let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv()).await.unwrap().unwrap();
             match event["type"].as_str().unwrap() {
                 "progress" => last = last.max(event["step"].as_u64().unwrap_or(0)),
-                "cancelled" => break,
+                "cancelled" => cancelled = true,
                 other => panic!("unexpected event {other}: {event}"),
             }
         }

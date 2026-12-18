@@ -39,6 +39,8 @@ pub(super) struct Batch {
     /// The comparison grid the task is a cell of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) grid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) auto_batch: Option<super::auto_batch::Decision>,
     pub(super) units: Vec<UnitRec>,
     /// Set when a restart could not read the library: interrupted units are not yet checked against the pictures
     /// already saved, so they are not continued until they are.
@@ -656,7 +658,7 @@ pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, p
     if ahead || one.recipe.source.is_some() {
         meta = meta.ahead();
     }
-    let slot = Arc::new(preview::Slot::default());
+    let slot = Arc::new(preview::Slot::for_pass(seeds.len(), prepared.recipe.unit_count() as usize));
     let (unit_deps, unit_task, unit_slot, unit_project) = (deps.clone(), task.to_string(), slot.clone(), project.map(str::to_string));
     let body: crate::jobs::JobFn = Box::new(move |progress| {
         if let Some(predecessor) = index.checked_sub(1).filter(|_| loopback) {
@@ -1149,7 +1151,7 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
     }
     let saved: usize = units.iter().filter_map(|row| row["works"].as_array()).map(Vec::len).sum();
     let total: usize = batch.units.iter().map(|unit| unit.group().len()).sum();
-    json!({
+    let mut view = json!({
         "id": batch.id,
         "created_at": batch.created_at,
         "status": status_of(&counts),
@@ -1163,7 +1165,9 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
         "recipe": batch.recipe.view(),
         "grid": batch.grid,
         "units": units,
-    })
+    });
+    if let Some(decision) = &batch.auto_batch { view["auto_batch"] = json!(decision); }
+    view
 }
 
 /// Writes a new task's record before any unit is queued: a unit whose record cannot be written is never run.
@@ -1177,7 +1181,7 @@ fn batch_of(id: &str, recipe: BatchRecipe, project: Option<String>, ahead: bool,
         BatchRecipe::Upscale(_) => vec![vec![first_seed]],
     };
     let units = groups.into_iter().enumerate().map(|(index, seeds)| UnitRec { index: index as u32, seed: seeds[0], seeds: if seeds.len() == 1 { Vec::new() } else { seeds }, works: Vec::new(), job_id: String::new(), state: "queued".into(), work: None, error: None }).collect();
-    Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, project, purpose: None, grid: None, units, unreconciled: false }
+    Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, project, purpose: None, grid: None, auto_batch: None, units, unreconciled: false }
 }
 
 #[test]
@@ -1202,6 +1206,53 @@ fn joint_locked_restart_matches_group_and_member_even_when_every_seed_is_the_sam
     assert_eq!(batch.units[0].works,ids[..2]);
     assert_eq!(batch.units[1].state,"interrupted");
     assert_eq!(batch.units[1].works,ids[2..]);
+}
+
+#[test]
+fn joint_recordings_are_distinct_and_reopen_for_all_sixty_four_members() {
+    use image::AnimationDecoder;
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    let library = Arc::new(Library::new(data.clone()));
+    let (tasks,_) = Tasks::open(&data,&library);
+    let recipe = serde_json::from_value(json!({"model":"mock","prompt":"64","batch_size":64,"seed_mode":"locked"})).unwrap();
+    tasks.create(new_batch("joint",recipe,None,false,7,1)).unwrap();
+    let slot = preview::Slot::for_pass(64,1);
+    for member in 0..64 {
+        slot.record(member,tasks.recording_limit("joint")/64);
+    }
+    for step in 0..3 {
+        for member in 0..64 {
+            let image = art_engine_api::Pixels::filled(8,8,4,(step*64+member) as u8);
+            slot.put_indexed(Some(member),image).unwrap();
+        }
+    }
+    let mut paths = Vec::new();
+    for member in 0..64 {
+        let mut input = crate::library::tests::new_work("joint",7);
+        input.task = Some("joint".into());
+        input.origin.settings.insert("batch_group".into(),json!(0));
+        input.origin.settings.insert("batch_index".into(),json!(member));
+        let work = library.add(input).unwrap();
+        paths.push(library.image(&work.id).unwrap().with_extension(format!("progress-{}.apng",work.id)));
+        tasks.defer_gif("joint",member,&slot,library.clone(),work.id);
+    }
+    assert!(paths.iter().all(|path| !path.exists()));
+    tasks.note(&UnitEnd {task:"joint".into(),index:Some(0),job_id:"one".into(),status:"done".into(),result:None,error_code:None});
+    for _ in 0..1000 {
+        if paths.iter().all(|path| path.exists()) { break; }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    for (member,path) in paths.iter().enumerate() {
+        let input = std::io::Cursor::new(std::fs::read(path).unwrap());
+        let frames = image::codecs::png::PngDecoder::new(input).unwrap().apng().unwrap().into_frames()
+            .map(|frame| frame.unwrap().buffer().get_pixel(0,0).0[3]).collect::<Vec<_>>();
+        assert_eq!(frames,[member as u8,64+member as u8,128+member as u8]);
+    }
+    let (reopened,_) = Tasks::open(&data,&library);
+    let batch = reopened.get("joint").unwrap();
+    assert_eq!(batch.units[0].state,"done");
+    assert_eq!(batch.units[0].works.len(),64);
 }
 
 #[test]
@@ -1317,6 +1368,7 @@ mod tests {
             project: None,
             purpose: None,
             grid: None,
+            auto_batch: None,
             units: vec![unit(0, "done"), unit(1, "error"), unit(2, "cancelled"), unit(3, "error"), unit(4, "interrupted")],
             unreconciled: false,
         };

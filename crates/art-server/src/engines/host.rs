@@ -1052,6 +1052,45 @@ impl Engines {
         self.run_phased_inner(model, request, cancel, sink, started).map(|(output, _)| output)
     }
 
+    /// Identify the actual adapter and runtime file, not the compiled-in pin (which can differ
+    /// from an installed or user-selected DLL). Never expose raw UUIDs or local paths to clients.
+    pub(crate) fn batch_environment(&self, engine: &str) -> Option<(String, u64)> {
+        use sha2::{Digest, Sha256};
+        use super::builds::Settings;
+        if engine != art_engine_sdcpp::ENGINE_ID { return None; }
+        let manifest = self.entry(engine)?.engine.describe();
+        let backend = manifest.usable_backend()?.id;
+        if !matches!(backend, art_engine_api::BackendId::Cuda12 | art_engine_api::BackendId::Cuda13) { return None; }
+        let machine = self.probe.now(true);
+        let card = machine.cards.first().filter(|card| card.live && !card.shared)?;
+        let nvml = nvml_wrapper::Nvml::init().ok()?;
+        let device = nvml.device_by_index(card.index).ok()?;
+        if let Some(bus) = super::hw::gpu_report().pci_bus_id {
+            if nvml.device_by_pci_bus_id(bus.as_str()).ok()?.index().ok()? != card.index { return None; }
+        } else if machine.cards.len() != 1 { return None; }
+        let rules = self.rules();
+        let budget = self.budget(&machine, &rules, self.freeable(&machine)).vram_bytes?;
+        let settings = Settings::load(&self.root).ok()?;
+        let lib = format!("{}stable-diffusion{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+        let own = settings.folders.get(engine).map(|own| (own.backend, PathBuf::from(&own.dir).join(&lib)));
+        let installed = own.filter(|(_, path)| path.is_file()).or_else(|| {
+            let catalog = crate::families::current();
+            registry::published_runtimes(&self.root, catalog.doc, &crate::families::platform(), &catalog.builds)
+                .into_iter().map(|runtime| (runtime.backend, runtime.dir.join(&lib))).find(|(_,path)| path.is_file())
+        })?;
+        if installed.0 != backend { return None; }
+        let mut digest = Sha256::new();
+        digest.update(serde_json::to_vec(&(backend, device.uuid().ok()?, (self.driver)()?, card.total, rules.mode)).ok()?);
+        let mut file = std::fs::File::open(installed.1).ok()?;
+        let mut buf = [0u8; 32768];
+        loop {
+            let n = std::io::Read::read(&mut file, &mut buf).ok()?;
+            if n == 0 { break; }
+            digest.update(&buf[..n]);
+        }
+        Some((digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect(), budget))
+    }
+
     pub(crate) fn batch_limit(&self, engine: &str, request: &Request) -> u32 {
         self.entry(engine).map_or(1, |entry| entry.engine.batch_limit(request))
     }

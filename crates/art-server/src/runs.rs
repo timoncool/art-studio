@@ -185,6 +185,12 @@ impl Runs {
         Some(((step_ms * steps as f64 + decode_ms) / 1000.0) as f32)
     }
 
+    /// Keep the lock only while filtering the bounded in-memory tail; no JSON summaries on the planning path.
+    pub(crate) fn batch_samples(&self, profile: &str) -> Vec<Run> {
+        self.held().iter().rev().filter(|run| run.settings.get("batch_profile").and_then(Value::as_str) == Some(profile))
+            .cloned().collect()
+    }
+
     /// The latest runs, oldest first, of one model or of all, and what they add up to by model, build and size.
     pub(crate) fn read(&self, model: Option<&str>, last: usize) -> Value {
         let lines = self.held();

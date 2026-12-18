@@ -114,6 +114,10 @@ pub(crate) struct NewWork {
 /// A work as a list shows it: the index row, with what the person marked.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub(crate) struct Summary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) score: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) visual_score: Option<u8>,
     pub(crate) n: i64,
     pub(crate) id: String,
     pub(crate) created_at: u64,

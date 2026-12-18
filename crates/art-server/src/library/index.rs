@@ -21,7 +21,7 @@ use super::search_expression::MATCH_MEMBERSHIP;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
 
-const SCHEMA: i32 = 11;
+const SCHEMA: i32 = 12;
 const COLOR_BATCH: usize = 32;
 const COLOR_DISCOVERY_BATCH: usize = 128;
 pub(super) const FILE: &str = "library.db";
@@ -294,6 +294,25 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
         }
         conn.execute_batch("CREATE INDEX IF NOT EXISTS works_score ON works(coalesce(score,-1) DESC, n DESC);").map_err(failed)?;
     }
+    if from < 12 {
+        let present: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('works') WHERE name='visual_score')", [], |row| row.get(0),
+        ).map_err(failed)?;
+        if !present {
+            conn.execute_batch("ALTER TABLE works ADD COLUMN visual_score INTEGER;").map_err(failed)?;
+        }
+        if from == 11 {
+            backfill_visual_scores(conn, works)?;
+        }
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS works_visual_score ON works(coalesce(visual_score,-1) DESC, n DESC);
+             CREATE TRIGGER IF NOT EXISTS color_work_review AFTER UPDATE OF kept, metric_tags ON works
+             WHEN (old.color_palette IS NULL OR new.color_palette IS NULL)
+                  AND (old.kept IS NOT new.kept OR old.metric_tags IS NOT new.metric_tags) BEGIN
+                 INSERT OR REPLACE INTO color_changes(n) VALUES (new.n);
+             END;",
+        ).map_err(failed)?;
+    }
     conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
     Ok(())
 }
@@ -313,6 +332,32 @@ fn create_text_index(conn: &Connection) -> Result<(), LibraryError> {
          CREATE INDEX works_disliked ON works(disliked);",
     )
     .map_err(failed)
+}
+
+// Schema 11 indexed the review tags but only the sidecar carried the visual score.
+fn backfill_visual_scores(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
+    let mut select = conn.prepare("SELECT id, file FROM works WHERE metric_tags IS NOT NULL").map_err(failed)?;
+    let mut update = conn.prepare("UPDATE works SET visual_score = ? WHERE id = ?").map_err(failed)?;
+    let mut rows = select.query([]).map_err(failed)?;
+    while let Some(row) = rows.next().map_err(failed)? {
+        let id: String = row.get(0).map_err(failed)?;
+        let file: String = row.get(1).map_err(failed)?;
+        if !Path::new(&file).components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+            tracing::warn!("[ERROR] skipping invalid work path while indexing visual score for {id}");
+            continue;
+        }
+        let sidecar = files::sidecar_of(&works.join(&file));
+        match files::read_sidecar(&sidecar) {
+            Ok(work) if work.id == id && work.file == file => {
+                if let Some(score) = work.metrics.as_ref().and_then(|m| m.visual_score()) {
+                    update.execute(params![score, id]).map_err(failed)?;
+                }
+            }
+            Ok(_) => tracing::warn!("[ERROR] mismatched visual score sidecar for {id}"),
+            Err(e) => tracing::warn!("[ERROR] visual score unavailable for {id}: {e}"),
+        }
+    }
+    Ok(())
 }
 
 fn backfill_recipe_search(conn: &Connection, works: &Path, rebuild_text: bool) -> Result<(), LibraryError> {
@@ -423,11 +468,11 @@ fn upsert_row(transaction: &Connection, work: &Work, exact_pixel_digest: Option<
     let palette = image.map(color_palette).transpose()?;
     let n: i64 = transaction.query_row(
         "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, parent, task, project, purpose,
-            recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest, color_palette, detail, score, metric_tags)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
+            recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest, color_palette, detail, score, metric_tags, visual_score)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
          ON CONFLICT(id) DO UPDATE SET created_at = ?2, file = ?3, width = ?4, height = ?5, prompt = ?6, operation = ?7,
             model = ?8, seed = ?9, parent = ?10, task = ?11, project = ?12, purpose = ?13,
-            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16, exact_pixel_digest = ?17, detail = ?19, score = ?20, metric_tags = ?21,
+            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16, exact_pixel_digest = ?17, detail = ?19, score = ?20, metric_tags = ?21, visual_score = ?22,
             color_palette = CASE WHEN ?18 IS NULL AND file = ?3 AND width = ?4 AND height = ?5 THEN color_palette ELSE ?18 END,
             color_error = CASE WHEN ?18 IS NULL AND file = ?3 AND width = ?4 AND height = ?5 THEN color_error END
          RETURNING n",
@@ -452,6 +497,7 @@ fn upsert_row(transaction: &Connection, work: &Work, exact_pixel_digest: Option<
             palette, work.metrics.as_ref().map(|m|m.detail),
             work.metrics.as_ref().and_then(|m|m.score),
             work.metrics.as_ref().map(|m| m.indexed_tags()),
+            work.metrics.as_ref().and_then(|m| m.visual_score()),
         ],
         |row| row.get(0),
     )
@@ -733,6 +779,7 @@ pub(crate) enum SortOrder {
     LastViewed = 6,
     Detail = 7,
     Score = 8,
+    VisualScore = 9,
 }
 
 impl SortOrder {
@@ -745,6 +792,7 @@ impl SortOrder {
             // Shift the unsigned area into signed order without overflowing an intermediate.
             Self::Size => "((width * (height >> 1) + ((width * (height & 1)) >> 1)) - 4611686018427387904) * 2 + (width & height & 1)",
             Self::Score => "coalesce(score,-1)",
+            Self::VisualScore => "coalesce(visual_score,-1)",
             Self::Detail => "coalesce(detail,-1)",
             Self::LastViewed => "coalesce(last_viewed_at, -1)",
         }
@@ -794,6 +842,7 @@ impl Cursor {
             }),
             4 => CursorKey::Sorted(SortOrder::Name, std::str::from_utf8(key).ok()?.to_owned().into()),
             5 => CursorKey::Sorted(SortOrder::Size, integer()?.into()),
+            9 => CursorKey::Sorted(SortOrder::VisualScore, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             8 => CursorKey::Sorted(SortOrder::Score, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             7 => CursorKey::Sorted(SortOrder::Detail, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             6 => CursorKey::Sorted(SortOrder::LastViewed, match integer()? {
@@ -1494,7 +1543,7 @@ pub(super) fn prompt_similarity_candidates(
 }
 
 const SUMMARY_COLUMNS: &str =
-    "n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose, kept";
+    "n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose, kept, score, visual_score";
 
 fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
     Ok(Summary {
@@ -1514,6 +1563,8 @@ fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
         disliked: row.get(13)?,
         purpose: row.get(14)?,
         kept: row.get(15)?,
+        score: row.get(16)?,
+        visual_score: row.get(17)?,
     })
 }
 

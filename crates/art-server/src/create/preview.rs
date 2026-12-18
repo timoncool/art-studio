@@ -9,9 +9,12 @@ use serde::Serialize;
 
 const MAX_FRAMES: usize = 16;
 const MAX_RAW_BYTES: usize = 32 * 1024 * 1024;
+const BATCH_RAW_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Default)]
 pub(crate) struct Slot {
+    members: usize,
+    total: usize,
     retained: Mutex<Retained>,
 }
 
@@ -44,6 +47,31 @@ use animation::Recording;
 pub(super) use animation::Pending;
 
 impl Slot {
+    pub(super) fn for_pass(members: usize, passes: usize) -> Self {
+        Self { members, total: members * passes, ..Self::default() }
+    }
+
+    // Large series share a fixed recording budget. Bound the raw geometry before retaining it
+    // so every member can keep at least its first and last step. Ordinary 512² RGBA stays intact.
+    fn bounded(&self, image: Pixels) -> Pixels {
+        if self.total <= 1 { return image; }
+        let limit = (BATCH_RAW_BYTES / self.total).min(MAX_RAW_BYTES);
+        if image.data.len() <= limit { return image; }
+        let mut step = 2;
+        while (image.width.div_ceil(step) as usize) * (image.height.div_ceil(step) as usize) * image.channels as usize > limit {
+            step *= 2;
+        }
+        let (width, height) = (image.width.div_ceil(step), image.height.div_ceil(step));
+        let mut data = Vec::with_capacity(width as usize * height as usize * image.channels as usize);
+        for y in 0..height {
+            for x in 0..width {
+                data.extend_from_slice(image.pixel(x * step, y * step));
+            }
+        }
+        tracing::debug!(width, height, "Scaled a large preview to fit the series recording budget");
+        Pixels { width, height, channels: image.channels, data }
+    }
+
     pub(super) fn latest_number(&self) -> u32 {
         self.retained
             .lock()
@@ -85,7 +113,7 @@ impl Slot {
             tracing::warn!(?image, "Unexpected engine preview layout");
             return None;
         }
-        let Pixels { width, height, channels, data } = image;
+        let Pixels { width, height, channels, data } = self.bounded(image);
         let size = data.len();
         if size > MAX_RAW_BYTES {
             tracing::warn!(width, height, channels, "Engine preview exceeds the live frame budget");
@@ -101,12 +129,18 @@ impl Slot {
             tracing::warn!("[ERROR] the preview frame sequence is exhausted");
             return None;
         };
-        while retained.frames.len() >= MAX_FRAMES || retained.bytes + data.len() > MAX_RAW_BYTES {
-            let oldest = retained
-                .frames
-                .pop_front()
-                .expect("admissible frame fits an empty slot");
-            retained.bytes -= oldest.data.len();
+        let raw_limit = if self.members > 1 { BATCH_RAW_BYTES } else { MAX_RAW_BYTES };
+        while retained.frames.len() >= MAX_FRAMES.max(2 * self.members) || retained.bytes + data.len() > raw_limit {
+            // Keep one current frame per tile even when callbacks are out of order or a step
+            // skipped one tile. Prefer an obsolete frame over the only preview of another tile.
+            let index = if self.members > 1 {
+                retained.frames.iter().enumerate().position(|(at, old)| {
+                    old.info.batch_index == batch_index || retained.frames.iter().skip(at+1)
+                        .any(|new| new.info.batch_index == old.info.batch_index)
+                }).unwrap_or(0)
+            } else { 0 };
+            let old = retained.frames.remove(index).expect("admissible frame fits an empty slot");
+            retained.bytes -= old.data.len();
         }
         retained.last_number = number;
         retained.bytes += data.len();
@@ -234,6 +268,31 @@ mod tests {
         assert!(previews.jpeg("j1", Some(2)).is_none());
         assert!(previews.frames("j1").is_none());
         assert!(previews.frames("other").is_none());
+    }
+
+    #[test]
+    fn joint_preview_retains_all_members_after_reordered_and_missing_frames() {
+        for n in [16,32,64] {
+            let slot = Slot::for_pass(n, 1);
+            for iteration in 0..4 {
+                for i in (0..n).rev().filter(|i| iteration == 0 || *i != n - 1) {
+                    let channels = [1,3,4][i % 3];
+                    slot.put_indexed(Some(i as u32), Pixels::filled(16,16,channels,i as u8)).unwrap();
+                }
+            }
+            for i in 0..n {
+                let number = slot.frames().into_iter().rev().find(|f| f.batch_index == Some(i as u32)).unwrap().number;
+                let frame = slot.raw(Some(number)).unwrap();
+                assert_eq!(frame.data[0], i as u8);
+                assert_eq!(frame.channels,[1,3,4][i % 3]);
+            }
+        }
+        let slot = Slot::for_pass(64,1);
+        let mut large = Pixels::filled(1024,1024,4,4);
+        large.data[3] = 99;
+        slot.put_indexed(Some(5), large).unwrap();
+        let saved = slot.raw(None).unwrap();
+        assert_eq!((saved.info.width,saved.info.height,saved.channels,saved.data[3]),(512,512,4,99));
     }
 
     #[test]

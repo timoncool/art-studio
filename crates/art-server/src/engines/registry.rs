@@ -61,15 +61,15 @@ pub(super) fn sdcpp(root: &Path) -> art_engine_sdcpp::SdcppEngine {
     let recipes = move || catalogue_recipes(&home);
     let models_root = crate::app::models_root(root);
     let data = root.to_path_buf();
-    let local_batch = std::sync::OnceLock::new();
+    let local_batch = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
     art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).recipes(Arc::new(recipes))
         .protocol_for(super::compat::protocol_for)
         .preview_settings(Arc::new(move || super::selection::preview_settings(&models_root)))
         .permits_recipe(|family, commit| permits_recipe(crate::families::doc(), family, commit))
-        .batch_probe(Arc::new(move |runtime| {
+        .batch_probe(Arc::new(move |runtime, extended| {
             if Some(&runtime.dir) == local_dir.as_ref() {
                 // A change of the user's engine folder takes effect at the next restart.
-                return *local_batch.get_or_init(|| super::runtime::probe_joint_batch(&data));
+                return *local_batch[extended as usize].get_or_init(|| super::runtime::probe_joint_batch(&data, extended));
             }
             let Ok(settings) = Settings::load(&data) else { return 1 };
             let catalogue = crate::families::current();
@@ -79,6 +79,7 @@ pub(super) fn sdcpp(root: &Path) -> art_engine_sdcpp::SdcppEngine {
                     .is_ok_and(|(dir, _)| dir == runtime.dir))
                 .filter_map(|build| builds::installed_commit(&data, build.component, &settings))
                 .filter(|commit| super::compat::is_accepted(commit))
+                .filter(|commit| !extended || art_engine_sdcpp::extended_image_batch(commit))
                 .map(|commit| art_engine_sdcpp::joint_batch_limit(&commit)).next().unwrap_or(1)
         }))
 }
@@ -249,7 +250,8 @@ mod tests {
         settings.save(root.path()).unwrap();
         for supported in [false, true] {
             let expected = local.clone();
-            let engine = sdcpp(root.path()).batch_probe(Arc::new(move |runtime| {
+            let engine = sdcpp(root.path()).batch_probe(Arc::new(move |runtime, extended| {
+                if extended { return 1; }
                 assert_eq!(runtime.dir, expected);
                 assert_eq!(runtime.backend, BackendId::Cuda13);
                 if supported { 64 } else { 1 }

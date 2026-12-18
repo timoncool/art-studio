@@ -24,6 +24,14 @@ struct Semantic {
 }
 
 impl Metrics {
+    pub(super) fn embedded_review(&self) -> Option<serde_json::Value> {
+        self.semantic.as_ref().map(|review| serde_json::json!(review))
+    }
+
+    pub(super) fn visual_score(&self) -> Option<u8> {
+        self.semantic.as_ref().map(|s| s.score).filter(|&s| s <= 100)
+    }
+
     pub(super) fn indexed_tags(&self) -> String {
         let mut tags = self.tags.clone();
         if let Some(review) = &self.semantic { tags.extend(review.tags.iter().cloned()); }
@@ -62,7 +70,7 @@ impl Library {
         row["metrics"]["semantic"] = serde_json::json!(metrics.semantic);
         let bytes = serde_json::to_vec_pretty(&row).map_err(|err| io(&path, err))?;
         let tx = conn.unchecked_transaction().map_err(index::failed)?;
-        tx.execute("UPDATE works SET metric_tags = ? WHERE id = ?", rusqlite::params![metrics.indexed_tags(), id]).map_err(index::failed)?;
+        tx.execute("UPDATE works SET metric_tags = ?, visual_score = ? WHERE id = ?", rusqlite::params![metrics.indexed_tags(), score, id]).map_err(index::failed)?;
         crate::platform::fs::write_atomic(&path, &bytes).map_err(LibraryError::Io)?;
         if let Err(err) = tx.commit() {
             crate::platform::fs::write_atomic(&path, &original).map_err(LibraryError::Io)?;
@@ -263,6 +271,57 @@ fn score_ties_and_unrated_items_page_once_even_after_reopening() {
     let last = library.list_sorted(&tagged, SortOrder::Score, Some(&cursor)).unwrap();
     assert_eq!(last.works.len(), 1);
     assert_eq!(last.works[0].id, rated[0]);
+}
+
+#[test]
+fn visual_scores_survive_schema_eleven_and_page_without_mixing_in_technical_scores() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    let lib = Library::new(data.clone());
+    crate::engines::selection::set_selection(&root.path().join("models"), "image_metrics", "on").unwrap();
+    let mut ids = Vec::new();
+    for (i, score) in [Some(0), Some(91), Some(91), None].into_iter().enumerate() {
+        let mut input = super::tests::new_work("winter", i as u64);
+        input.image = Pixels::filled(16, 16, 3, 23);
+        let work = lib.add(input).unwrap();
+        if let Some(score) = score {
+            lib.save_semantic_review(&work.id, "local".into(), score, vec!["Snow".into()]).unwrap();
+        }
+        ids.push(work.id);
+    }
+    let query = Query { limit: 2, ..Default::default() };
+    let first = lib.query_sorted(&query, SortOrder::VisualScore, None, false).unwrap().unwrap();
+    assert!(first.facets.is_none());
+    assert_eq!(first.works[0].id, ids[2]);
+    assert_eq!(first.works[0].visual_score, Some(91));
+    assert_eq!(first.works[0].score, Some(0));
+    assert_eq!(first.works[1].id, ids[1]);
+    let cursor = first.next_cursor.flatten().unwrap();
+    {
+        let guard = lib.index().unwrap();
+        guard.as_ref().unwrap().execute_batch(
+            "DROP INDEX works_visual_score; DROP TRIGGER color_work_review;
+             ALTER TABLE works DROP COLUMN visual_score; PRAGMA user_version=11;",
+        ).unwrap();
+    }
+    drop(lib);
+    let reopened = Library::new(data);
+    let page = reopened.query_sorted(&query, SortOrder::VisualScore, Some(&cursor), true).unwrap().unwrap();
+    assert!(page.facets.is_some());
+    assert_eq!(page.works[0].id, ids[0]);
+    assert_eq!(page.works[0].visual_score, Some(0));
+    assert_eq!(page.works[1].id, ids[3]);
+    assert_eq!(page.works[1].visual_score, None);
+    assert_eq!(page.next_cursor, Some(None));
+    assert!(reopened.query_sorted(&query, SortOrder::Score, Some(&cursor), false).is_err());
+    let tagged = Query {
+        color: Some(ColorFilter { rgb: [23; 3], distance: 1 }),
+        metric_tag: Some("snow".into()),
+        limit: 4,
+        ..Default::default()
+    };
+    let page = reopened.query_sorted(&tagged, SortOrder::VisualScore, None, false).unwrap().unwrap();
+    assert_eq!(page.works.iter().map(|row| row.visual_score).collect::<Vec<_>>(), [Some(91), Some(91), Some(0)]);
 }
 
 #[test]

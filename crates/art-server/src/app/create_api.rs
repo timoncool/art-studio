@@ -506,26 +506,42 @@ fn works_page_query(asked: &[(String, String)]) -> Result<(library::Query, bool,
                 RandomPagingError::Library(error) => Fail::of(lost(error)),
             })?)
         }
-        Some(_) => return Err(bad_works_parameter("sort", "random")),
+        Some(_) => return Err(bad_works_parameter("sort", "random, detail, score or visual_score")),
     };
     Ok((query, with_facets, random))
 }
 
 pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<Vec<(String, String)>>) -> Response {
-    if asked.iter().any(|(k,v)|k=="sort" && (v=="detail" || v=="score")){
-        let order = match single_works_parameter(&asked,"sort") {Ok(o)=>o,Err(e)=>return e.into_response()};
-        let sort = if order == Some("score") { library::SortOrder::Score } else { library::SortOrder::Detail };
-        if asked.iter().any(|(k,_)|k=="random_seed"||k=="before"){return bad_works_parameter("sort","detail or score with cursor only").into_response();}
-        let cursor=match single_works_parameter(&asked,"cursor"){Ok(v)=>v.map(str::to_owned),Err(e)=>return e.into_response()};
-        let clean:Vec<_>=asked.into_iter().filter(|(k,_)|k!="sort"&&k!="cursor").collect();
-        let (query,facets)=match works_query(&clean){Ok(q)=>q,Err(e)=>return e.into_response()};
-        let lib=state.library.clone();
-        return match joined(tokio::task::spawn_blocking(move||lib.list_sorted(&query,sort,cursor.as_deref())).await){
-            Ok(Ok(mut page))=>{if !facets {page.facets=None;} Json(page).into_response()},
-            Ok(Err(library::DatePagingError::Library(e)))=>lost(e),
-            Ok(Err(_))=>bad_works_parameter("cursor","matching sort cursor for this query").into_response(),
-            Err(resp)=>resp
+    if asked.iter().any(|(key, value)| key == "sort" && matches!(value.as_str(), "detail" | "score" | "visual_score")) {
+        let order = match single_works_parameter(&asked, "sort") {
+            Ok(Some("detail")) => library::SortOrder::Detail,
+            Ok(Some("score")) => library::SortOrder::Score,
+            Ok(Some("visual_score")) => library::SortOrder::VisualScore,
+            Err(e) => return e.into_response(),
+            _ => return bad_works_parameter("sort", "detail, score or visual_score").into_response(),
+        };
+        if asked.iter().any(|(key, _)| key == "random_seed" || key == "before") {
+            return bad_works_parameter("sort", "detail, score or visual_score with cursor only").into_response();
         }
+        let cursor = match single_works_parameter(&asked, "cursor") {
+            Ok(value) => value.map(str::to_owned),
+            Err(e) => return e.into_response(),
+        };
+        let clean: Vec<_> = asked.into_iter().filter(|(key, _)| key != "sort" && key != "cursor").collect();
+        let (query, facets) = match works_color_query(&clean) {
+            Ok(q) => q,
+            Err(e) => return e.into_response(),
+        };
+        let library = state.library.clone();
+        return match joined(tokio::task::spawn_blocking(move || {
+            library.query_sorted(&query, order, cursor.as_deref(), facets)
+        }).await) {
+            Ok(Ok(Ok(page))) => Json(page).into_response(),
+            Ok(Ok(Err(indexing))) => color_index_response(indexing),
+            Ok(Err(library::DatePagingError::Library(e))) => lost(e),
+            Ok(Err(_)) => bad_works_parameter("cursor", "matching sort cursor for this query").into_response(),
+            Err(resp) => resp,
+        };
     }
     let (query, with_facets, random) = match works_page_query(&asked) {
         Ok(query) => query,
@@ -615,6 +631,9 @@ pub(super) async fn work_file(
 ) -> Response {
     let library = state.library.clone();
     if asked.original == Some(true) {
+        if asked.with_params == Some(false) || asked.format.is_some() {
+            return bad_works_parameter("original", "an unmodified original without conversion or metadata removal").into_response();
+        }
         return match joined(tokio::task::spawn_blocking(move || library.image(&id)).await) {
             Ok(Ok(path)) => serve_file_range(&path,request,path.file_name().map(|v|v.to_string_lossy().into_owned())).await,
             Ok(Err(error)) => lost(error), Err(response)=>response,
@@ -629,12 +648,15 @@ pub(super) async fn work_file(
             DownloadFormat::Jxl => (Format::Jxl,"image/jxl","jxl"),
             DownloadFormat::Jpg => (Format::Jpeg(asked.quality.unwrap_or(95).clamp(1,100)),"image/jpeg","jpg"),
         };
+        if matches!(format, DownloadFormat::Jpg) && asked.with_params == Some(true) {
+            return bad_works_parameter("with_params", "false for JPEG").into_response();
+        }
         let params = !matches!(format, DownloadFormat::Jpg) && asked.with_params.unwrap_or(true);
         let name = format!("{}.{}",id,ext);
         enum Download { Original(std::path::PathBuf), Copy(Vec<u8>) }
         return match joined(tokio::task::spawn_blocking(move || {
             let path = library.image(&id)?;
-            if params && path.extension().is_some_and(|actual|actual==ext) {
+            if params && path.extension().is_some_and(|actual|actual==ext) && !library.has_visual_review(&id)? {
                 Ok::<_,LibraryError>(Download::Original(path))
             } else {
                 library.export_raster(&id,kind,params).map(Download::Copy)
@@ -1133,7 +1155,9 @@ mod library_tests {
             assert_eq!(axum::body::to_bytes(recorded.into_body(), 64 * 1024).await.unwrap().as_ref(), original.as_slice());
         }
         assert_eq!(std::fs::read(path).unwrap(), original);
-        assert_eq!(get(format!("{url}?with_params=maybe")).await.unwrap().status(), StatusCode::BAD_REQUEST);
+        for query in ["with_params=maybe", "original=true&with_params=false", "original=true&format=jpg", "format=jpg&with_params=true"] {
+            assert_eq!(get(format!("{url}?{query}")).await.unwrap().status(), StatusCode::BAD_REQUEST);
+        }
         assert_eq!(get("/works/unknown/file?with_params=false".into()).await.unwrap().status(), StatusCode::NOT_FOUND);
     }
 
@@ -1282,6 +1306,13 @@ mod library_tests {
                 (status, serde_json::from_slice::<Value>(&body).unwrap())
             }
         };
+        let (status, page) = get("/works?sort=visual_score&limit=1").await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert!(page["next_cursor"].is_string());
+        assert!(page.get("facets").is_none());
+        assert_eq!(get("/works?sort=visual_score&facets=1").await.1["facets"]["total"], 3);
+        assert_eq!(get("/works?sort=visual_score&sort=score").await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(get("/works?sort=visual_score&before=2").await.0, StatusCode::BAD_REQUEST);
         let (status, answer) = get("/works?q=cat+dog&model=unused&model=mock,another&facets=1").await;
         assert_eq!(status, StatusCode::OK, "{answer}");
         let works = answer["works"].as_array().unwrap();

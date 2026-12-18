@@ -105,6 +105,9 @@ pub(crate) struct Recipe {
     pub(crate) count: u32,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub(crate) batch_size: u32,
+    /// Submission preference only. The resolved recipe stores concrete group dimensions instead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) auto_batch: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) seed_mode: Option<SeedMode>,
     #[serde(default = "one", skip_serializing_if = "is_one")]

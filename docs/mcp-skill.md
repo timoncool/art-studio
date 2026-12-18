@@ -61,7 +61,9 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
     provider. Check `assistant_status` for `semantic_review_ready`. A completed background review is in
     `work_get` under `metrics.semantic` (model, tags and a separate 0–100 visual score).
   - `works_list` accepts `metric_tag` (dark, bright, monochrome, colorful, or a semantic tag), `prompt_tag` (exact prompt phrase),
-    or `sort=score` (technical contrast score, unscored last; use next_cursor for continuation).
+    or `sort=score` (technical contrast) and `sort=visual_score` (local visual review). Scores are independent;
+    both sort high to low, newest indexed first on ties, with unscored works last. Continue with `next_cursor`
+    and the same sort and filters. Each scored row includes `score` and/or `visual_score` when available.
     Set `kept`, `favorite` and `disliked` all false to list unreviewed works. A mark never deletes a file.
   - `works_list` searches the prompt and negative prompt with `q`: all words must match, and the last word can
     be a prefix. Filter with `model` or `operation` (each accepts an array or comma-separated values and matches
