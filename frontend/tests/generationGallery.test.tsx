@@ -5,6 +5,7 @@ import { art, type IndexedWork } from "../src/lib/art";
 import { useCreate } from "../src/components/create/createStore";
 import { useFeed } from "../src/components/create/feedStore";
 import { fromWorks, shownOf } from "../src/components/create/taskViews";
+import GenerationGallery from "../src/components/create/GenerationGallery";
 import { useGalleryPeek } from "../src/components/create/GalleryPeek";
 import { openGalleryWork } from "../src/components/create/openGalleryWork";
 import "../src/lib/i18n";
@@ -27,6 +28,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("restores density and navigates between rows, the last tile and the search field", async () => {
+  const key = "art-studio:quick-gallery-columns";
+  localStorage.setItem(key, "2");
+  vi.spyOn(art, "works").mockResolvedValue({ works: [4, 3, 2, 1].map(picture), next: null,
+    facets: { total: 4, model: [], operation: [], project: [], favorite: [], disliked: [] } });
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<GenerationGallery projectId={null} tasks={[]} />));
+    const tiles = host.querySelectorAll<HTMLButtonElement>(".cr-tile-image");
+    expect(tiles).toHaveLength(4);
+    expect(host.querySelector<HTMLInputElement>(".cr-density input")?.value).toBe("2");
+    act(() => tiles[0].focus());
+    const press = (key: string) => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
+    press("ArrowDown");
+    expect(document.activeElement).toBe(tiles[2]);
+    press("End");
+    expect(document.activeElement).toBe(tiles[3]);
+    press("Home");
+    press("ArrowUp");
+    expect(document.activeElement).toBe(host.querySelector("input"));
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    localStorage.removeItem(key);
+  }
+});
+
 it("loads neighbors from every page and preserves the draft and the clicked picture", async () => {
   vi.spyOn(art, "works").mockResolvedValueOnce({ works: [picture(3), picture(2)], next: 2 })
     .mockResolvedValueOnce({ works: [picture(1)], next: null });
@@ -35,6 +65,14 @@ it("loads neighbors from every page and preserves the draft and the clicked pict
   expect(state.prompt).toBe("new draft");
   expect(shownOf(state).unit?.work).toBe("w2");
   expect(shownOf(state).task?.units.map(u => u.work)).toEqual(["w1", "w2", "w3"]);
+});
+
+it("opens the chosen picture in its own series rather than the previously selected series", async () => {
+  const other = { ...picture(4), task: "other" };
+  useCreate.setState({ tasks: fromWorks([picture(2), other]), viewingCompare: true });
+  vi.spyOn(art, "works").mockResolvedValueOnce({ works: [other], next: null });
+  await openGalleryWork(other, true);
+  expect(useCreate.getState()).toMatchObject({ activeTask: "other", viewing: "w4", viewingCompare: false, prompt: "new draft" });
 });
 
 it("reports a failed series lookup without clearing the selected picture", async () => {

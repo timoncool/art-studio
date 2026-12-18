@@ -12,11 +12,11 @@ export type Floatable = {
 };
 
 // Keep the panel inside the visible window: a broken saved pos (for example x=innerWidth-360 at innerWidth=0) or a shrunk window must not hide it.
-function clampPos(p: { x: number; y: number }): { x: number; y: number } {
+function clampPos(p: { x: number; y: number }, settings = false): { x: number; y: number } {
   const vw = (window.innerWidth || 1280) / pageZoom();
   const vh = (window.innerHeight || 800) / pageZoom();
-  const x = Math.round(Math.max(4, Math.min(vw - 60, Number.isFinite(p.x) ? p.x : vw - 360)));
-  const y = Math.round(Math.max(4, Math.min(vh - 40, Number.isFinite(p.y) ? p.y : 64)));
+  const x = Math.round(Math.max(4, Math.min(vw - (settings ? 288 : 60), Number.isFinite(p.x) ? p.x : vw - 360)));
+  const y = Math.round(Math.max(4, Math.min(vh - (settings ? 184 : 40), Number.isFinite(p.y) ? p.y : 64)));
   return { x, y };
 }
 
@@ -54,7 +54,7 @@ export function useFloatable(
   const off = useRef({ x: 0, y: 0 });
   const floating = geometry ? geometry.placement === "floating" : ownFloating;
   const raw = { x: geometry?.x ?? initial.x, y: geometry?.y ?? initial.y };
-  const pos = geometry ? clampPos(raw) : ownPos;
+  const pos = geometry ? clampPos(raw, key === "create.settings") : ownPos;
   const isControlled = controlled !== undefined;
 
   useEffect(() => {
@@ -69,10 +69,10 @@ export function useFloatable(
       else setPos((p) => clampPos(p));
     };
     window.addEventListener("resize", onResize);
-    if (isControlled) window.addEventListener(UI_SCALE_EVENT, onResize);
+    window.addEventListener(UI_SCALE_EVENT, onResize);
     return () => {
       window.removeEventListener("resize", onResize);
-      if (isControlled) window.removeEventListener(UI_SCALE_EVENT, onResize);
+      window.removeEventListener(UI_SCALE_EVENT, onResize);
     };
   }, [isControlled]);
 

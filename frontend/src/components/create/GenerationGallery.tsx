@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Maximize, ImagePlus, Star, Download } from "lucide-react";
-import { art } from "../../lib/art";
-import { defaultWorkFormat, exportUrl } from "../../lib/workExport";
 import { useGalleryPeek } from "./GalleryPeek";
 import { shownOf } from "./taskViews";
 import { HoverPicture } from "../library/LibraryGrid";
@@ -16,6 +14,13 @@ import { createWorksSearch } from "./search/searchStore";
 import { SearchField } from "./search/SearchBar";
 import { SearchFeedback, SearchMore } from "./search/SearchResults";
 
+const TILE_COLUMNS = "art-studio:quick-gallery-columns";
+
+function initialColumns() {
+  const value = Number(localStorage.getItem(TILE_COLUMNS));
+  return Number.isInteger(value) && value >= 2 && value <= 5 ? value : 3;
+}
+
 const useGallery = createWorksSearch({
   alwaysOpen: true,
   onPage: (works, generation) => useCreate.getState().knowMarks(works, generation),
@@ -25,7 +30,23 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const { events, preview } = useGalleryPeek();
-  const [columns, setColumns] = useState(3);
+  const [columns, setColumns] = useState(initialColumns);
+  const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (!(target instanceof HTMLButtonElement) || !target.classList.contains("cr-tile-image") ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const tiles = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".cr-tile-image"));
+    const index = tiles.indexOf(target);
+    const next = new Map([
+      ["ArrowLeft", index - 1], ["ArrowRight", index + 1], ["ArrowUp", index - columns], ["ArrowDown", index + columns],
+      ["Home", 0], ["End", tiles.length - 1],
+    ]).get(event.key);
+    if (next === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (next < 0 && event.key === "ArrowUp") input.current?.focus();
+    else tiles[next]?.focus();
+  };
   const found = useGallery(s => s.found);
   const phase = useGallery(s => s.phase);
   const hidden = useFeed(s => s.hidden);
@@ -43,7 +64,10 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
     <SearchField store={useGallery} inputRef={input} />
     <label className="cr-density">
       <input type="range" min={2} max={5} value={columns} aria-label={t("library.gallery.size")}
-        onChange={event => setColumns(Number(event.target.value))} />
+        onChange={event => {
+          setColumns(Number(event.target.value));
+          localStorage.setItem(TILE_COLUMNS, event.target.value);
+        }} />
       {columns}
     </label>
     <div className="cr-gallery-scroll" onScroll={({currentTarget: el}) => {
@@ -51,7 +75,7 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
       if (state.next !== null && state.phase === "ready" && el.scrollHeight - el.scrollTop - el.clientHeight < 160) void state.more();
     }}>
       {(!found.length || phase === "failed") && <SearchFeedback store={useGallery} projectName={null} modelName={id => id} />}
-      <div className="cr-mosaic" style={{gridTemplateColumns: "repeat(" + columns + ",minmax(0,1fr))"}}>
+      <div className="cr-mosaic" onKeyDown={navigate} style={{gridTemplateColumns: "repeat(" + columns + ",minmax(0,1fr))"}}>
         {found.filter(w => !hidden.includes(w.id)).map(work => (
           <div className="cr-tile" key={work.id} {...events(work)}>
           <button className="cr-tile-image" type="button" aria-current={work.id === active}
@@ -65,9 +89,9 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
             <HoverPicture id={work.id} width={work.width} height={work.height} thumbWidth={192} />
           </button>
           <div className="cr-tile-tools">
-            <button type="button" title={t("viewer.open")} aria-label={t("viewer.open")} onClick={() => useCreate.getState().set({viewing: work.id})}><Maximize size={14}/></button>
+            <button type="button" title={t("viewer.open")} aria-label={t("viewer.open")} onClick={() => void openGalleryWork(work, true)}><Maximize size={14}/></button>
             <button type="button" title={t("create.cell.toReference")} aria-label={t("create.cell.toReference")} onClick={() => useFeed.getState().takeAsReference([work.id])}><ImagePlus size={14}/></button>
-            <a title={t("create.cell.download")} aria-label={t("create.cell.download")} href={exportUrl(art.fileUrl(work.id), defaultWorkFormat())} download={defaultWorkFormat() === "original" ? true : work.id+"."+defaultWorkFormat()}><Download size={14}/></a>
+            <button type="button" title={t("create.cell.download")} aria-label={t("create.cell.download")} onClick={() => void useFeed.getState().saveWorks([work.id])}><Download size={14}/></button>
             <button type="button" title={t("libraryReview.favorite")} aria-label={t("libraryReview.favorite")} aria-pressed={marks[work.id]?.favorite ?? work.favorite} onClick={() => void useCreate.getState().mark(work.id,"favorite")}><Star size={14}/></button>
           </div>
           </div>

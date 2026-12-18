@@ -158,7 +158,10 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
     else setListOpen(false);
   };
   return (
-    <aside className={`cr-panel${float.floating ? " cr-float" : ""}`} style={float.floating ? { left: float.pos.x, top: float.pos.y } : undefined} aria-label={t("create.settings")} aria-hidden={!open} inert={!open} onKeyDown={onEscape}>
+    <aside className={`cr-panel${float.floating ? " cr-float" : ""}`} style={float.floating ? {
+      left: float.pos.x, top: float.pos.y,
+      maxWidth: `calc(100% - ${float.pos.x + 4}px)`, maxHeight: `calc(100% - ${float.pos.y + 4}px)`,
+    } : undefined} aria-label={t("create.settings")} aria-hidden={!open} inert={!open} onKeyDown={onEscape}>
       <div className="cr-pin">
         <div className="cr-panel-head" onPointerDown={float.floating ? (event) => { if (!(event.target as Element).closest("button")) float.onDragStart(event); } : undefined}>
           <span className="cr-kick">{t("create.settings")}</span>

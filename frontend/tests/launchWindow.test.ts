@@ -433,6 +433,12 @@ describe("the stage and the action row while a new result is being made", () => 
     expect(button(".cr-keep").getAttribute("aria-pressed")).toBe("false");
     expect(mark.mock.calls).toEqual([["original", { kept: true }], ["original", { disliked: true }]]);
     expect(remove).not.toHaveBeenCalled();
+    expect(button(".cr-dislike").getAttribute("aria-label")).toBe(i18n.t("libraryReview.restore"));
+    mark.mockResolvedValueOnce({ favorite: false, disliked: false, kept: false });
+    await act(async () => button(".cr-dislike").click());
+    expect(mark).toHaveBeenLastCalledWith("original", { disliked: false });
+    expect(button(".cr-dislike").getAttribute("aria-pressed")).toBe("false");
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it("serializes rapid presses during loading, retries a failed reset and clears escalation for another job", async () => {

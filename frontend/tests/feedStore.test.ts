@@ -299,6 +299,30 @@ describe("the viewer on a deleted picture", () => {
 });
 
 describe("saving a picture", () => {
+  it("saves the chosen export bytes under their real extension and revokes the temporary URL", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(new Blob(["encoded"], { type: "image/jxl" })));
+    vi.stubGlobal("fetch", fetch);
+    const clicked: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.isConnected).toBe(true);
+      clicked.push(this.download);
+    });
+    const revoke = vi.spyOn(URL, "revokeObjectURL");
+    localStorage.setItem("art.export.format", "jxl");
+    try {
+      await useFeed.getState().saveWorks(["w1"]);
+      expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/works\/w1\/file\?format=jxl$/));
+      expect(clicked).toEqual(["w1.jxl"]);
+      expect(document.querySelector("a[download]")).toBeNull();
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(revoke).toHaveBeenCalledOnce();
+    } finally {
+      localStorage.removeItem("art.export.format");
+      click.mockRestore();
+      revoke.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
   it("says so when the service sends something that is not a picture", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(new Blob(["x"], { type: "text/html" }))));
     await useFeed.getState().saveWorks(["w1"]);

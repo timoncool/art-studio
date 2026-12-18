@@ -371,7 +371,7 @@ it("keeps the selected reference in the feedback viewport until the mention clos
   expect(document.activeElement).toBe(field);
 });
 
-it("restores the focused draft and rebinds caret and reference handlers after repeated Extend cancellations", () => {
+function exampleSeries() {
   const model: ModelCard = {
     id: "m", name: "Model", engine: "mock", engine_name: "Mock", family: "f", place: "local", unavailable: null, components: [],
     caps: { create: true, refine: true, mask: "native", edit_by_words: false, references: 2, lora: false, negative_prompt: true, preview: false, cancel: true, upscale: true },
@@ -385,6 +385,69 @@ it("restores the focused draft and rebinds caret and reference handlers after re
       pct: 100, frame: 0, work: "selected-work", size: { width: 768, height: 512 }, error: null, refusal: {},
     }],
   };
+  return { model, task };
+}
+
+it("edits four compact choices without reopening settings or mutating a running series", () => {
+  const { model, task } = exampleSeries();
+  task.units[0] = { ...task.units[0], status: "running", jobId: "job", work: null };
+  act(() => useCreate.setState({ models: [model, { ...model, id: "new", name: "New" }], modelId: model.id,
+    tasks: [task], activeTask: task.id, activeUnit: 0, prompt: "next idea" }));
+  expect(element(".cr-stage-actions").compareDocumentPosition(element(".cr-stage")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const send = element(".cr-main .cr-send").closest("button")!;
+  expect(send.textContent).toBe("");
+  expect(send.disabled).toBe(false);
+  const fields = () => host.querySelectorAll<HTMLSelectElement>(".cr-sum:not(.off) select");
+  expect(fields()).toHaveLength(4);
+  function select(index: number, value: string) {
+    const field = fields()[index];
+    act(() => { field.value = value; field.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(fields()[index].value).toBe(value);
+  }
+  select(0, "new");
+  select(1, "16:9");
+  const px = fields()[2];
+  select(2, Array.from(px.options).find(opt => opt.value !== px.value)!.value);
+  select(3, "7");
+  expect(useCreate.getState()).toMatchObject({ panelOpen: false, prompt: "next idea", modelId: "new", aspect: "16:9", count: 7,
+    tasks: [{ prompt: "An earlier result", model: "m", units: [{ status: "running", jobId: "job" }] }] });
+});
+
+it("keeps quality dots between model and size and swaps both exact pixel fields", () => {
+  const { model } = exampleSeries();
+  act(() => useCreate.setState({ models: [model], modelId: model.id, panelOpen: true, aspect: "3:2" }));
+  const order = () => Array.from(host.querySelectorAll(".cr-panel .cr-model-card,.cr-panel .cr-quality,.cr-panel .cr-size-block"));
+  const controls = order();
+  expect(controls.map(item => item.classList[0])).toEqual(["cr-chip", "cr-quality", "cr-size-block"]);
+  const dots = host.querySelectorAll<HTMLButtonElement>(".cr-quality-scale button");
+  expect(dots.length).toBeGreaterThan(2);
+  for (const dot of dots) {
+    expect(dot.textContent).toBe("");
+    expect(dot.title && dot.getAttribute("aria-label")).toBeTruthy();
+  }
+  activate(dots[0]);
+  expect(dots[0].getAttribute("aria-pressed")).toBe("true");
+  expect(element(".cr-aspect-track input[type=range]").getAttribute("aria-valuetext")).toContain("3:2");
+  activate(element(".cr-ratio-toggle"));
+  const pixels = () => Array.from(host.querySelectorAll<HTMLInputElement>(".cr-exact input"), item => item.value);
+  const before = pixels();
+  expect(before).toHaveLength(2);
+  expect(before[0]).not.toBe(before[1]);
+  activate(element(".cr-exact button:last-child"));
+  expect(pixels()).toEqual(before.reverse());
+  expect(useCreate.getState().aspect).toBe("2:3");
+  order().forEach((item, i) => expect(item).toBe(controls[i]));
+});
+
+it("removes only the clicked @ chip and renumbers the remaining reference", () => {
+  activate(element('[data-reference-slot="one"].cr-ref-chip'));
+  expect(host.querySelector(".cr-ref-chip[data-reference-slot=one]")).toBeNull();
+  expect(element(".cr-ref-chip[data-reference-slot=two] b").textContent).toBe("@1");
+  expect(useReferences.getState().slots.map(slot => slot.id)).toEqual(["two"]);
+});
+
+it("restores the focused draft and rebinds caret and reference handlers after repeated Extend cancellations", () => {
+  const { model, task } = exampleSeries();
   const draftRow = "Keep this original draft\n";
   const draft = draftRow.repeat(8) + "Last main line";
   const selection = [4 * draftRow.length + 2, draft.length, "backward"] as const;

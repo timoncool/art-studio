@@ -329,7 +329,8 @@ it("loads saved Settings geometry and saves and restores it from the menu on the
     const raw = () => useLayouts.getState().nowGeometry?.["create.settings"];
     const saved = () => useLayouts.getState().kept.custom[0].geometry?.["create.settings"];
     expect(host.classList.contains("cr-float")).toBe(true);
-    expect(position()).toEqual(["440px", "360px"]);
+    expect(position()).toEqual(["212px", "216px"]);
+    expect([host.style.maxWidth, host.style.maxHeight]).toEqual(["calc(100% - 216px)", "calc(100% - 220px)"]);
     await act(async () => { useLayouts.getState().saveAs("Floating Settings"); });
     expect(saved()).toEqual({
       placement: "floating", x: 900, y: 580,

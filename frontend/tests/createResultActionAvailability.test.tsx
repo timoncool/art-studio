@@ -68,6 +68,17 @@ afterEach(() => {
 });
 
 describe("next actions of the finished Create result", () => {
+  it("offers only additional actions in More, keeping refine and hover tools out", () => {
+    act(() => root.render(<Panel />));
+    act(() => host.querySelector<HTMLButtonElement>(".cr-more button")!.click());
+    const names = [...host.querySelectorAll("[role=menuitem]")].map(item => item.textContent);
+    expect(names).toContain(i18n.t("create.launch.repeatExactly"));
+    for (const label of ["create.launch.refine", "create.feed.menu.open", "create.feed.menu.download", "create.feed.menu.compare",
+      "create.feed.menu.extend", "create.feed.menu.reference", "create.feed.menu.upscale"] as const) {
+      expect(names).not.toContain(i18n.t(label));
+    }
+  });
+
   it.each([
     ["create.launch.refine", "refine"],
     ["create.upscale", "upscale"],

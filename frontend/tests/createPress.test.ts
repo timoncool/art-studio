@@ -38,6 +38,17 @@ describe("press sends the prompt without its comments", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("queues a separate next recipe without replacing the active job or its prompt", async () => {
+    const running: TaskView = { ...shown, units: [{ ...shown.units[0], status: "running", jobId: "job", work: null }] };
+    useCreate.setState({ models: [card("m", false), card("other", false)], modelId: "other",
+      tasks: [running], activeTask: running.id, activeUnit: 0, prompt: "next idea", count: 7 });
+    expect(await useCreate.getState().press()).toBe(true);
+    expect(sent).toMatchObject([{ prompt: "next idea", model: "other", count: 7 }]);
+    expect(useCreate.getState().tasks.find(t => t.id === running.id)).toMatchObject({
+      model: "m", prompt: "the first picture", units: [{ jobId: "job", status: "running" }],
+    });
+  });
+
   it("cuts comments from the prompt of a new picture and keeps Avoid only for a model that uses it", async () => {
     useCreate.setState({ models: [card("m", true)], modelId: "m", prompt: "a sea // note\n# whole line\nwaves", negative: "blur" });
     await useCreate.getState().press();

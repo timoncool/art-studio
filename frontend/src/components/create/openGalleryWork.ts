@@ -5,10 +5,12 @@ import { useCreate } from "./createStore";
 import { useFeed } from "./feedStore";
 
 // Fetch the whole run even when the current page or search only contains one of its pictures.
-export async function openGalleryWork(work: WorkSummary) {
+export async function openGalleryWork(work: WorkSummary, fullscreen = false) {
   useGrids.getState().close();
   const selected = await useFeed.getState().showWork(work.id);
-  if (!selected || !work.task || selected.units.some(unit => unit.status !== "done")) return;
+  if (!selected || shownOf(useCreate.getState()).unit?.work !== work.id) return;
+  if (fullscreen) useCreate.getState().set({ viewing: work.id, viewingCompare: false });
+  if (!work.task || selected.units.some(unit => unit.status !== "done")) return;
   const generation = nextWorkMarkGeneration();
   try {
     const series: WorkSummary[] = [];

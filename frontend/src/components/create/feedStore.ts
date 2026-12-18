@@ -1,3 +1,4 @@
+import { defaultWorkFormat, exportUrl } from "../../lib/workExport";
 import { create } from "zustand";
 import { art, ArtError, nextWorkMarkGeneration, type Recipe, type Work } from "../../lib/art";
 import { useCreate, type TaskView } from "./createStore";
@@ -194,21 +195,27 @@ export const useFeed = create<FeedState>((set, get) => {
       for (const work of works) void addReference(work);
     },
     saveWorks: async (works) => {
+      const format = defaultWorkFormat();
       for (const work of works) {
         try {
-          const answer = await fetch(art.fileUrl(work));
+          const answer = await fetch(exportUrl(art.fileUrl(work), format));
           if (!answer.ok) throw new Error(`${answer.status} ${answer.statusText}`);
           const blob = await answer.blob();
           const extension = extensionOf(blob.type);
-          if (!extension) throw new Error(`the service sent the picture as "${blob.type}"`);
+          if (!blob.size || !extension || (format !== "original" && format !== extension)) {
+            throw new Error(`${blob.type || "?"} · ${blob.size} B`);
+          }
           const link = document.createElement("a");
           const url = URL.createObjectURL(blob);
-          link.href = url;
-          link.download = `${work}.${extension}`;
-          document.body.append(link);
-          link.click();
-          link.remove();
-          window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+          try {
+            link.href = url;
+            link.download = `${work}.${extension}`;
+            document.body.append(link);
+            link.click();
+          } finally {
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+          }
         } catch (problem) {
           fail({ key: "create.feed.downloadFailed" }, problem);
           return;
