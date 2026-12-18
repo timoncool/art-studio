@@ -543,7 +543,7 @@ describe("progressLine", () => {
   });
 });
 
-it("puts measured seconds in the Stage ring and the still-pressable launch button, not a plan", async () => {
+it("puts measured seconds only in the still-pressable launch button, not a plan", async () => {
   const { createElement, act } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { default: Stage } = await import("../src/components/create/Stage");
@@ -574,21 +574,21 @@ it("puts measured seconds in the Stage ring and the still-pressable launch butto
     const sampling = applied(loading, { type: "progress", stage: "sampling", step: 2, steps: 20, eta_s: 3 }, Date.now());
     show(task([sampling]), sampling);
     expect(host.querySelector(".cr-glab")?.textContent).not.toContain("MB/s");
-    expect(timers()).toHaveLength(2);
-    expect(timers()[0].getAttribute("aria-label")).toBe("~3 s left");
-    expect(timers()[1].textContent).toBe("~3 s left");
+    expect(timers()).toHaveLength(1);
+    expect(host.querySelector('.cr-hero [role="timer"]')).toBeNull();
+    expect(timers()[0].textContent).toBe("~3 s left");
     act(() => { host.querySelector<HTMLButtonElement>(".cr-main")!.click(); });
     expect(go).toHaveBeenCalledWith({ ahead: false });
     act(() => { vi.advanceTimersByTime(2_000); });
-    expect(timers()[1].textContent).toBe("~1 s left");
+    expect(timers()[0].textContent).toBe("~1 s left");
     act(() => { vi.advanceTimersByTime(1_000); });
     expect(timers()).toHaveLength(0);
     const longRun = applied(sampling, { type: "progress", stage: "sampling", step: 3, steps: 20, eta_s: 3_780 }, Date.now());
     show(task([longRun]), longRun);
-    expect(timers().map((timer) => timer.textContent)).toEqual(["~1 h 3 min left", "~1 h 3 min left"]);
+    expect(timers().map((timer) => timer.textContent)).toEqual(["~1 h 3 min left"]);
     const shorter = applied(longRun, { type: "progress", stage: "sampling", step: 4, steps: 20, eta_s: 120 }, Date.now());
     show(task([shorter]), shorter);
-    expect(timers().map((timer) => timer.textContent)).toEqual(["~2 min left", "~2 min left"]);
+    expect(timers().map((timer) => timer.textContent)).toEqual(["~2 min left"]);
     const failed = applied(sampling, { type: "error", error: "Engine process exited", details: { code: "engine_process_exited" } });
     const previous = unit({ index: 1, status: "done", work: "previous" });
     show(task([failed, previous]), failed);

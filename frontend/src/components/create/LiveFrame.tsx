@@ -17,7 +17,10 @@ const streams = new Map<string, Stream>();
 function draw(canvas: HTMLCanvasElement, image: ImageData) {
   if (canvas.width !== image.width) canvas.width = image.width;
   if (canvas.height !== image.height) canvas.height = image.height;
-  canvas.getContext("2d", { alpha: false })?.putImageData(image, 0, 0);
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) return false;
+  ctx.putImageData(image, 0, 0);
+  return true;
 }
 
 async function pump(job: string, stream: Stream) {
@@ -60,7 +63,8 @@ export default function LiveFrame({ jobId, frame, className }: { jobId: string; 
       // Paint once into the back buffer. The compositor blends the new layer
       // over an opaque previous frame; no RGB copy or timer on the hot path.
       const next = second && front === canvas ? second : canvas;
-      draw(next, image);
+      if (!draw(next, image)) return;
+      if (!front && second) next.parentElement?.setAttribute("data-painted", "true");
       if (second) {
         transition?.cancel();
         if (front) front.style.zIndex = "0";

@@ -215,6 +215,10 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   const replacement = useCreate((s) => replacementOf(s, unit));
   const activity = replacement?.units.find((candidate) => candidate.status === "running") ?? replacement?.units[0] ?? unit;
   const busy = working(activity);
+  const following = useCreate((s) => s.followBatch === task?.id);
+  const backdrop = busy && activity?.status === "running"
+    ? (replacement ? unit?.work : following ? task?.units.slice(0, activity.index).filter((u) => u.work).at(-1)?.work : null)
+    : null;
   const now = useNow(busy);
   const alternative = activity?.refusal.alternative;
   const again = activity?.status === "error" ? againOf(replacement ?? task, activity) : null;
@@ -261,7 +265,8 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
       {!unit && <Empty />}
       {activity && busy && !finished && (
         <>
-          {activity.frame === 0 && <span className="cr-preview-pending" aria-hidden="true"><span>···</span></span>}
+          {backdrop && <img className="cr-preview-backdrop" src={art.fileUrl(backdrop)} alt="" />}
+          {!backdrop && activity.frame === 0 && <span className="cr-preview-pending" aria-hidden="true"><span>···</span></span>}
           {activity.frame > 0 && activity.jobId && (activity.status === "running"
             ? <RunningPreview key={activity.jobId} jobId={activity.jobId} frame={activity.frame} />
             : <LiveFrame key={activity.jobId} className="cr-frame" jobId={activity.jobId} frame={activity.frame} />)}

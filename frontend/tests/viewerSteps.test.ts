@@ -259,8 +259,8 @@ describe("comparing intermediate frames on Stage", () => {
       list = present(...Array.from({ length: 14 }, (_, index) => index + 1));
     });
     expect(useCreate.getState().held).toMatchObject({ task: job, work: "final" });
-    expect(host.querySelector(".cr-picture-open img")?.getAttribute("src")).toBe(art.fileUrl("final"));
-    expect(trigger()).toBeNull();
+    expect(host.querySelector(".cr-preview-backdrop")?.getAttribute("src")).toBe(art.fileUrl("final"));
+    expect(trigger()).not.toBeNull();
 
     act(() => useCreate.getState().select(job));
     expect(host.querySelector(".cr-frame")?.getAttribute("data-frame")).toBe("2");

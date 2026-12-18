@@ -127,7 +127,7 @@ describe("waiting for the first preview on the Create stage", () => {
     });
     render(previous, previousTask, [task]);
     expect(host.querySelector(".cr-picture-open img")).toBeNull();
-    expect(host.querySelector(".cr-preview-pending")).not.toBeNull();
+    expect(host.querySelector(".cr-preview-backdrop")).not.toBeNull();
     expect(host.querySelector(".cr-glab")?.textContent).toContain(waiting);
 
     act(() => useCreate.setState({ tasks: [{ ...task, model: noPreviewModel.id }, previousTask] }));
@@ -216,7 +216,7 @@ describe("a Create batch queued over a finished picture", () => {
   it("replaces a held work with the running job's frames and restores it on cancellation", () => {
     send(0, { type: "progress", step: 1 });
     expect(picture()).toBeNull();
-    expect(host.querySelector(".cr-preview-pending")).not.toBeNull();
+    expect(host.querySelector(".cr-preview-backdrop")?.getAttribute("src")).toBe(art.fileUrl(previous.work));
     send(0, { type: "progress", preview: 1 });
     expect(host.querySelector(".cr-frame")?.getAttribute("data-frame")).toBe("1");
     send(0, { type: "cancelled" });
@@ -228,6 +228,8 @@ describe("a Create batch queued over a finished picture", () => {
 
   it("follows the second live picture until the user picks a result", () => {
     send(0, { type: "done", result: { work: "first", seed: 1, width: 1024, height: 1024 } });
+    send(1, { type: "progress", step: 1 });
+    expect(host.querySelector(".cr-preview-backdrop")?.getAttribute("src")).toBe(art.fileUrl("first"));
     send(1, { type: "progress", preview: 1 });
     expect(useCreate.getState().activeUnit).toBe(1);
     expect(host.querySelector(".cr-hero .cr-frame")).not.toBeNull();
