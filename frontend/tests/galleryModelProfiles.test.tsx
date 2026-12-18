@@ -97,6 +97,12 @@ it("restores legacy Omni Euler with implicit flux after switching models, withou
     expect(valueOf(form, model, undefined, "guidance")).toBe(model.defaults.guidance);
     expect(formRecipe(form, model).scheduler).toBeUndefined();
   }
+  useCreate.getState().set({ modelId: omni.id });
+  const fresh = useCreate.getState();
+  expect(valueOf(fresh, omni, undefined, "steps")).toBe(35);
+  expect(valueOf(fresh, omni, undefined, "guidance")).toBe(5);
+  expect(valueOf(fresh, omni, undefined, "sampler")).toBe("er_sde");
+  expect(valueOf(fresh, omni, undefined, "scheduler")).toBe("simple");
   await openGalleryWork(tile);
   expect(formRecipe(useCreate.getState(), omni)).toMatchObject(expected);
   expect(legacy.recipe.scheduler).toBeUndefined();

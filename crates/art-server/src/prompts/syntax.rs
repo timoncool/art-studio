@@ -78,6 +78,7 @@ fn comment_end(chars: &[char], at: usize) -> Option<usize> {
 
 /// The text without its comments: a line of nothing but a comment goes whole, the space before a comment goes.
 pub(crate) fn strip_comments(text: &str) -> String {
+    if caption_object(text) { return text.to_owned(); }
     let mut kept = Vec::new();
     let mut cut = false;
     for line in text.split('\n') {
@@ -102,7 +103,24 @@ pub(crate) fn strip_comments(text: &str) -> String {
     }
 }
 
+// JSON captions use braces as data, not dynamic prompt alternatives.
+fn caption_object(text: &str) -> bool {
+    text.trim_start().starts_with('{') &&
+        matches!(serde_json::from_str::<serde_json::Value>(text), Ok(serde_json::Value::Object(obj)) if !obj.is_empty())
+}
+
+#[test]
+fn structured_caption_survives_choices_and_comments() {
+    let text = r##"{"high_level_description":"bird # blue // sky","compositional_deconstruction":{"background":"mist","elements":[{"type":"obj","desc":"a|b"}]}}"##;
+    assert_eq!(strip_comments(text), text);
+    assert_eq!(parse(text, false).unwrap().nodes, vec![Node::Text(text.into())]);
+    assert!(!parse("{red|blue}", false).unwrap().plain);
+}
+
 pub(super) fn parse(text: &str, slots: bool) -> Result<Template, PromptError> {
+    if !slots && caption_object(text) {
+        return Ok(Template { nodes: vec![Node::Text(text.to_owned())], plain: true });
+    }
     let mut parser = Parser { chars: text.chars().collect(), at: 0, slots };
     let nodes = parser.sequence(Context::Top, 0, Opened::Brace)?;
     let plain = nodes.iter().all(|node| matches!(node, Node::Text(_)));

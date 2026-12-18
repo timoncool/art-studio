@@ -427,10 +427,13 @@ export const useCreate = create<State>((set, get) => {
     }
     return null;
   };
+  // Inspecting a gallery recipe must not replace the model's session defaults.
+  let inspected: string | null = null;
   const switchModel = (before: State, patch: Partial<State>, quiet: boolean) => {
     const kept = useKept.getState();
     const typedBefore = kept.typed;
-    if (before.modelId !== null) kept.keepTyped(before.modelId, settingsOf(before));
+    if (before.modelId !== null && inspected !== before.modelId) kept.keepTyped(before.modelId, settingsOf(before));
+    inspected = null;
     const next = before.models.find((card) => card.id === patch.modelId);
     const given = patch.modelId != null ? useKept.getState().typed[patch.modelId] : undefined;
     const budget = budgetFor(next, before.budget);
@@ -469,6 +472,7 @@ export const useCreate = create<State>((set, get) => {
       } : {}),
     });
     if (recipe) recallSections(recipe);
+    inspected = pinPicture && card ? card.id : null;
   };
   const recallFrom = (task: TaskView, recipe: Recipe | null) => {
     const given = recalled(task, recipe, get().models);
