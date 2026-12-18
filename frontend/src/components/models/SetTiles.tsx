@@ -4,6 +4,7 @@ import { named } from "../../lib/a11y";
 import type { ModelCard } from "../../lib/art";
 import { familyCoverMedia } from "../../lib/familyCovers";
 import { useStore } from "../../store";
+import { engineLabel, modelLabel } from "../create/modelLabel";
 import { useCreate } from "../create/createStore";
 import { isNotInstalled, unavailableKey } from "../create/modelDownload";
 import { InstallBar, InstallButton } from "../create/ModelInstall";
@@ -31,13 +32,13 @@ export default function SetTiles({ sets, families, install }: { sets: ModelCard[
       else if (view && !view.running && !install.downloading && view.need.ids.length > 0) install.ask(view.need.ids);
     };
     return (
-      <div key={card.id} data-tile={`set:${card.id}`} tabIndex={0} role="group" aria-label={card.name} className={`md-tile md-set${usable ? " installed" : ""}`}
+      <div key={card.id} data-tile={`set:${card.id}`} tabIndex={0} role="group" aria-label={modelLabel(card, sets)} className={`md-tile md-set${usable ? " installed" : ""}`}
         onKeyDown={(event) => { if (event.key === "Enter" && event.target === event.currentTarget) { event.preventDefault(); primary(); } }}>
         <Cover key={card.id} media={familyCoverMedia(card.family, card.id)} blur={0} label={family} />
         {usable && <span className="md-marks"><span className="md-mark good" {...named(t("setup.installed"))}><Check size={14} /></span></span>}
         <span className="md-cap">
           <b>{card.name}</b>
-          <small>{card.engine_name}</small>
+          <small>{engineLabel(card, sets)}</small>
           {view && <small className="md-status-text">{view.failed && <StatusIcon tone="bad" />}{view.line}</small>}
           {!view && card.unavailable && <small className="md-status-text"><StatusIcon tone="bad" />{t(unavailableKey(card.unavailable.code))}</small>}
           {view?.cause && <span className="md-quiet md-set-cause" title={view.cause}>{view.cause}</span>}

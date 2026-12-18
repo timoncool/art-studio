@@ -515,7 +515,7 @@ fn read_batch(folder: &Path) -> Result<Batch, String> {
     let batch: Batch = serde_json::from_str(&text).map_err(|error| t!("common-parse", path = path.display().to_string(), error = error.to_string()))?;
     let size = match &batch.recipe { BatchRecipe::Image(recipe) => recipe.batch_size as usize, BatchRecipe::Upscale(_) => 1 };
     let mut saved = std::collections::HashSet::new();
-    if !(1..=8).contains(&size) || batch.units.is_empty() || batch.units.len() > super::recipe::MAX_COUNT as usize / size ||
+    if !(1..=super::recipe::MAX_COUNT as usize).contains(&size) || batch.units.is_empty() || batch.units.len() > super::recipe::MAX_COUNT as usize / size ||
         batch.units.iter().enumerate().any(|(index, unit)| {
             unit.index as usize != index || unit.group().len() != size || unit.group()[0] != unit.seed ||
                 unit.works.len() > size || unit.works.iter().any(|id| id.is_empty() || !saved.insert(id))

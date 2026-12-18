@@ -165,9 +165,9 @@ pub fn init_runtime_process() {
     if args.next().as_deref() == Some(std::ffi::OsStr::new(PROBE)) {
         let supported = engine.probe_joint_batch().unwrap_or_else(|e| {
             tracing::warn!("Joint image options probe failed: {e}");
-            false
+            1
         });
-        std::process::exit(if supported { 0 } else { 1 });
+        std::process::exit(match supported { 64 => 0, 8 => 8, _ => 1 });
     }
     serve(Arc::new(engine));
     std::process::exit(0)
@@ -210,15 +210,15 @@ fn worker_command(root: &Path) -> io::Result<Command> {
 
 // A local library has no signed installation record. Do not load it in the shell,
 // share the rendering worker's pipe, or register the probe as the active GPU owner.
-pub(super) fn probe_joint_batch(root: &Path) -> bool {
-    if !ENABLED.load(Ordering::Acquire) { return false; }
-    let probe = || -> io::Result<bool> {
+pub(super) fn probe_joint_batch(root: &Path) -> u32 {
+    if !ENABLED.load(Ordering::Acquire) { return 1; }
+    let probe = || -> io::Result<u32> {
         let mut child = worker_command(root)?.arg(PROBE)
             .stdin(Stdio::null()).stdout(Stdio::null()).spawn()?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
             match child.try_wait() {
-                Ok(Some(status)) => return Ok(status.success()),
+                Ok(Some(status)) => return Ok(match status.code() { Some(0) => 64, Some(8) => 8, _ => 1 }),
                 Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(20)),
                 status => {
                     let _ = child.kill();
@@ -230,7 +230,7 @@ pub(super) fn probe_joint_batch(root: &Path) -> bool {
     };
     probe().unwrap_or_else(|e| {
         tracing::warn!("Local image batch probe failed: {e}");
-        false
+        1
     })
 }
 
@@ -432,6 +432,8 @@ impl Engine for Isolated {
     ) -> Option<&'a str> {
         self.local.recorded_build(v, s)
     }
+    fn batch_limit(&self, request: &Request) -> u32 { self.local.batch_limit(request) }
+
     fn supports_batch(&self, request: &Request) -> bool {
         self.local.supports_batch(request)
     }

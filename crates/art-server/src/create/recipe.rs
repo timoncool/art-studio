@@ -472,7 +472,7 @@ pub(crate) fn prepare_canvas_request(deps: &Deps, model_id: &str, request: &mut 
 pub(crate) fn prepare(recipe: Recipe, library: &Library, engines: &Engines, assets: &Assets) -> Result<Prepared, CreateError> {
     let model = models::resolve(engines, &recipe.model).ok_or_else(|| CreateError::UnknownModel(recipe.model.clone()))?;
     let prepared = prepare_for(recipe, model, library, assets)?;
-    if prepared.recipe.batch_size > 1 && !engines.supports_batch(&prepared.model.model.engine, &planned(&prepared)) {
+    if prepared.recipe.batch_size > 1 && prepared.recipe.batch_size > engines.batch_limit(&prepared.model.model.engine, &planned(&prepared)) {
         return Err(CreateError::Engine(EngineError::Unsupported { family: prepared.model.family.id.clone(), feature: "batch_size".into() }));
     }
     Ok(prepared)
@@ -480,8 +480,8 @@ pub(crate) fn prepare(recipe: Recipe, library: &Library, engines: &Engines, asse
 
 fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &Assets) -> Result<Prepared, CreateError> {
     let family = &model.family;
-    if !(1..=8).contains(&recipe.batch_size) {
-        return Err(bad("batch_size", "expected 1 to 8 images in one pass"));
+    if !(1..=MAX_COUNT).contains(&recipe.batch_size) {
+        return Err(bad("batch_size", "expected 1 to 64 images in one pass"));
     }
     if recipe.batch_size > 1 && (recipe.operation != Op::Create || recipe.loopback_count > 1) {
         return Err(bad("batch_size", "a joint pass requires text-to-image"));

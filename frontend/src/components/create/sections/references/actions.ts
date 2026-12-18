@@ -1,6 +1,7 @@
 import { art } from "../../../../lib/art";
 import { currentProjectVersion } from "../../../projects/current";
-import { MAX_COUNT, recalled } from "../../createLogic";
+import { batchLimit, fitsBatch } from "../../batch";
+import { recalled } from "../../createLogic";
 import { useCreate } from "../../createStore";
 import { WORK_DRAG } from "../../feedLogic";
 import { useKept } from "../../form/kept";
@@ -100,12 +101,14 @@ export async function takeComposerDrop(data: DataTransfer, signal: AbortSignal):
   const supportedSettings = (["guidance", "sampler", "scheduler"] as const)
     .every((field) => recipe[field] === undefined || fields.includes(field));
   if (!model?.caps.create || model.unavailable || !validSize ||
-    (recipe.negative && !model.caps.negative_prompt) || (recipe.batch_count ?? recipe.count ?? 1) * (recipe.batch_size ?? 1) > MAX_COUNT ||
+    (recipe.negative && !model.caps.negative_prompt) ||
+    !fitsBatch(recipe.batch_size ?? 1, recipe.batch_count ?? recipe.count ?? 1, batchLimit(model, recipe)) ||
     !supportedSettings || form.recallRecipe(recipe)) {
     setNotice({ key: "create.refs.recallFileUnsupported" });
     return;
   }
-  form.setForm({ seed: recipe.seed === undefined ? "" : String(recipe.seed), seedMode: recipe.seed_mode ?? (recipe.seed === undefined ? "random" : "locked") });
+  const seedMode = recipe.seed_mode ?? (recipe.seed === undefined ? "random" : "locked");
+  form.setForm({ seed: seedMode === "random" || recipe.seed === undefined ? "" : String(recipe.seed), seedMode });
 }
 
 /** A work dropped on the prompt field brings its prompt and settings back, as a click on its task does. */
@@ -132,6 +135,8 @@ export async function recallWork(work: string): Promise<void> {
       return;
     }
     useCreate.getState().moveTo(given, true);
+    // A saved single work must not inherit the previous draft's entire GPU group.
+    useCreate.getState().setForm({ batchSize: found.recipe.batch_size ?? 1 });
     recallSections(found.recipe);
   } catch (problem) {
     setNotice({ key: "create.refs.recallFailed", values: { code: codeOf(problem, "recall_failed") } });

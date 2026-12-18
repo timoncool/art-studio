@@ -893,8 +893,9 @@ describe("a work dropped on the prompt field", () => {
       origin: { model: "qwen-image-21", seed: 1 },
     } as never);
     useSwitchNotice.setState({ notice: null });
-    useCreate.setState({ models: [model("plain", 0), model("qwen-image-21", 3)], modelId: "plain", tasks: [], prompt: "", steps: "30" });
+    useCreate.setState({ models: [model("plain", 0), model("qwen-image-21", 3)], modelId: "plain", tasks: [], prompt: "", steps: "30", batchSize: 16 });
     await recallWork("w-4");
+    expect(useCreate.getState()).toMatchObject({ count: 2, batchSize: 1 });
     expect(useCreate.getState().modelId).toBe("qwen-image-21");
     expect(useSwitchNotice.getState().notice).toBeNull();
   });

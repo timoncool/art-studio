@@ -1,3 +1,4 @@
+import { modelLabel } from "./modelLabel";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import QuickSettings from "./form/QuickSettings";
@@ -150,7 +151,7 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
   const refiners = models.filter((card) =>
     card.place === "local" && !card.unavailable && card.caps.refine && !card.caps.required_mask &&
     !card.caps.required_reference && (card.caps.max_refine_strength ?? 1) > 0,
-  ).map((card) => ({ id: card.id, name: card.name, maxStrength: card.caps.max_refine_strength ?? 1 }));
+  ).map((card) => ({ id: card.id, name: modelLabel(card, models), maxStrength: card.caps.max_refine_strength ?? 1 }));
   useEffect(() => {
     if (takePromptFocus()) box.current?.focus();
   }, []);

@@ -1,3 +1,4 @@
+import { modelLabel } from "../../modelLabel";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, Plus, X } from "lucide-react";
@@ -135,7 +136,7 @@ function Values({ draft, field, model, focus, invalid }: { draft: Draft; field: 
     const usable = models.filter((card) => !card.unavailable && card.place === "local");
     return (
       <>
-        <Checks label={t("grid.what.model")} chosen={draft.values} onChange={set} names={usable.map((card) => ({ id: card.id, name: card.name, note: card.id === model?.id ? t("grid.current") : undefined }))} />
+        <Checks label={t("grid.what.model")} chosen={draft.values} onChange={set} names={usable.map((card) => ({ id: card.id, name: modelLabel(card, models), note: card.id === model?.id ? t("grid.current") : undefined }))} />
         <small className="cr-muted">{t("grid.modelOwn")}</small>
       </>
     );

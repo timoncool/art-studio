@@ -1,3 +1,4 @@
+import { engineLabel, modelLabel } from "./modelLabel";
 import { useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Cloud, Images, LayoutGrid, List, X } from "lucide-react";
@@ -24,13 +25,13 @@ const VIEWS: { view: ModelView; Icon: typeof List; key: "create.pick.viewGrid" |
 
 const reloadModels = () => { void useCreate.getState().load(); };
 
-function Examples({ card, examples, pinned }: { card: ModelCard; examples: ModelExample[]; pinned: boolean }) {
+function Examples({ name, examples, pinned }: { name: string; examples: ModelExample[]; pinned: boolean }) {
   const { t } = useTranslation();
   const pin = useModelPick((s) => s.pin);
   return (
-    <section className="cr-pick-examples" aria-label={t("create.pick.examplesOf", { name: card.name })}>
+    <section className="cr-pick-examples" aria-label={t("create.pick.examplesOf", { name })}>
       <div className="cr-pick-examples-head">
-        <span className="cr-label">{t("create.pick.examplesOf", { name: card.name })}</span>
+        <span className="cr-label">{t("create.pick.examplesOf", { name })}</span>
         {pinned && <button type="button" className="cr-icon cr-icon-s" {...named(t("create.pick.hideExamples"))} onClick={() => pin(null)}><X size={15} /></button>}
       </div>
       {examples.length === 0 && <p className="cr-note">{t("create.pick.noExamples")}</p>}
@@ -58,6 +59,7 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
       <InstallConfirm install={install} />
       <div className="cr-pick-grid" style={TILE}>
         {models.map((card) => {
+          const name = modelLabel(card, models);
           const view = isNotInstalled(card) ? install.view(card) : null;
           const blocked = !!card.unavailable && view?.resolution?.kind !== "missing";
           const examples = examplesOf(card.id, tasks);
@@ -68,10 +70,10 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
           const isError = Boolean(view?.failed || (!view && card.unavailable));
           const tip = view?.cause ?? lacks ?? card.unavailable?.detail;
           return (
-            <div key={card.id} role="group" aria-label={card.name} className={`md-tile cr-pick-tile${on ? " on" : ""}${blocked ? " off" : ""}`}
+            <div key={card.id} role="group" aria-label={name} className={`md-tile cr-pick-tile${on ? " on" : ""}${blocked ? " off" : ""}`}
               onMouseEnter={() => onOver(card.id)} onFocus={() => onOver(card.id)}>
-              <button type="button" className="cr-pick-main" disabled={blocked} aria-pressed={on} aria-label={t("create.pick.choose", { name: card.name })}
-                title={blocked ? card.unavailable?.detail : t("create.pick.choose", { name: card.name })} onClick={() => onPick(card.id)}>
+              <button type="button" className="cr-pick-main" disabled={blocked} aria-pressed={on} aria-label={t("create.pick.choose", { name })}
+                title={blocked ? card.unavailable?.detail : t("create.pick.choose", { name })} onClick={() => onPick(card.id)}>
                 <Cover key={card.id} media={familyCoverMedia(card.family, card.id)} blur={0} label={card.engine_name} />
               </button>
               <span className="md-marks">
@@ -79,12 +81,12 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
                 {card.place === "cloud" && <span className="md-mark" {...named(t("create.pick.cloud"))}><Cloud size={14} /></span>}
               </span>
               <span className="md-cap">
-                <b>{card.name}</b>
-                <small className={isError ? "bad" : ""} title={tip}>{why ?? card.engine_name}</small>
+                <b>{why ? name : card.name}</b>
+                <small className={isError ? "bad" : ""} title={tip}>{why ?? engineLabel(card, models)}</small>
                 {view?.running && <InstallBar pct={view.pct} />}
                 <span className="cr-pick-acts">
                   {view && <InstallButton install={install} view={view} />}
-                  <button type="button" className="cr-chip cr-small" aria-pressed={pinned === card.id} {...named(t("create.pick.examplesOf", { name: card.name }))}
+                  <button type="button" className="cr-chip cr-small" aria-pressed={pinned === card.id} {...named(t("create.pick.examplesOf", { name }))}
                     onClick={() => pin(pinned === card.id ? null : card.id)}>
                     <Images size={14} /><span className="mono">{examples.length}</span>
                   </button>
@@ -95,7 +97,7 @@ function ModelGrid({ models, current, onPick, over, onOver }: { models: ModelCar
         })}
       </div>
       {install.error && <div role="alert" className="cr-models-err">{install.error}</div>}
-      {shown && <Examples card={shown} examples={examplesOf(shown.id, tasks)} pinned={pinned === shown.id} />}
+      {shown && <Examples name={modelLabel(shown, models)} examples={examplesOf(shown.id, tasks)} pinned={pinned === shown.id} />}
     </>
   );
 }

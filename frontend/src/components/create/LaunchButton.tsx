@@ -1,3 +1,4 @@
+import { modelLabelById } from "./modelLabel";
 import { useBatch } from "./form/useBatch";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -192,7 +193,7 @@ export function LaunchRouteLine({ current, busy, formulaId }: { current: ReturnT
   const notice = useCreate((s) => s.notice);
   const variation = useCreate((s) => s.variation);
   const { total: count } = useBatch();
-  const pictureModel = useCreate((s) => { const id = shownOf(s).task?.model; return id ? s.models.find((card) => card.id === id)?.name ?? id : null; });
+  const pictureModel = useCreate((s) => { const id = shownOf(s).task?.model; return id ? modelLabelById(s.models, id) : null; });
   const planned = seconds !== null && Number.isFinite(seconds) && seconds > 0 ? span(seconds) : null;
   let estimate = null;
   if (planned) {

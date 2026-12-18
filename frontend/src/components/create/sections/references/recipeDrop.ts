@@ -1,3 +1,4 @@
+import { MAX_PICTURES } from "../../batch";
 import { webpRecipe } from "../../../../lib/webpRecipe";
 import type { Recipe } from "../../../../lib/art";
 import { pngText } from "../../../viewer/viewerLogic";
@@ -39,7 +40,7 @@ const recipeFields = {
   steps: isPositiveU32,
   count: isPositiveU32,
   batch_count: isPositiveU32,
-  batch_size: value => isUnsigned(value) && value >= 1 && value <= 8,
+  batch_size: value => isUnsigned(value) && value >= 1 && value <= MAX_PICTURES,
   seed_mode: value => value === "random" || value === "locked" || value === "up",
   seed: isUnsigned,
   guidance: (value) => typeof value === "number" && Number.isFinite(value),

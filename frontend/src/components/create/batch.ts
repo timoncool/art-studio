@@ -10,7 +10,14 @@ export function batchLimit(card: ModelCard | undefined, recipe: Recipe) {
       (recipe.operation && recipe.operation !== "create")) return 1;
   const sampler = recipe.sampler || card.defaults.sampler;
   if (sampler && sampler !== "euler" && sampler !== "dpm++2m") return 1;
-  return Math.min(8, Math.max(1, card.caps.batch_size));
+  const limit = card.caps.batch_size;
+  return Number.isSafeInteger(limit) ? Math.min(MAX_PICTURES, Math.max(1, limit)) : 1;
+}
+
+/** A saved group must fit both the active engine and the whole series. */
+export function fitsBatch(size: number, count: number, limit: number) {
+  return Number.isSafeInteger(size) && size > 0 && size <= limit &&
+    Number.isSafeInteger(count) && count > 0 && count * size <= MAX_PICTURES;
 }
 
 export function batchRecipe(recipe: Recipe, size: number, mode: SeedMode, seed: string): Recipe {

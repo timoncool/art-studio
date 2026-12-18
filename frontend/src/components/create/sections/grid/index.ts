@@ -1,3 +1,4 @@
+import { modelLabelById } from "../../modelLabel";
 import type { ModelCard } from "../../../../lib/art";
 import { cellCount } from "../../../../lib/grids";
 import type { Problem, Section } from "../../sections";
@@ -29,7 +30,7 @@ export function planProblems(plan: Extract<GridPlanLine, { state: "ok" | "refuse
   const { models } = useCreate.getState();
   const fields = fieldsNow(model);
   const prompt = promptNow();
-  const label = (cell: number) => labelsOf(drafts, fields, prompt, cell, (id) => models.find((card) => card.id === id)?.name ?? id);
+  const label = (cell: number) => labelsOf(drafts, fields, prompt, cell, (id) => modelLabelById(models, id));
   if (plan.state === "refused") {
     const where = plan.cell ? label(plan.cell) : "";
     return [{

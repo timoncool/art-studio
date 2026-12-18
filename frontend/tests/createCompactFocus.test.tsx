@@ -388,6 +388,35 @@ function exampleSeries() {
   return { model, task };
 }
 
+it("distinguishes engine routes without changing ids, drafts or the running route", () => {
+  const { model, task } = exampleSeries();
+  const candle = { ...model, id: "m-candle", engine: "candle", engine_name: "Candle" };
+  const missing = { ...model, id: "m-off", engine: "alt", engine_name: "Alt", unavailable: { code: "offline", detail: "offline" } };
+  const fineTune = { ...model, id: "m-tuned", name: "Tuned" };
+  task.units[0] = { ...task.units[0], status: "running", jobId: "job", work: null };
+  act(() => useCreate.setState({ models: [model, candle, missing, fineTune], modelId: model.id,
+    tasks: [task], activeTask: task.id, activeUnit: 0, prompt: "next idea" }));
+  const select = element<HTMLSelectElement>(".cr-sum:not(.off) .cr-choice-model select");
+  expect(Array.from(select.options, option => [option.value, option.text, option.disabled])).toEqual([
+    ["m", "Model · Mock", false], ["m-candle", "Model · Candle", false], ["m-off", "Model · Alt", true], ["m-tuned", "Tuned", false],
+  ]);
+  act(() => { select.value = candle.id; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(useCreate.getState()).toMatchObject({ panelOpen: false, modelId: candle.id, prompt: "next idea", tasks: [{ model: "m" }] });
+  act(() => useCreate.setState({ panelOpen: true }));
+  expect(element(".cr-model-card b").textContent).toBe("Model · Candle");
+  expect(element(".cr-route").textContent).toContain("Model · Candle");
+});
+
+it("uses engine ids for ambiguous display names and drops qualifiers on catalogue refresh", () => {
+  const { model } = exampleSeries();
+  const other = { ...model, id: "other", engine: "alt" };
+  act(() => useCreate.setState({ models: [model, other], modelId: other.id }));
+  const names = () => Array.from(element<HTMLSelectElement>(".cr-sum:not(.off) .cr-choice-model select").options, option => option.text);
+  expect(names()).toEqual(["Model · mock", "Model · alt"]);
+  act(() => useCreate.setState({ models: [other] }));
+  expect(names()).toEqual(["Model"]);
+});
+
 it("edits four compact choices without reopening settings or mutating a running series", () => {
   const { model, task } = exampleSeries();
   task.units[0] = { ...task.units[0], status: "running", jobId: "job", work: null };
@@ -416,14 +445,20 @@ it("edits four compact choices without reopening settings or mutating a running 
 it("keeps separate batch inputs, shows their product and disables parallel runs for an unsupported model", () => {
   const { model } = exampleSeries();
   act(() => useReferences.setState({ slots: [] }));
-  const gpu = { ...model, id: "gpu", caps: { ...model.caps, batch_size: 8 } };
+  const gpu = { ...model, id: "gpu", caps: { ...model.caps, batch_size: 16 } };
   act(() => useCreate.setState({ models: [model, gpu], modelId: gpu.id, panelOpen: true, count: 1, batchSize: 1 }));
   const [count, size] = host.querySelectorAll<HTMLSelectElement>(".cr-batch-fields select");
   const change = (field: HTMLSelectElement, value: string) => act(() => {
     field.value = value;
     field.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  expect(size.options.length).toBe(8);
+  expect(size.options.length).toBe(16);
+  expect(size.getAttribute("aria-description")).toContain("16");
+  change(size, "16");
+  expect(count.options.length).toBe(4);
+  change(count, "4");
+  expect(element(".cr-batch-total").textContent).toContain("64");
+  expect(useCreate.getState()).toMatchObject({ count: 4, batchSize: 16, loop: false });
   change(size, "4");
   change(count, "16");
   expect(count.options.length).toBe(16);

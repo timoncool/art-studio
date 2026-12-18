@@ -12,27 +12,28 @@ impl SdcppEngine {
         self
     }
 
-    pub(super) fn batch_available(&self) -> bool {
+    pub(super) fn batch_available(&self) -> u32 {
         if let Some(library) = locked(&self.library).as_ref() {
-            return joint_batch_revision(&library.commit());
+            return joint_batch_limit(&library.commit());
         }
-        let Some(probe) = &self.batch_probe else { return false };
-        self.runtimes().iter().find(|r| Self::present(r)).is_some_and(|runtime| probe(runtime))
+        let Some(probe) = &self.batch_probe else { return 1 };
+        self.runtimes().iter().find(|r| Self::present(r)).map_or(1, |runtime| probe(runtime))
     }
 
     /// Only for the disposable worker. No model, callbacks or device enumeration.
-    pub fn probe_joint_batch(&self) -> Result<bool, EngineError> {
+    pub fn probe_joint_batch(&self) -> Result<u32, EngineError> {
         let runtimes = self.runtimes();
-        let Some(runtime) = runtimes.iter().find(|r| Self::present(r)) else { return Ok(false) };
+        let Some(runtime) = runtimes.iter().find(|r| Self::present(r)) else { return Ok(1) };
         let library = Library::load(&runtime.dir, &runtime.beside)?;
         let commit = library.commit();
         if !joint_batch_revision(&commit) || self.protocol.is_some_and(|resolve| resolve(&commit).is_none()) {
-            return Ok(false);
+            return Ok(1);
         }
         let options = Options::image(&library)?;
-        options.int("batch_size", 2)?;
+        let limit = joint_batch_limit(&commit);
+        options.int("batch_size", limit as i64)?;
         options.string("batch_seeds", "7,95")?;
-        Ok(true)
+        Ok(limit)
     }
 }
 
@@ -150,7 +151,8 @@ mod tests {
         }
         assert!(!joint_batch_revision("a5bbabb"));
         assert!(!joint_batch_revision("4d46e4a"));
-        assert!(joint_batch_revision(PINS[0]));
+        assert_eq!(joint_batch_limit(PINS[0]), 64);
+        assert_eq!(joint_batch_limit("1f496eb"), 8);
     }
 
     fn frame(index: usize) -> Pixels {
@@ -167,7 +169,7 @@ mod tests {
         configure(&request(), &[91], Some("other"), &mut old, |_, _| unreachable!()).unwrap();
         assert_eq!(configure(&request(), &[91, 7, 7, 42], Some("euler"), old, |_, _| unreachable!()).unwrap_err().code(), "unsupported");
         assert_eq!(calls, [("batch_count".into(), 1), ("batch_count".into(), 1), ("batch_size".into(), 4)]);
-        for seeds in [&[][..], &[91; 9], &[10, 91]] {
+        for seeds in [&[][..], &[91; 65], &[10, 91]] {
             assert_eq!(configure(&request(), seeds, None, |_, _| unreachable!(), |_, _| unreachable!()).unwrap_err().code(), "bad_request");
         }
         let seeds = [91, 7, 7, 101, 8, 0, 11, 42];

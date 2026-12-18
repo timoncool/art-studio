@@ -587,7 +587,7 @@ to overwrite an existing file. Project duplication and project archives preserve
 ## The queue
 
 - `image_create` and its plan accept `batch_count` (legacy alias `count`; supply only one) and
-  `batch_size` (1–8, default 1). At most 64 images total. A pass shares the prompt, including its expanded
+  `batch_size` (1–model capability, default 1). At most 64 images total. A pass shares the prompt, including its expanded
   variants. Sizes above 1 require a batch-capable local runtime, Qwen Image 2.1 or FLUX.3 Klein,
   text-to-image and Euler or DPM++ 2M.
   Check `caps.batch_size`; the loaded runtime makes the final decision. There is no serial fallback.

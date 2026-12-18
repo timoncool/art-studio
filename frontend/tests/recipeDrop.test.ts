@@ -63,6 +63,8 @@ describe("readPngRecipe", () => {
     null,
     { ...recipe, steps: "20" },
     { ...recipe, width: 1.5 },
+    { ...recipe, batch_size: 65 },
+    { ...recipe, batch_size: 1.5 },
     { ...recipe, seed: Number.MAX_SAFE_INTEGER + 1 },
     { ...recipe, model: "C:\\private\\model" },
   ])("rejects a malformed recipe without returning any fields (%j)", async (value) => {
@@ -172,6 +174,26 @@ describe("PNG dropped on the Create prompt", () => {
       expect(useReferences.getState().slots).toEqual([]);
       expect(upload).not.toHaveBeenCalled();
     }, screen);
+  });
+
+  it("recalls four groups of sixteen and rejects an unsupported size or total before changing the draft", async () => {
+    await mounted(async (drop) => {
+      const upload = vi.spyOn(art, "addInput");
+      const gpu = { ...model, caps: { ...model.caps, batch_size: 16 } };
+      act(() => useCreate.setState({ models: [gpu] }));
+      const grouped = { ...recipe, batch_count: 4, batch_size: 16, seed_mode: "up" };
+      await act(async () => drop(fileOf(png(artChunk(embedded(grouped))))));
+      expect(useCreate.getState()).toMatchObject({ prompt: recipe.prompt, count: 4, batchSize: 16, seedMode: "up" });
+      await act(async () => drop(fileOf(png(artChunk(embedded({ ...grouped, seed_mode: "random" }))))));
+      expect(useCreate.getState()).toMatchObject({ seedMode: "random", seed: "", batchSize: 16 });
+      for (const fields of [{ batch_count: 5 }, { batch_count: 1, batch_size: 17 }]) {
+        const invalid = { ...grouped, ...fields, prompt: "do not import" };
+        await act(async () => drop(fileOf(png(artChunk(embedded(invalid))))));
+        expect(useReferences.getState().notice?.key).toBe("create.refs.recallFileUnsupported");
+        expect(useCreate.getState()).toMatchObject({ prompt: recipe.prompt, count: 4, batchSize: 16 });
+      }
+      expect(upload).not.toHaveBeenCalled();
+    });
   });
 
   it("keeps the reference upload behavior for ordinary PNG files", async () => {

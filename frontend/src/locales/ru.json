@@ -1,5 +1,6 @@
 {
   "batching": {
+    "enabled": "До {{limit}} картинок одновременно, до {{total}} во всей серии.",
     "progress": "Пакет {{index}}/{{count}} × {{size}}",
     "count": "Число пакетов",
     "size": "В пакете",

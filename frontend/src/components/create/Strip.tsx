@@ -1,3 +1,4 @@
+import { modelLabelById } from "./modelLabel";
 import PanelResize from "./PanelResize";
 import PanelHelp from "../shell/PanelHelp";
 import GenerationGallery from "./GenerationGallery";
@@ -51,7 +52,7 @@ function Cell({ item: { task, work }, id, order, active, selected, picking, rovi
     ? work.prompt || searchOperationLabel(t, work.operation)
     : task.prompt || t(`create.operation.${task.operation === "upscale" || task.operation === "extend" ? task.operation : "create"}`);
   const model = work ? work.model : task.model;
-  const name = models.find((card) => card.id === model)?.name ?? model;
+  const name = modelLabelById(models, model);
   const failureLine = (one: UnitView) => (one.status === "cancelled" ? t("create.cancelled") : t("create.feed.failed", { code: one.refusal.code ?? one.error ?? "?" }));
   let line = name;
   if (task && cell) {
@@ -186,7 +187,7 @@ export default function Strip({
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const resultByCell = new Map(found.map((work) => [`work:${work.id}`, work]));
   const firstResult = order.find((id) => resultByCell.has(id));
-  const modelName = (id: string) => models.find((model) => model.id === id)?.name ?? id;
+  const modelName = (id: string) => modelLabelById(models, id);
   const roving = focusId && order.includes(focusId) ? focusId : active && order.includes(active) ? active : order[0] ?? null;
   const chosen = new Set(selection.cells);
   const floatLabel = t(float.floating ? "frame.panel.dock" : "frame.panel.detach");

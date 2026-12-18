@@ -36,7 +36,7 @@ fn recipe_properties() -> Value {
         "count": { "type": "integer", "minimum": 1, "maximum": 64, "description": "how many serial passes, 1 by default; alias of batch_count" },
     });
     properties["batch_count"] = json!({"type":"integer","minimum":1,"maximum":64,"description":"Serial groups, alias for count; never supply both. batch_count × batch_size must not exceed 64."});
-    properties["batch_size"] = json!({"type":"integer","minimum":1,"maximum":8,"description":"Images per joint engine pass; requires batch support. No serial fallback."});
+    properties["batch_size"] = json!({"type":"integer","minimum":1,"maximum":64,"description":"Images per joint engine pass; requires batch support. No serial fallback."});
     properties["seed_mode"] = json!({"type":"string","enum":["random","up","locked"],"description":"Distinct reproducible draws, consecutive seeds, or one seed repeated across the series."});
     properties["loopback_count"] = json!({ "type": "integer", "minimum": 1, "maximum": 64, "description": "number of serial stages, 1 by default. More than 1 needs count 1 and a refine or edit of a source picture; each stage uses the preceding finished work as its source" });
     properties["guidance"] = json!({ "type": "number" });

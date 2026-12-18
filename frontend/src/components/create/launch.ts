@@ -1,3 +1,4 @@
+import { modelLabel } from "./modelLabel";
 import { singlePicture } from "./batch";
 import type { ParseKeys } from "i18next";
 import type { MemoryExit, ModelCard, Operation, PromptStyle, Recipe, Sides, Size, Work } from "../../lib/art";
@@ -212,6 +213,7 @@ export type Route = {
 
 /** Where the press takes its settings from and what it makes: the visible line under the main button. */
 export function routeOf(state: {
+  models?: ModelCard[];
   mode: Mode; model: ModelCard | undefined; size: Size | null; count: number; plan: PlanLine;
   /** The picture a mode works on. */
   shown: Size | null; factor: number; sides: Sides;
@@ -222,7 +224,7 @@ export function routeOf(state: {
     : mode === "extend" ? shown && { width: shown.width + state.sides.left + state.sides.right, height: shown.height + state.sides.top + state.sides.bottom }
     : mode ? shown : state.size;
   return {
-    model: state.model?.name ?? null, size,
+    model: state.model ? modelLabel(state.model, state.models ?? []) : null, size,
     pictures: mode === "upscale" || mode === "extend" ? 1 : state.count,
     seconds: planned?.seconds ?? null, otherStart: planned?.otherStart === true, slower: !planned?.nativePlacement && planned?.fit === "with_offload",
   };

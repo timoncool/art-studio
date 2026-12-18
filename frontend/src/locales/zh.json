@@ -1,5 +1,6 @@
 {
   "batching": {
+    "enabled": "每批最多同时生成 {{limit}} 张，整个系列最多生成 {{total}} 张。",
     "progress": "批次 {{index}}/{{count}} × {{size}}",
     "count": "批次数",
     "size": "每批张数",

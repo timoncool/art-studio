@@ -12,8 +12,8 @@ use crate::request::Request;
 
 /// Batch slots follow the supplied seeds exactly, including intentional duplicates.
 pub fn validate_batch(request: &Request, seeds: &[u64]) -> Result<(), EngineError> {
-    if !(1..=8).contains(&seeds.len()) {
-        return Err(EngineError::OutOfRange { field: "batch_size".into(), min: Some(1.0), max: Some(8.0) });
+    if !(1..=64).contains(&seeds.len()) {
+        return Err(EngineError::OutOfRange { field: "batch_size".into(), min: Some(1.0), max: Some(64.0) });
     }
     if seeds[0] != request.seed {
         return Err(EngineError::BadRequest { field: "batch_seeds".into(), detail: "the first seed must match the request".into() });
@@ -64,6 +64,7 @@ pub trait Engine: Send + Sync {
     /// Request-level eligibility, without loading a model. The actual runtime
     /// may still reject an unsupported network or older native ABI.
     fn supports_batch(&self, _request: &Request) -> bool { false }
+    fn batch_limit(&self, request: &Request) -> u32 { if self.supports_batch(request) { 64 } else { 1 } }
 
     /// One joint pass, not repeated calls to run. Results are ordered by zero-based
     /// preview index. A short successful response contains only a completed prefix.

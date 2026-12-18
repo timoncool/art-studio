@@ -1,3 +1,4 @@
+import { modelLabel } from "../modelLabel";
 import { useTranslation } from "react-i18next";
 import { Box, ChevronDown } from "lucide-react";
 import { ASPECTS, type ModelCard, type Size } from "../../../lib/art";
@@ -35,7 +36,7 @@ export default function QuickSettings({ model, hidden }: { model?: ModelCard; hi
   const set = useCreate(s => s.set);
   const custom = useKept(s => s.aspects);
   const ratios = [...new Set([...(model ? canonicalSizes(model).map(item => item.aspect) : ASPECTS), ...custom.map(item => item.ratio), aspect])];
-  const choices = models.map(card => ({ id: card.id, text: card.name, disabled: !!card.unavailable }));
+  const choices = models.map(card => ({ id: card.id, text: modelLabel(card, models), disabled: !!card.unavailable }));
   if (!model) choices.unshift({ id: "", text: t("create.noModel"), disabled: true });
   return (
     <div className={`cr-sum${hidden ? " off" : ""}`} inert={hidden}>

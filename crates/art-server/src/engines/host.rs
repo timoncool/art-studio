@@ -1052,8 +1052,8 @@ impl Engines {
         self.run_phased_inner(model, request, cancel, sink, started).map(|(output, _)| output)
     }
 
-    pub(crate) fn supports_batch(&self, engine: &str, request: &Request) -> bool {
-        self.entry(engine).is_some_and(|entry| entry.engine.supports_batch(request))
+    pub(crate) fn batch_limit(&self, engine: &str, request: &Request) -> u32 {
+        self.entry(engine).map_or(1, |entry| entry.engine.batch_limit(request))
     }
 
     pub(crate) fn run_phased_with_build(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<(Output, String), EngineError> {

@@ -61,6 +61,18 @@ it("requires an advertised local capability, text-only input and a compatible sa
   expect(batchLimit({ ...card, caps: { ...card.caps, batch_size: undefined } }, recipe)).toBe(1);
 });
 
+it.each([[16, 4, 16], [32, 2, 32], [128, 1, 64]])("uses the advertised size %i up to the series maximum", (cap, count, size) => {
+  const model = { ...card, caps: { ...card.caps, batch_size: cap } };
+  useCreate.setState({ models: [model], count, batchSize: size });
+  expect(batchLimit(model, { model: model.id })).toBe(size);
+  const recipe = formRecipe(state(), model);
+  expect(recipe).toMatchObject({ batch_count: count, batch_size: size });
+  expect(recipe).not.toHaveProperty("count");
+  useCreate.setState({ batchSize: 1, count: 1 });
+  state().recallRecipe(recipe);
+  expect(state()).toMatchObject({ batchSize: size, count });
+});
+
 it("watches each GPU job once, retains all results and counts time per group, not per slot", async () => {
   const events: ((event: ArtJobEvent) => void)[] = [];
   vi.stubGlobal("EventSource", class {
@@ -119,16 +131,16 @@ it("exposes the PNG sheet only on demand for a series, never downloads automatic
   }
 });
 
-it("shows the newest frame per slot in a 2×2 grid, updates even while zoomed and returns with Escape", async () => {
+it.each([[4, 2], [16, 4]])("updates %i live frames in %i columns even while zoomed and returns with Escape", async (size, columns) => {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const select = vi.fn();
   const mock = vi.spyOn(art, "previewFrames");
   const render = (frame: number) => act(async () => {
     mock.mockResolvedValueOnce({ frames: Array.from({ length: frame }, (_, n) => ({
-      number: n + 1, batch_index: n % 4, width: 1, height: 1,
+      number: n + 1, batch_index: n % size, width: 1, height: 1,
     })).reverse() });
-    root.render(<BatchPreview jobId="j" size={4} frame={frame} onSelect={select} />);
+    root.render(<BatchPreview jobId="j" size={size} frame={frame} onSelect={select} />);
   });
   const fetch = vi.fn(async () => new Response(new Uint8Array([1,2,3]), {
     headers: { "Content-Type": "application/octet-stream; width=1; height=1; channels=3" },
@@ -138,20 +150,24 @@ it("shows the newest frame per slot in a 2×2 grid, updates even while zoomed an
   const draw = vi.fn();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => ({ putImageData: draw }) as unknown as CanvasRenderingContext2D);
   try {
-    await render(4);
+    await render(size);
     const buttons = host.querySelectorAll("button");
-    expect(buttons.length).toBe(4);
-    expect(host.querySelector<HTMLElement>(".cr-batch-live")?.style.gridTemplateColumns).toContain("repeat(2");
-    expect(host.querySelectorAll("[data-painted]")).toHaveLength(4);
-    expect(draw).toHaveBeenCalledTimes(4);
-    act(() => buttons[2].click());
-    expect(select).toHaveBeenCalledWith(2);
+    expect(buttons.length).toBe(size);
+    const grid = host.querySelector<HTMLElement>(".cr-batch-live")!;
+    expect(grid.style.gridTemplateColumns).toContain(`repeat(${columns},`);
+    expect(grid.style.gridTemplateRows).toContain(`repeat(${columns},`);
+    expect(host.querySelectorAll("[data-painted]")).toHaveLength(size);
+    expect(draw).toHaveBeenCalledTimes(size);
+    const last = buttons[size - 1];
+    act(() => last.click());
+    expect(select).toHaveBeenCalledWith(size - 1);
     expect(host.querySelectorAll("button:not([hidden])")).toHaveLength(1);
-    await render(8);
-    expect(draw).toHaveBeenCalledTimes(8);
-    expect(Array.from(host.querySelectorAll(".cr-frame"), node => node.getAttribute("data-frame"))).toEqual(["5","6","7","8"]);
-    act(() => { buttons[2].dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
-    expect(host.querySelectorAll("button:not([hidden])")).toHaveLength(4);
+    await render(size * 2);
+    expect(draw).toHaveBeenCalledTimes(size * 2);
+    expect(Array.from(host.querySelectorAll(".cr-frame"), node => node.getAttribute("data-frame")))
+      .toEqual(Array.from({ length: size }, (_, i) => String(size + 1 + i)));
+    act(() => { last.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(host.querySelectorAll("button:not([hidden])")).toHaveLength(size);
   } finally {
     act(() => root.unmount());
     host.remove();

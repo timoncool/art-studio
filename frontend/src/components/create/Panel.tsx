@@ -1,3 +1,4 @@
+import { modelLabel } from "./modelLabel";
 import PanelResize from "./PanelResize";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -119,7 +120,9 @@ function SectionRow({ section, model }: { section: Section; model: ModelCard | u
 export default function Panel({ model, open, install }: { model: ModelCard | undefined; open: boolean; install: ModelInstall }) {
   const { t } = useTranslation();
   const models = useCreate((s) => s.models);
+  const label = model ? modelLabel(model, models) : t("create.noModel");
   const { count, size: batchSize, limit, total, maxCount } = useBatch();
+  const batchHint = limit > 1 ? t("batching.enabled", { limit, total: MAX_COUNT }) : t("batching.hint");
   const setForm = useCreate(s => s.setForm);
   const mode = useCreate((s) => s.mode);
   const plan = useCreate(basePlanForLaunch);
@@ -188,7 +191,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
             <span className="cr-model-who">
               <ModelCover model={model} />
               <span className="cr-model-text">
-                <b>{model?.name ?? t("create.noModel")}</b>
+                <b title={model && label !== model.name ? label : undefined}>{label}</b>
                 {model?.unavailable && <small className="bad">{t(unavailableKey(model.unavailable.code))}</small>}
                 {tuned && <small className="cr-tuned" title={t("create.form.tunedHint")}>{t("create.form.tuned")}</small>}
                 <ModelNeeds model={model} />
@@ -211,7 +214,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
             </div>
             <output className="cr-batch-total mono">{t("batching.total", { total })}</output>
           </div>
-          <div className="cr-batch-fields" title={t("batching.hint")}>
+          <div className="cr-batch-fields" title={batchHint}>
             <label>
               <span className="cr-label">{t("batching.count")}</span>
               <select className="cr-input mono" value={count} onChange={e => set({ count: Number(e.currentTarget.value) })}>
@@ -220,7 +223,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
             </label>
             <label>
               <span className="cr-label">{t("batching.size")}</span>
-              <select className="cr-input mono" value={batchSize} disabled={limit <= 1} aria-description={t("batching.hint")}
+              <select className="cr-input mono" value={batchSize} disabled={limit <= 1} aria-description={batchHint}
                 onChange={e => setForm({ batchSize: Number(e.currentTarget.value) })}>
                 {Array.from({ length: limit }, (_, i) => <option key={i} disabled={(i + 1) * count > MAX_COUNT}>{i + 1}</option>)}
               </select>

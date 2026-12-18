@@ -22,8 +22,9 @@ export function useLaunchEstimate(model: ModelCard | undefined) {
   const sides = useCreate((s) => s.sides);
   const start = useCreate((s) => s.start);
   const shown = useCreate((s) => shownOf(s).unit);
+  const models = useCreate((s) => s.models);
   const route = routeOf({
-    mode, model, size, count, plan, factor, sides,
+    mode, model, models, size, count, plan, factor, sides,
     shown: mode === "refine" && start ? start.size : shown?.status === "done" ? shown.size : null,
   });
   const gridPlan = useGrid((s) => (s.on && !mode ? s.plan : null));

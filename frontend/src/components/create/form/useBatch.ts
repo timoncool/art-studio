@@ -1,4 +1,4 @@
-import { batchLimit, MAX_PICTURES } from "../batch";
+import { batchLimit, fitsBatch, MAX_PICTURES } from "../batch";
 import { stripComments } from "../prompt/syntax";
 import { launchPlanOf, useVariants } from "../prompt/variantsStore";
 import { useCreate } from "../createStore";
@@ -22,6 +22,6 @@ export function useBatch() {
     const recipe = contributed({ model: model.id, prompt: stripComments(useCreate.getState().prompt).trim(), ...settingsPart(settings, model, kept) }, model);
     return batchLimit(model, recipe);
   });
-  const size = requested <= limit && requested * count <= MAX_PICTURES ? requested : 1;
+  const size = fitsBatch(requested, count, limit) ? requested : 1;
   return { size, count, total: (!mode && variants) || count * size, limit, maxCount: Math.floor(MAX_PICTURES / size) };
 }

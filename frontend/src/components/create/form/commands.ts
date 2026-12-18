@@ -1,3 +1,4 @@
+import { modelLabel } from "../modelLabel";
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../../lib/art";
 import { useCommands, type Command } from "../../../lib/commands";
@@ -58,12 +59,12 @@ export function useFormCommands(
   const fixed = model && exactSize && !accepts(model.size, exactSize) ? nearest(model.size, exactSize) : null;
   const commands: Command[] = [
     ...(closeSettings ? [{ id: "create.settings.close", label: t("create.closeSettings"), group, run: closeSettings }] : []),
-    ...models.map((card) => ({ id: `create.model.${card.id}`, label: t("create.form.command.model", { name: card.name }), group, run: () => set({ modelId: card.id }), disabled: card.id === model?.id })),
+    ...models.map((card) => ({ id: `create.model.${card.id}`, label: t("create.form.command.model", { name: modelLabel(card, models) }), group, run: () => set({ modelId: card.id }), disabled: card.id === model?.id })),
     { id: "create.model.open", label: t("create.chooseModel"), group, run: () => { set({ panelOpen: true }); open.models(); } },
     { id: "create.model.view.grid", label: t("create.pick.command.viewGrid"), group, run: () => { set({ panelOpen: true }); useModelPick.getState().setView("grid"); open.models(); }, disabled: modelView === "grid" },
     { id: "create.model.view.list", label: t("create.pick.command.viewList"), group, run: () => { set({ panelOpen: true }); useModelPick.getState().setView("list"); open.models(); }, disabled: modelView === "list" },
     ...models.map((card) => ({
-      id: `create.model.examples.${card.id}`, label: t("create.pick.command.examples", { name: card.name }), group,
+      id: `create.model.examples.${card.id}`, label: t("create.pick.command.examples", { name: modelLabel(card, models) }), group,
       run: () => { set({ panelOpen: true }); useModelPick.getState().setView("grid"); useModelPick.getState().pin(card.id); open.models(); },
     })),
     { id: "create.model.examples.hide", label: t("create.pick.hideExamples"), group, run: () => useModelPick.getState().pin(null), disabled: pinnedModel === null },

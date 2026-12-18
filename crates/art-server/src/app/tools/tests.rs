@@ -470,7 +470,7 @@ fn image_create_and_plan_expose_the_complete_recipe_and_forward_templates_and_em
     }
     assert_eq!(properties["variants"]["enum"], json!(["random", "all"]));
     assert_eq!(properties["seed_mode"]["enum"], json!(["random", "up", "locked"]));
-    assert_eq!(properties["batch_size"]["maximum"], 8);
+    assert_eq!(properties["batch_size"]["maximum"], 64);
     assert_eq!(properties["batch_count"]["maximum"], 64);
     assert_eq!(properties["operation"]["enum"], json!(["create", "refine", "fill", "edit", "upscale", "extend"]));
     let lora = &properties["loras"]["items"];

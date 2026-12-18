@@ -34,7 +34,7 @@ pub const ENGINE_ID: &str = "sdcpp";
 
 /// The revisions of the engine's source this adapter is written against, latest first.
 /// A library of another revision is refused, since option keys may have changed.
-pub const PINS: &[&str] = &["1f496eb", "ffc9d39", "b19aac3", "4da3dd9", "b0d4b74", "532d2c1"];
+pub const PINS: &[&str] = &["862b312", "1f496eb", "ffc9d39", "b19aac3", "4da3dd9", "b0d4b74", "532d2c1"];
 
 /// How this adapter talks to the library: the options and calls of the opaque C API (`docs/guides/c_api.md` of
 /// the fork) as of `PINS`. A release of the engine in the program's catalogue names its protocol; one this adapter
@@ -44,15 +44,20 @@ pub const PROTOCOLS: &[&str] = &["sdcpp-c-3", "sdcpp-c-2", "sdcpp-c-1"];
 /// The C API reports git rev-parse --short. Accept longer forms of the same revision,
 /// not a different full hash that merely begins with the same seven digits.
 pub fn joint_batch_revision(commit: &str) -> bool {
+    joint_batch_limit(commit) > 1
+}
+
+pub fn joint_batch_limit(commit: &str) -> u32 {
+    const WIDE: &str = "862b312e57bcbce0ae4b2e935671df43be6af9b8";
     const JOINT_BATCH: &str = "1f496eb9337a6c90e01e6850206758eadd99f13d";
-    commit.len() >= 7 && JOINT_BATCH.starts_with(commit)
+    if commit.len() < 7 { 1 } else if WIDE.starts_with(commit) { 64 } else if JOINT_BATCH.starts_with(commit) { 8 } else { 1 }
 }
 
 pub fn pinned_protocol(commit: &str) -> Option<&'static str> {
     if joint_batch_revision(commit) {
         return Some("sdcpp-c-3");
     }
-    PINS.iter().skip(1).any(|pin| commit.starts_with(pin)).then_some("sdcpp-c-1")
+    PINS.iter().filter(|pin| !joint_batch_revision(pin)).any(|pin| commit.starts_with(pin)).then_some("sdcpp-c-1")
 }
 
 fn pinned(commit: &str) -> bool {
@@ -159,7 +164,7 @@ impl PreviewSettings {
     }
 }
 
-type BatchProbe = Arc<dyn Fn(&Runtime) -> bool + Send + Sync>;
+type BatchProbe = Arc<dyn Fn(&Runtime) -> u32 + Send + Sync>;
 
 pub struct SdcppEngine {
     preview_settings: Option<Arc<dyn Fn() -> PreviewSettings + Send + Sync>>,
@@ -896,11 +901,12 @@ impl Engine for SdcppEngine {
         })
     }
 
-    fn supports_batch(&self, request: &Request) -> bool {
-        let Ok(known) = self.known(&request.family) else { return false };
+    fn supports_batch(&self, request: &Request) -> bool { self.batch_limit(request) > 1 }
+
+    fn batch_limit(&self, request: &Request) -> u32 {
+        let Ok(known) = self.known(&request.family) else { return 1 };
         let sampler = request.sampler.as_deref().or(known.recipe.defaults.sampling_method.as_deref());
-        batch::eligible(request, sampler) && matches!(second_pass(&known.family, request), Ok(None))
-            && self.batch_available()
+        if batch::eligible(request, sampler) && matches!(second_pass(&known.family, request), Ok(None)) { self.batch_available() } else { 1 }
     }
 
     fn run_batch(&self, request: &Request, seeds: &[u64], cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Vec<Output>, EngineError> {
@@ -917,7 +923,7 @@ impl Engine for SdcppEngine {
             return Err(EngineError::Cancelled);
         }
         let library = model.library.clone();
-        if batch_size > 1 && !joint_batch_revision(&library.commit()) {
+        if batch_size > joint_batch_limit(&library.commit()) {
             return Err(batch::unsupported(request));
         }
         self.check_recipe_release(&request.family, &library.commit())?;

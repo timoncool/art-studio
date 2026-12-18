@@ -1,5 +1,6 @@
 {
   "batching": {
+    "enabled": "Up to {{limit}} pictures at once and {{total}} per series.",
     "progress": "Batch {{index}}/{{count}} × {{size}}",
     "count": "Batch count",
     "size": "Batch size",

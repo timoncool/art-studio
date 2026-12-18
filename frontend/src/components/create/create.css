@@ -67,7 +67,8 @@
 .cr-hero > .cr-frame { position: absolute; inset: 0; isolation: isolate; pointer-events: none; }
 .cr-batch-live { position:absolute; inset:0; display:grid; gap:3px; }
 .cr-batch-live:has([data-painted]) { background:var(--color-bg); }
-.cr-batch-live button { position:relative; min-width:0; min-height:0; cursor:zoom-in; }
+.cr-batch-live button { position:relative; min-width:0; min-height:0; padding:0; overflow:hidden; cursor:zoom-in; }
+.cr-batch-live button:focus-visible { outline-offset:-3px; }
 .cr-batch-live button[aria-pressed=true] { cursor:zoom-out; }
 .cr-batch-live .cr-frame { position:absolute; inset:0; isolation:isolate; }
 .cr-frame > canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }

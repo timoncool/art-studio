@@ -109,7 +109,7 @@ pub(super) async fn models_get(State(state): State<AppState>) -> Response {
         models::cards(&engines).into_iter().map(|card| {
             let request = art_engine_api::Request::new(&card.family, art_engine_api::Operation::Create, "batch", card.defaults.width, card.defaults.height, card.defaults.steps, 1);
             let mut value = json!(card);
-            value["caps"]["batch_size"] = json!(if engines.supports_batch(&card.engine, &request) { 8 } else { 1 });
+            value["caps"]["batch_size"] = json!(engines.batch_limit(&card.engine, &request));
             value
         }).collect::<Vec<_>>()
     }).await) {

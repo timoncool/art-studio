@@ -764,7 +764,7 @@ mod tests {
             .header(header::HOST,"127.0.0.1:8798").body(Body::empty()).unwrap()).await.unwrap();
         let cards: Value = serde_json::from_slice(&to_bytes(response.into_body(),1 << 20).await.unwrap()).unwrap();
         let mock = cards["models"].as_array().unwrap().iter().find(|card| card["id"] == "mock").unwrap();
-        assert_eq!(mock["caps"]["batch_size"],8);
+        assert_eq!(mock["caps"]["batch_size"],64);
         let mut args = json!({"model":"mock","prompt":"batch","width":64,"height":64,"steps":2,
             "seed":7,"batch_count":2,"batch_size":3,"seed_mode":"locked"});
         let (status,plan) = post(&app,"/tasks/plan",args.clone()).await;
@@ -914,14 +914,14 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let plain = deps(root.path());
         let (joint,_) = joint_deps(root.path(), None);
-        for (d,count,size) in [(&plain,1,2),(&joint,1,0),(&joint,1,9),(&joint,9,8)] {
+        for (d,count,size) in [(&plain,1,2),(&joint,1,0),(&joint,1,65),(&joint,9,8)] {
             assert!(submit(d,recipe(json!({"model":"mock","prompt":"bad","width":64,"height":64,
                 "steps":2,"batch_count":count,"batch_size":size}))).await.is_err());
         }
-        let r = recipe(json!({"model":"mock","prompt":"random","batch_count":8,"batch_size":8,"seed_mode":"random"}));
-        let seeds = r.seed_groups(42,8);
+        let r = recipe(json!({"model":"mock","prompt":"random","batch_count":4,"batch_size":16,"seed_mode":"random"}));
+        let seeds = r.seed_groups(42,4);
         assert_eq!(seeds.iter().flatten().collect::<std::collections::HashSet<_>>().len(),64);
-        assert_eq!(seeds,recipe(serde_json::to_value(r).unwrap()).seed_groups(42,8));
+        assert_eq!(seeds,recipe(serde_json::to_value(r).unwrap()).seed_groups(42,4));
     }
 
     const ENGINE_EXIT_CHILD: &str = "ART_TEST_ENGINE_EXIT_CHILD";

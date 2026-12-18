@@ -71,14 +71,15 @@ pub(super) fn sdcpp(root: &Path) -> art_engine_sdcpp::SdcppEngine {
                 // A change of the user's engine folder takes effect at the next restart.
                 return *local_batch.get_or_init(|| super::runtime::probe_joint_batch(&data));
             }
-            let Ok(settings) = Settings::load(&data) else { return false };
+            let Ok(settings) = Settings::load(&data) else { return 1 };
             let catalogue = crate::families::current();
             catalogue.builds.iter()
                 .filter(|build| build.engine == art_engine_sdcpp::ENGINE_ID && build.backend == runtime.backend)
                 .filter(|build| builds::runtime_installation(catalogue.doc, &crate::families::platform(), build, &data, &settings)
                     .is_ok_and(|(dir, _)| dir == runtime.dir))
                 .filter_map(|build| builds::installed_commit(&data, build.component, &settings))
-                .any(|commit| art_engine_sdcpp::joint_batch_revision(&commit) && super::compat::is_accepted(&commit))
+                .filter(|commit| super::compat::is_accepted(commit))
+                .map(|commit| art_engine_sdcpp::joint_batch_limit(&commit)).next().unwrap_or(1)
         }))
 }
 
@@ -251,7 +252,7 @@ mod tests {
             let engine = sdcpp(root.path()).batch_probe(Arc::new(move |runtime| {
                 assert_eq!(runtime.dir, expected);
                 assert_eq!(runtime.backend, BackendId::Cuda13);
-                supported
+                if supported { 64 } else { 1 }
             }));
             for id in ["flux3-klein", "qwen-image-21", "qwen-image-21-turbo"] {
                 let mut request = Request::new(id, Operation::Create, "a cabin", 1024, 1024, 16, 19);

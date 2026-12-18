@@ -100,6 +100,8 @@ fn the_engine_builds_ask_for_their_own_ggml() {
 
 #[test]
 fn the_local_joint_batch_build_uses_the_three_argument_log_abi() {
+    assert_eq!(protocol_for("862b312"), Some("sdcpp-c-3"));
+    assert_eq!(protocol_for("862b3120"), None);
     assert!(accepted().contains(&"1f496eb"));
     assert_eq!(protocol_for("1f496eb"), Some("sdcpp-c-3"));
     assert_eq!(protocol_for("1f496eb9337a6c90e01e6850206758eadd99f13d"), Some("sdcpp-c-3"));

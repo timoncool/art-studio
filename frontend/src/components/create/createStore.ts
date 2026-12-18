@@ -1,3 +1,4 @@
+import { modelLabelById } from "./modelLabel";
 import { create } from "zustand";
 import { art, ArtError, followJob, nextWorkMarkGeneration, type MemoryProblem, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work, type WorkSummary } from "../../lib/art";
 import i18n from "../../lib/i18n";
@@ -14,7 +15,7 @@ import { guidanceOverride } from "./prompt/avoid";
 import { usesSyntax } from "./prompt/faults";
 import { stripComments } from "./prompt/syntax";
 import { countingFor, useVariants } from "./prompt/variantsStore";
-import { batchLimit, batchRecipe, MAX_PICTURES, singlePicture } from "./batch";
+import { batchLimit, batchRecipe, fitsBatch, singlePicture } from "./batch";
 import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, queuedUnit, shownOf } from "./taskViews";
 import { mergedTasks, summaryOf } from "./feedLogic";
@@ -260,7 +261,7 @@ export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | 
   };
   const recipe = contributed(base, model);
   const sizeLimit = state.mode || useGrid.getState().on ? 1 : batchLimit(model, recipe);
-  const batch = state.batchSize <= sizeLimit && state.batchSize * state.count <= MAX_PICTURES ? state.batchSize : 1;
+  const batch = fitsBatch(state.batchSize, state.count, sizeLimit) ? state.batchSize : 1;
   return batchRecipe(recipe, batch, state.seedMode, state.seed);
 }
 
@@ -423,7 +424,7 @@ export const useCreate = create<State>((set, get) => {
     const sections = switchSections(next);
     if (quiet) return useSwitchNotice.getState().show([], []);
     const now = get();
-    const named = (id: string | null) => before.models.find((card) => card.id === id)?.name ?? id ?? "";
+    const named = (id: string | null) => id ? modelLabelById(before.models, id) : "";
     // a value the patch itself wrote (an example's steps) is not one the switch changed
     const written: Settings = { ...settingsOf(now) };
     for (const field of ["steps", "guidance", "sampler", "scheduler", "raw"] as const) if (field in patch) Object.assign(written, { [field]: before[field] });

@@ -1,5 +1,6 @@
 {
   "batching": {
+    "enabled": "Hasta {{limit}} imágenes a la vez y {{total}} por serie.",
     "progress": "Lote {{index}}/{{count}} × {{size}}",
     "count": "Número de lotes",
     "size": "Por lote",
