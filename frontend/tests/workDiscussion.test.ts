@@ -41,6 +41,12 @@ it("never transfers drafts between the general chat and work discussions", async
   expect(useAssistantStore.getState().draft).toBe("question about one");
   await discussWork("two");
   expect(useAssistantStore.getState().draft).toBe("");
+  await discussWork("one");
+  expect(useAssistantStore.getState().draft).toBe("question about one");
+  useAssistantStore.getState().setDraft("");
+  leaveDiscussion();
+  await discussWork("one");
+  expect(useAssistantStore.getState().draft).toBe("");
   leaveDiscussion();
   expect(useAssistantStore.getState().draft).toBe("private draft");
 });

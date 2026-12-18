@@ -139,7 +139,13 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
     close();
   };
   const onKey = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.defaultPrevented) return;
     const inField = event.target instanceof HTMLInputElement;
+    const option = event.target instanceof HTMLElement && event.target.getAttribute("role") === "option" ? event.target : null;
+    const moveTo = (index: number) => {
+      setCursor(index);
+      if (option) dialog.current?.querySelector<HTMLButtonElement>(`[data-lora-index="${index}"]`)?.focus({ preventScroll: true });
+    };
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
     if (event.key === "Tab") {
       const tabbable = [...(dialog.current?.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled])") ?? [])];
@@ -149,23 +155,24 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
       else if (first && last && !event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       return;
     }
+    if ((!option && !inField) || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (items.length > 0) {
-        setCursor(event.key === "ArrowDown" ? Math.min(items.length - 1, at + 1) : Math.max(0, at - 1));
+        moveTo(event.key === "ArrowDown" ? Math.min(items.length - 1, at + 1) : Math.max(0, at - 1));
       }
       setSaid(null);
       return;
     }
     if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && (!inField || text === "")) {
       event.preventDefault();
-      if (items.length > 0) setCursor(groupJump(groups, at, event.key === "ArrowRight" ? 1 : -1));
+      if (items.length > 0) moveTo(groupJump(groups, at, event.key === "ArrowRight" ? 1 : -1));
       setSaid(null);
       return;
     }
     if (event.key !== "Enter") return;
     if (inField && items[at]) { event.preventDefault(); apply(items[at]); return; }
-    const target = event.target instanceof HTMLElement && event.target.getAttribute("role") === "option" ? items[Number(event.target.dataset.loraIndex)] : undefined;
+    const target = option ? items[Number(option.dataset.loraIndex)] : undefined;
     if (target) { event.preventDefault(); apply(target); }
   };
   const mark = (pick: Pick) => {
@@ -207,7 +214,8 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
           const common = inline ? {
             "aria-pressed": !!entries.find(entry => entry.asset === asset.id)?.enabled,
             onClick: () => { setSaid(null); apply(pick); },
-          } : { role: "option" as const, "aria-selected": index === at, "data-lora-index": index, onClick: () => { setCursor(index); setSaid(null); } };
+          } : { role: "option" as const, "aria-selected": index === at, "data-lora-index": index,
+            onFocus: () => setCursor(index), onClick: () => { setCursor(index); setSaid(null); } };
           return view === "grid" ? (
             <button key={asset.id} type="button" {...common} className={`md-tile lr-card${grey ? " grey" : ""}${!inline && index === at ? " cursor" : ""}`}>
               <Cover media={coverOf(asset)} blur={blurRadius(level, TILE, adult)} label={asset.name} />

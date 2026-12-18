@@ -45,6 +45,29 @@ beforeEach(() => {
   useFamilies.setState({ overview, phase: "ready", quants: {}, asking: null, failed: null, installProblem: null, last: null, cards: [], components: [] });
 });
 
+it("rechecks consent when a signed catalogue changes while the install question is open", async () => {
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.endsWith("/models")) return Response.json({ models: [] });
+    if (url.endsWith("/families")) return Response.json({ ...overview, revision: 7 });
+    if (url.endsWith("/setup/status")) return Response.json({ components: [] });
+    throw new Error("Unexpected request: " + url);
+  });
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    useFamilies.setState({ overview: { ...overview, revision: 6 }, refreshing: false, starting: false });
+    useFamilies.getState().askFamily("fam", ["vae"]);
+    expect(useFamilies.getState().asking?.bytes).toBe(300);
+    await useFamilies.getState().load();
+    expect(useFamilies.getState().overview?.revision).toBe(7);
+    expect(useFamilies.getState().asking).toBeNull();
+    expect(useFamilies.getState().installProblem).not.toBeNull();
+    expect(await useFamilies.getState().start()).toBe(false);
+    expect(fetcher.mock.calls.some(([url]) => url.endsWith("/families/install"))).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 describe("a model that is not installed because a required part is missing", () => {
   it("is stopped by the problem that names the slot, with its one-click fix, not by the generic one", () => {
     const found = launchProblems(state(notInstalled), fixes);

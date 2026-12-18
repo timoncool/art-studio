@@ -34,14 +34,17 @@ export const WORKS_PAGE_SIZE = 60;
 export type SearchFilters = Omit<SearchState, "words" | "sort" | "randomSeed">;
 export type SearchChip = {
   id: string;
-  kind: "rating" | "model" | "operation" | "when" | "project";
+  kind: "rating" | "review" | "metricTag" | "promptTag" | "model" | "operation" | "when" | "project";
   value: string;
   remove: Partial<SearchFilters>;
 };
 
-export function chipsOf({ rating, models, operations, when, scope }: SearchState): SearchChip[] {
+export function chipsOf({ rating, review, metricTag, promptTag, models, operations, when, scope }: SearchState): SearchChip[] {
   const chips: SearchChip[] = [];
   if (rating !== DEFAULTS.rating) chips.push({ id: `rating:${rating}`, kind: "rating", value: rating, remove: { rating: DEFAULTS.rating } });
+  if (rating === "any" && review) chips.push({ id: "review:" + review, kind: "review", value: review, remove: { review: undefined } });
+  if (metricTag) chips.push({ id: "metricTag:" + metricTag, kind: "metricTag", value: metricTag, remove: { metricTag: undefined } });
+  if (promptTag) chips.push({ id: "promptTag:" + promptTag, kind: "promptTag", value: promptTag, remove: { promptTag: undefined } });
   for (const value of models) {
     chips.push({ id: `model:${value}`, kind: "model", value, remove: { models: models.filter((model) => model !== value) } });
   }

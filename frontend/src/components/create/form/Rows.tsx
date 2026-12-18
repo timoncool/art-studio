@@ -58,7 +58,6 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
   const changed = changedFields(settings, model, kept);
   const steps = valueOf(settings, model, kept, "steps") as number;
   const now = qualityNow(model, kept, settings.steps, budget, exact);
-  const nearest = QUALITIES.reduce((a, b) => Math.abs(qualitySteps(model, kept, a) - steps) <= Math.abs(qualitySteps(model, kept, b) - steps) ? a : b);
   const stepsText = t("create.stepsN", { count: steps });
   const numbers = (quality: (typeof QUALITIES)[number]) => {
     const at = sizeAt(model, aspect, qualityOf(model, kept, quality).budget);
@@ -74,11 +73,7 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
   ].join(" ");
   return (
     <div className="cr-quality">
-      <div className="cr-quality-scale">
-        <input type="range" min={0} max={QUALITIES.length - 1} step={1}
-          aria-label={t("create.layer.quality")} aria-valuetext={now ? `${t(`create.form.quality.${now}`)} · ${stepsText}` : stepsText}
-          value={QUALITIES.indexOf(now ?? nearest)}
-          onChange={event => chooseQuality(QUALITIES[Number(event.target.value)])} />
+      <div className="cr-quality-presets" role="group" aria-label={t("create.layer.quality")}>
         {QUALITIES.map((quality) => (
           <button key={quality} type="button" aria-pressed={now === quality}
             title={numbers(quality)} onClick={() => chooseQuality(quality)}>

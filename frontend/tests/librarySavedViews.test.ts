@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { libraryQuery } from "../src/components/library/librarySearch";
-import { DEFAULTS, type SearchState } from "../src/components/create/search/worksQuery";
+import { chipsOf, DEFAULTS, type SearchState } from "../src/components/create/search/worksQuery";
 import LibrarySavedViews from "../src/components/library/LibrarySavedViews";
 import {
   readLibrarySavedViews, removeLibraryView, saveLibraryView, SAVED_VIEWS_KEY, SAVED_VIEW_LIMIT, SAVED_VIEW_NAME_LIMIT,
@@ -22,6 +22,17 @@ it("distinguishes pending works from explicit keeps and passes both tag sources 
   expect(libraryQuery({ ...DEFAULTS, review: "pending", metricTag: "dark", promptTag: "blue sky" }, null))
     .toMatchObject({ favorite: false, disliked: false, kept: false, metric_tag: "dark", prompt_tag: "blue sky" });
   expect(libraryQuery({ ...DEFAULTS, review: "kept" }, null)).toMatchObject({ kept: true });
+});
+
+it("can remove the last filter even when only review and tag filters remain", () => {
+  const state: SearchState = { ...DEFAULTS, review: "pending", metricTag: "forest", promptTag: "forest", sort: "visual_score" };
+  const chips = chipsOf(state);
+  expect(chips.map(chip => chip.kind)).toEqual(["review", "metricTag", "promptTag"]);
+  const remaining = { ...state, ...chips[1].remove };
+  expect(chipsOf(remaining).map(chip => chip.kind)).toEqual(["review", "promptTag"]);
+  expect(remaining.sort).toBe("visual_score");
+  expect(libraryQuery(remaining, null)).toMatchObject({ prompt_tag: "forest", kept: false });
+  expect(libraryQuery(remaining, null)).not.toHaveProperty("metric_tag");
 });
 
 function put(views: unknown[]) {

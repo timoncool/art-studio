@@ -13,21 +13,22 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
     const panel = handle.parentElement!;
     const bottom = vertical.current;
     const peer = panel.parentElement?.querySelector<HTMLElement>(left ? ".cr-panel" : ".cr-strip");
-    const width = (px: number) => {
+    const width = (px: number, setWidth = true) => {
       const zoom = pageZoom();
       const docked = peer?.matches('[aria-hidden="false"]:not(.cr-float,.cr-strip-float)');
       const room = floating ? (window.innerWidth - panel.getBoundingClientRect().left) / zoom - 4 :
         left && window.innerWidth / zoom <= 850 ? window.innerWidth / zoom - 112 :
         (panel.parentElement?.clientWidth || window.innerWidth / zoom) - (docked ? peer!.offsetWidth : 0) - 310;
-      const value = Math.max(min, Math.min(Math.max(min, room), Math.round(px)));
-      panel.style.setProperty("--panel-w", value + "px");
+      const max = Math.max(min, Math.floor(room));
+      const value = Math.max(min, Math.min(max, Math.round(px)));
+      if (setWidth) panel.style.setProperty("--panel-w", value + "px");
       handle.setAttribute("aria-valuenow", String(value));
-      handle.setAttribute("aria-valuemax", String(Math.max(min, Math.round(room))));
+      handle.setAttribute("aria-valuemax", String(max));
     };
-    const height = (px: number) => {
+    const height = (px: number, setHeight = true) => {
       const room = (window.innerHeight - panel.getBoundingClientRect().top) / pageZoom() - 4;
       const value = Math.max(180, Math.min(room, Math.round(px)));
-      panel.style.setProperty("--panel-h", value + "px");
+      if (setHeight) panel.style.setProperty("--panel-h", value + "px");
       bottom?.setAttribute("aria-valuenow", String(Math.round(value)));
       bottom?.setAttribute("aria-valuemax", String(Math.max(180, Math.round(room))));
     };
@@ -35,9 +36,9 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
       const w = Number(localStorage.getItem(key));
       const h = Number(localStorage.getItem(key + ":h"));
       if (Number.isFinite(w) && w > 0) width(w);
-      else handle.setAttribute("aria-valuenow", String(panel.offsetWidth));
+      else width(panel.offsetWidth, false);
       if (floating && Number.isFinite(h) && h > 0) height(h);
-      else bottom?.setAttribute("aria-valuenow", String(panel.offsetHeight));
+      else if (floating) height(panel.offsetHeight, false);
     };
     const save = () => {
       localStorage.setItem(key, String(panel.offsetWidth));
@@ -47,6 +48,7 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
     const keyboard = (event: KeyboardEvent) => {
       if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
+      event.stopPropagation();
       panel.classList.add("cr-sizing");
       width(event.key === "Home" ? min : event.key === "End" ? window.innerWidth / pageZoom() :
         panel.offsetWidth + (event.key === "ArrowRight" === rightEdge ? 16 : -16));
@@ -67,6 +69,10 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
     window.addEventListener(UI_SCALE_EVENT, restore);
     // Opening or docking the opposite side can change the available width without a window resize.
     const settled = () => { if (!panel.classList.contains("cr-sizing")) restore(); };
+    const afterOpen = (event: TransitionEvent) => {
+      if (event.target === panel && event.propertyName === "width") settled();
+    };
+    panel.addEventListener("transitionend", afterOpen);
     const peerChanges = new MutationObserver(settled);
     if (!floating && peer) {
       peerChanges.observe(peer, { attributes: true, attributeFilter: ["aria-hidden", "class"] });
@@ -89,6 +95,7 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
       bottom?.removeEventListener("keydown", keyboardHeight);
       window.removeEventListener("resize", restore);
       window.removeEventListener(UI_SCALE_EVENT, restore);
+      panel.removeEventListener("transitionend", afterOpen);
       peerChanges.disconnect();
       peer?.removeEventListener("transitionend", settled);
       panel.style.removeProperty("--panel-w");

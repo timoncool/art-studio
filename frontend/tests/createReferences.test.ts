@@ -492,6 +492,18 @@ describe("a work dropped on a reference slot", () => {
     return outerDrop;
   }
 
+  it("does not allocate an invalid sketch canvas while the pixel fields need correction", async () => {
+    useReferences.setState({ slots: [] });
+    useCreate.setState({ exactSize: { width: 99999, height: 99999 } });
+    await renderReferences();
+    const draw = Array.from(mount.querySelectorAll("button")).find(button => button.textContent === en.create.drawReference)!;
+    expect(draw.disabled).toBe(true);
+    act(() => draw.click());
+    expect(mount.querySelector(".cr-refs canvas")).toBeNull();
+    act(() => useCreate.setState(sizeChoice));
+    expect(draw.disabled).toBe(false);
+  });
+
   it("removes from the prompt strip and restores the original numbering on undo", async () => {
     await renderReferences();
     act(() => mount.querySelector<HTMLButtonElement>(".cr-ref-strip .cr-ref-chip")!.click());

@@ -544,6 +544,55 @@ describe("work search mounted in Library", () => {
     expect(seed).not.toHaveBeenCalled();
   });
 
+  it("keeps technical score and image tag filters independent of review status and resets all three flags", async () => {
+    const read = vi.spyOn(art, "works").mockResolvedValue({ ...page([]), next_cursor: null });
+    await mount();
+    const choose = (value: string) => act(async () => {
+      const select = host.querySelector<HTMLOptionElement>(`.lb-gallery-fields option[value="${value}"]`)!.closest("select")!;
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await choose("score");
+    const tag = host.querySelector<HTMLInputElement>("input[list=library-metric-tags]")!;
+    await act(async () => {
+      tag.focus();
+      tag.value = "night city";
+      tag.blur();
+    });
+    const base = { sort: "score", metric_tag: "night city", limit: 60, facets: true };
+    for (const [value, flags] of [
+      ["pending", { favorite: false, disliked: false, kept: false }],
+      ["kept", { kept: true }], ["liked", { favorite: true }], ["disliked", { disliked: true }], ["any", {}],
+    ] as const) {
+      await choose(value);
+      expect(read).toHaveBeenLastCalledWith({ ...base, ...flags }, false);
+    }
+  });
+
+  it("reviews a tile, restores it and never sends a file deletion", async () => {
+    vi.useFakeTimers();
+    const item = work("review", 7);
+    vi.spyOn(art, "works").mockResolvedValue(page([item]));
+    const remove = vi.spyOn(art, "deleteWork");
+    const mark = vi.spyOn(art, "markWork")
+      .mockResolvedValueOnce({ favorite: false, kept: true, disliked: false })
+      .mockResolvedValueOnce({ favorite: false, kept: false, disliked: true })
+      .mockResolvedValueOnce({ favorite: false, kept: false, disliked: false });
+    await mount();
+    const buttons = () => Array.from(host.querySelectorAll<HTMLButtonElement>(".lb-cell .lb-review button"));
+    const pressed = () => buttons().map(button => button.getAttribute("aria-pressed") === "true");
+    await click(buttons()[1]);
+    expect(pressed()).toEqual([false, true, false]);
+    await click(buttons()[0]);
+    expect(pressed()).toEqual([true, false, false]);
+    expect(buttons()[0].getAttribute("aria-label")).toBe(en.libraryReview.restore);
+    await click(buttons()[0]);
+    expect(pressed()).toEqual([false, false, false]);
+    expect(mark.mock.calls).toEqual([[item.id, { kept: true }], [item.id, { disliked: true }], [item.id, { disliked: false }]]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(UNDO_MS + 1); });
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it("uses the visual index and its cursor, not technical scores or a random seed", async () => {
     vi.useFakeTimers();
     const zero = { ...work("zero", 3), visual_score: 0, score: 85 };

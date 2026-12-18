@@ -163,6 +163,14 @@ export const useAssistantStore = create<AssistantStore>((set) => ({
 type History = { revision: number; pairs: { question: string; answer: string }[] };
 let detached: Pick<AssistantStore, "entries" | "draft" | "attachedImage" | "attachedWorkId"> | undefined;
 
+// Switching between two library pictures should not throw away a pending question.
+const workDrafts = new Map<string, string>();
+function rememberDraft(state: AssistantStore) {
+  if (!state.discussion) return;
+  if (state.draft) workDrafts.set(state.discussion.id, state.draft);
+  else workDrafts.delete(state.discussion.id);
+}
+
 function historyRequest(id: string, action: string, extra: Record<string, unknown> = {}) {
   return jsonReq<History>("/assistant/history", {
     method: "POST", body: JSON.stringify({ work_id: id, action, ...extra }),
@@ -173,6 +181,7 @@ export async function discussWork(id: string, clear = false) {
   const state = useAssistantStore.getState();
   if (state.busy || state.loadingHistory) return;
   if (clear && state.discussion?.id !== id) return;
+  rememberDraft(state);
   if (!state.discussion) detached = {
     entries: state.entries, draft: state.draft, attachedImage: state.attachedImage, attachedWorkId: state.attachedWorkId,
   };
@@ -180,7 +189,7 @@ export async function discussWork(id: string, clear = false) {
     open: true, loadingHistory: true, historyError: false,
     discussion: { id, revision: state.discussion?.id === id ? state.discussion.revision : 0 },
     entries: state.discussion?.id === id ? state.entries : [],
-    draft: state.discussion?.id === id ? state.draft : "",
+    draft: workDrafts.get(id) ?? "",
     attachedImage: null, attachedWorkId: state.discussion?.id === id ? state.attachedWorkId : id,
   });
   try {
@@ -201,6 +210,7 @@ export async function discussWork(id: string, clear = false) {
 export function leaveDiscussion() {
   const state = useAssistantStore.getState();
   if (state.busy || state.loadingHistory || !state.discussion) return;
+  rememberDraft(state);
   useAssistantStore.setState({ ...detached, discussion: null, historyError: false });
   detached = undefined;
 }

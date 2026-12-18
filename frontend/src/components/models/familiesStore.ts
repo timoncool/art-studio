@@ -71,6 +71,9 @@ export const useFamilies = create<State>((set, get) => ({
       const [overview, cards, status] = await Promise.all([familiesApi.overview(), art.models(), api.setupStatus()]);
       if (mine === sequence) set((state) => ({
         overview, cards, components: status.components, phase: "ready", problem: null,
+        // The same family ID can point to a new licence, file set or engine after refresh.
+        ...(state.overview && state.overview.revision !== overview.revision && !state.starting &&
+          (state.asking || state.failed) ? planChanged() : {}),
         refreshed: !state.refreshing && overview.checked_at !== state.overview?.checked_at ? null : state.refreshed,
       }));
     } catch (problem) {
@@ -94,7 +97,7 @@ export const useFamilies = create<State>((set, get) => ({
     const { overview, problem } = get();
     const code = failure?.code;
     const inCatalogue = !problem && code && (code === overview?.refused?.code || (code === "offline" && overview?.offline));
-    set({ refreshing: false, catalogueBeforeRefresh: null, refreshed: problem ? null : refreshed, installProblem: inCatalogue ? null : failure });
+    set({ refreshing: false, catalogueBeforeRefresh: null, refreshed: problem ? null : refreshed, installProblem: inCatalogue ? null : failure ?? get().installProblem });
   },
   ask: (consent) => set({ asking: consent, installProblem: null, failed: null, last: null }),
   askFamily: (id, only, pick = false) => {
@@ -121,8 +124,8 @@ export const useFamilies = create<State>((set, get) => ({
     if (consent) get().ask(consent);
   },
   start: async () => {
-    const { asking: consent, starting } = get();
-    if (starting || !consent || isEmpty(consent)) return false;
+    const { asking: consent, starting, refreshing } = get();
+    if (starting || refreshing || !consent || isEmpty(consent)) return false;
     set({ starting: true, installProblem: null });
     try {
       if (get().asking !== consent) return false;

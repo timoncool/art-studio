@@ -55,7 +55,7 @@
 .lb-batch .cr-chip { min-height: 44px; }
 .lb-batch .cr-chip[aria-pressed="true"], .lb-batch .cr-chip[aria-pressed="mixed"] { border-color: var(--color-accent); }
 .lb-tile { display: block; border-radius: 12px; overflow: hidden; background: var(--color-surface-2); outline: 2px solid transparent; outline-offset: 2px; transition: transform 200ms var(--ease-out), outline-color 200ms; }
-.lb-tile:hover { transform: translateY(-2px); outline-color: var(--color-accent); }
+.lb-tile:hover { outline-color: var(--color-accent); }
 .lb-tile img { display: block; width: 100%; height: auto; object-fit: contain; }
 .lb-grid[data-aspect="square"] .lb-tile img { aspect-ratio: 1; object-fit: cover; }
 .lb-tile-size { display: block; padding: 4px; color: var(--color-muted); font-size: 11px; overflow-wrap: anywhere; }
@@ -79,6 +79,11 @@
   display: flex; position: absolute; inset-block-end: 26px; inset-inline-end: 4px;
   border-radius: var(--radius-md); background: var(--color-surface); max-width: calc(100% - 8px);
   opacity: 0; pointer-events: none;
+}
+@supports (anchor-scope: --lb-caption) {
+  .lb-cell { anchor-scope: --lb-caption; }
+  .lb-tile-size { anchor-name: --lb-caption; }
+  .lb-review { position-anchor: --lb-caption; bottom: calc(anchor(top) + 4px); }
 }
 .lb-review button { display: grid; place-items: center; width: 32px; min-width: 0; height: 32px; cursor: pointer; }
 .lb-review button[aria-pressed="true"], .lb-review button:hover { color: var(--color-accent); }

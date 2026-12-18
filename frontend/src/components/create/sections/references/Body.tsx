@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent as Re
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, Copy, Crop, ImagePlus, AtSign, Ratio, X } from "lucide-react";
 import { useSize } from "../../form/hooks";
+import { accepts } from "../../form/size";
 import SketchReference from "./SketchReference";
 import { PoseReference } from "../../../pose/PoseReference";
 import type { ModelCard } from "../../../../lib/art";
@@ -198,7 +199,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         takeDrop(event.dataTransfer, slotId);
       }}
     >
-      {size && <SketchReference size={size} disabled={why !== null} />}
+      {size && model && <SketchReference size={size} disabled={why !== null || !accepts(model.size, size)} />}
       <PoseReference disabled={why !== null} add={addFiles} />
       <div className="cr-ref-bar">
         <button type="button" className="cr-chip cr-small" disabled={why !== null} title={why ? t(why.key, why.values ?? {}) : undefined} onClick={() => picker.current?.click()}><ImagePlus size={16} />{t("create.refs.add")}</button>

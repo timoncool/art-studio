@@ -1,8 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useState, type FocusEvent, type PointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { art, type WorkSummary } from "../../lib/art";
-import { interceptEscape } from "../../lib/escape";
+import { interceptEscape, LAYER_OPENED } from "../../lib/escape";
+import { modalOpen } from "../../lib/modal";
 import { pageZoom } from "../../lib/uiScale";
 import "./galleryPeek.css";
 
@@ -31,7 +32,7 @@ function peekBounds(tile: HTMLElement) {
   return { left, top, width, maxHeight: height };
 }
 
-export function useGalleryPeek() {
+export function useGalleryPeek(selecting = false) {
   const { i18n } = useTranslation();
   const id = useId();
   const [anchor, show] = useState<Anchor | null>(null);
@@ -42,13 +43,18 @@ export function useGalleryPeek() {
   });
   useEffect(() => {
     if (!anchor) return;
-    // A preview is not a modal: let the palette, selection or marquee handle the same Escape.
-    const stopEscape = interceptEscape(() => { show(null); return false; });
+    const stopEscape = interceptEscape(() => {
+      if (modalOpen() || !anchor.tile.isConnected) return false;
+      show(null);
+      return true;
+    });
+    window.addEventListener(LAYER_OPENED, hide);
     window.addEventListener("blur", hide);
     window.addEventListener("scroll", hide, true);
     window.addEventListener("resize", hide);
     return () => {
       stopEscape();
+      window.removeEventListener(LAYER_OPENED, hide);
       window.removeEventListener("blur", hide);
       window.removeEventListener("scroll", hide, true);
       window.removeEventListener("resize", hide);
@@ -59,14 +65,18 @@ export function useGalleryPeek() {
   const events = (work: WorkSummary) => ({
     "aria-describedby": describedBy(work),
     onPointerEnter: (event: PointerEvent<HTMLElement>) => {
-      if (event.pointerType !== "touch") show({ work, tile: event.currentTarget });
+      if (event.pointerType !== "touch" && !modalOpen()) show({ work, tile: event.currentTarget });
     },
     onPointerLeave: hide,
     onPointerCancelCapture: hide,
     onClickCapture: hide,
     onPointerDownCapture: hide,
     onFocusCapture: (event: FocusEvent<HTMLElement>) => {
-      if (event.target.matches(":focus-visible")) show({ work, tile: event.currentTarget });
+      // Keyboard range selection keeps Escape for the selection; pointer hover still works.
+      if (!selecting && event.target.matches(":focus-visible") && !modalOpen()) show({ work, tile: event.currentTarget });
+    },
+    onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key === " " || event.shiftKey || event.ctrlKey || event.metaKey) hide();
     },
     onBlurCapture: hide,
   });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Maximize, ImagePlus, Star, Download } from "lucide-react";
+import { Maximize, ImagePlus, Star, Download, Ellipsis } from "lucide-react";
 import { useGalleryPeek } from "./GalleryPeek";
 import { shownOf } from "./taskViews";
 import { HoverPicture } from "../library/LibraryGrid";
@@ -106,6 +106,12 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
             <HoverPicture id={work.id} width={work.width} height={work.height} thumbWidth={192} />
           </button>
           <div className="cr-tile-tools">
+            <button type="button" className="cr-tile-more" aria-haspopup="menu" title={t("create.more")} aria-label={t("create.more")}
+              onClick={event => {
+                const opener = event.currentTarget;
+                const rect = opener.getBoundingClientRect();
+                useFeed.getState().openContext(work.id, rect.left / pageZoom(), rect.bottom / pageZoom(), { summary: work, opener });
+              }}><Ellipsis size={14}/></button>
             <button type="button" title={t("viewer.open")} aria-label={t("viewer.open")} onClick={() => void openGalleryWork(work, true)}><Maximize size={14}/></button>
             <button type="button" title={t("create.cell.toReference")} aria-label={t("create.cell.toReference")} onClick={() => useFeed.getState().takeAsReference([work.id])}><ImagePlus size={14}/></button>
             <button type="button" title={t("create.cell.download")} aria-label={t("create.cell.download")} onClick={() => void useFeed.getState().saveWorks([work.id])}><Download size={14}/></button>

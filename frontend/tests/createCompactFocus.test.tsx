@@ -601,35 +601,26 @@ it("shows exact pixels in one row, with small sizes, grid validation and no seco
   expect(element(".cr-exact input")).toBe(width);
 });
 
-it("keeps labelled quality stops between model and size and swaps both exact pixel fields", () => {
+it("keeps three quality buttons without a slider between model and size and swaps both exact pixel fields", () => {
   const { model } = exampleSeries();
   act(() => useCreate.setState({ models: [model], modelId: model.id, panelOpen: true, aspect: "3:2" }));
   const order = () => Array.from(host.querySelectorAll(".cr-panel .cr-model-card,.cr-panel .cr-quality,.cr-panel .cr-size-block"));
   const controls = order();
   expect(controls.map(item => item.classList[0])).toEqual(["cr-chip", "cr-quality", "cr-size-block"]);
-  const labels = host.querySelectorAll<HTMLButtonElement>(".cr-quality-scale button");
-  const rail = element<HTMLInputElement>(".cr-quality-scale input");
+  const labels = host.querySelectorAll<HTMLButtonElement>(".cr-quality-presets button");
   const details = element<HTMLButtonElement>(".cr-quality > .cr-layer");
   const names = en.create.form.quality;
   expect([...labels].map(button => button.textContent)).toEqual([names.fast, names.balanced, names.quality]);
-  expect([rail.type, rail.min, rail.max, rail.step]).toEqual(["range", "0", "2", "1"]);
-  for (const index of [0, 1, 2]) {
+  expect(host.querySelector(".cr-quality-presets input")).toBeNull();
+  for (const index of [0, 1, 2, 0]) {
+    labels[index].focus();
     activate(labels[index]);
-    expect(labels[index].getAttribute("aria-pressed")).toBe("true");
-    expect(rail.value).toBe(String(index));
-    expect(rail.getAttribute("aria-valuetext")).toContain(labels[index].textContent);
+    expect(document.activeElement).toBe(labels[index]);
+    expect([...labels].filter(b => b.getAttribute("aria-pressed") === "true")).toEqual([labels[index]]);
     expect(details.querySelector(".cr-lv")?.textContent).toMatch(/\d/);
     expect(details.querySelector("svg")).not.toBeNull();
     expect(details.getAttribute("aria-expanded")).toBe("false");
-    expect(element(".cr-quality-scale input")).toBe(rail);
   }
-  act(() => {
-    rail.focus();
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(rail, "0");
-    rail.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  expect(labels[0].getAttribute("aria-pressed")).toBe("true");
-  expect(document.activeElement).toBe(rail);
   activate(details);
   expect(details.getAttribute("aria-expanded")).toBe("true");
   activate(details);

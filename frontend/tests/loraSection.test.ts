@@ -371,6 +371,31 @@ describe("the picker's list", () => {
       localStorage.removeItem("art-studio:lora-favorites");
     }
   });
+  it("moves option focus with the cursor and applies the highlighted LoRA, never the previous row", async () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    useCreate.setState({ models: [krea], modelId: krea.id });
+    useLora.setState({ picker: { quick: true } });
+    try {
+      await act(async () => root.render(createElement(Picker, { quick: true })));
+      const rows = host.querySelectorAll<HTMLButtonElement>('[role="option"]');
+      act(() => rows[0].focus());
+      const press = (key: string, isComposing = false) => act(() => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, isComposing, bubbles: true }));
+      });
+      press("ArrowDown");
+      expect(document.activeElement).toBe(rows[1]);
+      expect(rows[1].getAttribute("aria-selected")).toBe("true");
+      press("Enter", true);
+      expect(useLora.getState().entries).toEqual([]);
+      press("Enter");
+      expect(useLora.getState().entries.map(entry => entry.asset)).toEqual([style.id]);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
   it("applies the first result from the search field after ArrowDown during loading", async () => {
     const host = document.createElement("div");
     document.body.append(host);

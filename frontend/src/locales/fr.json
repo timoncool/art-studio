@@ -1562,7 +1562,7 @@
         "prompt": "Description et réglages vers le formulaire",
         "open": "Ouvrir",
         "download": "Télécharger",
-        "remove": "Mettre à la corbeille"
+        "remove": "Déplacer vers la corbeille du système"
       },
       "step": {
         "show": "Afficher cette image",
@@ -1863,7 +1863,7 @@
     "seed": "Graine",
     "made": "Créée le",
     "again": "Reprendre sa description",
-    "delete": "Mettre à la corbeille"
+    "delete": "Déplacer vers la corbeille du système"
   },
   "viewer": {
     "slideshow": {

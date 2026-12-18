@@ -1562,7 +1562,7 @@
         "prompt": "Prompt e ajustes para o formulário",
         "open": "Abrir",
         "download": "Baixar",
-        "remove": "Mover para a lixeira"
+        "remove": "Mover para a lixeira do sistema"
       },
       "step": {
         "show": "Mostrar esta imagem",
@@ -1863,7 +1863,7 @@
     "seed": "Semente",
     "made": "Criada em",
     "again": "Usar a descrição dela",
-    "delete": "Mover para a lixeira"
+    "delete": "Mover para a lixeira do sistema"
   },
   "viewer": {
     "slideshow": {

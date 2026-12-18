@@ -84,6 +84,27 @@ it("opens the chosen picture in its own series rather than the previously select
   expect(useCreate.getState()).toMatchObject({ activeTask: "other", viewing: "w4", viewingCompare: false, prompt: "new draft" });
 });
 
+it("rejects stale neighbours and failures when the same tile is opened again", async () => {
+  let next!: (value: Awaited<ReturnType<typeof art.works>>) => void;
+  let fail!: (error: Error) => void;
+  const old = vi.spyOn(art, "works")
+    .mockImplementationOnce(() => new Promise(resolve => { next = resolve; }))
+    .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+    .mockResolvedValueOnce({ works: [picture(3), picture(2), picture(1)], next: null });
+  const first = openGalleryWork(picture(2));
+  await vi.waitFor(() => expect(old).toHaveBeenCalledTimes(1));
+  const second = openGalleryWork(picture(2));
+  await vi.waitFor(() => expect(old).toHaveBeenCalledTimes(2));
+  next({ works: [picture(2), picture(1)], next: null });
+  await first;
+  expect(shownOf(useCreate.getState()).task?.units).toHaveLength(1);
+  await openGalleryWork(picture(2));
+  fail(new Error("stale"));
+  await second;
+  expect(useFeed.getState().notice?.detail).not.toBe("stale");
+  expect(shownOf(useCreate.getState()).task?.units.map(u => u.work)).toEqual(["w1", "w2", "w3"]);
+});
+
 it("reports a failed series lookup without clearing the selected picture", async () => {
   vi.spyOn(art, "works").mockRejectedValueOnce(new Error("offline"));
   await openGalleryWork(picture(2));
@@ -105,7 +126,15 @@ it("opens a larger preview with metadata on pointer entry and dismisses it with 
     expect(tip?.textContent).toContain("640 × 480");
     expect(tip?.textContent).toContain("mountain lake");
     expect(tip?.querySelector("time")?.dateTime).toBe(new Date(picture(2).created_at * 1000).toISOString());
-    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    const outer = vi.fn();
+    host.addEventListener("keydown", outer);
+    const press = () => act(() => {
+      host.querySelector("button")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    press();
+    expect(outer).not.toHaveBeenCalled();
+    press();
+    expect(outer).toHaveBeenCalledTimes(1);
     expect(document.body.querySelector("[role=tooltip]")).toBeNull();
   } finally {
     act(() => root.unmount());
@@ -136,6 +165,11 @@ it("uses the quick tile's metadata and reversible marks even when the old feed h
       return host.querySelector<HTMLElement>(".cr-context")!;
     };
     const action = (label: string) => Array.from(open().querySelectorAll("button")).find(b => b.textContent === label)!;
+    const dense = host.querySelector<HTMLButtonElement>(".cr-tile-more")!;
+    act(() => dense.click());
+    expect(host.querySelectorAll(".cr-context [role=menuitemcheckbox]")).toHaveLength(3);
+    press("Escape");
+    expect(document.activeElement).toBe(dense);
     const menu = open();
     const reviews = menu.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]');
     expect(reviews).toHaveLength(3);

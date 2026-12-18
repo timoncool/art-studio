@@ -170,7 +170,7 @@ export function HoverPicture({id,width,height,thumbWidth}: {id:string; width:num
 export default function LibraryGrid({
   works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, groupByDate = false, scoreField, onFirstUp,
 }: LibraryGridProps) {
-  const { preview, events, describedBy } = useGalleryPeek();
+  const { preview, events, describedBy } = useGalleryPeek(selection.cells.length > 0);
   const batchBusy = useLibraryBatch(state => state.busy);
   const { t: translate } = useTranslation();
   const t = translate as typeof translate & ((key: StackKey, options: {

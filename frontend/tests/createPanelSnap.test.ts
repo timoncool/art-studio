@@ -64,6 +64,19 @@ it.each([true, false])("restores independent docked and floating widths and resp
     render(false);
     expect(width()).toBe(510);
     expect(panel.style.getPropertyValue("--panel-h")).toBe("");
+    localStorage.removeItem(float);
+    localStorage.removeItem(float + ":h");
+    vi.spyOn(panel, "offsetWidth", "get").mockReturnValue(320);
+    render(true);
+    const grip = panel.querySelector(".cr-width")!;
+    expect(grip.getAttribute("aria-valuenow")).toBe("320");
+    expect(grip.getAttribute("aria-valuemax")).toBe("1196");
+    expect(panel.querySelector(".cr-height")?.getAttribute("aria-valuemax")).toBe("896");
+    expect(panel.style.getPropertyValue("--panel-w")).toBe("");
+    const parentKey = vi.fn();
+    host.addEventListener("keydown", parentKey);
+    key("ArrowRight");
+    expect(parentKey).not.toHaveBeenCalled();
   } finally {
     act(() => root.unmount());
     host.remove();
