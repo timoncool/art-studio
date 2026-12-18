@@ -144,14 +144,29 @@ fn own_runtime(root: &Path, backend: BackendId, dir: &Path, published: &[Build])
 }
 
 
+// Local batch builds descend from the published c-3 release (verified with
+// git merge-base --is-ancestor). Only use its position for recipe ordering;
+// library identity and protocol validation still use the real commit.
+fn recipe_baseline(commit: &str) -> &str {
+    if art_engine_sdcpp::joint_batch_revision(commit) { "a5bbabb" } else { commit }
+}
+
 fn permits_recipe(doc: &Doc, family: &str, commit: &str) -> bool {
     let id = art_engine_sdcpp::ENGINE_ID;
     let Some(recipe) = doc.families.iter().find(|row| row.engine == id && row.id == family).and_then(|row| row.recipe.as_ref()) else {
         return true;
     };
     let Some(engine) = doc.engines.get(id) else { return false };
-    let mut matches = engine.releases.iter().enumerate().filter(|(_, release)| commit.starts_with(&release.version));
+    let version = if engine.releases.iter().any(|r| commit.starts_with(&r.version)) {
+        commit
+    } else {
+        recipe_baseline(commit)
+    };
+    let mut matches = engine.releases.iter().enumerate().filter(|(_, release)| version.starts_with(&release.version));
     let Some((index, release)) = matches.next() else { return recipe.min_release.is_none() && art_engine_sdcpp::pinned_protocol(commit).is_some() };
+    if version != commit && art_engine_sdcpp::pinned_protocol(commit) != Some(release.protocol.as_str()) {
+        return false;
+    }
     if matches.next().is_some() || release.withdrawn || !builds::protocols(id).contains(&release.protocol.as_str()) {
         return false;
     }
@@ -162,25 +177,19 @@ fn permits_recipe(doc: &Doc, family: &str, commit: &str) -> bool {
 /// through the adapter, whose oldest release of the engine is not newer than a build on the disk.
 pub(crate) fn catalogue_recipes(root: &Path) -> Vec<art_engine_sdcpp::CatalogueRecipe> {
     let doc = crate::families::doc();
-    let releases: Vec<&str> = doc.engines.get(art_engine_sdcpp::ENGINE_ID).map(|engine| engine.releases.iter().map(|release| release.version.as_str()).collect()).unwrap_or_default();
     let settings = super::builds::Settings::load(root).unwrap_or_default();
-    // releases are listed newest first: a smaller place is a newer release
-    let newest_here = super::builds::builds()
+    let installed: Vec<_> = super::builds::builds()
         .iter()
         .filter(|build| build.engine == art_engine_sdcpp::ENGINE_ID)
         .filter_map(|build| super::builds::installed_commit(root, build.component, &settings))
-        .filter_map(|commit| releases.iter().position(|release| commit.starts_with(release) || release.starts_with(commit.as_str())))
-        .min();
+        .collect();
     doc.families
         .iter()
         .filter(|family| family.engine == art_engine_sdcpp::ENGINE_ID)
         .filter_map(|family| {
             let recipe = family.recipe.as_ref().filter(|recipe| crate::families::recipe_supported(recipe))?;
-            if let Some(oldest) = &recipe.min_release {
-                let needed = releases.iter().position(|release| release == oldest)?;
-                if newest_here.is_none_or(|here| here > needed) {
-                    return None;
-                }
+            if recipe.min_release.is_some() && !installed.iter().any(|commit| permits_recipe(doc, &family.id, commit)) {
+                return None;
             }
             let verified = serde_json::from_value(recipe.verified.clone()).ok()?;
             Some(art_engine_sdcpp::CatalogueRecipe { spec: recipe.spec.clone(), verified })
@@ -203,6 +212,25 @@ pub(crate) fn probe_folder(root: &Path, engine: &str, backend: BackendId, dir: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_batch_build_inherits_only_verified_recipe_floor() {
+        let mut doc = crate::families::doc().clone();
+        let id = "ideogram4-6";
+        assert!(permits_recipe(&doc, id, "3e73864"));
+        assert!(!permits_recipe(&doc, id, "3e738640"));
+        assert!(!permits_recipe(&doc, id, "532d2c1"));
+        let engine = doc.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap();
+        let mut future = engine.releases[0].clone();
+        future.version = "c0ffee1".into();
+        engine.releases.insert(0, future);
+        let recipe = doc.families.iter_mut().find(|f| f.id == id).unwrap().recipe.as_mut().unwrap();
+        recipe.min_release = Some("c0ffee1".into());
+        assert!(!permits_recipe(&doc, id, "3e73864"));
+        doc.families.iter_mut().find(|f| f.id == id).unwrap().recipe.as_mut().unwrap().min_release = Some("a5bbabb".into());
+        doc.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap().releases.iter_mut().find(|r| r.version == "a5bbabb").unwrap().withdrawn = true;
+        assert!(!permits_recipe(&doc, id, "3e73864"));
+    }
 
     #[test]
     fn a_new_recipe_checks_the_loaded_dll_not_a_newer_install_on_another_backend() {
