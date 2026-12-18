@@ -10,6 +10,7 @@ import Lightbox, { type LightboxProps } from "../src/components/viewer/Lightbox"
 import { itemOfWork } from "../src/components/viewer/lightboxLogic";
 import { useWork } from "../src/components/viewer/useWork";
 import { art, type IndexedWork, type Work } from "../src/lib/art";
+import { WORKS_CHANGED } from "../src/lib/mcpBridge";
 import { catalog } from "../src/lib/catalogClient";
 import en from "../src/locales/en.json";
 
@@ -81,6 +82,29 @@ afterEach(async () => {
   host?.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("picks up a late local review of the open work without refreshing unrelated pictures", async () => {
+  const render = await mount();
+  const read = vi.spyOn(art, "work").mockResolvedValueOnce(whole(childId))
+    .mockResolvedValueOnce({ ...whole(childId), metrics: {
+      version: 1, brightness: 1, saturation: 2, detail: 3, tags: [],
+      semantic: { model: "local", score: 0, tags: ["forest"] },
+    } });
+  function Picture() {
+    const info = useWork(childId, false);
+    return createElement("span", null, info.work?.metrics?.semantic?.tags.join(","));
+  }
+  await render(createElement(Picture));
+  const review = (work: string) => act(async () => {
+    window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works", reviewed: true, work } }));
+  });
+  await review(sourceId);
+  expect(read).toHaveBeenCalledTimes(1);
+  await review(childId);
+  expect(host.textContent).toBe("forest");
+  await review(childId);
+  expect(read).toHaveBeenCalledTimes(2);
 });
 
 it("uses the supplied remote file route without offering a download", async () => {

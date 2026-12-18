@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { Size } from "../../../../lib/art";
 import { encodePng } from "../../../canvas/canvasPixels";
+import { currentProjectVersion } from "../../../projects/current";
 import { addFiles } from "./actions";
 import { noticeNotKept } from "./store";
 
@@ -46,15 +47,30 @@ function Paper({ size, disabled }: { size: Size; disabled: boolean }) {
   const apply = async () => {
     const el = canvas.current;
     if (!el || busy || disabled || !count) return;
+    const project = currentProjectVersion();
     setBusy(true);
     try {
       const png = await encodePng(el);
-      if (el.isConnected) await addFiles([png]);
+      if (el.isConnected && project === currentProjectVersion()) await addFiles([png]);
     } catch (problem) {
-      noticeNotKept(problem);
+      if (el.isConnected && project === currentProjectVersion()) noticeNotKept(problem);
     } finally {
       setBusy(false);
     }
+  };
+  const finish = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (active.current === event.pointerId) active.current = null;
+  };
+  const extend = (event: PointerEvent<HTMLCanvasElement>) => {
+    if (active.current !== event.pointerId) return;
+    const stroke = strokes.current.at(-1);
+    const ctx = event.currentTarget.getContext("2d");
+    if (!stroke || !ctx) return;
+    const next = point(event);
+    const previous = stroke.points.at(-1)!;
+    if (previous.x === next.x && previous.y === next.y) return;
+    stroke.points.push(next);
+    draw(ctx, stroke, stroke.points.length - 2);
   };
   return <div className="grid gap-2">
     <canvas ref={canvas} width={size.width} height={size.height} className="max-h-80 max-w-full justify-self-center rounded-lg touch-none cursor-crosshair"
@@ -70,14 +86,10 @@ function Paper({ size, disabled }: { size: Size; disabled: boolean }) {
         draw(ctx, stroke);
         setCount(strokes.current.length);
       }}
-      onPointerMove={(event) => {
-        if (active.current !== event.pointerId) return;
-        const stroke = strokes.current.at(-1);
-        if (!stroke) return;
-        stroke.points.push(point(event));
-        draw(event.currentTarget.getContext("2d")!, stroke, stroke.points.length - 2);
-      }}
-      onLostPointerCapture={() => { active.current = null; }} />
+      onPointerMove={extend}
+      onPointerUp={event => { extend(event); finish(event); }}
+      onPointerCancel={finish}
+      onLostPointerCapture={finish} />
     <div className="flex items-center gap-1">
       <input type="color" ref={color} className="w-8" aria-label={t("canvas.brush.foreground")} onChange={() => setEraser(false)} />
       <input type="range" className="min-w-0 flex-1" min={1} max={100} value={width} aria-label={t("canvas.brush.size")} onChange={e => setWidth(Number(e.target.value))} />

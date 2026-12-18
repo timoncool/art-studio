@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { listed, STYLE_GROUPS, styleGroup } from "./logic";
 import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Palette, LayoutGrid, Star, X } from "lucide-react";
@@ -12,6 +12,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const { t } = useTranslation();
   const { chosen: activeStyles, paused, list, covers, phase, error } = useStyle();
   const chosen = paused ?? activeStyles;
+  const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -31,7 +32,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const [liked, setLiked] = useState(false);
   const [category, setCategory] = useState("all");
   const groups = STYLE_GROUPS.filter(group => list.some(style => styleGroup(style) === group));
-  const filter = groups.some(group => group === category) ? category : "all";
+  const filter = groups.find(group => group === category) ?? "all";
   const shown = listed(list, text, liked).filter(style => filter === "all" || styleGroup(style) === filter);
   return (
     <div className="st-body">
@@ -57,7 +58,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         </ol>
       )}
       <div className="cr-catalog-search">
-        <input type="search" className="cr-input" value={text} placeholder={t("prompts.style.search")} aria-label={t("prompts.style.search")} onChange={event => setText(event.target.value)} />
+        <input ref={input} type="search" className="cr-input" value={text} placeholder={t("prompts.style.search")} aria-label={t("prompts.style.search")} onChange={event => setText(event.target.value)} />
         <button type="button" className="cr-icon" aria-label={t("prompts.style.likedOnly")} title={t("prompts.style.likedOnly")} aria-pressed={liked} onClick={() => setLiked(!liked)}><Star size={16} /></button>
         <button type="button" className="cr-icon" title={t("prompts.style.choose")} aria-label={t("prompts.style.choose")} onClick={() => useStyle.getState().open()}><LayoutGrid size={16} /></button>
       </div>
@@ -78,7 +79,15 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         </div>)}
       </div>
       {failure && <small role="alert">{failure}</small>}
-      {!shown.length && phase === "ready" && <small className="st-muted">{liked ? t("prompts.style.noLiked") : t("prompts.style.nothing", {text})}</small>}
+      {!shown.length && phase === "ready" && <>
+        <small className="st-muted" role="status">
+          {liked && !list.some(style => style.favorite) ? t("prompts.style.noLiked") :
+            t("prompts.style.nothing", { text: text.trim() || (filter === "all" ? t("create.assetCategory.all") : t(`create.assetCategory.${filter}`)) })}
+        </small>
+        {(liked || text || filter !== "all") && <button className="cr-chip cr-small" type="button" onClick={() => {
+          setLiked(false); setCategory("all"); setText(""); input.current?.focus();
+        }}>{t("models.resetFilters")}</button>}
+      </>}
     </div>
   );
 }

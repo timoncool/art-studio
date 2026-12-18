@@ -53,6 +53,17 @@ describe("the style picker", () => {
     expect(useStyle.getState().chosen).toEqual([]);
     act(() => host.querySelector<HTMLButtonElement>(".cr-catalog-search .cr-icon")!.click());
     expect(host.querySelector(".st-pick")?.textContent).toBe(ink.name);
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "no match");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(host.querySelectorAll(".st-pick")).toHaveLength(0);
+    act(() => host.querySelector<HTMLButtonElement>(".st-body > .cr-chip")!.click());
+    expect(category.value).toBe("all");
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input);
+    expect(host.querySelectorAll(".st-pick")).toHaveLength(3);
+    expect(useStyle.getState().chosen).toEqual([]);
   });
 
   it("shows the refusal when a style cannot be liked, and leaves the star as it was", async () => {

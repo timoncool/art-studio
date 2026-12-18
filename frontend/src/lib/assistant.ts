@@ -74,6 +74,7 @@ export type ChatEntry = {
   role: "user" | "assistant";
   text: string;
   imagePreview?: string;
+  incomplete?: boolean;
   tools: ToolStep[];
   error?: string;
 };
@@ -114,6 +115,8 @@ type AssistantStore = {
   historyError: boolean;
   loadingHistory: boolean;
   entries: ChatEntry[];
+  draft: string;
+  setDraft: (draft: string) => void;
   attachedImage: string | null;
   attachedWorkId: string | null;
   setOpen: (open: boolean) => void;
@@ -134,6 +137,8 @@ export const useAssistantStore = create<AssistantStore>((set) => ({
   historyError: false,
   loadingHistory: false,
   entries: [],
+  draft: "",
+  setDraft: (draft) => set({ draft }),
   attachedImage: null,
   attachedWorkId: null,
   setOpen: (open) => set({ open }),
@@ -156,7 +161,7 @@ export const useAssistantStore = create<AssistantStore>((set) => ({
 }));
 
 type History = { revision: number; pairs: { question: string; answer: string }[] };
-let detached: Pick<AssistantStore, "entries" | "attachedImage" | "attachedWorkId"> | undefined;
+let detached: Pick<AssistantStore, "entries" | "draft" | "attachedImage" | "attachedWorkId"> | undefined;
 
 function historyRequest(id: string, action: string, extra: Record<string, unknown> = {}) {
   return jsonReq<History>("/assistant/history", {
@@ -169,12 +174,13 @@ export async function discussWork(id: string, clear = false) {
   if (state.busy || state.loadingHistory) return;
   if (clear && state.discussion?.id !== id) return;
   if (!state.discussion) detached = {
-    entries: state.entries, attachedImage: state.attachedImage, attachedWorkId: state.attachedWorkId,
+    entries: state.entries, draft: state.draft, attachedImage: state.attachedImage, attachedWorkId: state.attachedWorkId,
   };
   useAssistantStore.setState({
     open: true, loadingHistory: true, historyError: false,
     discussion: { id, revision: state.discussion?.id === id ? state.discussion.revision : 0 },
     entries: state.discussion?.id === id ? state.entries : [],
+    draft: state.discussion?.id === id ? state.draft : "",
     attachedImage: null, attachedWorkId: state.discussion?.id === id ? state.attachedWorkId : id,
   });
   try {
@@ -216,7 +222,8 @@ export async function sendAssistantChat(text: string, language: string) {
 
   let completed = false;
   const history = [
-    ...state.entries.map((e) => ({ role: e.role, content: e.text })),
+    // A cancelled/failed pair remains visible but must not become context for a later question.
+    ...state.entries.filter((e) => !e.incomplete).map((e) => ({ role: e.role, content: e.text })),
     { role: "user", content: trimmed },
   ];
 
@@ -226,8 +233,8 @@ export async function sendAssistantChat(text: string, language: string) {
     attachedWorkId: null,
     entries: [
       ...s.entries,
-      { id: userId, role: "user", text: trimmed, imagePreview: img ?? undefined, tools: [] },
-      { id: botId, role: "assistant", text: "", tools: [] },
+      { id: userId, role: "user", incomplete: true, text: trimmed, imagePreview: img ?? undefined, tools: [] },
+      { id: botId, role: "assistant", incomplete: true, text: "", tools: [] },
     ],
   }));
 
@@ -298,7 +305,11 @@ export async function sendAssistantChat(text: string, language: string) {
       }
     }
     const reply = useAssistantStore.getState().entries.find(e => e.id === botId);
-    if (state.discussion && completed && activeAbort === abort && reply?.text && !reply.error) {
+    if (!completed || activeAbort !== abort || !reply?.text.trim() || reply.error) return;
+    useAssistantStore.setState((s) => ({
+      entries: s.entries.map((e) => e.id === userId || e.id === botId ? { ...e, incomplete: false } : e),
+    }));
+    if (state.discussion) {
       const { id, revision } = state.discussion;
       useAssistantStore.setState({ loadingHistory: true });
       try {

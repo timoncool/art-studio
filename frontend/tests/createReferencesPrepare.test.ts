@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { art, type ModelCard, type Planned, type Recipe } from "../src/lib/art";
+import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
 import { formRecipe, useCreate } from "../src/components/create/createStore";
 import { usePlanAsk } from "../src/components/create/usePlanAsk";
 import { addFiles, addReference, takeSizeFrom } from "../src/components/create/sections/references/actions";
@@ -22,7 +23,7 @@ const slot = (change: Partial<Slot> = {}): Slot => ({
   id: "s", source: { work: "w" }, width: 1000, height: 500, enabled: true, meaning: "none", crop: null, pad: null, offer: false,
   sent: { state: "pending" }, ...change,
 });
-const bitmap = (width: number, height: number) => ({ width, height }) as ImageBitmap;
+const bitmap = (width: number, height: number) => ({ width, height, close: vi.fn() }) as unknown as ImageBitmap;
 const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
@@ -61,6 +62,25 @@ describe("prepare", () => {
     expect([now.width, now.height]).toEqual([3000, 1500]);
     expect(draw).toHaveBeenCalled();
     expect(draw.mock.calls[0][1]).toMatchObject({ from: { x: 0, y: 0, width: 1500, height: 750 } });
+  });
+
+  it("does not upload a discarded crop, reuses the decoded original and releases its bitmap", async () => {
+    const image = bitmap(1000, 500);
+    const read = vi.mocked(bitmapOf).mockResolvedValue(image);
+    const upload = vi.spyOn(art, "addInput");
+    let finish!: (blob: Blob) => void;
+    vi.mocked(rendered).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    useReferences.setState({ slots: [slot({ width: 0, height: 0, crop: { x: 0, y: 0, w: 0.5, h: 1 } })] });
+    const pending = prepare("s");
+    await wait();
+    expect(rendered).toHaveBeenCalledTimes(1);
+    setCrop("s", null);
+    finish(new Blob(["discarded"]));
+    await pending;
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(image.close).toHaveBeenCalledTimes(1);
+    expect(upload).not.toHaveBeenCalled();
+    expect(useReferences.getState().slots[0].sent).toEqual({ state: "ready", ref: { work: "w" } });
   });
 
   it("drops a stale answer: the later request wins", async () => {
@@ -233,6 +253,24 @@ describe("sending a work to the references", () => {
     expect(useReferences.getState().slots[0]).toMatchObject({ crop: null, sent: { state: "ready", ref: { input: "original" } } });
     expect(upload.mock.calls).toEqual([[source], [crop]]);
     expect(useCreate.getState().exactSize).toEqual({ width: 600, height: 1000 });
+  });
+
+  it("never sends later files or a queued library item to a different project", async () => {
+    const before = currentProjectId();
+    const read = vi.spyOn(art, "work");
+    const file = new Blob(["first"], { type: "image/png" });
+    const upload = vi.spyOn(art, "addInput").mockImplementationOnce(async () => {
+      setCurrentProjectId("another-project");
+      return { id: "old-input", width: 600, height: 1000 };
+    });
+    try {
+      await Promise.all([addFiles([file, file]), addReference("old-work")]);
+      expect(upload).toHaveBeenCalledTimes(1);
+      expect(read).not.toHaveBeenCalled();
+      expect(useReferences.getState().slots).toHaveLength(0);
+    } finally {
+      setCurrentProjectId(before);
+    }
   });
 
   it("bypasses conversion when both dimensions match the current size", async () => {

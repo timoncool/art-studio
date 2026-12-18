@@ -110,7 +110,7 @@ type State = {
   init: () => Promise<void>;
   loadSources: () => Promise<void>;
   setTab: (tab: string) => void;
-  browseLoras: (family: string) => Promise<boolean>;
+  browseLoras: (family: string, stillCurrent?: () => boolean) => Promise<boolean>;
   setText: (text: string) => void;
   setFilters: (patch: Partial<Omit<Filters, "text" | "families">>) => void;
   toggleFamily: (id: string) => void;
@@ -218,8 +218,10 @@ export const useModels = create<State>((set, get) => {
         set({ sourcesPhase: "failed", sourcesProblem: failureView(problem) });
       }
     },
-    browseLoras: async (family) => {
+    browseLoras: async (family, stillCurrent) => {
       if (!get().sources.length) await get().loadSources();
+      // Loading the catalog may outlive the model or the picker that requested it.
+      if (stillCurrent && !stillCurrent()) return false;
       const sources = get().sources.filter(source => source.family_filter !== false &&
         (!source.kind_filter || source.kind_filter.includes("lora")));
       const source = sources.find(one => one.id === "civitai") ?? sources[0];

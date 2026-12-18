@@ -56,6 +56,13 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   - Use `work_image` with size `full` for a displayable image regardless of the library storage format.
     Use `work_get` for the recipe. Download the unmodified original via `GET /works/{id}/file`.
     Converting a stored original requires confirmation in the library, not an MCP call.
+  - Work discussions belong to one library picture, not a project or the general chat.
+    Use `assistant_work_history` (REST: `POST /assistant/history`) with `{"work_id":"…","action":"read"}`.
+    The reply contains `revision` and `pairs`. To append a completed text pair, send the same work ID,
+    `action:"append"`, that revision, `question` and `answer` (nonblank, up to 16,384 and 65,536 UTF-8
+    bytes respectively, at most 100 pairs). Attachments and tool events do not belong in this history.
+    To clear a discussion use `action:"clear"` with the current revision. A conflict (`409 chat_changed`)
+    requires a fresh read; do not overwrite changes using an old revision. A missing work returns 404.
   - With explicit consent, `assistant_settings_set` accepts `semantic_review: true`. It is off by default.
     Requires image metrics and a running local assistant with vision. It never starts a model or uses a remote
     provider. Check `assistant_status` for `semantic_review_ready`. A completed background review is in

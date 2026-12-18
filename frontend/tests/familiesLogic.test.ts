@@ -260,6 +260,14 @@ describe("components delivered by the catalogue only", () => {
     expect(matchesCatalogue(set, [item], "unlisted", "Water")).toBe(false);
   });
 
+  it("finds engine, sampler, schedule and quantization supplied by a refreshed catalogue", () => {
+    const set = { name: "Ocean", id: "sea", role: "marine" };
+    const refreshed = { ...item, engine: "future-engine", presets: [{ name: "Été", sampler: "euler", scheduler: "simple" }],
+      optional_files: [{ ...accessory, quant: "Q8_0" }] };
+    expect(matchesCatalogue(set, [refreshed], "FUTURE-ENGINE e\u0301te\u0301 Euler simple Aurora q8_0", "")).toBe(true);
+    expect(matchesCatalogue(set, [item], "future-engine", "")).toBe(false);
+  });
+
   it("asks only for the selected extra, even with a different quantization selected", () => {
     const consent = consentOfFamily(overview([item]), item, "Q8", ["Aurora"]);
     expect(consent.ask).toEqual({ family: item.id, only: ["Aurora"] });

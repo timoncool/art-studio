@@ -1298,6 +1298,7 @@
       "makeDefault": "Сделать моим умолчанием",
       "followDefault": "Следовать умолчанию модели",
       "recommended": "Рекомендованное значение модели: {{value}}",
+      "choiceNames": { "auto": "Авто", "disabled": "Выкл.", "flash": "FlashAttention", "sage": "SageAttention", "int8": "INT8", "easycache": "EasyCache" },
       "recommendedName": "{{name}} · рекомендован",
       "recommendedSize": "родной размер модели",
       "seconds": "~{{value}} с",
@@ -1343,7 +1344,7 @@
       "ownTaken": "Такое название или пропорция уже есть в списке.",
       "quality": {
         "fast": "Быстро",
-        "balanced": "Сбалансированно",
+        "balanced": "Баланс",
         "quality": "Качество"
       },
       "qualityNumbers": "шагов: {{steps}} · {{width}} × {{height}} · {{mp}} Мп",

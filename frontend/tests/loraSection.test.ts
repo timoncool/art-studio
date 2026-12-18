@@ -9,6 +9,10 @@ import Body from "../src/components/create/sections/lora/Body";
 import { entryOf, fitOf, folderOf, groupJump, hasWord, pickerGroups, pickerItems, reconcile, withoutWord, withTriggers } from "../src/components/create/sections/lora/logic";
 import Picker from "../src/components/create/sections/lora/Picker";
 import { useLora } from "../src/components/create/sections/lora/store";
+import { useStore } from "../src/store";
+import { useModels } from "../src/components/models/modelsStore";
+import { catalog } from "../src/lib/catalogClient";
+import type { SourceInfo } from "../src/lib/catalog";
 import { useFamilies } from "../src/components/models/familiesStore";
 import en from "../src/locales/en.json";
 import "../src/lib/i18n";
@@ -289,6 +293,41 @@ describe("what is removed can be taken back", () => {
 });
 
 describe("the picker's list", () => {
+  it("opens compatible downloads from an empty section only for the still-selected model", async () => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const studio = useStore.getState();
+    const models = useModels.getState();
+    let release!: (sources: SourceInfo[]) => void;
+    const sources = vi.spyOn(catalog, "sources").mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const search = vi.spyOn(catalog, "search").mockResolvedValue({ items: [], next: null });
+    useStore.setState({ section: "create", setSection: section => useStore.setState({ section }) });
+    useModels.setState({ sources: [] });
+    useCreate.setState({ models: [krea, flux], modelId: krea.id });
+    useLora.setState({ assets: [] });
+    try {
+      act(() => root.render(createElement(Picker, { quick: false, inline: true })));
+      const browse = host.querySelector<HTMLButtonElement>(".lr-state button")!;
+      act(() => browse.click());
+      act(() => useCreate.setState({ modelId: flux.id }));
+      await act(async () => { release([{ id: "civitai", many_families: true, sorts: ["downloads"], periods: true, adult_toggle: true } as SourceInfo]); });
+      expect(search).not.toHaveBeenCalled();
+      expect(useStore.getState().section).toBe("create");
+      await act(async () => browse.click());
+      expect(search).toHaveBeenCalledTimes(1);
+      const query = new URLSearchParams(search.mock.calls[0][0]);
+      expect(query.get("family")).toBe(flux.family);
+      expect(query.get("kind")).toBe("lora");
+      expect(useStore.getState().section).toBe("models");
+    } finally {
+      act(() => root.unmount());
+      useModels.setState(models, true);
+      useStore.setState(studio, true);
+      search.mockRestore();
+      sources.mockRestore();
+    }
+  });
+
   it("updates the compatible category on a model switch and filters by the installed folder", () => {
     const host = document.createElement("div");
     const root = createRoot(host);

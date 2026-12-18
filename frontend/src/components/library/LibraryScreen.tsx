@@ -506,7 +506,7 @@ export default function LibraryScreen() {
               const sort = event.currentTarget.value;
               const { state } = useLibrarySearch.getState();
               if (sort === state.sort) return;
-              if (sort === "detail" || sort === "score") applySearchState({ ...state, sort, randomSeed: undefined });
+              if (sort === "detail" || sort === "score" || sort === "visual_score") applySearchState({ ...state, sort, randomSeed: undefined });
               if (sort === "recent") applySearchState({ ...state, sort, randomSeed: undefined });
               if (sort === "random") {
                 const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
@@ -514,6 +514,7 @@ export default function LibraryScreen() {
               }
             }}>
               <option value="recent">{t("library.sort.recent")}</option>
+              <option value="visual_score">{t("semanticReview.score")}</option>
               <option value="score">{t("libraryReview.score")}</option>
               <option value="detail">{t("media.detail")}</option>
               <option value="random">{t("library.sort.random")}</option>
@@ -627,6 +628,7 @@ export default function LibraryScreen() {
                 thumbWidth={thumbWidth} selection={visibleSelection} onSelection={changeSelection} onOpen={openWork}
                 titleOf={(work) => work.prompt || searchOperationLabel(t, work.operation)}
                 pickLabel={(title) => t("library.pick", { title })} locale={i18n.language}
+                scoreField={searchState.sort === "score" || searchState.sort === "visual_score" ? searchState.sort : undefined}
                 groupByDate={searchState.sort === "recent"}
                 onFirstUp={() => input.current?.focus()} />}
               {blankLibrary && !askFault && (

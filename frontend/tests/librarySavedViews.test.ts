@@ -40,6 +40,13 @@ afterEach(() => {
 });
 
 describe("saved Library search storage", () => {
+  it("restores visual ranking with its own tags, rejecting stray random cursors", () => {
+    const state = { ...DEFAULTS, sort: "visual_score", metricTag: "blue sky", promptTag: "night" };
+    put([{ id: "visual", name: "Visual", state },
+      { id: "stale", name: "Stale", state: { ...state, randomSeed: 42 } }]);
+    expect(readLibrarySavedViews()).toEqual({ views: [{ id: "visual", name: "Visual", state }] });
+  });
+
   it("restores exact semantic tags and checks the UTF-8 byte limit rather than the letter count", () => {
     const state = { ...DEFAULTS, metricTag: "Синий лес_2" };
     put([{ id: "forest", name: "Forest", state },

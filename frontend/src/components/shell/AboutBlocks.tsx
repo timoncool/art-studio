@@ -11,7 +11,7 @@ const heading = "flex items-baseline gap-2 text-[11px] uppercase tracking-[0.14e
 const block = "space-y-2 border-t border-[var(--color-border)] pt-4 first:border-t-0 first:pt-0";
 
 // The studio, the author and the support of the author: the same three blocks in the help window and in Settings.
-export default function AboutBlocks() {
+export default function AboutBlocks({ prefix = "" }: { prefix?: string } = {}) {
   const { t, i18n } = useTranslation();
   const [gpu, setGpu] = useState<GpuReport | null>(null);
   const supportPage = new URL(DONATE.page);
@@ -23,8 +23,8 @@ export default function AboutBlocks() {
 
   return (
     <div className="space-y-4">
-      <section aria-labelledby="about-studio" className={block}>
-        <h4 id="about-studio" className={heading}>
+      <section aria-labelledby={prefix + "about-studio"} className={block}>
+        <h4 id={prefix + "about-studio"} className={heading}>
           {t("app.name")}
           <span className="mono normal-case tracking-normal">v{__APP_VERSION__}</span>
         </h4>
@@ -35,8 +35,8 @@ export default function AboutBlocks() {
         </div>
       </section>
 
-      <section aria-labelledby="about-author" className={block}>
-        <h4 id="about-author" className={heading}>
+      <section aria-labelledby={prefix + "about-author"} className={block}>
+        <h4 id={prefix + "about-author"} className={heading}>
           {t("help.authorTitle")}
           <span className="normal-case tracking-normal font-medium text-[13px] text-[var(--color-text)]">Nerual Dreming</span>
         </h4>
@@ -54,8 +54,8 @@ export default function AboutBlocks() {
         </div>
       </section>
 
-      <section aria-labelledby="about-support" className={block}>
-        <h4 id="about-support" className={heading}>{t("help.donateTitle")}</h4>
+      <section aria-labelledby={prefix + "about-support"} className={block}>
+        <h4 id={prefix + "about-support"} className={heading}>{t("help.donateTitle")}</h4>
         <p className="text-[13px] leading-5 text-[var(--color-muted)]">{t("help.supportLine")}</p>
         <div className="grid gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))]">
           {[

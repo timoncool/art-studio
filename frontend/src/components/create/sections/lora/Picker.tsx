@@ -89,11 +89,19 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
   const at = Math.max(0, Math.min(cursor, items.length - 1));
   const modelName = model ? model.name : "";
   const close = () => { if (!inline) useLora.getState().close(); };
+  const request = useRef(0);
+  useEffect(() => () => { request.current++; }, [model?.id, model?.family]);
   const browse = async () => {
-    if (!model || !model.caps.lora) return;
-    const ok = await useModels.getState().browseLoras(model.family);
+    if (!model?.caps.lora) return;
+    const token = ++request.current;
+    const stillCurrent = () => {
+      const { modelId, models } = useCreate.getState();
+      return request.current === token && useStore.getState().section === "create" &&
+        modelId === model.id && models.some(card => card.id === modelId && card.family === model.family && card.caps.lora);
+    };
+    const ok = await useModels.getState().browseLoras(model.family, stillCurrent);
+    if (!stillCurrent()) return;
     if (!ok) { setSaid(t("lora.picker.noCatalog")); return; }
-    if (useCreate.getState().modelId !== model.id || useStore.getState().section !== "create") return;
     close();
     useStore.getState().setSection("models");
   };

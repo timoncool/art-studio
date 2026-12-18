@@ -48,13 +48,14 @@ export default function AssistantPanel({ onClose }: { onClose: () => void }) {
   const clear = useAssistantStore((s) => s.clear);
   const setAttachedImage = useAssistantStore((s) => s.setAttachedImage);
 
-  const [draft, setDraft] = useState("");
+  const draft = useAssistantStore(s => s.draft);
+  const setDraft = useAssistantStore(s => s.setDraft);
   const [note, setNote] = useState<string | null>(null);
   const [extUrl, setExtUrl] = useState("");
   const [extModel, setExtModel] = useState("");
   const [orModel, setOrModel] = useState("");
   const fileReader = useRef<FileReader | null>(null);
-  useEffect(() => () => fileReader.current?.abort(), []);
+  useEffect(() => () => fileReader.current?.abort(), [discussion?.id]);
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -333,7 +334,7 @@ export default function AssistantPanel({ onClose }: { onClose: () => void }) {
             </button>
           </Tip>
           <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={2}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(draft); } }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(draft); } }}
             placeholder={t("assistant.placeholder")} aria-label={t("assistant.placeholder")}
             className={`${box} max-h-36 min-h-[48px] flex-1 resize-none`} />
           {busy

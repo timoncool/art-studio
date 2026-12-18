@@ -26,6 +26,7 @@ type LibraryGridProps = {
   pickLabel: (title: string) => string;
   locale: string;
   groupByDate?: boolean;
+  scoreField?: "visual_score" | "score";
   onFirstUp: () => void;
 };
 
@@ -167,7 +168,7 @@ export function HoverPicture({id,width,height,thumbWidth}: {id:string; width:num
 }
 
 export default function LibraryGrid({
-  works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, groupByDate = false, onFirstUp,
+  works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, groupByDate = false, scoreField, onFirstUp,
 }: LibraryGridProps) {
   const { preview, events, describedBy } = useGalleryPeek();
   const batchBusy = useLibraryBatch(state => state.busy);
@@ -406,6 +407,7 @@ export default function LibraryGrid({
         const showDay = day !== null && day !== prevDay;
           const { id } = work;
           const title = titleOf(work);
+          const score = scoreField && work[scoreField];
           const dimensionId = `${dimensions}-${encodeURIComponent(id)}`;
           const checked = selected.has(id);
           const tabIndex = active?.key === key ? 0 : -1;
@@ -445,7 +447,9 @@ export default function LibraryGrid({
                     else onOpen(id, event.currentTarget);
                   }}>
                   <HoverPicture key={id} id={id} width={work.width} height={work.height} thumbWidth={thumbWidth} />
-                  <span id={dimensionId} className="lb-tile-size">{`${number.format(work.width)} × ${number.format(work.height)}`}</span>
+                  <span id={dimensionId} className="lb-tile-size">
+                    {scoreField && <span className="block">{translate(scoreField === "visual_score" ? "semanticReview.score" : "libraryReview.score")}: {score == null ? "—" : number.format(score) + "/100"}</span>}
+                    {`${number.format(work.width)} × ${number.format(work.height)}`}</span>
                 </button>
                 <label className="lb-pick">
                   <input type="checkbox" aria-label={pickLabel(title)} checked={checked} tabIndex={tabIndex}

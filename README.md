@@ -58,7 +58,7 @@ The skill the server serves is [docs/mcp-skill.md](docs/mcp-skill.md); start wit
 - **Canvas & editing** — layered editor with OpenRaster import/export, canvas extend, region redraw with quality checks, editable text layers and masks, colour adjustments, upscale (Fast/Detail/Huge) and pose presets.
 - **Library** — prompt and expression search, dominant color palette filter, exact duplicate groups, saved searches, seeded random paging, batch actions and trash undo.
 - **Comparison grids** — compare prompts, models, LoRA strengths, seeds and sizes on up to three axes and save the grid as an image.
-- **Models & catalogs** — 12 curated model sets across 19 families with VRAM fit estimates and one-click install, plus live browsing across Civitai, Hugging Face, CivArchive, ModelScope and OpenModelDB.
+- **Models & catalogs** — 13 curated model sets across 20 families with VRAM fit estimates and one-click install, plus live browsing across Civitai, Hugging Face, CivArchive, ModelScope and OpenModelDB.
 - **Engine & independent updates** — signed `stable-diffusion.cpp` builds (CUDA 13, CUDA 12, Vulkan, Metal, all-variants CPU) and model catalogues update independently from the app, with engine version hold and rollback.
 - **Scenarios, cloud & MCP** — saved scenario definitions, optional cloud providers, and a full MCP interface (`/mcp`) covering every service route.
 - **Six interface languages** — English, Russian, Chinese, Spanish, French, Portuguese.
@@ -152,7 +152,8 @@ a smaller view directly for the grid. You can also choose JPEG XL or WebP lossle
 WebP is useful if you open library files in other apps. The generation recipe travels with the image.
 
 Export PNG for editors, lossless WebP, JPEG flattened on white without the recipe, or the unchanged original. Changing the default
-does not convert existing files. Select works in the library to export a ZIP or convert originals explicitly.
+does not convert existing files. Select works in the library to export a ZIP, save to a folder (if the browser supports a folder picker), or convert originals explicitly.
+If either side exceeds 16,384 pixels for WebP or is shorter than two pixels for JPEG XL, Art Studio saves new work as HTJ2K instead.
 
 The original retains its recipe. Later ratings and tags from the local assistant live in a separate file.
 Export PNG or WebP with parameters to include the review. To share without the recipe or tags, turn off parameters or choose JPEG.
@@ -185,7 +186,7 @@ On Windows 11, open originals in Art Studio without installing a system codec. F
 These results compare our Rust paths: [j2k](https://github.com/frames-sg/j2k), [zune-jpegxl](https://docs.rs/zune-jpegxl/latest/zune_jpegxl/) + [jxl-oxide](https://github.com/tirr-c/jxl-oxide), and image-webp. They do not benchmark [OpenJPH](https://github.com/aous72/OpenJPH) or libjxl.
 The [j2k authors’ CPU comparison](https://github.com/frames-sg/j2k/blob/main/book/performance.md) reports faster full-image OpenJPH decoding on a 16-thread x86 host but not on their Apple systems. We use j2k for its reduced-resolution reads, not a universal speed advantage.
 The [Rust JPEG XL encoder](https://docs.rs/zune-jpegxl/latest/zune_jpegxl/) describes itself as a proof of concept without palette support. Our JPEG XL results cover that implementation only.
-The encoder receives 8-bit grayscale, RGB or RGBA; this is not a test of HDR or ICC profile preservation.
+The encoder receives 8-bit grayscale, RGB or RGBA. Of 176 SD.cpp JPH originals inspected, 151 Qwen Image 2.1 Turbo images had four channels (RGBA), while 23 FLUX.3 Klein and two Ideogram 4.6 images had three (RGB). All 176 headers specified 8-bit samples and standard sRGB without an embedded ICC profile. These observations describe saved originals, not HDR or arbitrary ICC profile preservation.
 
 **Step playback.** One eight-frame recording took 94 ms to decode as APNG (10.23 MB), 336 ms as animated lossless WebP (5.14 MB) and 564 ms as GIF (3.81 MB).
 All eight WebP frames matched the decoded APNG pixels; none of the GIF frames did. WebP saved space but took 2.72 s to transcode.

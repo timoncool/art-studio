@@ -1,3 +1,4 @@
+import { choiceName, paramName } from "../../form/paramNames";
 import { modelLabel } from "../../modelLabel";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
@@ -182,7 +183,7 @@ function Values({ draft, field, model, focus, invalid }: { draft: Draft; field: 
   if (!field) return null;
   if (field.kind === "name" || field.kind === "choice") {
     const names = field.kind === "name" ? field.names : field.param.choices;
-    return <Checks label={t("grid.values")} chosen={draft.values} onChange={set} names={names.map((name) => ({ id: name, name }))} focus={focus} />;
+    return <Checks label={t("grid.values")} chosen={draft.values} onChange={set} names={names.map((id) => ({ id, name: field.kind === "choice" ? choiceName(t, id) : id }))} focus={focus} />;
   }
   if (field.kind === "bool") {
     const names = [{ id: "true", name: t("privacy.on") }, { id: "false", name: t("privacy.off") }];
@@ -216,7 +217,7 @@ function Values({ draft, field, model, focus, invalid }: { draft: Draft; field: 
 }
 
 function AxisCard({ draft, at, model, fields }: { draft: Draft; at: number; model: ModelCard | undefined; fields: Field[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const update = useGrid((s) => s.update);
   const remove = useGrid((s) => s.remove);
   const earlier = useGrid((s) => s.earlier);
@@ -232,7 +233,7 @@ function AxisCard({ draft, at, model, fields }: { draft: Draft; at: number; mode
   const field = fields.find((one) => one.id === draft.field);
   const made = axisOf(draft, fields, promptNow());
   const place = t(PLACES[at]);
-  const label = (one: Field) => ("key" in one.label ? t(one.label.key) : one.label.text);
+  const label = (one: Field) => "param" in one ? paramName(one.param, i18n.resolvedLanguage ?? "en") : "key" in one.label ? t(one.label.key) : one.label.text;
   return (
     <section className="gr-axis" aria-label={place}>
       <div className="gr-axis-head">

@@ -1291,6 +1291,7 @@
       "makeDefault": "En faire ma valeur par défaut",
       "followDefault": "Suivre la valeur du modèle",
       "recommended": "Valeur recommandée du modèle : {{value}}",
+      "choiceNames": { "auto": "Auto", "disabled": "Désactivé", "flash": "FlashAttention", "sage": "SageAttention", "int8": "INT8", "easycache": "EasyCache" },
       "recommendedName": "{{name}} · recommandé",
       "recommendedSize": "taille propre au modèle",
       "seconds": "env. {{value}} s",

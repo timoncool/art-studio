@@ -4,6 +4,7 @@ import { canMountAction, type InstalledPlugin } from "../src/components/plugins/
 
 afterEach(() => {
   leaveDiscussion();
+  useAssistantStore.getState().setDraft("");
   vi.unstubAllGlobals();
 });
 
@@ -30,6 +31,36 @@ it("keeps a work conversation separate and saves only completed text pairs", asy
   expect(useAssistantStore.getState().entries).toEqual([]);
 });
 
+it("never transfers drafts between the general chat and work discussions", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ revision: 0, pairs: [] }));
+  useAssistantStore.getState().setDraft("private draft");
+  await discussWork("one");
+  expect(useAssistantStore.getState().draft).toBe("");
+  useAssistantStore.getState().setDraft("question about one");
+  await discussWork("one");
+  expect(useAssistantStore.getState().draft).toBe("question about one");
+  await discussWork("two");
+  expect(useAssistantStore.getState().draft).toBe("");
+  leaveDiscussion();
+  expect(useAssistantStore.getState().draft).toBe("private draft");
+});
+
+it("keeps incomplete SSE replies out of the next work request and its saved pairs", async () => {
+  const api = vi.fn().mockResolvedValueOnce(Response.json({ revision: 0, pairs: [] }))
+    .mockResolvedValueOnce(new Response('data: {"type":"text","text":"partial"}\n\n'))
+    .mockResolvedValueOnce(new Response('data: {"type":"text","text":"complete"}\n\ndata: {"type":"done"}\n\n'))
+    .mockResolvedValueOnce(Response.json({ revision: 1 }));
+  vi.stubGlobal("fetch", (url: string, ...args: unknown[]) => url === "/assistant/status"
+    ? Promise.resolve(Response.json({})) : api(url, ...args));
+  await discussWork("one");
+  await sendAssistantChat("lost", "en");
+  await sendAssistantChat("next", "en");
+  expect(JSON.parse(api.mock.calls[2][1].body).messages).toEqual([{ role: "user", content: "next" }]);
+  expect(JSON.parse(api.mock.calls[3][1].body)).toEqual({
+    action: "append", work_id: "one", revision: 0, question: "next", answer: "complete",
+  });
+});
+
 it("requires the exact approved declarative plugin and grants", () => {
   const plugin: InstalledPlugin = {
     manifest: { id: "test", name: "Test", version: "1", contributions: ["test"], ui: "declarative",
@@ -38,6 +69,12 @@ it("requires the exact approved declarative plugin and grants", () => {
     enabled: true, blocked: false, sha256: "a".repeat(64),
   };
   expect(canMountAction(plugin, plugin)).toBe(true);
+  for (const ui of ["none", undefined] as const) {
+    const action = { ...plugin, manifest: { ...plugin.manifest, ui } };
+    expect(canMountAction(action, action)).toBe(true);
+    expect(canMountAction({ ...action, approved_permissions: null }, action)).toBe(false);
+    expect(canMountAction({ ...action, approved_permissions: { ...action.manifest.permissions, gpu: true } }, action)).toBe(false);
+  }
   for (const update of [{ enabled: false }, { blocked: true }, { sha256: "b".repeat(64) },
     { approved_permissions: null }, { approved_permissions: { ...plugin.manifest.permissions, gpu: true } }]) {
     expect(canMountAction({ ...plugin, ...update }, plugin)).toBe(false);

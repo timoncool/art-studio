@@ -544,6 +544,37 @@ describe("work search mounted in Library", () => {
     expect(seed).not.toHaveBeenCalled();
   });
 
+  it("uses the visual index and its cursor, not technical scores or a random seed", async () => {
+    vi.useFakeTimers();
+    const zero = { ...work("zero", 3), visual_score: 0, score: 85 };
+    const pending = work("pending", 4);
+    const read = vi.spyOn(art, "works")
+      .mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce({ ...page([zero]), next_cursor: "visual tail" })
+      .mockResolvedValueOnce({ works: [pending], next: null, next_cursor: null })
+      .mockResolvedValueOnce({ ...page([{ ...pending, visual_score: 88 }, zero]), next_cursor: null });
+    await mount();
+    const sort = host.querySelector<HTMLOptionElement>('option[value="visual_score"]')!.closest("select")!;
+    await act(async () => {
+      sort.value = "visual_score";
+      sort.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(read).toHaveBeenLastCalledWith({ sort: "visual_score", limit: 60, facets: true }, false);
+    input().focus();
+    await click(action(en.create.search.showMore));
+    expect(read).toHaveBeenLastCalledWith({ sort: "visual_score", limit: 60, cursor: "visual tail" }, false);
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([zero.id, pending.id]);
+    expect(tiles()[0].textContent).toContain(en.semanticReview.score + ": 0/100");
+    expect(tiles()[1].textContent).toContain(en.semanticReview.score + ": —");
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(WORKS_CHANGED, { detail: { changed: "works", reviewed: true, work: pending.id } }));
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(read).toHaveBeenLastCalledWith({ sort: "visual_score", limit: 2, facets: true }, true);
+    expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([pending.id, zero.id]);
+    expect(tiles()[0].textContent).toContain(en.semanticReview.score + ": 88/100");
+  });
+
   it("follows fresh random cursors on reread and retries a stale continuation at the same seed's head", async () => {
     vi.useFakeTimers();
     const first = work("first random work", 2);

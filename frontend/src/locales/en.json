@@ -1284,6 +1284,7 @@
       "makeDefault": "Make my default",
       "followDefault": "Follow the model's default",
       "recommended": "The model's recommended value: {{value}}",
+      "choiceNames": { "auto": "Auto", "disabled": "Off", "flash": "FlashAttention", "sage": "SageAttention", "int8": "INT8", "easycache": "EasyCache" },
       "recommendedName": "{{name}} · recommended",
       "recommendedSize": "the model's own size",
       "seconds": "about {{value}} s",

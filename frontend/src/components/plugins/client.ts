@@ -141,10 +141,11 @@ export function canMountAction(current: InstalledPlugin, selected: InstalledPlug
   const manifest = current.manifest;
   if (manifest.id !== selected.manifest.id || current.sha256 !== selected.sha256 || !isDigest(current.sha256)
       || !current.enabled || current.blocked || !manifest.contributions?.length) return false;
-  if (manifest.ui !== "declarative") return manifest.ui === undefined || manifest.ui === "none";
+  if (manifest.ui !== undefined && manifest.ui !== "declarative" && manifest.ui !== "none") return false;
+  // The action itself needs the same grant as the host, even without a declarative UI.
   const granted = current.approved_permissions;
   const needed = manifest.permissions;
-  return !!granted && isPermissions(granted) && granted.processes === needed.processes
+  return !!granted && isPermissions(granted) && isPermissions(needed) && granted.processes === needed.processes
     && !!granted.gpu === !!needed.gpu
     && (["network", "folders"] as const).every(key =>
       [...granted[key]].sort().join(",") === [...needed[key]].sort().join(","));

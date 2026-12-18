@@ -2,6 +2,7 @@ import { modelLabel } from "../modelLabel";
 import { useTranslation } from "react-i18next";
 import { Box, ChevronDown } from "lucide-react";
 import { ASPECTS, type ModelCard, type Size } from "../../../lib/art";
+import Quantity from "./Quantity";
 import { useBatch } from "./useBatch";
 import { useCreate } from "../createStore";
 import { chooseAspect, chooseBudget, chooseFamilySize } from "./actions";
@@ -43,9 +44,9 @@ export default function QuickSettings({ model, hidden }: { model?: ModelCard; hi
       <Choice model label={t("create.chooseModel")} value={model?.id ?? ""} items={choices} change={modelId => set({ modelId })} />
       <Choice label={t("create.form.aspects")} value={aspect} items={ratios.map(id => ({ id, text: id }))} change={chooseAspect} />
       {model && <SizePicker model={model} />}
-      <Choice label={t(size === 1 ? "batching.pictures" : "batching.count")} value={String(count)}
-        items={Array.from({ length: maxCount }, (_, i) => ({ id: String(i+1), text: size === 1 ? `×${i+1}` : `${i+1}×${size}` }))}
-        change={value => set({ count: Number(value) })} />
+      <Quantity compact multiplier={size} label={t(size === 1 ? "batching.pictures" : "batching.count")}
+        value={count} max={maxCount} onChange={count => set({ count })}
+        description={size > 1 ? `${count}×${size} · ${t("batching.total", { total: count * size })}` : undefined} />
     </div>
   );
 }

@@ -163,7 +163,7 @@ describe("local plugin registry", () => {
       ...candidate.manifest, permissions: { ...permissions, gpu: true },
       contributions: ["animation_schedule_parse"],
     } };
-    const enabled = { ...installed, enabled: true };
+    const enabled = { ...installed, enabled: true, approved_permissions: installed.manifest.permissions };
     const result = { content: [{ type: "text", text: "schedule" }] };
     api.mockResolvedValueOnce(response([installed]))
       .mockResolvedValueOnce(response(enabled))

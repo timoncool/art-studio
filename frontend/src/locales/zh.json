@@ -1277,6 +1277,7 @@
       "makeDefault": "设为我的默认值",
       "followDefault": "跟随模型默认值",
       "recommended": "模型推荐值：{{value}}",
+      "choiceNames": { "auto": "自动", "disabled": "关闭", "flash": "FlashAttention", "sage": "SageAttention", "int8": "INT8", "easycache": "EasyCache" },
       "recommendedName": "{{name}} · 推荐",
       "recommendedSize": "模型的原生尺寸",
       "seconds": "约 {{value}} 秒",

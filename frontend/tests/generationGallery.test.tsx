@@ -8,7 +8,8 @@ import { fromWorks, shownOf } from "../src/components/create/taskViews";
 import GenerationGallery from "../src/components/create/GenerationGallery";
 import { useGalleryPeek } from "../src/components/create/GalleryPeek";
 import { openGalleryWork } from "../src/components/create/openGalleryWork";
-import "../src/lib/i18n";
+import i18n from "../src/lib/i18n";
+import { PictureContext } from "../src/components/create/PictureMenu";
 
 const picture = (n: number): IndexedWork => ({
   id: "w" + n, task: "run", n, created_at: 1717171700 + n, width: 640, height: 480, prompt: "mountain lake",
@@ -106,6 +107,90 @@ it("opens a larger preview with metadata on pointer entry and dismisses it with 
     expect(tip?.querySelector("time")?.dateTime).toBe(new Date(picture(2).created_at * 1000).toISOString());
     act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(document.body.querySelector("[role=tooltip]")).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("uses the quick tile's metadata and reversible marks even when the old feed has no such picture", async () => {
+  const far = { ...picture(199), task: "outside", prompt: "far beyond the first page", width: 968, height: 1232 };
+  vi.spyOn(art, "works").mockResolvedValue({ works: [far], next: null,
+    facets: { total: 1, model: [], operation: [], project: [], favorite: [], disliked: [] } });
+  vi.stubGlobal("fetch", () => new Promise<Response>(() => {}));
+  const mark = vi.spyOn(art, "markWork")
+    .mockResolvedValueOnce({ favorite: false, kept: false, disliked: true })
+    .mockResolvedValueOnce({ favorite: false, kept: false, disliked: false });
+  const remove = vi.spyOn(art, "deleteWork");
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<><GenerationGallery projectId={null} tasks={[]} /><PictureContext /></>));
+    const tile = host.querySelector<HTMLButtonElement>(".cr-tile-image")!;
+    const press = (key: string) => act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+    const open = () => {
+      act(() => tile.focus());
+      press("ContextMenu");
+      return host.querySelector<HTMLElement>(".cr-context")!;
+    };
+    const action = (label: string) => Array.from(open().querySelectorAll("button")).find(b => b.textContent === label)!;
+    const menu = open();
+    const reviews = menu.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]');
+    expect(reviews).toHaveLength(3);
+    expect(document.activeElement).toBe(reviews[0]);
+    press("ArrowDown");
+    expect(document.activeElement).toBe(reviews[1]);
+    press("Escape");
+    expect(document.activeElement).toBe(tile);
+    expect(menu.isConnected).toBe(false);
+    for (const key of ["seed", "size", "promptOnly"] as const) {
+      const item = action(i18n.t(`create.feed.menu.${key}`));
+      act(() => item.click());
+    }
+    expect(useCreate.getState()).toMatchObject({ seed: "199", prompt: far.prompt, exactSize: { width: 968, height: 1232 } });
+    const discard = action(i18n.t("libraryReview.disliked"));
+    await act(async () => discard.click());
+    const restore = action(i18n.t("libraryReview.restore"));
+    expect(restore.getAttribute("aria-checked")).toBe("true");
+    await act(async () => restore.click());
+    expect(mark.mock.calls).toEqual([[far.id, { disliked: true }], [far.id, { disliked: false }]]);
+    expect(remove).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("corrects an older neighbour appended out of order even when the series length has not changed", async () => {
+  const [task] = fromWorks([picture(1), picture(3), picture(2)]);
+  useCreate.setState({ tasks: [task], activeTask: task.id, activeUnit: 2 });
+  vi.spyOn(art, "works").mockResolvedValueOnce({ works: [picture(3), picture(2)], next: 2 })
+    .mockResolvedValueOnce({ works: [picture(2), picture(1)], next: null });
+  await openGalleryWork(picture(1), true);
+  expect(shownOf(useCreate.getState()).task?.units.map(unit => unit.work)).toEqual(["w1", "w2", "w3"]);
+  expect(useCreate.getState()).toMatchObject({ viewing: "w1", activeUnit: 0, prompt: "new draft" });
+});
+
+it("keeps the preview above or below a tile on narrow screens and removes it when the tile disappears", () => {
+  function List({ visible }: { visible: boolean }) {
+    const { events, preview } = useGalleryPeek();
+    return <>{visible && <button {...events(picture(1))} />}{preview}</>;
+  }
+  vi.stubGlobal("innerWidth", 340);
+  vi.stubGlobal("innerHeight", 660);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<List visible />));
+    const tile = host.querySelector("button")!;
+    vi.spyOn(tile, "getBoundingClientRect").mockReturnValue(new DOMRect(90, 50, 160, 140));
+    act(() => { tile.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })); });
+    const tip = document.body.querySelector<HTMLElement>("[role=tooltip]")!;
+    expect(Number.parseFloat(tip.style.top)).toBeGreaterThan(190);
+    act(() => root.render(<List visible={false} />));
+    expect(tip.isConnected).toBe(false);
   } finally {
     act(() => root.unmount());
     host.remove();

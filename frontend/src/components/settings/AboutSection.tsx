@@ -53,7 +53,7 @@ export default function AboutSection() {
   const heading = "text-[11px] uppercase tracking-[0.14em] text-[var(--color-muted)] mb-2";
   return (
     <div className="max-w-2xl space-y-6">
-      <AboutBlocks />
+      <AboutBlocks prefix="settings-" />
 
       <section>
         <h4 className={heading}>{t("prefs.links")}</h4>

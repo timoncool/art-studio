@@ -1,6 +1,6 @@
 import { defaultWorkFormat, exportUrl } from "../../lib/workExport";
 import { create } from "zustand";
-import { art, ArtError, nextWorkMarkGeneration, type Recipe, type Work } from "../../lib/art";
+import { art, ArtError, nextWorkMarkGeneration, type Recipe, type Work, type WorkSummary } from "../../lib/art";
 import { useCreate, type TaskView } from "./createStore";
 import {
   activeAfter, extendTo, extensionOf, viewingAfter, marksToFlip, mergedTasks, NO_SELECTION, pendingOf, pick, pruned, repeatRecipe, selectAll, similarRecipe, sizeOfWork, stepsOf, summaryOf, toggle, UNDO_MS, withoutWorks,
@@ -31,6 +31,8 @@ export type Notice = { words: Words; detail: string | null };
 const detailOf = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 const failed = (words: Words, problem: unknown): Notice => ({ words, detail: detailOf(problem) });
 
+type GalleryOrigin = { summary: WorkSummary; opener?: HTMLButtonElement };
+
 type FeedState = {
   density: Density;
   selection: Selection;
@@ -41,8 +43,8 @@ type FeedState = {
   /** Parents the service no longer has: a lineage ends there. */
   gone: string[];
   /** The menu of a picture opened with a right click, at the pointer. */
-  context: { work: string; x: number; y: number } | null;
-  openContext: (work: string, x: number, y: number) => void;
+  context: { work: string; x: number; y: number; gallery?: GalleryOrigin } | null;
+  openContext: (work: string, x: number, y: number, gallery?: GalleryOrigin) => void;
   closeContext: () => void;
   notice: Notice | null;
   toggleDensity: () => void;
@@ -142,7 +144,7 @@ export const useFeed = create<FeedState>((set, get) => {
     sent: [],
     gone: [],
     context: null,
-    openContext: (work, x, y) => set({ context: { work, x, y } }),
+    openContext: (work, x, y, gallery) => set({ context: { work, x, y, gallery } }),
     closeContext: () => set({ context: null }),
     notice: null,
     toggleDensity: () => {

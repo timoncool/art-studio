@@ -289,11 +289,18 @@
 .cr-wide { width: 100%; justify-content: space-between; }
 .cr-size-count { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; }
 .cr-batch-total { line-height:24px; font-size:12px; color:var(--color-muted); }
-.cr-batch-fields { display:grid; gap:6px; }
-.cr-parallel { padding-block:10px; }
-.cr-batch-fields label { display:flex; flex-direction:column; justify-content:end; gap:4px; }
-.cr-batch-fields select { width:100%; cursor:pointer; }
-.cr-batch-fields select:disabled { opacity:.65; cursor:not-allowed; }
+.cr-parallel { display:grid; gap:4px; padding-block:10px; }
+.cr-batch-auto { display:flex; align-items:center; gap:8px; min-height:32px; font-size:13px; }
+.cr-batch-auto .mono { margin-left:auto; color:var(--color-muted); }
+.cr-quantity { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.cr-quantity .cr-label { margin:0; overflow-wrap:anywhere; }
+.cr-quantity .cr-stepper { flex:none; }
+.cr-quantity .cr-stepper:focus-within { outline:2px solid var(--color-accent); outline-offset:1px; }
+.cr-quantity .cr-stepper:has(input[aria-invalid=true]) { border-color:var(--color-warn); }
+.cr-quantity input { appearance:textfield; width:40px; height:100%; padding:0; text-align:center; font:inherit; background:transparent; font-variant-numeric:tabular-nums; }
+.cr-quantity input::-webkit-inner-spin-button, .cr-quantity input::-webkit-outer-spin-button { appearance:none; margin:0; }
+.cr-quantity-compact .cr-stepper button { width:26px; }
+.cr-quantity-compact input { width:28px; }
 .cr-layers { display: flex; flex-direction: column; }
 .cr-layer { width: 100%; height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 4px; border-top: 1px solid var(--color-border); font-size: 13.5px; text-align: left; transition: background var(--fast); }
 .cr-layer:hover:not(:disabled) { background: color-mix(in oklab, var(--color-text) 2%, transparent); }
@@ -914,14 +921,14 @@
 .cr-screen:has(.cr-gallery) .cr-thumbs { flex:none; flex-direction:row; max-width:100%; overflow:auto; gap:8px; }
 .cr-screen:has(.cr-gallery) .cr-thumbs :is(.cr-cell,.cr-thumb) { width:64px; height:64px; }
 
-.cr-quality-scale { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:6px; align-items:center; }
-.cr-quality-scale input { grid-column:1/-1; width:100%; margin:0; height:20px; accent-color:var(--color-accent); cursor:pointer; }
-.cr-quality-scale button { height: 20px; width: 24px; justify-self: center; display: flex; align-items: center; justify-content: center; color: var(--color-muted); }
-.cr-quality-scale button::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.cr-quality-scale button:first-of-type { justify-self: start; padding-right: 8px; }
-.cr-quality-scale button:last-of-type { justify-self: end; padding-left: 8px; }
-.cr-quality-scale button:is([aria-pressed=true],:hover) { color: var(--color-accent); }
-.cr-quality-scale button[aria-pressed=true]::after { outline: 1px solid currentColor; outline-offset: 2px; }
+/* Align each clickable caption with its stop; leave thumb travel at both ends. */
+.cr-quality-scale { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin-top:6px; }
+.cr-quality-scale input { grid-column:1/-1; justify-self:center; width:calc(66.6667% + 16px); margin:0; height:22px; accent-color:var(--color-accent); cursor:pointer; }
+.cr-quality-scale button { min-width:0; min-height:28px; padding:2px 1px; border-radius:6px; font-size:12px; line-height:1.2; overflow-wrap:anywhere; color:var(--color-muted); }
+.cr-quality-scale button:hover { background:var(--color-surface-2); color:var(--color-text); }
+.cr-quality-scale button[aria-pressed=true] { color:var(--color-accent); background:color-mix(in oklab,var(--color-accent) 12%,transparent); text-decoration:underline; text-underline-offset:3px; }
+.cr-quality > .cr-layer .cr-l > svg { color:var(--color-text); }
+.cr-quality > .cr-layer .cr-lv { font-variant-numeric:tabular-nums; }
 .cr-models { container-type:inline-size; }
 @container (max-width: 318px) {
   .cr-models .cr-model.dl .cr-chip { font-size:0; gap:0; width:32px; justify-content:center; padding:0; }

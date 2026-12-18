@@ -28,13 +28,14 @@ afterEach(() => {
   host?.remove();
 });
 
-async function show(lang: keyof typeof BUNDLES): Promise<HTMLDivElement> {
+async function show(lang: keyof typeof BUNDLES, withSettings = false): Promise<HTMLDivElement> {
   const i18n = createInstance();
   await i18n.init({ resources: Object.fromEntries(Object.entries(BUNDLES).map(([k, v]) => [k, { t: v }])), lng: lang, fallbackLng: "en", defaultNS: "t", interpolation: { escapeValue: false } });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(AboutBlocks))));
+  await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(AboutBlocks),
+    withSettings && createElement<{ prefix?: string }>(AboutBlocks, { prefix: "settings-" }))));
   return host;
 }
 
@@ -47,6 +48,17 @@ describe("About blocks", () => {
     expect(sections[0].textContent).toContain("Art Studio");
     expect(sections[0].textContent).toContain("v1.2.3");
     expect(sections[1].textContent).toContain("Nerual Dreming");
+  });
+
+  it("labels author and donation sections locally when Help overlays Settings", async () => {
+    const el = await show("ru", true);
+    const sections = [...el.querySelectorAll("section")];
+    expect(sections).toHaveLength(6);
+    for (const section of sections) {
+      const id = section.getAttribute("aria-labelledby")!;
+      expect(document.getElementById(id)).toBe(section.querySelector("h4"));
+      expect(el.querySelectorAll("#" + id)).toHaveLength(1);
+    }
   });
 
   it("the studio block offers the problem report and GitHub", async () => {

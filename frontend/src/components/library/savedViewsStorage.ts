@@ -63,7 +63,7 @@ function savedSearch(value: unknown): SearchState | null {
     if (typeof value.promptTag !== "string" || !value.promptTag.trim() || value.promptTag.includes("\0")) return null;
     filters.promptTag = value.promptTag;
   }
-  if (sort === "score" && randomSeed === undefined) return { ...filters, sort };
+  if ((sort === "score" || sort === "visual_score") && randomSeed === undefined) return { ...filters, sort };
   if (sort === "detail" && randomSeed === undefined) return { ...filters, sort };
   if (sort === "random") {
     if (typeof randomSeed !== "number" || !Number.isInteger(randomSeed) || randomSeed < 0 || randomSeed > 0xffff_ffff) return null;

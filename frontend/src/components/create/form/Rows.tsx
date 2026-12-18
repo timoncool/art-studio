@@ -1,3 +1,4 @@
+import { choiceName, paramName } from "./paramNames";
 import { useBatch } from "./useBatch";
 import { useState, type ReactNode } from "react";
 import type { ParseKeys } from "i18next";
@@ -73,38 +74,39 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
   ].join(" ");
   return (
     <div className="cr-quality">
-        <div className="cr-quality-scale">
-          <input type="range" min={0} max={QUALITIES.length - 1} step={1}
-            aria-label={t("create.layer.quality")} aria-valuetext={now ? t(`create.form.quality.${now}`) : stepsText}
-            value={QUALITIES.indexOf(now ?? nearest)}
-            onChange={event => chooseQuality(QUALITIES[Number(event.target.value)])} />
-          {QUALITIES.map((quality) => (
-            <button key={quality} type="button" aria-pressed={now === quality}
-              aria-label={t(`create.form.quality.${quality}`)} title={`${t(`create.form.quality.${quality}`)} · ${numbers(quality)}`}
-              onClick={() => chooseQuality(quality)} />
-          ))}
-        </div>
-    <Row name={t("create.layer.quality")} summary={now ? `${t(`create.form.quality.${now}`)} · ${stepsText}` : stepsText} changed={changed.some((field) => SETTING_FIELDS.includes(field))}>
-      <RangeField model={model} field="steps" label={t("create.steps")} hint={t("create.form.hint.steps", { value: model.defaults.steps })} min={1} max={Math.max(50, model.defaults.steps * 3)} step={1} />
-      {fields.includes("guidance") && (
-        <RangeField
-          model={model} field="guidance" {...GUIDANCE_RANGE} step={0.5} hint={guidanceHint}
-          label={t("create.form.guidance")}
-          marks={GUIDANCE_MARKS.map((mark) => ({ value: mark.value, label: t(`create.form.guidanceWord.${mark.word}`) }))}
-        />
-      )}
-      {fields.includes("sampler") && (
-        <div className="cr-pair">
-          <ChoiceField model={model} field="sampler" label={t("create.form.sampler")} hint={t("create.form.hint.sampler", { name: model.defaults.sampler ?? "" })} names={fitting(SAMPLERS, model.prediction, [model.defaults.sampler, settings.sampler])} />
-          <ChoiceField model={model} field="scheduler" label={t("create.form.scheduler")} hint={t("create.form.hint.scheduler")} own={t("create.form.engineOwn")} names={fitting(SCHEDULERS, model.prediction, [model.defaults.scheduler, settings.scheduler])} />
-        </div>
-      )}
-      <div className="cr-resets">
-        <button type="button" className="cr-chip cr-small" disabled={changed.length === 0 && ownSize} title={changed.length === 0 && ownSize ? nothing : undefined} onClick={resetSettings}>{t("create.form.resetAll")}</button>
-        <button type="button" className="cr-chip cr-small" disabled={changed.length === 0} title={changed.length === 0 ? nothing : undefined} onClick={makeAllDefault}>{t("create.form.makeAllDefault")}</button>
-        {tuned && <button type="button" className="cr-chip cr-small" onClick={followAllDefault}>{t("create.form.followAllDefault")}</button>}
+      <div className="cr-quality-scale">
+        <input type="range" min={0} max={QUALITIES.length - 1} step={1}
+          aria-label={t("create.layer.quality")} aria-valuetext={now ? `${t(`create.form.quality.${now}`)} · ${stepsText}` : stepsText}
+          value={QUALITIES.indexOf(now ?? nearest)}
+          onChange={event => chooseQuality(QUALITIES[Number(event.target.value)])} />
+        {QUALITIES.map((quality) => (
+          <button key={quality} type="button" aria-pressed={now === quality}
+            title={numbers(quality)} onClick={() => chooseQuality(quality)}>
+            {t(`create.form.quality.${quality}`)}
+          </button>
+        ))}
       </div>
-    </Row>
+      <Row name={t("create.layer.quality")} summary={stepsText} changed={changed.some((field) => SETTING_FIELDS.includes(field))}>
+        <RangeField model={model} field="steps" label={t("create.steps")} hint={t("create.form.hint.steps", { value: model.defaults.steps })} min={1} max={Math.max(50, model.defaults.steps * 3)} step={1} />
+        {fields.includes("guidance") && (
+          <RangeField
+            model={model} field="guidance" {...GUIDANCE_RANGE} step={0.5} hint={guidanceHint}
+            label={t("create.form.guidance")}
+            marks={GUIDANCE_MARKS.map((mark) => ({ value: mark.value, label: t(`create.form.guidanceWord.${mark.word}`) }))}
+          />
+        )}
+        {fields.includes("sampler") && (
+          <div className="cr-pair">
+            <ChoiceField model={model} field="sampler" label={t("create.form.sampler")} hint={t("create.form.hint.sampler", { name: model.defaults.sampler ?? "" })} names={fitting(SAMPLERS, model.prediction, [model.defaults.sampler, settings.sampler])} />
+            <ChoiceField model={model} field="scheduler" label={t("create.form.scheduler")} hint={t("create.form.hint.scheduler")} own={t("create.form.engineOwn")} names={fitting(SCHEDULERS, model.prediction, [model.defaults.scheduler, settings.scheduler])} />
+          </div>
+        )}
+        <div className="cr-resets">
+          <button type="button" className="cr-chip cr-small" disabled={changed.length === 0 && ownSize} title={changed.length === 0 && ownSize ? nothing : undefined} onClick={resetSettings}>{t("create.form.resetAll")}</button>
+          <button type="button" className="cr-chip cr-small" disabled={changed.length === 0} title={changed.length === 0 ? nothing : undefined} onClick={makeAllDefault}>{t("create.form.makeAllDefault")}</button>
+          {tuned && <button type="button" className="cr-chip cr-small" onClick={followAllDefault}>{t("create.form.followAllDefault")}</button>}
+        </div>
+      </Row>
     </div>
   );
 }
@@ -335,10 +337,11 @@ function Param({ model, param, state, label, missing }: { model: ModelCard; para
   const language = i18n.resolvedLanguage ?? "en";
   if (state === "invalid") return <p className="cr-note warn" role="alert">{t("create.launch.problem.refused", { text: label })}</p>;
   const number = new Intl.NumberFormat(language, { maximumSignificantDigits: 21 });
-  const format = (value: unknown): string => {
+  const format = (value: unknown, spec = param): string => {
     if (value == null) return t("create.form.engineOwn");
     if (typeof value === "number") return number.format(value);
     if (typeof value === "boolean") return t(value ? "privacy.on" : "privacy.off");
+    if (spec.kind === "choice" && typeof value === "string") return choiceName(t, value);
     return typeof value === "string" ? value : JSON.stringify(value);
   };
   const help = [param.hint?.[language] ?? param.hint?.en];
@@ -353,8 +356,8 @@ function Param({ model, param, state, label, missing }: { model: ModelCard; para
     const condition = param.enabled_if;
     const controller = model.params.find((other) => other.key === condition.key);
     if (!controller) return <p className="cr-note warn" role="alert">{t("create.launch.problem.refused", { text: label })}</p>;
-    const name = controller.label?.[language] ?? controller.label?.en ?? controller.key;
-    help.push(t("create.form.help.enabledWhen", { name, value: format(condition.equals) }));
+    const name = paramName(controller, language);
+    help.push(t("create.form.help.enabledWhen", { name, value: format(condition.equals, controller) }));
   }
   const hint = help.filter(Boolean).join(" ");
   const { min, max } = param;
@@ -415,7 +418,7 @@ export function AdvancedRow({ model }: { model: ModelCard | undefined }) {
   const language = i18n.resolvedLanguage ?? "en";
   const shown = model.params.map((param) => {
     const state = paramAvailability(param, model, settings, kept);
-    const label = param.label?.[language] ?? param.label?.en ?? param.key;
+    const label = paramName(param, language);
     const value = valueOf(settings, model, kept, `raw.${param.key}`);
     const empty = value == null || (typeof value === "string" && value.trim() === "") || (Array.isArray(value) && value.length === 0);
     return { param, state, label, missing: state === "active" && param.required === true && empty };

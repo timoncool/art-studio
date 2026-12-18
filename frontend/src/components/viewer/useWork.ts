@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { art, type Work } from "../../lib/art";
 
 export type WorkState = { work: Work | null; error: unknown; reload: () => void };
@@ -11,6 +12,13 @@ export function useWork(id: string, remote: boolean): WorkState {
   if (state.id !== id || state.remote !== remote) {
     setState({ id, remote, work: null, error: null, pending: !remote });
   }
+  // A local vision review can finish after the sidecar request, even while it is in flight.
+  useChanged(WORKS_CHANGED, (notice) => {
+    if (!notice?.reviewed || !notice.work) return;
+    setState((previous) => previous.remote || previous.id !== notice.work || previous.work?.metrics?.semantic
+      ? previous
+      : { ...previous, pending: true, error: null });
+  });
   useEffect(() => {
     if (!state.pending) return;
     let current = true;

@@ -417,6 +417,14 @@ it("uses engine ids for ambiguous display names and drops qualifiers on catalogu
   expect(names()).toEqual(["Model"]);
 });
 
+function enterQuantity(field: HTMLInputElement, text: string) {
+  act(() => {
+    field.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 it("edits four compact choices without reopening settings or mutating a running series", () => {
   const { model, task } = exampleSeries();
   task.units[0] = { ...task.units[0], status: "running", jobId: "job", work: null };
@@ -427,7 +435,7 @@ it("edits four compact choices without reopening settings or mutating a running 
   expect(send.textContent).toBe("");
   expect(send.disabled).toBe(false);
   const fields = () => host.querySelectorAll<HTMLSelectElement>(".cr-sum:not(.off) select");
-  expect(fields()).toHaveLength(4);
+  expect(fields()).toHaveLength(3);
   function select(index: number, value: string) {
     const field = fields()[index];
     act(() => { field.value = value; field.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -437,7 +445,7 @@ it("edits four compact choices without reopening settings or mutating a running 
   select(1, "16:9");
   const px = fields()[2];
   select(2, Array.from(px.options).find(opt => opt.value !== px.value)!.value);
-  select(3, "7");
+  enterQuantity(element(".cr-sum:not(.off) .cr-quantity input"), "7");
   expect(useCreate.getState()).toMatchObject({ panelOpen: false, prompt: "next idea", modelId: "new", aspect: "16:9", count: 7,
     tasks: [{ prompt: "An earlier result", model: "m", units: [{ status: "running", jobId: "job" }] }] });
 });
@@ -472,39 +480,94 @@ it("keeps separate batch inputs, shows their product and disables parallel runs 
   expect(host.querySelector(".cr-parallel")).toBeNull();
   act(() => host.querySelector<HTMLButtonElement>(".cr-adv-toggle")!.click());
   expect(element(".cr-parallel .cr-note").textContent).toContain("1");
-  const [count, size] = host.querySelectorAll<HTMLSelectElement>(".cr-batch-fields select");
-  const change = (field: HTMLSelectElement, value: string) => act(() => {
-    field.value = value;
-    field.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(size.options.length).toBe(17);
+  const count = element<HTMLInputElement>(".cr-size-block .cr-quantity input");
+  const size = element<HTMLInputElement>(".cr-parallel .cr-quantity input");
+  expect([size.min, size.max, size.step]).toEqual(["1", "16", "1"]);
   expect(size.getAttribute("aria-description")).toContain("16");
-  change(size, "16");
-  expect(count.options.length).toBe(4);
-  change(count, "4");
+  expect(size.getAttribute("aria-label")).toBe(en.batching.parallel);
+  enterQuantity(size, "16");
+  expect(count.max).toBe("4");
+  const quick = element<HTMLInputElement>(".cr-sum .cr-quantity input");
+  expect(quick.max).toBe("4");
+  expect(element(".cr-sum .cr-quantity").textContent).toContain("×16");
+  expect(count.getAttribute("aria-label")).toBe(en.batching.count);
+  enterQuantity(count, "4");
   expect(element(".cr-batch-total").textContent).toContain("64");
   expect(useCreate.getState()).toMatchObject({ count: 4, batchSize: 16, loop: false });
-  change(size, "4");
-  change(count, "16");
-  expect(count.options.length).toBe(16);
-  expect(Array.from(size.options).find(option => option.value === "5")?.disabled).toBe(true);
+  enterQuantity(size, "4");
+  enterQuantity(count, "16");
+  expect(count.max).toBe("16");
+  expect(size.max).toBe("4");
+  expect(press(size, "ArrowUp")).toBe(true);
+  expect(size.value).toBe("4");
   expect(element(".cr-batch-total").textContent).toContain("64");
   expect(useCreate.getState()).toMatchObject({ count: 16, batchSize: 4, loop: false });
   act(() => useCreate.setState({ modelId: model.id }));
   expect(host.querySelector(".cr-parallel")).toBeNull();
   expect(host.querySelector(".cr-batch-total")).toBeNull();
   act(() => useCreate.setState({ modelId: gpu.id }));
-  expect(size.value).toBe("4");
-  const restored = host.querySelector<HTMLSelectElement>(".cr-parallel select")!;
-  change(restored, "auto");
-  expect(count.options).toHaveLength(64);
+  const restored = element<HTMLInputElement>(".cr-parallel input");
+  expect(restored.value).toBe("4");
+  const auto = element<HTMLButtonElement>(".cr-parallel [role=switch]");
+  activate(auto);
+  expect(auto.getAttribute("aria-checked")).toBe("true");
+  expect(restored.disabled).toBe(true);
+  expect(quick.max).toBe("64");
+  expect(element(".cr-sum .cr-quantity").textContent).not.toContain("×");
+  expect(count.max).toBe("64");
   expect(element(".cr-batch-total").textContent).toContain("16");
   expect(useCreate.getState().batchSize).toBe("auto");
   act(() => useCreate.setState({ plan: { state: "ok", fit: "fits", seconds: 4, otherStart: false,
     width: 768, height: 512, problems: [], autoBatch: { reason: "selected", batch_count: 4, batch_size: 4 } } }));
-  expect(restored.selectedOptions[0].text).toContain("4×4");
-  change(restored, "1");
+  expect(auto.textContent).toContain("4×4");
+  expect(restored.value).toBe("4");
+  activate(auto);
+  expect(restored.disabled).toBe(false);
   expect(useCreate.getState().batchSize).toBe(1);
+});
+
+it("keeps quantity edits bounded, focusable and independent of panel shortcuts", () => {
+  const { model } = exampleSeries();
+  act(() => useCreate.setState({ models: [model], modelId: model.id, panelOpen: true, count: 1, batchSize: 1 }));
+  const number = element<HTMLInputElement>(".cr-size-block .cr-quantity input");
+  const [minus, plus] = host.querySelectorAll<HTMLButtonElement>(".cr-size-block .cr-quantity button");
+  expect([minus.tabIndex, plus.tabIndex]).toEqual([-1, -1]);
+  expect([minus.disabled, plus.disabled]).toEqual([true, false]);
+  expect(number.getAttribute("aria-label")).toBe(en.batching.pictures);
+  expect([number.type, number.min, number.max, number.step]).toEqual(["number", "1", "64", "1"]);
+  activate(plus);
+  expect(number.value).toBe("2");
+  expect(document.activeElement).toBe(number);
+  expect(press(number, "ArrowDown")).toBe(true);
+  expect(number.value).toBe("1");
+  expect(press(number, "ArrowUp")).toBe(true);
+  expect(number.value).toBe("2");
+  expect(press(number, "ArrowUp", { ctrlKey: true })).toBe(false);
+  expect(press(number, "ArrowDown", { isComposing: true })).toBe(false);
+  expect(press(number, "End")).toBe(true);
+  expect(plus.disabled).toBe(true);
+  activate(minus);
+  expect(number.value).toBe("63");
+  expect(press(number, "Home")).toBe(true);
+  expect(number.value).toBe("1");
+  enterQuantity(number, "17");
+  enterQuantity(number, "");
+  expect(useCreate.getState().count).toBe(17);
+  expect(press(number, "Escape")).toBe(true);
+  expect(number.value).toBe("17");
+  expect(useCreate.getState().panelOpen).toBe(true);
+  enterQuantity(number, "99");
+  expect(number.getAttribute("aria-invalid")).toBe("true");
+  expect(useCreate.getState().count).toBe(17);
+  expect(press(number, "Enter")).toBe(true);
+  expect(useCreate.getState().count).toBe(64);
+  enterQuantity(number, "0");
+  act(() => number.blur());
+  expect(useCreate.getState().count).toBe(1);
+  expect(number.getAttribute("aria-invalid")).toBe("false");
+  expect(press(number, "Escape")).toBe(true);
+  expect(useCreate.getState().panelOpen).toBe(false);
+  expect(element<HTMLInputElement>(".cr-sum:not(.off) .cr-quantity input").value).toBe("1");
 });
 
 it("shows exact pixels in one row, with small sizes, grid validation and no second pair in the ratio menu", () => {
@@ -538,20 +601,38 @@ it("shows exact pixels in one row, with small sizes, grid validation and no seco
   expect(element(".cr-exact input")).toBe(width);
 });
 
-it("keeps quality dots between model and size and swaps both exact pixel fields", () => {
+it("keeps labelled quality stops between model and size and swaps both exact pixel fields", () => {
   const { model } = exampleSeries();
   act(() => useCreate.setState({ models: [model], modelId: model.id, panelOpen: true, aspect: "3:2" }));
   const order = () => Array.from(host.querySelectorAll(".cr-panel .cr-model-card,.cr-panel .cr-quality,.cr-panel .cr-size-block"));
   const controls = order();
   expect(controls.map(item => item.classList[0])).toEqual(["cr-chip", "cr-quality", "cr-size-block"]);
-  const dots = host.querySelectorAll<HTMLButtonElement>(".cr-quality-scale button");
-  expect(dots.length).toBeGreaterThan(2);
-  for (const dot of dots) {
-    expect(dot.textContent).toBe("");
-    expect(dot.title && dot.getAttribute("aria-label")).toBeTruthy();
+  const labels = host.querySelectorAll<HTMLButtonElement>(".cr-quality-scale button");
+  const rail = element<HTMLInputElement>(".cr-quality-scale input");
+  const details = element<HTMLButtonElement>(".cr-quality > .cr-layer");
+  const names = en.create.form.quality;
+  expect([...labels].map(button => button.textContent)).toEqual([names.fast, names.balanced, names.quality]);
+  expect([rail.type, rail.min, rail.max, rail.step]).toEqual(["range", "0", "2", "1"]);
+  for (const index of [0, 1, 2]) {
+    activate(labels[index]);
+    expect(labels[index].getAttribute("aria-pressed")).toBe("true");
+    expect(rail.value).toBe(String(index));
+    expect(rail.getAttribute("aria-valuetext")).toContain(labels[index].textContent);
+    expect(details.querySelector(".cr-lv")?.textContent).toMatch(/\d/);
+    expect(details.querySelector("svg")).not.toBeNull();
+    expect(details.getAttribute("aria-expanded")).toBe("false");
+    expect(element(".cr-quality-scale input")).toBe(rail);
   }
-  activate(dots[0]);
-  expect(dots[0].getAttribute("aria-pressed")).toBe("true");
+  act(() => {
+    rail.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(rail, "0");
+    rail.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(labels[0].getAttribute("aria-pressed")).toBe("true");
+  expect(document.activeElement).toBe(rail);
+  activate(details);
+  expect(details.getAttribute("aria-expanded")).toBe("true");
+  activate(details);
   expect(element(".cr-aspect-track input[type=range]").getAttribute("aria-valuetext")).toContain("3:2");
   activate(element(".cr-ratio-toggle"));
   const pixels = () => Array.from(host.querySelectorAll<HTMLInputElement>(".cr-exact input"), item => item.value);

@@ -1,3 +1,5 @@
+import type { WorkSummary } from "../../lib/art";
+import { openGalleryWork } from "./openGalleryWork";
 import { showInLibrary } from "../library/libraryNav";
 import { canvasOpenAvailable, openCanvasWork } from "../canvas/canvasStore";
 import { useCreate } from "./createStore";
@@ -17,12 +19,12 @@ function foundWork(work: string) {
 }
 
 /** The facts about the picture on screen that decide what its menu offers. */
-export function menuFacts(work: string) {
+export function menuFacts(work: string, gallery?: WorkSummary) {
   const create = useCreate.getState();
   const model = create.models.find((card) => card.id === create.modelId);
   const task = create.tasks.find((one) => one.units.some((unit) => unit.work === work));
   const unit = task?.units.find((one) => one.work === work);
-  const found = foundWork(work);
+  const found = gallery ?? foundWork(work);
   return {
     canUpscale: !!found || unit?.status === "done", canExtend: !!model && model.caps.mask !== "none", referencesReady,
     fromWords: (found?.operation ?? task?.operation) === "create",
@@ -31,16 +33,16 @@ export function menuFacts(work: string) {
   };
 }
 
-export const menuOf = (work: string) => menuFor(menuFacts(work));
+export const menuOf = (work: string, gallery?: WorkSummary) => menuFor(menuFacts(work, gallery));
 
 /** Does what a menu item says to a work; an item that is off does nothing. */
-export function runMenuItem(item: MenuItemId, work: string): void {
+export function runMenuItem(item: MenuItemId, work: string, gallery?: WorkSummary): void {
   const create = useCreate.getState();
   const feed = useFeed.getState();
   if (feed.hidden.includes(work)) return;
-  const available = menuOf(work).flatMap((group) => group.items).find((one) => one.id === item)?.enabled;
+  const available = menuOf(work, gallery).flatMap((group) => group.items).find((one) => one.id === item)?.enabled;
   if (!available) return;
-  const found = foundWork(work);
+  const found = gallery ?? foundWork(work);
   switch (item) {
     case "upscale": void feed.showWork(work).then((task) => { if (task) create.setMode("upscale"); }); break;
     case "extend": void feed.showWork(work).then((task) => { if (task) create.setMode("extend"); }); break;
@@ -50,12 +52,14 @@ export function runMenuItem(item: MenuItemId, work: string): void {
     case "prompt": void feed.branchFrom(work); break;
     case "open": {
       const request = ++openRequest;
-      if (found) {
+      if (gallery) {
+        void openGalleryWork(gallery, true);
+      } else if (found) {
         create.set({ viewing: null, viewingCompare: false });
         useFeedSearch.getState().view(work);
       } else {
         void feed.showWork(work).then((task) => {
-          if (task && request === openRequest) create.set({ viewing: work });
+          if (task && request === openRequest) create.set({ viewing: work, viewingCompare: false });
         });
       }
       break;

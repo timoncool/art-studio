@@ -17,8 +17,13 @@ import { SearchFeedback, SearchMore } from "./search/SearchResults";
 const TILE_COLUMNS = "art-studio:quick-gallery-columns";
 
 function initialColumns() {
-  const value = Number(localStorage.getItem(TILE_COLUMNS));
-  return Number.isInteger(value) && value >= 2 && value <= 5 ? value : 3;
+  try {
+    const value = Number(localStorage.getItem(TILE_COLUMNS));
+    if (Number.isInteger(value) && value >= 2 && value <= 5) return value;
+  } catch (problem) {
+    console.warn("[gallery] Could not read tile size:", problem);
+  }
+  return 3;
 }
 
 const useGallery = createWorksSearch({
@@ -68,7 +73,8 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
       <input type="range" min={2} max={5} value={columns} aria-label={t("library.gallery.size")}
         onChange={event => {
           setColumns(Number(event.target.value));
-          localStorage.setItem(TILE_COLUMNS, event.target.value);
+          try { localStorage.setItem(TILE_COLUMNS, event.target.value); }
+          catch (problem) { console.warn("[gallery] Could not save tile size:", problem); }
         }} />
       {columns}
     </label>
@@ -88,12 +94,13 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
               event.stopPropagation();
               hide();
               const rect = event.currentTarget.getBoundingClientRect();
-              useFeed.getState().openContext(work.id, rect.left / pageZoom(), rect.bottom / pageZoom());
+              useFeed.getState().openContext(work.id, rect.left / pageZoom(), rect.bottom / pageZoom(), { summary: work, opener: event.currentTarget });
             }}
             draggable onDragStart={event => dragWork(event, work.id)}
             onContextMenu={event => {
               event.preventDefault();
-              useFeed.getState().openContext(work.id, event.clientX / pageZoom(), event.clientY / pageZoom());
+              hide();
+              useFeed.getState().openContext(work.id, event.clientX / pageZoom(), event.clientY / pageZoom(), { summary: work });
             }}
             onClick={() => void openGalleryWork(work)}>
             <HoverPicture id={work.id} width={work.width} height={work.height} thumbWidth={192} />

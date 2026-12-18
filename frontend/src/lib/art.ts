@@ -137,6 +137,7 @@ export type Unit = { index: number; job_id: string; seed: number; seeds?: number
 /** `history_error`: the prompt history could not keep the prompt; the pictures are made anyway. */
 export type Task = { id: string; auto_batch?: AutoBatch; batch_count?: number; batch_size?: number; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
+  score?: number | null; visual_score?: number | null;
   id: string; created_at: number; width: number; height: number; prompt: string; operation: string;
   model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean; kept?: boolean;
   /** The project the work was made in; absent for a work made outside one. */
@@ -151,7 +152,7 @@ export type WorksQuery = {
   prompt_exact?: string;
   seed?: string; size?: string;
   steps?: string; sampler?: string; cfg?: string;
-  sort?: "random" | "detail" | "score"; random_seed?: number; cursor?: string;
+  sort?: "random" | "detail" | "score" | "visual_score"; random_seed?: number; cursor?: string;
 };
 export type WorkFacet<T> = { value: T; count: number };
 export type WorksFacets = {

@@ -4,6 +4,7 @@ import type { ModelCard } from "../../../lib/art";
 import { useEscapeLayer } from "../../../lib/escape";
 import Hint from "../../Hint";
 import { followDefault, makeDefault, setField } from "./actions";
+import { choiceName } from "./paramNames";
 import { useField } from "./hooks";
 import { typedNumber, type FieldId } from "./settings";
 import type { TFunction } from "i18next";
@@ -96,6 +97,7 @@ export function ChoiceField({ model, field, label, hint, names, own }: { model: 
   const { t } = useTranslation();
   const { value, follows, recommended, put, changed, own: followsOwn } = useField(model, field);
   const items = fieldItems(t, field, label, [value, recommended], changed, followsOwn);
+  const display = (name: string) => field.startsWith("raw.") ? choiceName(t, name) : name;
   const listed = typeof value === "string" && names.includes(value);
   // a value the list does not name is shown as it is, not as the first name of the list
   const unnamed = listed ? null : value == null ? own ?? t("create.form.asModel") : String(value);
@@ -109,7 +111,7 @@ export function ChoiceField({ model, field, label, hint, names, own }: { model: 
       </div>
       <select className="cr-input mono" value={listed ? value : ""} aria-label={label} onChange={(event) => put(event.target.value === "" ? undefined : event.target.value)}>
         {unnamed !== null ? <option value="">{unnamed}</option> : follows == null && own !== undefined && <option value="">{own}</option>}
-        {names.map((name) => <option key={name} value={name}>{name === recommended ? t("create.form.recommendedName", { name }) : name}</option>)}
+        {names.map((name) => <option key={name} value={name}>{name === recommended ? t("create.form.recommendedName", { name: display(name) }) : display(name)}</option>)}
       </select>
     </div>
   );

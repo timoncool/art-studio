@@ -21,6 +21,7 @@ export type SearchState = {
 } & (
   { sort: "recent"; randomSeed?: undefined }
   | { sort: "score"; randomSeed?: undefined }
+  | { sort: "visual_score"; randomSeed?: undefined }
   | { sort: "detail"; randomSeed?: undefined }
   | { sort: "random"; randomSeed: number }
 );

@@ -27,11 +27,13 @@ it("draws a reference in the chosen format, reopens it, applies the PNG and undo
     canvas.getBoundingClientRect = () => new DOMRect(0, 0, 384, 256);
     act(() => {
       canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 10, clientY: 20 }));
+      canvas.dispatchEvent(new PointerEvent("lostpointercapture", { bubbles: true, pointerId: 42 }));
       canvas.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 22, clientY: 40 }));
-      canvas.dispatchEvent(new PointerEvent("lostpointercapture", { bubbles: true }));
+      canvas.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 23, clientY: 41 }));
+      canvas.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 99, clientY: 98 }));
     });
-    expect(stroke).toHaveBeenCalledTimes(2);
-    expect(context.lineTo).toHaveBeenLastCalledWith(44, 80);
+    expect(stroke).toHaveBeenCalledTimes(3);
+    expect(context.lineTo).toHaveBeenLastCalledWith(46, 82);
     act(() => toggle.click());
     act(() => toggle.click());
     const buttons = host.querySelectorAll("button");

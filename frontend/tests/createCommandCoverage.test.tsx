@@ -104,14 +104,18 @@ describe("Create Settings commands", () => {
   it("changes any batch count and aspect directly without opening the panel", () => {
     act(() => useCreate.setState({ panelOpen: false }));
     const controls = host.querySelectorAll<HTMLSelectElement>(".cr-sum select");
-    expect(controls).toHaveLength(4);
-    expect(controls[3].options).toHaveLength(64);
-    for (const [index, value] of [[1, "16:9"], [3, "3"]] as const) {
-      act(() => {
-        controls[index].value = value;
-        controls[index].dispatchEvent(new Event("change", { bubbles: true }));
-      });
-    }
+    expect(controls).toHaveLength(3);
+    const count = host.querySelector<HTMLInputElement>(".cr-sum .cr-quantity input")!;
+    expect([count.min, count.max]).toEqual(["1", "64"]);
+    act(() => {
+      controls[1].value = "16:9";
+      controls[1].dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    act(() => {
+      count.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(count, "3");
+      count.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     expect(useCreate.getState()).toMatchObject({ panelOpen: false, aspect: "16:9", count: 3, prompt: draft.prompt });
     expect(controls[2].value).toMatch(/^\d+×\d+$/);
   });

@@ -147,8 +147,8 @@ export async function recallWork(work: string): Promise<void> {
 
 /** Sends a work into the references and offers a conversion when neither the current size nor a preset matches its pixels. */
 export function addReference(work: string, slotId?: string): Promise<void> {
+  const project = currentProjectVersion();
   if (slotId !== undefined) {
-    const project = currentProjectVersion();
     return inTurn(async () => {
       if (currentProjectVersion() !== project) return;
       if (!work) {
@@ -163,12 +163,14 @@ export function addReference(work: string, slotId?: string): Promise<void> {
     });
   }
   return inTurn(async () => {
-    if (refusesAdd()) return;
+    if (currentProjectVersion() !== project || refusesAdd()) return;
     let slot: Slot;
     try {
-      slot = await addWork(work, true);
+      const found = await addWork(work, true);
+      if (!found || currentProjectVersion() !== project) return;
+      slot = found;
     } catch (problem) {
-      noticeNotKept(problem);
+      if (currentProjectVersion() === project) noticeNotKept(problem);
       return;
     }
     const { form, model } = formModel();
@@ -209,9 +211,10 @@ export function insertTag(number: number): void {
 
 /** Adds the pictures among the given files, in their order. */
 export async function addFiles(files: Iterable<Blob>): Promise<void> {
+  const project = currentProjectVersion();
   for (const file of files) {
     const refusedNow = await inTurn(async () => {
-      if (refusesAdd()) return true;
+      if (currentProjectVersion() !== project || refusesAdd()) return true;
       await addFile(file);
       return false;
     });

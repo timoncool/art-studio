@@ -52,11 +52,15 @@ export async function prepare(id: string): Promise<void> {
   asked.set(id, ask);
   const unknownSize = slot.width === 0 || slot.height === 0;
   const verify = unknownSize || slot.sent.state === "failed";
+  // A project may deliberately keep the current form. Replacing the form or
+  // changing its crop invalidates the request, not merely a project name change.
+  const current = () => asked.get(id) === ask;
+  let bitmap: ImageBitmap | undefined;
   patch(id, { sent: { state: "pending" } });
   try {
     if (verify) {
-      const bitmap = await bitmapOf(urlOf(slot.source));
-      if (asked.get(id) !== ask) return;
+      bitmap = await bitmapOf(urlOf(slot.source));
+      if (!current()) return;
       patch(id, { width: bitmap.width, height: bitmap.height });
       slot = state().slots.find((one) => one.id === id);
       if (!slot) return;
@@ -64,12 +68,19 @@ export async function prepare(id: string): Promise<void> {
     const plan = renderPlan(slot, state().detail);
     let ref: PictureRef = slot.source;
     if (plan.kind === "render") {
-      ref = await keepRendered(await rendered(await bitmapOf(urlOf(slot.source)), plan));
+      bitmap ??= await bitmapOf(urlOf(slot.source));
+      if (!current()) return;
+      const png = await rendered(bitmap, plan);
+      if (!current()) return;
+      ref = await keepRendered(png);
     }
-    if (asked.get(id) === ask) patch(id, { sent: { state: "ready", ref } });
+    if (current()) patch(id, { sent: { state: "ready", ref } });
   } catch (problem) {
+    if (!current()) return;
     console.warn("[references] a reference was not prepared:", problem);
-    if (asked.get(id) === ask) patch(id, { sent: { state: "failed", code: codeOf(problem, "prepare_failed") } });
+    patch(id, { sent: { state: "failed", code: codeOf(problem, "prepare_failed") } });
+  } finally {
+    bitmap?.close();
   }
 }
 
@@ -88,8 +99,10 @@ function open(source: PictureRef, size: Size, offer: boolean, crop: Rect | null 
 }
 
 /** Adds a picture of the library: a work by its id. */
-export async function addWork(work: string, offer = false): Promise<Slot> {
+export async function addWork(work: string, offer = false): Promise<Slot | null> {
+  const project = currentProjectVersion();
   const found = await art.work(work);
+  if (currentProjectVersion() !== project || refusesAdd()) return null;
   return open({ work }, { width: found.width, height: found.height }, offer);
 }
 
@@ -154,8 +167,8 @@ export async function addFile(file: Blob): Promise<Slot | null> {
     useReferences.setState({ notice: { key: "create.refs.notPicture" } });
     return null;
   }
+  const project = currentProjectVersion();
   try {
-    const project = currentProjectVersion();
     const input = await art.addInput(file);
     if (project !== currentProjectVersion() || refusesAdd()) return null;
     const form = useCreate.getState();
@@ -166,7 +179,7 @@ export async function addFile(file: Blob): Promise<Slot | null> {
     const crop = sameShape(input.width / input.height, shape) ? null : cropToShape(input.width, input.height, shape);
     return open({ input: input.id }, { width: input.width, height: input.height }, false, crop);
   } catch (problem) {
-    noticeNotKept(problem);
+    if (currentProjectVersion() === project) noticeNotKept(problem);
     return null;
   }
 }
