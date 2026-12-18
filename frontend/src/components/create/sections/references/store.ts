@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import { art, type ModelCard, type PictureRef, type Size } from "../../../../lib/art";
 import { currentProjectVersion } from "../../../projects/current";
+import { sizeNow } from "../../form/size";
 import { useCreate } from "../../createStore";
 import type { SwitchChange, SwitchLine, Words } from "../../sections";
 import { bitmapOf, rendered } from "./image";
-import { addVerdict, codeOf, cutCount, followLimit, limitOf, moved, orderMap, PictureError, renderPlan, renumbered, unworded, type Detail, type Layout, type Meaning, type Rect, type Slot } from "./logic";
+import { addVerdict, codeOf, cropToShape, cutCount, sameShape, followLimit, limitOf, moved, orderMap, PictureError, renderPlan, renumbered, unworded, type Detail, type Layout, type Meaning, type Rect, type Slot } from "./logic";
 
 type Notice = Words & { replacementSlot?: string };
 
@@ -79,8 +80,8 @@ function newSlot(id: string, source: PictureRef, size: Size, offer: boolean): Sl
   };
 }
 
-function open(source: PictureRef, size: Size, offer: boolean): Slot {
-  const slot = newSlot(`ref-${++counter}`, source, size, offer);
+function open(source: PictureRef, size: Size, offer: boolean, crop: Rect | null = null): Slot {
+  const slot = { ...newSlot(`ref-${++counter}`, source, size, offer), crop };
   useReferences.setState((now) => ({ slots: [...now.slots, slot], notice: null, undo: null }));
   void prepare(slot.id);
   return slot;
@@ -154,8 +155,16 @@ export async function addFile(file: Blob): Promise<Slot | null> {
     return null;
   }
   try {
+    const project = currentProjectVersion();
     const input = await art.addInput(file);
-    return open({ input: input.id }, { width: input.width, height: input.height }, false);
+    if (project !== currentProjectVersion() || refusesAdd()) return null;
+    const form = useCreate.getState();
+    const model = form.models.find((one) => one.id === form.modelId);
+    if (!model) return null;
+    const target = sizeNow(model, form);
+    const shape = target.width / target.height;
+    const crop = sameShape(input.width / input.height, shape) ? null : cropToShape(input.width, input.height, shape);
+    return open({ input: input.id }, { width: input.width, height: input.height }, false, crop);
   } catch (problem) {
     noticeNotKept(problem);
     return null;

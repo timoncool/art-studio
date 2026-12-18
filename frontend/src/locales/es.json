@@ -984,6 +984,16 @@
       "extend": "Extensión"
     },
     "cancelled": "Detenido.",
+    "assetCategory": {
+      "label": "Categoría",
+      "all": "Todas las categorías",
+      "photo": "Fotografía y cine",
+      "drawing": "Dibujo y pintura",
+      "digital": "Arte digital",
+      "genre": "Géneros",
+      "custom": "Mis estilos",
+      "compatible": "Compatibles con el modelo"
+    },
     "drawReference": "Dibujar una referencia",
     "interrupt": {
       "after": "Parar tras esta imagen",

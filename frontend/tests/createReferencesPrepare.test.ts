@@ -6,7 +6,7 @@ import { I18nextProvider } from "react-i18next";
 import { art, type ModelCard, type Planned, type Recipe } from "../src/lib/art";
 import { formRecipe, useCreate } from "../src/components/create/createStore";
 import { usePlanAsk } from "../src/components/create/usePlanAsk";
-import { addReference, takeSizeFrom } from "../src/components/create/sections/references/actions";
+import { addFiles, addReference, takeSizeFrom } from "../src/components/create/sections/references/actions";
 import Body from "../src/components/create/sections/references/Body";
 import Host from "../src/components/create/sections/references/Host";
 import { accepts, sizeNow } from "../src/components/create/form/size";
@@ -212,6 +212,27 @@ describe("taking the size of a reference", () => {
 describe("sending a work to the references", () => {
   beforeEach(() => {
     useCreate.setState({ models: [model], modelId: model.id, exactSize: { width: 600, height: 1000 }, budget: null, aspect: "3:5", prompt: "" });
+  });
+
+  it("auto-crops a file to the form, preserves the original, and leaves a reversible frame", async () => {
+    const source = new Blob(["source"], { type: "image/png" });
+    const crop = new Blob(["cropped"], { type: "image/png" });
+    vi.mocked(bitmapOf).mockResolvedValue(bitmap(1000, 500));
+    vi.mocked(rendered).mockResolvedValue(crop);
+    const upload = vi.spyOn(art, "addInput").mockResolvedValueOnce({ id: "original", width: 1000, height: 500 })
+      .mockResolvedValueOnce({ id: "cropped", width: 300, height: 500 });
+    await addFiles([source]);
+    await wait();
+    const slot = useReferences.getState().slots[0];
+    expect(rendered).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ from: { x: 350, y: 0, width: 300, height: 500 } }));
+    expect(slot).toMatchObject({ source: { input: "original" }, sent: { state: "ready", ref: { input: "cropped" } } });
+    toggle(slot.id);
+    toggle(slot.id);
+    expect(useReferences.getState().slots[0]).toMatchObject({ enabled: true, crop: slot.crop, sent: slot.sent });
+    setCrop(slot.id, null, slot.source);
+    expect(useReferences.getState().slots[0]).toMatchObject({ crop: null, sent: { state: "ready", ref: { input: "original" } } });
+    expect(upload.mock.calls).toEqual([[source], [crop]]);
+    expect(useCreate.getState().exactSize).toEqual({ width: 600, height: 1000 });
   });
 
   it("bypasses conversion when both dimensions match the current size", async () => {

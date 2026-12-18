@@ -116,7 +116,7 @@ function Card({ slot, at, last, detail }: { slot: Slot; at: number; last: boolea
   const [cropping, setCropping] = useState(false);
   const n = at + 1;
   const padded = slot.pad !== null || slot.layout !== undefined;
-  const plan = padded && slot.sent.state === "ready" ? renderPlan(slot, detail) : null;
+  const plan = (padded || slot.crop) && slot.sent.state === "ready" ? renderPlan(slot, detail) : null;
   const preview = plan?.kind === "render" && slot.sent.state === "ready" ? slot.sent.ref : null;
   const size = plan?.kind === "render" ? plan.out : slot;
   const framed = slot.crop ? cropFrame(slot.crop, slot.width, slot.height) : null;

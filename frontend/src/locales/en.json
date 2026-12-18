@@ -982,6 +982,16 @@
       "extend": "Extension"
     },
     "cancelled": "Stopped.",
+    "assetCategory": {
+      "label": "Category",
+      "all": "All categories",
+      "photo": "Photography & film",
+      "drawing": "Drawing & painting",
+      "digital": "Digital art",
+      "genre": "Genres",
+      "custom": "My styles",
+      "compatible": "Compatible with this model"
+    },
     "drawReference": "Sketch a reference",
     "interrupt": {
       "after": "Stop after this picture",

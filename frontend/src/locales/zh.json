@@ -980,6 +980,16 @@
       "extend": "扩展"
     },
     "cancelled": "已停止。",
+    "assetCategory": {
+      "label": "类别",
+      "all": "所有类别",
+      "photo": "摄影与电影",
+      "drawing": "绘画",
+      "digital": "数字艺术",
+      "genre": "流派",
+      "custom": "我的风格",
+      "compatible": "与此模型兼容"
+    },
     "drawReference": "绘制参考图",
     "interrupt": {
       "after": "本张完成后停止",

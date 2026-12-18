@@ -9,7 +9,7 @@ import { blurRadius } from "../../../models/modelsLogic";
 import { useModels } from "../../../models/modelsStore";
 import { useCreate } from "../../createStore";
 import { coverOf } from "./cover";
-import { fitOf, groupJump, pickerGroups, stops, type Fit, type Pick } from "./logic";
+import { fitOf, folderOf, groupJump, pickerGroups, stops, type Fit, type Pick } from "./logic";
 import { useLora } from "./store";
 import "../../../models/models.css";
 
@@ -77,9 +77,13 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
   const [cursor, setCursor] = useState(0);
   const [said, setSaid] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const groups = useMemo(() => pickerGroups(
-    likedOnly ? assets.filter((asset) => favorites.includes(asset.id)) : assets, model, text, recent,
-  ), [assets, favorites, likedOnly, model, text, recent]);
+  const [category, setCategory] = useState("all");
+  const folders = useMemo(() => [...new Set(assets.map(folderOf))].sort((a, b) => a.localeCompare(b)), [assets]);
+  const filter = category.startsWith("folder:") && !folders.includes(category.slice(7)) ? "all" : category;
+  const groups = useMemo(() => pickerGroups(assets.filter((asset) =>
+    (!likedOnly || favorites.includes(asset.id)) &&
+    (filter === "all" || (filter === "compatible" ? fitOf(model, asset.family) === "ok" : filter === "folder:" + folderOf(asset)))
+  ), model, text, recent), [assets, favorites, filter, likedOnly, model, text, recent]);
   const items = useMemo(() => groups.flatMap((group) => group.picks), [groups]);
   const dialog = useRef<HTMLDivElement>(null);
   const at = Math.max(0, Math.min(cursor, items.length - 1));
@@ -183,7 +187,7 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
       return (
         <div className="lr-state">
           <p>{t("lora.picker.nothing", { text })}</p>
-          <button type="button" className="cr-chip" onClick={() => { setText(""); setLikedOnly(false); input.current?.focus(); }}>{t("lora.picker.reset")}</button>
+          <button type="button" className="cr-chip" onClick={() => { setText(""); setLikedOnly(false); setCategory("all"); input.current?.focus(); }}>{t("lora.picker.reset")}</button>
         </div>
       );
     }
@@ -250,6 +254,12 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
       <button type="button" className="cr-icon" title={t("lora.picker.title")} aria-label={t("lora.picker.title")} onClick={() => useLora.getState().open(false)}><LayoutGrid size={16} /></button>
     </div>}
     {said && <div className="lr-reason" role="status">{said}</div>}
+    {assets.length > 0 && <select className="cr-input cr-category" aria-label={t("create.assetCategory.label")}
+      value={filter} onChange={event => { setCategory(event.target.value); setSaid(null); }}>
+      <option value="all">{t("create.assetCategory.all")}</option>
+      <option value="compatible">{t("create.assetCategory.compatible")}</option>
+      {folders.map(folder => <option key={folder} value={"folder:" + folder}>{folder || t("lora.picker.loose")}</option>)}
+    </select>}
     <div className="cr-inline-assets">{body()}</div>
     {assets.length > 0 && download}
   </div>;

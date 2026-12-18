@@ -289,6 +289,27 @@ describe("what is removed can be taken back", () => {
 });
 
 describe("the picker's list", () => {
+  it("updates the compatible category on a model switch and filters by the installed folder", () => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    useCreate.setState({ models: [krea, flux], modelId: krea.id });
+    try {
+      act(() => root.render(createElement(Picker, { quick: false, inline: true })));
+      const filter = host.querySelector<HTMLSelectElement>(".cr-category")!;
+      const choose = (value: string) => act(() => { filter.value = value; filter.dispatchEvent(new Event("change", { bubbles: true })); });
+      choose("compatible");
+      expect(host.querySelectorAll(".lr-card")).toHaveLength(2);
+      act(() => useCreate.setState({ modelId: flux.id }));
+      expect(host.querySelectorAll(".lr-card")).toHaveLength(1);
+      expect(host.querySelector(".lr-card")?.textContent).toContain("Other");
+      choose("folder:krea2");
+      expect(host.querySelectorAll(".lr-card")).toHaveLength(2);
+      expect(host.querySelectorAll(".lr-card.grey")).toHaveLength(2);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
   it("filters inline favorites without editing the stack and remembers them after reopening", () => {
     useLora.setState({ favorites: [] });
     const host = document.createElement("div");

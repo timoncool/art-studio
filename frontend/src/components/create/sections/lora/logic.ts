@@ -144,7 +144,7 @@ export type Pick = { asset: Asset; fit: Fit };
 
 const matches = (asset: Asset, text: string): boolean => {
   const needle = text.trim().toLowerCase();
-  return needle === "" || [asset.name, asset.base ?? "", ...asset.triggers.map((one) => one.word)].some((part) => part.toLowerCase().includes(needle));
+  return needle === "" || [asset.name, folderOf(asset), asset.base ?? "", ...asset.triggers.map((one) => one.word)].some((part) => part.toLowerCase().includes(needle));
 };
 
 /** The picker's order: compatible LoRAs (recent first), then the remaining matches. */

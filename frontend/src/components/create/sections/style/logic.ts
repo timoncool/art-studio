@@ -44,6 +44,17 @@ export function toRender(styles: PromptStyle[], modelId: string | undefined, sub
   });
 }
 
+export const STYLE_GROUPS = ["photo", "drawing", "digital", "genre", "custom"] as const;
+export function styleGroup(style: PromptStyle): typeof STYLE_GROUPS[number] {
+  if (!style.builtin) return "custom";
+  switch (style.id) {
+    case "builtin-photographic": case "builtin-cinematic": case "builtin-film-noir": case "builtin-macro": return "photo";
+    case "builtin-watercolor": case "builtin-oil-painting": case "builtin-pencil-sketch": case "builtin-ink-drawing": return "drawing";
+    case "builtin-pixel-art": case "builtin-3d-render": case "builtin-low-poly": case "builtin-isometric": case "builtin-flat-vector": return "digital";
+    default: return "genre";
+  }
+}
+
 /** The styles shown in the picker: by name or text, the liked ones only when asked, the liked first. */
 export function listed(styles: PromptStyle[], text: string, likedOnly: boolean): PromptStyle[] {
   const wanted = text.trim().toLowerCase();

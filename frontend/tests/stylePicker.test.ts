@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { art, ArtError, type ModelCard, type PromptStyle } from "../src/lib/art";
 import { useCreate } from "../src/components/create/createStore";
+import Body from "../src/components/create/sections/style/Body";
 import Picker from "../src/components/create/sections/style/Picker";
 import { useStyle } from "../src/components/create/sections/style/store";
 import { useVariants } from "../src/components/create/prompt/variantsStore";
@@ -29,6 +30,29 @@ describe("the style picker", () => {
     host.remove();
     document.body.innerHTML = "";
     vi.restoreAllMocks();
+  });
+
+  it("combines inline category, prompt search and favorites without choosing a style", async () => {
+    const ink = style("builtin-ink-drawing", { builtin: true, prompt: "blue strokes" });
+    const save = vi.spyOn(art, "updateStyle").mockResolvedValue({ ...ink, favorite: true });
+    act(() => {
+      useStyle.setState({ list: [ink, style("builtin-watercolor", { builtin: true }), style("custom", { prompt: "blue" })] });
+      root.render(createElement(Body, { model: undefined }));
+    });
+    const category = host.querySelector<HTMLSelectElement>(".cr-category")!;
+    act(() => { category.value = "drawing"; category.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(host.querySelectorAll(".st-pick")).toHaveLength(2);
+    const input = host.querySelector<HTMLInputElement>('[type="search"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "blue");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(host.querySelectorAll(".st-pick")).toHaveLength(1);
+    await act(async () => host.querySelector<HTMLButtonElement>(".st-inline-card .cr-icon")!.click());
+    expect(save).toHaveBeenCalledWith(ink.id, { favorite: true });
+    expect(useStyle.getState().chosen).toEqual([]);
+    act(() => host.querySelector<HTMLButtonElement>(".cr-catalog-search .cr-icon")!.click());
+    expect(host.querySelector(".st-pick")?.textContent).toBe(ink.name);
   });
 
   it("shows the refusal when a style cannot be liked, and leaves the star as it was", async () => {
