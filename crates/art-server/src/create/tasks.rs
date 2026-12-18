@@ -1121,7 +1121,7 @@ fn gif_batch_waits_for_ten_terminal_results() {
             slot.put_owned(art_engine_api::Pixels::filled(16, 16, 3, pixel)).unwrap();
         }
         let work = library.add(crate::library::tests::new_work("batch", index as u64)).unwrap();
-        paths.push(library.image(&work.id).unwrap().with_extension(format!("progress-{}.gif", work.id)));
+        paths.push(library.image(&work.id).unwrap().with_extension(format!("progress-{}.apng", work.id)));
         tasks.defer_gif("ten", &slot, library.clone(), work.id);
         assert!(paths.iter().all(|path| !path.exists()));
         assert_eq!(tasks.shared.recordings.lock().unwrap()["ten"].len(), index as usize + 1);
@@ -1131,7 +1131,7 @@ fn gif_batch_waits_for_ten_terminal_results() {
         if paths.iter().all(|path| path.is_file()) { break; }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    for path in paths { assert!(std::fs::read(path).unwrap().starts_with(b"GIF")); }
+    for path in paths { assert!(std::fs::read(path).unwrap().starts_with(b"\x89PNG")); }
 }
 
 #[cfg(test)]

@@ -1980,7 +1980,7 @@
       "value_denoised": "Sans bruit",
       "value_noisy": "Avec bruit",
       "hint": "Les aperçus détaillés et complets peuvent ralentir la génération. Si un décodeur manque, un autre mode est utilisé.",
-      "gif": "Enregistrer la progression en GIF",
+      "gif": "Enregistrer l’animation de génération",
       "gifHint": "À côté de l’image finale dans la bibliothèque. Nécessite au moins deux aperçus.",
       "error": "Impossible de modifier les réglages de l’aperçu."
     },

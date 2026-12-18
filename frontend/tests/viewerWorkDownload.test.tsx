@@ -12,7 +12,7 @@ vi.mock("../src/lib/api", () => ({ BASE: "", WINDOW_ID: "test" }));
 it.each([true, false])("only downloads on explicit activation (include parameters: %s)", (withParams) => {
   localStorage.removeItem("art.export.format");
   const closeViewer = vi.fn();
-  const fetch = vi.spyOn(globalThis, "fetch");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, {status: 404}));
   const download = vi.fn((event: Event) => event.preventDefault());
   const mount = document.body.appendChild(document.createElement("div"));
   const root = createRoot(mount);
@@ -52,7 +52,8 @@ it.each([true, false])("only downloads on explicit activation (include parameter
     expect(mount.querySelector("a")).toBeNull();
     expect(document.activeElement).toBe(trigger);
     expect(closeViewer).not.toHaveBeenCalled();
-    expect(fetch).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith("/works/local-work/progress", expect.objectContaining({method: "HEAD"}));
     expect(download).not.toHaveBeenCalled();
 
     act(() => trigger.click());
@@ -66,5 +67,24 @@ it.each([true, false])("only downloads on explicit activation (include parameter
     mount.remove();
     localStorage.removeItem("art.export.format");
     fetch.mockRestore();
+  }
+});
+
+it("offers on-demand export only after the animation header is present", async () => {
+  const probe = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, {headers: {"content-type": "image/apng"}}));
+  const mount = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(mount);
+  try {
+    act(() => root.render(<WorkDownload id="abc" />));
+    expect(probe).not.toHaveBeenCalled();
+    await act(async () => mount.querySelector("button")!.click());
+    for (const ext of ["webp", "gif", "mp4"]) {
+      expect(mount.querySelector('a[download="steps-abc.' + ext + '"]')?.getAttribute("href")).toBe("/works/abc/progress." + ext);
+    }
+    expect(probe).toHaveBeenCalledTimes(1);
+  } finally {
+    act(() => root.unmount());
+    mount.remove();
+    probe.mockRestore();
   }
 });

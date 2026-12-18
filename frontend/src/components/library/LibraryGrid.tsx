@@ -158,7 +158,7 @@ function HoverPicture({id,width,height,thumbWidth}: {id:string; width:number; he
     if (event.pointerType !== "touch" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) setPlay(true);
   }} onPointerLeave={stop} onPointerCancel={stop}>
     <img src={art.thumbUrl(id, thumbWidth)} width={width} height={height} alt="" loading="lazy" style={loaded ? {opacity:0} : undefined} />
-    {play && <img src={art.progressGifUrl(id)} width={width} height={height} alt="" onLoad={() => setLoaded(true)} onError={stop}
+    {play && <img src={art.progressUrl(id)} width={width} height={height} alt="" onLoad={() => setLoaded(true)} onError={stop}
       style={{position:"absolute", inset:0, pointerEvents:"none", opacity:loaded ? 1 : 0}} />}
   </span>;
 }

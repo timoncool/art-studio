@@ -68,7 +68,7 @@ impl Recording {
             })
             .is_err()
         {
-            tracing::warn!("Preview GIF skipped for {id}: memory budget exhausted");
+            tracing::warn!("Preview animation skipped for {id}: memory budget exhausted");
             return None;
         }
         Some(Pending((self, library, id, Reservation(bytes))))
@@ -78,11 +78,11 @@ impl Recording {
         let queue = EXPORT.get_or_init(|| {
             let (tx, rx) = mpsc::sync_channel::<Job>(256);
             std::thread::Builder::new()
-                .name("preview-gif".into())
+                .name("preview-animation".into())
                 .spawn(move || {
                     for (recording, library, id, _memory) in rx {
                         if let Err(error) = recording.save(&library, &id) {
-                            tracing::warn!("Preview GIF not saved for {id}: {error}");
+                            tracing::warn!("Preview animation not saved for {id}: {error}");
                         }
                     }
                 })
@@ -90,7 +90,7 @@ impl Recording {
                 .map(|_| tx)
         });
         if !queue.as_ref().is_some_and(|tx| tx.try_send(job).is_ok()) {
-            tracing::warn!("Preview GIF skipped: export queue unavailable or full");
+            tracing::warn!("Preview animation skipped: export queue unavailable or full");
         }
     }
 
@@ -98,47 +98,35 @@ impl Recording {
         let path = library.image(id).map_err(|e| e.detail().to_owned())?;
         let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("missing folder")?)
             .map_err(|e| e.to_string())?;
-        self.encode(tmp.as_file_mut()).map_err(|e| e.to_string())?;
+        let started = std::time::Instant::now();
+        let count = self.frames.len();
+        self.encode(tmp.as_file_mut())?;
+        tracing::info!(work = id, frames = count, elapsed_us = started.elapsed().as_micros() as u64, "Preview animation encoded");
         library
             .publish_progress(id, tmp)
             .map_err(|e| e.detail().to_owned())
     }
 
-    fn encode(self, writer: impl std::io::Write) -> image::ImageResult<()> {
-        let mut size = None;
-        let frames = self.frames.into_iter().map(|raw| {
-            // Interpret pixels only here, after the work is saved. No JPEG round trip.
-            let (width, height) = (raw.info.width, raw.info.height);
-            let bytes = Vec::from(raw.data);
-            let img = if raw.channels == 4 {
-                image::DynamicImage::ImageRgba8(
-                    image::RgbaImage::from_raw(width, height, bytes).expect("validated RGBA frame"),
-                )
-            } else if raw.channels == 3 {
-                image::DynamicImage::ImageRgb8(
-                    image::RgbImage::from_raw(width, height, bytes).expect("validated RGB frame"),
-                )
-            } else {
-                image::DynamicImage::ImageLuma8(
-                    image::GrayImage::from_raw(width, height, bytes)
-                        .expect("validated grayscale frame"),
-                )
+    fn encode(self, writer: impl std::io::Write) -> Result<(), String> {
+        let first = self.frames.first().ok_or("empty preview")?;
+        let (w, h, c) = (first.info.width, first.info.height, first.channels);
+        if self.frames.iter().all(|f| (f.info.width, f.info.height, f.channels) == (w, h, c)) {
+            return art_media::write_progress(writer, w, h, c, self.frames.into_iter().map(|f| f.data));
+        }
+        // A second pass may change geometry. Normalize only these mixed sequences.
+        let frames = self.frames.into_iter().map(|f| {
+            let (width, height) = (f.info.width, f.info.height);
+            let data = Vec::from(f.data);
+            let image = match f.channels {
+                1 => image::DynamicImage::ImageLuma8(image::GrayImage::from_raw(width, height, data).unwrap()),
+                3 => image::DynamicImage::ImageRgb8(image::RgbImage::from_raw(width, height, data).unwrap()),
+                _ => image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(width, height, data).unwrap()),
             };
-            let (w, h) = *size.get_or_insert_with(|| {
-                let scale = img.width().max(img.height()).max(512);
-                (
-                    (img.width() * 512 / scale).max(1),
-                    (img.height() * 512 / scale).max(1),
-                )
-            });
-            if (img.width(), img.height()) == (w, h) {
-                img.into_rgba8()
-            } else {
-                img.thumbnail_exact(w, h).into_rgba8()
-            }
+            image.resize_exact(w, h, image::imageops::FilterType::Triangle).into_rgba8().into_raw()
         });
-        art_media::write_progress_gif(writer, frames)
+        art_media::write_progress(writer, w, h, 4, frames)
     }
+
 }
 
 #[cfg(test)]
@@ -167,7 +155,7 @@ mod tests {
             .unwrap();
         let png = library.image(&work.id).unwrap();
         let before = std::fs::read(&png).unwrap();
-        let gif = png.with_extension(format!("progress-{}.gif", work.id));
+        let gif = png.with_extension(format!("progress-{}.apng", work.id));
         let clip = || {
             let mut recording = Recording::default();
             for n in 1..=2 {
@@ -176,7 +164,7 @@ mod tests {
             recording
         };
         clip().save(&library, &work.id).unwrap();
-        assert!(std::fs::read(&gif).unwrap().starts_with(b"GIF89a"));
+        assert!(std::fs::read(&gif).unwrap().starts_with(b"\x89PNG"));
         assert!(clip().save(&library, &work.id).is_err());
         assert_eq!(std::fs::read(&png).unwrap(), before);
     }
@@ -208,7 +196,7 @@ mod tests {
         }
         let mut data = Vec::new();
         clip.encode(&mut data).unwrap();
-        let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(data))
+        let frames = image::codecs::png::PngDecoder::new(std::io::Cursor::new(data)).unwrap().apng()
             .unwrap().into_frames().collect_frames().unwrap();
         assert_eq!(frames.len(), 2);
         assert_eq!(frames[0].buffer()[(0, 0)].0, [255, 0, 0, 255]);
@@ -223,7 +211,7 @@ mod tests {
         }
         let mut data = Vec::new();
         clip.encode(&mut data).unwrap();
-        let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(data))
+        let frames = image::codecs::png::PngDecoder::new(std::io::Cursor::new(data)).unwrap().apng()
             .unwrap()
             .into_frames()
             .collect_frames()

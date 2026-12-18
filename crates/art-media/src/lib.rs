@@ -247,30 +247,34 @@ mod tests {
     }
 }
 
-/// Stream frames without materializing the animation in memory.
-pub fn write_progress_gif(
+/// Lossless step storage. Feed native pixels directly; never quantize to a palette.
+pub fn write_progress(
     writer: impl std::io::Write,
-    frames: impl ExactSizeIterator<Item = image::RgbaImage>,
-) -> image::ImageResult<()> {
-    use image::codecs::gif::{GifEncoder, Repeat};
-    use image::{Delay, Frame};
-    let mut encoder = GifEncoder::new_with_speed(writer, 15);
-    encoder.set_repeat(Repeat::Infinite)?;
-    let count = frames.len();
-    for (i, frame) in frames.enumerate() {
-        let ms = if i + 1 == count {
-            1400
-        } else {
-            (6000 / count as u32).min(500)
-        };
-        encoder.encode_frame(Frame::from_parts(
-            frame,
-            0,
-            0,
-            Delay::from_numer_denom_ms(ms, 1),
-        ))?;
+    width: u32,
+    height: u32,
+    channels: u8,
+    frames: impl ExactSizeIterator<Item = impl AsRef<[u8]>>,
+) -> Result<(), String> {
+    let count = u32::try_from(frames.len()).map_err(|_| "too many frames")?;
+    if count < 2 { return Err("not enough frames".into()); }
+    let mut encoder = png::Encoder::new(writer, width, height);
+    encoder.set_color(match channels {
+        1 => png::ColorType::Grayscale,
+        3 => png::ColorType::Rgb,
+        4 => png::ColorType::Rgba,
+        _ => return Err("unsupported preview layout".into()),
+    });
+    encoder.set_compression(png::Compression::Fast);
+    let err = |e: png::EncodingError| e.to_string();
+    encoder.set_animated(count, 0).map_err(err)?;
+    encoder.set_blend_op(png::BlendOp::Source).map_err(err)?;
+    let mut out = encoder.write_header().map_err(err)?;
+    for (index, frame) in frames.enumerate() {
+        let ms = if index + 1 == count as usize { 1400 } else { (6000 / count).clamp(1, 500) };
+        out.set_frame_delay(ms as u16, 1000).map_err(err)?;
+        out.write_image_data(frame.as_ref()).map_err(err)?;
     }
-    Ok(())
+    out.finish().map_err(err)
 }
 
 pub fn dimensions(path: &std::path::Path) -> Result<(u32, u32), String> {

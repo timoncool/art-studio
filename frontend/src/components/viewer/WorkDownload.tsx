@@ -15,6 +15,16 @@ export default function WorkDownload({ id, task }: { id: string; task?: string |
   const [open, setOpen] = useState(false);
   const [withParams, setWithParams] = useState(true);
   const [quality, setQuality] = useState(95);
+  const [animation, setAnimation] = useState<"apng" | "gif" | null>(null);
+  useLayoutEffect(() => {
+    setAnimation(null);
+    if (!open) return;
+    const controller = new AbortController();
+    void fetch(art.progressUrl(id), { method: "HEAD", signal: controller.signal }).then(res => {
+      if (res.ok && !controller.signal.aborted) setAnimation(res.headers.get("content-type") === "image/apng" ? "apng" : "gif");
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [id, open]);
   const [grid, setGrid] = useState(false);
   useLayoutEffect(() => {
     if (!open || !task) return;
@@ -86,6 +96,12 @@ export default function WorkDownload({ id, task }: { id: string; task?: string |
           >
             {t("viewer.download")}
           </a>
+          {animation && <div className="flex items-center gap-2 border-t border-[var(--color-border)] px-2 py-2 text-xs">
+            <span>{t("prefs.preview.title")}</span>
+            {(animation === "gif" ? ["gif"] : ["gif", "mp4", "webp"]).map(ext =>
+              <a key={ext} className="rounded-md px-2 py-1 hover:bg-surface-2"
+                href={art.progressUrl(id) + "." + ext} download={"steps-" + id + "." + ext}>{ext.toUpperCase()}</a>)}
+          </div>}
           {grid && <a className="rounded-md px-2.5 py-2 text-center text-sm hover:bg-surface-2"
             href={art.gridDownloadUrl(id)} download="batch.png">{t("media.grid")}</a>}
         </div>

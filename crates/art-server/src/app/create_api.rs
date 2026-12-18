@@ -651,13 +651,67 @@ pub(super) async fn work_grid(State(state): State<AppState>, AxPath(id): AxPath<
     }
 }
 
-pub(super) async fn work_gif(State(state): State<AppState>, AxPath(id): AxPath<String>, request:Request<Body>)->Response{
+pub(super) async fn work_animation(
+    State(state): State<AppState>, AxPath(id): AxPath<String>, request: Request<Body>,
+) -> Response {
+    let mut response = animation_response(state, id, request).await;
+    // A recording may appear after a hover initially received a 404.
+    response.headers_mut().insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn animation_response(state: AppState, id: String, request: Request<Body>) -> Response {
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) { return StatusCode::NOT_FOUND.into_response(); }
-    let library=state.library.clone();
-    match joined(tokio::task::spawn_blocking(move || library.image(&id).map(|p| p.with_extension(format!("progress-{id}.gif")))).await) {
-        Ok(Ok(path)) if tokio::fs::symlink_metadata(&path).await.is_ok_and(|m| m.is_file()) => serve_file_range(&path,request,None).await,
-        _ => StatusCode::NOT_FOUND.into_response(),
+    let library = state.library.clone();
+    let key = id.clone();
+    let Ok(Ok(image)) = joined(tokio::task::spawn_blocking(move || library.image(&key)).await) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let requested = request.uri().path().rsplit('/').next().unwrap_or_default();
+    let mut path = image.with_extension(format!("progress-{id}.apng"));
+    let legacy = !tokio::fs::symlink_metadata(&path).await.is_ok_and(|m| m.is_file());
+    if legacy {
+        path = image.with_extension(format!("progress-{id}.gif"));
+        if !tokio::fs::symlink_metadata(&path).await.is_ok_and(|m| m.is_file()) {
+            return StatusCode::NOT_FOUND.into_response();
+        }
     }
+    if requested == "progress" || (legacy && requested == "progress.gif") {
+        let mut response = serve_file_range(&path, request, None).await;
+        response.headers_mut().insert(header::CONTENT_TYPE, header::HeaderValue::from_static(if legacy { "image/gif" } else { "image/apng" }));
+        return response;
+    }
+    // Never silently transcode an old palette GIF as if it were the source.
+    if legacy { return StatusCode::NOT_FOUND.into_response(); }
+    let Some(ext) = requested.strip_prefix("progress.") else { return StatusCode::BAD_REQUEST.into_response() };
+    let program = state.repo_root.join("tools/ffmpeg").join(if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" });
+    let program = if program.is_file() { program } else { "ffmpeg".into() };
+    let Ok(dir) = tempfile::tempdir() else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+    let dest = dir.path().join(format!("steps.{ext}"));
+    if let Err(error) = export_steps(&program, &path, &dest, ext).await {
+        tracing::warn!(%error, "Animation export failed");
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    let Ok(bytes) = tokio::fs::read(dest).await else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+    let mime = match ext { "mp4" => "video/mp4", "webp" => "image/webp", _ => "image/gif" };
+    ([(header::CONTENT_TYPE, mime.to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=steps-{id}.{ext}"))], bytes).into_response()
+}
+
+async fn export_steps(program: &std::path::Path, source: &std::path::Path, dest: &std::path::Path, ext: &str) -> Result<(), String> {
+    let args: &[&str] = match ext {
+        "gif" => &["-filter_complex", "split[a][b];[a]palettegen[p];[b][p]paletteuse", "-loop", "0"],
+        "mp4" => &["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2,fps=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"],
+        "webp" => &["-c:v", "libwebp_anim", "-lossless", "1", "-loop", "0"],
+        _ => return Err("unknown export format".into()),
+    };
+    let mut cmd = tokio::process::Command::new(program);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    cmd.kill_on_drop(true).args(["-nostdin", "-v", "error", "-f", "apng", "-ignore_loop", "1", "-i"])
+        .arg(source).args(args).arg(dest);
+    let output = tokio::time::timeout(std::time::Duration::from_secs(90), cmd.output()).await
+        .map_err(|_| "export timeout")?.map_err(|e| e.to_string())?;
+    if output.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&output.stderr).into_owned()) }
 }
 
 pub(super) async fn work_display(State(state): State<AppState>, AxPath(id): AxPath<String>, request:Request<Body>)->Response{
@@ -742,6 +796,28 @@ mod preview_http_tests {
     async fn body_json(response: Response) -> Value {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         serde_json::from_slice(&body).unwrap()
+    }
+
+    #[tokio::test]
+    async fn animation_playback_uses_original_frames_and_preserves_legacy_gifs() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let work = state.library.add(crate::library::tests::new_work("steps", 1)).unwrap();
+        let id = work.id;
+        let image = state.library.image(&id).unwrap();
+        let app = crate::build_router(state);
+        let url = format!("/works/{id}/progress");
+        get(&app, &url, StatusCode::NOT_FOUND).await;
+        let legacy = image.with_extension(format!("progress-{id}.gif"));
+        std::fs::write(&legacy, b"GIF89a").unwrap();
+        assert_eq!(get(&app, &url, StatusCode::OK).await.headers()[header::CONTENT_TYPE], "image/gif");
+        let path = image.with_extension(format!("progress-{id}.apng"));
+        let mut data = Vec::new();
+        art_media::write_progress(&mut data, 2, 1, 4, [[1,2,3,0,4,5,6,127], [2,3,4,5,6,7,8,9]].into_iter()).unwrap();
+        std::fs::write(&path, &data).unwrap();
+        let res = get(&app, &url, StatusCode::OK).await;
+        assert_eq!(res.headers()[header::CONTENT_TYPE], "image/apng");
+        assert_eq!(to_bytes(res.into_body(), usize::MAX).await.unwrap().as_ref(), data);
     }
 
     #[tokio::test]

@@ -370,7 +370,7 @@ export const art = {
   convertWork: (id: string, format: string) => post<{file: string}>('/works/'+encodeURIComponent(id)+'/convert',{format}),
   fileUrl: (id: string) => BASE+'/works/'+encodeURIComponent(id)+'/display',
   gridDownloadUrl: (id: string) => BASE + "/works/" + encodeURIComponent(id) + "/grid.png",
-  progressGifUrl: (id: string) => BASE + "/works/" + encodeURIComponent(id) + "/progress.gif",
+  progressUrl: (id: string) => BASE + "/works/" + encodeURIComponent(id) + "/progress",
   thumbUrl: (id: string, width: number) => `${BASE}/works/${encodeURIComponent(id)}/thumb?width=${width}`,
   /** The frame number keeps the address new, so the picture is read again when the frame changes. */
   previewUrl: (jobId: string, frame: number) => `${BASE}/jobs/${encodeURIComponent(jobId)}/preview?frame=${frame}`,

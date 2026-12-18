@@ -1980,7 +1980,7 @@
       "value_denoised": "Sin ruido",
       "value_noisy": "Con ruido",
       "hint": "Las vistas detalladas y completas pueden ralentizar la generación. Si falta un decodificador, se usa otro modo disponible.",
-      "gif": "Guardar el progreso como GIF",
+      "gif": "Guardar la animación de generación",
       "gifHint": "Junto a la imagen final en la biblioteca. Se necesitan al menos dos fotogramas.",
       "error": "No se pudo actualizar la vista previa."
     },

@@ -1965,7 +1965,7 @@
       "value_denoised": "Denoised",
       "value_noisy": "Noisy",
       "hint": "Detailed and full previews can slow generation. If a decoder is missing, the studio uses an available mode.",
-      "gif": "Save progress as a GIF",
+      "gif": "Save generation animation",
       "gifHint": "Saved beside the finished image in the library. Requires at least two preview frames.",
       "error": "Could not update preview settings."
     },

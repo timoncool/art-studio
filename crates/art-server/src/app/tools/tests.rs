@@ -61,7 +61,10 @@ fn route_of(pattern: &str, path: &str) -> bool {
 /// Routes an agent is not given, and why.
 const NOT_TOOLS: &[(&str, &str, &str)] = &[
     ("GET","/works/{id}/grid.png","On-demand PNG download of completed batch results."),
-    ("GET","/works/{id}/progress.gif","Optional hover animation, not a tool."),
+    ("GET","/works/{id}/progress","Preview playback or binary download, not a tool."),
+    ("GET","/works/{id}/progress.gif","Preview playback or binary download, not a tool."),
+    ("GET","/works/{id}/progress.webp","Preview playback or binary download, not a tool."),
+    ("GET","/works/{id}/progress.mp4","Preview playback or binary download, not a tool."),
     ("GET","/works/{id}/file","Binary original or download attachment. MCP images use the display route."),
     ("POST","/works/{id}/convert","Only the person in the library can confirm replacing originals."),
     ("POST", "/assistant/chat", "SSE streaming conversation UI for the Assistant panel; MCP agents answer via assistant_requests_wait / assistant_request_answer"),

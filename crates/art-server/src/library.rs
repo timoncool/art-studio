@@ -249,7 +249,7 @@ impl Library {
         let guard = self.index()?;
         let image = self.image_of(guard.as_ref().expect("opened above"), id)?;
         if !id.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(LibraryError::NotFound(id.into())); }
-        let dest = image.with_extension(format!("progress-{id}.gif"));
+        let dest = image.with_extension(format!("progress-{id}.apng"));
         tmp.persist_noclobber(&dest).map_err(|e| io(&dest, e.error))?;
         Ok(())
     }
@@ -479,8 +479,10 @@ impl Library {
         let image = self.works().join(&file);
         let mut gone: Vec<PathBuf> = [image.clone(), files::sidecar_of(&image)].into_iter().filter(|path| path.exists()).collect();
         if id.bytes().all(|b| b.is_ascii_hexdigit()) {
-            let gif = image.with_extension(format!("progress-{id}.gif"));
-            if gif.is_file() { gone.push(gif); }
+            for ext in ["apng", "gif"] {
+                let clip = image.with_extension(format!("progress-{id}.{ext}"));
+                if clip.is_file() { gone.push(clip); }
+            }
         }
         if !gone.is_empty() {
             trash::delete_all(&gone).map_err(|error| io(&image, error))?;

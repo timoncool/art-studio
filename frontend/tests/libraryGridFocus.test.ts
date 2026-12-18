@@ -113,11 +113,11 @@ describe("Library grid focus after refresh", () => {
 it("loads only the hovered animation and restores the static tile on failure or leave", () => {
   render(["a","b"]);
   const picture = tile("a").querySelector("img")!;
-  const gif = () => host.querySelector<HTMLImageElement>('img[src$="/progress.gif"]');
+  const gif = () => host.querySelector<HTMLImageElement>('img[src$="/progress"]');
   const enter = () => act(() => {picture.dispatchEvent(new PointerEvent("pointerover", {bubbles:true,pointerType:"mouse"}));});
   expect(gif()).toBeNull();
   enter();
-  expect(gif()?.src).toContain("/works/a/progress.gif");
+  expect(gif()?.src).toContain("/works/a/progress");
   act(() => {gif()!.dispatchEvent(new Event("error"));});
   expect(gif()).toBeNull();
   enter();

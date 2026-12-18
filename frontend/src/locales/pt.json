@@ -1980,7 +1980,7 @@
       "value_denoised": "Sem ruído",
       "value_noisy": "Com ruído",
       "hint": "As prévias detalhadas e completas podem atrasar a geração. Se faltar um decodificador, outro modo será usado.",
-      "gif": "Salvar o progresso como GIF",
+      "gif": "Salvar a animação da geração",
       "gifHint": "Ao lado da imagem final na biblioteca. Requer pelo menos dois quadros.",
       "error": "Não foi possível atualizar as preferências da prévia."
     },
