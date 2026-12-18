@@ -20,10 +20,19 @@ export function fromWorks(works: WorkSummary[]): TaskView[] {
 /** A task just queued; `expected` is the size of its pictures when the recipe does not name one (an upscale, an extension). */
 export function fromTask(task: Task, expected?: Size): TaskView {
   const size = { width: task.recipe.width ?? expected?.width ?? 0, height: task.recipe.height ?? expected?.height ?? 0 };
+  const batchSize = task.batch_size ?? task.recipe.batch_size ?? 1;
   return {
     id: task.id, prompt: task.recipe.prompt ?? "", model: task.recipe.model, operation: task.recipe.operation ?? "create",
     source: task.recipe.source?.work ?? task.recipe.source?.of ?? null, recipe: task.recipe,
-    units: task.units.map((unit) => queuedUnit(unit, size)),
+    units: task.units.flatMap((unit) => {
+      const base = queuedUnit(unit, size);
+      if (batchSize <= 1) return [base];
+      // The UI selects pictures, but one backend job owns the entire group.
+      return Array.from({ length: batchSize }, (_, batchIndex) => ({
+        ...base, index: unit.index * batchSize + batchIndex, batchIndex, batchSize,
+        seed: unit.seeds?.[batchIndex] ?? unit.seed,
+      }));
+    }),
   };
 }
 
@@ -48,7 +57,14 @@ export function applied(unit: UnitView, event: ArtJobEvent, now: number = Date.n
         eta: event.eta_s ?? null, etaAt: now,
       };
     }
-    case "done": return { ...unit, status: "done", pct: 100, work: event.result.work, seed: event.result.seed, size: { width: event.result.width, height: event.result.height } };
+    case "done": {
+      const { works, seeds, width, height } = event.result;
+      const at = unit.batchIndex ?? 0;
+      const work = works?.[at] ?? (at === 0 ? event.result.work : null);
+      if (!work) return { ...unit, status: "cancelled", work: null };
+      const seed = seeds?.[at] ?? (at === 0 ? event.result.seed : unit.seed);
+      return { ...unit, status: "done", pct: 100, work, seed, size: { width, height } };
+    }
     case "error": return { ...unit, status: "error", error: event.error, refusal: event.details ?? {} };
     case "cancelled": return { ...unit, status: "cancelled" };
   }

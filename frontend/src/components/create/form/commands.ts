@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../../lib/art";
 import { useCommands, type Command } from "../../../lib/commands";
-import { MAX_COUNT } from "../createLogic";
+import { useBatch } from "./useBatch";
 import { useCreate } from "../createStore";
 import { useModelPick } from "../modelPick";
 import { useSwitchNotice } from "../modelSwitch";
@@ -35,7 +35,7 @@ export function useFormCommands(
   const aspect = useCreate((s) => s.aspect);
   const exactSize = useCreate((s) => s.exactSize);
   const lock = useCreate((s) => s.sizeLock);
-  const count = useCreate((s) => s.count);
+  const { count, maxCount } = useBatch();
   const loop = useCreate((s) => s.loop);
   const recentText = useCreate((s) => recentSeeds(s.tasks).map((one) => one.seed).join(","));
   const recent = recentText === "" ? [] : recentText.split(",").map(Number);
@@ -67,8 +67,8 @@ export function useFormCommands(
       run: () => { set({ panelOpen: true }); useModelPick.getState().setView("grid"); useModelPick.getState().pin(card.id); open.models(); },
     })),
     { id: "create.model.examples.hide", label: t("create.pick.hideExamples"), group, run: () => useModelPick.getState().pin(null), disabled: pinnedModel === null },
-    { id: "create.count.more", label: t("create.oneMore"), group, run: () => stepCount(1), disabled: count >= MAX_COUNT },
-    { id: "create.count.fewer", label: t("create.fewer"), group, run: () => stepCount(-1), disabled: count <= 1 },
+    { id: "create.count.more", label: t("create.oneMore"), group, run: () => stepCount(1, maxCount), disabled: count >= maxCount },
+    { id: "create.count.fewer", label: t("create.fewer"), group, run: () => stepCount(-1, maxCount), disabled: count <= 1 },
     { id: "create.size.open", label: t("create.chooseSize"), group, run: () => { set({ panelOpen: true }); open.sizes(); }, disabled: !model },
     ...aspects.map((ratio) => ({ id: `create.aspect.${ratio}`, label: t("create.form.command.aspect", { name: ratio }), group, run: () => chooseAspect(ratio) })),
     ...ownAspects.map((one) => ({ id: `create.aspect.remove.${one.ratio}`, label: t("create.form.ownRemove", { name: one.name }), group, run: () => { set({ panelOpen: true }); useKept.getState().removeAspect(one.ratio); } })),

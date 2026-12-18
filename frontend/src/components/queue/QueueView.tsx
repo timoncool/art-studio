@@ -55,8 +55,11 @@ function StopMenu({ id, label }: { id: string; label: string }) {
 
 function Detail({ row, live, now, left, activeLeft }: { row: QueueRow; live: LiveProgress | null; now: number; left: number | null; activeLeft: number | null }) {
   const { t, i18n } = useTranslation();
-  const batch = row.count > 1;
-  const counts = batch ? [t("queue.batch", { made: row.made, total: row.count }), row.failed > 0 ? t("queue.batchFailed", { failed: row.failed }) : null].filter(Boolean).join(" · ") : null;
+  const size = row.units[0]?.seeds?.length || row.recipe?.batch_size || 1;
+  const counts = row.count * size > 1 ? [
+    t("queue.batch", { made: row.made * size, total: row.count * size }),
+    row.failed > 0 ? t("queue.batchFailed", { failed: row.failed * size }) : null,
+  ].filter(Boolean).join(" · ") : null;
   if (row.state === "running") {
     if (row.stopping === "now") return <>{t("queue.stopping")}</>;
     const parts = runningLine(row, live, now);
@@ -98,7 +101,9 @@ function Units({ row }: { row: QueueRow }) {
     <ul className="qu-units">
       {row.units.map((unit) => (
         <li key={unit.index} className={`qu-unit ${unit.status}`}>
-          <span className="mono">{t("queue.unit", { index: unit.index + 1 })}</span>
+          <span className="mono">{(unit.seeds?.length ?? 1) > 1
+            ? t("batching.progress", { index: unit.index + 1, count: row.count, size: unit.seeds!.length })
+            : t("queue.unit", { index: unit.index + 1 })}</span>
           <span>{t(`queue.unitState.${unit.status}`)}</span>
           {unit.status === "error" && unit.error && <span className="mono">{unit.error}</span>}
         </li>

@@ -93,7 +93,7 @@ export type StopAllLosses = { pictures: number; tasks: number; jobs: number; run
 export const queued = (unit: QueueUnit): boolean => waits(unit) || unit.status === "removed";
 
 /**
- * What `/queue/cancel` stops, from the service's own state. The service counts jobs: every picture of a task is one, and
+ * What `/queue/cancel` stops, from the service's own state. The service counts jobs: a whole GPU group is one, and
  * training, downloads and captions wait in the same queue. So the pictures of the listed tasks are counted apart, the tasks
  * that lose them apart (a running batch's remaining pictures included), and what is left of the queue's jobs is other work.
  */
@@ -101,9 +101,10 @@ export function stopAllLosses(queue: QueueState | null, rows: QueueRow[]): StopA
   if (!queue) return { pictures: 0, tasks: 0, jobs: 0, running: "none" };
   const running = queue.running === null ? "none" : rows.some((row) => row.units.some((unit) => unit.job_id === queue.running)) ? "picture" : "other";
   const losing = rows.filter((row) => row.units.some(queued));
-  const pictures = losing.reduce((sum, row) => sum + row.units.filter(queued).length, 0);
+  const groups = losing.flatMap(row => row.units.filter(queued));
+  const pictures = groups.reduce((sum, group) => sum + (group.seeds?.length || 1), 0);
   // `/tasks` reads the tasks before the queue's counts, so a picture that starts in between is counted on the tasks' side only
-  return { pictures, tasks: losing.length, jobs: Math.max(0, queue.waiting + queue.removed - pictures), running };
+  return { pictures, tasks: losing.length, jobs: Math.max(0, queue.waiting + queue.removed - groups.length), running };
 }
 
 /** The number on the rail and in the status line: the tasks that are made or wait. */
@@ -192,9 +193,10 @@ export type Paces = Record<string, number>;
 
 const sameRun = (a: Recipe | null, b: Recipe | null): boolean =>
   a !== null && b !== null && a.model === b.model && (a.operation ?? "create") === (b.operation ?? "create")
-  && a.width === b.width && a.height === b.height && a.steps === b.steps;
+  && a.width === b.width && a.height === b.height && a.steps === b.steps && (a.batch_size ?? 1) === (b.batch_size ?? 1);
 
-const madeWorks = (row: QueueRow): string[] => row.units.filter((unit) => unit.status === "done" && unit.work).map((unit) => unit.work as string);
+const madeWorks = (row: QueueRow): string[] => row.units.filter(unit => unit.status === "done")
+  .flatMap(unit => unit.works?.length ? unit.works : unit.work ? [unit.work] : []);
 
 /** The made pictures whose measured time stands for a waiting task's pictures, best first: its own, then those listed tasks made with the same model, operation, size and steps. */
 export function paceWorks(row: QueueRow, rows: QueueRow[]): string[] {
@@ -211,7 +213,9 @@ export function waitingLeft(row: QueueRow, rows: QueueRow[], paces: Paces): numb
 export function runningLine(row: QueueRow, live: Live | null, now: number): Words[] {
   const mine = live && row.current && live.jobId === row.current.job_id ? live : null;
   const parts: Words[] = [];
-  if (row.count > 1 && row.current) parts.push({ key: "create.launch.pictureOf", values: { index: row.current.index + 1, total: row.count } });
+  const size = row.current?.seeds?.length ?? 1;
+  if (size > 1 && row.current) parts.push({ key: "batching.progress", values: { index: row.current.index + 1, count: row.count, size } });
+  else if (row.count > 1 && row.current) parts.push({ key: "create.launch.pictureOf", values: { index: row.current.index + 1, total: row.count } });
   const stage = mine ? mine.stage : row.current?.stage ?? null;
   if (stage === "sampling" && mine && mine.steps > 0) parts.push({ key: "create.launch.stepOfLong", values: { step: mine.step, steps: mine.steps } });
   else parts.push({ key: phaseKey(stage) });

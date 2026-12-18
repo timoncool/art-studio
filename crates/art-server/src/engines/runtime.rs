@@ -16,6 +16,7 @@ use std::{
 static ENABLED: AtomicBool = AtomicBool::new(false);
 pub(super) static PID: AtomicU32 = AtomicU32::new(0);
 const FLAG: &str = "--art-sdcpp-worker";
+const PROBE: &str = "--probe-joint-batch";
 
 pub(super) fn ours(pid: u32) -> bool {
     pid == std::process::id() || (pid != 0 && pid == PID.load(Ordering::Acquire))
@@ -160,13 +161,15 @@ pub fn init_runtime_process() {
     crate::diagnostics::init_logging();
     crate::diagnostics::log_to_file(&root);
     crate::families::open(&root);
-    let entries = super::registry::listed(&root);
-    let engine = entries
-        .into_iter()
-        .find(|e| e.id == art_engine_sdcpp::ENGINE_ID)
-        .unwrap()
-        .engine;
-    serve(engine);
+    let engine = super::registry::sdcpp(&root);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new(PROBE)) {
+        let supported = engine.probe_joint_batch().unwrap_or_else(|e| {
+            tracing::warn!("Joint image options probe failed: {e}");
+            false
+        });
+        std::process::exit(if supported { 0 } else { 1 });
+    }
+    serve(Arc::new(engine));
     std::process::exit(0)
 }
 
@@ -194,17 +197,46 @@ impl Drop for Worker {
         let _ = PID.compare_exchange(child.id(), 0, Ordering::AcqRel, Ordering::Relaxed);
     }
 }
+fn worker_command(root: &Path) -> io::Result<Command> {
+    let mut cmd = Command::new(std::env::current_exe()?);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW, inherit the desktop job
+    }
+    cmd.arg(FLAG).arg(root);
+    Ok(cmd)
+}
+
+// A local library has no signed installation record. Do not load it in the shell,
+// share the rendering worker's pipe, or register the probe as the active GPU owner.
+pub(super) fn probe_joint_batch(root: &Path) -> bool {
+    if !ENABLED.load(Ordering::Acquire) { return false; }
+    let probe = || -> io::Result<bool> {
+        let mut child = worker_command(root)?.arg(PROBE)
+            .stdin(Stdio::null()).stdout(Stdio::null()).spawn()?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return Ok(status.success()),
+                Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(20)),
+                status => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(status.err().unwrap_or_else(|| io::ErrorKind::TimedOut.into()));
+                }
+            }
+        }
+    };
+    probe().unwrap_or_else(|e| {
+        tracing::warn!("Local image batch probe failed: {e}");
+        false
+    })
+}
+
 impl Worker {
     fn start(root: &Path) -> io::Result<Self> {
-        let mut cmd = Command::new(std::env::current_exe()?);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW, inherit the desktop job
-        }
-        let mut child = cmd
-            .arg(FLAG)
-            .arg(root)
+        let mut child = worker_command(root)?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;

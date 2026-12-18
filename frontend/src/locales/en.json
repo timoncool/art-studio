@@ -1,4 +1,13 @@
 {
+  "batching": {
+    "progress": "Batch {{index}}/{{count}} × {{size}}",
+    "count": "Batch count",
+    "size": "Batch size",
+    "total": "Total: {{total}}",
+    "hint": "Parallel pictures require local Qwen Image 2.1 / FLUX.3 Klein text-to-image with Euler or DPM++ 2M. Up to 64 pictures per series.",
+    "open": "Open picture {{index}}",
+    "show": "Show batch"
+  },
   "semanticReview": {
     "invalidTag": "Use letters, numbers, spaces, hyphens and underscores only. Up to 80 bytes.",
     "title": "Local image analysis",
@@ -1340,8 +1349,8 @@
       },
       "seedHint": {
         "random": "Every picture gets a new seed",
-        "locked": "Every batch starts from the same seed",
-        "up": "After each batch the seed moves up by the number of pictures",
+        "locked": "Every picture in the series uses the same seed",
+        "up": "Increase the seed by one for each picture across all batches",
         "down": "After each batch the seed moves down by the number of pictures"
       },
       "seedNext": "Next batch: {{seeds}}",
@@ -1400,7 +1409,7 @@
         "guidance": "How closely the picture follows the prompt: lower is freer, higher is stricter. The model's own is {{value}}.",
         "sampler": "The method of each step. The model's own is {{name}}; another one changes the picture at the same seed.",
         "scheduler": "How the noise is spread over the steps. Another schedule changes the picture at the same seed and steps.",
-        "seed": "The number a picture starts from: the same seed and settings give the same picture. A batch of 4 takes 4 seeds in a row.",
+        "seed": "A seed determines the initial noise. Random draws a separate seed for each picture, +1 counts up, and Lock uses one seed throughout.",
         "seedRecent": "Seeds of your latest pictures, up to {{max}}. A click locks that seed.",
         "advanced": "Settings of this model's family beyond the usual ones. Each starts on the family's own value; a dot marks a change.",
         "presets": "Keeps the model, size, count, settings and seed mode under a name of up to 60 characters. The prompt only if you tick it."

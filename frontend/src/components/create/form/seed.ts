@@ -3,7 +3,7 @@ export const SEED_SPACE = 2 ** 53;
 
 /** Random asks for a new seed each time; locked repeats one; up and down walk from it batch after batch. */
 export type SeedMode = "random" | "locked" | "up" | "down";
-export const SEED_MODES: SeedMode[] = ["random", "locked", "up", "down"];
+export const SEED_MODES: SeedMode[] = ["random", "up", "locked"];
 
 export const MAX_SEED = SEED_SPACE - 1;
 
@@ -39,8 +39,9 @@ export function modeOf(mode: SeedMode, seed: string): SeedMode {
 /** The seeds the next batch takes, one per picture; null while each picture gets a new one. */
 export function nextSeeds(mode: SeedMode, seed: string, count: number): number[] | null {
   const first = seedNumber(seed);
-  if (first === undefined || modeOf(mode, seed) === "random") return null;
-  return Array.from({ length: count }, (_, index) => seedPlus(first, index));
+  const effective = modeOf(mode, seed);
+  if (first === undefined || effective === "random") return null;
+  return Array.from({ length: count }, (_, index) => effective === "locked" ? first : seedPlus(first, index));
 }
 
 /** The seed of the form after a batch of `made` pictures was started. */

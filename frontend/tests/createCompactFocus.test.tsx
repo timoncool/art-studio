@@ -413,6 +413,31 @@ it("edits four compact choices without reopening settings or mutating a running 
     tasks: [{ prompt: "An earlier result", model: "m", units: [{ status: "running", jobId: "job" }] }] });
 });
 
+it("keeps separate batch inputs, shows their product and disables parallel runs for an unsupported model", () => {
+  const { model } = exampleSeries();
+  act(() => useReferences.setState({ slots: [] }));
+  const gpu = { ...model, id: "gpu", caps: { ...model.caps, batch_size: 8 } };
+  act(() => useCreate.setState({ models: [model, gpu], modelId: gpu.id, panelOpen: true, count: 1, batchSize: 1 }));
+  const [count, size] = host.querySelectorAll<HTMLSelectElement>(".cr-batch-fields select");
+  const change = (field: HTMLSelectElement, value: string) => act(() => {
+    field.value = value;
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(size.options.length).toBe(8);
+  change(size, "4");
+  change(count, "16");
+  expect(count.options.length).toBe(16);
+  expect(size.options[4].disabled).toBe(true);
+  expect(element(".cr-batch-total").textContent).toContain("64");
+  expect(useCreate.getState()).toMatchObject({ count: 16, batchSize: 4, loop: false });
+  act(() => useCreate.setState({ modelId: model.id }));
+  expect(size.disabled).toBe(true);
+  expect(size.value).toBe("1");
+  expect(element(".cr-batch-total").textContent).toContain("16");
+  act(() => useCreate.setState({ modelId: gpu.id }));
+  expect(size.value).toBe("4");
+});
+
 it("keeps quality dots between model and size and swaps both exact pixel fields", () => {
   const { model } = exampleSeries();
   act(() => useCreate.setState({ models: [model], modelId: model.id, panelOpen: true, aspect: "3:2" }));

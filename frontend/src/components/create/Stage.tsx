@@ -1,3 +1,4 @@
+import BatchPreview from "./BatchPreview";
 import LiveFrame from "./LiveFrame";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import { api, SELECTION_CHANGED } from "../../lib/api";
@@ -241,8 +242,10 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   const activity = replacement?.units.find((candidate) => candidate.status === "running") ?? replacement?.units[0] ?? unit;
   const busy = working(activity);
   const following = useCreate((s) => s.followBatch === task?.id);
+  // Following a GPU group shows its first result, not its last thumbnail.
+  const previousGroup = activity && task?.units[activity.index - (activity.batchSize ?? 1)]?.work;
   const backdrop = busy && activity?.status === "running"
-    ? (replacement ? unit?.work : following ? task?.units.slice(0, activity.index).filter((u) => u.work).at(-1)?.work : null)
+    ? (replacement ? unit?.work : following ? previousGroup ?? task?.units.slice(0, activity.index).filter(u => u.work).at(-1)?.work : null)
     : null;
   const now = useNow(busy);
   const alternative = activity?.refusal.alternative;
@@ -292,8 +295,10 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
         <>
           {backdrop && <img className="cr-preview-backdrop" src={art.fileUrl(backdrop)} alt="" />}
           {!backdrop && activity.frame === 0 && <span className="cr-preview-pending" aria-hidden="true"><span>···</span></span>}
-          {activity.frame > 0 && activity.jobId && (activity.status === "running"
-            ? <RunningPreview key={activity.jobId} jobId={activity.jobId} frame={activity.frame} />
+          {activity.frame > 0 && activity.jobId && (activity.batchSize && activity.batchSize > 1 && runningTask
+            ? <BatchPreview key={activity.jobId} jobId={activity.jobId} frame={activity.frame} size={activity.batchSize}
+                onSelect={at => useCreate.getState().select(runningTask.id, activity.index - (activity.batchIndex ?? 0) + at)} />
+            : activity.status === "running" ? <RunningPreview key={activity.jobId} jobId={activity.jobId} frame={activity.frame} />
             : <LiveFrame key={activity.jobId} className="cr-frame" jobId={activity.jobId} frame={activity.frame} />)}
         </>
       )}

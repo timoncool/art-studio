@@ -31,8 +31,7 @@ pub(crate) fn protocol_for(commit: &str) -> Option<&'static str> {
             return Some(release.protocol.as_str());
         }
     }
-    // Original embedded pins all predate the three-argument log callback.
-    art_engine_sdcpp::PINS.iter().any(|pin| commit.starts_with(pin)).then_some("sdcpp-c-1")
+    art_engine_sdcpp::pinned_protocol(commit)
 }
 
 pub(crate) fn is_accepted(commit: &str) -> bool {

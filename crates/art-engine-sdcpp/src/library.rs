@@ -350,7 +350,7 @@ impl Library {
     pub(crate) fn install_log(&self, threaded_abi: bool) -> Result<(), EngineError> {
         if threaded_abi {
             type SetLogV3 = unsafe extern "C" fn(LogCb, *mut c_void, bool);
-            // SAFETY: only a signed sdcpp-c-3 release takes this branch. The callback
+            // SAFETY: only an approved sdcpp-c-3 revision takes this branch. The callback
             // and the null userdata remain valid for the lifetime of the engine.
             unsafe {
                 let register = self._engine.get::<SetLogV3>(b"sd_set_log_callback\0")

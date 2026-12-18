@@ -1,3 +1,4 @@
+import { useBatch } from "./form/useBatch";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, Check, ChevronDown, Dices, Expand, Maximize2, Shuffle, SlidersHorizontal, Sparkles, TriangleAlert, X, type LucideIcon } from "lucide-react";
@@ -190,7 +191,7 @@ export function LaunchRouteLine({ current, busy, formulaId }: { current: ReturnT
   const { mode, route, gridPlan, estimateState, seconds, formula } = current;
   const notice = useCreate((s) => s.notice);
   const variation = useCreate((s) => s.variation);
-  const count = useCreate((s) => s.count);
+  const { total: count } = useBatch();
   const pictureModel = useCreate((s) => { const id = shownOf(s).task?.model; return id ? s.models.find((card) => card.id === id)?.name ?? id : null; });
   const planned = seconds !== null && Number.isFinite(seconds) && seconds > 0 ? span(seconds) : null;
   let estimate = null;

@@ -105,7 +105,14 @@ pub(super) async fn runs_get(State(state): State<AppState>, Query(query): Query<
 
 pub(super) async fn models_get(State(state): State<AppState>) -> Response {
     let engines = state.engines.clone();
-    match joined(tokio::task::spawn_blocking(move || models::cards(&engines)).await) {
+    match joined(tokio::task::spawn_blocking(move || {
+        models::cards(&engines).into_iter().map(|card| {
+            let request = art_engine_api::Request::new(&card.family, art_engine_api::Operation::Create, "batch", card.defaults.width, card.defaults.height, card.defaults.steps, 1);
+            let mut value = json!(card);
+            value["caps"]["batch_size"] = json!(if engines.supports_batch(&card.engine, &request) { 8 } else { 1 });
+            value
+        }).collect::<Vec<_>>()
+    }).await) {
         Ok(cards) => Json(json!({ "models": cards })).into_response(),
         Err(response) => response,
     }
@@ -139,8 +146,10 @@ pub(super) async fn task_create(State(state): State<AppState>, Json(mut body): J
         }
     }
     let prompt = recipe.prompt.clone();
-    // Free local VLM VRAM before queuing diffusion generation.
-    state.assistant.stop().await;
+    // Keep the explicitly selected local reviewer available for completed pictures.
+    if state.assistant.review_target().is_none() || crate::engines::selection::load_selection(&state.models_root)["image_metrics"] != "on" {
+        state.assistant.stop().await;
+    }
     let task = match create::submit_in(&deps(&state), recipe, project.clone(), first).await {
         Ok(task) => task,
         Err(error) => return refused(&error),

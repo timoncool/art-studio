@@ -1,7 +1,8 @@
 import { ASPECTS, sizeFor, type Aspect, type ModelCard, type Recipe, type Sides, type Size, type Work } from "../../lib/art";
 import type { TaskView } from "./createStore";
 
-export const MAX_COUNT = 16;
+import { MAX_PICTURES } from "./batch";
+export const MAX_COUNT = MAX_PICTURES;
 export type Mode = "upscale" | "extend" | "vary" | "refine" | null;
 export const EXTEND_ASPECTS = ["16:9", "3:2", "all", "9:16"] as const;
 export type ExtendAspect = (typeof EXTEND_ASPECTS)[number];
@@ -60,7 +61,7 @@ function formOf(recipe: Recipe | null, own: Own, models: ModelCard[]): Recalled 
   }
   if (recipe) {
     given.negative = recipe.negative ?? "";
-    given.count = Math.min(MAX_COUNT, Math.max(1, recipe.count ?? 1, own.units));
+    given.count = Math.min(MAX_COUNT, Math.max(1, recipe.batch_count ?? recipe.count ?? 1, Math.ceil(own.units / (recipe.batch_size ?? 1))));
     given.steps = recipe.steps == null || recipe.steps === card?.defaults.steps ? "" : String(recipe.steps);
   }
   return given;

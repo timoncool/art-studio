@@ -3,10 +3,8 @@ use super::*;
 
 impl Library {
     pub(crate) fn batch_grid(&self, id: &str) -> Result<Vec<u8>, LibraryError> {
-        let task = self
-            .get(id)?
-            .work
-            .task
+        let selected = self.get(id)?.work;
+        let task = selected.task
             .ok_or_else(|| LibraryError::NotFound(id.to_owned()))?;
         let page = self.list(&Query {
             task: Some(task),
@@ -27,7 +25,19 @@ impl Library {
         let cw = (max_w as f64 * scale).floor().max(1.0) as u32;
         let ch = (max_h as f64 * scale).floor().max(1.0) as u32;
         let mut sheet = image::RgbaImage::new(cw * cols, ch * rows);
-        for (i, work) in page.works.into_iter().rev().enumerate() {
+        let mut works = page.works;
+        works.reverse();
+        if selected.origin.settings.contains_key("batch_group") {
+            // A retried pass may have been saved after the next pass.
+            let mut positions = std::collections::HashMap::new();
+            for work in &works {
+                let settings = self.get(&work.id)?.work.origin.settings;
+                let coordinate = |key: &str| settings.get(key).and_then(|v| v.as_u64()).unwrap_or(u64::MAX);
+                positions.insert(work.id.clone(), (coordinate("batch_group"), coordinate("batch_index")));
+            }
+            works.sort_by_key(|work| positions[&work.id]);
+        }
+        for (i, work) in works.into_iter().enumerate() {
             let rgba = read_pixels(&self.image(&work.id)?, 4)?;
             let input = image::RgbaImage::from_raw(rgba.width, rgba.height, rgba.data)
                 .ok_or_else(|| LibraryError::Image("invalid pixels".into()))?;
@@ -51,6 +61,25 @@ impl Library {
             None,
         )
         .map_err(LibraryError::Image)
+    }
+}
+
+#[test]
+fn joint_grid_places_retried_members_in_pass_order() {
+    let temp = tempfile::tempdir().unwrap();
+    let lib = Library::new(temp.path().join("data"));
+    let mut id = String::new();
+    for i in [0,2,3,1] {
+        let mut work = super::tests::new_work("test", 7);
+        work.task = Some("batch".into());
+        work.origin.settings.insert("batch_group".into(), serde_json::json!(i / 2));
+        work.origin.settings.insert("batch_index".into(), serde_json::json!(i % 2));
+        work.image = art_engine_api::Pixels::filled(4, 4, 3, i);
+        id = lib.add(work).unwrap().id;
+    }
+    let grid = image::load_from_memory(&lib.batch_grid(&id).unwrap()).unwrap().into_rgba8();
+    for i in 0..4 {
+        assert_eq!(grid.get_pixel(i % 2 * 4, i / 2 * 4).0[0], i as u8);
     }
 }
 

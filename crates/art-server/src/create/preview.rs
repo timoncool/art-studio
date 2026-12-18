@@ -17,7 +17,7 @@ pub(crate) struct Slot {
 
 #[derive(Default)]
 struct Retained {
-    recording: Option<Recording>,
+    recordings: HashMap<u32, Recording>,
     frames: VecDeque<Frame>,
     bytes: usize,
     last_number: u32,
@@ -33,6 +33,8 @@ struct Frame {
 #[derive(Clone, Copy, Serialize)]
 pub(crate) struct FrameInfo {
     number: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    batch_index: Option<u32>,
     width: u32,
     height: u32,
 }
@@ -49,30 +51,36 @@ impl Slot {
             .last_number
     }
 
-    pub(super) fn record(&self, limit: usize) {
+    pub(super) fn record(&self, index: u32, limit: usize) {
         self.retained
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .recording = Some(Recording::limited(limit));
+            .recordings.insert(index, Recording::limited(limit));
     }
 
-    pub(super) fn defer(&self, batch: &mut Vec<Pending>, library: Arc<crate::library::Library>, id: String) {
+    pub(super) fn defer(&self, batch: &mut Vec<Pending>, index: u32, library: Arc<crate::library::Library>, id: String) {
         let recording = self
             .retained
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .recording
-            .take();
+            .recordings
+            .remove(&index);
         if let Some(recording) = recording {
             if let Some(job) = recording.reserve(library, id) { batch.push(job); }
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn put(&self, image: &Pixels) -> Option<u32> {
         self.put_owned(image.clone())
     }
 
+    #[cfg(test)]
     pub(crate) fn put_owned(&self, image: Pixels) -> Option<u32> {
+        self.put_indexed(None, image)
+    }
+
+    pub(super) fn put_indexed(&self, batch_index: Option<u32>, image: Pixels) -> Option<u32> {
         if !image.valid_layout() {
             tracing::warn!(?image, "Unexpected engine preview layout");
             return None;
@@ -105,13 +113,14 @@ impl Slot {
         let frame = Frame {
             info: FrameInfo {
                 number,
+                batch_index,
                 width,
                 height,
             },
             channels,
             data,
         };
-        if let Some(recording) = &mut retained.recording {
+        if let Some(recording) = retained.recordings.get_mut(&batch_index.unwrap_or(0)) {
             recording.push(&frame);
         }
         retained.frames.push_back(frame);

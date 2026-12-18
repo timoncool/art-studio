@@ -14,6 +14,7 @@ import { guidanceOverride } from "./prompt/avoid";
 import { usesSyntax } from "./prompt/faults";
 import { stripComments } from "./prompt/syntax";
 import { countingFor, useVariants } from "./prompt/variantsStore";
+import { batchLimit, batchRecipe, MAX_PICTURES, singlePicture } from "./batch";
 import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, queuedUnit, shownOf } from "./taskViews";
 import { mergedTasks, summaryOf } from "./feedLogic";
@@ -29,6 +30,8 @@ export type UnitView = {
   jobId: string | null;
   stopRequest?: { job: string; level: number; error?: string };
   index: number;
+  batchIndex?: number;
+  batchSize?: number;
   seed: number;
   status: "queued" | "running" | "done" | "error" | "cancelled";
   position: number | null;
@@ -67,7 +70,7 @@ export type PlanLine =
   | { state: "ok"; nativePlacement?: boolean; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; otherStart: boolean; width: number; height: number; problems: MemoryProblem[] }
   | { state: "refused"; text: string; refusal: Refusal };
 
-type FormField = "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop" | "loopbackCount";
+type FormField = "batchSize" | "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop" | "loopbackCount";
 export const MAX_LOOPBACK_COUNT = 64;
 type WorkMarks = Pick<WorkSummary, "id" | "favorite" | "disliked" | "kept">;
 type MarkWrite = { pending: number; settled: number; overlap: boolean; reconciling: number | null };
@@ -81,6 +84,7 @@ type State = {
   /** The proportion as "across:down": one of the usual ones or the person's own. */
   aspect: string;
   count: number;
+  batchSize: number;
   /** Empty asks for the model's own number of steps. */
   steps: string;
   /** Empty asks for a new seed for every task. */
@@ -243,7 +247,7 @@ export function currentGridPlan(state: State = useCreate.getState()): Exclude<Gr
 }
 
 /** The recipe of the form as it stands, with whatever prompt it has: what a launch sends and what a preset keeps. */
-export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | "seed" | "aspect" | "budget" | "exactSize" | "steps" | "guidance" | "sampler" | "scheduler" | "raw">, model: ModelCard, size?: { width: number; height: number }): Recipe {
+export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | "seed" | "seedMode" | "batchSize" | "mode" | "aspect" | "budget" | "exactSize" | "steps" | "guidance" | "sampler" | "scheduler" | "raw">, model: ModelCard, size?: { width: number; height: number }): Recipe {
   const { width, height } = size ?? sizeNow(model, state);
   const kept = useKept.getState().defaults[model.id];
   const settings = settingsPart(state, model, kept);
@@ -254,7 +258,10 @@ export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | 
     model: model.id, prompt: stripComments(state.prompt).trim(), negative, width, height, count: state.count, seed: whole(state.seed),
     ...settings,
   };
-  return contributed(base, model);
+  const recipe = contributed(base, model);
+  const sizeLimit = state.mode || useGrid.getState().on ? 1 : batchLimit(model, recipe);
+  const batch = state.batchSize <= sizeLimit && state.batchSize * state.count <= MAX_PICTURES ? state.batchSize : 1;
+  return batchRecipe(recipe, batch, state.seedMode, state.seed);
 }
 
 let selectionRevision = 0;
@@ -327,12 +334,15 @@ export const useCreate = create<State>((set, get) => {
   const follow = (task: TaskView) => {
     for (const unit of task.units) {
       const jobId = unit.jobId;
-      if (!jobId) continue;
+      if (!jobId || unit.batchIndex) continue;
       followJob(jobId, (event) => {
         patchUnit(task.id, jobId, unit.index, event);
         if (event.type === "done") {
-          const work = event.result.work;
-          set((state) => ({ lineage: { ...state.lineage, [work]: { parent: task.source ?? null, operation: task.operation } }, marks: { ...state.marks, [work]: NO_MARKS } }));
+          const works = event.result.works?.length ? event.result.works : [event.result.work];
+          set((state) => ({
+            lineage: { ...state.lineage, ...Object.fromEntries(works.map(id => [id, { parent: task.source ?? null, operation: task.operation }])) },
+            marks: { ...state.marks, ...Object.fromEntries(works.map(id => [id, NO_MARKS])) },
+          }));
         }
       });
     }
@@ -437,7 +447,12 @@ export const useCreate = create<State>((set, get) => {
   const take = (given: Recalled, recipe: Recipe | null) => {
     get().moveTo({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" }, recipe !== null);
     const card = get().models.find((one) => one.id === given.modelId);
-    if (recipe && card) get().setForm(formFrom(recipe, card, useKept.getState()));
+    if (recipe && card) get().setForm({
+      ...formFrom(recipe, card, useKept.getState()), batchSize: recipe.batch_size ?? 1,
+      ...(recipe.seed_mode && given.seed === undefined ? {
+        seedMode: recipe.seed_mode, seed: recipe.seed_mode === "random" || recipe.seed == null ? "" : String(recipe.seed),
+      } : {}),
+    });
     if (recipe) recallSections(recipe);
   };
   const recallFrom = (task: TaskView, recipe: Recipe | null) => {
@@ -446,7 +461,7 @@ export const useCreate = create<State>((set, get) => {
     return given !== null;
   };
   return {
-    models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, steps: "", seed: "", negative: "", exactSize: null,
+    models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, batchSize: 1, steps: "", seed: "", negative: "", exactSize: null,
     budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false, loopbackCount: 1,
     setForm: (patch) => { set(patch); touchSections(); },
     tasks: [], activeTask: null, activeUnit: 0, followBatch: null, plan: { state: "idle" }, comparisonBasePlan: null,
@@ -516,7 +531,7 @@ export const useCreate = create<State>((set, get) => {
       try {
         const { plan, memory, recipe: filled, problems, time_source: source } = await (options.selection && !grid.on ? art.plan(recipe, true) : art.plan(recipe));
         if (!isCurrent()) return;
-        const seconds = plan.seconds == null ? null : plan.seconds * (recipe.count ?? 1);
+        const seconds = plan.seconds == null ? null : plan.seconds * (recipe.batch_count ?? recipe.count ?? 1);
         const line: PlanLine = { state: "ok", ...(memory?.native_placement ? { nativePlacement: true } : {}), fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems };
         set({ plan: line, comparisonBasePlan: { key: JSON.stringify(recipe), line } });
       } catch (problem) {
@@ -624,14 +639,14 @@ export const useCreate = create<State>((set, get) => {
         }
       }
       // a time measured on pictures that started otherwise does not set how long the queue waits
-      const planned = state.plan.state === "ok" && state.plan.seconds != null && !state.plan.otherStart ? state.plan.seconds / Math.max(1, recipe.count ?? 1) : null;
-      await queue(loopIteration ? { ...recipe, count: 1 } : recipe, undefined, { ahead, planned });
+      const planned = state.plan.state === "ok" && state.plan.seconds != null && !state.plan.otherStart ? state.plan.seconds / Math.max(1, recipe.batch_count ?? recipe.count ?? 1) : null;
+      await queue(loopIteration ? singlePicture(recipe) : recipe, undefined, { ahead, planned });
       return true;
     },
     queueSameSeed: async (prompts) => {
       const state = get();
       const seed = String(whole(state.seed) ?? Math.floor(Math.random() * 2 ** 31));
-      const recipes = prompts.map((prompt) => recipeOf({ ...state, prompt, count: 1, seed }));
+      const recipes = prompts.map((prompt) => recipeOf({ ...state, prompt, count: 1, batchSize: 1, seed }));
       if (recipes.length === 0 || recipes.some((recipe) => recipe === null)) return false;
       for (const recipe of recipes) {
         await queue(recipe as Recipe);

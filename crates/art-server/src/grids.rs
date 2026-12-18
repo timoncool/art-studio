@@ -275,10 +275,10 @@ pub(crate) fn expand(base: &Value, axes: &[Axis], new_seed: impl FnOnce() -> u64
         return Err(GridError::new("too_many_axes", format!("{} axes, one to {MOST_AXES}", axes.len())));
     }
     let mut base = base.clone();
-    if base.get("count").and_then(Value::as_u64).is_some_and(|count| count > 1) {
+    if ["count", "batch_count", "batch_size"].iter().any(|key| base.get(*key).is_some_and(|n| n.as_u64() != Some(1))) {
         return Err(GridError::new("bad_count", "every cell makes one picture: the base asks for more"));
     }
-    base["count"] = json!(1);
+    if base.get("batch_count").is_none() { base["count"] = json!(1); }
     let touched: Vec<Vec<&str>> = axes.iter().map(touches).collect();
     let mut seen: Vec<&str> = Vec::new();
     for field in touched.iter().flatten() {

@@ -8,6 +8,7 @@ export type HiresProfile = { scale: number; denoise: number; steps: number };
 
 /** What a model family can do through its engine: the zero value can do nothing. */
 export type Caps = {
+  batch_size?: number;
   create: boolean; refine: boolean; mask: "none" | "native"; edit_by_words: boolean; references: number;
   /** The strongest a refine may be, from 0 to 1; null or absent lets it go to 1. The service refuses a refine above it. */
   max_refine_strength?: number | null;
@@ -66,6 +67,7 @@ export type LoraRef = { asset: string; weight?: number };
 export type Recipe = {
   model: string; operation?: Operation; prompt?: string; negative?: string;
   width?: number; height?: number; steps?: number; seed?: number; count?: number;
+  batch_count?: number; batch_size?: number; seed_mode?: "random" | "up" | "locked";
   guidance?: number; sampler?: string; scheduler?: string;
   source?: { work?: string; input?: string; of?: string; strength?: number }; mask?: PictureRef;
   upscale?: { factor: number }; extend?: Sides;
@@ -126,9 +128,9 @@ export type Asset = {
   file: string;
   triggers: { word: string; from: string }[]; description: string | null; cover: boolean; examples: AssetExample[]; problems: string[];
 };
-export type Unit = { index: number; job_id: string; seed: number };
+export type Unit = { index: number; job_id: string; seed: number; seeds?: number[]; works?: string[] };
 /** `history_error`: the prompt history could not keep the prompt; the pictures are made anyway. */
-export type Task = { id: string; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
+export type Task = { id: string; batch_count?: number; batch_size?: number; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
   id: string; created_at: number; width: number; height: number; prompt: string; operation: string;
   model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean; kept?: boolean;
@@ -174,14 +176,14 @@ export type Work = {
 };
 export type Size = { width: number; height: number };
 export type PreviewFrame = Size & { frame: number };
-export type PreviewFrames = { frames: (Size & { number: number })[] };
+export type PreviewFrames = { frames: (Size & { number: number; batch_index?: number })[] };
 /** What a refusal carries beside its words: the size a model would take instead, the LoRA (an installed asset's id) a refusal is about. */
 export type Refusal = { code?: string; requested?: Size; alternative?: Size; asset?: string; problems?: MemoryProblem[]; symptoms?: Symptom[]; cell?: number };
 export type ArtJobEvent =
   | { type: "queued"; position: number }
   | { type: "running" }
   | { type: "progress"; stage?: string; step?: number; steps?: number; pct?: number; preview?: number; eta_s?: number }
-  | { type: "done"; result: { work: string; seed: number; width: number; height: number } }
+  | { type: "done"; result: { work: string; seed: number; works?: string[]; seeds?: number[]; width: number; height: number } }
   | { type: "error"; error: string; details?: { code: string } & Refusal }
   | { type: "cancelled" };
 
@@ -242,6 +244,7 @@ export type QueuePlace = "top" | "up" | "down" | number;
 export type QueueUnitStatus = "queued" | "running" | "done" | "error" | "cancelled" | "interrupted" | "removed";
 /** A picture of a task as the service tells it now: `position` counts the picture in hand, `error` is the stable code and `error_text` its words. */
 export type QueueUnit = {
+  seeds?: number[]; works?: string[];
   index: number; seed: number; job_id: string; status: QueueUnitStatus; work: string | null; error: string | null; error_text?: string;
   stage?: string | null; pct?: number | null; eta_s?: number | null; position?: number | null; cancelling?: boolean;
 };
@@ -251,6 +254,7 @@ export type ZoneBoundarySettings = { expansion: number; blend: number; softness:
 export type TaskDuplicatePatch = { prompt?: string; settings?: Partial<ZoneBoundarySettings> };
 /** A task of the queue; a `broken` one has no recipe and no pictures, only the code and the words of what is wrong with its record. */
 export type QueueTask = {
+  batch_count?: number; batch_size?: number;
   id: string; status: QueueTaskStatus; count: number; units: QueueUnit[]; created_at?: number; stopping?: boolean; partial?: boolean;
   counts?: Record<string, number>; eta_s?: number | null;
   recipe?: Recipe & { kind?: string; settings?: ZoneBoundarySettings }; code?: string; error_text?: string;
@@ -268,9 +272,17 @@ function workSearchParams(query: WorksQuery): URLSearchParams {
   return params;
 }
 
+// A saved recipe can carry the legacy count alias. The wire accepts one count only.
+function requestRecipe(recipe: Recipe): Recipe {
+  if (recipe.batch_count == null || recipe.count == null) return recipe;
+  const copy = { ...recipe };
+  delete copy.count;
+  return copy;
+}
+
 export const art = {
   models: () => call<{ models: ModelCard[] }>("/models").then((answer) => answer.models),
-  plan: (recipe: Recipe, selection = false) => post<Planned>(selection ? "/tasks/plan?selection=1" : "/tasks/plan", recipe),
+  plan: (recipe: Recipe, selection = false) => post<Planned>(selection ? "/tasks/plan?selection=1" : "/tasks/plan", requestRecipe(recipe)),
   memory: () => call<MemoryStatus>("/memory"),
   /** Runs the model at three sizes; its plans are then made from what the runs took. */
   calibrate: (model: string) => post<{ memory: MemoryStatus }>("/memory/calibrate", { model }).then((answer) => answer.memory),
@@ -289,7 +301,7 @@ export const art = {
   assetExampleUrl: (id: string, n: number, full = false) => `${BASE}/assets/${encodeURIComponent(id)}/examples/${n}${full ? "?size=full" : ""}`,
   /** `ahead` asks for the first place in the queue: the service reads it as `first`. */
   create: (recipe: Recipe, options: { ahead?: boolean; project?: string | null } = {}) =>
-    post<Task>("/tasks", { ...recipe, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
+    post<Task>("/tasks", { ...requestRecipe(recipe), ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
   createUpscale: (request: UpscaleRequest, options: { ahead: boolean; project: string | null }) =>
     post<Pick<Task, "id" | "units">>("/tasks", { ...request, ...(options.ahead ? { first: true } : {}), ...(options.project ? { project: options.project } : {}) }),
   replayUpscale: (workId: string, options: { ahead?: boolean; project: string | null }) =>

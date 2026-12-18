@@ -444,15 +444,15 @@ fn image_create_and_plan_expose_the_complete_recipe_and_forward_templates_and_em
     assert_eq!(plan_schema["required"], json!(["model"]));
 
     let properties = plan_schema["properties"].as_object().unwrap();
-    assert_eq!(properties.len(), 33);
+    assert_eq!(properties.len(), 36);
     for (kind, names) in [
         ("string", &[
-            "model", "prompt", "template", "negative_template", "variants", "negative", "operation",
+            "model", "prompt", "template", "negative_template", "variants", "negative", "operation", "seed_mode",
             "source_work", "source_input", "source_of", "mask_work", "mask_input", "sampler", "scheduler",
         ][..]),
         ("integer", &[
             "upscale_factor", "extend_left", "extend_right", "extend_top", "extend_bottom",
-            "width", "height", "steps", "seed", "count", "loopback_count",
+            "width", "height", "steps", "seed", "count", "batch_count", "batch_size", "loopback_count",
         ][..]),
         ("array", &["styles", "reference_works", "reference_inputs", "loras", "embeddings"][..]),
         ("number", &["strength", "guidance"][..]),
@@ -469,6 +469,9 @@ fn image_create_and_plan_expose_the_complete_recipe_and_forward_templates_and_em
         assert_eq!(properties[name]["items"], json!({ "type": "string" }));
     }
     assert_eq!(properties["variants"]["enum"], json!(["random", "all"]));
+    assert_eq!(properties["seed_mode"]["enum"], json!(["random", "up", "locked"]));
+    assert_eq!(properties["batch_size"]["maximum"], 8);
+    assert_eq!(properties["batch_count"]["maximum"], 64);
     assert_eq!(properties["operation"]["enum"], json!(["create", "refine", "fill", "edit", "upscale", "extend"]));
     let lora = &properties["loras"]["items"];
     assert_eq!(lora["type"], "object");
@@ -491,6 +494,7 @@ fn image_create_and_plan_expose_the_complete_recipe_and_forward_templates_and_em
 
     let args = json!({
         "model": "mock", "prompt": "ink drawing of a red kite", "template": "a {red|blue} kite",
+        "batch_count": 3, "batch_size": 2, "seed_mode": "random",
         "negative": "{blur}, color", "negative_template": r"{\{blur\}|grain}", "styles": ["ink"],
         "embeddings": [{ "asset": "embedding-id", "token": "<ink>" }],
     });

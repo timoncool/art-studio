@@ -200,6 +200,8 @@ pub(crate) struct Task {
     pub(crate) id: String,
     pub(crate) recipe: Recipe,
     pub(crate) units: Vec<Unit>,
+    pub(crate) batch_count: u32,
+    pub(crate) batch_size: u32,
     /// Ids of the styles whose negative part was left out: the model takes no negative prompt.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) negative_dropped: Vec<String>,
@@ -210,6 +212,7 @@ pub(crate) struct Unit {
     pub(crate) index: u32,
     pub(crate) job_id: String,
     pub(crate) seed: u64,
+    pub(crate) seeds: Vec<u64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -226,10 +229,10 @@ pub(crate) struct Planned {
     pub(crate) negative_dropped: Vec<String>,
 }
 
-/// The seed of each picture of a prepared recipe.
+/// The first seed of each pass drives the prompt shared by its members.
 fn seeds_of(recipe: &Recipe) -> Vec<u64> {
     let first = recipe.seed.expect("a prepared recipe has its seed");
-    (0..recipe.count).map(|index| seed_of(first, index)).collect()
+    recipe.seed_groups(first, recipe.count).into_iter().map(|group| group[0]).collect()
 }
 
 /// An error of the engine about a LoRA names its file; the window needs the asset the person picked.
@@ -360,16 +363,17 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
     batch.purpose = prepared.purpose.clone();
     batch.grid = grid;
     let ahead = batch.ahead;
-    let seeds: Vec<u64> = batch.units.iter().map(|unit| unit.seed).collect();
+    let groups = batch.units.clone();
     deps.tasks.create(batch).map_err(|detail| CreateError::Queue(t!("queue-store-failed", detail = detail)))?;
     let mut units: Vec<Unit> = Vec::with_capacity(count as usize);
-    for ((index, seed), launch) in (0..count).zip(seeds).zip(written) {
+    for (group, launch) in groups.into_iter().zip(written) {
+        let index = group.index;
         let mut one = prepared.clone();
         prompting::apply(&mut one, launch);
-        match tasks::enqueue_unit(deps, &task, &one, project.as_deref(), index, seed, ahead).await {
+        match tasks::enqueue_unit(deps, &task, &one, project.as_deref(), &group, ahead).await {
             Ok(job_id) => {
                 deps.tasks.set_unit(&task, index, |unit| unit.job_id = job_id.clone());
-                units.push(Unit { index, job_id, seed });
+                units.push(Unit { index, job_id, seed: group.seed, seeds: group.group().to_vec() });
             }
             Err(error) => {
                 for unit in &units {
@@ -380,7 +384,7 @@ async fn submit_with(deps: &Deps, asked: Recipe, project: Option<String>, first:
             }
         }
     }
-    Ok(Task { id: task, recipe: prepared.recipe, units, negative_dropped })
+    Ok(Task { id: task, batch_count: count, batch_size: prepared.recipe.batch_size, recipe: prepared.recipe, units, negative_dropped })
 }
 
 pub(crate) fn stage_name(stage: Stage) -> &'static str {
@@ -394,6 +398,8 @@ pub(crate) fn stage_name(stage: Stage) -> &'static str {
 }
 
 struct UnitSink {
+    batch_size: u32,
+    offset: u32,
     progress: ProgressFn,
     slot: Arc<preview::Slot>,
     /// The last stage the engine reported: a failure is told by when it happened.
@@ -413,11 +419,19 @@ impl Sink for UnitSink {
     }
 
     fn preview_owned(&mut self, image: Pixels) {
-        self.slot.put_owned(image);
+        self.preview_batch(0, image);
+    }
+
+    fn preview_batch(&mut self, index: u32, image: Pixels) {
+        let Some(slot) = index.checked_add(self.offset).filter(|slot| *slot < self.batch_size) else {
+            tracing::warn!("[ERROR] Invalid batch preview index {index}");
+            return;
+        };
+        self.slot.put_indexed((self.batch_size > 1).then_some(slot), image);
     }
 
     fn preview(&mut self, image: &Pixels) {
-        self.slot.put(image);
+        self.preview_owned(image.clone());
     }
 }
 
@@ -488,7 +502,7 @@ fn memory_details(deps: &Deps, prepared: &Prepared, request: &art_engine_api::Re
 
 /// Makes one picture of a task and keeps it as a work.
 #[allow(clippy::too_many_arguments)]
-fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>, index: u32, slot: &Arc<preview::Slot>, progress: ProgressFn, loopback: bool) -> Result<Value, String> {
+fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>, index: u32, slot: &Arc<preview::Slot>, progress: ProgressFn, loopback: bool, seeds: &[u64], mut works: Vec<String>) -> Result<Value, String> {
     let recipe = &prepared.recipe;
     let cancel = CancelFlag::new();
     let told = cancel.clone();
@@ -503,10 +517,14 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let record = prepared.purpose.is_none() && request.preview_every > 0
         && crate::engines::selection::load_selection(&crate::app::models_root(deps.assets.studio_root()))
             .get("save_preview_gif").and_then(Value::as_str) != Some("off");
-    if record { slot.record(deps.tasks.recording_limit(task)); }
-    let mut sink = UnitSink { progress, slot: slot.clone(), stage: None };
+    let offset = works.len();
+    if record {
+        let limit = deps.tasks.recording_limit(task) / seeds.len();
+        for i in offset..seeds.len() { slot.record(i as u32, limit); }
+    }
+    let mut sink = UnitSink { progress, slot: slot.clone(), stage: None, batch_size: seeds.len() as u32, offset: offset as u32 };
     let planned = deps.engines.plan(&prepared.model.model, &request).map_err(|error| failed(engine_error(prepared, error)))?.plan;
-    let (mut output, engine_version) = match deps.engines.run_phased_with_build(&prepared.model.model, &request, &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
+    let (outputs, engine_version) = match deps.engines.run_group_with_build(&prepared.model.model, &request, &seeds[offset..], &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
         Ok(output) => output,
         Err(EngineError::Cancelled) => return Err(jobs::CANCELLED.to_string()),
         Err(error) => {
@@ -520,10 +538,10 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             return Err(error.localize());
         }
     };
-    if let Some(alpha) = extend_alpha {
-        output.image = alpha.restore(output.image).map_err(failed)?;
-    }
+    let mut extend_alpha = extend_alpha;
     saving(json!({ "stage": "saving", "pct": 100, "preview": slot.latest_number() }));
+    // Joint output timings describe the entire engine pass, not each returned image.
+    let output = &outputs[0];
     crate::app::note_timing(json!({
         "kind": recipe.operation.name(),
         "engine": prepared.model.model.engine,
@@ -549,7 +567,67 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             engine: std::time::Duration::from_millis(output.timings.load_ms + output.timings.steps_ms + output.timings.decode_ms),
         });
     }
-    let applied = output.settings.clone();
+    let pass = CompletedPass {
+        deps, prepared, task, project, index, slot, loopback, record,
+        cancel: &cancel, request: &request, engine_version: &engine_version, planned: &planned,
+    };
+    let mut result = None;
+    for (position, mut output) in outputs.into_iter().enumerate() {
+        let member = position + offset;
+        if let Some(alpha) = extend_alpha.take() {
+            output.image = alpha.restore(output.image).map_err(failed)?;
+        }
+        if seeds.len() > 1 || recipe.seed_mode == Some(recipe::SeedMode::Locked) {
+            output.settings.insert("batch_group".into(), json!(index));
+            output.settings.insert("batch_index".into(), json!(member));
+            output.settings.insert("batch_size".into(), json!(seeds.len()));
+            output.settings.insert("batch_seeds".into(), json!(seeds));
+        }
+        let answer = save_output(&pass, member as u32, position == 0, output)?;
+        works.push(answer["work"].as_str().expect("saved work id").to_string());
+        if seeds.len() > 1 {
+            deps.tasks.set_unit(task, index, |unit| {
+                unit.work = works.first().cloned();
+                unit.works.clone_from(&works);
+            });
+        }
+        result.get_or_insert(answer);
+    }
+    if works.len() != seeds.len() {
+        return Err(failed(CreateError::Engine(EngineError::Backend {
+            code: "generation_failed".into(),
+            detail: format!("batch stopped after {}/{} images", works.len(), seeds.len()),
+        })));
+    }
+    let mut answer = result.expect("host validated a nonempty result");
+    if seeds.len() > 1 {
+        answer["work"] = json!(works[0]);
+        answer["seed"] = json!(seeds[0]);
+        answer["works"] = json!(works);
+        answer["seeds"] = json!(seeds);
+    }
+    Ok(answer)
+}
+
+struct CompletedPass<'a> {
+    deps: &'a Deps,
+    prepared: &'a Prepared,
+    task: &'a str,
+    project: Option<&'a str>,
+    index: u32,
+    slot: &'a preview::Slot,
+    loopback: bool,
+    record: bool,
+    cancel: &'a CancelFlag,
+    request: &'a art_engine_api::Request,
+    engine_version: &'a str,
+    planned: &'a art_engine_api::Plan,
+}
+
+fn save_output(pass: &CompletedPass<'_>, member: u32, first: bool, mut output: art_engine_api::Output) -> Result<Value, String> {
+    let CompletedPass { deps, prepared, task, project, index, slot, loopback, record, cancel, request, engine_version, planned } = *pass;
+    let recipe = &prepared.recipe;
+    let applied = first.then(|| output.settings.clone());
     if prepared.model.place == Place::Local {
         match (output.peak_vram_bytes, output.peak_source) {
             (Some(bytes), Some(source @ ("engine" | "process" | "card"))) if bytes > 0 => {
@@ -564,6 +642,8 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     }
     let mut kept = recipe.clone();
     kept.seed = Some(output.seed);
+    kept.batch_size = 1;
+    kept.seed_mode = None;
     if loopback && cancel.abandoned() {
         return Err(jobs::CANCELLED.to_string());
     }
@@ -576,7 +656,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             operation: kept.operation.name().to_string(),
             origin: Origin {
                 engine: prepared.model.model.engine.clone(),
-                engine_version: engine_version.clone(),
+                engine_version: engine_version.to_string(),
                 model: kept.model.clone(),
                 family: prepared.model.family.id.clone(),
                 place: match prepared.model.place {
@@ -595,38 +675,40 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             image: output.image,
         })
         .map_err(|error| failed(CreateError::Library(error)))?;
-    if record { deps.tasks.defer_gif(task, slot, deps.library.clone(), work.id.clone()); }
-    let run = Run {
-        at: crate::platform::time::unix_seconds(),
-        task: Some(task.to_string()),
-        work: work.id.clone(),
-        operation: kept.operation.name().to_string(),
-        engine: prepared.model.model.engine.clone(),
-        engine_version: engine_version.clone(),
-        build_id: Some(engine_version),
-        backend: deps.engines.backend_named(&prepared.model.model.engine),
-        model: kept.model.clone(),
-        quant: prepared.model.quant.clone(),
-        family: prepared.model.family.id.clone(),
-        width: work.width,
-        height: work.height,
-        steps: request.steps,
-        seed: output.seed,
-        references: crate::runs::reference_count(&request),
-        tuned: deps.engines.tuned_on(&prepared.model.model.engine, &request),
-        load_ms: Some(output.timings.load_ms),
-        steps_ms: Some(output.timings.steps_ms),
-        decode_ms: Some(output.timings.decode_ms),
-        peak_vram_bytes: output.peak_vram_bytes,
-        peak_source: output.peak_source.map(str::to_string),
-        plan_vram_bytes: Some(planned.vram_bytes),
-        plan_seconds: planned.seconds,
-        settings: Value::Object(applied),
-    };
+    if record { deps.tasks.defer_gif(task, member, slot, deps.library.clone(), work.id.clone()); }
     let mut answer = json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height });
-    if let Err(detail) = deps.engines.runs().record(run) {
-        tracing::error!("[ERROR] the run journal: {detail}");
-        answer["run_journal_error"] = json!({ "code": "run_journal_unwritable", "detail": detail });
+    if let Some(applied) = applied {
+        let run = Run {
+            at: crate::platform::time::unix_seconds(),
+            task: Some(task.to_string()),
+            work: work.id.clone(),
+            operation: kept.operation.name().to_string(),
+            engine: prepared.model.model.engine.clone(),
+            engine_version: engine_version.to_string(),
+            build_id: Some(engine_version.to_string()),
+            backend: deps.engines.backend_named(&prepared.model.model.engine),
+            model: kept.model.clone(),
+            quant: prepared.model.quant.clone(),
+            family: prepared.model.family.id.clone(),
+            width: work.width,
+            height: work.height,
+            steps: request.steps,
+            seed: output.seed,
+            references: crate::runs::reference_count(request),
+            tuned: recipe.batch_size > 1 || deps.engines.tuned_on(&prepared.model.model.engine, request),
+            load_ms: Some(output.timings.load_ms),
+            steps_ms: Some(output.timings.steps_ms),
+            decode_ms: Some(output.timings.decode_ms),
+            peak_vram_bytes: output.peak_vram_bytes,
+            peak_source: output.peak_source.map(str::to_string),
+            plan_vram_bytes: Some(planned.vram_bytes),
+            plan_seconds: planned.seconds,
+            settings: Value::Object(applied),
+        };
+        if let Err(detail) = deps.engines.runs().record(run) {
+            tracing::error!("[ERROR] the run journal: {detail}");
+            answer["run_journal_error"] = json!({ "code": "run_journal_unwritable", "detail": detail });
+        }
     }
     crate::app::publish(json!({ "changed": "works", "work": work.id, "task": task, "purpose": work.purpose }));
     if loopback && cancel.abandoned() {
@@ -670,6 +752,178 @@ mod tests {
         ended
     }
 
+    #[tokio::test]
+    async fn joint_rest_capability_matches_plan_and_queue_and_rejects_ambiguous_count() {
+        let root = tempfile::tempdir().unwrap();
+        let mut state = crate::app::AppState::new(root.path());
+        let (d, _) = joint_deps(&root.path().join("fixture"), None);
+        state.set_engines(d.engines);
+        state.jobs.set_paused(true).await;
+        let app = crate::build_router(state.clone());
+        let response = app.clone().oneshot(axum::http::Request::get("/models")
+            .header(header::HOST,"127.0.0.1:8798").body(Body::empty()).unwrap()).await.unwrap();
+        let cards: Value = serde_json::from_slice(&to_bytes(response.into_body(),1 << 20).await.unwrap()).unwrap();
+        let mock = cards["models"].as_array().unwrap().iter().find(|card| card["id"] == "mock").unwrap();
+        assert_eq!(mock["caps"]["batch_size"],8);
+        let mut args = json!({"model":"mock","prompt":"batch","width":64,"height":64,"steps":2,
+            "seed":7,"batch_count":2,"batch_size":3,"seed_mode":"locked"});
+        let (status,plan) = post(&app,"/tasks/plan",args.clone()).await;
+        assert_eq!(status,StatusCode::OK,"{plan}");
+        assert_eq!(plan["recipe"]["batch_size"],3);
+        assert_eq!(plan["recipe"]["count"],2);
+        args["count"] = json!(3);
+        assert!(post(&app,"/tasks",args.clone()).await.0.is_client_error());
+        assert!(state.jobs.list(None).await.is_empty());
+        args.as_object_mut().unwrap().remove("count");
+        let (status,task) = post(&app,"/tasks",args).await;
+        assert_eq!(status,StatusCode::OK,"{task}");
+        assert_eq!(task["batch_count"],2);
+        assert_eq!(task["batch_size"],3);
+        assert_eq!(task["units"][1]["seeds"],json!([7,7,7]));
+    }
+
+    #[test]
+    fn joint_preview_indexes_are_relative_to_the_original_pass_after_a_retry() {
+        let previews = Previews::default();
+        let slot = Arc::new(preview::Slot::default());
+        previews.bind("test", &slot);
+        let mut sink = UnitSink { batch_size: 3, offset: 1, progress: Arc::new(|_| {}), slot, stage: None };
+        for member in [0,1,2] {
+            sink.preview_batch(member, Pixels::filled(8, 8, 3, member as u8));
+        }
+        let frames = serde_json::to_value(previews.frames("test").unwrap()).unwrap();
+        assert_eq!(frames.as_array().unwrap().len(),2);
+        assert_eq!(frames[0]["batch_index"],1);
+        assert_eq!(frames[1]["batch_index"],2);
+        assert_eq!(previews.raw("test",2).unwrap().3[0],1);
+    }
+
+    #[tokio::test]
+    async fn joint_random_groups_survive_a_queue_file_and_repeat() {
+        let root = tempfile::tempdir().unwrap();
+        let (d,_) = joint_deps(root.path(), None);
+        d.jobs.set_paused(true).await;
+        let task = submit(&d,recipe(json!({"model":"mock","prompt":"random","width":64,"height":64,"steps":2,
+            "count":2,"batch_size":4,"seed_mode":"random"}))).await.unwrap();
+        let file = root.path().join("queue.json");
+        save_queue(&d,&file).await.unwrap();
+        let repeated = tasks::repeat(&d,&task.id).await.unwrap();
+        let (fresh,_) = joint_deps(&root.path().join("fresh"), None);
+        fresh.jobs.set_paused(true).await;
+        let loaded = load_queue(&fresh,&file).await.unwrap();
+        assert_eq!(loaded["refused"],json!([]));
+        for (index,group) in task.units.iter().enumerate() {
+            assert_eq!(loaded["queued"][0]["units"][index]["seeds"],json!(group.seeds));
+            assert_eq!(repeated.units[index].seeds,group.seeds);
+        }
+    }
+
+    fn joint_deps(path: &Path, short: Option<u64>) -> (Deps, Arc<std::sync::Mutex<Vec<u64>>>) {
+        let mut d = deps(path);
+        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: short,
+            wait_for_cancel: None, text_only: false, expected_embeddings: Vec::new(), ran_seeds: Default::default() };
+        let runs = engine.ran_seeds.clone();
+        d.engines = Arc::new(Engines::bare().with_replaced(Entry {
+            id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
+        }));
+        (d, runs)
+    }
+
+    #[tokio::test]
+    async fn joint_batches_run_once_each_and_keep_individual_recipes() {
+        let root = tempfile::tempdir().unwrap();
+        let (d, runs) = joint_deps(root.path(), None);
+        let task = submit(&d, recipe(json!({"model":"mock","prompt":"batch","width":64,"height":64,"steps":2,
+            "seed":41,"batch_count":2,"batch_size":3,"seed_mode":"up"}))).await.unwrap();
+        assert_eq!((task.batch_count, task.batch_size, task.units.len()), (2,3,2));
+        let ended = finished(&d,&task).await;
+        assert_eq!(*runs.lock().unwrap(), [41,44]);
+        let journal = d.engines.runs().read(None,10);
+        assert_eq!(journal["runs"].as_array().unwrap().len(),2);
+        assert_eq!(journal["runs"][0]["tuned"],true);
+        let view = task_view(&d,&task.id).await.unwrap();
+        let mut ids = std::collections::HashSet::new();
+        for (group, job) in ended.iter().enumerate() {
+            assert_eq!(job["status"], "done", "{job}");
+            let result = &job["result"];
+            assert_eq!(result["works"], view["units"][group]["works"]);
+            assert_eq!(result["work"], result["works"][0]);
+            for member in 0..3 {
+                let id = result["works"][member].as_str().unwrap();
+                assert!(ids.insert(id));
+                let work = d.library.get(id).unwrap().work;
+                let seed = 41 + 3 * group + member;
+                assert_eq!(result["seeds"][member], seed);
+                assert_eq!(work.recipe["seed"], seed);
+                assert!(work.recipe["batch_size"].is_null() && work.recipe["count"].is_null());
+                assert_eq!(work.origin.settings["batch_group"], group);
+                assert_eq!(work.origin.settings["batch_index"], member);
+            }
+        }
+        assert_eq!(ids.len(), 6);
+        let reopened = deps(root.path());
+        assert_eq!(task_view(&reopened,&task.id).await.unwrap()["units"][1]["works"], ended[1]["result"]["works"]);
+    }
+
+    #[tokio::test]
+    async fn joint_stop_cancels_only_its_own_pending_passes_then_escalates_to_the_live_one() {
+        let root = tempfile::tempdir().unwrap();
+        let mut d = deps(root.path());
+        let (ready, mut running) = tokio::sync::mpsc::unbounded_channel();
+        let engine = InstalledMock { engine: MockEngine::new(Duration::ZERO), exit_at_seed: None,
+            wait_for_cancel: Some((7,ready)), text_only: false, expected_embeddings: Vec::new(), ran_seeds: Default::default() };
+        let runs = engine.ran_seeds.clone();
+        d.engines = Arc::new(Engines::bare().with_replaced(Entry {
+            id: engine.describe().id, engine: Arc::new(engine), own_sets: vec![MockEngine::set()],
+        }));
+        let series = |seed,count| recipe(json!({"model":"mock","prompt":"stop","width":64,"height":64,
+            "steps":2,"seed":seed,"batch_count":count,"batch_size":2}));
+        let first = submit(&d,series(7,3)).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5),running.recv()).await.unwrap().unwrap();
+        let next = submit(&d,series(50,1)).await.unwrap();
+        let stopped = tasks::stop(&d,&first.id,false).await.unwrap();
+        assert_eq!(stopped["stopped"]["waiting_cancelled"],2);
+        assert_eq!(stopped["units"][0]["status"],"running");
+        tasks::stop(&d,&first.id,true).await.unwrap();
+        assert!(finished(&d,&first).await.iter().all(|job| job["status"] == "cancelled"));
+        let other = finished(&d,&next).await;
+        assert_eq!(other[0]["result"]["works"].as_array().unwrap().len(),2);
+        assert_eq!(*runs.lock().unwrap(),[7,50]);
+    }
+
+    #[tokio::test]
+    async fn joint_batch_retry_keeps_the_saved_prefix_and_only_runs_the_suffix() {
+        let root = tempfile::tempdir().unwrap();
+        let (d,runs) = joint_deps(root.path(), Some(41));
+        let task = submit(&d, recipe(json!({"model":"mock","prompt":"partial","width":64,"height":64,"steps":2,
+            "seed":41,"batch_size":3}))).await.unwrap();
+        assert_eq!(finished(&d,&task).await[0]["status"],"error");
+        let first = works_of(&d,&task.id).await;
+        assert_eq!(first.len(),1);
+        let retry = tasks::retry(&d,&task.id).await.unwrap();
+        let job = d.jobs.wait(retry["units"][0]["job_id"].as_str().unwrap(),30).await.unwrap();
+        assert_eq!(job["status"],"done","{job}");
+        assert_eq!(job["result"]["works"][0],first[0]);
+        assert_eq!(job["result"]["seeds"],json!([41,42,43]));
+        assert_eq!(*runs.lock().unwrap(),[41,42]);
+        assert_eq!(works_of(&d,&task.id).await.len(),3);
+    }
+
+    #[tokio::test]
+    async fn joint_batches_require_support_and_limit_the_product_not_just_the_count() {
+        let root = tempfile::tempdir().unwrap();
+        let plain = deps(root.path());
+        let (joint,_) = joint_deps(root.path(), None);
+        for (d,count,size) in [(&plain,1,2),(&joint,1,0),(&joint,1,9),(&joint,9,8)] {
+            assert!(submit(d,recipe(json!({"model":"mock","prompt":"bad","width":64,"height":64,
+                "steps":2,"batch_count":count,"batch_size":size}))).await.is_err());
+        }
+        let r = recipe(json!({"model":"mock","prompt":"random","batch_count":8,"batch_size":8,"seed_mode":"random"}));
+        let seeds = r.seed_groups(42,8);
+        assert_eq!(seeds.iter().flatten().collect::<std::collections::HashSet<_>>().len(),64);
+        assert_eq!(seeds,recipe(serde_json::to_value(r).unwrap()).seed_groups(42,8));
+    }
+
     const ENGINE_EXIT_CHILD: &str = "ART_TEST_ENGINE_EXIT_CHILD";
 
     struct InstalledMock {
@@ -682,6 +936,19 @@ mod tests {
     }
 
     impl InstalledMock {
+        fn wait_for_stop(&self, request: &Request, cancel: &CancelFlag) -> Result<(), EngineError> {
+            if let Some((_, ready)) = self.wait_for_cancel.as_ref().filter(|(seed, _)| *seed == request.seed) {
+                ready.send(()).unwrap();
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                while !cancel.abandoned() {
+                    assert!(std::time::Instant::now() < deadline, "the test did not cancel the stage");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                return Err(EngineError::Cancelled);
+            }
+            Ok(())
+        }
+
         fn synthetic_request(&self, request: &Request) -> Request {
             assert_eq!(request.embeddings, self.expected_embeddings);
             let mut request = request.clone();
@@ -724,15 +991,7 @@ mod tests {
 
         fn run(&self, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Output, EngineError> {
             self.ran_seeds.lock().unwrap().push(request.seed);
-            if let Some((_, ready)) = self.wait_for_cancel.as_ref().filter(|(seed, _)| *seed == request.seed) {
-                ready.send(()).unwrap();
-                let deadline = std::time::Instant::now() + Duration::from_secs(10);
-                while !cancel.abandoned() {
-                    assert!(std::time::Instant::now() < deadline, "the test did not cancel the stage");
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                return Err(EngineError::Cancelled);
-            }
+            self.wait_for_stop(request, cancel)?;
             if self.exit_at_seed == Some(request.seed) {
                 let mut child = std::process::Command::new(std::env::current_exe().unwrap());
                 child.args(["--exact", "create::tests::exiting_engine_process", "--ignored"]).env(ENGINE_EXIT_CHILD, "1");
@@ -744,6 +1003,22 @@ mod tests {
                 return Err(EngineError::Backend { code: jobs::ENGINE_PROCESS_EXITED.into(), detail: output.status.to_string() });
             }
             self.engine.run(&self.synthetic_request(request), cancel, sink)
+        }
+
+        fn supports_batch(&self, request: &Request) -> bool {
+            request.operation == art_engine_api::Operation::Create
+        }
+
+        fn run_batch(&self, request: &Request, seeds: &[u64], cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Vec<Output>, EngineError> {
+            art_engine_api::validate_batch(request, seeds)?;
+            self.ran_seeds.lock().unwrap().push(request.seed);
+            self.wait_for_stop(request, cancel)?;
+            let count = if self.exit_at_seed == Some(request.seed) { 1 } else { seeds.len() };
+            Ok(seeds.iter().take(count).enumerate().map(|(index, &seed)| {
+                let image = Pixels::filled(request.width, request.height, 3, index as u8);
+                sink.preview_batch(index as u32, image.clone());
+                Output { image, seed, timings: Default::default(), settings: Default::default(), peak_vram_bytes: None, peak_source: None }
+            }).collect())
         }
 
         fn run_build(&self, _output: &Output) -> Option<String> {
@@ -952,6 +1227,8 @@ mod tests {
             ));
 
             let mut sink = UnitSink {
+                batch_size: 1,
+                offset: 0,
                 progress: Arc::new(|_| {}),
                 slot: Arc::new(preview::Slot::default()),
                 stage: None,

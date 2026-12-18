@@ -13,7 +13,7 @@ fn recipe_properties() -> Value {
         "template": { "type": "string", "description": "the positive prompt as typed, from work_get. When either template is given, prompt and negative are final: neither is expanded or styled again. Pass the templates back with the rest of a work's recipe to repeat the picture" },
         "negative_template": { "type": "string", "description": "the Avoid text as typed, from work_get. An empty string means Avoid was left blank. This can be given without template; prompt and negative are still final" },
         "styles": { "type": "array", "items": { "type": "string" }, "description": "ids of styles (styles_list) put around the prompt and its negative part when the pictures are queued, the first innermost; their settings fill what is not given" },
-        "variants": { "type": "string", "enum": ["random", "all"], "description": "random (default) writes each picture's text from its seed; all takes the first count ways the prompt can be written, in order (prompt_variants counts them)" },
+        "variants": { "type": "string", "enum": ["random", "all"], "description": "random (default) writes each pass's text from its first seed; all takes the first count ways the prompt can be written, in order (prompt_variants counts them)" },
         "negative": { "type": "string", "description": "what it must not show; only for a model whose caps say negative_prompt" },
         "operation": { "type": "string", "enum": ["create", "refine", "fill", "edit", "upscale", "extend"], "default": "create", "description": "create makes a picture from the prompt; the others change a source picture: refine redraws it by strength, fill redraws what the mask covers, edit changes it by prompt, upscale enlarges it, extend adds new edges around it" },
         "source_work": { "type": "string", "description": "the work to start from (works_list): every operation but create needs source_work or source_input" },
@@ -33,8 +33,11 @@ fn recipe_properties() -> Value {
         "height": { "type": "integer" },
         "steps": { "type": "integer", "minimum": 1 },
         "seed": { "type": "integer", "minimum": 0, "description": "absent asks for a new one; the pictures of one task take the seeds that follow it" },
-        "count": { "type": "integer", "minimum": 1, "maximum": 64, "description": "how many pictures, 1 by default" },
+        "count": { "type": "integer", "minimum": 1, "maximum": 64, "description": "how many serial passes, 1 by default; alias of batch_count" },
     });
+    properties["batch_count"] = json!({"type":"integer","minimum":1,"maximum":64,"description":"Serial groups, alias for count; never supply both. batch_count × batch_size must not exceed 64."});
+    properties["batch_size"] = json!({"type":"integer","minimum":1,"maximum":8,"description":"Images per joint engine pass; requires batch support. No serial fallback."});
+    properties["seed_mode"] = json!({"type":"string","enum":["random","up","locked"],"description":"Distinct reproducible draws, consecutive seeds, or one seed repeated across the series."});
     properties["loopback_count"] = json!({ "type": "integer", "minimum": 1, "maximum": 64, "description": "number of serial stages, 1 by default. More than 1 needs count 1 and a refine or edit of a source picture; each stage uses the preceding finished work as its source" });
     properties["guidance"] = json!({ "type": "number" });
     properties["sampler"] = json!({ "type": "string" });
@@ -187,7 +190,7 @@ fn vision_text_field() -> Value {
 fn recipe(args: &Value) -> Result<Value, String> {
     let mut recipe = Map::new();
     recipe.insert("model".into(), json!(text(args, "model")?));
-    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "loopback_count", "guidance", "sampler", "scheduler", "variants", "template", "negative_template"] {
+    for key in ["prompt", "negative", "operation", "width", "height", "steps", "seed", "count", "batch_count", "batch_size", "seed_mode", "loopback_count", "guidance", "sampler", "scheduler", "variants", "template", "negative_template"] {
         if let Some(value) = args.get(key).filter(|value| !value.is_null()) {
             recipe.insert(key.into(), value.clone());
         }

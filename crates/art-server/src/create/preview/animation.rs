@@ -138,6 +138,7 @@ mod tests {
         RawFrame {
             info: super::super::FrameInfo {
                 number,
+                batch_index: None,
                 width: 32,
                 height: 16,
             },
@@ -192,7 +193,7 @@ mod tests {
             let mut ingest = std::time::Duration::ZERO;
             for _ in 0..10 {
                 let slot = super::super::Slot::default();
-                if record { slot.record((256 << 20) / 10); }
+                if record { slot.record(0, (256 << 20) / 10); }
                 for image in &frames {
                     let image = image.clone();
                     let start = Instant::now();
@@ -200,7 +201,7 @@ mod tests {
                     ingest += start.elapsed();
                 }
                 let mut retained = slot.retained.lock().unwrap();
-                clips.extend(retained.recording.take());
+                clips.extend(retained.recordings.remove(&0));
             }
             eprintln!("record={record}, {} steps x10, ingest {ingest:?}, per step {:?}", frames.len(), ingest / (10 * frames.len() as u32));
             let mut encode = std::time::Duration::ZERO;

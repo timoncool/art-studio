@@ -1163,10 +1163,10 @@ impl Engines {
         let (peak, phases) = watch.map(|watch| watch.finish(others.unwrap_or(0))).unzip();
         if let Ok(outputs) = outputs.as_mut() {
             for output in outputs.iter_mut() {
-            if let (None, Some(peak)) = (output.peak_vram_bytes, peak.as_ref()) {
-                output.peak_vram_bytes = Some(peak.ours);
-                output.peak_source = Some(peak.source);
-            }
+                if let (None, Some(peak)) = (output.peak_vram_bytes, peak.as_ref()) {
+                    output.peak_vram_bytes = Some(peak.ours);
+                    output.peak_source = Some(peak.source);
+                }
             }
         }
         // A joint pass must not train the single-image timing and memory predictor.

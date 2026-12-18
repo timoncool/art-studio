@@ -10,7 +10,7 @@ const RECIPE_RECORD_BYTES = 256 * 1024;
 
 type SavedPngRecipe = Pick<Recipe,
   "model" | "negative" | "width" | "height" | "steps" | "seed" | "guidance" |
-  "sampler" | "scheduler" | "count" | "variants" | "template"
+  "sampler" | "scheduler" | "count" | "batch_count" | "batch_size" | "seed_mode" | "variants" | "template"
 > & { prompt: string; operation?: "create" };
 
 type InvalidReason = "prefix_limit" | "truncated" | "compressed" | "invalid_record" |
@@ -38,6 +38,9 @@ const recipeFields = {
   height: isPositiveU32,
   steps: isPositiveU32,
   count: isPositiveU32,
+  batch_count: isPositiveU32,
+  batch_size: value => isUnsigned(value) && value >= 1 && value <= 8,
+  seed_mode: value => value === "random" || value === "locked" || value === "up",
   seed: isUnsigned,
   guidance: (value) => typeof value === "number" && Number.isFinite(value),
   sampler: isText,

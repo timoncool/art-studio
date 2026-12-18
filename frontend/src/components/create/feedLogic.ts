@@ -1,3 +1,4 @@
+import { singlePicture } from "./batch";
 import type { Recipe, Size, Work, WorkSummary } from "../../lib/art";
 import { pickKey } from "../../lib/keyStore";
 import type { KeyLike } from "../../lib/shortcuts";
@@ -266,14 +267,14 @@ export function stepsOf(work: string, lineage: Record<string, Lineage>): { steps
 
 /** The recipe that makes the step again: its own seed, one picture. */
 export function repeatRecipe(work: Work): Recipe {
-  const recipe = { ...work.recipe, count: 1 };
+  const recipe = singlePicture(work.recipe);
   if ("kind" in recipe && recipe.kind === "region_edit") delete recipe.seed;
   else recipe.seed = work.origin.seed;
   return recipe;
 }
 
 /** The recipe of a similar picture: the same prompt and settings, a new seed. */
-export const similarRecipe = (work: Work): Recipe => ({ ...work.recipe, seed: undefined, count: 1 });
+export const similarRecipe = (work: Work): Recipe => ({ ...singlePicture(work.recipe), seed: undefined });
 
 export const sizeOfWork = (work: Work): Size => ({ width: work.width, height: work.height });
 

@@ -101,8 +101,12 @@ pub(crate) struct Recipe {
     pub(crate) sampler: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) scheduler: Option<String>,
-    #[serde(default = "one", skip_serializing_if = "is_one")]
+    #[serde(default = "one", alias = "batch_count", skip_serializing_if = "is_one")]
     pub(crate) count: u32,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub(crate) batch_size: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) seed_mode: Option<SeedMode>,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub(crate) loopback_count: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -138,7 +142,33 @@ pub(crate) struct Recipe {
     pub(crate) negative_template: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SeedMode { Random, Up, Locked }
+
 impl Recipe {
+    /// Random draws are reproducible from the stored series seed, including in a queue export.
+    pub(super) fn seed_groups(&self, first: u64, count: u32) -> Vec<Vec<u64>> {
+        use sha2::{Digest, Sha256};
+        let mut used = std::collections::HashSet::new();
+        let mut counter = 0u64;
+        (0..count).map(|group| (0..self.batch_size).map(|slot| {
+            let index = group * self.batch_size + slot;
+            match self.seed_mode {
+                Some(SeedMode::Locked) => first,
+                Some(SeedMode::Random) => loop {
+                    let seed = if counter == 0 { first } else {
+                        let digest = Sha256::new().chain_update(first.to_le_bytes()).chain_update(counter.to_le_bytes()).finalize();
+                        u64::from_le_bytes(digest[..8].try_into().unwrap()) % SEED_SPACE
+                    };
+                    counter += 1;
+                    if used.insert(seed) { break seed; }
+                },
+                _ => seed_of(first, index),
+            }
+        }).collect()).collect()
+    }
+
     /// Either template marks both prompts as final for exact repetition.
     pub(super) fn has_final_text(&self) -> bool {
         self.template.is_some() || self.negative_template.is_some()
@@ -441,12 +471,22 @@ pub(crate) fn prepare_canvas_request(deps: &Deps, model_id: &str, request: &mut 
 /// Checks a recipe against its model and fills what it left out.
 pub(crate) fn prepare(recipe: Recipe, library: &Library, engines: &Engines, assets: &Assets) -> Result<Prepared, CreateError> {
     let model = models::resolve(engines, &recipe.model).ok_or_else(|| CreateError::UnknownModel(recipe.model.clone()))?;
-    prepare_for(recipe, model, library, assets)
+    let prepared = prepare_for(recipe, model, library, assets)?;
+    if prepared.recipe.batch_size > 1 && !engines.supports_batch(&prepared.model.model.engine, &planned(&prepared)) {
+        return Err(CreateError::Engine(EngineError::Unsupported { family: prepared.model.family.id.clone(), feature: "batch_size".into() }));
+    }
+    Ok(prepared)
 }
 
 fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &Assets) -> Result<Prepared, CreateError> {
     let family = &model.family;
-    if !(1..=MAX_COUNT).contains(&recipe.count) || !(1..=MAX_COUNT).contains(&recipe.loopback_count) {
+    if !(1..=8).contains(&recipe.batch_size) {
+        return Err(bad("batch_size", "expected 1 to 8 images in one pass"));
+    }
+    if recipe.batch_size > 1 && (recipe.operation != Op::Create || recipe.loopback_count > 1) {
+        return Err(bad("batch_size", "a joint pass requires text-to-image"));
+    }
+    if recipe.count > MAX_COUNT / recipe.batch_size || !(1..=MAX_COUNT).contains(&recipe.count) || !(1..=MAX_COUNT).contains(&recipe.loopback_count) {
         return Err(CreateError::BadCount);
     }
     if recipe.loopback_count > 1 {

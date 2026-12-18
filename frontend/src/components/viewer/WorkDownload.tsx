@@ -15,23 +15,25 @@ export default function WorkDownload({ id, task }: { id: string; task?: string |
   const [open, setOpen] = useState(false);
   const [withParams, setWithParams] = useState(true);
   const [quality, setQuality] = useState(95);
-  const [animation, setAnimation] = useState<"apng" | "gif" | null>(null);
+  const [recording, setRecording] = useState<{ id: string; format: "apng" | "gif" } | null>(null);
+  const animation = recording?.id === id ? recording.format : null;
   useLayoutEffect(() => {
-    setAnimation(null);
     if (!open) return;
     const controller = new AbortController();
     void fetch(art.progressUrl(id), { method: "HEAD", signal: controller.signal }).then(res => {
-      if (res.ok && !controller.signal.aborted) setAnimation(res.headers.get("content-type") === "image/apng" ? "apng" : "gif");
+      if (res.ok && !controller.signal.aborted) setRecording({ id, format: res.headers.get("content-type") === "image/apng" ? "apng" : "gif" });
     }).catch(() => {});
     return () => controller.abort();
   }, [id, open]);
-  const [grid, setGrid] = useState(false);
+  const [gridTask, setGridTask] = useState<string | null>(null);
   useLayoutEffect(() => {
     if (!open || !task) return;
     let live = true;
-    void art.works({task,limit:2}).then(page => { if (live) setGrid(page.works.length > 1); }).catch(() => { if (live) setGrid(false); });
-    return () => {live = false;};
-  }, [open,task]);
+    void art.works({ task, limit: 2 }).then(page => {
+      if (live) setGridTask(page.works.length > 1 ? task : null);
+    }).catch(() => { if (live) setGridTask(null); });
+    return () => { live = false; };
+  }, [open, task]);
   const label = t("viewer.download");
 
   useEscapeLayer(() => {
@@ -57,6 +59,8 @@ export default function WorkDownload({ id, task }: { id: string; task?: string |
         aria-controls={open ? chooserId : undefined}
         onClick={() => {
           setWithParams(true);
+          setRecording(null);
+          setGridTask(null);
           setOpen(!open);
         }}
       >
@@ -102,7 +106,7 @@ export default function WorkDownload({ id, task }: { id: string; task?: string |
               <a key={ext} className="rounded-md px-2 py-1 hover:bg-surface-2"
                 href={art.progressUrl(id) + "." + ext} download={"steps-" + id + "." + ext}>{ext.toUpperCase()}</a>)}
           </div>}
-          {grid && <a className="rounded-md px-2.5 py-2 text-center text-sm hover:bg-surface-2"
+          {task && gridTask === task && <a className="rounded-md px-2.5 py-2 text-center text-sm hover:bg-surface-2"
             href={art.gridDownloadUrl(id)} download="batch.png">{t("media.grid")}</a>}
         </div>
       )}

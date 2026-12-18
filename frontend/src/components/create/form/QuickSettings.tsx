@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Box, ChevronDown } from "lucide-react";
 import { ASPECTS, type ModelCard, type Size } from "../../../lib/art";
-import { MAX_COUNT } from "../createLogic";
+import { useBatch } from "./useBatch";
 import { useCreate } from "../createStore";
 import { chooseAspect, chooseBudget } from "./actions";
 import { accepts, budgetsFor, canonicalSizes, size2k, sizeAt } from "./size";
@@ -31,7 +31,7 @@ export default function QuickSettings({ model, hidden }: { model?: ModelCard; hi
   const { t } = useTranslation();
   const models = useCreate(s => s.models);
   const aspect = useCreate(s => s.aspect);
-  const count = useCreate(s => s.count);
+  const { count, size, maxCount } = useBatch();
   const set = useCreate(s => s.set);
   const custom = useKept(s => s.aspects);
   const ratios = [...new Set([...(model ? canonicalSizes(model).map(item => item.aspect) : ASPECTS), ...custom.map(item => item.ratio), aspect])];
@@ -42,8 +42,8 @@ export default function QuickSettings({ model, hidden }: { model?: ModelCard; hi
       <Choice model label={t("create.chooseModel")} value={model?.id ?? ""} items={choices} change={modelId => set({ modelId })} />
       <Choice label={t("create.form.aspects")} value={aspect} items={ratios.map(id => ({ id, text: id }))} change={chooseAspect} />
       {model && <SizePicker model={model} />}
-      <Choice label={t("create.count")} value={String(count)}
-        items={Array.from({ length: MAX_COUNT }, (_, i) => ({ id: String(i+1), text: `×${i+1}` }))}
+      <Choice label={t("batching.count")} value={String(count)}
+        items={Array.from({ length: maxCount }, (_, i) => ({ id: String(i+1), text: size === 1 ? `×${i+1}` : `${i+1}×${size}` }))}
         change={value => set({ count: Number(value) })} />
     </div>
   );

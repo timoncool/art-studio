@@ -5,9 +5,40 @@ pub(super) fn unsupported(request: &Request) -> EngineError {
     EngineError::Unsupported { family: request.family.clone(), feature: "batch_size".into() }
 }
 
-// Fine-tune aliases need not identify the network. The native backend checks the loaded architecture.
+impl SdcppEngine {
+    /// The host checks its installation record or delegates the options probe to a separate process.
+    pub fn batch_probe(mut self, probe: BatchProbe) -> Self {
+        self.batch_probe = Some(probe);
+        self
+    }
+
+    pub(super) fn batch_available(&self) -> bool {
+        if let Some(library) = locked(&self.library).as_ref() {
+            return joint_batch_revision(&library.commit());
+        }
+        let Some(probe) = &self.batch_probe else { return false };
+        self.runtimes().iter().find(|r| Self::present(r)).is_some_and(|runtime| probe(runtime))
+    }
+
+    /// Only for the disposable worker. No model, callbacks or device enumeration.
+    pub fn probe_joint_batch(&self) -> Result<bool, EngineError> {
+        let runtimes = self.runtimes();
+        let Some(runtime) = runtimes.iter().find(|r| Self::present(r)) else { return Ok(false) };
+        let library = Library::load(&runtime.dir, &runtime.beside)?;
+        let commit = library.commit();
+        if !joint_batch_revision(&commit) || self.protocol.is_some_and(|resolve| resolve(&commit).is_none()) {
+            return Ok(false);
+        }
+        let options = Options::image(&library)?;
+        options.int("batch_size", 2)?;
+        options.string("batch_seeds", "7,95")?;
+        Ok(true)
+    }
+}
+
 pub(super) fn eligible(request: &Request, sampler: Option<&str>) -> bool {
-    request.operation == Operation::Create && request.source.is_none() && request.mask.is_none()
+    matches!(request.family.as_str(), "qwen-image-21" | "qwen-image-21-turbo" | "flux3-klein")
+        && request.operation == Operation::Create && request.source.is_none() && request.mask.is_none()
         && request.references.is_empty() && request.control.is_empty() && request.region_conditions.is_empty()
         && request.sketch_hint.is_none() && request.exact_colour.is_none() && request.upscale.is_none()
         && matches!(sampler, None | Some("euler" | "dpm++2m"))
@@ -99,7 +130,27 @@ mod tests {
     use super::*;
 
     fn request() -> Request {
-        Request::new("custom-sdxl", Operation::Create, "test", 2, 2, 4, 91)
+        Request::new("flux3-klein", Operation::Create, "test", 2, 2, 4, 91)
+    }
+
+    #[test]
+    fn joint_images_require_a_supported_family_and_runtime() {
+        use art_engine_api::Engine;
+        let mut request = request();
+        assert!(!SdcppEngine::new(Vec::new()).supports_batch(&request));
+        for family in ["qwen-image-21", "qwen-image-21-turbo", "flux3-klein"] {
+            request.family = family.into();
+            assert!(eligible(&request, Some("euler")));
+            assert!(eligible(&request, Some("dpm++2m")));
+            assert!(!eligible(&request, Some("euler_a")));
+        }
+        for family in ["sd1-5", "custom-sdxl", "krea2-turbo", "flux3-klein-base"] {
+            request.family = family.into();
+            assert!(!eligible(&request, Some("euler")));
+        }
+        assert!(!joint_batch_revision("a5bbabb"));
+        assert!(!joint_batch_revision("4d46e4a"));
+        assert!(joint_batch_revision(PINS[0]));
     }
 
     fn frame(index: usize) -> Pixels {

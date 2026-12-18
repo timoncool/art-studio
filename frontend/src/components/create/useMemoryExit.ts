@@ -1,3 +1,4 @@
+import { singlePicture } from "./batch";
 import { api } from "../../lib/api";
 import { art, type MemoryExit, type Recipe, type Size } from "../../lib/art";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
@@ -11,7 +12,7 @@ export type Again = { recipe: Recipe; size: Size };
 /** The failed picture of a task as a recipe of its own; null when the task carries no recipe to send. */
 export function againOf(task: TaskView | null, unit: UnitView | null): Again | null {
   if (!task?.recipe || !unit) return null;
-  return { recipe: { ...task.recipe, seed: unit.seed, count: 1 }, size: unit.size };
+  return { recipe: { ...singlePicture(task.recipe), seed: unit.seed }, size: unit.size };
 }
 
 /**

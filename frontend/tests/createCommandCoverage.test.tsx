@@ -105,7 +105,7 @@ describe("Create Settings commands", () => {
     act(() => useCreate.setState({ panelOpen: false }));
     const controls = host.querySelectorAll<HTMLSelectElement>(".cr-sum select");
     expect(controls).toHaveLength(4);
-    expect(controls[3].options).toHaveLength(16);
+    expect(controls[3].options).toHaveLength(64);
     for (const [index, value] of [[1, "16:9"], [3, "3"]] as const) {
       act(() => {
         controls[index].value = value;

@@ -1,3 +1,4 @@
+import { useBatch } from "./useBatch";
 import { useState, type ReactNode } from "react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -113,7 +114,7 @@ export function SeedRow({ onResize }: { onResize: () => void }) {
   const { t } = useTranslation();
   const seed = useCreate((s) => s.seed);
   const kept = useCreate((s) => s.seedMode);
-  const count = useCreate((s) => s.count);
+  const { total: count } = useBatch();
   const tasks = useCreate((s) => s.tasks);
   const shown = useCreate((s) => shownOf(s).unit);
   const setForm = useCreate((s) => s.setForm);
@@ -137,7 +138,7 @@ export function SeedRow({ onResize }: { onResize: () => void }) {
         <div className="cr-seg cr-wide-seg">
           {SEED_MODES.map((one) => (
             <button key={one} type="button" className={mode === one ? "on" : ""} aria-pressed={mode === one} aria-label={t(`create.form.seedMode.${one}`)} title={t(`create.form.seedHint.${one}`)} onClick={() => chooseSeedMode(one)}>
-              {one === "random" && <Dices size={14} />}{one === "locked" && <Lock size={14} />}{one === "up" ? "+1" : one === "down" ? "−1" : t(`create.form.seedMode.${one}`)}
+              {one === "random" && <Dices size={14} />}{one === "locked" && <Lock size={14} />}{one === "up" ? "+1" : t(`create.form.seedMode.${one}`)}
             </button>
           ))}
         </div>

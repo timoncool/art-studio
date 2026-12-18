@@ -36,9 +36,7 @@ pub(super) fn build(root: &Path) -> Vec<Entry> {
     listed(root)
 }
 
-/// The engines of `build` as the folders hold them now, without swapping back a build a rollback waits for: what
-/// a question about the engines asks while they may be running.
-pub(super) fn listed(root: &Path) -> Vec<Entry> {
+pub(super) fn sdcpp(root: &Path) -> art_engine_sdcpp::SdcppEngine {
     let own = match Settings::load(root) {
         Ok(settings) => settings.folders.get(art_engine_sdcpp::ENGINE_ID).map(|own| (own.backend, PathBuf::from(&own.dir))),
         Err(e) => {
@@ -46,6 +44,7 @@ pub(super) fn listed(root: &Path) -> Vec<Entry> {
             None
         }
     };
+    let local_dir = own.as_ref().map(|(_, dir)| dir.clone());
     let at = root.to_path_buf();
     // the catalogue in use lists an engine's builds in the order they are tried: the first whose library is on the
     // disk; a person's own folder comes first
@@ -61,11 +60,34 @@ pub(super) fn listed(root: &Path) -> Vec<Entry> {
     let home = root.to_path_buf();
     let recipes = move || catalogue_recipes(&home);
     let models_root = crate::app::models_root(root);
+    let data = root.to_path_buf();
+    let local_batch = std::sync::OnceLock::new();
+    art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).recipes(Arc::new(recipes))
+        .protocol_for(super::compat::protocol_for)
+        .preview_settings(Arc::new(move || super::selection::preview_settings(&models_root)))
+        .permits_recipe(|family, commit| permits_recipe(crate::families::doc(), family, commit))
+        .batch_probe(Arc::new(move |runtime| {
+            if Some(&runtime.dir) == local_dir.as_ref() {
+                // A change of the user's engine folder takes effect at the next restart.
+                return *local_batch.get_or_init(|| super::runtime::probe_joint_batch(&data));
+            }
+            let Ok(settings) = Settings::load(&data) else { return false };
+            let catalogue = crate::families::current();
+            catalogue.builds.iter()
+                .filter(|build| build.engine == art_engine_sdcpp::ENGINE_ID && build.backend == runtime.backend)
+                .filter(|build| builds::runtime_installation(catalogue.doc, &crate::families::platform(), build, &data, &settings)
+                    .is_ok_and(|(dir, _)| dir == runtime.dir))
+                .filter_map(|build| builds::installed_commit(&data, build.component, &settings))
+                .any(|commit| art_engine_sdcpp::joint_batch_revision(&commit) && super::compat::is_accepted(&commit))
+        }))
+}
+
+/// The engines of `build` as the folders hold them now, without swapping back a build a rollback waits for: what
+/// a question about the engines asks while they may be running.
+pub(super) fn listed(root: &Path) -> Vec<Entry> {
     let mut all = vec![Entry {
         id: art_engine_sdcpp::ENGINE_ID.to_string(),
-        engine: super::runtime::wrap(root, Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).recipes(Arc::new(recipes)).protocol_for(super::compat::protocol_for)
-            .preview_settings(Arc::new(move || super::selection::preview_settings(&models_root)))
-            .permits_recipe(|family, commit| permits_recipe(crate::families::doc(), family, commit)))),
+        engine: super::runtime::wrap(root, Arc::new(sdcpp(root))),
         own_sets: Vec::new(),
     }];
     if test_engine_wanted() {
@@ -127,7 +149,7 @@ fn permits_recipe(doc: &Doc, family: &str, commit: &str) -> bool {
     };
     let Some(engine) = doc.engines.get(id) else { return false };
     let mut matches = engine.releases.iter().enumerate().filter(|(_, release)| commit.starts_with(&release.version));
-    let Some((index, release)) = matches.next() else { return recipe.min_release.is_none() && art_engine_sdcpp::PINS.iter().any(|pin| commit.starts_with(pin)) };
+    let Some((index, release)) = matches.next() else { return recipe.min_release.is_none() && art_engine_sdcpp::pinned_protocol(commit).is_some() };
     if matches.next().is_some() || release.withdrawn || !builds::protocols(id).contains(&release.protocol.as_str()) {
         return false;
     }
@@ -208,6 +230,44 @@ mod tests {
         }
     }
 
+
+    #[test]
+    fn the_selected_local_cuda13_runtime_gates_joint_pictures_without_loading_weights() {
+        use art_engine_api::{Operation, Request};
+        let root = tempfile::tempdir().unwrap();
+        let local = root.path().join("my-cuda13");
+        std::fs::create_dir(&local).unwrap();
+        for name in ["stable-diffusion.dll", "libstable-diffusion.dylib", "libstable-diffusion.so"] {
+            std::fs::write(local.join(name), b"").unwrap();
+        }
+        let mut settings = Settings::default();
+        settings.folders.insert(art_engine_sdcpp::ENGINE_ID.into(), builds::OwnFolder {
+            backend: BackendId::Cuda13,
+            dir: local.display().to_string(),
+        });
+        settings.save(root.path()).unwrap();
+        for supported in [false, true] {
+            let expected = local.clone();
+            let engine = sdcpp(root.path()).batch_probe(Arc::new(move |runtime| {
+                assert_eq!(runtime.dir, expected);
+                assert_eq!(runtime.backend, BackendId::Cuda13);
+                supported
+            }));
+            for id in ["flux3-klein", "qwen-image-21", "qwen-image-21-turbo"] {
+                let mut request = Request::new(id, Operation::Create, "a cabin", 1024, 1024, 16, 19);
+                assert_eq!(engine.supports_batch(&request), supported, "{id}");
+                request.sampler = Some("dpm++2m".into());
+                assert_eq!(engine.supports_batch(&request), supported);
+                request.sampler = Some("euler_a".into());
+                assert!(!engine.supports_batch(&request));
+                request.sampler = Some("euler".into());
+                request.operation = Operation::Edit;
+                assert!(!engine.supports_batch(&request));
+            }
+            let other = Request::new("krea2-turbo", Operation::Create, "a cabin", 1024, 1024, 8, 19);
+            assert!(!engine.supports_batch(&other));
+        }
+    }
 
     #[test]
     fn a_build_computes_on_a_card_once_its_library_is_on_disk() {

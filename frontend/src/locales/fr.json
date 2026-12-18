@@ -1,4 +1,13 @@
 {
+  "batching": {
+    "progress": "Lot {{index}}/{{count}} × {{size}}",
+    "count": "Lots",
+    "size": "Images par lot",
+    "total": "Total : {{total}}",
+    "hint": "La génération parallèle exige un modèle texte-image Qwen Image 2.1 / FLUX.3 Klein local avec Euler ou DPM++ 2M. Maximum de 64 images par série.",
+    "open": "Ouvrir l’image {{index}}",
+    "show": "Afficher le lot"
+  },
   "semanticReview": {
     "invalidTag": "Lettres, chiffres, espaces, traits d’union et tirets bas uniquement. 80 octets maximum.",
     "title": "Analyse locale des images",
@@ -1347,8 +1356,8 @@
       },
       "seedHint": {
         "random": "Chaque image reçoit une nouvelle graine",
-        "locked": "Chaque lot part de la même graine",
-        "up": "Après chaque lot, la graine augmente du nombre d'images",
+        "locked": "Utiliser la même graine pour toute la série",
+        "up": "Augmenter la graine de un à chaque image, tous lots confondus",
         "down": "Après chaque lot, la graine diminue du nombre d'images"
       },
       "seedNext": "Lot suivant : {{seeds}}",
@@ -1407,7 +1416,7 @@
         "guidance": "À quel point l'image suit la demande : plus bas, plus libre ; plus haut, plus strict. La valeur du modèle est {{value}}.",
         "sampler": "La méthode de chaque étape. Celle du modèle est {{name}} ; une autre change l'image avec la même graine.",
         "scheduler": "Comment le bruit est réparti entre les étapes. Une autre planification change l'image avec la même graine et les mêmes étapes.",
-        "seed": "Le nombre dont part une image : la même graine et les mêmes réglages donnent la même image. Un lot de 4 prend 4 graines à la suite.",
+        "seed": "La graine détermine le bruit initial. Aléatoire en tire une par image, +1 l’incrémente et le verrou la fixe.",
         "seedRecent": "Graines de vos dernières images, jusqu'à {{max}}. Un clic verrouille cette graine.",
         "advanced": "Réglages de la famille de ce modèle au-delà des réglages habituels. Chacun démarre sur la valeur de la famille ; un point marque un changement.",
         "presets": "Garde le modèle, la taille, le nombre, les réglages et le mode de graine sous un nom (60 caractères au plus). La demande, seulement si vous la cochez."

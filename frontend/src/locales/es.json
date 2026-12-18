@@ -1,4 +1,13 @@
 {
+  "batching": {
+    "progress": "Lote {{index}}/{{count}} × {{size}}",
+    "count": "Número de lotes",
+    "size": "Por lote",
+    "total": "Imágenes: {{total}}",
+    "hint": "La generación en paralelo requiere Qwen Image 2.1 / FLUX.3 Klein local de texto a imagen con Euler o DPM++ 2M. Máximo 64 imágenes por serie.",
+    "open": "Abrir imagen {{index}}",
+    "show": "Mostrar lote"
+  },
   "semanticReview": {
     "invalidTag": "Solo letras, números, espacios, guiones y guiones bajos. Hasta 80 bytes.",
     "title": "Análisis local de imágenes",
@@ -1347,8 +1356,8 @@
       },
       "seedHint": {
         "random": "Cada imagen recibe una semilla nueva",
-        "locked": "Cada lote empieza con la misma semilla",
-        "up": "Tras cada lote la semilla sube tantas unidades como imágenes",
+        "locked": "Usar la misma semilla en toda la serie",
+        "up": "Aumentar la semilla en uno con cada imagen de todos los lotes",
         "down": "Tras cada lote la semilla baja tantas unidades como imágenes"
       },
       "seedNext": "Siguiente lote: {{seeds}}",
@@ -1407,7 +1416,7 @@
         "guidance": "Cuánto sigue la imagen a la petición: más bajo es más libre, más alto es más estricto. El valor del modelo es {{value}}.",
         "sampler": "El método de cada paso. El del modelo es {{name}}; otro cambia la imagen con la misma semilla.",
         "scheduler": "Cómo se reparte el ruido entre los pasos. Otra planificación cambia la imagen con la misma semilla y los mismos pasos.",
-        "seed": "El número del que parte una imagen: la misma semilla y los mismos ajustes dan la misma imagen. Un lote de 4 usa 4 semillas seguidas.",
+        "seed": "La semilla determina el ruido inicial. Aleatorio usa una semilla por imagen, +1 la incrementa y Bloquear mantiene una sola.",
         "seedRecent": "Semillas de tus últimas imágenes, hasta {{max}}. Un clic bloquea esa semilla.",
         "advanced": "Ajustes de la familia de este modelo más allá de los habituales. Cada uno empieza en el valor de la familia; un punto marca un cambio.",
         "presets": "Guarda el modelo, el tamaño, la cantidad, los ajustes y el modo de semilla con un nombre de hasta 60 caracteres. La petición, solo si lo marcas."

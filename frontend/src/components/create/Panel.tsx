@@ -1,7 +1,7 @@
 import PanelResize from "./PanelResize";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronRight, Minus, PanelRightClose, PanelRightDashed, PictureInPicture2, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, PanelRightClose, PanelRightDashed, PictureInPicture2 } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { ModelCover } from "./ModelList";
 import { useFloatable } from "../../lib/useFloatable";
@@ -12,6 +12,7 @@ import { useStyle } from "./sections/style/store";
 import ModelFit from "./ModelFit";
 import ModelPicker from "./ModelPicker";
 import { MAX_COUNT } from "./createLogic";
+import { useBatch } from "./form/useBatch";
 import { basePlanForLaunch, useCreate } from "./createStore";
 import { ModelNeeds } from "./LaunchParts";
 import { followLaunches, setLoop } from "./form/actions";
@@ -118,7 +119,8 @@ function SectionRow({ section, model }: { section: Section; model: ModelCard | u
 export default function Panel({ model, open, install }: { model: ModelCard | undefined; open: boolean; install: ModelInstall }) {
   const { t } = useTranslation();
   const models = useCreate((s) => s.models);
-  const count = useCreate((s) => s.count);
+  const { count, size: batchSize, limit, total, maxCount } = useBatch();
+  const setForm = useCreate(s => s.setForm);
   const mode = useCreate((s) => s.mode);
   const plan = useCreate(basePlanForLaunch);
   const gridOn = useGrid((s) => s.on);
@@ -207,14 +209,22 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
               <div className="cr-label gr-label">{t("create.size")}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
               {model && <SizePicker model={model} />}
             </div>
-            <div>
-              <div className="cr-label">{t("create.count")}</div>
-              <div className="cr-stepper mono">
-                <button type="button" aria-label={t("create.fewer")} disabled={count <= 1} onClick={() => set({ count: count - 1 })}><Minus size={15} /></button>
-                <span>{count}</span>
-                <button type="button" aria-label={t("create.oneMore")} disabled={count >= MAX_COUNT} onClick={() => set({ count: Math.min(MAX_COUNT, count + 1) })}><Plus size={15} /></button>
-              </div>
-            </div>
+            <output className="cr-batch-total mono">{t("batching.total", { total })}</output>
+          </div>
+          <div className="cr-batch-fields" title={t("batching.hint")}>
+            <label>
+              <span className="cr-label">{t("batching.count")}</span>
+              <select className="cr-input mono" value={count} onChange={e => set({ count: Number(e.currentTarget.value) })}>
+                {Array.from({ length: maxCount }, (_, i) => <option key={i}>{i + 1}</option>)}
+              </select>
+            </label>
+            <label>
+              <span className="cr-label">{t("batching.size")}</span>
+              <select className="cr-input mono" value={batchSize} disabled={limit <= 1} aria-description={t("batching.hint")}
+                onChange={e => setForm({ batchSize: Number(e.currentTarget.value) })}>
+                {Array.from({ length: limit }, (_, i) => <option key={i} disabled={(i + 1) * count > MAX_COUNT}>{i + 1}</option>)}
+              </select>
+            </label>
           </div>
           {model && <SizeMenu model={model} open={sizesOpen} toggle={() => setSizesOpen(!sizesOpen)} />}
         </div>

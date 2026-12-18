@@ -1,3 +1,4 @@
+import { singlePicture } from "../../batch";
 import type { ParseKeys } from "i18next";
 import type { ModelCard, ParamSpec, Recipe } from "../../../../lib/art";
 import { MOST_AXES, MOST_CELLS, MOST_VALUES, parseLines, parseNumbers, rangeValues, type GridAxis } from "../../../../lib/grids";
@@ -201,7 +202,7 @@ export function axesOf(drafts: Draft[], fields: Field[], prompt: string): { axes
 
 /** The base every cell starts from: the form's recipe, one picture, no prompt variants. */
 export function baseOf(recipe: Recipe): Recipe {
-  const base: Recipe = { ...recipe, count: 1 };
+  const base = singlePicture(recipe);
   delete base.variants;
   return base;
 }

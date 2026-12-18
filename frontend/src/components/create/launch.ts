@@ -1,3 +1,4 @@
+import { singlePicture } from "./batch";
 import type { ParseKeys } from "i18next";
 import type { MemoryExit, ModelCard, Operation, PromptStyle, Recipe, Sides, Size, Work } from "../../lib/art";
 import { typedOf, type Mode } from "./createLogic";
@@ -307,7 +308,7 @@ function perPicture(task: TaskView, unit: UnitView | undefined): number | null {
 /** Seconds until the task's last picture: the service's own count when it sends one, else the pace measured here, else the plan. */
 export function leftOf(task: TaskView, now: number): number | null {
   const running = task.units.find((unit) => unit.status === "running");
-  const waiting = task.units.filter((unit) => unit.status === "queued").length;
+  const waiting = task.units.filter((unit) => unit.status === "queued" && !unit.batchIndex).length;
   const each = perPicture(task, running ?? task.units.find((unit) => unit.pace != null));
   let own = 0;
   // the caller's clock ticks once a second and may be behind the moment an event came
@@ -344,7 +345,10 @@ export function stageKey(stage: string | null): ParseKeys {
 export function progressLine(task: TaskView, unit: UnitView, now: number, decimal: (value: number) => string, includeEstimate = true): Words[] {
   if (unit.status === "queued") return [unit.position ? { key: "create.queued", values: { position: unit.position } } : { key: "create.waiting" }];
   const parts: Words[] = [];
-  if (task.units.length > 1) parts.push({ key: "create.launch.picture", values: { index: unit.index + 1, total: task.units.length } });
+  if (unit.batchSize) parts.push({ key: "batching.progress", values: {
+    index: Math.floor(unit.index / unit.batchSize) + 1, count: Math.ceil(task.units.length / unit.batchSize), size: unit.batchSize,
+  } });
+  else if (task.units.length > 1) parts.push({ key: "create.launch.picture", values: { index: unit.index + 1, total: task.units.length } });
   if (unit.stage === "sampling" && unit.steps > 0) {
     parts.push({ key: "create.launch.stepOf", values: { step: unit.step, steps: unit.steps } });
     if (unit.pace != null) parts.push({ key: "create.launch.pace", values: { value: decimal(unit.pace) } });
@@ -376,12 +380,15 @@ export function headerStatus(tasks: TaskView[], now: number): HeaderStatus | nul
   const unit = task?.units.find((one) => one.status === "running") ?? task?.units.find(working);
   if (!task || !unit) return null;
   const words: Words[] = [{ key: task.operation in BUSY_KEYS ? BUSY_KEYS[task.operation as Operation] : "create.launch.working" }];
-  if (task.units.length > 1) words.push({ key: "create.launch.pictureOf", values: { index: unit.index + 1, total: task.units.length } });
+  if (unit.batchSize) words.push({ key: "batching.progress", values: {
+    index: Math.floor(unit.index / unit.batchSize) + 1, count: Math.ceil(task.units.length / unit.batchSize), size: unit.batchSize,
+  } });
+  else if (task.units.length > 1) words.push({ key: "create.launch.pictureOf", values: { index: unit.index + 1, total: task.units.length } });
   if (unit.status === "queued") words.push(unit.position ? { key: "create.queued", values: { position: unit.position } } : { key: "create.waiting" });
   else if (unit.stage === "sampling" && unit.steps > 0) words.push({ key: "create.launch.stepOfLong", values: { step: unit.step, steps: unit.steps } });
   else words.push({ key: stageKey(unit.stage) });
   const done = task.units.filter((one) => one.status === "done").length;
-  return { words, left: estimateOf(task, now), pct: Math.round((done * 100 + (unit.status === "running" ? unit.pct : 0)) / task.units.length) };
+  return { words, left: estimateOf(task, now), pct: Math.round((done * 100 + (unit.status === "running" ? unit.pct * (unit.batchSize ?? 1) : 0)) / task.units.length) };
 }
 
 export type Outcome = "done" | "failed" | "stopped";
@@ -395,7 +402,7 @@ export function outcomeOf(task: TaskView): Outcome | null {
 
 /** A past recipe ready for another launch: what the picture was made of, without its seed and its count. */
 function reusable(recipe: Recipe): Recipe {
-  const kept = { ...recipe };
+  const kept = singlePicture(recipe);
   delete kept.seed;
   delete kept.count;
   return kept;
@@ -403,7 +410,7 @@ function reusable(recipe: Recipe): Recipe {
 
 /** "More like this" and "N variants with other seeds": the picture's own recipe with new seeds; typed words stand in for its prompt. */
 export function withNewSeeds(work: Pick<Work, "recipe">, count: number, prompt = ""): Recipe {
-  const made = { ...reusable(work.recipe), count };
+  const made: Recipe = { ...reusable(work.recipe), count, ...(count > 1 ? { seed_mode: "random" } : {}) };
   delete made.variants;
   if (!prompt) return made;
   if (made.negative_template === "") delete made.negative;

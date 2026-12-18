@@ -1,3 +1,4 @@
+import { useBatch } from "./form/useBatch";
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../lib/art";
 import { useCreate } from "./createStore";
@@ -13,7 +14,7 @@ export function useLaunchEstimate(model: ModelCard | undefined) {
   const { t } = useTranslation();
   const mode = useCreate((s) => s.mode);
   const size = useSize(model);
-  const typedCount = useCreate((s) => s.count);
+  const { total: typedCount } = useBatch();
   const everyWay = useVariants((s) => launchPlanOf(s)?.pictures ?? null);
   const count = everyWay ?? typedCount;
   const plan = useCreate((s) => s.plan);

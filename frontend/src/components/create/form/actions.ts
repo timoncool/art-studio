@@ -141,9 +141,9 @@ export function lockShownSeed(): boolean {
 }
 
 /** One picture more or fewer per task, within the limits. */
-export function stepCount(by: 1 | -1): void {
+export function stepCount(by: 1 | -1, maxCount = MAX_COUNT): void {
   const state = useCreate.getState();
-  state.set({ count: Math.min(MAX_COUNT, Math.max(1, state.count + by)) });
+  state.set({ count: Math.min(maxCount, Math.max(1, state.count + by)) });
 }
 
 /** Every setting and the size back on the defaults, with a way back. */
@@ -172,10 +172,10 @@ export function applyRecipe(recipe: Recipe, seedMode: SeedMode, words: { prompt:
   if (!model) return false;
   // choosing a model clears the negative prompt; a preset without words leaves the person's own
   const negative = words ? words.negative : state.negative;
-  state.moveTo({ modelId: model.id, count: recipe.count ?? 1 }, true);
+  state.moveTo({ modelId: model.id, count: recipe.batch_count ?? recipe.count ?? 1 }, true);
   if (words) state.set({ prompt: words.prompt });
   useCreate.setState({ negative });
-  state.setForm({ ...formFrom(recipe, model, useKept.getState()), seed: recipe.seed == null ? "" : String(recipe.seed), seedMode });
+  state.setForm({ ...formFrom(recipe, model, useKept.getState()), batchSize: recipe.batch_size ?? 1, seed: recipe.seed == null ? "" : String(recipe.seed), seedMode });
   recallSections(recipe);
   return true;
 }

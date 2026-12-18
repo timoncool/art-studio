@@ -214,7 +214,7 @@ describe("seed", () => {
       const tooLarge = String(MAX_SEED + 1);
       const seeds = [MAX_SEED, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].join(", ");
       const forecast = i18n.t("create.form.seedNext", { seeds });
-      useCreate.setState({ seed, seedMode: "locked", count: 16, tasks: [] });
+      useCreate.setState({ seed, seedMode: "up", count: 16, tasks: [] });
       act(() => root.render(createElement(SeedRow, { onResize: vi.fn() })));
       const row = host.querySelector<HTMLButtonElement>(".cr-layer")!;
       expect(host.querySelector(".cr-section")).toBeNull();
@@ -248,19 +248,19 @@ describe("seed", () => {
   });
 
   it("shows the seeds of the next batch as the service gives them", () => {
-    expect(nextSeeds("locked", "7", 3)).toEqual([7, 8, 9]);
+    expect(nextSeeds("locked", "7", 3)).toEqual([7, 7, 7]);
     expect(nextSeeds("up", "7", 2)).toEqual([7, 8]);
     expect(nextSeeds("random", "", 3)).toBeNull();
     expect(nextSeeds("locked", "", 3)).toBeNull();
-    expect(nextSeeds("locked", String(SEED_SPACE - 1), 2)).toEqual([SEED_SPACE - 1, 0]);
+    expect(nextSeeds("up", String(SEED_SPACE - 1), 2)).toEqual([SEED_SPACE - 1, 0]);
   });
 
   it("counts seeds past the end of the seed space exactly, as the service's whole numbers do", () => {
     const service = (first: bigint, index: bigint) => Number((first % BigInt(SEED_SPACE) + index) % BigInt(SEED_SPACE));
-    expect(nextSeeds("locked", String(MAX_SEED), 4)).toEqual([MAX_SEED, 0, 1, 2]);
+    expect(nextSeeds("up", String(MAX_SEED), 4)).toEqual([MAX_SEED, 0, 1, 2]);
     expect(nextSeeds("up", String(MAX_SEED - 1), 5)).toEqual([MAX_SEED - 1, MAX_SEED, 0, 1, 2]);
     for (const first of [0, 1, 7, MAX_SEED - 5, MAX_SEED - 1, MAX_SEED]) {
-      expect(nextSeeds("locked", String(first), 16), String(first)).toEqual(Array.from({ length: 16 }, (_, index) => service(BigInt(first), BigInt(index))));
+      expect(nextSeeds("up", String(first), 16), String(first)).toEqual(Array.from({ length: 16 }, (_, index) => service(BigInt(first), BigInt(index))));
     }
     expect(seedAfter("up", String(MAX_SEED), 2)).toBe("1");
     expect(seedAfter("up", String(MAX_SEED), 1)).toBe("0");
@@ -385,7 +385,7 @@ describe("settings against the defaults", () => {
     expect(seedTyped("9007199254740993")).toEqual({ refused: "9007199254740993" });
     expect(seedTyped("48219374650192831")).toEqual({ refused: "48219374650192831" });
     expect(modeOf("locked", "9007199254740993")).toBe("random");
-    expect(nextSeeds("locked", "4821937465019283", 2)).toEqual([4821937465019283, 4821937465019284]);
+    expect(nextSeeds("locked", "4821937465019283", 2)).toEqual([4821937465019283, 4821937465019283]);
   });
 
   it("names a prompt adherence value by the nearest point of the scale", () => {

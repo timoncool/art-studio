@@ -465,6 +465,23 @@ describe("the stage and the action row while a new result is being made", () => 
     expect(stop).toHaveBeenCalledTimes(2);
   });
 
+  it("holds the visible picture during loading and between successive GPU groups", async () => {
+    const grouped = { ...recipe, batch_size: 4 };
+    vi.spyOn(art, "create").mockResolvedValueOnce({ ...answer("b"), recipe: grouped });
+    show(createElement(Session));
+    await act(async () => { await useCreate.getState().enqueue(grouped); });
+    const backdrop = () => host.querySelector(".cr-preview-backdrop")?.getAttribute("src");
+    send("b-0", { type: "running" });
+    expect(backdrop()).toBe(art.fileUrl("original"));
+    send("b-0", { type: "done", result: {
+      work: "fresh", works: ["fresh", "second", "third", "fourth"], seed: 1, seeds: [1,2,3,4], width: 512, height: 512,
+    } });
+    expect(picture()).toBe(art.fileUrl("fresh"));
+    send("b-1", { type: "progress", pct: 2, stage: "loading" });
+    expect(backdrop()).toBe(art.fileUrl("fresh"));
+    expect(host.querySelectorAll(".cr-thumbs .cr-thumb")).toHaveLength(8);
+  });
+
   it("shows live frames instead of stale actions and restores the result after cancellation", async () => {
     const create = vi.spyOn(art, "create").mockResolvedValueOnce(answer("b")).mockResolvedValueOnce(answer("retry"));
     const cancel = vi.spyOn(art, "taskStop").mockResolvedValue({ id: "b", status: "running", count: 2, units: [] });

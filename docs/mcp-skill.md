@@ -586,11 +586,20 @@ to overwrite an existing file. Project duplication and project archives preserve
 
 ## The queue
 
-- One picture runs at a time. A job's `stage` names what it is doing from its first moment (`preparing`,
+- `image_create` and its plan accept `batch_count` (legacy alias `count`; supply only one) and
+  `batch_size` (1–8, default 1). At most 64 images total. A pass shares the prompt, including its expanded
+  variants. Sizes above 1 require a batch-capable local runtime, Qwen Image 2.1 or FLUX.3 Klein,
+  text-to-image and Euler or DPM++ 2M.
+  Check `caps.batch_size`; the loaded runtime makes the final decision. There is no serial fallback.
+- `seed_mode`: `up` increments across all passes (the legacy default), `locked` repeats one seed, and
+  `random` draws distinct seeds. Omit `seed` for a fresh series; repeat and saved queues reuse the same draws.
+  Each pass is a job. Read its ordered `seeds` and `works` arrays; `seed` and `work` refer to the first image.
+  Individual works keep one-image recipes. For joint passes, preview frames include zero-based `batch_index`.
+- One pass runs at a time. A job's `stage` names what it is doing from its first moment (`preparing`,
   `waiting_card`, `starting_engine`, `loading`, `encoding`, `sampling`, `decoding`, `saving`); `pct` and `eta_s`
   are absent while they are not known, and `eta_s` (seconds left) appears after two steps were measured.
-- `task_stop` with `after_current` lets the picture in hand end and cancels the rest; with `now` it also stops the
-  picture in hand at its next step. A job being stopped shows `cancelling: true` until the engine has stopped.
+- `task_stop` with `after_current` lets the current pass finish and cancels the rest; with `now` it also stops the
+  current pass at its next step. A job being stopped shows `cancelling: true` until the engine has stopped.
   If it remains stuck, use `when: restart_runtime` with that unit's `job_id` to terminate only the active runtime
   child. A stale ID, a different task, or a job without an active child awaiting cancellation is refused.
 - A restart leaves the unfinished pictures of a task `interrupted`; `task_continue` queues only those, the pictures

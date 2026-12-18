@@ -34,15 +34,29 @@ pub const ENGINE_ID: &str = "sdcpp";
 
 /// The revisions of the engine's source this adapter is written against, latest first.
 /// A library of another revision is refused, since option keys may have changed.
-pub const PINS: &[&str] = &["ffc9d39", "b19aac3", "4da3dd9", "b0d4b74", "532d2c1"];
+pub const PINS: &[&str] = &["1f496eb", "ffc9d39", "b19aac3", "4da3dd9", "b0d4b74", "532d2c1"];
 
 /// How this adapter talks to the library: the options and calls of the opaque C API (`docs/guides/c_api.md` of
 /// the fork) as of `PINS`. A release of the engine in the program's catalogue names its protocol; one this adapter
 /// does not list is not offered or loaded. A change of the C API that breaks the adapter is a new protocol.
 pub const PROTOCOLS: &[&str] = &["sdcpp-c-3", "sdcpp-c-2", "sdcpp-c-1"];
 
+/// The C API reports git rev-parse --short. Accept longer forms of the same revision,
+/// not a different full hash that merely begins with the same seven digits.
+pub fn joint_batch_revision(commit: &str) -> bool {
+    const JOINT_BATCH: &str = "1f496eb9337a6c90e01e6850206758eadd99f13d";
+    commit.len() >= 7 && JOINT_BATCH.starts_with(commit)
+}
+
+pub fn pinned_protocol(commit: &str) -> Option<&'static str> {
+    if joint_batch_revision(commit) {
+        return Some("sdcpp-c-3");
+    }
+    PINS.iter().skip(1).any(|pin| commit.starts_with(pin)).then_some("sdcpp-c-1")
+}
+
 fn pinned(commit: &str) -> bool {
-    PINS.iter().any(|pin| commit.starts_with(pin))
+    pinned_protocol(commit).is_some()
 }
 
 const GIB: u64 = 1 << 30;
@@ -145,6 +159,8 @@ impl PreviewSettings {
     }
 }
 
+type BatchProbe = Arc<dyn Fn(&Runtime) -> bool + Send + Sync>;
+
 pub struct SdcppEngine {
     preview_settings: Option<Arc<dyn Fn() -> PreviewSettings + Send + Sync>>,
     runtimes: Vec<Runtime>,
@@ -153,6 +169,7 @@ pub struct SdcppEngine {
     accepts: fn(&str) -> bool,
     protocol: Option<fn(&str) -> Option<&'static str>>,
     permits_recipe: Option<fn(&str, &str) -> bool>,
+    batch_probe: Option<BatchProbe>,
     /// The families this adapter was built with.
     families: Vec<Known>,
     /// The families of the program's catalogue: a family there replaces a built-in one of its id.
@@ -547,7 +564,7 @@ impl SdcppEngine {
 
     /// `runtimes` in the order of preference: the first whose library is on the disk is the one loaded.
     pub fn new(runtimes: Vec<Runtime>) -> Self {
-        SdcppEngine { runtimes, preview_settings: None, listing: None, accepts: pinned, protocol: None, permits_recipe: None, families: recipes::known(), recipes: None, library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
+        SdcppEngine { runtimes, preview_settings: None, listing: None, accepts: pinned, protocol: None, permits_recipe: None, batch_probe: None, families: recipes::known(), recipes: None, library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
     }
 
     /// The builds are asked for each time they are needed, in the order of preference, so a build a newer
@@ -649,7 +666,7 @@ impl SdcppEngine {
                 Some("sdcpp-c-1" | "sdcpp-c-2") => Some(false),
                 _ => None,
             },
-            None => (self.accepts)(&commit).then_some(false),
+            None => (self.accepts)(&commit).then(|| pinned_protocol(&commit) == Some("sdcpp-c-3")),
         }.ok_or_else(|| EngineError::Unavailable { code: "engine_version_unknown".into(), detail: commit.clone() })?;
         library.install_log(threaded)?;
         tracing::info!(target: "sdcpp", "engine {} ({commit}) from {}; devices: {}", library.version(), runtime.dir.display(), library.devices().join(" | "));
@@ -883,6 +900,7 @@ impl Engine for SdcppEngine {
         let Ok(known) = self.known(&request.family) else { return false };
         let sampler = request.sampler.as_deref().or(known.recipe.defaults.sampling_method.as_deref());
         batch::eligible(request, sampler) && matches!(second_pass(&known.family, request), Ok(None))
+            && self.batch_available()
     }
 
     fn run_batch(&self, request: &Request, seeds: &[u64], cancel: &CancelFlag, sink: &mut dyn Sink) -> Result<Vec<Output>, EngineError> {
@@ -899,6 +917,9 @@ impl Engine for SdcppEngine {
             return Err(EngineError::Cancelled);
         }
         let library = model.library.clone();
+        if batch_size > 1 && !joint_batch_revision(&library.commit()) {
+            return Err(batch::unsupported(request));
+        }
         self.check_recipe_release(&request.family, &library.commit())?;
         if request.operation == Operation::Upscale {
             if batch_size > 1 { return Err(batch::unsupported(request)); }

@@ -46,16 +46,19 @@ async function pump(job: string, stream: Stream) {
   } finally { stream.loading = false; }
 }
 
-export default function LiveFrame({ jobId, frame, className }: { jobId: string; frame: number; className?: string }) {
+export default function LiveFrame({ jobId, frame, className, batchIndex }: {
+  jobId: string; frame: number; className?: string; batchIndex?: number;
+}) {
+  const key = batchIndex === undefined ? jobId : JSON.stringify([jobId, batchIndex]);
   const target = useRef<HTMLCanvasElement>(null);
   const alternate = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = target.current;
     if (!canvas) return;
-    const stream: Stream = streams.get(jobId) ?? {
+    const stream: Stream = streams.get(key) ?? {
       targets: new Set(), controller: new AbortController(), last: 0, requested: 0, loading: false,
     };
-    streams.set(jobId, stream);
+    streams.set(key, stream);
     const second = alternate.current;
     let front: HTMLCanvasElement | null = null;
     let transition: Animation | undefined;
@@ -71,6 +74,8 @@ export default function LiveFrame({ jobId, frame, className }: { jobId: string; 
         next.style.zIndex = "1";
         if (front && next.animate && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
           transition = next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+          // A newer frame or unmount can cancel the transition before it finishes.
+          void transition.finished.catch(() => {});
         }
       }
       front = next;
@@ -82,16 +87,16 @@ export default function LiveFrame({ jobId, frame, className }: { jobId: string; 
       stream.targets.delete(render);
       if (!stream.targets.size) {
         stream.controller.abort();
-        streams.delete(jobId);
+        streams.delete(key);
       }
     };
-  }, [jobId]);
+  }, [key]);
   useEffect(() => {
-    const stream = streams.get(jobId);
+    const stream = streams.get(key);
     if (!stream) return;
     stream.requested = Math.max(stream.requested, frame);
     void pump(jobId, stream);
-  }, [jobId, frame]);
+  }, [jobId, frame, key]);
   if (className === "cr-frame") return (
     <span className={className} data-frame={frame} aria-hidden="true">
       <canvas ref={target} />

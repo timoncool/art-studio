@@ -82,7 +82,7 @@ describe("recalled", () => {
   it("counts one when the recipe names no count and holds the count inside its limits", () => {
     expect(recalled(task("a"), recipe, [m1])?.count).toBe(1);
     expect(recalled(task("a"), { ...recipe, count: 3 }, [m1])?.count).toBe(3);
-    expect(recalled(task("a"), { ...recipe, count: 40 }, [m1])?.count).toBe(MAX_COUNT);
+    expect(recalled(task("a"), { ...recipe, count: MAX_COUNT + 1 }, [m1])?.count).toBe(MAX_COUNT);
     expect(recalled(task("a"), { ...recipe, count: 0 }, [m1])?.count).toBe(1);
   });
   it("leaves the steps empty for the model's own number and for none, else gives the number", () => {

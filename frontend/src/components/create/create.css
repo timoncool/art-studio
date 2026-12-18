@@ -65,6 +65,11 @@
   .cr-preview-backdrop + .cr-frame[data-painted] { transition: none; }
 }
 .cr-hero > .cr-frame { position: absolute; inset: 0; isolation: isolate; pointer-events: none; }
+.cr-batch-live { position:absolute; inset:0; display:grid; gap:3px; }
+.cr-batch-live:has([data-painted]) { background:var(--color-bg); }
+.cr-batch-live button { position:relative; min-width:0; min-height:0; cursor:zoom-in; }
+.cr-batch-live button[aria-pressed=true] { cursor:zoom-out; }
+.cr-batch-live .cr-frame { position:absolute; inset:0; isolation:isolate; }
 .cr-frame > canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .cr-picture-open { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
 .cr-picture-open:disabled { cursor: default; }
@@ -281,7 +286,12 @@
 .cr-pick-example figcaption { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .cr-pick-example p { margin: 0; font-size: 12px; line-height: 1.4; color: var(--color-text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .cr-wide { width: 100%; justify-content: space-between; }
-.cr-size-count { grid-template-columns: 1fr 104px; }
+.cr-size-count { grid-template-columns: minmax(0,1fr) auto; }
+.cr-batch-total { align-self:end; line-height:36px; font-size:12px; color:var(--color-muted); }
+.cr-batch-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.cr-batch-fields label { display:flex; flex-direction:column; justify-content:end; gap:4px; }
+.cr-batch-fields select { width:100%; cursor:pointer; }
+.cr-batch-fields select:disabled { opacity:.65; cursor:not-allowed; }
 .cr-layers { display: flex; flex-direction: column; }
 .cr-layer { width: 100%; height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 4px; border-top: 1px solid var(--color-border); font-size: 13.5px; text-align: left; transition: background var(--fast); }
 .cr-layer:hover:not(:disabled) { background: color-mix(in oklab, var(--color-text) 2%, transparent); }

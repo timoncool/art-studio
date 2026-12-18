@@ -73,6 +73,10 @@ impl BatchRecipe {
 pub(super) struct UnitRec {
     pub(super) index: u32,
     pub(super) seed: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) seeds: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) works: Vec<String>,
     #[serde(default)]
     pub(super) job_id: String,
     /// queued, done, error, cancelled or interrupted; the unit's `job.json` is the truth, this is its copy.
@@ -84,6 +88,19 @@ pub(super) struct UnitRec {
 }
 
 impl UnitRec {
+    pub(super) fn group(&self) -> &[u64] {
+        if self.seeds.is_empty() { std::slice::from_ref(&self.seed) } else { &self.seeds }
+    }
+
+    fn result(&mut self, result: Option<&Value>) {
+        if let Some(result) = result {
+            self.work = result["work"].as_str().map(str::to_string);
+            if let Some(works) = result["works"].as_array() {
+                self.works = works.iter().filter_map(|id| id.as_str().map(str::to_owned)).collect();
+            }
+        }
+    }
+
     fn is_finished(&self) -> bool {
         matches!(self.state.as_str(), "done" | "error" | "cancelled")
     }
@@ -168,7 +185,7 @@ impl Tasks {
                         unsubmitted = false;
                         unit.job_id = record.job_id.clone();
                         unit.state = state_of_record(&record).into();
-                        unit.work = record.result.as_ref().and_then(|result| result["work"].as_str()).map(str::to_string);
+                        unit.result(record.result.as_ref());
                         unit.error = record.error.as_ref().map(|error| error.code.clone());
                     }
                     Ok(None) => unit.state = "interrupted".into(),
@@ -185,9 +202,8 @@ impl Tasks {
                 continue;
             }
             if batch.units.iter().any(|unit| unit.state == "interrupted") {
-                match library.list(&Query { limit: 200, task: Some(batch.id.clone()), with_purposes: true, ..Default::default() }) {
-                    Ok(page) => {
-                        let made: Vec<(u64, String)> = page.works.iter().map(|work| (work.seed, work.id.clone())).collect();
+                match saved_members(library, &batch) {
+                    Ok(made) => {
                         adopt_saved(&folder, &mut batch, &made);
                     }
                     Err(error) => {
@@ -230,7 +246,7 @@ impl Tasks {
 
     /// Checks the interrupted units of a task whose restart could not read the library against the pictures it
     /// holds now: a unit whose picture was saved is done, the others stay interrupted.
-    pub(super) fn reconcile(&self, task: &str, made: &[(u64, String)]) {
+    fn reconcile(&self, task: &str, made: &[SavedMember]) {
         {
             let mut all = self.lock();
             let Some(batch) = all.get_mut(task) else { return };
@@ -301,9 +317,9 @@ impl Tasks {
         (256 << 20) / self.lock().get(task).map_or(1, |b| b.units.len().max(1))
     }
 
-    pub(super) fn defer_gif(&self, task: &str, slot: &super::preview::Slot, library: Arc<Library>, id: String) {
+    pub(super) fn defer_gif(&self, task: &str, index: u32, slot: &super::preview::Slot, library: Arc<Library>, id: String) {
         let mut recordings = self.shared.recordings.lock().unwrap_or_else(|e| e.into_inner());
-        slot.defer(recordings.entry(task.to_owned()).or_default(), library, id);
+        slot.defer(recordings.entry(task.to_owned()).or_default(), index, library, id);
     }
 
     fn note(&self, end: &UnitEnd) {
@@ -314,7 +330,7 @@ impl Tasks {
             let Some(unit) = batch.units.iter_mut().find(|unit| unit.index == index) else { return };
             unit.job_id = end.job_id.clone();
             unit.state = end.status.to_string();
-            unit.work = end.result.as_ref().and_then(|result| result["work"].as_str()).map(str::to_string);
+            unit.result(end.result.as_ref());
             unit.error = end.error_code.clone();
             if batch.units.iter().all(|u| u.is_finished() || u.state == "interrupted") {
                 let jobs = self.shared.recordings.lock().unwrap_or_else(|e| e.into_inner()).remove(&end.task);
@@ -405,7 +421,7 @@ impl Tasks {
             for unit in batch.units.iter_mut().filter(|unit| unit.state == from) {
                 before.push(unit.clone());
                 unit.state = to.to_string();
-                unit.work = None;
+                if unit.works.is_empty() { unit.work = None; }
                 unit.error = None;
             }
             (seen, before)
@@ -448,17 +464,45 @@ impl Tasks {
     }
 }
 
-/// An interrupted unit whose picture is already in the library (same seed) is done: it is never made again.
-fn adopt_saved(folder: &Path, batch: &mut Batch, made: &[(u64, String)]) {
+struct SavedMember {
+    id: String,
+    seed: u64,
+    position: Option<(u64, u64)>,
+}
+
+fn saved_members(library: &Library, batch: &Batch) -> Result<Vec<SavedMember>, crate::library::LibraryError> {
+    let indexed = matches!(&batch.recipe, BatchRecipe::Image(recipe)
+        if recipe.batch_size > 1 || recipe.seed_mode == Some(super::recipe::SeedMode::Locked));
+    let page = library.list(&Query { limit: 200, task: Some(batch.id.clone()), with_purposes: true, ..Default::default() })?;
+    page.works.into_iter().map(|row| {
+        let position = if indexed {
+            let settings = library.get(&row.id)?.work.origin.settings;
+            let group = settings.get("batch_group").and_then(Value::as_u64);
+            let slot = settings.get("batch_index").and_then(Value::as_u64);
+            Some(group.zip(slot).ok_or_else(|| crate::library::LibraryError::Io(format!("missing batch coordinates for {}", row.id)))?)
+        } else { None };
+        Ok(SavedMember { id: row.id, seed: row.seed, position })
+    }).collect()
+}
+
+/// Seeds alone are not identities: locked batches intentionally repeat them. The saver commits
+/// in slot order, so even a crash between the library write and the job record leaves a prefix.
+fn adopt_saved(folder: &Path, batch: &mut Batch, made: &[SavedMember]) {
     for unit in batch.units.iter_mut().filter(|unit| unit.state == "interrupted") {
-        let Some((_, work)) = made.iter().find(|(seed, _)| *seed == unit.seed) else { continue };
+        let seeds = unit.group().to_vec();
+        for (slot, seed) in seeds.iter().enumerate().skip(unit.works.len()) {
+            let Some(member) = made.iter().find(|item| item.seed == *seed &&
+                item.position.is_none_or(|pos| pos == (unit.index as u64, slot as u64))) else { break };
+            unit.works.push(member.id.clone());
+        }
+        unit.work = unit.works.first().cloned();
+        if unit.works.len() != seeds.len() { continue; }
         unit.state = "done".into();
-        unit.work = Some(work.clone());
-        let id = work.clone();
+        let id = unit.works[0].clone();
         if let Err(error) = job_store::update(&folder.join(unit.index.to_string()), |record| {
             record.state = job_store::STATE_DONE.into();
             record.error = None;
-            record.result = Some(json!({ "work": id }));
+            record.result = Some(json!({ "work": id, "works": unit.works, "seeds": seeds }));
         }) {
             tracing::error!("[ERROR] {error}");
         }
@@ -468,7 +512,17 @@ fn adopt_saved(folder: &Path, batch: &mut Batch, made: &[(u64, String)]) {
 fn read_batch(folder: &Path) -> Result<Batch, String> {
     let path = folder.join(BATCH);
     let text = std::fs::read_to_string(&path).map_err(|error| t!("common-read", path = path.display().to_string(), error = error.to_string()))?;
-    serde_json::from_str(&text).map_err(|error| t!("common-parse", path = path.display().to_string(), error = error.to_string()))
+    let batch: Batch = serde_json::from_str(&text).map_err(|error| t!("common-parse", path = path.display().to_string(), error = error.to_string()))?;
+    let size = match &batch.recipe { BatchRecipe::Image(recipe) => recipe.batch_size as usize, BatchRecipe::Upscale(_) => 1 };
+    let mut saved = std::collections::HashSet::new();
+    if !(1..=8).contains(&size) || batch.units.is_empty() || batch.units.len() > super::recipe::MAX_COUNT as usize / size ||
+        batch.units.iter().enumerate().any(|(index, unit)| {
+            unit.index as usize != index || unit.group().len() != size || unit.group()[0] != unit.seed ||
+                unit.works.len() > size || unit.works.iter().any(|id| id.is_empty() || !saved.insert(id))
+        }) {
+        return Err(t!("common-parse", path = path.display().to_string(), error = "invalid batch members"));
+    }
+    Ok(batch)
 }
 
 fn write_batch(root: &Path, batch: &Batch) -> Result<(), String> {
@@ -566,8 +620,15 @@ fn queue_error(error: AdmissionError) -> CreateError {
     }
 }
 
-/// Queues one picture of a task as a job that keeps its record, and answers the job's id.
-pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, project: Option<&str>, index: u32, seed: u64, ahead: bool) -> Result<String, CreateError> {
+/// One pass owns one durable job. A retry submits only its uncommitted suffix.
+pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, project: Option<&str>, unit: &UnitRec, ahead: bool) -> Result<String, CreateError> {
+    let index = unit.index;
+    let seeds = unit.group().to_vec();
+    let saved = unit.works.clone();
+    if seeds.len() != prepared.recipe.batch_size as usize || saved.len() >= seeds.len() {
+        return Err(CreateError::Queue(format!("invalid batch record for task {task}, group {index}")));
+    }
+    let seed = seeds[saved.len()];
     let loopback = prepared.recipe.loopback_count > 1;
     let mut one = prepared.clone();
     one.recipe.seed = Some(seed);
@@ -577,6 +638,8 @@ pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, p
         "task": task,
         "index": index,
         "count": prepared.recipe.unit_count(),
+        "batch_size": seeds.len(),
+        "seeds": seeds,
         "operation": one.recipe.operation.name(),
         "model": one.recipe.model,
         "prompt": one.recipe.prompt,
@@ -588,7 +651,7 @@ pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, p
     if let Some(purpose) = &one.purpose {
         info["purpose"] = json!(purpose);
     }
-    let args = json!({ "task": task, "index": index, "recipe": one.recipe });
+    let args = json!({ "task": task, "index": index, "recipe": one.recipe, "seeds": seeds });
     let mut meta = JobMeta::new(kind_of(one.recipe.operation), None).with_task(task).with_unit(index).with_info(info).stored(deps.tasks.unit_dir(task, index), args);
     if ahead || one.recipe.source.is_some() {
         meta = meta.ahead();
@@ -604,7 +667,7 @@ pub(super) async fn enqueue_unit(deps: &Deps, task: &str, prepared: &Prepared, p
                 ..Default::default()
             });
         }
-        run_unit(&unit_deps, &one, &unit_task, unit_project.as_deref(), index, &unit_slot, progress, loopback)
+        run_unit(&unit_deps, &one, &unit_task, unit_project.as_deref(), index, &unit_slot, progress, loopback, &seeds, saved)
     });
     let job_id = deps.jobs.enqueue_with_admission(meta, body).await.map_err(queue_error)?;
     deps.previews.bind(&job_id, &slot);
@@ -656,7 +719,7 @@ async fn requeue(deps: &Deps, id: &str, from: &str, what: &'static str) -> Resul
         };
         let mut one = prepared.clone();
         super::prompting::apply(&mut one, launch.clone());
-        match enqueue_unit(deps, id, &one, batch.project.as_deref(), unit.index, unit.seed, batch.ahead).await {
+        match enqueue_unit(deps, id, &one, batch.project.as_deref(), unit, batch.ahead).await {
             Ok(job_id) => deps.tasks.set_unit(id, unit.index, |rec| rec.job_id = job_id),
             Err(error) => {
                 deps.tasks.give_back(id, &taken[position..]);
@@ -686,11 +749,10 @@ pub(crate) async fn retry(deps: &Deps, id: &str) -> Result<Value, TaskError> {
 }
 
 pub(crate) async fn resume(deps: &Deps, id: &str) -> Result<Value, TaskError> {
-    if known(deps, id)?.unreconciled {
-        let (library, task) = (deps.library.clone(), id.to_string());
-        let listed = tokio::task::spawn_blocking(move || {
-            library.list(&Query { limit: 200, task: Some(task), with_purposes: true, ..Default::default() }).map(|page| page.works.into_iter().map(|work| (work.seed, work.id)).collect::<Vec<_>>())
-        })
+    let batch = known(deps, id)?;
+    if batch.unreconciled {
+        let library = deps.library.clone();
+        let listed = tokio::task::spawn_blocking(move || saved_members(&library, &batch))
         .await
         .map_err(|error| CreateError::Queue(error.to_string()))?;
         let made = listed.map_err(CreateError::Library)?;
@@ -944,6 +1006,7 @@ pub(crate) async fn duplicate(deps: &Deps, id: &str, patch: &Value) -> Result<su
         return Err(TaskError::BadPatch(t!("queue-patch-not-object")));
     }
     let mut recipe = serde_json::to_value(batch.recipe.image()?).map_err(|error| TaskError::BadPatch(error.to_string()))?;
+    if patch.get("batch_count").is_some() { recipe.as_object_mut().unwrap().remove("count"); }
     merge_patch(&mut recipe, patch);
     let changed: Recipe = serde_json::from_value(recipe).map_err(|error| TaskError::BadPatch(error.to_string()))?;
     Ok(super::submit_in(deps, changed, batch.project.clone(), false).await?)
@@ -1056,7 +1119,7 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
     let (mut eta, mut cancelling) = (None, false);
     for unit in &batch.units {
         let live = if unit.job_id.is_empty() { None } else { deps.jobs.snapshot(&unit.job_id).await };
-        let mut row = json!({ "index": unit.index, "seed": unit.seed, "job_id": unit.job_id, "status": unit.state, "work": unit.work, "error": unit.error });
+        let mut row = json!({ "index": unit.index, "seed": unit.seed, "seeds": unit.group(), "works": unit.works, "job_id": unit.job_id, "status": unit.state, "work": unit.work, "error": unit.error });
         if let Some(live) = live {
             for key in ["status", "stage", "pct", "eta_s", "position", "cancelling", "error_details"] {
                 if !live[key].is_null() {
@@ -1066,6 +1129,7 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
             if let Some(work) = live["result"]["work"].as_str() {
                 row["work"] = json!(work);
             }
+            if live["result"]["works"].is_array() { row["works"] = live["result"]["works"].clone(); }
             if let Some(code) = live["error_details"]["code"].as_str() {
                 row["error"] = json!(code);
             }
@@ -1077,17 +1141,23 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
                 cancelling |= live["cancelling"] == true;
             }
         }
+        if row["works"].as_array().is_some_and(Vec::is_empty) && row["work"].is_string() {
+            row["works"] = json!([row["work"]]);
+        }
         *counts.entry(row["status"].as_str().unwrap_or("queued").to_string()).or_default() += 1;
         units.push(row);
     }
-    let done = counts.get("done").copied().unwrap_or(0);
+    let saved: usize = units.iter().filter_map(|row| row["works"].as_array()).map(Vec::len).sum();
+    let total: usize = batch.units.iter().map(|unit| unit.group().len()).sum();
     json!({
         "id": batch.id,
         "created_at": batch.created_at,
         "status": status_of(&counts),
         "stopping": cancelling,
-        "partial": done > 0 && (done as usize) < batch.units.len(),
+        "partial": saved > 0 && saved < total,
         "count": batch.units.len(),
+        "batch_count": batch.units.len(),
+        "batch_size": batch.units.first().map_or(1, |u| u.group().len()),
         "counts": counts,
         "eta_s": eta,
         "recipe": batch.recipe.view(),
@@ -1102,8 +1172,36 @@ pub(super) fn new_batch(id: &str, recipe: Recipe, project: Option<String>, ahead
 }
 
 fn batch_of(id: &str, recipe: BatchRecipe, project: Option<String>, ahead: bool, first_seed: u64, count: u32) -> Batch {
-    let units = (0..count).map(|index| UnitRec { index, seed: super::seed_of(first_seed, index), job_id: String::new(), state: "queued".into(), work: None, error: None }).collect();
+    let groups = match &recipe {
+        BatchRecipe::Image(image) => image.seed_groups(first_seed, count),
+        BatchRecipe::Upscale(_) => vec![vec![first_seed]],
+    };
+    let units = groups.into_iter().enumerate().map(|(index, seeds)| UnitRec { index: index as u32, seed: seeds[0], seeds: if seeds.len() == 1 { Vec::new() } else { seeds }, works: Vec::new(), job_id: String::new(), state: "queued".into(), work: None, error: None }).collect();
     Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, project, purpose: None, grid: None, units, unreconciled: false }
+}
+
+#[test]
+fn joint_locked_restart_matches_group_and_member_even_when_every_seed_is_the_same() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let library = Library::new(data.clone());
+    let (tasks,_) = Tasks::open(&data,&library);
+    let recipe = serde_json::from_value(json!({"model":"mock","prompt":"same","batch_count":2,"batch_size":2,"seed_mode":"locked"})).unwrap();
+    tasks.create(new_batch("same",recipe,None,false,42,2)).unwrap();
+    let mut ids = Vec::new();
+    for (group,index) in [(0,0),(0,1),(1,0)] {
+        let mut work = crate::library::tests::new_work("same",42);
+        work.task = Some("same".into());
+        work.origin.settings.insert("batch_group".into(),json!(group));
+        work.origin.settings.insert("batch_index".into(),json!(index));
+        ids.push(library.add(work).unwrap().id);
+    }
+    let (after,_) = Tasks::open(&data,&library);
+    let batch = after.get("same").unwrap();
+    assert_eq!(batch.units[0].state,"done");
+    assert_eq!(batch.units[0].works,ids[..2]);
+    assert_eq!(batch.units[1].state,"interrupted");
+    assert_eq!(batch.units[1].works,ids[2..]);
 }
 
 #[test]
@@ -1117,13 +1215,13 @@ fn apng_batch_waits_for_ten_terminal_results_and_reopens() {
     let mut paths = Vec::new();
     for index in 0..10 {
         let slot = preview::Slot::default();
-        slot.record(tasks.recording_limit("ten"));
+        slot.record(0, tasks.recording_limit("ten"));
         for pixel in [index as u8, 128] {
             slot.put_owned(art_engine_api::Pixels::filled(16, 16, 3, pixel)).unwrap();
         }
         let work = library.add(crate::library::tests::new_work("batch", index as u64)).unwrap();
         paths.push(library.image(&work.id).unwrap().with_extension(format!("progress-{}.apng", work.id)));
-        tasks.defer_gif("ten", &slot, library.clone(), work.id);
+        tasks.defer_gif("ten", 0, &slot, library.clone(), work.id);
         assert!(paths.iter().all(|path| !path.exists()));
         assert_eq!(tasks.shared.recordings.lock().unwrap()["ten"].len(), index as usize + 1);
         tasks.note(&UnitEnd {task:"ten".into(), index:Some(index), job_id:index.to_string(), status:"done", result:None, error_code:None});
@@ -1206,7 +1304,7 @@ mod tests {
     use super::*;
 
     fn unit(index: u32, state: &str) -> UnitRec {
-        UnitRec { index, seed: u64::from(index), job_id: String::new(), state: state.into(), work: None, error: None }
+        UnitRec { index, seed: u64::from(index), seeds: vec![], works: vec![], job_id: String::new(), state: state.into(), work: None, error: None }
     }
 
     #[test]

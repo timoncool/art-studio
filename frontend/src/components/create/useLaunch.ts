@@ -1,3 +1,4 @@
+import { useBatch } from "./form/useBatch";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ModelCard, Size } from "../../lib/art";
@@ -68,7 +69,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
   const prompt = stripComments(useCreate((s) => s.prompt));
   const modePrompt = stripComments(useCreate((s) => s.modePrompt));
   const size = useSize(model);
-  const count = useCreate((s) => s.count);
+  const { total: count } = useBatch();
   const plan = useCreate(basePlanForLaunch);
   const sides = useCreate((s) => s.sides);
   const start = useCreate((s) => s.start);

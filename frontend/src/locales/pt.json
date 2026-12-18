@@ -1,4 +1,13 @@
 {
+  "batching": {
+    "progress": "Lote {{index}}/{{count}} × {{size}}",
+    "count": "Número de lotes",
+    "size": "Por lote",
+    "total": "Imagens: {{total}}",
+    "hint": "A geração paralela requer Qwen Image 2.1 / FLUX.3 Klein local de texto para imagem com Euler ou DPM++ 2M. Até 64 imagens por série.",
+    "open": "Abrir imagem {{index}}",
+    "show": "Mostrar lote"
+  },
   "semanticReview": {
     "invalidTag": "Use apenas letras, números, espaços, hífens e sublinhados. Até 80 bytes.",
     "title": "Análise local de imagens",
@@ -1347,8 +1356,8 @@
       },
       "seedHint": {
         "random": "Cada imagem recebe uma semente nova",
-        "locked": "Cada lote começa na mesma semente",
-        "up": "Depois de cada lote a semente sobe o número de imagens",
+        "locked": "Usar a mesma semente em toda a série",
+        "up": "Aumentar a semente em um a cada imagem em todos os lotes",
         "down": "Depois de cada lote a semente desce o número de imagens"
       },
       "seedNext": "Próximo lote: {{seeds}}",
@@ -1407,7 +1416,7 @@
         "guidance": "Quão de perto a imagem segue o pedido: mais baixo é mais livre, mais alto é mais rigoroso. O valor do modelo é {{value}}.",
         "sampler": "O método de cada passo. O do modelo é {{name}}; outro muda a imagem com a mesma semente.",
         "scheduler": "Como o ruído se distribui pelos passos. Outro agendamento muda a imagem com a mesma semente e os mesmos passos.",
-        "seed": "O número de que uma imagem parte: a mesma semente e as mesmas definições dão a mesma imagem. Um lote de 4 usa 4 sementes seguidas.",
+        "seed": "A semente determina o ruído inicial. Aleatório usa uma semente por imagem, +1 a incrementa e o bloqueio mantém uma única semente.",
         "seedRecent": "Sementes das suas últimas imagens, até {{max}}. Um clique bloqueia essa semente.",
         "advanced": "Definições da família deste modelo além das habituais. Cada uma começa no valor da família; um ponto marca uma alteração.",
         "presets": "Guarda o modelo, o tamanho, a quantidade, as definições e o modo de semente com um nome de até 60 caracteres. O pedido, só se o assinalar."

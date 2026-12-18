@@ -14,18 +14,20 @@ function SemanticReview({ metrics, disabled }: { metrics: boolean; disabled: boo
   const status = useAssistantStore(state => state.status);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [reading, setReading] = useState(true);
   const [retry, setRetry] = useState(0);
+  const request = String(metrics) + ":" + retry;
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  const reading = confirmed !== request;
   useEffect(() => {
     let current = true;
-    setReading(true);
+    const before = useAssistantStore.getState().status;
     void assistantApi.status().then(next => {
-      if (!current) return;
+      if (!current || useAssistantStore.getState().status !== before) return;
       useAssistantStore.setState({ status: next });
       setFailed(typeof next.config.semantic_review !== "boolean");
-    }).catch(() => { if (current) setFailed(true); }).finally(() => { if (current) setReading(false); });
+    }).catch(() => { if (current) setFailed(true); }).finally(() => { if (current) setConfirmed(request); });
     return () => { current = false; };
-  }, [metrics, retry]);
+  }, [request]);
   const on = status?.config.semantic_review;
   const change = async () => {
     if (reading || saving || typeof on !== "boolean") return;

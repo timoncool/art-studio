@@ -318,7 +318,7 @@ fn validate_recipe(
     if recipe.model.trim().is_empty() {
         return Err(PipelineError::Invalid("steps.recipe.model"));
     }
-    if recipe.count != 1 {
+    if recipe.count != 1 || recipe.batch_size != 1 {
         return Err(PipelineError::Invalid("steps.recipe.count"));
     }
     let operation = recipe.operation.name();

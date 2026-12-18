@@ -45,7 +45,7 @@ export function takeDrop(data: DataTransfer, slotId?: string): void {
 
 const recalledFields = [
   "modelId", "prompt", "negative", "mode", "modePrompt", "activeTask", "activeUnit",
-  "aspect", "budget", "exactSize", "count", "steps", "guidance", "sampler", "scheduler", "raw", "seed", "seedMode",
+  "aspect", "budget", "exactSize", "count", "batchSize", "steps", "guidance", "sampler", "scheduler", "raw", "seed", "seedMode",
 ] as const;
 
 /** Only the prompt composer interprets native PNG metadata as a recipe. */
@@ -100,12 +100,12 @@ export async function takeComposerDrop(data: DataTransfer, signal: AbortSignal):
   const supportedSettings = (["guidance", "sampler", "scheduler"] as const)
     .every((field) => recipe[field] === undefined || fields.includes(field));
   if (!model?.caps.create || model.unavailable || !validSize ||
-    (recipe.negative && !model.caps.negative_prompt) || (recipe.count ?? 1) > MAX_COUNT ||
+    (recipe.negative && !model.caps.negative_prompt) || (recipe.batch_count ?? recipe.count ?? 1) * (recipe.batch_size ?? 1) > MAX_COUNT ||
     !supportedSettings || form.recallRecipe(recipe)) {
     setNotice({ key: "create.refs.recallFileUnsupported" });
     return;
   }
-  form.setForm({ seed: recipe.seed === undefined ? "" : String(recipe.seed), seedMode: recipe.seed === undefined ? "random" : "locked" });
+  form.setForm({ seed: recipe.seed === undefined ? "" : String(recipe.seed), seedMode: recipe.seed_mode ?? (recipe.seed === undefined ? "random" : "locked") });
 }
 
 /** A work dropped on the prompt field brings its prompt and settings back, as a click on its task does. */

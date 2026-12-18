@@ -674,7 +674,7 @@ describe("launches from a finished picture", () => {
   });
   it("makes more like it with new seeds and the asked count", () => {
     const more = withNewSeeds(work, 4);
-    expect(more).toEqual({ model: "m1", prompt: "a lake", width: 1360, height: 768, steps: 24, guidance: 3.5, loras: [{ asset: "a1", weight: 0.8 }], count: 4 });
+    expect(more).toEqual({ model: "m1", prompt: "a lake", width: 1360, height: 768, steps: 24, guidance: 3.5, loras: [{ asset: "a1", weight: 0.8 }], seed_mode: "random", count: 4 });
     expect("seed" in more).toBe(false);
     expect(recipe.seed).toBe(100);
     expect(withNewSeeds(work, 2, "a lake at dusk").prompt).toBe("a lake at dusk");
@@ -764,7 +764,7 @@ describe("the press", () => {
 
   it("sends a plain creation without the queue option and keeps the plan's time for one picture", async () => {
     expect(await useCreate.getState().press()).toBe(true);
-    expect(bodies[0].body).toEqual({ model: "m1", prompt: "a lake", width: 1024, height: 1024, count: 2 });
+    expect(bodies[0].body).toEqual({ model: "m1", prompt: "a lake", width: 1024, height: 1024, seed_mode: "random", count: 2 });
     const made = useCreate.getState().tasks[0];
     expect(made.planned).toBe(12);
     expect(useCreate.getState().held).toEqual({ task: made.id, work: "w1", size: square });
@@ -776,7 +776,7 @@ describe("the press", () => {
   it("makes a slight variation as a refinement of the picture on screen at 0.3 and a strong one at 0.6", async () => {
     useCreate.getState().setMode("vary");
     await useCreate.getState().press();
-    expect(bodies[0].body).toEqual({ model: "m1", operation: "refine", prompt: "a lake", count: 2, source: { work: "w1", strength: 0.3 } });
+    expect(bodies[0].body).toEqual({ model: "m1", operation: "refine", prompt: "a lake", seed_mode: "random", count: 2, source: { work: "w1", strength: 0.3 } });
     useCreate.setState({ activeTask: "shown", variation: "strong" });
     useCreate.getState().setMode("vary");
     await useCreate.getState().press();
@@ -787,14 +787,14 @@ describe("the press", () => {
     useCreate.setState({ variation: "alike" });
     useCreate.getState().setMode("vary");
     await useCreate.getState().press();
-    expect(bodies[0].body).toEqual({ model: "m1", prompt: "a lake", width: 1024, height: 1024, steps: 20, count: 2 });
+    expect(bodies[0].body).toEqual({ model: "m1", prompt: "a lake", width: 1024, height: 1024, steps: 20, seed_mode: "random", count: 2 });
   });
   it("gives 'more like this' the typed words as the prompt, and needs no model in the form", async () => {
     useCreate.setState({ variation: "alike", modelId: null });
     useCreate.getState().setMode("vary");
     useCreate.setState({ modePrompt: " a lake at dusk " });
     expect(await useCreate.getState().press()).toBe(true);
-    expect(bodies[0].body).toEqual({ model: "m1", prompt: "a lake at dusk", width: 1024, height: 1024, steps: 20, count: 2 });
+    expect(bodies[0].body).toEqual({ model: "m1", prompt: "a lake at dusk", width: 1024, height: 1024, steps: 20, seed_mode: "random", count: 2 });
     expect(useCreate.getState().mode).toBeNull();
   });
   it.each([
@@ -817,7 +817,7 @@ describe("the press", () => {
     expect(bodies[0].url).toMatch(/\/tasks$/);
     expect(bodies[0].body).toEqual({
       model: "m1", prompt: "a {red|blue} kite", ...sent, styles: ["ink"],
-      width: 1024, height: 1024, steps: 20, count: 2,
+      width: 1024, height: 1024, steps: 20, seed_mode: "random", count: 2,
     });
     expect(useCreate.getState().mode).toBeNull();
   });
@@ -850,7 +850,7 @@ describe("the press", () => {
     useCreate.getState().setMode("refine");
     useCreate.setState({ strength: 45, modePrompt: " at dusk " });
     await useCreate.getState().press();
-    expect(bodies[0].body).toEqual({ model: "m1", operation: "refine", prompt: "at dusk", count: 2, source: { work: "w1", strength: 0.45 } });
+    expect(bodies[0].body).toEqual({ model: "m1", operation: "refine", prompt: "at dusk", seed_mode: "random", count: 2, source: { work: "w1", strength: 0.45 } });
   });
   it("sends exact slider fractions, steps from a saved f32 strength, and keeps a 64-step schedule on repeat", async () => {
     const before = useCreate.getState();

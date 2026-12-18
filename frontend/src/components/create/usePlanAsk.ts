@@ -10,7 +10,7 @@ export function usePlanAsk(): void {
   const sectionsRevision = useSections((s) => s.revision);
   const gridOn = useGrid((s) => s.on);
   const planKey = useCreate((s) => JSON.stringify([
-    s.modelId, s.prompt.trim(), s.aspect, s.exactSize?.width, s.exactSize?.height, s.count, s.steps, sectionsRevision,
+    s.modelId, s.prompt.trim(), s.aspect, s.exactSize?.width, s.exactSize?.height, s.count, s.batchSize, s.sampler, s.steps, sectionsRevision,
     gridOn ? s.negative.trim() : "",
   ]));
   const asked = useRef("");
