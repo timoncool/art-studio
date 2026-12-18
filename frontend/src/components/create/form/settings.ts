@@ -1,9 +1,41 @@
-import type { ModelCard, ParamSpec, PromptStyle, Recipe } from "../../../lib/art";
+import type { ModelCard, ParamSpec, PromptStyle, Recipe, Work } from "../../../lib/art";
+import { SAMPLERS, SCHEDULERS } from "./sampling";
 import { styleGuidance } from "../sections/style/logic";
 import { MEGAPIXEL, ownPixels, type Budget } from "./size";
 
 /** A recalled recipe leaves guidance to the chosen styles or model, not the personal default. */
 export const PENDING_STYLE_GUIDANCE = "style-pending";
+// Empty text means "follow the personal default". A saved engine-selected
+// schedule must remain distinguishable from it and never go out on the wire.
+const ENGINE_SCHEDULE = "@engine";
+
+export function recordedRecipe({ recipe, origin }: Pick<Work, "recipe" | "origin">): Recipe {
+  if (!recipe || "kind" in recipe || recipe.operation === "upscale") return recipe;
+  const applied = origin.settings ?? {};
+  const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const sample = record(record(applied.resolved).sample_params);
+  const saved = { ...recipe };
+  // Prefer the recipe's requested step count: refine may report a longer internal schedule.
+  const steps = applied.steps ?? sample.sample_steps;
+  const cfg = record(sample.guidance).txt_cfg ?? applied.cfg_scale;
+  if (saved.steps == null && typeof steps === "number" && Number.isSafeInteger(steps) && steps > 0) saved.steps = steps;
+  if (saved.guidance == null && typeof cfg === "number" && Number.isFinite(cfg)) saved.guidance = cfg;
+  const named = (choices: { name: string }[], ...values: unknown[]) =>
+    values.find((value): value is string => choices.some(choice => choice.name === value));
+  const sampler = named(SAMPLERS, sample.sample_method, applied.sampler);
+  const scheduler = named(SCHEDULERS, sample.scheduler, applied.scheduler);
+  if (!saved.sampler && sampler) saved.sampler = sampler;
+  if (!saved.scheduler && scheduler) saved.scheduler = scheduler;
+  // Earlier Omni jobs used SDCPP's implicit flow schedule. The new family
+  // default ("simple") is not the schedule those Euler pictures used.
+  if (!saved.scheduler && saved.sampler === "euler" &&
+      (origin.family === "qwen-image-21-uncensored" || recipe.model === "qwen-image-21-uncensored")) saved.scheduler = "flux";
+  if (saved.raw?.attn_type == null && typeof applied.attn_type === "string" &&
+      ["auto", "flash", "sage", "int8", "disabled"].includes(applied.attn_type)) {
+    saved.raw = { ...saved.raw, attn_type: applied.attn_type };
+  }
+  return saved;
+}
 
 /** The settings of the form as typed: an empty text and an absent `raw` key follow the default. */
 export type Settings = { steps: string; guidance: string; sampler: string; scheduler: string; raw: Record<string, unknown> };
@@ -48,6 +80,7 @@ export function typedOf(settings: Settings, field: FieldId): unknown {
   if (field === "guidance" && settings.guidance === PENDING_STYLE_GUIDANCE) return PENDING_STYLE_GUIDANCE;
   const text = settings[field as "steps" | "guidance" | "sampler" | "scheduler"].trim();
   if (text === "") return undefined;
+  if (field === "scheduler" && text === ENGINE_SCHEDULE) return null;
   if (field === "sampler" || field === "scheduler") return text;
   const value = Number(text.replace(",", "."));
   return Number.isFinite(value) ? value : undefined;
@@ -137,7 +170,7 @@ export function settingsPart(settings: Settings, model: ModelCard, kept: Kept | 
 }
 
 /** The settings a past recipe was made with, as the form types them: what equals the default is left to follow it. */
-export function settingsFrom(recipe: Recipe, model: ModelCard, kept: Kept | undefined, styles?: PromptStyle[]): Settings {
+export function settingsFrom(recipe: Recipe, model: ModelCard, kept: Kept | undefined, styles?: PromptStyle[], pinPicture = false): Settings {
   let settings = NO_SETTINGS;
   const given: Partial<Record<FieldId, unknown>> = { steps: recipe.steps, guidance: recipe.guidance, sampler: recipe.sampler, scheduler: recipe.scheduler };
   for (const [key, value] of Object.entries(recipe.raw ?? {})) given[`raw.${key}`] = value;
@@ -153,7 +186,12 @@ export function settingsFrom(recipe: Recipe, model: ModelCard, kept: Kept | unde
     }
     // a recipe that does not name a field was made with the model's own value, whatever the person's default is now
     const value = given[field] ?? modelDefault(model, field);
-    if (value != null && !same(value, defaultOf(model, kept, field))) settings = withField(settings, field, value);
+    const pin = pinPicture && (given[field] != null || !field.startsWith("raw.") || field === "raw.attn_type");
+    if (field === "scheduler" && value == null && (pin || kept?.scheduler != null)) {
+      settings = withField(settings, field, ENGINE_SCHEDULE);
+    } else if (value != null && (pin || !same(value, defaultOf(model, kept, field)))) {
+      settings = withField(settings, field, value);
+    }
   }
   return settings;
 }

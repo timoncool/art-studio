@@ -196,10 +196,11 @@ pub struct CatalogueRecipe {
 
 /// The family a catalogue's recipe describes, or why it cannot be used by this adapter.
 pub(crate) fn known_of(catalogue: &CatalogueRecipe) -> Result<Known, String> {
-    let recipe: Recipe = serde_json::from_value(catalogue.spec.clone()).map_err(|error| format!("the recipe is not read: {error}"))?;
+    let mut recipe: Recipe = serde_json::from_value(catalogue.spec.clone()).map_err(|error| format!("the recipe is not read: {error}"))?;
     if let Some(slot) = recipe.slots.iter().find(|slot| recipe.option_of(&slot.id).is_none()) {
         return Err(format!("{}: the slot {} has no option of the engine", recipe.id, slot.id));
     }
+    crate::profiles::apply(&mut recipe);
     let family = family_of(&recipe, &catalogue.verified);
     Ok(Known { recipe, family, reference_args: catalogue.verified.reference_args.clone() })
 }
@@ -254,7 +255,8 @@ fn family_of(recipe: &Recipe, checked: &Verified) -> Family {
 fn of(list: &[Checked]) -> Vec<Known> {
     list.iter()
         .map(|checked| {
-            let recipe: Recipe = serde_json::from_str(checked.recipe).expect("a recipe of the engine is valid JSON of its schema");
+            let mut recipe: Recipe = serde_json::from_str(checked.recipe).expect("a recipe of the engine is valid JSON of its schema");
+            crate::profiles::apply(&mut recipe);
             let verified = Verified {
                 refine: checked.refine,
                 mask: checked.mask,

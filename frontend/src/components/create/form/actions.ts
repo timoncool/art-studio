@@ -288,7 +288,8 @@ export function followLaunches(): () => void {
     if (state.submitting && !before.submitting) walkProject = state.mode ? null : currentProjectVersion();
     if (before.submitting && (state.seed !== before.seed || state.seedMode !== before.seedMode ||
         state.modelId !== before.modelId || state.mode !== before.mode ||
-        (state.submitting && state.activeTask !== before.activeTask))) walkProject = null;
+        (state.submitting && (state.activeTask !== before.activeTask ||
+          (state.canvasPinned && (!before.canvasPinned || state.activeUnit !== before.activeUnit)))))) walkProject = null;
     if (before.submitting && !state.submitting && walkProject === currentProjectVersion() &&
         made && made !== before.tasks[0] && made.operation === "create" && made.model === state.modelId) {
       const seed = seedAfter(state.seedMode, state.seed, made.units.length);

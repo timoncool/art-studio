@@ -724,6 +724,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_prepared_recipe_keeps_resolved_controls_when_family_defaults_change() {
+        use serde_json::json;
+        let root = tempfile::tempdir().unwrap();
+        let (library, engines, assets) = (Library::new(root.path().join("data")), Engines::bare(), Assets::new(root.path()));
+        let mut model = models::resolve(&engines, "mock").unwrap();
+        let first = &mut model.family.defaults;
+        first.width = 96;
+        first.height = 72;
+        first.steps = 8;
+        first.guidance = Some(3.75);
+        first.sampler = Some("euler".into());
+        first.scheduler = Some("simple".into());
+        let asked: Recipe = serde_json::from_value(json!({
+            "model":"mock", "seed": 42103, "prompt":"kite", "negative":"grain", "raw":{"detail":5}
+        })).unwrap();
+        let initial = prepare_for(asked, model, &library, &assets).unwrap();
+        let bytes = serde_json::to_vec(&initial.recipe).unwrap();
+        let mut changed = models::resolve(&engines, "mock").unwrap();
+        let later = &mut changed.family.defaults;
+        later.guidance = Some(1.0);
+        later.sampler = Some("dpm++2m".into());
+        later.scheduler = Some("karras".into());
+        later.steps = 20;
+        let restored = prepare_for(serde_json::from_slice(&bytes).unwrap(), changed, &library, &assets).unwrap();
+        let (sent, _) = request(&restored, &library).unwrap();
+        assert_eq!((sent.width, sent.height, sent.steps, sent.seed), (96, 72, 8, 42103));
+        assert_eq!(sent.guidance, Some(3.75));
+        assert_eq!(sent.sampler.as_deref(), Some("euler"));
+        assert_eq!(sent.scheduler.as_deref(), Some("simple"));
+        assert_eq!(sent.negative.as_deref(), Some("grain"));
+        assert_eq!(sent.raw["detail"], 5);
+    }
+
+    #[test]
     fn planned_edit_keeps_input_geometry_and_embedding() {
         use serde_json::json;
 

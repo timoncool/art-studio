@@ -2,6 +2,7 @@ import { art, type Recipe, type Size } from "../../lib/art";
 import { isAdvancedUpscaleRecipe, restoreUpscaleRecipe } from "../upscale/upscaleState";
 import { useCreate } from "./createStore";
 import { useFeed } from "./feedStore";
+import { recordedRecipe } from "./form/settings";
 import { formChanged } from "./form/localDraft";
 import type { Words } from "./sections";
 import { shownOf } from "./taskViews";
@@ -36,7 +37,7 @@ export async function restoreGalleryDraft(id: string, selected: () => boolean, s
   try {
     const work = await art.work(id);
     if (!current()) return;
-    let saved = work.recipe;
+    let saved = recordedRecipe(work);
     if (!saved || work.id !== id) return fail("queue.noForm");
     const advanced = isAdvancedUpscaleRecipe(saved);
     const restore = restoreUpscaleRecipe(saved);

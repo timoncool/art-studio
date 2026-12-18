@@ -250,10 +250,10 @@ export function restoreStyleGuidanceWhenReady(recipe: Recipe, model: ModelCard, 
 }
 
 /** The form's own settings a past recipe was made with: its size as a proportion with a budget where one gives it, else exact. */
-export function formFrom(recipe: Recipe, model: ModelCard, kept: Pick<KeptState, "defaults" | "aspects">): FormOfRecipe {
+export function formFrom(recipe: Recipe, model: ModelCard, kept: Pick<KeptState, "defaults" | "aspects">, pinPicture = false): FormOfRecipe {
   const { phase, list } = useStyle.getState();
   const defaults = kept.defaults[model.id];
-  const settings = settingsFrom(recipe, model, defaults, phase === "ready" ? list : undefined);
+  const settings = settingsFrom(recipe, model, defaults, phase === "ready" ? list : undefined, pinPicture);
   restoreStyleGuidanceWhenReady(recipe, model, settings.guidance);
   if (recipe.width == null || recipe.height == null) return { ...settings, budget: null, exactSize: null };
   const size = { width: recipe.width, height: recipe.height };

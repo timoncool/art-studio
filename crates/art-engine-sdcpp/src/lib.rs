@@ -13,6 +13,7 @@ mod extras;
 mod library;
 mod lora_keys;
 mod memory_admission;
+mod profiles;
 mod recipes;
 
 use std::collections::BTreeMap;
@@ -1030,7 +1031,11 @@ impl Engine for SdcppEngine {
         }
 
         let options = Options::image(&library)?;
-        options.string("prompt", &request.prompt)?;
+        let caption = profiles::caption(&request.family, &request.prompt);
+        if matches!(caption, std::borrow::Cow::Owned(_)) {
+            settings.insert("caption_format".into(), json!("ideogram4-json-v1"));
+        }
+        options.string("prompt", &caption)?;
         if let Some(negative) = request.negative.as_deref().filter(|text| !text.is_empty()) {
             options.string("negative_prompt", negative)?;
         }
@@ -1059,6 +1064,11 @@ impl Engine for SdcppEngine {
         if let Some(guidance) = request.guidance.or(defaults.cfg_scale) {
             options.float("sample.guidance.txt_cfg", guidance as f64)?;
             settings.insert("cfg_scale".into(), json!(guidance));
+            if let Some(args) = profiles::guidance_args(&request.family, request.steps, guidance,
+                request.scheduler.as_deref().or(defaults.scheduler.as_deref()), sampler) {
+                options.string("sample.args", args)?;
+                settings.insert("sample_args".into(), json!(args));
+            }
         }
         if let Some(distilled) = defaults.distilled_guidance {
             options.float("sample.guidance.distilled_guidance", distilled as f64)?;

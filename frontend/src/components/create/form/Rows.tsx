@@ -82,10 +82,10 @@ export function QualityRow({ model }: { model: ModelCard | undefined }) {
         ))}
       </div>
       <Row name={t("create.layer.quality")} summary={stepsText} changed={changed.some((field) => SETTING_FIELDS.includes(field))}>
-        <RangeField model={model} field="steps" label={t("create.steps")} hint={t("create.form.hint.steps", { value: model.defaults.steps })} min={1} max={Math.max(50, model.defaults.steps * 3)} step={1} />
+        <RangeField key={model.id + ":steps"} model={model} field="steps" label={t("create.steps")} hint={t("create.form.hint.steps", { value: model.defaults.steps })} min={1} max={Math.max(50, model.defaults.steps * 3)} step={1} />
         {fields.includes("guidance") && (
           <RangeField
-            model={model} field="guidance" {...GUIDANCE_RANGE} step={0.5} hint={guidanceHint}
+            key={model.id + ":guidance"} model={model} field="guidance" {...GUIDANCE_RANGE} step={0.5} hint={guidanceHint}
             label={t("create.form.guidance")}
             marks={GUIDANCE_MARKS.map((mark) => ({ value: mark.value, label: t(`create.form.guidanceWord.${mark.word}`) }))}
           />
@@ -426,7 +426,7 @@ export function AdvancedRow({ model }: { model: ModelCard | undefined }) {
     <Row name={t("create.form.advanced")} summary={changed > 0 ? t("create.form.changedN", { n: changed }) : t("create.form.asModel")}
       collapsedSummary={firstMissing && t("create.form.help.requiredField" as ParseKeys, { name: firstMissing.label })} changed={changed > 0}>
       <div className="cr-label">{t("create.form.advanced")} <Hint text={t("create.form.hint.advanced")} /></div>
-      {shown.map((entry) => <Param key={entry.param.key} model={model} {...entry} />)}
+      {shown.map((entry) => <Param key={model.id + ":" + entry.param.key} model={model} {...entry} />)}
     </Row>
   );
 }

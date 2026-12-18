@@ -53,15 +53,17 @@ export function RangeField({ model, field, label, hint, min, max, step, marks }:
   const { value, recommended, put, changed, own } = useField(model, field);
   const items = fieldItems(t, field, label, [value, recommended], changed, own);
   // what is being typed lives here until the box is left, so it can be emptied and typed again
-  const [draft, setDraft] = useState<string | null>(null);
+  const [editing, setDraft] = useState<{ text: string; value: unknown } | null>(null);
+  // A keyboard recall can replace the number without blurring this input.
+  const draft = editing && editing.value === value ? editing.text : null;
   const shown = typeof value === "number" ? value : min;
   const most = Math.max(max, shown);
   // the centre of the slider's thumb travels between the two ends less half a thumb each
   const place = (at: number) => `calc(8px + (100% - 16px) * ${Math.min(1, Math.max(0, (at - min) / (most - min)))})`;
   const refused = draft !== null && typedNumber(draft, min, max, step) === "outside" ? draft.trim() : null;
   const typed = (text: string) => {
-    setDraft(text);
     const number = typedNumber(text, min, max, step);
+    setDraft({ text, value: typeof number === "number" ? number : value });
     if (typeof number === "number") put(number);
   };
   return (

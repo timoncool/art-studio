@@ -9,7 +9,7 @@ import { budgetFor, settingsLines, settingsOf, useSwitchNotice } from "./modelSw
 import { heldStrength, ownsRecipe, REFINE, refineMax, refineRecipe, VARIATION_STRENGTH, withNewSeeds, type Variation } from "./launch";
 import { formFrom, useKept } from "./form/kept";
 import type { SeedMode } from "./form/seed";
-import { NO_SETTINGS, settingsPart, type Settings } from "./form/settings";
+import { NO_SETTINGS, recordedRecipe, settingsPart, type Settings } from "./form/settings";
 import { sizeNow, type Budget } from "./form/size";
 import { guidanceOverride } from "./prompt/avoid";
 import { usesSyntax } from "./prompt/faults";
@@ -459,11 +459,11 @@ export const useCreate = create<State>((set, get) => {
     useSwitchNotice.getState().show([...own, ...sections.flatMap((change) => change.lines)], [...sections.map((change) => change.undo), back]);
   };
   let planAsk = 0;
-  const take = (given: Recalled, recipe: Recipe | null) => {
+  const take = (given: Recalled, recipe: Recipe | null, pinPicture = false) => {
     get().moveTo({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "", gallerySource: null }, recipe !== null);
     const card = get().models.find((one) => one.id === given.modelId);
     if (recipe && card) get().setForm({
-      ...formFrom(recipe, card, useKept.getState()), batchSize: batchChoice(recipe),
+      ...formFrom(recipe, card, useKept.getState(), pinPicture), batchSize: batchChoice(recipe),
       ...(recipe.seed_mode && given.seed === undefined ? {
         seedMode: recipe.seed_mode, seed: recipe.seed_mode === "random" || recipe.seed == null ? "" : String(recipe.seed),
       } : {}),
@@ -806,7 +806,7 @@ export const useCreate = create<State>((set, get) => {
     },
     recallGallery: (recipe) => {
       recallAsk++;
-      take(recalledOfRecipe(recipe, get().models), recipe);
+      take(recalledOfRecipe(recipe, get().models), recipe, true);
     },
     recallRecipe: (recipe) => {
       const operation = recipe.operation ?? "create";
@@ -863,7 +863,7 @@ export const useCreate = create<State>((set, get) => {
       const given = recalledOfWork(work, part, get().models);
       if (!given) return false;
       recallAsk += 1;
-      take(given, part === "all" || part === "noSeed" ? work.recipe : null);
+      take(given, part === "all" || part === "noSeed" ? recordedRecipe(work) : null);
       return true;
     },
     stop: async (taskId, job) => {

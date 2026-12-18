@@ -4,7 +4,7 @@ import type { ParseKeys } from "i18next";
 import type { MemoryExit, ModelCard, Operation, PromptStyle, Recipe, Sides, Size, Work } from "../../lib/art";
 import { typedOf, type Mode } from "./createLogic";
 import type { PlanLine, TaskView, UnitView } from "./createStore";
-import { settingsFrom, type Kept, type Settings } from "./form/settings";
+import { recordedRecipe, settingsFrom, type Kept, type Settings } from "./form/settings";
 import { memoryProblem } from "./memoryExits";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import type { Problem, Words } from "./sections";
@@ -431,7 +431,7 @@ export function exactRecipe(work: Pick<Work, "recipe" | "origin">): Recipe | nul
     if (!Number.isSafeInteger(seed) || seed < 0 ||
       (typeof savedSeed === "number" && (!Number.isSafeInteger(savedSeed) || savedSeed < 0))) return null;
   }
-  const recipe = reusable(work.recipe);
+  const recipe = reusable(recordedRecipe(work));
   if (!("kind" in recipe) || recipe.kind !== "region_edit") recipe.seed = work.origin.seed;
   return { ...recipe, count: 1 };
 }
@@ -447,7 +447,7 @@ export function repeatedSettings(work: Pick<Work, "recipe" | "origin" | "prompt"
   const card = models.find((one) => one.id === work.recipe.model);
   const usable = card && !card.unavailable ? card : null;
   // the numbers of a model that cannot run are not put on another model: the form keeps its own
-  const settings = usable ? settingsFrom(work.recipe, usable, form.kept?.[usable.id], form.styles) : {};
+  const settings = usable ? settingsFrom(recordedRecipe(work), usable, form.kept?.[usable.id], form.styles) : {};
   return {
     patch: {
       prompt: typedOf(work.recipe, work.prompt), negative: work.recipe.negative ?? "", ...settings, seed: String(work.origin.seed),
