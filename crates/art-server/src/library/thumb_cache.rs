@@ -56,7 +56,7 @@ impl Library {
             return Ok(path);
         }
 
-        let full = super::files::dynamic(super::files::decode_png(&source_bytes)?.0)?;
+        let full = super::files::dynamic(super::files::preview_pixels(&source_bytes, id, width)?)?;
         let small = if full.width() > width { full.thumbnail(width, u32::MAX) } else { full };
         let small = small.into_rgb8();
         let bytes = art_media::encode_raw(small.as_raw(), small.width(), small.height(), 3, art_media::Format::Webp, None)
@@ -783,7 +783,7 @@ fn touch_thumb(
 }
 
 
-type Key = (PathBuf, u32, u64, SystemTime);
+type Key = (String, PathBuf, u32, u64, SystemTime);
 type Buffer = axum::body::Bytes;
 
 #[derive(Default)]
@@ -818,18 +818,12 @@ impl Library {
         let width = width.clamp(1, 1536);
         let (len, modified) = source_signature(&path)?;
         if len > 512 << 20 { return Err(io(&path, "oversized work")); }
-        let key = (path.clone(), width, len, modified);
+        let key = (id.to_owned(), path.clone(), width, len, modified);
         let cache = || self.preview_cache.lock().unwrap_or_else(|e|e.into_inner());
         if let Some(data) = cache().hit(&key) { return Ok(data); }
         // Never lock the cache during I/O or CPU decoding. JPH skips the unused resolution levels.
         let bytes = fs::read(&path).map_err(|e|io(&path,e))?;
-        let pixels = if bytes.starts_with(&[0,0,0,12]) {
-            art_media::read_scaled(&bytes,id,width).map_err(LibraryError::NotPicture)?
-        } else if bytes.starts_with(b"RIFF") {
-            art_media::read_master(std::io::Cursor::new(&bytes),Some(id)).map_err(LibraryError::NotPicture)?.0
-        } else {
-            super::files::decode_png(&bytes)?.0
-        };
+        let pixels = super::files::preview_pixels(&bytes, id, width)?;
         let full = super::files::dynamic(pixels)?;
         let small = if full.width()>width { full.thumbnail(width,u32::MAX) } else { full };
         let data = Buffer::from(art_media::encode_raw(small.as_bytes(),small.width(),small.height(),

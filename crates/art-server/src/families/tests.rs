@@ -741,6 +741,15 @@ fn a_catalogue_without_the_program_s_signature_is_never_taken() {
 
 #[test]
 fn one_signed_catalogue_refresh_updates_engine_and_model_pins_on_this_program() {
+    refresh_signed_components(false);
+}
+
+#[test]
+fn signed_engine_only_then_model_only_survives_reopening_the_same_profile() {
+    refresh_signed_components(true);
+}
+
+fn refresh_signed_components(separate: bool) {
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(root.path());
     let first = store.current().doc;
@@ -771,7 +780,7 @@ fn one_signed_catalogue_refresh_updates_engine_and_model_pins_on_this_program() 
         }
         release
     };
-    let sent = newer(first, |doc| {
+    let update_engine = |doc: &mut Doc| {
         let releases = &mut doc.engines.get_mut(engine).unwrap().releases;
         let mut release = named_release(compatible);
         release.protocol = "sdcpp-c-3".into();
@@ -779,6 +788,32 @@ fn one_signed_catalogue_refresh_updates_engine_and_model_pins_on_this_program() 
         let mut unreadable = named_release(incompatible);
         unreadable.protocol = "unavailable-fixture-protocol".into();
         releases.insert(0, unreadable);
+    };
+    let base = if separate {
+        let sent = newer(first, update_engine);
+        let served = crate::setup::testserver::serve_signed(sent.into_bytes());
+        let agent = crate::setup::direct_agent();
+        assert_eq!(
+            store.refresh(std::slice::from_ref(&served.url), false, &|url| store::get(&agent, url)),
+            Ok(Taken::Newer)
+        );
+        let after_engine = Store::open(root.path()).current();
+        assert_eq!(after_engine.doc.revision, first.revision + 1);
+        assert!(after_engine.accepted.contains(&(engine, compatible)));
+        assert!(!after_engine.accepted.contains(&(engine, incompatible)));
+        assert!(after_engine.doc.family("future-art").is_none());
+        assert!(after_engine.doc.file("future-lora").is_none());
+        let unchanged = after_engine.doc.file(model_id).unwrap();
+        assert_eq!(unchanged.sha256, old_model.sha256);
+        assert_eq!(unchanged.bytes, old_model.bytes);
+        after_engine.doc
+    } else {
+        first
+    };
+    let sent = newer(base, |doc| {
+        if !separate {
+            update_engine(doc);
+        }
         let mut family = doc.families.iter().find(|family| family.recipe.is_some()).unwrap().clone();
         family.id = "future-art".into();
         family.name = "Future Art".into();
@@ -818,7 +853,13 @@ fn one_signed_catalogue_refresh_updates_engine_and_model_pins_on_this_program() 
     on_disk.1.insert(old_model.dest.clone(), old_model.sha256.clone());
     let reopened = Store::open(root.path());
     for catalogue in [store.current(), reopened.current()] {
-        assert_eq!(catalogue.doc.revision, first.revision + 1);
+        assert_eq!(catalogue.doc.revision, base.revision + 1);
+        if separate {
+            assert_eq!(
+                serde_json::to_value(&catalogue.doc.engines).unwrap(),
+                serde_json::to_value(&base.engines).unwrap()
+            );
+        }
         let fresh = catalogue.doc.family("future-art").unwrap();
         assert_eq!(fresh.presets[0].steps, Some(4));
         assert_eq!(fresh.recipe.as_ref().unwrap().min_release.as_deref(), Some(compatible));

@@ -177,12 +177,7 @@ pub(super) fn sidecars(works: &Path) -> Result<Vec<PathBuf>, LibraryError> {
 
 /// A picture file as pixels: `channels` is 1 for a mask, 3 for a picture.
 pub(crate) fn read_pixels(path: &Path, channels: u8) -> Result<Pixels, LibraryError> {
-    let decoded = if matches!(path.extension().and_then(|s|s.to_str()),Some("jph"|"jxl")) {
-        let file=std::fs::File::open(path).map_err(|e|io(path,e))?;
-        let (pixels,_,_)=art_media::read_master(std::io::BufReader::new(file),None).map_err(LibraryError::NotPicture)?;
-        if channels==pixels.channels{return Ok(pixels)}
-        dynamic(pixels)?
-    } else {image::open(path).map_err(|error| LibraryError::Image(format!("{}: {error}", path.display())))?};
+    let decoded = open_picture(path).map_err(|error| LibraryError::Image(format!("{}: {error}", path.display())))?;
     let (width, height) = (decoded.width(), decoded.height());
     let data = match channels {
         1 => decoded.into_luma8().into_raw(),
@@ -196,14 +191,31 @@ pub(crate) fn read_pixels(path: &Path, channels: u8) -> Result<Pixels, LibraryEr
 /// The most a decoded picture of another place may weigh in memory.
 const DECODED_MAX_BYTES: usize = 512 << 20;
 
-/// A PNG made by this program: its pixels and the settings text other programs read. A file of any other kind
-/// (not a PNG, 16 bits, a palette) is `NotPicture`.
+/// Decode archive input before assigning the imported work its new identity.
 pub(super) fn decode_png(bytes: &[u8]) -> Result<(Pixels, String), LibraryError> {
     if bytes.starts_with(b"RIFF") || bytes.starts_with(&[0,0,0,12]) {
         return art_media::read_master(std::io::Cursor::new(bytes), None)
             .map(|(pixels, text, _)| (pixels, text)).map_err(LibraryError::NotPicture);
     }
-    decode_png_reader(std::io::Cursor::new(bytes), None).map(|(p,text,_)|(p,text))
+    decode_png_reader(std::io::Cursor::new(bytes), PngIdentity::Ignore).map(|(p,text,_)|(p,text))
+}
+
+enum PngIdentity<'a> {
+    Ignore,
+    IfPresent(&'a str),
+    Require(&'a str),
+}
+
+/// Pre-recipe PNGs are still viewable, but a different work's recipe must never appear in this slot.
+pub(super) fn preview_pixels(bytes: &[u8], id: &str, width: u32) -> Result<Pixels, LibraryError> {
+    if bytes.starts_with(&[0, 0, 0, 12]) {
+        return art_media::read_scaled(bytes, id, width).map_err(LibraryError::NotPicture);
+    }
+    if bytes.starts_with(b"RIFF") {
+        return art_media::read_master(std::io::Cursor::new(bytes), Some(id))
+            .map(|item| item.0).map_err(LibraryError::NotPicture);
+    }
+    decode_png_reader(std::io::Cursor::new(bytes), PngIdentity::IfPresent(id)).map(|item| item.0)
 }
 
 pub(super) fn decode_managed_png(file: std::fs::File, id: &str) -> Result<Pixels, LibraryError> {
@@ -217,16 +229,16 @@ pub(super) fn read_managed(file: std::fs::File, id: &str) -> Result<(Pixels, Str
     if head.starts_with(b"RIFF") || head.starts_with(&[0,0,0,12]) {
         return art_media::read_master(reader, Some(id)).map_err(LibraryError::NotPicture);
     }
-    decode_png_reader(reader, Some(id))
+    decode_png_reader(reader, PngIdentity::Require(id))
 }
 
 fn decode_png_reader(
     source: impl std::io::BufRead + std::io::Seek,
-    managed_id: Option<&str>,
+    identity: PngIdentity<'_>,
 ) -> Result<(Pixels, String, Value), LibraryError> {
     let refused = |detail: String| LibraryError::NotPicture(detail);
     let mut reader = png::Decoder::new(source).read_info().map_err(|error| refused(error.to_string()))?;
-    if managed_id.is_some() && (reader.info().animation_control.is_some() || reader.info().trns.is_some()) {
+    if !matches!(identity, PngIdentity::Ignore) && (reader.info().animation_control.is_some() || reader.info().trns.is_some()) {
         return Err(refused("not a single raster written by this program".into()));
     }
     let (color, depth) = reader.output_color_type();
@@ -240,18 +252,23 @@ fn decode_png_reader(
     let mut data = vec![0; size];
     let frame = reader.next_frame(&mut data).map_err(|error| refused(error.to_string()))?;
     data.truncate(frame.buffer_size());
-    let text = reader.info().utf8_text.iter().find(|chunk| chunk.keyword == SHARED_KEYWORD).map(|chunk| chunk.get_text()).transpose().map_err(|error| refused(error.to_string()))?;
-    let metadata = if let Some(id) = managed_id {
-        reader.finish().map_err(|error| refused(error.to_string()))?;
-        let embedded = reader.info().utf8_text.iter().find(|chunk| chunk.keyword == RECIPE_KEYWORD)
-            .ok_or_else(|| refused("missing embedded work identity".into()))?
-            .get_text().map_err(|error| refused(error.to_string()))?;
-        let embedded: Value = serde_json::from_str(&embedded).map_err(|error| refused(error.to_string()))?;
-        if embedded.get("id").and_then(Value::as_str) != Some(id) {
-            return Err(refused("embedded work identity does not match the index".into()));
+    // iTXt is legal after IDAT. Read through IEND before looking up either text chunk.
+    reader.finish().map_err(|error| refused(error.to_string()))?;
+    let chunks = &reader.info().utf8_text;
+    let text = chunks.iter().find(|chunk| chunk.keyword == SHARED_KEYWORD)
+        .map(|chunk| chunk.get_text()).transpose().map_err(|error| refused(error.to_string()))?;
+    let metadata = match (identity, chunks.iter().find(|chunk| chunk.keyword == RECIPE_KEYWORD)) {
+        (PngIdentity::Ignore, _) | (PngIdentity::IfPresent(_), None) => Value::Null,
+        (PngIdentity::Require(_), None) => return Err(refused("missing embedded work identity".into())),
+        (PngIdentity::Require(id) | PngIdentity::IfPresent(id), Some(chunk)) => {
+            let embedded = chunk.get_text().map_err(|error| refused(error.to_string()))?;
+            let embedded: Value = serde_json::from_str(&embedded).map_err(|error| refused(error.to_string()))?;
+            if embedded.get("id").and_then(Value::as_str) != Some(id) {
+                return Err(refused("embedded work identity does not match the index".into()));
+            }
+            embedded
         }
-        embedded
-    } else {Value::Null};
+    };
     let pixels = Pixels::new(frame.width, frame.height, channels, data).ok_or_else(|| refused("an empty picture".into()))?;
     Ok((pixels, text.unwrap_or_default(), metadata))
 }
@@ -259,6 +276,50 @@ fn decode_png_reader(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stripped_boxed_exports_open_as_pictures_but_not_managed_masters() {
+        let root = tempfile::tempdir().unwrap();
+        let pixels = Pixels::new(32, 16, 4, [27, 53, 153, 0, 4, 5, 6, 255].repeat(256)).unwrap();
+        for (ext, format) in [
+            ("jph", art_media::Format::Jph), ("JPH", art_media::Format::Jph),
+            ("jxl", art_media::Format::Jxl), ("JxL", art_media::Format::Jxl),
+        ] {
+            let path = root.path().join(format!("copy.{ext}"));
+            let bytes = art_media::encode(&pixels, format, None).unwrap();
+            std::fs::write(&path, &bytes).unwrap();
+            assert_eq!(dimensions(&path).unwrap(), (32, 16));
+            assert_eq!(read_pixels(&path, 4).unwrap(), pixels);
+            assert!(read_managed(std::fs::File::open(&path).unwrap(), "one").is_err());
+        }
+    }
+
+    #[test]
+    fn png_after_idat_preserves_parameters_and_checks_identity_even_in_thumbnails() {
+        let pixels = Pixels::new(2, 1, 4, vec![32, 141, 29, 0, 4, 5, 6, 255]).unwrap();
+        let recipe = json!({"id": "one", "recipe": {"seed": 17}});
+        let mut bytes = encode_png(&pixels, "лес\nSeed: 17", &recipe).unwrap();
+        // Reorder complete chunks, retaining their original CRCs.
+        let mut at = 8;
+        let mut text = Vec::new();
+        while &bytes[at + 4..at + 8] != b"IEND" {
+            let len = 12 + u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+            if &bytes[at + 4..at + 8] == b"iTXt" {
+                text.extend(bytes.drain(at..at + len));
+            } else {
+                at += len;
+            }
+        }
+        bytes.splice(at..at, text);
+        assert_eq!(decode_png(&bytes).unwrap().1, "лес\nSeed: 17");
+        let managed = decode_png_reader(std::io::Cursor::new(&bytes), PngIdentity::Require("one")).unwrap();
+        assert_eq!(managed, (pixels.clone(), "лес\nSeed: 17".into(), recipe));
+        assert_eq!(preview_pixels(&bytes, "one", 2).unwrap(), pixels);
+        assert!(matches!(preview_pixels(&bytes, "two", 2), Err(LibraryError::NotPicture(_))));
+        let clean = encode_clean_png(&pixels).unwrap();
+        assert_eq!(preview_pixels(&clean, "one", 2).unwrap(), pixels);
+        assert!(decode_png_reader(std::io::Cursor::new(clean), PngIdentity::Require("one")).is_err());
+    }
 
     #[test]
     fn clean_png_preserves_grayscale_rgb_and_rgba_pixels_without_text() {
@@ -341,19 +402,33 @@ pub(super) fn dynamic(p:Pixels)->Result<image::DynamicImage,LibraryError>{
     }.ok_or_else(||LibraryError::NotPicture("invalid image".into()))
 }
 
-pub(crate) fn open_picture(path: impl AsRef<Path>)->Result<image::DynamicImage,String>{
-    let path=path.as_ref();
-    if matches!(path.extension().and_then(|s|s.to_str()),Some("jph"|"jxl")){
-        let file=std::fs::File::open(path).map_err(|e|e.to_string())?;
-        let (pixels,_,_)=art_media::read_master(std::io::BufReader::new(file),None)?;
-        return dynamic(pixels).map_err(|e|format!("{e:?}"))
-    }
-    image::open(path).map_err(|e|e.to_string())
+fn boxed_extension(path: &Path) -> Option<&str> {
+    path.extension()?.to_str().filter(|ext| ext.eq_ignore_ascii_case("jph") || ext.eq_ignore_ascii_case("jxl"))
 }
-pub(crate) fn dimensions(path: impl AsRef<Path>)->Result<(u32,u32),String>{
-    let path=path.as_ref();
-    if matches!(path.extension().and_then(|s|s.to_str()),Some("jph"|"jxl")){
-        return art_media::dimensions(path)
+
+/// Standalone exports need not carry a recipe. Managed reads still require a matching work ID.
+pub(crate) fn open_picture(path: impl AsRef<Path>) -> Result<image::DynamicImage, String> {
+    use std::io::Read;
+    let path = path.as_ref();
+    if boxed_extension(path).is_some() {
+        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        let mut bytes = Vec::new();
+        file.take(DECODED_MAX_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        let pixels = art_media::decode_boxed(&bytes, None)?;
+        return dynamic(pixels).map_err(|e| format!("{e:?}"));
     }
-    image::image_dimensions(path).map_err(|e|e.to_string())
+    image::open(path).map_err(|e| e.to_string())
+}
+
+pub(crate) fn dimensions(path: impl AsRef<Path>) -> Result<(u32, u32), String> {
+    let path = path.as_ref();
+    if let Some(ext) = boxed_extension(path) {
+        // The fast header reader dispatches on the exact lowercase JXL suffix.
+        if ext != "jxl" && ext.eq_ignore_ascii_case("jxl") {
+            let image = open_picture(path)?;
+            return Ok((image.width(), image.height()));
+        }
+        return art_media::dimensions(path);
+    }
+    image::image_dimensions(path).map_err(|e| e.to_string())
 }

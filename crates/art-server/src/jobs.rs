@@ -58,7 +58,8 @@ pub(crate) const ENGINE_PROCESS_EXITED: &str = "engine_process_exited";
 /// silent until its first step, so the default outlasts the slowest read of a large model from a hard disk.
 pub const DEFAULT_STALL: Duration = Duration::from_secs(600);
 
-/// After a stalled job was told to stop, how long its body has to return before the queue goes on without it.
+/// Grace for stalled jobs that do not own an isolated runtime. A live worker must remain
+/// reachable by the task's reset action until the exchange and any forced restart finish.
 const STALL_GRACE: Duration = Duration::from_secs(15);
 
 /// What the limit of silence is now; read when a job starts, so a change of the setting needs no restart.
@@ -422,6 +423,11 @@ impl JobCtl {
 
     fn silent_for(&self) -> Duration {
         self.last_word.lock().unwrap_or_else(|p| p.into_inner()).elapsed()
+    }
+
+    fn owns_runtime(&self) -> bool {
+        let slot = self.runtime_reset.lock().unwrap_or_else(|p| p.into_inner());
+        slot.action.is_some() || slot.fired
     }
 
     fn stall_symptoms(&self) -> Vec<Value> {
@@ -816,7 +822,7 @@ impl Inner {
             "finished_at": j.finished_at,
         });
         if j.status == JobStatus::Running {
-            for key in ["asset_read_bytes", "asset_read_bps"] {
+            for key in ["asset_read_bytes", "asset_read_bps", "step", "steps", "preview"] {
                 let measured = field(key);
                 if !measured.is_null() {
                     v[key] = measured;
@@ -1065,7 +1071,7 @@ impl JobQueue {
                                 ctl.stall();
                                 told_at = Some(Instant::now());
                             }
-                            Some(at) if at.elapsed() >= STALL_GRACE => break Err(CANCELLED.to_string()),
+                            Some(at) if at.elapsed() >= STALL_GRACE && !ctl.owns_runtime() => break Err(CANCELLED.to_string()),
                             _ => {}
                         },
                     }
@@ -2015,6 +2021,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stalled_runtime_stays_addressable_until_forced_restart_and_the_next_job_is_independent() {
+        let q = JobQueue::new();
+        let (bound, ready) = tokio::sync::oneshot::channel();
+        let (release, wait) = mpsc::channel();
+        let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let calls = attempts.clone();
+        let first = q.enqueue(JobMeta::new(JobKind::Image, None).with_task("first"), Box::new(move |_| {
+            let ctl = current().unwrap();
+            let guard = bind_runtime_reset(move || calls.fetch_add(1, Ordering::SeqCst) > 0);
+            ctl.stall();
+            assert!(ctl.owns_runtime());
+            bound.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
+            drop(guard);
+            assert!(ctl.owns_runtime(), "the replacement must finish before the next launch");
+            Err(CANCELLED.into())
+        })).await.unwrap();
+        ready.await.unwrap();
+        let next = q.enqueue(JobMeta::new(JobKind::Image, None).with_task("next"),
+            Box::new(|_| Ok(json!("kept")))).await.unwrap();
+        assert!(!q.restart_runtime("first", &first).await, "the watchdog alone is not user authorization");
+        q.stop(&Target::Task("first".into()), true).await.unwrap();
+        assert!(!q.restart_runtime("first", &first).await, "a failed reset can be tried again");
+        assert!(q.restart_runtime("first", &first).await);
+        assert!(!q.restart_runtime("first", &first).await);
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(q.snapshot(&next).await.unwrap()["status"], "queued");
+        release.send(()).unwrap();
+        until_status(&q, &first, "cancelled").await;
+        assert_eq!(until_status(&q, &next, "done").await["result"], "kept");
+        assert!(!q.restart_runtime("first", &first).await);
+    }
+
+    #[tokio::test]
     async fn a_finished_engine_call_cannot_be_reset_while_the_job_is_still_running() {
         let q = JobQueue::new();
         let (finished, ready) = tokio::sync::oneshot::channel();
@@ -2242,7 +2282,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let body: JobFn = Box::new(move |p| {
             for step in 1..=3u64 {
-                p(json!({ "stage": "sampling", "step": step, "steps": 9 }));
+                p(json!({ "stage": "sampling", "step": step, "steps": 9, "preview": step * 4 }));
                 std::thread::sleep(Duration::from_millis(20));
             }
             rx.recv_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?;
@@ -2255,7 +2295,10 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        assert!(q.snapshot(&id).await.unwrap()["eta_s"].is_number());
+        let live = q.snapshot(&id).await.unwrap();
+        assert!(live["eta_s"].is_number());
+        assert_eq!(live["steps"], 9);
+        assert_eq!(live["preview"], live["step"].as_u64().unwrap() * 4);
         tx.send(()).unwrap();
         until_status(&q, &id, "done").await;
         assert_eq!(q.snapshot(&id).await.unwrap()["eta_s"], 0);

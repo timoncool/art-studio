@@ -13,7 +13,7 @@ mod validate;
 
 pub use error::{EngineError, Geometry};
 pub use manifest::{
-    About, Backend, BackendId, Capabilities, ControlKind, Defaults, EngineManifest, Family, MaskSupport, ParamKind, ParamSpec, Place,
+    About, Backend, BackendId, Capabilities, ControlKind, Defaults, EngineManifest, Family, MaskSupport, ParamKind, ParamPredicate, ParamSpec, Place, PredicateValue,
     SizeRule, Unavailable,
 };
 pub use pixels::{Pixels, PreviewLayout};

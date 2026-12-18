@@ -17,17 +17,18 @@ const MAX_HIRES_SCALE: f64 = 2.0;
 pub(crate) const DEFAULT_HIRES_DENOISE: f64 = 0.5;
 pub(crate) const MAX_HIRES_STEPS: u32 = 60;
 
+pub(crate) fn localized(kind: ParamKind, translations: [(&str, &str, &str); 6]) -> ParamKind {
+    let mut kind = ParamKind::Configured(Box::new((kind, Default::default())));
+    let ParamKind::Configured(configured) = &mut kind else { unreachable!() };
+    for (language, label, hint) in translations {
+        configured.1.label.insert(language.into(), label.into());
+        configured.1.hint.insert(language.into(), hint.into());
+    }
+    kind
+}
+
 /// The settings of the second pass and of the step cache a family that was checked with them offers.
 pub(crate) fn params(hires: bool, cache: bool) -> Vec<ParamSpec> {
-    let localized = |kind, translations: [(&str, &str, &str); 6]| {
-        let mut kind = ParamKind::Configured(Box::new((kind, Default::default())));
-        let ParamKind::Configured(configured) = &mut kind else { unreachable!() };
-        for (language, label, hint) in translations {
-            configured.1.label.insert(language.into(), label.into());
-            configured.1.hint.insert(language.into(), hint.into());
-        }
-        kind
-    };
     let mut all = Vec::new();
     if hires {
         all.push(ParamSpec {
@@ -96,16 +97,23 @@ pub(crate) fn params(hires: bool, cache: bool) -> Vec<ParamSpec> {
             default: json!("disabled"),
             choices: vec!["disabled".into(), "easycache".into()],
         });
-        all.push(ParamSpec {
-            key: CACHE_THRESHOLD.into(),
-            kind: localized(ParamKind::Float, [
+        let mut threshold = localized(ParamKind::Float, [
                 ("en", "Cache reuse threshold", "Controls when EasyCache reuses previous computations. It has no effect when the cache is off."),
                 ("ru", "Порог повторного использования кеша", "Определяет, когда EasyCache повторно использует результаты вычислений. Не действует, если кеш выключен."),
                 ("zh", "缓存复用阈值", "控制 EasyCache 何时复用先前的计算结果。关闭缓存时，此设置不起作用。"),
                 ("es", "Umbral de reutilización de la caché", "Controla cuándo EasyCache reutiliza cálculos anteriores. No tiene efecto si la caché está desactivada."),
                 ("fr", "Seuil de réutilisation du cache", "Détermine quand EasyCache réutilise les calculs précédents. Sans effet si le cache est désactivé."),
                 ("pt", "Limiar de reutilização do cache", "Controla quando o EasyCache reutiliza cálculos anteriores. Não tem efeito quando o cache está desativado."),
-            ]),
+            ]);
+        if let ParamKind::Configured(config) = &mut threshold {
+            config.1.enabled_if = Some(art_engine_api::ParamPredicate {
+                key: CACHE_MODE.into(),
+                equals: art_engine_api::PredicateValue::Text("easycache".into()),
+            });
+        }
+        all.push(ParamSpec {
+            key: CACHE_THRESHOLD.into(),
+            kind: threshold,
             min: Some(0.05),
             max: Some(1.0),
             step: Some(0.05),
@@ -269,6 +277,9 @@ mod tests {
         for (spec, (key, kind, min, max, step)) in family.params.iter().zip(expected) {
             let wire = serde_json::to_value(spec).unwrap();
             assert_eq!(wire["key"], json!(key));
+            if key == CACHE_THRESHOLD {
+                assert_eq!(wire["enabled_if"], json!({"key": CACHE_MODE, "equals": "easycache"}));
+            }
             assert_eq!(wire["kind"], json!(kind), "{key}");
             assert_eq!(wire["min"], min, "{key}");
             assert_eq!(wire["max"], max, "{key}");
@@ -318,10 +329,17 @@ mod tests {
         };
         for spec in &family.params {
             let (Some(min), Some(max)) = (spec.min, spec.max) else { continue };
-            assert!(with(&[(spec.key.as_str(), json!(min))]).is_ok() && with(&[(spec.key.as_str(), json!(max))]).is_ok(), "{}", spec.key);
+            let check = |value: f64| {
+                let mut pairs = vec![(spec.key.as_str(), json!(value))];
+                if spec.key == CACHE_THRESHOLD {
+                    pairs.push((CACHE_MODE, json!("easycache")));
+                }
+                with(&pairs)
+            };
+            assert!(check(min).is_ok() && check(max).is_ok(), "{}", spec.key);
             let step = spec.step.unwrap_or(1.0);
             for outside in [min - step, max + step] {
-                assert!(matches!(with(&[(spec.key.as_str(), json!(outside))]), Err(EngineError::OutOfRange { field, .. }) if field == spec.key), "{} at {outside}", spec.key);
+                assert!(matches!(check(outside), Err(EngineError::OutOfRange { field, .. }) if field == spec.key), "{} at {outside}", spec.key);
             }
         }
         assert!(matches!(with(&[(HIRES_STEPS, json!(61))]), Err(EngineError::OutOfRange { max: Some(max), .. }) if max == 60.0), "hires_steps stops at 60");

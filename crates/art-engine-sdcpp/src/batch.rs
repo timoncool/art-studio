@@ -32,7 +32,7 @@ impl SdcppEngine {
     pub fn probe_joint_batch(&self, extended: bool) -> Result<u32, EngineError> {
         let runtimes = self.runtimes();
         let Some(runtime) = runtimes.iter().find(|r| Self::present(r)) else { return Ok(1) };
-        let library = Library::load(&runtime.dir, &runtime.beside)?;
+        let library = Library::load(&runtime.dir, &runtime.beside, runtime.backend)?;
         let commit = library.commit();
         if (extended && !extended_image_batch(&commit)) || !joint_batch_revision(&commit) || self.protocol.is_some_and(|resolve| resolve(&commit).is_none()) {
             return Ok(1);
@@ -93,7 +93,7 @@ pub(super) fn outputs(
     for (index, &seed) in seeds[..count].iter().enumerate() {
         if cancel.abandoned() { return Err(EngineError::Cancelled); }
         let (image, record) = read(index);
-        let image = image.ok_or_else(|| malformed(format!("invalid image at index {index}")))?;
+        let image = image.filter(Pixels::valid_layout).ok_or_else(|| malformed(format!("invalid image at index {index}")))?;
         let mut settings = settings.clone();
         if size > 1 {
             if image.width != request.width || image.height != request.height {
@@ -125,13 +125,24 @@ pub(super) fn previews(
     size: u32,
     count: c_int,
     mut read: impl FnMut(usize) -> Option<Pixels>,
-) {
-    if count <= 0 || count as u32 > size { return; }
+) -> u32 {
+    if count <= 0 || count as u32 > size {
+        tracing::warn!(count, size, "Invalid SDCPP preview array length");
+        return 0;
+    }
+    if count as u32 != size {
+        tracing::warn!(count, size, "Incomplete SDCPP preview array");
+    }
+    let mut accepted = 0;
     for index in 0..count as usize {
-        if let Some(image) = read(index) {
+        if let Some(image) = read(index).filter(Pixels::valid_layout) {
+            accepted += 1;
             if size == 1 { sink.preview_owned(image); } else { sink.preview_batch(index as u32, image); }
+        } else {
+            tracing::warn!(index, count, "Missing or invalid SDCPP preview slot");
         }
     }
+    accepted
 }
 
 #[cfg(test)]

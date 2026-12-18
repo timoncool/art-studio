@@ -27,7 +27,8 @@ impl Pending {
         Recording::submit(self.0);
     }
 }
-static EXPORT: OnceLock<Option<mpsc::SyncSender<Job>>> = OnceLock::new();
+type QueuedJob = (Job, std::time::Instant);
+static EXPORT: OnceLock<Option<mpsc::SyncSender<QueuedJob>>> = OnceLock::new();
 
 impl Recording {
     pub(super) fn limited(limit: usize) -> Self {
@@ -43,6 +44,7 @@ impl Recording {
             .unwrap_or(MAX_RECORDING_BYTES)
             .min(MAX_RECORDING_BYTES);
         if frame.data.len() > budget / 2 {
+            tracing::warn!(budget, bytes = frame.data.len(), "Preview frame exceeds the animation budget");
             return;
         }
         self.bytes += frame.data.len();
@@ -59,6 +61,7 @@ impl Recording {
 
     pub(super) fn reserve(self, library: Arc<Library>, id: String) -> Option<Pending> {
         if self.frames.len() < 2 {
+            tracing::debug!(work = id, frames = self.frames.len(), "Not enough preview frames for animation");
             return None;
         }
         let bytes = self.bytes;
@@ -76,25 +79,26 @@ impl Recording {
 
     fn submit(job: Job) {
         let queue = EXPORT.get_or_init(|| {
-            let (tx, rx) = mpsc::sync_channel::<Job>(256);
+            let (tx, rx) = mpsc::sync_channel::<QueuedJob>(256);
             std::thread::Builder::new()
                 .name("preview-animation".into())
                 .spawn(move || {
-                    for (recording, library, id, _memory) in rx {
-                        if let Err(error) = recording.save(&library, &id) {
-                            tracing::warn!("Preview animation not saved for {id}: {error}");
+                    for ((recording, library, id, _memory), submitted) in rx {
+                        match recording.save(&library, &id) {
+                            Ok(bytes) => tracing::info!(work = id, bytes, publish_us = submitted.elapsed().as_micros() as u64, "Preview animation published"),
+                            Err(error) => tracing::warn!("Preview animation not saved for {id}: {error}"),
                         }
                     }
                 })
                 .ok()
                 .map(|_| tx)
         });
-        if !queue.as_ref().is_some_and(|tx| tx.try_send(job).is_ok()) {
+        if !queue.as_ref().is_some_and(|tx| tx.try_send((job, std::time::Instant::now())).is_ok()) {
             tracing::warn!("Preview animation skipped: export queue unavailable or full");
         }
     }
 
-    fn save(self, library: &Library, id: &str) -> Result<(), String> {
+    fn save(self, library: &Library, id: &str) -> Result<u64, String> {
         let path = library.image(id).map_err(|e| e.detail().to_owned())?;
         let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("missing folder")?)
             .map_err(|e| e.to_string())?;
@@ -102,9 +106,9 @@ impl Recording {
         let count = self.frames.len();
         self.encode(tmp.as_file_mut())?;
         tracing::info!(work = id, frames = count, elapsed_us = started.elapsed().as_micros() as u64, "Preview animation encoded");
-        library
-            .publish_progress(id, tmp)
-            .map_err(|e| e.detail().to_owned())
+        let bytes = tmp.as_file().metadata().map_err(|error| error.to_string())?.len();
+        library.publish_progress(id, tmp).map_err(|e| e.detail().to_owned())?;
+        Ok(bytes)
     }
 
     fn encode(self, writer: impl std::io::Write) -> Result<(), String> {
@@ -241,7 +245,8 @@ mod tests {
             }
             recording
         };
-        clip().save(&library, &work.id).unwrap();
+        let bytes = clip().save(&library, &work.id).unwrap();
+        assert_eq!(bytes, std::fs::metadata(&gif).unwrap().len());
         assert!(std::fs::read(&gif).unwrap().starts_with(b"\x89PNG"));
         assert!(clip().save(&library, &work.id).is_err());
         assert_eq!(std::fs::read(&png).unwrap(), before);

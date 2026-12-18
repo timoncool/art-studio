@@ -5,7 +5,10 @@
 //! the process, so contexts never run concurrently.
 //! What a family needs and defaults to comes from the engine's own recipes ([`recipes`]).
 
+mod attention;
 mod batch;
+#[cfg(test)]
+mod batch_regressions;
 mod extras;
 mod library;
 mod lora_keys;
@@ -24,6 +27,7 @@ use art_engine_api::{
     validate, About, Backend, BackendId, CancelFlag, CancelKind, Engine, EngineError, EngineManifest, Fit, Loaded, MemoryBudget, ModelFile,
     ModelSet, Operation, Output, Pixels, Place, Plan, Progress, Request, Role, Sink, Stage, Timings, Unavailable,
 };
+use attention::Attention;
 use library::{Library, Options, PreviewOptions, ProgressApi, ProgressEvent, ProgressEventV2, ProgressOptions, SamplingProgress, Tensor};
 use memory_admission::{admit_budget, Admission};
 use recipes::{Known, Recipe};
@@ -108,16 +112,24 @@ unsafe impl Send for ContextPointer {}
 
 struct Model {
     library: Arc<Library>,
+    set: ModelSet,
+    files: BTreeMap<String, PathBuf>,
+    budget: MemoryBudget,
+    cap: Option<u64>,
+    active: Option<(Attention, ActiveContext)>,
+}
+
+struct ActiveContext {
+    library: Arc<Library>,
     context: ContextPointer,
-    set: String,
-    family: String,
+    diffusion_report: Option<&'static str>,
     preview_mode: &'static str,
     has_vae: bool,
     /// The time the load took, reported with the first run after it.
     load_ms: Option<u64>,
 }
 
-impl Drop for Model {
+impl Drop for ActiveContext {
     fn drop(&mut self) {
         unsafe { (self.library.api.sd_ctx_free)(self.context.0) };
     }
@@ -365,6 +377,7 @@ fn tell_lora_counts(request: &Request, settings: &mut Map<String, Value>) -> Res
 struct Telling<'a> {
     batch_size: u32,
     noisy_preview: bool,
+    preview_missing: u64,
     library: &'a Library,
     sink: &'a mut dyn Sink,
     steps: u32,
@@ -413,10 +426,13 @@ extern "C" fn on_progress_v2(event: *const ProgressEventV2, data: *mut c_void) {
                 let share = (pass + done as f32 / total as f32) / telling.passes as f32;
                 if let Some(sampling) = sampling {
                     let frames = if telling.noisy_preview { &sampling.noisy } else { &sampling.denoised };
-                    if !frames.frames.is_null() && frames.frame_count > 0 {
-                        batch::previews(telling.sink, telling.batch_size, frames.frame_count, |i| unsafe {
-                            library::preview_of(telling.library, *frames.frames.add(i))
+                    // Empty events are normal between preview intervals, but positive lengths promise an array.
+                    if frames.frame_count != 0 {
+                        let accepted = batch::previews(telling.sink, telling.batch_size, frames.frame_count, |i| {
+                            if frames.frames.is_null() { return None; }
+                            unsafe { library::preview_of(telling.library, *frames.frames.add(i)) }
                         });
+                        telling.preview_missing += u64::from(telling.batch_size - accepted);
                     }
                 }
                 // Publish the frame before the progress event reads its number.
@@ -466,9 +482,10 @@ extern "C" fn on_preview(_step: c_int, frame_count: c_int, frames: *const *const
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let telling = unsafe { &mut *(data as *mut Telling) };
-        batch::previews(telling.sink, telling.batch_size, frame_count, |i| unsafe {
+        let accepted = batch::previews(telling.sink, telling.batch_size, frame_count, |i| unsafe {
             library::preview_of(telling.library, *frames.add(i))
         });
+        telling.preview_missing += u64::from(telling.batch_size - accepted);
     }));
 }
 
@@ -511,7 +528,7 @@ impl SdcppEngine {
     fn load_context(&self, set: &ModelSet, budget: &MemoryBudget, cap: Option<u64>) -> Result<(), EngineError> {
         let known = self.known(&set.family)?;
         let mut model = locked(&self.model);
-        if let Some(active) = model.as_ref().filter(|model| model.set == set.id) {
+        if let Some(active) = model.as_ref().filter(|model| &model.set == set && model.cap == cap && model.active.is_some()) {
             self.check_recipe_release(&set.family, &active.library.commit())?;
             return Ok(());
         }
@@ -520,9 +537,34 @@ impl SdcppEngine {
         let files = slots(&known.recipe, set)?;
         let library = self.library()?;
         self.check_recipe_release(&set.family, &library.commit())?;
+        let mut loading = Model { library, set: set.clone(), files, budget: *budget, cap, active: None };
+        self.ensure_context(&mut loading, &known, Attention::Auto)?;
+        *model = Some(loading);
+        Ok(())
+    }
+
+    // Called only with the model mutex held. Do not call load() from run_batch:
+    // the request (and thus its attention setting) only arrives after load().
+    fn ensure_context(&self, model: &mut Model, known: &Known, mode: Attention) -> Result<(), EngineError> {
+        let Model { library, set, files, budget, cap, active } = model;
+        attention::ensure(active, mode, || {
+            *locked(&self.loaded) = None;
+            let context = Self::create_context(library, files, known, budget, *cap, mode)?;
+            *locked(&self.loaded) = Some(Loaded { set: set.id.clone(), family: set.family.clone(), vram_bytes: None });
+            Ok(context)
+        })
+    }
+
+    fn create_context(
+        library: &Arc<Library>, files: &BTreeMap<String, PathBuf>, known: &Known,
+        budget: &MemoryBudget, cap: Option<u64>, mode: Attention,
+    ) -> Result<ActiveContext, EngineError> {
+        if mode != Attention::Auto && (!attention::cuda(library.backend) || !attention::cuda_device(&library.devices())) {
+            return Err(bad(attention::KEY, "the loaded SDCPP runtime has no CUDA device"));
+        }
         let started = Instant::now();
-        let options = Options::context(&library)?;
-        for (slot, path) in &files {
+        let options = Options::context(library)?;
+        for (slot, path) in files {
             options.path(known.recipe.option_of(slot).ok_or_else(|| bad("set.parts", format!("the slot {slot} has no place in the engine")))?, path)?;
         }
         if let Some(format) = &known.recipe.context.vae_format {
@@ -539,8 +581,7 @@ impl SdcppEngine {
         if let Some(card) = cap {
             options.string("max_vram", &format!("{:.2}", card as f64 / GIB as f64))?;
         }
-        // Fast attention and direct convolution are chosen by the engine for each module of the model.
-        options.string("flash_attn_mode", "auto")?;
+        mode.configure(|key, value| options.string(key, value))?;
         options.string("conv_direct_mode", "auto")?;
         // At run time the engine counts every LoRA's placed tensors on each run (`lora_stat`); merged into the
         // weights it counts only when it merges, so a missing count would not mean "nothing placed".
@@ -552,22 +593,19 @@ impl SdcppEngine {
         if status != library::STATUS_OK || context.is_null() {
             let detail = library.last_error();
             return Err(if status == library::STATUS_OUT_OF_MEMORY {
-                EngineError::OutOfMemory { needed_bytes: Self::weights(&files, self.backend())?, budget_bytes: budget.vram_bytes.unwrap_or(budget.ram_bytes) }
+                EngineError::OutOfMemory { needed_bytes: Self::weights(files, library.backend)?, budget_bytes: budget.vram_bytes.unwrap_or(budget.ram_bytes) }
             } else {
                 EngineError::Backend { code: if extras::device_lost(&detail) { "device_lost" } else { "load_failed" }.into(), detail }
             });
         }
-        *model = Some(Model {
-            library,
+        Ok(ActiveContext {
+            library: library.clone(),
             context: ContextPointer(context),
-            set: set.id.clone(),
-            family: known.family.id.clone(),
+            diffusion_report: None,
             has_vae: files.contains_key("vae"),
             preview_mode: if tiny_decoder { "tae" } else { "proj" },
             load_ms: Some(started.elapsed().as_millis() as u64),
-        });
-        *locked(&self.loaded) = Some(Loaded { set: set.id.clone(), family: set.family.clone(), vram_bytes: None });
-        Ok(())
+        })
     }
 
 
@@ -645,7 +683,13 @@ impl SdcppEngine {
             })
             .collect();
         let built_in = self.families.iter().filter(|known| !listed.iter().any(|one| one.family.id == known.family.id)).cloned();
-        listed.iter().cloned().chain(built_in).collect()
+        let cuda = attention::cuda(self.backend());
+        listed.iter().cloned().chain(built_in).map(|mut known| {
+            if cuda {
+                known.family.params.push(attention::spec());
+            }
+            known
+        }).collect()
     }
 
     fn known(&self, family: &str) -> Result<Known, EngineError> {
@@ -666,7 +710,7 @@ impl SdcppEngine {
             code: "engine_library_missing".into(),
             detail: runtimes.first().map(|runtime| runtime.dir.join(library::FILE).display().to_string()).unwrap_or_default(),
         })?;
-        let library = Library::load(&runtime.dir, &runtime.beside)?;
+        let library = Library::load(&runtime.dir, &runtime.beside, runtime.backend)?;
         let commit = library.commit();
         // No callback registration on unknown engines: the same symbol changed ABI in 825c96f.
         let threaded = match self.protocol {
@@ -697,6 +741,9 @@ impl SdcppEngine {
 
     /// The build the next run goes through: the first whose library is on the disk.
     fn backend(&self) -> BackendId {
+        if let Some(library) = locked(&self.library).as_ref() {
+            return library.backend;
+        }
         let runtimes = self.runtimes();
         runtimes.iter().find(|runtime| Self::present(runtime)).or(runtimes.first()).map_or(BackendId::Cpu, |runtime| runtime.backend)
     }
@@ -717,7 +764,7 @@ impl SdcppEngine {
         }
         let scale = scale as u32;
         let steps = extras::passes(scale, asked.factor);
-        let mut telling = Telling { batch_size: 1, noisy_preview: false, library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
+        let mut telling = Telling { batch_size: 1, noisy_preview: false, preview_missing: 0, library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
         telling.tell(Stage::Loading, 0, steps, 0.0);
         let started = Instant::now();
         let load = Options::upscaler_load(library)?;
@@ -835,6 +882,7 @@ impl Engine for SdcppEngine {
     fn plan(&self, set: &ModelSet, request: &Request, budget: &MemoryBudget) -> Result<Plan, EngineError> {
         let known = self.known(&set.family)?;
         validate(&known.family, request)?;
+        Attention::requested(request, self.backend())?;
         for lora in &request.loras {
             if !lora.path.is_file() {
                 return Err(EngineError::MissingFile { path: lora.path.display().to_string() });
@@ -920,13 +968,14 @@ impl Engine for SdcppEngine {
         validate(&known.family, request)?;
         let mut held = locked(&self.model);
         let model = held.as_mut().ok_or(EngineError::NotLoaded)?;
-        if model.family != known.family.id {
+        if model.set.family != known.family.id {
             return Err(EngineError::NotLoaded);
         }
         if cancel.abandoned() {
             return Err(EngineError::Cancelled);
         }
         let library = model.library.clone();
+        let mode = Attention::requested(request, library.backend)?;
         if batch_size > batch::family_limit(&library.commit(), &request.family) {
             return Err(batch::unsupported(request));
         }
@@ -935,9 +984,17 @@ impl Engine for SdcppEngine {
             if batch_size > 1 { return Err(batch::unsupported(request)); }
             return Self::upscale(&library, request, cancel, sink).map(|output| vec![output]);
         }
-        let context = model.context.0;
+        self.ensure_context(model, &known, mode)?;
+        if cancel.abandoned() {
+            return Err(EngineError::Cancelled);
+        }
+        let (_, active) = model.active.as_mut().ok_or(EngineError::NotLoaded)?;
+        let context = active.context.0;
         let defaults = &known.recipe.defaults;
         let mut settings = Map::new();
+        if request.raw.contains_key(attention::KEY) {
+            settings.insert(attention::KEY.into(), json!(mode.name()));
+        }
 
         let options = Options::image(&library)?;
         options.string("prompt", &request.prompt)?;
@@ -1051,11 +1108,16 @@ impl Engine for SdcppEngine {
 
         let started = Instant::now();
         let preview_settings = self.preview_settings.as_ref().map(|read| read()).unwrap_or_default();
-        let (preview_mode, interval, noisy_preview) = preview_settings.for_run(request.preview_every, model.preview_mode, model.has_vae, request.steps);
+        let (preview_mode, interval, noisy_preview) = preview_settings.for_run(request.preview_every, active.preview_mode, active.has_vae, request.steps);
         let preview_enabled = preview_mode != "none";
+        // Persist the effective decoder, not the preference: TAE can fall back to projection.
+        settings.insert("preview".into(), json!({
+            "mode": preview_mode, "interval": interval, "noisy": noisy_preview,
+        }));
         let mut telling = Telling {
             batch_size,
             noisy_preview,
+            preview_missing: 0,
             library: &library,
             sink,
             steps: request.steps,
@@ -1066,7 +1128,7 @@ impl Engine for SdcppEngine {
             passes: if hires.is_some() { 2 } else { 1 },
             first_pass: None,
         };
-        let load_ms = model.load_ms.take();
+        let load_ms = active.load_ms.take();
         // Weights are read from the disk when a run first needs them: the first run after a load is loading.
         let first = if load_ms.is_some() { Stage::Loading } else { Stage::Encoding };
         telling.tell(first, 0, request.steps, 0.0);
@@ -1118,6 +1180,7 @@ impl Engine for SdcppEngine {
 
         library::forget_logged_error();
         library::forget_lora_counts();
+        let _ = library::take_diffusion_report();
         let mut outcome: *mut library::Outcome = std::ptr::null_mut();
         let status = unsafe { (library.api.sd_generate_image)(context, options.raw(), &mut outcome) };
         struct OwnedResult(*mut library::Outcome, unsafe extern "C" fn(*mut library::Outcome));
@@ -1129,19 +1192,44 @@ impl Engine for SdcppEngine {
         let result = OwnedResult(outcome, library.api.sd_result_free);
         if status != library::STATUS_OK || outcome.is_null() {
             let detail = library.last_error();
+            // Diffusion support is checked lazily, not by sd_ctx_create.
+            // Unregister the callbacks and cancel hook before freeing their context.
+            if mode != Attention::Auto && status != library::STATUS_CANCELLED {
+                drop(result);
+                drop(_watch);
+                drop(_preview);
+                drop(_progress);
+                model.active = None;
+                *locked(&self.loaded) = None;
+            }
             return Err(if status == library::STATUS_CANCELLED || cancel.abandoned() {
                 EngineError::Cancelled
             } else if status == library::STATUS_OUT_OF_MEMORY {
                 EngineError::OutOfMemory { needed_bytes: 0, budget_bytes: 0 }
+            } else if extras::device_lost(&detail) {
+                EngineError::Backend { code: "device_lost".into(), detail }
+            } else if mode != Attention::Auto && detail.to_ascii_lowercase().contains("attention") {
+                bad(attention::KEY, detail)
             } else if batch_size > 1 && status == library::STATUS_UNSUPPORTED {
                 batch::unsupported(request)
             } else {
-                EngineError::Backend { code: if extras::device_lost(&detail) { "device_lost" } else { "generation_failed" }.into(), detail }
+                EngineError::Backend { code: "generation_failed".into(), detail }
             });
         }
         if cancel.abandoned() { return Err(EngineError::Cancelled); }
+        active.diffusion_report = library::take_diffusion_report().or(active.diffusion_report);
+        if attention::cuda(library.backend) {
+            tracing::info!(target: "sdcpp", "attention context policy: {}; SDCPP diffusion report: {}; per-layer kernels may differ",
+                mode.name(), active.diffusion_report.unwrap_or("not reported"));
+            if let Some(reported) = active.diffusion_report {
+                settings.insert("diffusion_attention_reported".into(), json!(reported));
+            }
+        }
         if !request.loras.is_empty() {
             tell_lora_counts(request, &mut settings)?;
+        }
+        if telling.preview_missing > 0 {
+            settings.insert("preview_missing".into(), json!(telling.preview_missing));
         }
         let count = unsafe { (library.api.sd_result_get_image_count)(result.0) };
         let mut outputs = batch::outputs(request, seeds, count, &settings, cancel, |index| unsafe {
@@ -1647,7 +1735,7 @@ fn looks_like_a_picture(image: &Pixels) -> Result<(), String> {
         for key in ["params_backend", "offload_to_cpu", "flash_attn", "diffusion_flash_attn", "vae_conv_direct", "diffusion_conv_direct", "keep_clip_on_cpu", "keep_vae_on_cpu"] {
             assert!(!sets(key), "{key}: naming a placement or an old flag turns the engine's own fitting off");
         }
-        assert!(sets("flash_attn_mode") && sets("conv_direct_mode"), "one setting each, the engine chooses by module");
+        assert!(include_str!("attention.rs").contains("flash_attn_mode") && sets("conv_direct_mode"), "one setting each, the engine chooses by module");
     }
 
     struct Steps(Vec<Progress>);

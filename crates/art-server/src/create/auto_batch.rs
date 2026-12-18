@@ -69,8 +69,13 @@ fn choose(rows: &[Run], count: u32, limit: u32, size: (u32, u32), budget: u64) -
     let Some(build) = rows.first().and_then(|row| row.build_id.as_deref()).filter(|id| !id.is_empty()) else {
         return decision;
     };
+    // A requested TAE can fall back to projection. Never compare different effective decoders.
+    let latest = &rows[0].settings;
     for row in rows {
-        if row.build_id.as_deref() != Some(build) || row.engine_version != build || row.operation != "create" {
+        if row.settings["preview_missing"].as_u64().unwrap_or(0) > 0
+            || row.settings.get("preview") != latest.get("preview")
+            || row.settings.get("preview_recording") != latest.get("preview_recording")
+            || row.build_id.as_deref() != Some(build) || row.engine_version != build || row.operation != "create" {
             continue;
         }
         let (Some(steps), Some(decode), Some(peak)) = (row.steps_ms, row.decode_ms, row.peak_vram_bytes) else { continue };
@@ -78,6 +83,14 @@ fn choose(rows: &[Run], count: u32, limit: u32, size: (u32, u32), budget: u64) -
         let Some(ms) = steps.checked_add(decode) else { continue };
         let Some(n) = row.settings["batch_size"].as_u64().and_then(|n| u32::try_from(n).ok())
             .filter(|n| (1..=limit).contains(n)) else { continue };
+        if let Some(stats) = row.settings.get("preview_stats") {
+            let expected = row.settings["preview"]["interval"].as_u64()
+                .is_some_and(|step| step > 0 && step <= u64::from(row.steps) && row.settings["preview"]["mode"] != "none");
+            if stats["rejected"].as_u64().unwrap_or(0) > 0 ||
+                (expected && stats["members"].as_u64() != Some(u64::from(n))) {
+                continue;
+            }
+        }
         if peak <= budget {
             area = area.max(u128::from(row.width) * u128::from(row.height) * u128::from(n));
         }
@@ -171,6 +184,28 @@ mod tests {
         assert_eq!((small.area_hint,small.batch_size),(Some(32),1));
         assert_eq!(small.reason,"no_measurements");
         assert_eq!(choose(&rows,32,64,(2048,512),800).batch_size,1);
+    }
+
+    #[test]
+    fn missing_frames_or_a_cheaper_decoder_cannot_make_auto_look_faster() {
+        let measured = |n, ms, mode: &str, recording: bool, members: u32| {
+            let mut sample = row(n, ms, 100);
+            sample.settings["preview"] = json!({"mode":mode, "interval":1, "noisy":false});
+            sample.settings["preview_recording"] = json!(recording);
+            sample.settings["preview_stats"] = json!({"members":members, "rejected":0});
+            sample
+        };
+        let baseline = measured(1, 500, "tae", true, 1);
+        let mut damaged = measured(2, 20, "tae", true, 2);
+        damaged.settings["preview_missing"] = json!(1);
+        for other in [damaged, measured(2, 20, "proj", true, 2), measured(2, 20, "tae", false, 2),
+                      measured(2, 20, "tae", true, 1), row(2, 20, 100)] {
+            assert_eq!(choose(&[baseline.clone(), other], 4, 4, (1024,1024), 100).batch_size, 1);
+        }
+        let good = measured(2, 800, "tae", true, 2);
+        assert_eq!(choose(&[baseline, good], 4, 4, (1024,1024), 100).batch_size, 2);
+        let off = [measured(1, 500, "none", false, 0), measured(2, 800, "none", false, 0)];
+        assert_eq!(choose(&off, 4, 4, (1024,1024), 100).batch_size, 2);
     }
 
     #[test]

@@ -24,6 +24,10 @@ struct Retained {
     frames: VecDeque<Frame>,
     bytes: usize,
     last_number: u32,
+    raw_bytes: u64,
+    live_bytes: u64,
+    members_seen: u64,
+    rejected: u64,
 }
 
 #[derive(Clone)]
@@ -72,6 +76,23 @@ impl Slot {
         Pixels { width, height, channels: image.channels, data }
     }
 
+    /// Cumulative counters, independent of history eviction and the deferred APNG encoder.
+    pub(super) fn stats(&self) -> serde_json::Value {
+        let retained = self.retained.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        serde_json::json!({
+            "frames": retained.last_number,
+            "members": retained.members_seen.count_ones(),
+            "raw_bytes": retained.raw_bytes,
+            "live_bytes": retained.live_bytes,
+            "rejected": retained.rejected,
+        })
+    }
+
+    fn rejected(&self) -> Option<u32> {
+        self.retained.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).rejected += 1;
+        None
+    }
+
     pub(super) fn latest_number(&self) -> u32 {
         self.retained
             .lock()
@@ -111,13 +132,14 @@ impl Slot {
     pub(super) fn put_indexed(&self, batch_index: Option<u32>, image: Pixels) -> Option<u32> {
         if !image.valid_layout() {
             tracing::warn!(?image, "Unexpected engine preview layout");
-            return None;
+            return self.rejected();
         }
+        let raw_bytes = image.data.len() as u64;
         let Pixels { width, height, channels, data } = self.bounded(image);
         let size = data.len();
         if size > MAX_RAW_BYTES {
             tracing::warn!(width, height, channels, "Engine preview exceeds the live frame budget");
-            return None;
+            return self.rejected();
         }
         // Move the engine allocation into a shared body. Never encode on the sampler thread.
         let data = Bytes::from(data);
@@ -143,6 +165,9 @@ impl Slot {
             retained.bytes -= old.data.len();
         }
         retained.last_number = number;
+        retained.raw_bytes = retained.raw_bytes.saturating_add(raw_bytes);
+        retained.live_bytes = retained.live_bytes.saturating_add(size as u64);
+        retained.members_seen |= 1u64.checked_shl(batch_index.unwrap_or(0)).unwrap_or(0);
         retained.bytes += data.len();
         let frame = Frame {
             info: FrameInfo {

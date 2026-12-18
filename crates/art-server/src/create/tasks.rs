@@ -1123,7 +1123,7 @@ async fn view(deps: &Deps, batch: &Batch) -> Value {
         let live = if unit.job_id.is_empty() { None } else { deps.jobs.snapshot(&unit.job_id).await };
         let mut row = json!({ "index": unit.index, "seed": unit.seed, "seeds": unit.group(), "works": unit.works, "job_id": unit.job_id, "status": unit.state, "work": unit.work, "error": unit.error });
         if let Some(live) = live {
-            for key in ["status", "stage", "pct", "eta_s", "position", "cancelling", "error_details"] {
+            for key in ["status", "stage", "step", "steps", "preview", "pct", "eta_s", "position", "cancelling", "error_details"] {
                 if !live[key].is_null() {
                     row[key] = live[key].clone();
                 }

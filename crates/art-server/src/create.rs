@@ -522,9 +522,11 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let saving = progress.clone();
     let starting = progress.clone();
     progress(json!({ "stage": "waiting_card" }));
-    let record = prepared.purpose.is_none() && request.preview_every > 0
-        && crate::engines::selection::load_selection(&crate::app::models_root(deps.assets.studio_root()))
-            .get("save_preview_gif").and_then(Value::as_str) != Some("off");
+    let record = prepared.purpose.is_none() && request.preview_every > 0 && {
+        let settings = crate::engines::selection::load_selection(&crate::app::models_root(deps.assets.studio_root()));
+        settings.get("save_preview_gif").and_then(Value::as_str) != Some("off")
+            && settings.get("preview_mode").and_then(Value::as_str) != Some("off")
+    };
     let offset = works.len();
     if record {
         let limit = deps.tasks.recording_limit(task) / seeds.len();
@@ -583,7 +585,12 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         cancel: &cancel, request: &request, engine_version: &engine_version, planned: &planned,
     };
     let mut result = None;
+    let mut journal = None;
     for (position, mut output) in outputs.into_iter().enumerate() {
+        // Keep each committed prefix member, but don't write another large raster after Abandon.
+        if seeds.len() > 1 && cancel.abandoned() {
+            return Err(jobs::CANCELLED.to_string());
+        }
         let member = position + offset;
         if let Some(alpha) = extend_alpha.take() {
             output.image = alpha.restore(output.image).map_err(failed)?;
@@ -594,7 +601,8 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             output.settings.insert("batch_size".into(), json!(seeds.len()));
             output.settings.insert("batch_seeds".into(), json!(seeds));
         }
-        let answer = save_output(&pass, member as u32, position == 0, output)?;
+        let (answer, sample) = save_output(&pass, member as u32, position == 0, output)?;
+        if let Some(run) = sample { journal = Some(run); }
         works.push(answer["work"].as_str().expect("saved work id").to_string());
         if seeds.len() > 1 {
             deps.tasks.set_unit(task, index, |unit| {
@@ -611,6 +619,13 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         })));
     }
     let mut answer = result.expect("host validated a nonempty result");
+    // A saved prefix or an interrupted disk write must not teach the automatic batch planner.
+    if let Some(run) = journal {
+        if let Err(detail) = deps.engines.runs().record(run) {
+            tracing::error!("[ERROR] the run journal: {detail}");
+            answer["run_journal_error"] = json!({ "code": "run_journal_unwritable", "detail": detail });
+        }
+    }
     if seeds.len() > 1 {
         answer["work"] = json!(works[0]);
         answer["seed"] = json!(seeds[0]);
@@ -636,7 +651,7 @@ struct CompletedPass<'a> {
     planned: &'a art_engine_api::Plan,
 }
 
-fn save_output(pass: &CompletedPass<'_>, member: u32, first: bool, mut output: art_engine_api::Output) -> Result<Value, String> {
+fn save_output(pass: &CompletedPass<'_>, member: u32, first: bool, mut output: art_engine_api::Output) -> Result<(Value, Option<Run>), String> {
     let CompletedPass { profile, deps, prepared, task, project, index, slot, loopback, record, cancel, request, engine_version, planned } = *pass;
     let recipe = &prepared.recipe;
     let applied = first.then(|| output.settings.clone());
@@ -688,14 +703,23 @@ fn save_output(pass: &CompletedPass<'_>, member: u32, first: bool, mut output: a
         })
         .map_err(|error| failed(CreateError::Library(error)))?;
     if record { deps.tasks.defer_gif(task, member, slot, deps.library.clone(), work.id.clone()); }
-    let mut answer = json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height });
-    if let Some(mut applied) = applied {
+    let answer = json!({ "work": work.id, "task": task, "index": index, "seed": output.seed, "width": work.width, "height": work.height });
+    let sample = applied.map(|mut applied| {
+        let stats = slot.stats();
+        if applied.get("preview").is_some_and(|mode| mode["mode"] != "none" &&
+            mode["interval"].as_u64().is_some_and(|interval| interval > 0 && interval <= u64::from(request.steps)))
+            && stats["members"].as_u64().unwrap_or(0) < u64::from(recipe.batch_size - member)
+        {
+            tracing::warn!(task, index, member, ?stats, "The decoder supplied no previews for some active batch members");
+        }
+        applied.insert("preview_stats".into(), stats);
+        applied.insert("preview_recording".into(), json!(record));
         // Per-pass evidence only. Neither partial batches nor shortened retries time a full pass.
         if let Some(profile) = profile {
             applied.insert("batch_profile".into(), json!(profile));
             applied.insert("batch_size".into(), json!(recipe.batch_size));
         }
-        let run = Run {
+        Run {
             at: crate::platform::time::unix_seconds(),
             task: Some(task.to_string()),
             work: work.id.clone(),
@@ -721,18 +745,17 @@ fn save_output(pass: &CompletedPass<'_>, member: u32, first: bool, mut output: a
             plan_vram_bytes: Some(planned.vram_bytes),
             plan_seconds: planned.seconds,
             settings: Value::Object(applied),
-        };
-        if let Err(detail) = deps.engines.runs().record(run) {
-            tracing::error!("[ERROR] the run journal: {detail}");
-            answer["run_journal_error"] = json!({ "code": "run_journal_unwritable", "detail": detail });
         }
-    }
+    });
     crate::app::publish(json!({ "changed": "works", "work": work.id, "task": task, "purpose": work.purpose }));
     if loopback && cancel.abandoned() {
         return Err(jobs::CANCELLED.to_string());
     }
-    Ok(answer)
+    Ok((answer, sample))
 }
+
+#[cfg(test)]
+mod batch_regressions;
 
 #[cfg(test)]
 mod tests {
@@ -968,12 +991,17 @@ mod tests {
         assert_eq!(finished(&d,&task).await[0]["status"],"error");
         let first = works_of(&d,&task.id).await;
         assert_eq!(first.len(),1);
+        assert_eq!(d.engines.runs().read(None, 10)["runs"], json!([]));
         let retry = tasks::retry(&d,&task.id).await.unwrap();
         let job = d.jobs.wait(retry["units"][0]["job_id"].as_str().unwrap(),30).await.unwrap();
         assert_eq!(job["status"],"done","{job}");
         assert_eq!(job["result"]["works"][0],first[0]);
         assert_eq!(job["result"]["seeds"],json!([41,42,43]));
         assert_eq!(*runs.lock().unwrap(),[41,42]);
+        let journal = d.engines.runs().read(None, 10);
+        assert_eq!(journal["runs"].as_array().unwrap().len(), 1);
+        assert!(journal["runs"][0]["settings"]["batch_profile"].is_null());
+        assert_eq!(journal["runs"][0]["settings"]["preview_stats"]["members"], 2);
         assert_eq!(works_of(&d,&task.id).await.len(),3);
     }
 

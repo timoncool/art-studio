@@ -9,7 +9,7 @@ use std::os::raw::{c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use art_engine_api::EngineError;
+use art_engine_api::{BackendId, EngineError};
 
 pub(crate) type Opt = c_void;
 pub(crate) type Ctx = c_void;
@@ -231,6 +231,15 @@ fn note_lora_count(line: &str) {
     }
 }
 
+// Like the native log callback and LoRA counters, the active SDCPP run is
+// process-wide. Only diffusion-model confirmations belong here: a flash probe
+// can refer to a text encoder or VAE and is not evidence of a diffusion kernel.
+static DIFFUSION_REPORT: Mutex<Option<&'static str>> = Mutex::new(None);
+
+pub(crate) fn take_diffusion_report() -> Option<&'static str> {
+    DIFFUSION_REPORT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
+}
+
 extern "C" fn on_log(level: c_int, text: *const c_char, _data: *mut c_void) {
     if text.is_null() {
         return;
@@ -238,6 +247,17 @@ extern "C" fn on_log(level: c_int, text: *const c_char, _data: *mut c_void) {
     let line = unsafe { CStr::from_ptr(text) }.to_string_lossy();
     let line = line.trim_end();
     note_lora_count(line);
+    if level == LOG_INFO {
+        if let Some(mode) = super::attention::reported(line) {
+            *DIFFUSION_REPORT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(mode);
+        }
+    }
+    // SDCPP already reports Sage/INT8 diffusion and the automatic flash
+    // probe at INFO. This concrete per-run fallback is normally debug-only.
+    if level == LOG_DEBUG && line.starts_with("Qwen Image 2.1: Flash Attention unavailable;") {
+        tracing::warn!(target: "sdcpp", "{line}");
+        return;
+    }
     match level {
         LOG_DEBUG => tracing::debug!(target: "sdcpp", "{line}"),
         LOG_VERBOSE => tracing::trace!(target: "sdcpp", "{line}"),
@@ -255,6 +275,7 @@ pub(crate) fn forget_logged_error() {
 }
 
 pub(crate) struct Library {
+    pub(crate) backend: BackendId,
     // The libraries outlive the function pointers taken from them: fields drop in order, `api` first.
     pub(crate) api: Api,
     pub(crate) progress: ProgressApi,
@@ -309,7 +330,7 @@ unsafe fn open(path: &Path) -> Result<libloading::Library, libloading::Error> {
 
 impl Library {
     /// Loads the engine from `dir`; `beside` are folders with libraries it depends on (the CUDA runtime).
-    pub(crate) fn load(dir: &Path, beside: &[PathBuf]) -> Result<Self, EngineError> {
+    pub(crate) fn load(dir: &Path, beside: &[PathBuf], backend: BackendId) -> Result<Self, EngineError> {
         let file = dir.join(FILE);
         if !file.is_file() {
             return Err(unavailable("engine_library_missing", file.display().to_string()));
@@ -344,7 +365,7 @@ impl Library {
         let engine = unsafe { open(&file) }.map_err(|error| load_failed(&file, &error))?;
         let api = unsafe { Api::load(&engine) }.map_err(|error| load_failed(&file, &error))?;
         let progress = unsafe { ProgressApi::load(&engine) }.map_err(|error| load_failed(&file, &error))?;
-        Ok(Library { api, progress, _engine: engine, _ggml: ggml })
+        Ok(Library { api, backend, progress, _engine: engine, _ggml: ggml })
     }
 
     pub(crate) fn install_log(&self, threaded_abi: bool) -> Result<(), EngineError> {
