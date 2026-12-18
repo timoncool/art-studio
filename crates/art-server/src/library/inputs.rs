@@ -25,6 +25,14 @@ fn is_id(id: &str) -> bool {
 /// Keeps a picture in `dir` and answers its id and size. Bytes that are not a PNG, JPEG or WebP picture are
 /// refused.
 pub(super) fn put(dir: &Path, bytes: &[u8]) -> Result<Input, LibraryError> {
+    // Input assets are consumed as PNG by the mask, canvas and browser paths.
+    // Never rewrite an original or require a recipe on an imported image.
+    let raster;
+    let bytes = if bytes.starts_with(&[0,0,0,12]) || bytes.starts_with(&[0xff,0x0a]) {
+        let pixels = art_media::decode_boxed(bytes,None).map_err(LibraryError::NotPicture)?;
+        raster = art_media::encode(&pixels,art_media::Format::Png,None).map_err(LibraryError::Image)?;
+        &raster[..]
+    } else { bytes };
     let format = image::guess_format(bytes).map_err(|error| LibraryError::NotPicture(error.to_string()))?;
     let extension = KINDS
         .iter()
@@ -86,5 +94,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(put(dir.path(), b"not a picture at all").unwrap_err().code(), "not_a_picture");
         assert!(!dir.path().join("x").exists());
+    }
+}
+
+#[test]
+fn references_accept_clean_studio_exports() {
+    let dir=tempfile::tempdir().unwrap();
+    let image=art_engine_api::Pixels::filled(64,32,4,77);
+    for format in [art_media::Format::Jph,art_media::Format::Jxl] {
+        let encoded=art_media::encode(&image,format,None).unwrap();
+        let item=put(dir.path(),&encoded).unwrap();
+        let decoded=super::read_pixels(&path(dir.path(),&item.id).unwrap(),4).unwrap();
+        assert_eq!(decoded,image);
     }
 }

@@ -40,7 +40,7 @@ export function workDropSlot(target: EventTarget | null, data: DataTransfer | nu
 export function takeDrop(data: DataTransfer, slotId?: string): void {
   const work = data.getData(WORK_TYPE);
   if (work || slotId !== undefined) void addReference(work, slotId);
-  else void addFiles(Array.from(data.files).filter((file) => file.type.startsWith("image/")));
+  else void addFiles(Array.from(data.files).filter((file) => file.type.startsWith("image/") || /\.(jph|jxl)$/i.test(file.name)));
 }
 
 const recalledFields = [
@@ -54,7 +54,7 @@ export async function takeComposerDrop(data: DataTransfer, signal: AbortSignal):
   if (work) return recallWork(work);
   const files = Array.from(data.files);
   const file = files[0];
-  if (files.length !== 1 || !file || file.type !== "image/png") {
+  if (files.length !== 1 || !file || (!["image/png", "image/webp","image/jph","image/jxl"].includes(file.type) && !/\.(jph|jxl)$/i.test(file.name))) {
     return takeDrop(data);
   }
 

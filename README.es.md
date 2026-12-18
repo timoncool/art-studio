@@ -145,6 +145,15 @@ con el nombre `library.db.schema-N.bak` y nunca la elimina. Para volver a la ver
 instala esa versión, elimina `library.db`, `library.db-wal` y `library.db-shm`, y cambia el nombre de la copia a
 `library.db`. La actualización no modifica las imágenes ni sus registros.
 
+### Originales y exportación
+
+La biblioteca guarda un solo original **HTJ2K (.jph) sin pérdida** por imagen y lee una resolución menor para la galería.
+También puedes elegir JPEG XL o WebP sin pérdida. WebP es útil para abrir los archivos en otras aplicaciones.
+La receta se guarda en la imagen. Exporta en PNG para editar o JPEG para compartir sin transparencia.
+Cambiar el formato no modifica obras anteriores. Selecciona obras para descargar un ZIP o convertir los originales.
+
+[Cómo elegimos el formato](docs/DECISIONS.md#library-originals).
+
 ## Otros proyectos de [@timoncool](https://github.com/timoncool)
 
 | Proyecto | Descripción |

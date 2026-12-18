@@ -17,12 +17,14 @@ pub(crate) mod work_chat;
 mod prompt_similarity;
 mod search_expression;
 mod thumb_cache;
+mod conversion;
+mod batch_grid;
+mod metrics;
 mod work;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-#[cfg(test)]
 use art_engine_api::Pixels;
 use rusqlite::{Connection, TransactionBehavior};
 use serde::Serialize;
@@ -30,7 +32,7 @@ use serde::Serialize;
 pub(crate) use exact_duplicates::{ExactDuplicateCursor, ExactDuplicateGroupsPage};
 #[cfg_attr(not(test), allow(unused_imports, reason = "wired by art-r26-work-format-extensions"))]
 pub(crate) use export_name::{render as render_export_name, ExportFormat, ExportNameError};
-pub(crate) use files::read_pixels;
+pub(crate) use files::{read_pixels,open_picture,dimensions};
 pub(crate) use index::{ColorFilter, ColorIndexing, Facets, Query, RandomOrder, RandomPagingError, SortOrder};
 pub(crate) use inputs::Input;
 pub(crate) use legacy_fingerprints::{LegacyFingerprintPage, LegacyFingerprintReadiness};
@@ -66,6 +68,7 @@ pub(crate) struct Library {
     data: PathBuf,
     index: Mutex<Option<Connection>>,
     thumb_lock: Mutex<()>,
+    preview_cache: Mutex<thumb_cache::Recent>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -149,7 +152,7 @@ fn io(path: &Path, error: impl std::fmt::Display) -> LibraryError {
 impl Library {
     /// The library of a data folder (`<root>/data`). Nothing is opened until the first use.
     pub(crate) fn new(data: PathBuf) -> Self {
-        Library { data, index: Mutex::new(None), thumb_lock: Mutex::new(()) }
+        Library { data, index: Mutex::new(None), thumb_lock: Mutex::new(()), preview_cache: Mutex::default() }
     }
 
     fn works(&self) -> PathBuf {
@@ -168,10 +171,12 @@ impl Library {
     pub(crate) fn add(&self, new: NewWork) -> Result<Work, LibraryError> {
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
+        let settings = crate::engines::selection::load_selection(&crate::app::models_root(self.data.parent().unwrap_or(&self.data)));
         let work = Work {
+            metrics: if new.purpose.is_none() && settings["image_metrics"] == "on" {metrics::measure(&new.image)} else {None},
             id: uuid::Uuid::new_v4().simple().to_string(),
             created_at: crate::platform::time::unix_seconds(),
-            file: self.next_file(&new.prompt)?,
+            file: self.next_file(&new.prompt, &new.image)?,
             width: new.image.width,
             height: new.image.height,
             recipe: new.recipe,
@@ -191,10 +196,17 @@ impl Library {
     }
 
     /// The file a picture made now gets, relative to the works folder: today's folder, the next number, the prompt.
-    fn next_file(&self, prompt: &str) -> Result<String, LibraryError> {
+    fn next_file(&self, prompt: &str, image: &Pixels) -> Result<String, LibraryError> {
         let day = chrono::Local::now().format("%Y-%m-%d").to_string();
         let number = files::next_number(&self.works().join(&day))?;
-        Ok(format!("{day}/{number:04}-{}.png", files::slug(prompt)))
+        let root = crate::app::models_root(self.data.parent().unwrap_or(&self.data));
+        let settings = crate::engines::selection::load_selection(&root);
+        let ext = match settings["storage_format"].as_str() {
+            Some("webp") if image.width.max(image.height)<=art_media::MAX_WEBP_SIDE => "webp",
+            Some("jxl") if image.width.min(image.height)>=2 => "jxl",
+            _ => "jph",
+        };
+        Ok(format!("{day}/{number:04}-{}.{ext}", files::slug(prompt)))
     }
 
     /// Checks a work and its image before an archive import starts publishing files.
@@ -214,7 +226,7 @@ impl Library {
         if !crate::platform::workspace::is_pid(&work.id) || index::file_of(conn, &work.id)?.is_some() {
             return Err(LibraryError::Io(format!("{}: not a new work id", work.id)));
         }
-        work.file = self.next_file(&work.prompt)?;
+        work.file = self.next_file(&work.prompt, &image)?;
         work.width = image.width;
         work.height = image.height;
         work.negative_prompt()?;
@@ -232,10 +244,41 @@ impl Library {
         Ok(path)
     }
 
+    // Publish only while the original is still indexed. Serialize with trash and never replace a file.
+    pub(crate) fn publish_progress(&self, id: &str, tmp: tempfile::NamedTempFile) -> Result<(), LibraryError> {
+        let guard = self.index()?;
+        let image = self.image_of(guard.as_ref().expect("opened above"), id)?;
+        if !id.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(LibraryError::NotFound(id.into())); }
+        let dest = image.with_extension(format!("progress-{id}.gif"));
+        tmp.persist_noclobber(&dest).map_err(|e| io(&dest, e.error))?;
+        Ok(())
+    }
+
     /// The image file of a work.
     pub(crate) fn image(&self, id: &str) -> Result<PathBuf, LibraryError> {
         let guard = self.index()?;
         self.image_of(guard.as_ref().expect("opened above"), id)
+    }
+
+    /// Keep the library master intact. PNG-only consumers and explicit downloads get their own bytes.
+    pub(crate) fn export_raster(&self, id: &str, format: art_media::Format, params: bool) -> Result<Vec<u8>, LibraryError> {
+        let path = self.image(id)?;
+        let file = std::fs::File::open(&path).map_err(|e| io(&path,e))?;
+        let (pixels, text, metadata) = files::read_managed(file,id)?;
+        if params {
+            art_media::encode(&pixels,format,Some(art_media::Recipe { parameters: &text,embedded: &metadata })).map_err(LibraryError::Image)
+        } else {
+            art_media::encode(&pixels,format,None).map_err(LibraryError::Image)
+        }
+    }
+
+    pub(crate) fn png_for_archive(path: &Path, id: &str) -> Result<Vec<u8>, LibraryError> {
+        if matches!(path.extension().and_then(|s|s.to_str()),Some("webp"|"jxl"|"jph")) {
+            let file = std::fs::File::open(path).map_err(|e|io(path,e))?;
+            let (pixels,text,recipe) = art_media::read_master(std::io::BufReader::new(file),Some(id)).map_err(LibraryError::NotPicture)?;
+            return files::encode_png(&pixels,&text,&recipe);
+        }
+        std::fs::read(path).map_err(|e|io(path,e))
     }
 
     /// Produces a new PNG from the managed raster without copying the recorded recipe.
@@ -343,7 +386,6 @@ impl Library {
         self.list_ordered(query, SortOrder::Date, cursor, true)
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "sorted paging is not wired to a route"))]
     pub(crate) fn list_sorted(
         &self,
         query: &Query,
@@ -435,7 +477,11 @@ impl Library {
         let file = index::file_of(conn, id)?.ok_or_else(|| LibraryError::NotFound(id.to_string()))?;
         self.remove_thumbs(&thumbs, id)?;
         let image = self.works().join(&file);
-        let gone: Vec<PathBuf> = [image.clone(), files::sidecar_of(&image)].into_iter().filter(|path| path.exists()).collect();
+        let mut gone: Vec<PathBuf> = [image.clone(), files::sidecar_of(&image)].into_iter().filter(|path| path.exists()).collect();
+        if id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let gif = image.with_extension(format!("progress-{id}.gif"));
+            if gif.is_file() { gone.push(gif); }
+        }
         if !gone.is_empty() {
             trash::delete_all(&gone).map_err(|error| io(&image, error))?;
         }
@@ -684,10 +730,13 @@ pub(crate) mod tests {
         let root = tempfile::tempdir().unwrap();
         let library = Library::new(root.path().join("data"));
         let work = library.add(new_work("A red kite", 7)).unwrap();
-        assert!(work.file.ends_with("/0001-a-red-kite.png"), "{}", work.file);
+        assert!(work.file.ends_with("/0001-a-red-kite.jph"), "{}", work.file);
 
         let image = library.image(&work.id).unwrap();
-        let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&image).unwrap()));
+        let (_,params,record) = art_media::read_master(std::io::BufReader::new(std::fs::File::open(&image).unwrap()),Some(&work.id)).unwrap();
+        assert_eq!(record["recipe"]["seed"],7);
+        assert_eq!(params,"A red kite\nSeed: 7");
+        let decoder = png::Decoder::new(std::io::Cursor::new(library.export_raster(&work.id,art_media::Format::Png,true).unwrap()));
         let reader = decoder.read_info().unwrap();
         let text = |keyword: &str| reader.info().utf8_text.iter().find(|chunk| chunk.keyword == keyword).unwrap_or_else(|| panic!("no {keyword} in the image")).get_text().unwrap();
         let inside: serde_json::Value = serde_json::from_str(&text(files::RECIPE_KEYWORD)).unwrap();
@@ -1047,7 +1096,7 @@ pub(crate) mod tests {
         let backup = Connection::open_with_flags(data.join(format!("{}.schema-3.bak", index::FILE)), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(backup.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 3);
         assert_eq!(backup.query_row("SELECT COUNT(*) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 2);
-        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 9);
+        assert_eq!(old.query_row("PRAGMA user_version", [], |row| row.get::<_, i32>(0)).unwrap(), 10);
         let legacy_digests: i64 = old.query_row("SELECT COUNT(exact_pixel_digest) FROM works", [], |row| row.get(0)).unwrap();
         assert_eq!(legacy_digests, 0);
     }

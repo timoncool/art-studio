@@ -1,0 +1,213 @@
+//! One optional animation per saved picture, independent of the 16-frame viewer history.
+use super::{Arc, Frame as RawFrame};
+const MAX_RECORDING_BYTES: usize = 96 * 1024 * 1024;
+use crate::library::Library;
+use std::sync::{mpsc, OnceLock};
+
+#[derive(Default)]
+pub(super) struct Recording {
+    frames: Vec<RawFrame>,
+    bytes: usize,
+    limit: Option<usize>,
+}
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+const CAP: usize = 384 * 1024 * 1024;
+static PENDING_BYTES: AtomicUsize = AtomicUsize::new(0);
+struct Reservation(usize);
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        PENDING_BYTES.fetch_sub(self.0, Ordering::Relaxed);
+    }
+}
+type Job = (Recording, Arc<Library>, String, Reservation);
+pub(in crate::create) struct Pending(Job);
+impl Pending {
+    pub(in crate::create) fn submit(self) {
+        Recording::submit(self.0);
+    }
+}
+static EXPORT: OnceLock<Option<mpsc::SyncSender<Job>>> = OnceLock::new();
+
+impl Recording {
+    pub(super) fn limited(limit: usize) -> Self {
+        Self {
+            limit: Some(limit),
+            ..Self::default()
+        }
+    }
+    // Share raw allocations. On long runs discard the most redundant interior sample.
+    pub(super) fn push(&mut self, frame: &RawFrame) {
+        let budget = self
+            .limit
+            .unwrap_or(MAX_RECORDING_BYTES)
+            .min(MAX_RECORDING_BYTES);
+        if frame.data.len() > budget / 2 {
+            return;
+        }
+        self.bytes += frame.data.len();
+        self.frames.push(frame.clone());
+        while self.frames.len() > 48 || self.bytes > budget {
+            let Some(i) = (1..self.frames.len() - 1)
+                .min_by_key(|&i| self.frames[i + 1].info.number - self.frames[i - 1].info.number)
+            else {
+                break;
+            };
+            self.bytes -= self.frames.remove(i).data.len();
+        }
+    }
+
+    pub(super) fn reserve(self, library: Arc<Library>, id: String) -> Option<Pending> {
+        if self.frames.len() < 2 {
+            return None;
+        }
+        let bytes = self.bytes;
+        if PENDING_BYTES
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                (used + bytes <= CAP).then_some(used + bytes)
+            })
+            .is_err()
+        {
+            tracing::warn!("Preview GIF skipped for {id}: memory budget exhausted");
+            return None;
+        }
+        Some(Pending((self, library, id, Reservation(bytes))))
+    }
+
+    fn submit(job: Job) {
+        let queue = EXPORT.get_or_init(|| {
+            let (tx, rx) = mpsc::sync_channel::<Job>(256);
+            std::thread::Builder::new()
+                .name("preview-gif".into())
+                .spawn(move || {
+                    for (recording, library, id, _memory) in rx {
+                        if let Err(error) = recording.save(&library, &id) {
+                            tracing::warn!("Preview GIF not saved for {id}: {error}");
+                        }
+                    }
+                })
+                .ok()
+                .map(|_| tx)
+        });
+        if !queue.as_ref().is_some_and(|tx| tx.try_send(job).is_ok()) {
+            tracing::warn!("Preview GIF skipped: export queue unavailable or full");
+        }
+    }
+
+    fn save(self, library: &Library, id: &str) -> Result<(), String> {
+        let path = library.image(id).map_err(|e| e.detail().to_owned())?;
+        let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("missing folder")?)
+            .map_err(|e| e.to_string())?;
+        self.encode(tmp.as_file_mut()).map_err(|e| e.to_string())?;
+        library
+            .publish_progress(id, tmp)
+            .map_err(|e| e.detail().to_owned())
+    }
+
+    fn encode(self, writer: impl std::io::Write) -> image::ImageResult<()> {
+        let mut size = None;
+        let frames = self.frames.into_iter().map(|raw| {
+            // Interpret pixels only here, after the work is saved. No JPEG round trip.
+            let (width, height) = (raw.info.width, raw.info.height);
+            let bytes = Vec::from(raw.data);
+            let img = if raw.channels == 3 {
+                image::DynamicImage::ImageRgb8(
+                    image::RgbImage::from_raw(width, height, bytes).expect("validated RGB frame"),
+                )
+            } else {
+                image::DynamicImage::ImageLuma8(
+                    image::GrayImage::from_raw(width, height, bytes)
+                        .expect("validated grayscale frame"),
+                )
+            };
+            let (w, h) = *size.get_or_insert_with(|| {
+                let scale = img.width().max(img.height()).max(512);
+                (
+                    (img.width() * 512 / scale).max(1),
+                    (img.height() * 512 / scale).max(1),
+                )
+            });
+            if (img.width(), img.height()) == (w, h) {
+                img.into_rgba8()
+            } else {
+                img.thumbnail_exact(w, h).into_rgba8()
+            }
+        });
+        art_media::write_progress_gif(writer, frames)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::AnimationDecoder;
+
+    fn sample(number: u32) -> RawFrame {
+        RawFrame {
+            info: super::super::FrameInfo {
+                number,
+                width: 32,
+                height: 16,
+            },
+            channels: 3,
+            data: super::super::Bytes::from(vec![(number as u8).wrapping_mul(60); 32 * 16 * 3]),
+        }
+    }
+
+    #[test]
+    fn publishes_beside_a_saved_work_without_overwriting() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let work = library
+            .add(crate::library::tests::new_work("Example", 7))
+            .unwrap();
+        let png = library.image(&work.id).unwrap();
+        let before = std::fs::read(&png).unwrap();
+        let gif = png.with_extension(format!("progress-{}.gif", work.id));
+        let clip = || {
+            let mut recording = Recording::default();
+            for n in 1..=2 {
+                recording.push(&sample(n));
+            }
+            recording
+        };
+        clip().save(&library, &work.id).unwrap();
+        assert!(std::fs::read(&gif).unwrap().starts_with(b"GIF89a"));
+        assert!(clip().save(&library, &work.id).is_err());
+        assert_eq!(std::fs::read(&png).unwrap(), before);
+    }
+
+    #[test]
+    fn samples_the_whole_run_and_keeps_both_ends() {
+        let mut clip = Recording::default();
+
+        for n in 1..=500 {
+            clip.push(&sample(n));
+        }
+        assert_eq!(clip.frames.len(), 48);
+        assert_eq!(clip.frames[0].info.number, 1);
+        assert_eq!(clip.frames.last().unwrap().info.number, 500);
+        assert!(clip
+            .frames
+            .windows(2)
+            .all(|w| w[0].info.number < w[1].info.number));
+    }
+
+    #[test]
+    fn animated_rgb_sequence_has_no_synthetic_frames() {
+        let mut clip = Recording::default();
+        for n in 1..=3 {
+            clip.push(&sample(n));
+        }
+        let mut data = Vec::new();
+        clip.encode(&mut data).unwrap();
+        let frames = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(data))
+            .unwrap()
+            .into_frames()
+            .collect_frames()
+            .unwrap();
+        assert_eq!(frames.len(), 3);
+        assert_eq!(frames[0].buffer().dimensions(), (32, 16));
+        assert!(frames[0].buffer()[(0, 0)][0] < frames[2].buffer()[(0, 0)][0]);
+    }
+}

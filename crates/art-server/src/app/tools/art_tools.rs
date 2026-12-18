@@ -286,7 +286,7 @@ pub(super) fn works_list_tool() -> Tool {
         schema: || object(json!({
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "page size, 60 by default" },
             "before": { "type": "integer", "description": "next value from the previous newest-first page" },
-            "sort": { "type": "string", "enum": ["random"], "description": "seeded random order; omit for newest first" },
+            "sort": { "type": "string", "enum": ["random","detail"], "description": "seeded random order or descending local detail score; omit for newest first" },
             "random_seed": { "type": "integer", "minimum": 0, "maximum": 4294967295u64, "description": "32-bit unsigned seed for sort=random; separate from the work's generation seed" },
             "cursor": { "type": "string", "description": "next_cursor from the previous random page, used with the same seed and filters" },
             "task": { "type": "string", "description": "works of this task id" },
@@ -761,7 +761,7 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |args| {
                 let id = segment(&text(args, "id")?);
                 match given(args, "size").as_deref() {
-                    Some("full") => get(format!("/works/{id}/file")),
+                    Some("full") => get(format!("/works/{id}/display")),
                     _ => get(format!("/works/{id}/thumb{}", query(&[("width", given(args, "width"))]))),
                 }
             },

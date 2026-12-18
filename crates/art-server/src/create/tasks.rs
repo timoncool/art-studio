@@ -99,6 +99,7 @@ pub(crate) struct Tasks {
 }
 
 struct Shared {
+    recordings: Mutex<HashMap<String, Vec<super::preview::Pending>>>,
     dir: PathBuf,
     batches: Mutex<HashMap<String, Batch>>,
     /// Held from taking a task's latest state to the end of writing it: the last write is the latest state.
@@ -198,7 +199,7 @@ impl Tasks {
             batches.insert(batch.id.clone(), batch);
         }
         let ids: Vec<String> = batches.keys().cloned().collect();
-        let shared = Arc::new(Shared { dir, batches: Mutex::new(batches), files: Mutex::new(()), broken: Mutex::new(broken) });
+        let shared = Arc::new(Shared { recordings: Mutex::default(), dir, batches: Mutex::new(batches), files: Mutex::new(()), broken: Mutex::new(broken) });
         let (changed, told) = std::sync::mpsc::channel::<String>();
         let writer = shared.clone();
         let spawned = std::thread::Builder::new().name("task-records".into()).spawn(move || {
@@ -296,6 +297,15 @@ impl Tasks {
         self.shared.dir.join(task).join(index.to_string())
     }
 
+    pub(super) fn recording_limit(&self, task: &str) -> usize {
+        (256 << 20) / self.lock().get(task).map_or(1, |b| b.units.len().max(1))
+    }
+
+    pub(super) fn defer_gif(&self, task: &str, slot: &super::preview::Slot, library: Arc<Library>, id: String) {
+        let mut recordings = self.shared.recordings.lock().unwrap_or_else(|e| e.into_inner());
+        slot.defer(recordings.entry(task.to_owned()).or_default(), library, id);
+    }
+
     fn note(&self, end: &UnitEnd) {
         {
             let mut all = self.lock();
@@ -306,6 +316,10 @@ impl Tasks {
             unit.state = end.status.to_string();
             unit.work = end.result.as_ref().and_then(|result| result["work"].as_str()).map(str::to_string);
             unit.error = end.error_code.clone();
+            if batch.units.iter().all(|u| u.is_finished() || u.state == "interrupted") {
+                let jobs = self.shared.recordings.lock().unwrap_or_else(|e| e.into_inner()).remove(&end.task);
+                for job in jobs.into_iter().flatten() { job.submit(); }
+            }
         }
         if self.changed.send(end.task.clone()).is_err() {
             tracing::error!("[ERROR] the writer of task records has stopped: {} is not written", end.task);
@@ -1090,6 +1104,34 @@ pub(super) fn new_batch(id: &str, recipe: Recipe, project: Option<String>, ahead
 fn batch_of(id: &str, recipe: BatchRecipe, project: Option<String>, ahead: bool, first_seed: u64, count: u32) -> Batch {
     let units = (0..count).map(|index| UnitRec { index, seed: super::seed_of(first_seed, index), job_id: String::new(), state: "queued".into(), work: None, error: None }).collect();
     Batch { id: id.to_string(), created_at: now_secs(), recipe, ahead, project, purpose: None, grid: None, units, unreconciled: false }
+}
+
+#[test]
+fn gif_batch_waits_for_ten_terminal_results() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = Arc::new(Library::new(temp.path().join("data")));
+    let (tasks, _) = Tasks::open(&temp.path().join("data"), &library);
+    let recipe = serde_json::from_value(json!({"model":"mock","prompt":"batch"})).unwrap();
+    tasks.create(new_batch("ten", recipe, None, false, 7, 10)).unwrap();
+    let mut paths = Vec::new();
+    for index in 0..10 {
+        let slot = preview::Slot::default();
+        slot.record(tasks.recording_limit("ten"));
+        for pixel in [index as u8, 128] {
+            slot.put_owned(art_engine_api::Pixels::filled(16, 16, 3, pixel)).unwrap();
+        }
+        let work = library.add(crate::library::tests::new_work("batch", index as u64)).unwrap();
+        paths.push(library.image(&work.id).unwrap().with_extension(format!("progress-{}.gif", work.id)));
+        tasks.defer_gif("ten", &slot, library.clone(), work.id);
+        assert!(paths.iter().all(|path| !path.exists()));
+        assert_eq!(tasks.shared.recordings.lock().unwrap()["ten"].len(), index as usize + 1);
+        tasks.note(&UnitEnd {task:"ten".into(), index:Some(index), job_id:index.to_string(), status:"done", result:None, error_code:None});
+    }
+    for _ in 0..500 {
+        if paths.iter().all(|path| path.is_file()) { break; }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    for path in paths { assert!(std::fs::read(path).unwrap().starts_with(b"GIF")); }
 }
 
 #[cfg(test)]

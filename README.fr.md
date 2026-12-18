@@ -145,6 +145,15 @@ dossier sous le nom `library.db.schema-N.bak` et ne la supprime jamais. Pour rev
 Art Studio, installez la version précédente, supprimez `library.db`, `library.db-wal` et `library.db-shm`,
 puis renommez la copie en `library.db`. La mise à jour ne touche ni aux images ni à leurs fiches.
 
+### Originaux et exportation
+
+La bibliothèque conserve un seul original **HTJ2K (.jph) sans perte** par image et peut lire une résolution réduite pour la galerie.
+Vous pouvez choisir JPEG XL ou WebP sans perte. WebP facilite l’ouverture dans d’autres applications.
+La recette est intégrée à l’image. Exportez en PNG pour la retouche ou en JPEG pour partager sans transparence.
+Le réglage ne modifie pas les images existantes. Sélectionnez des images pour télécharger un ZIP ou convertir les originaux.
+
+[Comment nous avons choisi le format](docs/DECISIONS.md#library-originals).
+
 ## Autres projets de [@timoncool](https://github.com/timoncool)
 
 | Projet | Description |

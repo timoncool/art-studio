@@ -632,3 +632,26 @@ task is made whole again, a picture that was already made included. A task the s
     matrix. The picture with the labels is made by the service, not the window, so an agent gets the same picture
     (`grid_image`) and it can be kept as a work: `cosmic-text` sets the labels in Onest, the window's font, built
     in, and falls back to the computer's fonts for other scripts. Deleting a grid removes its record only.
+
+## Library originals
+
+2026-12-18 · A single original per work. For the engine's 8-bit gray, RGB and straight RGBA
+buffers, art-media dispatches directly to **one** CPU encoder. No intermediate PNG or subprocess.
+The default is reversible HTJ2K in JPH (j2k 0.15), resolution-first progression: the grid can skip
+reconstructing the finest levels. It still reads the compressed bytes. The library endpoint keeps
+up to 48 MiB / 512 thumbnails in RAM, not a persistent derivative per size. The window requests a
+browser-readable representation, not the compressed original. Live generation frames bypass all file codecs.
+
+- [j2k comparative CPU results](https://github.com/frames-sg/j2k/blob/main/book/performance.md)
+  vary by hardware and concurrency; not a promise of faster saving than every other encoder.
+  Run the independent pnj2k codestream test whenever upgrading. No hardware generation is required.
+- JPEG XL: zune-jpegxl modular lossless + jxl-oxide. The encoder needs at least two pixels per
+  side. For a single-row or single-column new work use HTJ2K. No claim of a fixed compression ratio.
+- WebP: image-webp VP8L for external readability. Preserve even RGB under zero alpha. Its size
+  limit is 16384 per side; a new work beyond it uses HTJ2K. For PNG editors use the PNG export.
+- Studio metadata is a base64 JSON tuple (channels, parameters, embedded recipe) in XMP
+  inside a JPH/JXL XML box or a WebP XMP chunk. PNG uses iTXt. JPEG is a lossy flattened export.
+  The unmodified original includes its metadata. Choose a different export without parameters to strip it.
+- Changing settings affects future writes, not stored images. Conversion is explicit per selection,
+  verifies decoded pixels, identity and recipe before replacing each source, and retains marks.
+  PNG is retained for historical works, browser display and interchange (including ORA).

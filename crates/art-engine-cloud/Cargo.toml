@@ -6,6 +6,7 @@ license.workspace = true
 description = "Cloud image engines for Art Studio"
 
 [dependencies]
+art-media = { path = "../art-media" }
 art-engine-api = { path = "../art-engine-api" }
 vs-providers = { git = "https://github.com/timoncool/videosos", rev = "03eabb3d4dbcaa345d81ce196e9c8b7ec7264c8a" }
 serde.workspace = true

@@ -245,8 +245,8 @@ async fn text_background_creates_a_cutout_only_with_visible_matches() {
         assert_eq!(work.origin.engine, "vision");
         assert!(work.origin.engine_version.starts_with("fixture:"));
         let image_path = library.image(id).unwrap();
-        assert_eq!(image_path.extension().unwrap(), "png");
-        let image = image::open(image_path).unwrap();
+        assert_eq!(image_path.extension().unwrap(), "jph");
+        let image = crate::library::open_picture(image_path).unwrap();
         assert_eq!(image.color(), image::ColorType::Rgba8);
         assert_eq!(image.into_rgba8().into_raw(), vec![
             255, 50, 20, 128,

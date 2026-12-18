@@ -54,9 +54,9 @@ fn replacement_during_validation_neither_returns_nor_publishes_a_stale_thumbnail
     let work = library.add(new_work("source", 1)).unwrap();
     let source = library.image(&work.id).unwrap();
     let mut original = fs::read(&source).unwrap();
-    let mut replacement = image::load_from_memory(&original).unwrap().into_rgb8();
+    let mut replacement = crate::library::files::dynamic(crate::library::files::decode_png(&original).unwrap().0).unwrap().into_rgb8();
     replacement.put_pixel(0, 0, image::Rgb([2, 0, 0]));
-    let mut encoded = Cursor::new(Vec::new());
+    let mut encoded = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgb8(replacement).write_to(&mut encoded, image::ImageFormat::Png).unwrap();
     let mut changed = encoded.into_inner();
     let length = original.len().max(changed.len());

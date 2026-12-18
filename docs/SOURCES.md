@@ -148,3 +148,14 @@ not the fixture excerpt; `crates/art-server/tests/fixtures/catalog/capture_prove
 - The shipped signed catalogue still points to [engine-ffc9d39](https://github.com/timoncool/stable-diffusion.cpp/releases/tag/engine-ffc9d39).
   No release of that build is relabelled as c-3. The new family is browse-only until compatible builds
   and measured generation evidence exist. Search results are not automatically enabled or installed.
+
+## Image storage and export
+
+Linked dependencies (not copied source): [frames-sg/j2k](https://github.com/frames-sg/j2k) for HTJ2K,
+[etemesi254/zune-image](https://github.com/etemesi254/zune-image) for JPEG XL writing,
+[tirr-c/jxl-oxide](https://github.com/tirr-c/jxl-oxide) for reading,
+[image-rs/image-webp](https://github.com/image-rs/image-webp) for VP8L,
+[image-rs/image-png](https://github.com/image-rs/image-png) for PNG,
+[jpeg-encoder](https://crates.io/crates/jpeg-encoder) for JPEG and
+[fflate](https://github.com/101arrowz/fflate) for uncompressed ZIP assembly.
+[AlchemyViewer/pnj2k](https://github.com/AlchemyViewer/pnj2k) is an independent test decoder only.

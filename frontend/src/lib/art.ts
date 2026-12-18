@@ -144,7 +144,7 @@ export type WorksQuery = {
   prompt_exact?: string;
   seed?: string; size?: string;
   steps?: string; sampler?: string; cfg?: string;
-  sort?: "random"; random_seed?: number; cursor?: string;
+  sort?: "random" | "detail"; random_seed?: number; cursor?: string;
 };
 export type WorkFacet<T> = { value: T; count: number };
 export type WorksFacets = {
@@ -166,6 +166,7 @@ let workMarkGeneration = 0;
 export const nextWorkMarkGeneration = () => ++workMarkGeneration;
 /** A whole work as its sidecar keeps it; the recipe is the prepared one, with every field the model needs filled. */
 export type Work = {
+  metrics?: {version:number; detail:number; brightness:number; saturation:number; tags: ("dark"|"bright"|"colorful"|"monochrome")[]};
   id: string; created_at: number; file: string; width: number; height: number; recipe: Recipe; prompt: string; operation: string;
   origin: { engine: string; engine_version: string; model: string; family: string; place: string; seed: number; settings: Record<string, unknown> };
   timings: { load_ms: number; steps_ms: number; decode_ms: number };
@@ -366,7 +367,10 @@ export const art = {
   /** Keeps a picture (PNG, JPEG or WebP bytes) as an input a recipe can name; the same bytes give the same id. */
   addInput: (picture: Blob) => call<Input>("/inputs", { method: "POST", body: picture, headers: { "Content-Type": picture.type || "application/octet-stream" } }),
   inputUrl: (id: string) => `${BASE}/inputs/${encodeURIComponent(id)}`,
-  fileUrl: (id: string) => `${BASE}/works/${encodeURIComponent(id)}/file`,
+  convertWork: (id: string, format: string) => post<{file: string}>('/works/'+encodeURIComponent(id)+'/convert',{format}),
+  fileUrl: (id: string) => BASE+'/works/'+encodeURIComponent(id)+'/display',
+  gridDownloadUrl: (id: string) => BASE + "/works/" + encodeURIComponent(id) + "/grid.png",
+  progressGifUrl: (id: string) => BASE + "/works/" + encodeURIComponent(id) + "/progress.gif",
   thumbUrl: (id: string, width: number) => `${BASE}/works/${encodeURIComponent(id)}/thumb?width=${width}`,
   /** The frame number keeps the address new, so the picture is read again when the frame changes. */
   previewUrl: (jobId: string, frame: number) => `${BASE}/jobs/${encodeURIComponent(jobId)}/preview?frame=${frame}`,

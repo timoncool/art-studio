@@ -184,12 +184,19 @@ pub(super) async fn job_preview(
     Query(query): Query<Vec<(String, String)>>,
 ) -> Response {
     let invalid_query = || refuse(StatusCode::BAD_REQUEST, "bad_request", t!(
-        "engine-bad-request", field = "query".to_string(), detail = "frame=N (N > 0) | frames=true".to_string()
+        "engine-bad-request", field = "query".to_string(), detail = "frame=N (N > 0) | raw=N | frames=true".to_string()
     ));
     let jpeg = |number| state.previews.jpeg(&job_id, number)
         .map(|bytes| ([(header::CONTENT_TYPE, "image/jpeg")], bytes).into_response());
     let response = match query.as_slice() {
         [] => jpeg(None),
+        [(key, value)] if key == "raw" && value.bytes().all(|byte| byte.is_ascii_digit()) => {
+            let Ok(number) = value.parse::<std::num::NonZeroU32>() else { return invalid_query() };
+            state.previews.raw(&job_id, number.get()).map(|(width, height, channels, bytes)| {
+                let mime = format!("application/octet-stream; width={width}; height={height}; channels={channels}");
+                ([(header::CONTENT_TYPE, mime)], bytes).into_response()
+            })
+        }
         [(key, value)] if key == "frame" && value.bytes().all(|byte| byte.is_ascii_digit()) => {
             let Ok(number) = value.parse::<std::num::NonZeroU32>() else {
                 return invalid_query();
@@ -492,6 +499,20 @@ fn works_page_query(asked: &[(String, String)]) -> Result<(library::Query, bool,
 }
 
 pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<Vec<(String, String)>>) -> Response {
+    if asked.iter().any(|(k,v)|k=="sort" && v=="detail"){
+        let order = match single_works_parameter(&asked,"sort") {Ok(o)=>o,Err(e)=>return e.into_response()};
+        if order!=Some("detail") || asked.iter().any(|(k,_)|k=="random_seed"||k=="before"){return bad_works_parameter("sort","detail with cursor only").into_response();}
+        let cursor=match single_works_parameter(&asked,"cursor"){Ok(v)=>v.map(str::to_owned),Err(e)=>return e.into_response()};
+        let clean:Vec<_>=asked.into_iter().filter(|(k,_)|k!="sort"&&k!="cursor").collect();
+        let (query,facets)=match works_query(&clean){Ok(q)=>q,Err(e)=>return e.into_response()};
+        let lib=state.library.clone();
+        return match joined(tokio::task::spawn_blocking(move||lib.list_sorted(&query,library::SortOrder::Detail,cursor.as_deref())).await){
+            Ok(Ok(mut page))=>{if !facets {page.facets=None;} Json(page).into_response()},
+            Ok(Err(library::DatePagingError::Library(e)))=>lost(e),
+            Ok(Err(_))=>bad_works_parameter("cursor","detail cursor for this query").into_response(),
+            Err(resp)=>resp
+        }
+    }
     let (query, with_facets, random) = match works_page_query(&asked) {
         Ok(query) => query,
         Err(fail) => return fail.into_response(),
@@ -517,6 +538,17 @@ pub(super) async fn work_get(State(state): State<AppState>, AxPath(id): AxPath<S
 }
 
 /// Marks a work as liked or disliked: `{"favorite": bool}`, `{"disliked": bool}` or both.
+pub(super) async fn work_convert(State(state): State<AppState>, AxPath(id): AxPath<String>, Json(body): Json<Value>) -> Response {
+    let Some(ext @ ("jxl"|"jph"|"webp"))=body["format"].as_str() else {return refuse(StatusCode::BAD_REQUEST,"bad_request","format")};
+    let library=state.library.clone();
+    let target=ext.to_owned();
+    let key=id.clone();
+    match joined(tokio::task::spawn_blocking(move||library.convert_master(&key,&target)).await){
+        Ok(Ok(file))=>{super::publish(json!({"changed":"works","work":id}));Json(json!({"file":file})).into_response()},
+        Ok(Err(error))=>lost(error),Err(response)=>response,
+    }
+}
+
 pub(super) async fn work_mark(State(state): State<AppState>, AxPath(id): AxPath<String>, Json(body): Json<Value>) -> Response {
     let flag = |key: &str| match body.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -539,8 +571,15 @@ pub(super) async fn work_mark(State(state): State<AppState>, AxPath(id): AxPath<
     }
 }
 
+#[derive(serde::Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum DownloadFormat { Png, Webp, Jpg, Jph, Jxl }
+
 #[derive(serde::Deserialize)]
 pub(super) struct WorkFileQuery {
+    format: Option<DownloadFormat>,
+    quality: Option<u8>,
+    original: Option<bool>,
     with_params: Option<bool>,
 }
 
@@ -551,6 +590,38 @@ pub(super) async fn work_file(
     request: Request<Body>,
 ) -> Response {
     let library = state.library.clone();
+    if asked.original == Some(true) {
+        return match joined(tokio::task::spawn_blocking(move || library.image(&id)).await) {
+            Ok(Ok(path)) => serve_file_range(&path,request,path.file_name().map(|v|v.to_string_lossy().into_owned())).await,
+            Ok(Err(error)) => lost(error), Err(response)=>response,
+        };
+    }
+    if let Some(format) = asked.format {
+        use art_media::Format;
+        let (kind,mime,ext) = match format {
+            DownloadFormat::Png => (Format::Png,"image/png","png"),
+            DownloadFormat::Webp => (Format::Webp,"image/webp","webp"),
+            DownloadFormat::Jph => (Format::Jph,"image/jph","jph"),
+            DownloadFormat::Jxl => (Format::Jxl,"image/jxl","jxl"),
+            DownloadFormat::Jpg => (Format::Jpeg(asked.quality.unwrap_or(95).clamp(1,100)),"image/jpeg","jpg"),
+        };
+        let params = !matches!(format, DownloadFormat::Jpg) && asked.with_params.unwrap_or(true);
+        let name = format!("{}.{}",id,ext);
+        enum Download { Original(std::path::PathBuf), Copy(Vec<u8>) }
+        return match joined(tokio::task::spawn_blocking(move || {
+            let path = library.image(&id)?;
+            if params && path.extension().is_some_and(|actual|actual==ext) {
+                Ok::<_,LibraryError>(Download::Original(path))
+            } else {
+                library.export_raster(&id,kind,params).map(Download::Copy)
+            }
+        }).await) {
+            Ok(Ok(Download::Original(path))) => serve_file_range(&path,request,Some(name)).await,
+            Ok(Ok(Download::Copy(bytes))) => ([(header::CONTENT_TYPE,mime),(header::CACHE_CONTROL,"no-store")],bytes).into_response(),
+            Ok(Err(error)) => lost(error),
+            Err(response) => response,
+        };
+    }
     if asked.with_params == Some(false) {
         return match joined(tokio::task::spawn_blocking(move || library.clean_png(&id)).await) {
             Ok(Ok(png)) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], png).into_response(),
@@ -562,6 +633,44 @@ pub(super) async fn work_file(
         Ok(Ok(path)) => serve_file_range(&path, request, None).await,
         Ok(Err(error)) => lost(error),
         Err(response) => response,
+    }
+}
+
+pub(super) async fn work_grid(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Response {
+    static GRID: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    let Ok(permit) = GRID.acquire().await else { return StatusCode::SERVICE_UNAVAILABLE.into_response() };
+    let library = state.library.clone();
+    match joined(tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        library.batch_grid(&id)
+    }).await) {
+        Ok(Ok(bytes)) => ([(header::CONTENT_TYPE,"image/png"),(header::CONTENT_DISPOSITION,"attachment; filename=batch.png"),(header::CACHE_CONTROL,"private, no-store")],bytes).into_response(),
+        Ok(Err(e)) => lost(e),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn work_gif(State(state): State<AppState>, AxPath(id): AxPath<String>, request:Request<Body>)->Response{
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) { return StatusCode::NOT_FOUND.into_response(); }
+    let library=state.library.clone();
+    match joined(tokio::task::spawn_blocking(move || library.image(&id).map(|p| p.with_extension(format!("progress-{id}.gif")))).await) {
+        Ok(Ok(path)) if tokio::fs::symlink_metadata(&path).await.is_ok_and(|m| m.is_file()) => serve_file_range(&path,request,None).await,
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+pub(super) async fn work_display(State(state): State<AppState>, AxPath(id): AxPath<String>, request:Request<Body>)->Response{
+    let library=state.library.clone();
+    enum View{File(std::path::PathBuf),Png(Vec<u8>)}
+    match joined(tokio::task::spawn_blocking(move||{
+        let path=library.image(&id)?;
+        if matches!(path.extension().and_then(|v|v.to_str()),Some("jph"|"jxl")){
+            crate::library::Library::png_for_archive(&path,&id).map(View::Png)
+        }else{Ok(View::File(path))}
+    }).await){
+        Ok(Ok(View::File(path)))=>serve_file_range(&path,request,None).await,
+        Ok(Ok(View::Png(bytes)))=>([(header::CONTENT_TYPE,"image/png"),(header::CACHE_CONTROL,"private, no-store")],bytes).into_response(),
+        Ok(Err(error))=>lost(error), Err(response)=>response,
     }
 }
 
@@ -577,8 +686,11 @@ pub(super) async fn work_thumb(
         Some(Err(_)) => return refuse(StatusCode::BAD_REQUEST, "bad_request", "width: a number"),
     };
     let library = state.library.clone();
-    match joined(tokio::task::spawn_blocking(move || library.thumb(&id, width)).await) {
-        Ok(Ok(path)) => serve_file_range(&path, request, None).await,
+    static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let Ok(permit)=READERS.acquire().await else{return StatusCode::SERVICE_UNAVAILABLE.into_response()};
+    drop(request);
+    match joined(tokio::task::spawn_blocking(move || {let _hold=permit; library.preview_bytes(&id,width)}).await) {
+        Ok(Ok(bytes)) => ([(header::CONTENT_TYPE,"image/png"),(header::CACHE_CONTROL,"private, no-store")],bytes).into_response(),
         Ok(Err(error)) => lost(error),
         Err(response) => response,
     }
@@ -645,6 +757,9 @@ mod preview_http_tests {
         assert_eq!(body_json(response).await, json!({ "error": "no_preview", "detail": "j1" }));
 
         assert_eq!(slot.put(&Pixels::filled(8, 8, 3, 40)), Some(1));
+        let raw = get(&app, "/jobs/j1/preview?raw=1", StatusCode::OK).await;
+        assert_eq!(raw.headers()[header::CONTENT_TYPE], "application/octet-stream; width=8; height=8; channels=3");
+        assert_eq!(to_bytes(raw.into_body(), usize::MAX).await.unwrap().as_ref(), &[40; 8*8*3]);
         let first = jpeg(&app, "/jobs/j1/preview?frame=1").await;
         assert_eq!(slot.put(&Pixels::filled(8, 8, 3, 90)), Some(2));
         let second = jpeg(&app, "/jobs/j1/preview?frame=2").await;
@@ -733,6 +848,29 @@ mod library_tests {
             Request::builder().uri(uri).header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap(),
         );
         let url = format!("/works/{}/file", work.id);
+        for (ext,mime) in [("jph","image/jph"),("jxl","image/jxl"),("webp","image/webp")] {
+            let response=get(format!("{url}?format={ext}")).await.unwrap();
+            assert_eq!(response.status(),StatusCode::OK);
+            assert_eq!(response.headers()[header::CONTENT_TYPE],mime);
+            let stored=axum::body::to_bytes(response.into_body(),1<<20).await.unwrap();
+            let (pixels,params,record)=art_media::read_master(std::io::Cursor::new(&stored),Some(&work.id)).unwrap();
+            assert!(params.contains("private prompt"));
+            assert_eq!(record["recipe"],work.recipe);
+            assert_eq!(pixels.data[0],7);
+            let clean=get(format!("{url}?format={ext}&with_params=false")).await.unwrap();
+            assert_eq!(clean.status(),StatusCode::OK);
+            let clean=axum::body::to_bytes(clean.into_body(),1<<20).await.unwrap();
+            assert!(!clean.windows(10).any(|w|w==b"art:recipe"));
+        }
+        for (ext, mime) in [("png","image/png"), ("jpg","image/jpeg"), ("webp","image/webp")] {
+            let response = get(format!("{url}?format={ext}&with_params=false")).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], mime);
+            let bytes = axum::body::to_bytes(response.into_body(), 1<<20).await.unwrap();
+            assert!(image::load_from_memory(&bytes).is_ok());
+            assert!(!bytes.windows(12).any(|b| b == b"art:recipe> " || b == b"private prom"));
+            assert!(!bytes.windows(4).any(|b| b == b"XMP "));
+        }
         let clean = get(format!("{url}?with_params=false")).await.unwrap();
         assert_eq!(clean.status(), StatusCode::OK);
         assert_eq!(clean.headers()[header::CONTENT_TYPE], "image/png");

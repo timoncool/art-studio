@@ -1,3 +1,4 @@
+import { webpRecipe } from "../../lib/webpRecipe";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -62,10 +63,12 @@ function FileSettings({ id }: { id: string }) {
   }, []);
   const load = () => {
     setState({ kind: "reading" });
-    fetch(art.fileUrl(id))
+    fetch(art.fileUrl(id).replace(/\/display$/, "/file"))
       .then(async (answer) => {
         if (!answer.ok) throw new ViewerError("viewer.error.http", { status: answer.status });
-        const { text, compressed } = pngText(new Uint8Array(await answer.arrayBuffer()));
+        const blob = await answer.blob();
+        const webp = await webpRecipe(blob);
+        const { text, compressed } = webp ? { text: webp, compressed: [] as string[] } : pngText(new Uint8Array(await blob.arrayBuffer()));
         const unread = [A1111, OWN].find((keyword) => compressed.includes(keyword));
         if (unread) throw new ViewerError("viewer.error.compressed", { name: unread });
         const own = text[OWN];
@@ -191,6 +194,10 @@ export default function Details({ item, compared, info, variant, actions, dockHa
           if (drag.current?.id === event.pointerId) drag.current = null;
         })}
       >{t("viewer.parameters")}</h2>
+      {info.work?.id === item.id && info.work?.metrics && <p className="lx-note">
+        {t("media.detail")}: {info.work.metrics.detail}/100
+        {info.work.metrics.tags.map(tag => <span key={tag}> · {t(("media." + tag) as "media.dark")}</span>)}
+      </p>}
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}
       {compared && (
         <>

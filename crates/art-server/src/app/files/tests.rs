@@ -15,7 +15,7 @@ async fn work_file_preserves_stored_bytes_for_full_and_range_downloads() {
 
     let full = app.clone().oneshot(request().body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(full.status(), StatusCode::OK);
-    assert_eq!(full.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(full.headers()[header::CONTENT_TYPE], "image/jph");
     assert_eq!(full.headers()[header::ACCEPT_RANGES], "bytes");
     assert!(!full.headers().contains_key(header::CONTENT_RANGE));
     let last_modified = full.headers()[header::LAST_MODIFIED].clone();
@@ -25,7 +25,7 @@ async fn work_file_preserves_stored_bytes_for_full_and_range_downloads() {
     let range = request().header(header::RANGE, "bytes=2-5").body(Body::empty()).unwrap();
     let partial = app.oneshot(range).await.unwrap();
     assert_eq!(partial.status(), StatusCode::PARTIAL_CONTENT);
-    assert_eq!(partial.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(partial.headers()[header::CONTENT_TYPE], "image/jph");
     assert_eq!(partial.headers()[header::ACCEPT_RANGES], "bytes");
     assert_eq!(partial.headers()[header::CONTENT_RANGE], format!("bytes 2-5/{}", stored.len()));
     assert_eq!(partial.headers()[header::LAST_MODIFIED], last_modified);

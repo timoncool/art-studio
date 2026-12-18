@@ -285,7 +285,8 @@ fn read<T: DeserializeOwned>(reply: &Reply, id: &str, keyed: bool) -> Result<T, 
 pub(crate) fn search_url(query: &Query) -> Result<Url, CatalogError> {
     let unsupported = |filter: &str| CatalogError::UnsupportedFilter { source: ID.into(), filter: filter.into() };
     let family = query.families.first().and_then(|id| {
-        families::family(id).map(|f| f.hf).or_else(|| (id == PREVIEW_FAMILY).then_some(PREVIEW_REPO))
+        // Derivatives reference the original model, not the Comfy packaging used for installation.
+        if id == PREVIEW_FAMILY { Some(PREVIEW_REPO) } else { families::family(id).map(|f| f.hf) }
     });
     let filters: Vec<String> = match (family, query.kind) {
         (Some(family), Some(Kind::Lora)) => vec![format!("base_model:adapter:{family}")],

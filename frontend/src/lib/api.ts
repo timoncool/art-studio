@@ -34,7 +34,7 @@ export const slot = (sel: Selection | undefined, key: string): string | undefine
   const v = sel?.[key];
   return typeof v === "string" ? v : undefined;
 };
-export type EngineSettings = { selection: Selection; choices: { local_backend: string[]; run_mode: string[] }; version: string };
+export type EngineSettings = { selection: Selection; choices: { local_backend: string[]; run_mode: string[]; storage_format?: string[]; preview_mode?: string[]; preview_interval?: string[]; preview_source?: string[]; image_metrics?: string[]; save_preview_gif?: string[] }; version: string };
 export type JobEvent = { type: "queued" | "running" | "progress" | "done" | "error" | "cancelled"; stage?: string; pct?: number; msg?: string; result?: unknown; error?: string; component?: string; downloaded?: number; total?: number; parts?: { component: string; pct: number }[]; position?: number; resumed?: boolean };
 
 /** The status of the external components (models, engines, system libraries) and the background download. */

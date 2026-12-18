@@ -8,7 +8,7 @@ use axum::body::Bytes;
 use serde::Serialize;
 
 const MAX_FRAMES: usize = 16;
-const MAX_JPEG_BYTES: usize = 32 * 1024 * 1024;
+const MAX_RAW_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Default)]
 pub(crate) struct Slot {
@@ -17,14 +17,17 @@ pub(crate) struct Slot {
 
 #[derive(Default)]
 struct Retained {
+    recording: Option<Recording>,
     frames: VecDeque<Frame>,
     bytes: usize,
     last_number: u32,
 }
 
+#[derive(Clone)]
 struct Frame {
     info: FrameInfo,
-    jpeg: Bytes,
+    channels: u8,
+    data: Bytes,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -34,63 +37,116 @@ pub(crate) struct FrameInfo {
     height: u32,
 }
 
+mod animation;
+use animation::Recording;
+pub(super) use animation::Pending;
+
 impl Slot {
-    pub(crate) fn put(&self, image: &Pixels) -> Option<u32> {
-        let jpeg = encode(image)?;
-        self.keep(jpeg, image.width, image.height)
+    pub(super) fn latest_number(&self) -> u32 {
+        self.retained
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .last_number
     }
 
-    fn keep(&self, jpeg: Vec<u8>, width: u32, height: u32) -> Option<u32> {
-        if jpeg.len() > MAX_JPEG_BYTES {
-            tracing::warn!("[ERROR] a preview frame exceeds the JPEG byte budget");
+    pub(super) fn record(&self, limit: usize) {
+        self.retained
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .recording = Some(Recording::limited(limit));
+    }
+
+    pub(super) fn defer(&self, batch: &mut Vec<Pending>, library: Arc<crate::library::Library>, id: String) {
+        let recording = self
+            .retained
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .recording
+            .take();
+        if let Some(recording) = recording {
+            if let Some(job) = recording.reserve(library, id) { batch.push(job); }
+        }
+    }
+
+    pub(crate) fn put(&self, image: &Pixels) -> Option<u32> {
+        self.put_owned(image.clone())
+    }
+
+    pub(crate) fn put_owned(&self, image: Pixels) -> Option<u32> {
+        let Pixels {
+            width,
+            height,
+            channels,
+            data,
+        } = image;
+        let size = (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(channels as usize)?;
+        if size == 0 || size != data.len() || !matches!(channels, 1 | 3) || size > MAX_RAW_BYTES {
             return None;
         }
-        let jpeg = Bytes::from(jpeg.into_boxed_slice());
-        let mut retained = self.retained.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Move the engine allocation into a shared body. Never encode on the sampler thread.
+        let data = Bytes::from(data);
+        let mut retained = self
+            .retained
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let Some(number) = retained.last_number.checked_add(1) else {
             tracing::warn!("[ERROR] the preview frame sequence is exhausted");
             return None;
         };
-        while retained.frames.len() >= MAX_FRAMES || retained.bytes + jpeg.len() > MAX_JPEG_BYTES {
-            let oldest = retained.frames.pop_front().expect("admissible JPEG fits an empty slot");
-            retained.bytes -= oldest.jpeg.len();
+        while retained.frames.len() >= MAX_FRAMES || retained.bytes + data.len() > MAX_RAW_BYTES {
+            let oldest = retained
+                .frames
+                .pop_front()
+                .expect("admissible frame fits an empty slot");
+            retained.bytes -= oldest.data.len();
         }
         retained.last_number = number;
-        retained.bytes += jpeg.len();
-        retained.frames.push_back(Frame { info: FrameInfo { number, width, height }, jpeg });
+        retained.bytes += data.len();
+        let frame = Frame {
+            info: FrameInfo {
+                number,
+                width,
+                height,
+            },
+            channels,
+            data,
+        };
+        if let Some(recording) = &mut retained.recording {
+            recording.push(&frame);
+        }
+        retained.frames.push_back(frame);
         Some(number)
     }
 
-    fn jpeg(&self, number: Option<u32>) -> Option<Bytes> {
-        let retained = self.retained.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    fn raw(&self, number: Option<u32>) -> Option<Frame> {
+        let retained = self
+            .retained
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let frame = match number {
-            Some(number) => retained.frames.iter().find(|frame| frame.info.number == number),
+            Some(number) => retained
+                .frames
+                .iter()
+                .find(|frame| frame.info.number == number),
             None => retained.frames.back(),
         }?;
-        Some(frame.jpeg.clone())
+        Some(frame.clone())
     }
 
     fn frames(&self) -> Vec<FrameInfo> {
-        let retained = self.retained.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let retained = self
+            .retained
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         retained.frames.iter().map(|frame| frame.info).collect()
     }
 }
 
-fn encode(image: &Pixels) -> Option<Vec<u8>> {
-    let color = match image.channels {
-        1 => image::ExtendedColorType::L8,
-        3 => image::ExtendedColorType::Rgb8,
-        _ => return None,
-    };
-    let mut jpeg = Vec::new();
-    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 82);
-    match encoder.encode(&image.data, image.width, image.height, color) {
-        Ok(()) => Some(jpeg),
-        Err(error) => {
-            tracing::warn!("[ERROR] a preview frame was not encoded: {error}");
-            None
-        }
-    }
+// Legacy image requests and static comparisons only. No encoding while retaining live frames.
+fn encode(image: &Frame) -> Option<Vec<u8>> {
+    art_media::encode_raw(&image.data, image.info.width, image.info.height, image.channels, art_media::Format::Jpeg(82), None).ok()
 }
 
 /// The slots of the units that run or wait, by job id. A slot lives as long as its unit holds it.
@@ -101,17 +157,34 @@ pub(crate) struct Previews {
 
 impl Previews {
     pub(crate) fn bind(&self, job_id: &str, slot: &Arc<Slot>) {
-        let mut by_job = self.by_job.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut by_job = self
+            .by_job
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         by_job.retain(|_, slot| slot.strong_count() > 0);
         by_job.insert(job_id.to_string(), Arc::downgrade(slot));
     }
 
     fn slot(&self, job_id: &str) -> Option<Arc<Slot>> {
-        self.by_job.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(job_id)?.upgrade()
+        self.by_job
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(job_id)?
+            .upgrade()
     }
 
     pub(crate) fn jpeg(&self, job_id: &str, number: Option<u32>) -> Option<Bytes> {
-        self.slot(job_id)?.jpeg(number)
+        encode(&self.slot(job_id)?.raw(number)?).map(Bytes::from)
+    }
+
+    pub(crate) fn raw(&self, job_id: &str, number: u32) -> Option<(u32, u32, u8, Bytes)> {
+        let frame = self.slot(job_id)?.raw(Some(number))?;
+        Some((
+            frame.info.width,
+            frame.info.height,
+            frame.channels,
+            frame.data,
+        ))
     }
 
     pub(crate) fn frames(&self, job_id: &str) -> Option<Vec<FrameInfo>> {
@@ -122,6 +195,19 @@ impl Previews {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_moves_the_buffer_and_checks_dimensions() {
+        let slot = Slot::default();
+        let pixels = Pixels::filled(32, 16, 3, 23);
+        let ptr = pixels.data.as_ptr();
+        slot.put_owned(pixels).unwrap();
+        assert_eq!(slot.raw(None).unwrap().data.as_ptr(), ptr);
+        let mut bad = Pixels::filled(8, 8, 3, 0);
+        bad.data.pop();
+        assert!(slot.put_owned(bad).is_none());
+        assert_eq!(slot.latest_number(), 1);
+    }
 
     #[test]
     fn a_job_shows_its_latest_frame_until_its_unit_ends() {
@@ -152,27 +238,39 @@ mod tests {
         }
         let numbers: Vec<_> = slot.frames().iter().map(|frame| frame.number).collect();
         assert_eq!(numbers, (4..=19).collect::<Vec<_>>());
-        assert!(slot.jpeg(Some(3)).is_none());
-        assert!(slot.jpeg(Some(4)).is_some());
+        assert!(slot.raw(Some(3)).is_none());
+        assert!(slot.raw(Some(4)).is_some());
     }
 
     #[test]
     fn the_byte_budget_evicts_oldest_and_oversized_frames_never_take_a_number() {
         let slot = Slot::default();
         let half_budget = 16 * 1024 * 1024;
-        assert_eq!(slot.keep(vec![0; half_budget], 8, 8), Some(1));
-        assert_eq!(slot.keep(vec![0; half_budget], 8, 8), Some(2));
-        assert_eq!(slot.keep(vec![0; 2 * half_budget + 1], 8, 8), None);
-        assert_eq!(slot.jpeg(Some(1)).unwrap().len(), half_budget);
-        assert_eq!(slot.jpeg(Some(2)).unwrap().len(), half_budget);
+        assert_eq!(
+            slot.put_owned(Pixels::filled((half_budget) as u32, 1, 1, 0)),
+            Some(1)
+        );
+        assert_eq!(
+            slot.put_owned(Pixels::filled((half_budget) as u32, 1, 1, 0)),
+            Some(2)
+        );
+        assert_eq!(
+            slot.put_owned(Pixels::filled((2 * half_budget + 1) as u32, 1, 1, 0)),
+            None
+        );
+        assert_eq!(slot.raw(Some(1)).unwrap().data.len(), half_budget);
+        assert_eq!(slot.raw(Some(2)).unwrap().data.len(), half_budget);
 
-        assert_eq!(slot.keep(vec![0], 8, 8), Some(3));
-        assert!(slot.jpeg(Some(1)).is_none());
-        assert_eq!(slot.jpeg(Some(2)).unwrap().len(), half_budget);
-        assert_eq!(slot.jpeg(Some(3)).unwrap().len(), 1);
+        assert_eq!(slot.put_owned(Pixels::filled((1) as u32, 1, 1, 0)), Some(3));
+        assert!(slot.raw(Some(1)).is_none());
+        assert_eq!(slot.raw(Some(2)).unwrap().data.len(), half_budget);
+        assert_eq!(slot.raw(Some(3)).unwrap().data.len(), 1);
 
-        assert_eq!(slot.keep(vec![0; 2 * half_budget], 8, 8), Some(4));
+        assert_eq!(
+            slot.put_owned(Pixels::filled((2 * half_budget) as u32, 1, 1, 0)),
+            Some(4)
+        );
         assert_eq!(slot.frames().len(), 1);
-        assert_eq!(slot.jpeg(Some(4)).unwrap().len(), 2 * half_budget);
+        assert_eq!(slot.raw(Some(4)).unwrap().data.len(), 2 * half_budget);
     }
 }

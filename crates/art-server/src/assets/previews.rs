@@ -123,9 +123,7 @@ pub(crate) fn thumb(dir: &Path, picture: &Path) -> Result<PathBuf, String> {
     }
     let image = image::open(picture).map_err(|error| format!("{}: {error}", picture.display()))?;
     let small = image.thumbnail(THUMB_WIDTH, THUMB_WIDTH * 4).to_rgba8();
-    let mut bytes = Vec::new();
-    image::codecs::webp::WebPEncoder::new_lossless(&mut bytes)
-        .encode(small.as_raw(), small.width(), small.height(), image::ExtendedColorType::Rgba8)
+    let bytes = art_media::encode_raw(small.as_raw(), small.width(), small.height(), 4, art_media::Format::Webp, None)
         .map_err(|error| format!("{}: {error}", out.display()))?;
     std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     crate::platform::fs::write_atomic(&out, &bytes)?;

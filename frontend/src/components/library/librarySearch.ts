@@ -48,6 +48,7 @@ export const useLibrarySearch = createWorksSearch({
   buildQuery: (state, projectId) => {
     const query = libraryQuery(state, projectId);
     if ("issue" in query || state.sort === "recent") return query;
+    if (state.sort === "detail") return { ...query, sort: "detail" };
     return { ...query, sort: "random", random_seed: state.randomSeed };
   },
   explainQueryError: explainLibraryQueryError,

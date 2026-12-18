@@ -152,6 +152,8 @@ pub struct Progress {
 pub trait Sink: Send {
     fn progress(&mut self, progress: Progress);
     fn preview(&mut self, image: &Pixels);
+    /// Transfer a detached frame without another RGB copy. Borrowing sinks remain compatible.
+    fn preview_owned(&mut self, image: Pixels) { self.preview(&image); }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

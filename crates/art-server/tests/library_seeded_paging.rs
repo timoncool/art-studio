@@ -453,7 +453,7 @@ async fn schema_six_seven_and_eight_preserve_the_old_cursor_and_durable_color_pr
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
         ).unwrap();
         assert_eq!(backup.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), from);
-        assert_eq!(db.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 9);
+        assert_eq!(db.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 10);
         assert_eq!(db.query_row("SELECT COUNT(color_palette) FROM works", [], |row| row.get::<_, i64>(0)).unwrap(), 31);
         let viewed: Option<i64> = db.query_row("SELECT last_viewed_at FROM works WHERE id = 'bad'", [], |row| row.get(0)).unwrap();
         assert_eq!(viewed, (from == 8).then_some(123));

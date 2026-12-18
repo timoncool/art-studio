@@ -51,7 +51,7 @@ fn bounded((width, height): (u32, u32)) -> Result<(), RegionError> {
 }
 
 fn file_size(path: &Path) -> Result<(u32, u32), RegionError> {
-    let size = image::image_dimensions(path).map_err(|error| LibraryError::Image(error.to_string()))?;
+    let size = crate::library::dimensions(path).map_err(|error| LibraryError::Image(error.to_string()))?;
     bounded(size)?;
     Ok(size)
 }
@@ -595,10 +595,9 @@ async fn enqueue(
         let input = if let Some(input) = input {
             input
         } else {
-            let mut png = std::io::Cursor::new(Vec::new());
-            image::write_buffer_with_format(&mut png, selection.data(), size.0, size.1, image::ColorType::L8, image::ImageFormat::Png)
+            let png = art_media::encode_raw(selection.data(),size.0,size.1,1,art_media::Format::Png,None)
                 .map_err(|error| LibraryError::Image(error.to_string()))?;
-            preflight.library.add_input(png.get_ref())?.id
+            preflight.library.add_input(&png)?.id
         };
         Ok::<_, RegionError>((path, size, selection, spec, input, source_input))
     })).await.map_err(|_| RegionError::failed("source_work"))??;

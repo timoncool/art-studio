@@ -113,7 +113,7 @@ async fn work_can_start_a_separate_project_without_replacing_its_canvas() {
     source.project = Some(parent.id.clone());
     let work = state.library.add(source).unwrap();
     let image = state.library.image(&work.id).unwrap();
-    let original_png = std::fs::read(&image).unwrap();
+    let original_png = crate::library::Library::png_for_archive(&image,&work.id).unwrap();
     let router = routes(state.clone());
 
     let args = json!({"work_id": work.id});
@@ -201,7 +201,7 @@ async fn opening_project_work_persists_canvas_media_beyond_windows_max_path() {
     let mut source = new_work("canvas source", 71);
     source.project = Some(pid.clone());
     let work = state.library.add(source).unwrap();
-    let source_png = std::fs::read(state.library.image(&work.id).unwrap()).unwrap();
+    let source_png = crate::library::Library::png_for_archive(&state.library.image(&work.id).unwrap(),&work.id).unwrap();
     let source_hash = documents::digest(&source_png);
     let project_dir = root.join("data").join("projects").join(pid);
     let media_dir = project_dir.join("canvas").join("media");

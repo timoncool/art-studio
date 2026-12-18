@@ -21,7 +21,7 @@ use super::search_expression::MATCH_MEMBERSHIP;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
 
-const SCHEMA: i32 = 9;
+const SCHEMA: i32 = 10;
 const COLOR_BATCH: usize = 32;
 const COLOR_DISCOVERY_BATCH: usize = 128;
 pub(super) const FILE: &str = "library.db";
@@ -282,6 +282,11 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
              END;",
         ).map_err(failed)?;
     }
+    if from < 10 {
+        let has_detail:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('works') WHERE name='detail')",[],|row|row.get(0)).map_err(failed)?;
+        if !has_detail {conn.execute_batch("ALTER TABLE works ADD COLUMN detail INTEGER;").map_err(failed)?;}
+        conn.execute_batch("CREATE INDEX IF NOT EXISTS works_detail ON works(coalesce(detail,-1) DESC, n DESC);").map_err(failed)?;
+    }
     conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
     Ok(())
 }
@@ -400,11 +405,11 @@ pub(super) fn upsert(
     let transaction = conn.unchecked_transaction().map_err(failed)?;
     let n: i64 = transaction.query_row(
         "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, parent, task, project, purpose,
-            recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest, color_palette)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+            recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest, color_palette, detail)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT(id) DO UPDATE SET created_at = ?2, file = ?3, width = ?4, height = ?5, prompt = ?6, operation = ?7,
             model = ?8, seed = ?9, parent = ?10, task = ?11, project = ?12, purpose = ?13,
-            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16, exact_pixel_digest = ?17,
+            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16, exact_pixel_digest = ?17, detail = ?19,
             color_palette = CASE WHEN ?18 IS NULL AND file = ?3 AND width = ?4 AND height = ?5 THEN color_palette ELSE ?18 END,
             color_error = CASE WHEN ?18 IS NULL AND file = ?3 AND width = ?4 AND height = ?5 THEN color_error END
          RETURNING n",
@@ -426,7 +431,7 @@ pub(super) fn upsert(
             fields.sampler,
             fields.cfg,
             exact_pixel_digest,
-            palette,
+            palette, work.metrics.as_ref().map(|m|m.detail),
         ],
         |row| row.get(0),
     )
@@ -639,6 +644,7 @@ pub(crate) enum SortOrder {
     Name = 4,
     Size = 5,
     LastViewed = 6,
+    Detail = 7,
 }
 
 impl SortOrder {
@@ -650,6 +656,7 @@ impl SortOrder {
             Self::Name => r#"json_extract('[' || replace(json_quote(file), '/', '","') || ']', '$[#-1]') COLLATE BINARY"#,
             // Shift the unsigned area into signed order without overflowing an intermediate.
             Self::Size => "((width * (height >> 1) + ((width * (height & 1)) >> 1)) - 4611686018427387904) * 2 + (width & height & 1)",
+            Self::Detail => "coalesce(detail,-1)",
             Self::LastViewed => "coalesce(last_viewed_at, -1)",
         }
     }
@@ -698,6 +705,7 @@ impl Cursor {
             }),
             4 => CursorKey::Sorted(SortOrder::Name, std::str::from_utf8(key).ok()?.to_owned().into()),
             5 => CursorKey::Sorted(SortOrder::Size, integer()?.into()),
+            7 => CursorKey::Sorted(SortOrder::Detail, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             6 => CursorKey::Sorted(SortOrder::LastViewed, match integer()? {
                 viewed_at @ -1..=i64::MAX => viewed_at.into(),
                 _ => return None,
@@ -1746,6 +1754,7 @@ mod tests {
 
     fn write_recipe_sidecar(works: &Path, id: &str, file: &str, recipe: serde_json::Value) {
         let work = Work {
+            metrics: None,
             id: id.into(),
             created_at: 1,
             file: file.into(),

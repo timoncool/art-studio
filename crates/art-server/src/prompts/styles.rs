@@ -410,8 +410,14 @@ impl Styles {
         if !self.all(&stored).iter().any(|style| style.id == id) {
             return Err(PromptError::StyleNotFound(id.to_string()));
         }
+        let (extension,bytes)=if matches!(picture.extension().and_then(|v|v.to_str()),Some("jph"|"jxl")){
+            let img=crate::library::open_picture(picture).map_err(|e|io(picture,e))?;
+            ("png".to_owned(),art_media::encode_raw(img.as_bytes(),img.width(),img.height(),img.color().channel_count(),art_media::Format::Png,None).map_err(|e|io(picture,e))?)
+        }else{
         let extension = picture.extension().and_then(|ext| ext.to_str()).map(str::to_lowercase).filter(|ext| COVER_EXTENSIONS.contains(&ext.as_str())).ok_or_else(|| io(picture, "not a picture file"))?;
         let bytes = std::fs::read(picture).map_err(|error| io(picture, error))?;
+            (extension,bytes)
+        };
         std::fs::create_dir_all(&self.covers).map_err(|error| io(&self.covers, error))?;
         for other in COVER_EXTENSIONS.iter().filter(|other| **other != extension) {
             let old = self.covers.join(format!("{id}.{other}"));

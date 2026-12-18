@@ -243,6 +243,7 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 
 fn png_with_value(width: u32, height: u32, value: u8) -> Vec<u8> {
     let mut bytes = Vec::new();
+    use image::ImageEncoder;
     image::codecs::png::PngEncoder::new(&mut bytes)
         .write_image(&vec![value; (width * height * 3) as usize], width, height, image::ExtendedColorType::Rgb8).unwrap();
     bytes

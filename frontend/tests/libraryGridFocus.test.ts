@@ -109,3 +109,21 @@ describe("Library grid focus after refresh", () => {
     expect(tile("c").tabIndex).toBe(0);
   });
 });
+
+it("loads only the hovered animation and restores the static tile on failure or leave", () => {
+  render(["a","b"]);
+  const picture = tile("a").querySelector("img")!;
+  const gif = () => host.querySelector<HTMLImageElement>('img[src$="/progress.gif"]');
+  const enter = () => act(() => {picture.dispatchEvent(new PointerEvent("pointerover", {bubbles:true,pointerType:"mouse"}));});
+  expect(gif()).toBeNull();
+  enter();
+  expect(gif()?.src).toContain("/works/a/progress.gif");
+  act(() => {gif()!.dispatchEvent(new Event("error"));});
+  expect(gif()).toBeNull();
+  enter();
+  act(() => {gif()!.dispatchEvent(new Event("load"));});
+  expect(picture.style.opacity).toBe("0");
+  act(() => {picture.dispatchEvent(new PointerEvent("pointerout", {bubbles:true,pointerType:"mouse"}));});
+  expect(gif()).toBeNull();
+  expect(picture.style.opacity).not.toBe("0");
+});

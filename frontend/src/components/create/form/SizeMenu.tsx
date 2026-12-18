@@ -21,7 +21,7 @@ export function SizeLine({ model }: { model: ModelCard }) {
   const own = size.width === model.defaults.width && size.height === model.defaults.height;
   return (
     <div className="cr-size-line mono">
-      <span className="cr-frame-room" aria-hidden="true"><span className="cr-frame" style={{ aspectRatio: `${size.width} / ${size.height}` }} /></span>
+      <span className="cr-frame-room" aria-hidden="true"><span className="cr-size-outline" style={{ aspectRatio: `${size.width} / ${size.height}` }} /></span>
       <span>{size.width} × {size.height}</span>
       {own && <span className="cr-good"><Check size={12} />{t("create.form.recommendedSize")}</span>}
     </div>

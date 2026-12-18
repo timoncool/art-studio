@@ -247,7 +247,7 @@ fn pack(
     zip.write_all(&manifest_bytes).map_err(|error| io(target, error))?;
     for (row, item) in carried.iter().enumerate() {
         let path = library.image(&item.work.id).map_err(works)?;
-        let bytes = std::fs::read(&path).map_err(|error| io(&path, error))?;
+        let bytes = Library::png_for_archive(&path,&item.work.id).map_err(works)?;
         zip.start_file(entry_of(row), stored).map_err(failed)?;
         zip.write_all(&bytes).map_err(|error| io(target, error))?;
     }

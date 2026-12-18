@@ -295,8 +295,9 @@ mod tests {
         assert_eq!(recipe.defaults.steps, Some(12));
         assert_eq!(recipe.defaults.cfg_scale, Some(1.0));
         assert_eq!(recipe.defaults.scheduler.as_deref(), Some("logit_normal"));
-        assert_eq!(recipe.slots.iter().map(|slot| slot.id.as_str()).collect::<Vec<_>>(), ["diffusion_model", "llm", "vae"]);
-        assert!(recipe.slots.iter().all(|slot| slot.required && Recipe::key_of(&slot.id).is_some()));
+        assert_eq!(recipe.slots.iter().filter(|slot|slot.required).map(|slot| slot.id.as_str()).collect::<Vec<_>>(), ["diffusion_model", "llm", "vae"]);
+        assert_eq!(recipe.slots.iter().filter(|slot|!slot.required).map(|slot|slot.id.as_str()).collect::<Vec<_>>(), ["tae"]);
+        assert!(recipe.slots.iter().all(|slot| Recipe::key_of(&slot.id).is_some()));
     }
 
     #[test]

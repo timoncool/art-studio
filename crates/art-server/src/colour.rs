@@ -3,7 +3,9 @@
 use std::io::Seek;
 
 use art_engine_api::Pixels;
-use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader};
+#[cfg(test)]
+use image::ImageEncoder;
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde::{Deserialize, Serialize};
 
 use crate::library::{Input, Library};
@@ -139,9 +141,7 @@ pub(crate) fn apply_registered(library: &Library, edit: RegisteredEdit) -> Resul
         return Ok(Input { id: edit.source_id, width, height });
     }
 
-    let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png)
-        .write_image(&output.data, width, height, image::ExtendedColorType::Rgba8)
+    let png = art_media::encode_raw(&output.data,width,height,4,art_media::Format::Png,None)
         .map_err(|error| ColourError::new("colour_encode_failed", error.to_string()))?;
     library.add_input(&png).map_err(|error| {
         ColourError::new("colour_publish_failed", format!("could not register the result ({})", error.code()))

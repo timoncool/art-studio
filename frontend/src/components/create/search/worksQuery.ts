@@ -11,6 +11,7 @@ export type SearchState = {
   scope: "project" | "all";
 } & (
   { sort: "recent"; randomSeed?: undefined }
+  | { sort: "detail"; randomSeed?: undefined }
   | { sort: "random"; randomSeed: number }
 );
 

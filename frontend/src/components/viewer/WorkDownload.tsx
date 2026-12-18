@@ -1,16 +1,27 @@
+import { formatNames } from "../../lib/workExport";
+import { defaultWorkFormat, exportUrl, rememberFormat, type WorkFormat } from "../../lib/workExport";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download } from "lucide-react";
 import { art } from "../../lib/art";
 import { useEscapeLayer } from "../../lib/escape";
 
-export default function WorkDownload({ id }: { id: string }) {
+export default function WorkDownload({ id, task }: { id: string; task?: string | null }) {
   const { t } = useTranslation();
   const chooserId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const checkbox = useRef<HTMLInputElement>(null);
+  const chooser = useRef<HTMLSelectElement>(null);
+  const [format, setFormat] = useState<WorkFormat>(defaultWorkFormat);
   const [open, setOpen] = useState(false);
   const [withParams, setWithParams] = useState(true);
+  const [quality, setQuality] = useState(95);
+  const [grid, setGrid] = useState(false);
+  useLayoutEffect(() => {
+    if (!open || !task) return;
+    let live = true;
+    void art.works({task,limit:2}).then(page => { if (live) setGrid(page.works.length > 1); }).catch(() => { if (live) setGrid(false); });
+    return () => {live = false;};
+  }, [open,task]);
   const label = t("viewer.download");
 
   useEscapeLayer(() => {
@@ -19,7 +30,7 @@ export default function WorkDownload({ id }: { id: string }) {
   }, open, false);
 
   useLayoutEffect(() => {
-    if (open) checkbox.current?.focus();
+    if (open) chooser.current?.focus();
   }, [open]);
 
   return (
@@ -43,22 +54,40 @@ export default function WorkDownload({ id }: { id: string }) {
       </button>
       {open && (
         <div id={chooserId} className="lx-menu gap-1" role="group" aria-label={label}>
-          <label className="flex items-center gap-2 px-2.5 py-2 text-sm">
+          <select ref={chooser} aria-label={t("viewer.fileFormat")} value={format}
+            className="mx-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-sm"
+            onChange={(e) => {
+              const next = e.currentTarget.value as WorkFormat;
+              setFormat(next);
+              rememberFormat(next);
+            }}>
+            <option value="original">{t("media.original")}</option>
+            <option value="jph">{formatNames.jph}</option>
+            <option value="jxl">{formatNames.jxl}</option>
+            <option value="webp">{t("viewer.losslessWebp")}</option>
+            <option value="png">{formatNames.png}</option>
+            <option value="jpg">{formatNames.jpg}</option>
+          </select>
+          {format === "jpg" && <label className="px-3 text-xs">{t("media.quality")} · {quality}
+            <input type="range" min={1} max={100} value={quality} onChange={e => setQuality(+e.target.value)} />
+          </label>}
+          {format === "original" ? null : format === "jpg" ? <p className="max-w-60 px-2.5 py-2 text-xs">{t("viewer.jpegHint")}</p> : <label className="flex items-center gap-2 px-2.5 py-2 text-sm">
             <input
-              ref={checkbox}
               type="checkbox"
               checked={withParams}
               onChange={(event) => setWithParams(event.currentTarget.checked)}
             />
             {t("viewer.includeParameters")}
-          </label>
+          </label>}
           <a
             className="rounded-md px-2.5 py-2 text-center text-sm hover:bg-surface-2"
-            href={withParams ? art.fileUrl(id) : `${art.fileUrl(id)}?with_params=false`}
-            download={`${id}.png`}
+            href={exportUrl(art.fileUrl(id), format, withParams, quality)}
+            download={format === "original" ? true : id + "." + format}
           >
-            {t("viewer.downloadPng")}
+            {t("viewer.download")}
           </a>
+          {grid && <a className="rounded-md px-2.5 py-2 text-center text-sm hover:bg-surface-2"
+            href={art.gridDownloadUrl(id)} download="batch.png">{t("media.grid")}</a>}
         </div>
       )}
     </div>

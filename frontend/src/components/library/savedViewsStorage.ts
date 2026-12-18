@@ -50,6 +50,7 @@ function savedSearch(value: unknown): SearchState | null {
       || typeof distance !== "number" || !Number.isInteger(distance) || distance < 0 || distance > 100) return null;
     filters.color = { hex, distance };
   }
+  if (sort === "detail" && randomSeed === undefined) return { ...filters, sort };
   if (sort === "random") {
     if (typeof randomSeed !== "number" || !Number.isInteger(randomSeed) || randomSeed < 0 || randomSeed > 0xffff_ffff) return null;
     return { ...filters, sort, randomSeed };

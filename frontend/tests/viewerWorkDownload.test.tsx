@@ -10,6 +10,7 @@ vi.mock("../src/lib/api", () => ({ BASE: "", WINDOW_ID: "test" }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 it.each([true, false])("only downloads on explicit activation (include parameters: %s)", (withParams) => {
+  localStorage.removeItem("art.export.format");
   const closeViewer = vi.fn();
   const fetch = vi.spyOn(globalThis, "fetch");
   const download = vi.fn((event: Event) => event.preventDefault());
@@ -29,13 +30,22 @@ it.each([true, false])("only downloads on explicit activation (include parameter
     const trigger = mount.querySelector("button")!;
     expect(mount.querySelector("a")).toBeNull();
     act(() => trigger.click());
+    const chooser = mount.querySelector("select")!;
+    expect(document.activeElement).toBe(chooser);
+    expect(chooser.value).toBe("webp");
+    expect(mount.querySelector("a")!.download).toBe("local-work.webp");
+    act(() => { chooser.value = "jpg"; chooser.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(mount.querySelector("input[type=checkbox]")).toBeNull();
+    expect(mount.querySelector("input[type=range]")).not.toBeNull();
+    expect(mount.querySelector("a")!.download).toBe("local-work.jpg");
+    act(() => { chooser.value = "png"; chooser.dispatchEvent(new Event("change", { bubbles: true })); });
     const checkbox = mount.querySelector("input")!;
     const link = mount.querySelector("a")!;
     expect(checkbox.checked).toBe(true);
-    expect(document.activeElement).toBe(checkbox);
+    expect(document.activeElement).toBe(chooser);
     if (!withParams) act(() => checkbox.click());
     expect(checkbox.checked).toBe(withParams);
-    expect(link.getAttribute("href")).toBe(`/works/local-work/file${withParams ? "" : "?with_params=false"}`);
+    expect(link.getAttribute("href")).toBe(`/works/local-work/file?format=png${withParams ? "" : "&with_params=false"}`);
     expect(link.download).toBe("local-work.png");
 
     act(() => checkbox.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
@@ -54,6 +64,7 @@ it.each([true, false])("only downloads on explicit activation (include parameter
   } finally {
     act(() => root.unmount());
     mount.remove();
+    localStorage.removeItem("art.export.format");
     fetch.mockRestore();
   }
 });

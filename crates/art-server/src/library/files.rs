@@ -83,29 +83,16 @@ fn encode_png_with_metadata(
     image: &Pixels,
     metadata: Option<(&str, &Value)>,
 ) -> Result<Vec<u8>, LibraryError> {
-    let color = match image.channels {
-        1 => png::ColorType::Grayscale,
-        3 => png::ColorType::Rgb,
-        4 => png::ColorType::Rgba,
-        other => return Err(LibraryError::Image(format!("{other} channels is not a picture"))),
-    };
-    let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
-    encoder.set_color(color);
-    encoder.set_depth(png::BitDepth::Eight);
-    if let Some((shared_text, embedded)) = metadata {
-        encoder.add_itxt_chunk(SHARED_KEYWORD.to_string(), shared_text.to_string()).map_err(|error| LibraryError::Image(error.to_string()))?;
-        encoder.add_itxt_chunk(RECIPE_KEYWORD.to_string(), embedded.to_string()).map_err(|error| LibraryError::Image(error.to_string()))?;
-    }
-    let mut writer = encoder.write_header().map_err(|error| LibraryError::Image(error.to_string()))?;
-    writer.write_image_data(&image.data).map_err(|error| LibraryError::Image(error.to_string()))?;
-    writer.finish().map_err(|error| LibraryError::Image(error.to_string()))?;
-    Ok(bytes)
+    art_media::encode(image, art_media::Format::Png,
+        metadata.map(|(parameters,embedded)|art_media::Recipe { parameters,embedded }))
+        .map_err(LibraryError::Image)
 }
 
 /// What the image carries inside: enough to repeat it where the sidecar is lost.
 pub(super) fn embedded(work: &Work) -> Value {
-    json!({ "id": work.id, "recipe": work.recipe, "origin": work.origin, "parent": work.parent })
+    let mut data=json!({ "id": work.id, "recipe": work.recipe, "origin": work.origin, "parent": work.parent });
+    if let Some(m)=&work.metrics {data["metrics"]=json!(m);}
+    data
 }
 
 pub(super) fn sidecar_of(image: &Path) -> PathBuf {
@@ -129,7 +116,18 @@ pub(super) fn write_work(works: &Path, work: &Work, image: &Pixels, shared_text:
     let path = works.join(&work.file);
     let dir = path.parent().ok_or_else(|| LibraryError::Io(format!("{}: no folder", path.display())))?;
     std::fs::create_dir_all(dir).map_err(|error| io(dir, error))?;
-    write_atomic(&path, &encode_png(image, shared_text, &embedded(work))?).map_err(LibraryError::Io)?;
+    let bytes = if let Some(format) = match path.extension().and_then(|v|v.to_str()) {
+        Some("jph") => Some(art_media::Format::Jph),
+        Some("jxl") => Some(art_media::Format::Jxl),
+        Some("webp") => Some(art_media::Format::Webp),
+        _ => None,
+    } {
+        art_media::encode(image, format,
+            Some(art_media::Recipe { parameters: shared_text, embedded: &embedded(work) })).map_err(LibraryError::Image)?
+    } else {
+        encode_png(image, shared_text, &embedded(work))?
+    };
+    write_atomic(&path, &bytes).map_err(LibraryError::Io)?;
     let sidecar = WorkSidecar { work, exact_pixel_digest: digest.as_deref() };
     let sidecar = serde_json::to_vec_pretty(&sidecar).map_err(|error| LibraryError::Io(error.to_string()))?;
     write_atomic(&sidecar_of(&path), &sidecar).map_err(LibraryError::Io)?;
@@ -179,7 +177,12 @@ pub(super) fn sidecars(works: &Path) -> Result<Vec<PathBuf>, LibraryError> {
 
 /// A picture file as pixels: `channels` is 1 for a mask, 3 for a picture.
 pub(crate) fn read_pixels(path: &Path, channels: u8) -> Result<Pixels, LibraryError> {
-    let decoded = image::open(path).map_err(|error| LibraryError::Image(format!("{}: {error}", path.display())))?;
+    let decoded = if matches!(path.extension().and_then(|s|s.to_str()),Some("jph"|"jxl")) {
+        let file=std::fs::File::open(path).map_err(|e|io(path,e))?;
+        let (pixels,_,_)=art_media::read_master(std::io::BufReader::new(file),None).map_err(LibraryError::NotPicture)?;
+        if channels==pixels.channels{return Ok(pixels)}
+        dynamic(pixels)?
+    } else {image::open(path).map_err(|error| LibraryError::Image(format!("{}: {error}", path.display())))?};
     let (width, height) = (decoded.width(), decoded.height());
     let data = match channels {
         1 => decoded.into_luma8().into_raw(),
@@ -196,17 +199,31 @@ const DECODED_MAX_BYTES: usize = 512 << 20;
 /// A PNG made by this program: its pixels and the settings text other programs read. A file of any other kind
 /// (not a PNG, 16 bits, a palette) is `NotPicture`.
 pub(super) fn decode_png(bytes: &[u8]) -> Result<(Pixels, String), LibraryError> {
-    decode_png_reader(std::io::Cursor::new(bytes), None)
+    if bytes.starts_with(b"RIFF") || bytes.starts_with(&[0,0,0,12]) {
+        return art_media::read_master(std::io::Cursor::new(bytes), None)
+            .map(|(pixels, text, _)| (pixels, text)).map_err(LibraryError::NotPicture);
+    }
+    decode_png_reader(std::io::Cursor::new(bytes), None).map(|(p,text,_)|(p,text))
 }
 
 pub(super) fn decode_managed_png(file: std::fs::File, id: &str) -> Result<Pixels, LibraryError> {
-    decode_png_reader(std::io::BufReader::new(file), Some(id)).map(|(pixels, _)| pixels)
+    read_managed(file, id).map(|(pixels, _, _)| pixels)
+}
+
+pub(super) fn read_managed(file: std::fs::File, id: &str) -> Result<(Pixels, String, Value), LibraryError> {
+    use std::io::BufRead;
+    let mut reader = std::io::BufReader::new(file);
+    let head=reader.fill_buf().map_err(|e|LibraryError::Io(e.to_string()))?;
+    if head.starts_with(b"RIFF") || head.starts_with(&[0,0,0,12]) {
+        return art_media::read_master(reader, Some(id)).map_err(LibraryError::NotPicture);
+    }
+    decode_png_reader(reader, Some(id))
 }
 
 fn decode_png_reader(
     source: impl std::io::BufRead + std::io::Seek,
     managed_id: Option<&str>,
-) -> Result<(Pixels, String), LibraryError> {
+) -> Result<(Pixels, String, Value), LibraryError> {
     let refused = |detail: String| LibraryError::NotPicture(detail);
     let mut reader = png::Decoder::new(source).read_info().map_err(|error| refused(error.to_string()))?;
     if managed_id.is_some() && (reader.info().animation_control.is_some() || reader.info().trns.is_some()) {
@@ -224,7 +241,7 @@ fn decode_png_reader(
     let frame = reader.next_frame(&mut data).map_err(|error| refused(error.to_string()))?;
     data.truncate(frame.buffer_size());
     let text = reader.info().utf8_text.iter().find(|chunk| chunk.keyword == SHARED_KEYWORD).map(|chunk| chunk.get_text()).transpose().map_err(|error| refused(error.to_string()))?;
-    if let Some(id) = managed_id {
+    let metadata = if let Some(id) = managed_id {
         reader.finish().map_err(|error| refused(error.to_string()))?;
         let embedded = reader.info().utf8_text.iter().find(|chunk| chunk.keyword == RECIPE_KEYWORD)
             .ok_or_else(|| refused("missing embedded work identity".into()))?
@@ -233,9 +250,10 @@ fn decode_png_reader(
         if embedded.get("id").and_then(Value::as_str) != Some(id) {
             return Err(refused("embedded work identity does not match the index".into()));
         }
-    }
+        embedded
+    } else {Value::Null};
     let pixels = Pixels::new(frame.width, frame.height, channels, data).ok_or_else(|| refused("an empty picture".into()))?;
-    Ok((pixels, text.unwrap_or_default()))
+    Ok((pixels, text.unwrap_or_default(), metadata))
 }
 
 #[cfg(test)]
@@ -311,4 +329,31 @@ mod tests {
         }
         assert_eq!(next_number(dir.path()).unwrap(), 8);
     }
+}
+
+pub(super) fn dynamic(p:Pixels)->Result<image::DynamicImage,LibraryError>{
+    use image::DynamicImage as I;
+    let (w,h)=(p.width,p.height);
+    match p.channels{
+        1=>image::GrayImage::from_raw(w,h,p.data).map(I::ImageLuma8),
+        3=>image::RgbImage::from_raw(w,h,p.data).map(I::ImageRgb8),
+        _=>image::RgbaImage::from_raw(w,h,p.data).map(I::ImageRgba8)
+    }.ok_or_else(||LibraryError::NotPicture("invalid image".into()))
+}
+
+pub(crate) fn open_picture(path: impl AsRef<Path>)->Result<image::DynamicImage,String>{
+    let path=path.as_ref();
+    if matches!(path.extension().and_then(|s|s.to_str()),Some("jph"|"jxl")){
+        let file=std::fs::File::open(path).map_err(|e|e.to_string())?;
+        let (pixels,_,_)=art_media::read_master(std::io::BufReader::new(file),None)?;
+        return dynamic(pixels).map_err(|e|format!("{e:?}"))
+    }
+    image::open(path).map_err(|e|e.to_string())
+}
+pub(crate) fn dimensions(path: impl AsRef<Path>)->Result<(u32,u32),String>{
+    let path=path.as_ref();
+    if matches!(path.extension().and_then(|s|s.to_str()),Some("jph"|"jxl")){
+        return art_media::dimensions(path)
+    }
+    image::image_dimensions(path).map_err(|e|e.to_string())
 }

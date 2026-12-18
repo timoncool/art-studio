@@ -369,7 +369,7 @@ describe("editable canvas text", () => {
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
       source_work: "source", pid: "project", text_layer_id: layerId, text: maskSpec(size, draft), options,
     });
-    expect(fetch.mock.calls[2][0]).toMatch(/\/works\/result\/file$/);
+    expect(fetch.mock.calls[2][0]).toMatch(/\/works\/result\/display$/);
     expect(watch.mock.calls[0][0]).toBe("unit-1");
     expect(result.placement).toEqual(placement);
     expect(close).toHaveBeenCalledTimes(1);

@@ -7,6 +7,9 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Library originals:** Save new works as lossless HTJ2K (default), JPEG XL or WebP. Convert selected originals after verification or export copies to a folder or ZIP, including PNG and JPEG for compatibility.
+- **Batch downloads:** Download a PNG grid of the results on demand. Enable local technical measurements to sort new works by detail.
+- **Generation previews:** See actual frames from the engine instead of simulated noise. Choose preview settings and optionally save the progress as a GIF.
 - **Hugging Face:** Browse Ideogram 4.6 dev derivatives. Checkpoint searches by base now include fine-tunes and merges alongside quantized files. Browsing is not a guarantee of generation support.
 - **Discuss an image:** Reopen a generation’s conversation in the library. Completed text pairs are stored locally, separately from the original image and recipe. You can clear the discussion or return to general chat.
 - **Library color search:** Filter generated images by swatch or hex value and save the tolerance with the view.

@@ -12,7 +12,7 @@ import { applyFix, clear, cutTo, dismissNotice, dismissOffer, undoRemoval, urlOf
 
 const PICK = "art:pick-reference";
 
-const pictures = (files: Iterable<File>) => Array.from(files).filter((file) => file.type.startsWith("image/"));
+const pictures = (files: Iterable<File>) => Array.from(files).filter((file) => file.type.startsWith("image/") || /\.(jph|jxl)$/i.test(file.name));
 
 /** The "Image" button of the composer: attaches reference images (when the model supports them) or starts img2img refinement. */
 export function ReferenceButton() {
@@ -42,7 +42,7 @@ export function ReferenceButton() {
       <input
         ref={picker}
         type="file"
-        accept="image/png,image/jpeg,image/webp"
+        accept="image/png,image/jpeg,image/webp,.jph,.jxl"
         multiple={!img2imgOnly}
         hidden
         aria-label={t("create.reference")}

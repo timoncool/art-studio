@@ -241,7 +241,7 @@ export function viewingAfter(tasks: TaskView[], viewing: string | null, gone: It
   return works.slice(at + 1).find((work) => !wanted.has(work)) ?? works.slice(0, at).reverse().find((work) => !wanted.has(work)) ?? null;
 }
 
-const FORMATS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" };
+const FORMATS: Record<string, string> = { "image/jph": "jph", "image/jxl": "jxl", "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" };
 
 /** The file extension of a picture from the type the service sent it with; null for a type that is not a known picture. */
 export const extensionOf = (type: string): string | null => FORMATS[type.split(";")[0].trim().toLowerCase()] ?? null;

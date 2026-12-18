@@ -9,7 +9,6 @@ use axum::{
     response::{IntoResponse, Response},
     Extension, Json,
 };
-use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
 use serde::{de::IgnoredAny, Deserialize, Deserializer};
 use serde_json::{json, Value};
 
@@ -138,14 +137,12 @@ pub(super) async fn map_create(
             MapSource::Work { work } => state.library.image(&work),
             MapSource::Input { input } => state.library.input(&input),
         }.map_err(|error| library_error(error, "source"))?;
-        let (width, height) = image::image_dimensions(&path).map_err(|_| rejected(ControlError::Invalid("source")))?;
+        let (width, height) = crate::library::dimensions(&path).map_err(|_| rejected(ControlError::Invalid("source")))?;
         control::pixel_count(width, height).ok_or_else(|| rejected(ControlError::Invalid("source.width, source.height")))?;
         let source = library::read_pixels(&path, 3).map_err(|error| library_error(error, "source"))?;
         let preprocessor = binding.as_ref().map_or(&Unbound as &dyn Preprocessor, |binding| binding.0.as_ref());
         let map = control::prepare_map(preprocessor, kind, &source).map_err(rejected)?;
-        let color = if map.channels == 1 { ExtendedColorType::L8 } else { ExtendedColorType::Rgb8 };
-        let mut png = Vec::new();
-        PngEncoder::new(&mut png).write_image(&map.data, map.width, map.height, color)
+        let png = art_media::encode_raw(&map.data,map.width,map.height,map.channels,art_media::Format::Png,None)
             .map_err(|_| rejected(ControlError::Failed(kind.name())))?;
         state.library.add_input(&png).map_err(|_| rejected(ControlError::Failed(kind.name())))
     })).await;
@@ -198,7 +195,7 @@ async fn reference(state: &AppState, asked: Result<Json<EditAsk>, JsonRejection>
             return Err(rejected(ControlError::Unsupported("recipe.references")));
         }
         let map = state.library.input(&map_input).map_err(|error| library_error(error, "map_input"))?;
-        let (width, height) = image::image_dimensions(&map).map_err(|_| rejected(ControlError::Invalid("map_input")))?;
+        let (width, height) = crate::library::dimensions(&map).map_err(|_| rejected(ControlError::Invalid("map_input")))?;
         control::pixel_count(width, height).ok_or_else(|| rejected(ControlError::Invalid("map_input.width, map_input.height")))?;
         library::read_pixels(&map, 3).map_err(|error| library_error(error, "map_input"))?;
         recipe.references.push(Default::default());

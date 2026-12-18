@@ -470,7 +470,7 @@ async fn compose(deps: &Deps, root: &Path, id: &str, page: usize) -> Result<(Rec
             let image = match work {
                 Some(work) => {
                     let path = library.image(&work).map_err(|error| GridsError::File(error.to_string()))?;
-                    let opened = image::open(&path).map_err(|error| GridsError::File(format!("{}: {error}", path.display())))?;
+                    let opened = crate::library::open_picture(&path).map_err(|error| GridsError::File(format!("{}: {error}", path.display())))?;
                     Some(opened.to_rgba8())
                 }
                 None => None,
@@ -487,9 +487,7 @@ async fn compose(deps: &Deps, root: &Path, id: &str, page: usize) -> Result<(Rec
 /// GET /grids/{id}/picture?page=: the picture of a page as PNG.
 pub(crate) async fn picture(deps: &Deps, root: &Path, id: &str, page: usize) -> Result<Vec<u8>, GridsError> {
     let (_, picture) = compose(deps, root, id, page).await?;
-    let mut bytes = std::io::Cursor::new(Vec::new());
-    picture.write_to(&mut bytes, image::ImageFormat::Png).map_err(|error| GridsError::File(error.to_string()))?;
-    Ok(bytes.into_inner())
+    art_media::encode_raw(picture.as_raw(),picture.width(),picture.height(),4,art_media::Format::Png,None).map_err(GridsError::File)
 }
 
 /// POST /grids/{id}/picture: the picture of a page kept as a work of the library, in the grid's project.

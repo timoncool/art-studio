@@ -1,4 +1,6 @@
-use std::{io::Cursor, path::Path};
+use std::path::Path;
+#[cfg(test)]
+use std::io::Cursor;
 
 use art_engine_api::Pixels;
 use axum::{
@@ -162,10 +164,9 @@ fn compute(library: &Library, request: Request) -> Result<Answer, Fail> {
     if result.data == source.data {
         return Ok(Answer { input_id: source_input, width, height });
     }
-    let mut png = Cursor::new(Vec::new());
-    image::write_buffer_with_format(&mut png, &result.data, width, height, ColorType::Rgba8, image::ImageFormat::Png)
+    let png = art_media::encode_raw(&result.data,width,height,4,art_media::Format::Png,None)
         .map_err(|error| failed(error.to_string()))?;
-    let input = library.add_input(png.get_ref()).map_err(|error| Fail::of(create_api::lost(error)))?;
+    let input = library.add_input(&png).map_err(|error| Fail::of(create_api::lost(error)))?;
     Ok(Answer { input_id: input.id, width, height })
 }
 

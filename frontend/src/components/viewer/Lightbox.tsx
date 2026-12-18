@@ -633,7 +633,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           {(steps?.replayUpscale || announcement) && <p className={announcement ? "lx-say" : "sr-only"} role="status">{announcement}</p>}
           <div className="lx-toolbar">
             {!item.remote && <LocalEscapeScope.Provider value={root}>
-              <WorkDownload key={item.id} id={item.id} />
+              <WorkDownload key={item.id} id={item.id} task={item.group} />
             </LocalEscapeScope.Provider>}
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomOut"), "viewer-zoom-out")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>
             <button type="button" className="lx-btn lx-pct" title={withKey(scaleLabel, scaleAction)} aria-label={scaleLabel} onClick={() => scale.zoomed ? picture.current?.fit() : picture.current?.actual()}>{`${Math.round(scale.value * 100)}%`}</button>

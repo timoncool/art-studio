@@ -628,7 +628,7 @@ mod tests {
         let state = crate::AppState::new(root.path());
         let projects = state.projects.clone();
         let work = state.library.add(new_work("canvas source", 71)).unwrap();
-        let original_png = std::fs::read(state.library.image(&work.id).unwrap()).unwrap();
+        let original_png = state.library.export_raster(&work.id, art_media::Format::Png, true).unwrap();
         let project = projects.create(None).unwrap();
         let pid = &project.id;
         let router = crate::build_router(state);

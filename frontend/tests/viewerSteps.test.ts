@@ -206,7 +206,7 @@ describe("comparing intermediate frames on Stage", () => {
   });
   const images = () => [...host.querySelectorAll(".lx-cmp-frame img")].map((image) => image.getAttribute("src"));
   const previewReads = () => fetchFixture.mock.calls.map(([url]) => url)
-    .filter((url) => new URL(url).pathname.endsWith("/preview") && !url.endsWith("?frames=true"));
+    .filter((url) => new URL(url).pathname.endsWith("/preview") && new URL(url).searchParams.has("frame"));
 
   beforeEach(async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -263,7 +263,7 @@ describe("comparing intermediate frames on Stage", () => {
     expect(trigger()).toBeNull();
 
     act(() => useCreate.getState().select(job));
-    expect(host.querySelector(".cr-frame")?.getAttribute("src")).toBe(art.previewUrl(job, 2));
+    expect(host.querySelector(".cr-frame")?.getAttribute("data-frame")).toBe("2");
     expect(trigger()?.textContent).toBe("Compare preview frames");
     await act(async () => trigger().click());
     const selectors = picks();

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
+import BatchExport from "./BatchExport";
 import { Download, Heart, Images, SlidersHorizontal, Sparkles, ThumbsDown, Trash2, X } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
@@ -461,6 +462,7 @@ export default function LibraryScreen() {
               const sort = event.currentTarget.value;
               const { state } = useLibrarySearch.getState();
               if (sort === state.sort) return;
+              if (sort === "detail") applySearchState({ ...state, sort, randomSeed: undefined });
               if (sort === "recent") applySearchState({ ...state, sort, randomSeed: undefined });
               if (sort === "random") {
                 const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
@@ -468,12 +470,13 @@ export default function LibraryScreen() {
               }
             }}>
               <option value="recent">{t("library.sort.recent")}</option>
+              <option value="detail">{t("media.detail")}</option>
               <option value="random">{t("library.sort.random")}</option>
             </select>
           </label>
         </div>}
         <LibrarySavedViews state={searchState} onApply={(state) => {
-          if (state.color || state.sort === "random") setMode("works");
+          if (state.color || state.sort !== "recent") setMode("works");
           applySearchState(state);
         }} canSave={!queryIssue} />
       </div>
@@ -606,6 +609,7 @@ export default function LibraryScreen() {
                   onClick={() => void useLibraryBatch.getState().save(visibleSelection.cells)}>
                   <Download size={14} aria-hidden="true" />{t("create.feed.batchAction.download")}
                 </button>
+                <BatchExport ids={visibleSelection.cells} disabled={batchBusy !== null} />
                 <button type="button" className="cr-chip cr-small bad" disabled={batchBusy !== null} onClick={() => removeSelected(visibleSelection.cells)}>
                   <Trash2 size={14} aria-hidden="true" />{t("library.delete")}
                 </button>

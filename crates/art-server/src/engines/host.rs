@@ -542,6 +542,9 @@ impl Sink for StepClock<'_> {
     fn preview(&mut self, image: &art_engine_api::Pixels) {
         self.sink.preview(image);
     }
+    fn preview_owned(&mut self, image: art_engine_api::Pixels) {
+        self.sink.preview_owned(image);
+    }
 }
 
 /// What a run of a calibration is doing: waiting for the card, loading the model, or what the engine reported.
@@ -2280,6 +2283,9 @@ pub(crate) mod tests {
 
         fn preview(&mut self, image: &Pixels) {
             self.sink.preview(image);
+        }
+        fn preview_owned(&mut self, image: art_engine_api::Pixels) {
+            self.sink.preview_owned(image);
         }
     }
 

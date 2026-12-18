@@ -85,6 +85,7 @@ mod tests {
 
     fn work(id: &str) -> Work {
         Work {
+            metrics: None,
             id: id.into(),
             created_at: 0,
             file: "day/source.png".into(),

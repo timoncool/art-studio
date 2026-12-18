@@ -52,6 +52,10 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   or a start picture that is not a work).
 - The library: `works_list`, `work_get` (a work's recipe repeats it), `work_image`, `work_mark` (like or dislike),
   `work_delete`.
+  - For a technical detail ranking, use `sort=detail` and pass the opaque `next_cursor` as `cursor`. This measures local luminance differences, not aesthetic quality. Unmeasured works follow measured ones.
+  - Use `work_image` with size `full` for a displayable image regardless of the library storage format.
+    Use `work_get` for the recipe. Download the unmodified original via `GET /works/{id}/file`.
+    Converting a stored original requires confirmation in the library, not an MCP call.
   - `works_list` searches the prompt and negative prompt with `q`: all words must match, and the last word can
     be a prefix. Filter with `model` or `operation` (each accepts an array or comma-separated values and matches
     any of them), `favorite` and `disliked` (booleans), `since` and `until` (inclusive Unix seconds),

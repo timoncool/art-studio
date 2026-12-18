@@ -62,6 +62,9 @@ pub(crate) async fn serve_file_range(path: &Path, req: axum::http::Request<axum:
     let svc = ServeFile::new(path);
     match svc.oneshot(req).await {
         Ok(mut resp) => {
+            if let Some(ext @ ("jph"|"jxl"))=path.extension().and_then(|s|s.to_str()){
+                resp.headers_mut().insert(axum::http::header::CONTENT_TYPE,axum::http::HeaderValue::from_static(if ext=="jph"{"image/jph"}else{"image/jxl"}));
+            }
             if let Some(name) = download_name {
                 // RFC 6266: filename — ASCII для старых клиентов, filename* — настоящее имя в UTF-8.
                 let ascii: String = name

@@ -813,7 +813,7 @@ fn preflight(library: &Library, asked: RequestKind) -> Result<(String, PathBuf, 
         RequestKind::ReplayZones(asked) => asked.source_work.clone(),
     };
     let path = library.image(&source_work)?;
-    let size = image::image_dimensions(&path).map_err(|error| LibraryError::Image(error.to_string()))?;
+    let size = crate::library::dimensions(&path).map_err(|error| LibraryError::Image(error.to_string()))?;
     if !bounded(size, MAX_SIDE, MAX_PIXELS) {
         return Err(invalid(format!("source_work: {} x {}", size.0, size.1)).into());
     }

@@ -103,7 +103,7 @@ function serve(files: Record<string, Blob> = { source: full }, works?: {
   let upload = 0;
   const calls = vi.fn(async (url: string, init: RequestInit = {}) => {
     const path = new URL(url, "http://localhost").pathname;
-    if (path.endsWith("/file")) {
+    if (path.endsWith("/display")) {
       const image = files[path.split("/")[2]];
       if (!image) throw new Error(path);
       return new Response(image);
@@ -646,7 +646,7 @@ describe("canvas region request", () => {
     expect(fetch).not.toHaveBeenCalled();
     const replay = await captureRegionSource(base, signal());
     expect(replay.compositeStamp.generation).toBe(8);
-    expect(fetch.mock.calls.some(([url]) => url.endsWith("/file"))).toBe(false);
+    expect(fetch.mock.calls.some(([url]) => url.endsWith("/display"))).toBe(false);
   });
 
   it("checks lineage and decoded geometry and rejects cancellation during mask preparation", async () => {
@@ -1044,7 +1044,7 @@ describe("staged region work", () => {
     }, activeSignal);
     expect(base.acceptComposite).not.toHaveBeenCalled();
     expect(base.addLayer).not.toHaveBeenCalled();
-    expect(fetch.mock.calls.map(([url]) => new URL(url, "http://localhost").pathname)).toEqual(["/works/result", "/works/result/file"]);
+    expect(fetch.mock.calls.map(([url]) => new URL(url, "http://localhost").pathname)).toEqual(["/works/result", "/works/result/display"]);
 
     acceptComposite.mockClear();
     await expect(insertResult(base, { ...item, run: null }, "Composite", false, signal(), current))
@@ -1068,7 +1068,7 @@ describe("staged region work", () => {
     let finishDownload!: () => void;
     const downloading = new Promise<void>(resolve => { finishDownload = resolve; });
     fetch.mockImplementation(async (url, init) => {
-      if (url.endsWith("/works/result/file")) await downloading;
+      if (url.endsWith("/works/result/display")) await downloading;
       return serveRequest(url, init);
     });
     const base = host({ acceptComposite: vi.fn(async () => "group") });
@@ -1082,7 +1082,7 @@ describe("staged region work", () => {
     let live = base;
     const accepted = expect(insertResult(base, item, "Composite", false, signal(), () => live))
       .rejects.toMatchObject({ code: "source_changed" });
-    await vi.waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).toMatch(/\/works\/result\/file$/));
+    await vi.waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).toMatch(/\/works\/result\/display$/));
     const changed = change === "another tab"
       ? { ...base.doc, id: "tab-two" }
       : { ...base.doc, layers: [{ ...sourceLayer, x: 1 }] };

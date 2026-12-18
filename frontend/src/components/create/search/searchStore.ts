@@ -97,7 +97,7 @@ async function readPage(query: WorksQuery, polled: boolean): Promise<Pick<WorksP
   const page = await art.works(query, polled);
   if (!isRecord(page)) invalidPage("page");
   if (!Array.isArray(page.works)) invalidPage("works");
-  const random = query.sort === "random";
+  const random = query.sort !== undefined;
   let previous = query.before ?? Infinity;
   for (const [index, work] of page.works.entries()) {
     const field = `works.${index}`;
@@ -220,7 +220,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
       const marks = new Map<string, MarkPatch>();
       const current = get();
       const polled = kind === "refresh";
-      const random = base.sort === "random";
+      const random = base.sort !== undefined;
       const cutoffChanged = polled && boundsChanged(query, base);
       const loaded = polled && hasRange && !(random && cutoffChanged) ? current.found.length : 0;
       const revalidate = !random && polled && hasRange && !cutoffChanged && (loaded > 0 || current.next !== null);
@@ -401,7 +401,7 @@ export function createWorksSearch({ alwaysOpen, onPage, buildQuery = worksQuery,
           if (!current || !query) return;
           if (boundsChanged(query, current)) {
             const refreshed = await read("refresh", current);
-            if (!refreshed || current.sort === "random") return;
+            if (!refreshed || current.sort !== undefined) return;
             continue;
           }
           if (typeof state.next === "string") await read("more", { ...query, cursor: state.next });

@@ -418,9 +418,7 @@ fn recipe_from_image_and_sidecar(library: &crate::library::Library, work: &str) 
     let kept: Value = serde_json::from_slice(&sidecar).unwrap();
 
     let file = std::io::BufReader::new(std::fs::File::open(image).unwrap());
-    let reader = png::Decoder::new(file).read_info().unwrap();
-    let chunk = reader.info().utf8_text.iter().find(|chunk| chunk.keyword == "art-studio").unwrap();
-    let embedded: Value = serde_json::from_str(&chunk.get_text().unwrap()).unwrap();
+    let (_, _, embedded) = art_media::read_master(file,Some(work)).unwrap();
     assert_eq!(embedded["recipe"], kept["recipe"]);
     kept["recipe"].clone()
 }

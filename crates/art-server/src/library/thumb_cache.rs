@@ -1,5 +1,5 @@
 use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{Cursor, ErrorKind};
+use std::io::{ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::MutexGuard;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -56,16 +56,14 @@ impl Library {
             return Ok(path);
         }
 
-        let full = image::load_from_memory(&source_bytes)
-            .map_err(|error| LibraryError::Image(format!("{}: {error}", source.display())))?;
+        let full = super::files::dynamic(super::files::decode_png(&source_bytes)?.0)?;
         let small = if full.width() > width { full.thumbnail(width, u32::MAX) } else { full };
-        let mut bytes = Cursor::new(Vec::new());
-        image::DynamicImage::ImageRgb8(small.into_rgb8())
-            .write_to(&mut bytes, image::ImageFormat::WebP)
+        let small = small.into_rgb8();
+        let bytes = art_media::encode_raw(small.as_raw(), small.width(), small.height(), 3, art_media::Format::Webp, None)
             .map_err(|error| LibraryError::Image(error.to_string()))?;
         validate_source()?;
         fs::create_dir_all(&dir).map_err(|error| io(&dir, error))?;
-        crate::platform::fs::write_atomic(&path, bytes.get_ref()).map_err(LibraryError::Io)?;
+        crate::platform::fs::write_atomic(&path, &bytes).map_err(LibraryError::Io)?;
         Ok(path)
     }
 
@@ -782,4 +780,62 @@ fn touch_thumb(
     validate_source()?;
     file.set_modified(SystemTime::now()).map_err(|error| io(path, error))?;
     Ok(true)
+}
+
+
+type Key = (PathBuf, u32, u64, SystemTime);
+type Buffer = axum::body::Bytes;
+
+#[derive(Default)]
+pub(super) struct Recent {
+    items: std::collections::VecDeque<(Key, Buffer)>,
+    bytes: usize,
+}
+
+impl Recent {
+    fn hit(&mut self, key: &Key) -> Option<Buffer> {
+        let i = self.items.iter().position(|(k, _)| k == key)?;
+        let item = self.items.remove(i)?;
+        let data = item.1.clone();
+        self.items.push_front(item);
+        Some(data)
+    }
+
+    fn put(&mut self, key: Key, data: Buffer) {
+        if self.hit(&key).is_some() { return; }
+        self.bytes += data.len();
+        self.items.push_front((key, data));
+        while self.bytes > 48 * 1024 * 1024 || self.items.len() > 512 {
+            let Some((_, old)) = self.items.pop_back() else { break };
+            self.bytes -= old.len();
+        }
+    }
+}
+
+impl Library {
+    pub(crate) fn preview_bytes(&self, id: &str, width: u32) -> Result<Buffer, LibraryError> {
+        let path = self.image(id)?;
+        let width = width.clamp(1, 1536);
+        let (len, modified) = source_signature(&path)?;
+        if len > 512 << 20 { return Err(io(&path, "oversized work")); }
+        let key = (path.clone(), width, len, modified);
+        let cache = || self.preview_cache.lock().unwrap_or_else(|e|e.into_inner());
+        if let Some(data) = cache().hit(&key) { return Ok(data); }
+        // Never lock the cache during I/O or CPU decoding. JPH skips the unused resolution levels.
+        let bytes = fs::read(&path).map_err(|e|io(&path,e))?;
+        let pixels = if bytes.starts_with(&[0,0,0,12]) {
+            art_media::read_scaled(&bytes,id,width).map_err(LibraryError::NotPicture)?
+        } else if bytes.starts_with(b"RIFF") {
+            art_media::read_master(std::io::Cursor::new(&bytes),Some(id)).map_err(LibraryError::NotPicture)?.0
+        } else {
+            super::files::decode_png(&bytes)?.0
+        };
+        let full = super::files::dynamic(pixels)?;
+        let small = if full.width()>width { full.thumbnail(width,u32::MAX) } else { full };
+        let data = Buffer::from(art_media::encode_raw(small.as_bytes(),small.width(),small.height(),
+            small.color().channel_count(),art_media::Format::Png,None).map_err(LibraryError::Image)?);
+        if source_signature(&path)? != (len,modified) { return Err(io(&path,"work changed")); }
+        cache().put(key,data.clone());
+        Ok(data)
+    }
 }

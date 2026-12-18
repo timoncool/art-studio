@@ -149,7 +149,7 @@ export async function replaceWork(id: string, work: string, project: number): Pr
 
 /** Adds a picture given as a file; anything that is not a picture is refused with words. */
 export async function addFile(file: Blob): Promise<Slot | null> {
-  if (!file.type.startsWith("image/")) {
+  if (!file.type.startsWith("image/") && !("name" in file && /\.(jph|jxl)$/i.test(String(file.name)))) {
     useReferences.setState({ notice: { key: "create.refs.notPicture" } });
     return null;
   }

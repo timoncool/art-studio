@@ -46,7 +46,7 @@ async fn the_catalogue_is_answered_with_what_is_on_disk_and_an_install_is_refuse
     assert_eq!((klein["files_on_disk"].as_u64(), klein["files_total"].as_u64(), klein["complete"].as_bool()), (Some(0), Some(5), Some(false)));
     assert_eq!(klein["blocking"].as_array().unwrap().len(), 3, "the model, its encoder and a decoder: {}", klein["blocking"]);
     assert!(klein["pick"]["text"].as_str().is_some_and(|words| !words.is_empty() && !words.starts_with("families-")));
-    assert_eq!(catalogue["sets"].as_array().unwrap().len(), 12);
+    assert_eq!(catalogue["sets"].as_array().unwrap().len(), 13);
     // whatever the card of this computer, the set recommended is one whose models run in this build
     let rec = catalogue["recommended_set"].as_str().expect("a set is recommended");
     let set = |id: &str| catalogue["sets"].as_array().unwrap().iter().find(|set| set["id"] == id).unwrap_or_else(|| panic!("no {id}")).clone();

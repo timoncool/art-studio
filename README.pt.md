@@ -145,6 +145,15 @@ Antes que uma atualização altere o índice da biblioteca, o estúdio salva uma
 apague `library.db`, `library.db-wal` e `library.db-shm` e renomeie a cópia para `library.db`. A atualização não
 altera as imagens nem seus registros.
 
+### Originais e exportação
+
+A biblioteca guarda um único original **HTJ2K (.jph) sem perdas** por imagem e pode ler uma resolução menor na galeria.
+Também há JPEG XL e WebP sem perdas. WebP facilita abrir os arquivos em outros aplicativos.
+A receita fica na imagem. Exporte em PNG para editar ou JPEG para compartilhar sem transparência.
+A escolha não altera obras existentes. Selecione obras para baixar um ZIP ou converter os originais.
+
+[Como escolhemos o formato](docs/DECISIONS.md#library-originals).
+
 ## Outros projetos de [@timoncool](https://github.com/timoncool)
 
 | Projeto | Descrição |

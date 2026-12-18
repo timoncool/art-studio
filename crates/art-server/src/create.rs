@@ -387,15 +387,14 @@ pub(crate) fn stage_name(stage: Stage) -> &'static str {
     }
 }
 
-struct UnitSink<'a> {
+struct UnitSink {
     progress: ProgressFn,
-    slot: &'a preview::Slot,
-    frame: u32,
+    slot: Arc<preview::Slot>,
     /// The last stage the engine reported: a failure is told by when it happened.
     stage: Option<Stage>,
 }
 
-impl Sink for UnitSink<'_> {
+impl Sink for UnitSink {
     fn progress(&mut self, progress: Progress) {
         self.stage = Some(progress.stage);
         (self.progress)(json!({
@@ -403,14 +402,16 @@ impl Sink for UnitSink<'_> {
             "step": progress.step,
             "steps": progress.steps,
             "pct": (progress.fraction.clamp(0.0, 1.0) * 100.0).round() as u32,
-            "preview": self.frame,
+            "preview": self.slot.latest_number(),
         }));
     }
 
+    fn preview_owned(&mut self, image: Pixels) {
+        self.slot.put_owned(image);
+    }
+
     fn preview(&mut self, image: &Pixels) {
-        if let Some(number) = self.slot.put(image) {
-            self.frame = number;
-        }
+        self.slot.put(image);
     }
 }
 
@@ -481,7 +482,7 @@ fn memory_details(deps: &Deps, prepared: &Prepared, request: &art_engine_api::Re
 
 /// Makes one picture of a task and keeps it as a work.
 #[allow(clippy::too_many_arguments)]
-fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>, index: u32, slot: &preview::Slot, progress: ProgressFn, loopback: bool) -> Result<Value, String> {
+fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>, index: u32, slot: &Arc<preview::Slot>, progress: ProgressFn, loopback: bool) -> Result<Value, String> {
     let recipe = &prepared.recipe;
     let cancel = CancelFlag::new();
     let told = cancel.clone();
@@ -493,7 +494,11 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     let saving = progress.clone();
     let starting = progress.clone();
     progress(json!({ "stage": "waiting_card" }));
-    let mut sink = UnitSink { progress, slot, frame: 0, stage: None };
+    let record = prepared.purpose.is_none() && request.preview_every > 0
+        && crate::engines::selection::load_selection(&crate::app::models_root(deps.assets.studio_root()))
+            .get("save_preview_gif").and_then(Value::as_str) != Some("off");
+    if record { slot.record(deps.tasks.recording_limit(task)); }
+    let mut sink = UnitSink { progress, slot: slot.clone(), stage: None };
     let planned = deps.engines.plan(&prepared.model.model, &request).map_err(|error| failed(engine_error(prepared, error)))?.plan;
     let (mut output, engine_version) = match deps.engines.run_phased_with_build(&prepared.model.model, &request, &cancel, &mut sink, &|| starting(json!({ "stage": "starting_engine" }))) {
         Ok(output) => output,
@@ -512,7 +517,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     if let Some(alpha) = extend_alpha {
         output.image = alpha.restore(output.image).map_err(failed)?;
     }
-    saving(json!({ "stage": "saving", "pct": 100, "preview": sink.frame }));
+    saving(json!({ "stage": "saving", "pct": 100, "preview": slot.latest_number() }));
     crate::app::note_timing(json!({
         "kind": recipe.operation.name(),
         "engine": prepared.model.model.engine,
@@ -584,6 +589,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             image: output.image,
         })
         .map_err(|error| failed(CreateError::Library(error)))?;
+    if record { deps.tasks.defer_gif(task, slot, deps.library.clone(), work.id.clone()); }
     let run = Run {
         at: crate::platform::time::unix_seconds(),
         task: Some(task.to_string()),
@@ -910,9 +916,13 @@ mod tests {
 
             let path = deps.library.image(&work.id).unwrap();
             let file = std::io::BufReader::new(std::fs::File::open(path).unwrap());
+            let (original, _, record) = art_media::read_master(file, Some(&work.id)).unwrap();
+            assert_eq!(record["recipe"]["seed"], seed);
+            let file = std::io::Cursor::new(deps.library.export_raster(&work.id,art_media::Format::Png,true).unwrap());
             let mut reader = png::Decoder::new(file).read_info().unwrap();
             let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
             let frame = reader.next_frame(&mut pixels).unwrap();
+            assert_eq!(original.data, pixels);
             reader.finish().unwrap();
             let chunks = &reader.info().utf8_text;
             let text = |keyword: &str| {
@@ -937,8 +947,7 @@ mod tests {
 
             let mut sink = UnitSink {
                 progress: Arc::new(|_| {}),
-                slot: &preview::Slot::default(),
-                frame: 0,
+                slot: Arc::new(preview::Slot::default()),
                 stage: None,
             };
             let output = deps.engines.run(&prepared.model.model, &request, &CancelFlag::new(), &mut sink).unwrap();
@@ -1162,7 +1171,7 @@ mod tests {
         let legacy = submit(&deps, recipe(legacy)).await.unwrap();
         let baseline = finished(&deps, &legacy).await;
         let baseline = baseline[0]["result"]["work"].as_str().unwrap();
-        let baseline = image::open(deps.library.image(baseline).unwrap()).unwrap();
+        let baseline = crate::library::open_picture(deps.library.image(baseline).unwrap()).unwrap();
         assert_eq!(baseline.color(), image::ColorType::Rgb8);
         let baseline = baseline.into_rgb8();
 
@@ -1175,7 +1184,7 @@ mod tests {
             let kept = deps.library.get(work).unwrap().work;
             assert_eq!(kept.recipe["source"], asked["source"]);
             assert_eq!(kept.parent, Some(Parent { work: parent.clone(), relation: "extend".into() }));
-            let rendered = image::open(deps.library.image(work).unwrap()).unwrap().into_rgba8();
+            let rendered = crate::library::open_picture(deps.library.image(work).unwrap()).unwrap().into_rgba8();
             assert_eq!(rendered.dimensions(), (128, 80));
             for (x, y, pixel) in canvas.enumerate_pixels() {
                 assert_eq!(rendered.get_pixel(x + 32, y + 16), pixel, "source pixel at {x},{y}");
@@ -1654,7 +1663,7 @@ mod tests {
         assert_eq!(replayed.origin.model, "mock");
         assert_eq!(replayed.parent, Some(Parent { work: source, relation: "upscale".into() }));
         assert!(replayed.project.is_none());
-        let pixels = |id| image::open(fresh.library.image(id).unwrap()).unwrap().into_rgba8();
+        let pixels = |id| crate::library::open_picture(fresh.library.image(id).unwrap()).unwrap().into_rgba8();
         assert_eq!(pixels(replayed.id.as_str()), pixels(baseline.id.as_str()));
         for task in [image, &loaded["queued"][0]] {
             let ended = fresh.jobs.wait(&job(task), 30).await.unwrap();

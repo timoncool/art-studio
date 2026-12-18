@@ -1,3 +1,4 @@
+import { webpRecipe } from "../../../../lib/webpRecipe";
 import type { Recipe } from "../../../../lib/art";
 import { pngText } from "../../../viewer/viewerLogic";
 
@@ -84,6 +85,13 @@ function chunkCrc(bytes: Uint8Array): number {
 
 /** Reads only the metadata before the image data. Restoration of a scalar create recipe is up to the caller. */
 export async function readPngRecipe(blob: Blob): Promise<PngRecipeResult> {
+  if (["image/webp","image/jph","image/jxl"].includes(blob.type) || ("name" in blob && /\.(jph|jxl)$/i.test(String(blob.name)))) {
+    try {
+      const text = (await webpRecipe(blob))?.[ART_KEYWORD];
+      if (!text) return { kind: "none" };
+      return new TextEncoder().encode(text).length <= RECIPE_RECORD_BYTES ? parseRecord(text) : invalid("prefix_limit");
+    } catch { return invalid("invalid_record"); }
+  }
   const bytes = new Uint8Array(await blob.slice(0, RECIPE_PREFIX_BYTES).arrayBuffer());
   if (PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)) return { kind: "none" };
 

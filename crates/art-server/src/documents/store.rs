@@ -345,7 +345,13 @@ pub(crate) struct Prepared {
 
 impl Prepared {
     pub(crate) fn from_work(id: &str, name: String, path: &Path) -> Result<Self, DocumentError> {
-        let png = read_png_file(path)?;
+        let mut head=[0u8;8];
+        let mut file=std::fs::File::open(path).map_err(|_|DocumentError::Storage(id.into()))?;
+        if file.metadata().map_err(|_|DocumentError::Storage(id.into()))?.len()>MAX_PNG_BYTES{return Err(DocumentError::Limit(id.into()))}
+        file.read_exact(&mut head).map_err(|_|DocumentError::Storage(id.into()))?;
+        let png = if !head.starts_with(b"\x89PNG") && matches!(path.extension().and_then(|s|s.to_str()),Some("webp"|"jph"|"jxl")) {
+            crate::library::Library::png_for_archive(path,id).map_err(|_|DocumentError::Storage(id.into()))?
+        } else { read_png_file(path)? };
         let (width, height) = png_dimensions(&png).map_err(|error| match error {
             DocumentError::Limit(_) => error,
             _ => DocumentError::Storage(id.into()),

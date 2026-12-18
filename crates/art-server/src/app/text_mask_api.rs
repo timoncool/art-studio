@@ -1,4 +1,4 @@
-use std::{io::Cursor, path::PathBuf};
+use std::path::PathBuf;
 
 use axum::{
     extract::{rejection::JsonRejection, State},
@@ -67,10 +67,9 @@ fn failed(error: TextMaskError) -> Response {
 }
 
 fn store(library: &Library, data: &[u8], size: (u32, u32), color: image::ColorType) -> Result<Input, Box<Response>> {
-    let mut png = Cursor::new(Vec::new());
-    image::write_buffer_with_format(&mut png, data, size.0, size.1, color, image::ImageFormat::Png)
+    let png = art_media::encode_raw(data,size.0,size.1,color.channel_count(),art_media::Format::Png,None)
         .map_err(|_| Box::new(failed(TextMaskError::Failed("PNG"))))?;
-    library.add_input(png.get_ref())
+    library.add_input(&png)
         .map_err(|error| Box::new(create_api::refused(&CreateError::Library(error))))
 }
 
@@ -98,7 +97,7 @@ fn source_picture(
     }
     let path = state.library.image(work)
         .map_err(|error| Box::new(create_api::refused(&CreateError::Library(error))))?;
-    let size = image::image_dimensions(&path).map_err(|error| {
+    let size = crate::library::dimensions(&path).map_err(|error| {
         Box::new(create_api::refused(&CreateError::Library(library::LibraryError::Image(error.to_string()))))
     })?;
     if size != (text.width, text.height) {

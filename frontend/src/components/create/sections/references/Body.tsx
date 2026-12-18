@@ -201,7 +201,7 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
         <input
           ref={picker}
           type="file"
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/png,image/jpeg,image/webp,.jph,.jxl"
           multiple
           hidden
           aria-label={t("create.refs.add")}

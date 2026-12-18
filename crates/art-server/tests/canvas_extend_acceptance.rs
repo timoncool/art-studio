@@ -175,7 +175,7 @@ async fn canvas_extend_replays_the_uploaded_rgba_and_refuses_ambiguous_or_dead_r
             receipt["parent"],
             json!({ "work": parent, "relation": "extend" })
         );
-        let bytes = get(&router, &format!("/works/{work}/file")).await;
+        let bytes = get(&router, &format!("/works/{work}/file?format=png")).await;
         let rendered = image::load_from_memory_with_format(&bytes, ImageFormat::Png)
             .unwrap()
             .into_rgba8();
@@ -212,7 +212,7 @@ async fn canvas_extend_replays_the_uploaded_rgba_and_refuses_ambiguous_or_dead_r
         receipt["parent"],
         json!({ "work": parent, "relation": "extend" })
     );
-    let bytes = get(&router, &format!("/works/{work}/file")).await;
+    let bytes = get(&router, &format!("/works/{work}/file?format=png")).await;
     let rendered = image::load_from_memory_with_format(&bytes, ImageFormat::Png)
         .unwrap()
         .into_rgba8();

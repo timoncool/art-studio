@@ -23,6 +23,12 @@ pub async fn engine_settings(State(st): State<AppState>) -> Json<Value> {
             "local_backend": ["auto", "gpu", "vulkan", "cpu"],
             "run_mode": ["local", "cloud", "mixed"],
             "offline": ["on", "off"],
+            "image_metrics": ["off", "on"],
+            "save_preview_gif": ["off", "on"],
+            "storage_format": ["jph","jxl","webp"],
+            "preview_mode": ["auto", "proj", "tae", "vae", "off"],
+            "preview_interval": ["auto", "1", "2", "4", "8"],
+            "preview_source": ["denoised", "noisy"],
         },
         "version": crate::app::service::app_version(),
     }))

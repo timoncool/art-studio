@@ -180,6 +180,11 @@ impl Source {
 
 fn read_image(library: &Library, id: &str) -> Result<DynamicImage, VisionError> {
     let path = library.image(id)?;
+    if matches!(path.extension().and_then(|s|s.to_str()),Some("jph"|"jxl")){
+        let (w,h)=crate::library::dimensions(&path).map_err(|_|VisionError::failed("source_work"))?;
+        if pixel_count(w,h).is_none(){return Err(VisionError::invalid("source_work (4096 × 4096 max)"))}
+        return crate::library::open_picture(path).map_err(|_|VisionError::failed("source_work"))
+    }
     let reader = ImageReader::open(path).map_err(|_| VisionError::failed("source_work"))?;
     let decoder = reader.into_decoder().map_err(|_| VisionError::failed("source_work"))?;
     let (width, height) = decoder.dimensions();

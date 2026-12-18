@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/art-media",
     "crates/art-engine-api",
     "crates/art-engine-cloud",
     "crates/art-engine-mock",

@@ -136,7 +136,7 @@ describe("the service connection in the shell", () => {
     const original = () => viewer.querySelector<HTMLImageElement>(".lx-original img");
     expect(original()).toBeNull();
     act(() => { viewer.dispatchEvent(keydown("\\", "Backslash")); });
-    expect(original()?.src).toMatch(/\/works\/original\/file$/);
+    expect(original()?.src).toMatch(/\/works\/original\/display$/);
 
     health.mockRejectedValueOnce(miss).mockRejectedValueOnce(miss)
       .mockResolvedValueOnce(new Response(null, { status: 503 }));

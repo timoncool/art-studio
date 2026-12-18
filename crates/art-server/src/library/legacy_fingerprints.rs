@@ -277,7 +277,7 @@ fn managed_image(data: &Path, relative: &str) -> Option<PathBuf> {
         return None;
     };
     chrono::NaiveDate::parse_from_str(day.to_str()?, "%Y-%m-%d").ok()?;
-    if Path::new(file).extension()? != "png" {
+    if !matches!(Path::new(file).extension()?.to_str()?, "png" | "webp" | "jph" | "jxl") {
         return None;
     }
     let image = data.canonicalize().ok()?.join("works").join(day).join(file);
@@ -598,7 +598,7 @@ mod tests {
         let conn = index::open(data, &works).unwrap();
         let backup = Connection::open_with_flags(backup, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(backup.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 6);
-        assert_eq!(conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 9);
+        assert_eq!(conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 10);
         let (second, _) = index::list_sorted(&conn, &query, index::SortOrder::Date, Some(&cursor), true).unwrap();
         assert_eq!(second[0].id, "a");
 

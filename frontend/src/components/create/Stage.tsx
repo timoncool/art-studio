@@ -1,4 +1,7 @@
+import { defaultWorkFormat, exportUrl } from "../../lib/workExport";
+import LiveFrame from "./LiveFrame";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type FormEvent } from "react";
+import { api, SELECTION_CHANGED } from "../../lib/api";
 import { useTranslation } from "react-i18next";
 import { Download, Heart, Image as ImageIcon, ImagePlus, TriangleAlert } from "lucide-react";
 import { art, type MemoryExit, type ModelCard, type Refusal, type Size } from "../../lib/art";
@@ -9,7 +12,7 @@ import { useQueue } from "../queue/queueStore";
 import Compare, { type CompareOption } from "../viewer/Compare";
 import { itemOfPreview, type PreviewItem } from "../viewer/lightboxLogic";
 import { reasonOf, ViewerError, type CompareMode } from "../viewer/viewerLogic";
-import Grain from "./Grain";
+import { LoaderCircle } from "lucide-react";
 import { exitTime, exitWords, whereWords } from "./memoryExits";
 import { againOf, runMemoryExit, type Again } from "./useMemoryExit";
 import ExtendFrame from "./ExtendFrame";
@@ -192,7 +195,7 @@ function RunningPreview({ jobId, frame }: { jobId: string; frame: number }) {
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <img className="cr-frame" src={art.previewUrl(jobId, frame)} alt="" />
+      <LiveFrame className="cr-frame" jobId={jobId} frame={frame} />
       <button ref={trigger} type="button" className="cr-chip absolute right-4 top-4" aria-haspopup="dialog" aria-expanded={comparing}
         tabIndex={comparing ? -1 : undefined} onClick={() => setComparing(true)}>{t("viewer.compare.steps")}</button>
       {comparing && <PreviewComparison jobId={jobId} frame={frame} onClose={() => {
@@ -220,7 +223,21 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
   const decimal = (value: number) => value.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const runningTask = replacement ?? task;
   const previewCapable = useCreate((s) => s.models.find((card) => card.id === runningTask?.model)?.caps?.preview === true);
-  const waitingForPreview = busy && !!activity?.jobId && activity.frame === 0 && previewCapable;
+  const [previewOff, setPreviewOff] = useState(false);
+  useEffect(() => {
+    if (!previewCapable) return;
+    let current = 0;
+    const refresh = () => {
+      const revision = ++current;
+      void api.engineSettings().then(({ selection }) => {
+        if (current === revision) setPreviewOff(selection.preview_mode === "off");
+      }).catch(() => {});
+    };
+    refresh();
+    window.addEventListener(SELECTION_CHANGED, refresh);
+    return () => { current++; window.removeEventListener(SELECTION_CHANGED, refresh); };
+  }, [previewCapable]);
+  const waitingForPreview = !previewOff && busy && !!activity?.jobId && activity.frame === 0 && previewCapable;
   const loadingBps = useQueue((s) => s.live?.jobId === activity?.jobId ? s.live?.loadingBps : undefined);
   const phase = runningTask && activity && busy ? progressLine(runningTask, activity, now, decimal, false).map((words) => t(words.key, words.values ?? {})) : [];
   const rate = activity?.stage === "loading" ? loadingSpeed(loadingBps, i18n.language) : null;
@@ -248,10 +265,10 @@ function Hero({ task, unit, previous }: { task: TaskView | null; unit: UnitView 
       {!unit && <Empty />}
       {activity && busy && !finished && (
         <>
-          <Grain density={activity.frame > 0 ? 0.5 : 1} />
+          {activity.frame === 0 && <span className="cr-preview-pending" aria-hidden="true"><LoaderCircle size={24} /></span>}
           {activity.frame > 0 && activity.jobId && (activity.status === "running"
             ? <RunningPreview key={activity.jobId} jobId={activity.jobId} frame={activity.frame} />
-            : <img key={activity.jobId} className="cr-frame" src={art.previewUrl(activity.jobId, activity.frame)} alt="" />)}
+            : <LiveFrame key={activity.jobId} className="cr-frame" jobId={activity.jobId} frame={activity.frame} />)}
         </>
       )}
       {finished && (
@@ -327,7 +344,7 @@ function Thumbs({ task, active }: { task: TaskView; active: number | null }) {
             {unit.work && unit.status === "done" && (
               <div className="cr-cell-acts">
                 <button type="button" className="cr-cell-act" aria-pressed={liked} title={t("create.like")} aria-label={t("create.like")} onClick={() => void mark(unit.work as string, "favorite")}><Heart size={13} /></button>
-                <a className="cr-cell-act" href={art.fileUrl(unit.work)} download={`${unit.work}.png`} title={t("create.cell.download")} aria-label={t("create.cell.download")}><Download size={13} /></a>
+                <a className="cr-cell-act" href={exportUrl(art.fileUrl(unit.work), defaultWorkFormat())} download={defaultWorkFormat() === "original" ? true : unit.work+"."+defaultWorkFormat()} title={t("create.cell.download")} aria-label={t("create.cell.download")}><Download size={13} /></a>
                 <button type="button" className="cr-cell-act" aria-disabled={!referencesReady} disabled={!referencesReady} title={t(referencesReady ? "create.cell.toReference" : "create.feed.referencesMissing")} aria-label={t("create.cell.toReference")} onClick={() => { if (unit.work) takeAsReference([unit.work]); }}><ImageIcon size={13} /></button>
               </div>
             )}

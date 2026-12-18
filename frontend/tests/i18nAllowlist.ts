@@ -2,7 +2,7 @@ import type { Allow } from "./scanHardcoded";
 
 export const ALLOW: Allow = {
   tokens: new Set<string>([
-    "OpenRouter", "GitHub", "Telegram", "X", "Claude Code", "Nerual Dreming",
+    "JPEG XL", "OpenRouter", "GitHub", "Telegram", "X", "Claude Code", "Nerual Dreming",
     "Hugging Face", "HTTP", "HTTPS", "SOCKS5", "SOCKS4", "GPU", "VRAM", "RAM", "VRAM ·",
     "v", "Studio", "2K",
     "Content-Type",

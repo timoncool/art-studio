@@ -1,4 +1,4 @@
-use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder, Rgb, RgbImage};
+use image::{Rgb, RgbImage};
 
 use super::{validate, Joint, Point, PoseError, PoseScene};
 
@@ -88,9 +88,7 @@ pub(crate) fn render_png(scene: &PoseScene) -> Result<Vec<u8>, PoseError> {
             dot(&mut image, project(point), color(part(joint)));
         }
     }
-    let mut bytes = Vec::new();
-    PngEncoder::new(&mut bytes)
-        .write_image(image.as_raw(), scene.width, scene.height, ExtendedColorType::Rgb8)
+    let bytes = art_media::encode_raw(image.as_raw(),scene.width,scene.height,3,art_media::Format::Png,None)
         .map_err(|_| PoseError::RenderFailed)?;
     Ok(bytes)
 }

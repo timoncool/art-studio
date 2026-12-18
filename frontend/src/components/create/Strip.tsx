@@ -1,3 +1,4 @@
+import LiveFrame from "./LiveFrame";
 import { Fragment, useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, CircleHelp, Clock, Link2, ListOrdered, PanelRightDashed, PictureInPicture2, RotateCcw, Rows2, Rows3, Search, TriangleAlert, X } from "lucide-react";
@@ -40,7 +41,7 @@ function Cell({ item: { task, work }, id, order, active, selected, picking, rovi
   const cell = task ? cellOf(task) : null;
   const shown = work ? work.id : shownWork(task);
   const running = cell?.running;
-  const live = running && running.frame > 0 && running.jobId ? art.previewUrl(running.jobId, running.frame) : null;
+  const live = running && running.frame > 0 && running.jobId ? { jobId: running.jobId, frame: running.frame } : null;
   const unit = running ?? task?.units.find((one) => one.status === "queued");
   const failure = task?.units.find((one) => one.status === "error" || one.status === "cancelled");
   const title = work
@@ -83,7 +84,7 @@ function Cell({ item: { task, work }, id, order, active, selected, picking, rovi
         onBlur={() => onPeek(null)}
       >
         <span className={`cr-tk${active ? " on" : ""}${cell?.phase === "waiting" || (cell?.phase === "running" && !shown && !live) ? " wait" : ""}${cell?.phase === "failed" ? " bad" : ""}`}>
-          {live ? <img src={live} alt="" /> : shown && <img src={art.thumbUrl(shown, work ? 384 : 192)} alt="" />}
+          {live ? <LiveFrame key={live.jobId} {...live} /> : shown && <img src={art.thumbUrl(shown, work ? 384 : 192)} alt="" />}
           {running && <i className="cr-tkbar" style={{ width: `${running.pct}%` }} />}
           {task && <span className="cr-n mono">{task.units.length}</span>}
           {running && running.steps > 0 && <span className="cr-ov mono">{running.step}/{running.steps}</span>}

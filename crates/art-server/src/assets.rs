@@ -319,6 +319,8 @@ fn describe(root: &Path, found: &scan::Found) -> Asset {
 }
 
 impl Assets {
+    pub(crate) fn studio_root(&self) -> &Path { &self.root }
+
     pub(crate) fn new(root: &Path) -> Self {
         Assets::with_bin(root, Arc::new(SystemBin))
     }

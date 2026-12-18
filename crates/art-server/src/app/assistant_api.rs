@@ -2,7 +2,6 @@
 //! OpenRouter, external OpenAI-compatible server, or connected MCP agent).
 
 use std::convert::Infallible;
-use std::io::Cursor;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -161,19 +160,16 @@ pub async fn stop_runtime(State(state): State<AppState>) -> Json<Value> {
 
 fn work_to_data_url(state: &AppState, work_id: &str) -> Result<String, String> {
     let path = state.library.image(work_id).map_err(|e| format!("work {work_id}: {e}"))?;
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let img = image::load_from_memory(&bytes).map_err(|e| format!("decode image: {e}"))?;
+    let img = crate::library::open_picture(path)?;
     let resized = if img.width() > 1024 || img.height() > 1024 {
         img.resize(1024, 1024, image::imageops::FilterType::Triangle)
     } else {
         img
     };
-    let mut out = Cursor::new(Vec::new());
-    resized
-        .to_rgb8()
-        .write_to(&mut out, image::ImageFormat::Jpeg)
-        .map_err(|e| format!("encode jpeg: {e}"))?;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(out.into_inner());
+    let rgb = resized.into_rgb8();
+    let out = art_media::encode_raw(rgb.as_raw(),rgb.width(),rgb.height(),3,art_media::Format::Jpeg(75),None)
+        .map_err(|e|format!("encode jpeg: {e}"))?;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(out);
     Ok(format!("data:image/jpeg;base64,{b64}"))
 }
 

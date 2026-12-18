@@ -60,9 +60,11 @@ pub(super) fn listed(root: &Path) -> Vec<Entry> {
     let runtimes = listing();
     let home = root.to_path_buf();
     let recipes = move || catalogue_recipes(&home);
+    let models_root = crate::app::models_root(root);
     let mut all = vec![Entry {
         id: art_engine_sdcpp::ENGINE_ID.to_string(),
         engine: Arc::new(art_engine_sdcpp::SdcppEngine::new(runtimes).listing(Arc::new(listing)).recipes(Arc::new(recipes)).protocol_for(super::compat::protocol_for)
+            .preview_settings(Arc::new(move || super::selection::preview_settings(&models_root)))
             .permits_recipe(|family, commit| permits_recipe(crate::families::doc(), family, commit))),
         own_sets: Vec::new(),
     }];

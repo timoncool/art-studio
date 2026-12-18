@@ -88,6 +88,7 @@ struct Model {
     set: String,
     family: String,
     preview_mode: &'static str,
+    has_vae: bool,
     /// The time the load took, reported with the first run after it.
     load_ms: Option<u64>,
 }
@@ -98,7 +99,53 @@ impl Drop for Model {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PreviewMode {
+    #[default]
+    Auto,
+    Projection,
+    Tiny,
+    Full,
+    Off,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PreviewSettings {
+    pub mode: PreviewMode,
+    pub interval: Option<u32>,
+    pub noisy: bool,
+}
+
+impl PreviewSettings {
+    // An explicit cadence always wins. Otherwise avoid decoding the expensive final
+    // step twice: the native callback has a single interval for the whole run.
+    fn for_run(self, requested: u32, automatic: &'static str, has_vae: bool, steps: u32) -> (&'static str, c_int, bool) {
+        let (mode, interval, noisy) = self.resolve(requested, automatic, has_vae);
+        if self.interval.is_some() || !matches!(mode, "tae" | "vae") || steps < 2 {
+            return (mode, interval, noisy);
+        }
+        let budget = if mode == "vae" { 1 } else { (steps / 5).clamp(2, 6) };
+        let start = (steps / (budget + 1) + 1).max(requested);
+        let every = (start..steps.min(start.saturating_add(12))).find(|i| !steps.is_multiple_of(*i)).unwrap_or(start);
+        (mode, every.min(c_int::MAX as u32) as c_int, noisy)
+    }
+
+    fn resolve(self, requested: u32, automatic: &'static str, has_vae: bool) -> (&'static str, c_int, bool) {
+        if requested == 0 || self.mode == PreviewMode::Off {
+            return ("none", 1, false);
+        }
+        let mode = match self.mode {
+            PreviewMode::Projection => "proj",
+            PreviewMode::Tiny if automatic == "tae" => "tae",
+            PreviewMode::Full if has_vae => "vae",
+            _ => automatic,
+        };
+        (mode, self.interval.unwrap_or(requested).clamp(1, c_int::MAX as u32) as c_int, self.noisy)
+    }
+}
+
 pub struct SdcppEngine {
+    preview_settings: Option<Arc<dyn Fn() -> PreviewSettings + Send + Sync>>,
     runtimes: Vec<Runtime>,
     /// Where the builds come from when they can change while the program runs: the program's catalogue.
     listing: Option<Arc<dyn Fn() -> Vec<Runtime> + Send + Sync>>,
@@ -289,6 +336,7 @@ fn tell_lora_counts(request: &Request, settings: &mut Map<String, Value>) -> Res
 
 /// What a run tells the sink, kept on the stack of the run and reached from the engine's callbacks.
 struct Telling<'a> {
+    noisy_preview: bool,
     library: &'a Library,
     sink: &'a mut dyn Sink,
     steps: u32,
@@ -337,9 +385,10 @@ extern "C" fn on_progress_v2(event: *const ProgressEventV2, data: *mut c_void) {
                 let share = (pass + done as f32 / total as f32) / telling.passes as f32;
                 telling.tell(Stage::Sampling, done, total, 0.05 + 0.87 * share);
                 if let Some(sampling) = sampling {
-                    if !sampling.denoised.frames.is_null() && sampling.denoised.frame_count > 0 {
-                        if let Some(image) = unsafe { library::picture_of(telling.library, *sampling.denoised.frames) } {
-                            telling.sink.preview(&image);
+                    let frames = if telling.noisy_preview { &sampling.noisy } else { &sampling.denoised };
+                    if !frames.frames.is_null() && frames.frame_count > 0 {
+                        if let Some(image) = unsafe { library::picture_of(telling.library, *frames.frames) } {
+                            telling.sink.preview_owned(image);
                         }
                     }
                 }
@@ -382,14 +431,14 @@ extern "C" fn on_progress(event: *const ProgressEvent, data: *mut c_void) {
     }));
 }
 
-extern "C" fn on_preview(_step: c_int, frame_count: c_int, frames: *const *const Tensor, is_noisy: bool, data: *mut c_void) {
-    if frames.is_null() || data.is_null() || frame_count < 1 || is_noisy {
+extern "C" fn on_preview(_step: c_int, frame_count: c_int, frames: *const *const Tensor, _is_noisy: bool, data: *mut c_void) {
+    if frames.is_null() || data.is_null() || frame_count < 1 {
         return;
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let telling = unsafe { &mut *(data as *mut Telling) };
         if let Some(image) = unsafe { library::picture_of(telling.library, *frames) } {
-            telling.sink.preview(&image);
+            telling.sink.preview_owned(image);
         }
     }));
 }
@@ -432,7 +481,7 @@ impl Drop for ProgressRegistration<'_> {
 impl SdcppEngine {
     /// `runtimes` in the order of preference: the first whose library is on the disk is the one loaded.
     pub fn new(runtimes: Vec<Runtime>) -> Self {
-        SdcppEngine { runtimes, listing: None, accepts: pinned, protocol: None, permits_recipe: None, families: recipes::known(), recipes: None, library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
+        SdcppEngine { runtimes, preview_settings: None, listing: None, accepts: pinned, protocol: None, permits_recipe: None, families: recipes::known(), recipes: None, library: Mutex::new(None), model: Mutex::new(None), loaded: Mutex::new(None) }
     }
 
     /// The builds are asked for each time they are needed, in the order of preference, so a build a newer
@@ -453,6 +502,12 @@ impl SdcppEngine {
     /// speak one of `PROTOCOLS`. Without it only `PINS` are.
     pub fn accepting(mut self, accepts: fn(&str) -> bool) -> Self {
         self.accepts = accepts;
+        self
+    }
+
+    /// Read once per generation, not on the callback thread.
+    pub fn preview_settings(mut self, read: Arc<dyn Fn() -> PreviewSettings + Send + Sync>) -> Self {
+        self.preview_settings = Some(read);
         self
     }
 
@@ -570,7 +625,7 @@ impl SdcppEngine {
         }
         let scale = scale as u32;
         let steps = extras::passes(scale, asked.factor);
-        let mut telling = Telling { library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
+        let mut telling = Telling { noisy_preview: false, library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
         telling.tell(Stage::Loading, 0, steps, 0.0);
         let started = Instant::now();
         let load = Options::upscaler_load(library)?;
@@ -777,6 +832,7 @@ impl Engine for SdcppEngine {
             context: ContextPointer(context),
             set: set.id.clone(),
             family: known.family.id.clone(),
+            has_vae: files.contains_key("vae"),
             preview_mode: if tiny_decoder { "tae" } else { "proj" },
             load_ms: Some(started.elapsed().as_millis() as u64),
         });
@@ -934,7 +990,11 @@ impl Engine for SdcppEngine {
         settings.insert("engine_commit".into(), json!(library.commit()));
 
         let started = Instant::now();
+        let preview_settings = self.preview_settings.as_ref().map(|read| read()).unwrap_or_default();
+        let (preview_mode, interval, noisy_preview) = preview_settings.for_run(request.preview_every, model.preview_mode, model.has_vae, request.steps);
+        let preview_enabled = preview_mode != "none";
         let mut telling = Telling {
+            noisy_preview,
             library: &library,
             sink,
             steps: request.steps,
@@ -954,14 +1014,14 @@ impl Engine for SdcppEngine {
         unsafe { (library.api.sd_cancel_generation)(context, library::CANCEL_RESET) };
         let (_progress, _preview) = match library.progress {
             ProgressApi::V2(set_progress) => {
-                let mode = std::ffi::CString::new(if request.preview_every > 0 { model.preview_mode } else { "none" }).expect("a literal");
+                let mode = std::ffi::CString::new(preview_mode).expect("a literal");
                 let opts = ProgressOptions {
                     console_progress: false,
                     preview: PreviewOptions {
                         mode: mode.as_ptr(),
-                        interval: if request.preview_every > 0 { request.preview_every as c_int } else { 1 },
-                        denoised: request.preview_every > 0,
-                        noisy: false,
+                        interval,
+                        denoised: preview_enabled && !noisy_preview,
+                        noisy: preview_enabled && noisy_preview,
                     },
                 };
                 let status = unsafe { set_progress(context, Some(on_progress_v2), data, &opts) };
@@ -973,9 +1033,9 @@ impl Engine for SdcppEngine {
             ProgressApi::V1 { progress, preview } => {
                 unsafe { progress(context, Some(on_progress), data) };
                 let reg = ProgressRegistration(&library, context);
-                let prev = if request.preview_every > 0 {
-                    let mode = std::ffi::CString::new(model.preview_mode).expect("a literal");
-                    let status = unsafe { preview(Some(on_preview), mode.as_ptr(), request.preview_every as c_int, true, false, data) };
+                let prev = if preview_enabled {
+                    let mode = std::ffi::CString::new(preview_mode).expect("a literal");
+                    let status = unsafe { preview(Some(on_preview), mode.as_ptr(), interval, !noisy_preview, noisy_preview, data) };
                     if status != library::STATUS_OK {
                         return Err(EngineError::Backend { code: "preview".into(), detail: library.last_error() });
                     }
@@ -1153,6 +1213,31 @@ mod tests {
         assert_eq!(engine.recorded_build(version, None), None);
     }
 
+
+    #[test]
+    fn auto_cadence_limits_expensive_decodes_and_respects_explicit_settings() {
+        let mut options = PreviewSettings::default();
+        assert_eq!(options.for_run(1, "tae", true, 12), ("tae", 5, false));
+        assert_eq!(options.for_run(1, "proj", true, 12), ("proj", 1, false));
+        assert_eq!(options.for_run(0, "tae", true, 12), ("none", 1, false));
+        options.interval = Some(2);
+        assert_eq!(options.for_run(1, "tae", true, 12), ("tae", 2, false));
+    }
+
+    #[test]
+    fn preview_uses_native_frames_only_and_honours_unavailable_decoders_and_disabled_requests() {
+        let auto = PreviewSettings::default();
+        assert_eq!(auto.resolve(1, "proj", true), ("proj", 1, false));
+        assert_eq!(auto.resolve(1, "tae", true), ("tae", 1, false));
+        let mut options = PreviewSettings { mode: PreviewMode::Full, interval: Some(2), noisy: true };
+        assert_eq!(options.resolve(1, "proj", true), ("vae", 2, true));
+        assert_eq!(options.resolve(1, "tae", false), ("tae", 2, true));
+        options.mode = PreviewMode::Tiny;
+        assert_eq!(options.resolve(1, "proj", true), ("proj", 2, true));
+        assert_eq!(options.resolve(0, "proj", true), ("none", 1, false));
+        options.mode = PreviewMode::Off;
+        assert_eq!(options.resolve(1, "tae", true), ("none", 1, false));
+    }
 
     #[test]
     fn a_family_of_the_catalogue_is_run_without_a_release_and_replaces_a_built_in_one() {

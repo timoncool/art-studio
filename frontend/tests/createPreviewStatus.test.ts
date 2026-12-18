@@ -72,7 +72,8 @@ describe("waiting for the first preview on the Create stage", () => {
       i18n.t("create.launch.stepOf", { step: running.step, steps: running.steps }),
     );
     expect(host.querySelector<HTMLElement>(".cr-bar i")?.style.width).toBe("25%");
-    expect(host.querySelector(".cr-grain")).not.toBeNull();
+    expect(host.querySelector(".cr-preview-pending")).not.toBeNull();
+    expect(host.querySelector(".cr-hero canvas")).toBeNull();
     expect(host.querySelector(".cr-frame")).toBeNull();
 
     act(() => useCreate.setState({
@@ -82,8 +83,18 @@ describe("waiting for the first preview on the Create stage", () => {
       })),
     }));
     expect(host.textContent).not.toContain(waiting);
-    expect(host.querySelector(".cr-frame")?.getAttribute("src")).toBe(art.previewUrl(running.jobId, 1));
-    expect(host.querySelector(".cr-grain")).not.toBeNull();
+    expect(host.querySelector(".cr-frame")?.getAttribute("data-frame")).toBe("1");
+    expect(host.querySelector(".cr-preview-pending")).toBeNull();
+    const first = host.querySelector(".cr-frame");
+    act(() => useCreate.setState({
+      tasks: useCreate.getState().tasks.map((view) => ({
+        ...view,
+        units: view.units.map((unit) => unit.jobId === running.jobId ? applied(unit, { type: "progress", preview: 2 }) : unit),
+      })),
+    }));
+    expect(host.querySelector(".cr-frame")).toBe(first);
+    expect(first?.getAttribute("data-frame")).toBe("2");
+    expect(host.querySelector(".cr-hero canvas")).toBe(first);
   });
 
   it.each(["queued", "running"] as const)("does not wait for a %s unit without a job ID", (status) => {
@@ -104,7 +115,8 @@ describe("waiting for the first preview on the Create stage", () => {
     render(running, { ...task, model });
     expect(host.textContent).not.toContain(waiting);
     expect(host.querySelector<HTMLElement>(".cr-bar i")?.style.width).toBe("25%");
-    expect(host.querySelector(".cr-grain")).not.toBeNull();
+    expect(host.querySelector(".cr-preview-pending")).not.toBeNull();
+    expect(host.querySelector(".cr-hero canvas")).toBeNull();
   });
 
   it("uses the replacement model without changing the earlier picture", () => {
@@ -161,7 +173,7 @@ describe("waiting for the first preview on the Create stage", () => {
     act(() => useCreate.setState({
       tasks: [previousTask, failedTask, { ...nextTask, units: [applied(next, { type: "progress", preview: 1 })] }],
     }));
-    expect(host.querySelector(".cr-frame")?.getAttribute("src")).toBe(art.previewUrl(next.jobId, 1));
+    expect(host.querySelector(".cr-frame")?.getAttribute("data-frame")).toBe("1");
     expect(host.textContent).not.toContain(waiting);
     expect(host.querySelector(".cr-failure")).toBeNull();
   });

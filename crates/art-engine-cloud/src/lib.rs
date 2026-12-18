@@ -19,7 +19,6 @@ use art_engine_api::{
 };
 use base64::Engine as _;
 use chrono::NaiveDate;
-use image::ImageEncoder;
 use reqwest::{RequestBuilder, Response, StatusCode, Url};
 use serde_json::{json, value::RawValue, Map, Value};
 use uuid::Uuid;
@@ -889,14 +888,7 @@ fn media_value<'a>(field: &Field, pixels: impl Iterator<Item = &'a Pixels>) -> R
         {
             return Err(CloudError::Invalid);
         }
-        let color = match image.channels {
-            1 => image::ExtendedColorType::L8,
-            3 => image::ExtendedColorType::Rgb8,
-            4 => image::ExtendedColorType::Rgba8,
-            _ => return Err(CloudError::Invalid),
-        };
-        let mut bytes = Vec::new();
-        image::codecs::png::PngEncoder::new(&mut bytes).write_image(&image.data, image.width, image.height, color)
+        let bytes = art_media::encode(image, art_media::Format::Png, None)
             .map_err(|_| CloudError::Invalid)?;
         if bytes.len() > 4 * 1024 * 1024 {
             return Err(CloudError::Invalid);

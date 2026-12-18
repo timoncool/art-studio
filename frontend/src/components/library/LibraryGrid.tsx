@@ -150,6 +150,19 @@ function columnCount(grid: HTMLDivElement) {
   return nextRow < 0 ? cells.length : nextRow;
 }
 
+function HoverPicture({id,width,height,thumbWidth}: {id:string; width:number; height:number; thumbWidth:number}) {
+  const [play, setPlay] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const stop = () => { setPlay(false); setLoaded(false); };
+  return <span style={{display:"block",position:"relative"}} onPointerEnter={event => {
+    if (event.pointerType !== "touch" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) setPlay(true);
+  }} onPointerLeave={stop} onPointerCancel={stop}>
+    <img src={art.thumbUrl(id, thumbWidth)} width={width} height={height} alt="" loading="lazy" style={loaded ? {opacity:0} : undefined} />
+    {play && <img src={art.progressGifUrl(id)} width={width} height={height} alt="" onLoad={() => setLoaded(true)} onError={stop}
+      style={{position:"absolute", inset:0, pointerEvents:"none", opacity:loaded ? 1 : 0}} />}
+  </span>;
+}
+
 export default function LibraryGrid({
   works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, groupByDate = false, onFirstUp,
 }: LibraryGridProps) {
@@ -425,7 +438,7 @@ export default function LibraryGrid({
                     if (ctrl || event.shiftKey) onSelection(pick(selection, order, id, { ctrl, shift: event.shiftKey }, from));
                     else onOpen(id, event.currentTarget);
                   }}>
-                  <img src={art.thumbUrl(id, thumbWidth)} width={work.width} height={work.height} alt="" loading="lazy" />
+                  <HoverPicture key={id} id={id} width={work.width} height={work.height} thumbWidth={thumbWidth} />
                   <span id={dimensionId} className="lb-tile-size">{`${number.format(work.width)} × ${number.format(work.height)}`}</span>
                 </button>
                 <label className="lb-pick">

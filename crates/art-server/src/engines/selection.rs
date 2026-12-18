@@ -105,6 +105,23 @@ pub fn clear_selection_if(mroot: &Path, key: &str, variant: &str) -> std::io::Re
     write_selection(mroot, &v)
 }
 
+pub(super) fn preview_settings(root: &Path) -> art_engine_sdcpp::PreviewSettings {
+    use art_engine_sdcpp::{PreviewMode, PreviewSettings};
+    let data = load_selection(root);
+    PreviewSettings {
+        mode: match pick(&data, "preview_mode") {
+            Some("proj") => PreviewMode::Projection,
+            Some("tae") => PreviewMode::Tiny,
+            Some("vae") => PreviewMode::Full,
+            Some("off") => PreviewMode::Off,
+            Some("auto") => PreviewMode::Auto,
+            _ => PreviewMode::Projection,
+        },
+        interval: pick(&data, "preview_interval").filter(|v| is_selection_value("preview_interval", v)).and_then(|v| v.parse().ok()),
+        noisy: pick(&data, "preview_source") == Some("noisy"),
+    }
+}
+
 fn pick<'a>(sel: &'a Value, key: &str) -> Option<&'a str> {
     sel.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
 }
@@ -113,7 +130,7 @@ fn pick<'a>(sel: &'a Value, key: &str) -> Option<&'a str> {
 /// among them. The proxy changes only through its own form, where the password goes to the secret store and the
 /// route is rebuilt at once.
 pub fn is_selection_key(key: &str) -> bool {
-    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd" | "stall_seconds" | "offline" | "families_url" | "download_limit_kbps")
+    matches!(key, "local_backend" | "gpu_index" | "run_mode" | "cloud_daily_limit_usd" | "stall_seconds" | "offline" | "families_url" | "download_limit_kbps" | "storage_format" | "image_metrics" | "save_preview_gif" | "preview_mode" | "preview_interval" | "preview_source")
         || super::rules::is_key(key)
         || quant_family(key).is_some()
         || part_target(crate::families::doc(), key).is_some()
@@ -139,7 +156,11 @@ pub fn is_selection_value(key: &str, value: &str) -> bool {
         "run_mode" => matches!(value, "local" | "cloud" | "mixed"),
         "cloud_daily_limit_usd" => value.parse::<f64>().is_ok_and(|v| (0.0..=10_000.0).contains(&v)),
         "stall_seconds" => value.parse::<u64>().is_ok_and(|seconds| (30..=86_400).contains(&seconds)),
-        "offline" => matches!(value, "on" | "off"),
+        "storage_format" => matches!(value,"jph"|"jxl"|"webp"),
+        "preview_mode" => matches!(value, "auto" | "proj" | "tae" | "vae" | "off"),
+        "preview_interval" => matches!(value, "auto" | "1" | "2" | "4" | "8"),
+        "preview_source" => matches!(value, "denoised" | "noisy"),
+        "image_metrics" | "save_preview_gif" | "offline" => matches!(value, "on" | "off"),
         // below 256 KB/s a 16 MB piece of a download, with four of them sharing the limit, would outlast the ten minutes
         // a piece is given and be fetched again for ever
         "download_limit_kbps" => value.parse::<u64>().is_ok_and(|kbps| kbps == 0 || (256..=10_000_000).contains(&kbps)),
@@ -311,6 +332,9 @@ mod tests {
     #[test]
     fn secrets_and_the_proxy_are_not_selection_slots() {
         assert!(!is_selection_key("or_key") && !is_selection_key("proxy_url") && !is_selection_key("proxy_mode"));
+        assert!(is_selection_key("save_preview_gif") && is_selection_value("save_preview_gif", "on"));
+        assert!(!is_selection_value("save_preview_gif", "true"));
+        assert!(!is_selection_value("preview_interval", "0"));
         assert!(is_selection_key("local_backend") && is_selection_value("local_backend", "vulkan"));
         assert!(!is_selection_value("local_backend", "tpu") && !is_selection_value("run_mode", "remote"));
     }

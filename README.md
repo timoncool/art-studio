@@ -145,6 +145,17 @@ deletes the copy. To go back: close the studio, install the earlier version, del
 and `library.db-shm`, and rename the copy to `library.db`. The pictures and their records are not touched by an
 update.
 
+### Originals and export
+
+By default, the library keeps **one lossless HTJ2K file (.jph)** per new image. Art Studio can decode
+a smaller view directly for the grid. You can also choose JPEG XL or WebP lossless for new work.
+WebP is useful if you open library files in other apps. The generation recipe travels with the image.
+
+Export PNG for editors, JPEG for sharing without transparency, or the unchanged original. Changing the default
+does not convert existing files. Select works in the library to export a ZIP or convert originals explicitly.
+
+[How we chose the format](docs/DECISIONS.md#library-originals).
+
 ## Other Projects by [@timoncool](https://github.com/timoncool)
 
 | Project | Description |

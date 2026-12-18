@@ -131,6 +131,14 @@ ART_STUDIO_ROOT=<folder> ART_STUDIO_PORT=8798 STUDIO_TELEMETRY=0 target/debug/ar
 
 更新若要修改作品库索引，Art Studio 会先在同一目录下将其备份为 `library.db.schema-N.bak`，并保留该备份。若要回滚，请先关闭 Art Studio，安装较早的版本，删除 `library.db`、`library.db-wal` 和 `library.db-shm`，然后将备份重命名为 `library.db`。更新不会改动图像及其记录。
 
+### 原图与导出
+
+图库默认将每张作品保存为一个 **HTJ2K (.jph) 无损文件**，可直接解码较低分辨率用于预览。
+也可以选择无损 JPEG XL 或 WebP。若要在其他应用中打开文件，WebP 更方便。生成参数保存在图片中。
+可导出 PNG 以便编辑，或使用不支持透明度的 JPEG 分享。更改设置不会转换已有作品。选中作品后可下载 ZIP 或转换原图。
+
+[格式选择依据](docs/DECISIONS.md#library-originals).
+
 ## [@timoncool](https://github.com/timoncool) 的其他项目
 
 | 项目 | 简介 |

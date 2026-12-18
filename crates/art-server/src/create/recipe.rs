@@ -284,7 +284,7 @@ fn file_of(library: &Library, field: &str, work: Option<&str>, input: Option<&st
 }
 
 fn size_of(path: &std::path::Path) -> Result<(u32, u32), CreateError> {
-    image::image_dimensions(path).map_err(|error| CreateError::Library(crate::library::LibraryError::Image(format!("{}: {error}", path.display()))))
+    crate::library::dimensions(path).map_err(|error| CreateError::Library(crate::library::LibraryError::Image(format!("{}: {error}", path.display()))))
 }
 
 fn alpha_extend_path(recipe: &Recipe, library: &Library) -> Result<Option<PathBuf>, CreateError> {
