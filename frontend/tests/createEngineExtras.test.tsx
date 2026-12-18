@@ -21,7 +21,7 @@ const model: ModelCard = {
   size: { min_side: 256, max_side: 2048, multiple: 16, max_pixels: 2048 * 2048 },
   params: [
     { key: "attn_type", label: { ru: "Внимание CUDA", en: "CUDA attention" }, kind: "choice", min: null, max: null, step: null,
-      default: "auto", choices: ["auto", "flash", "sage", "int8"] },
+      default: "auto", choices: ["auto", "flash", "sage", "int8", "disabled"] },
     { key: "cache_mode", label: { en: "Step cache mode" }, kind: "choice", min: null, max: null, step: null,
       default: "disabled", choices: ["disabled", "easycache"] },
     { key: "cache_threshold", kind: "float", min: 0.05, max: 1, step: 0.05, default: 0.2, choices: [],
@@ -52,12 +52,12 @@ describe("manifest-driven attention and step cache", () => {
       const cache = host.querySelector<HTMLSelectElement>('select[aria-label="Step cache mode"]')!;
       const threshold = host.querySelector<HTMLInputElement>('input[type="range"]')!;
       expect(attention.options[0].text).toContain("Авто");
-      expect(Array.from(attention.options).slice(1).map(option => option.text)).toEqual(["FlashAttention", "SageAttention", "INT8"]);
+      expect(Array.from(attention.options).slice(1).map(option => option.text)).toEqual(["FlashAttention", "SageAttention", "INT8", "Выкл."]);
       expect(cache.options[0].text).toContain("Выкл.");
       expect(cache.options[1].text).toBe("EasyCache");
       expect(threshold.closest("fieldset")!.disabled).toBe(true);
       expect(raw()).toBeUndefined();
-      for (const id of ["flash", "sage", "int8"]) {
+      for (const id of ["flash", "sage", "int8", "disabled"]) {
         choose(attention, id);
         expect(raw()).toEqual({ attn_type: id });
       }

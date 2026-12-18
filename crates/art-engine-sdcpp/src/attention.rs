@@ -9,6 +9,7 @@ pub(super) const KEY: &str = "attn_type";
 pub(super) enum Attention {
     Auto,
     Flash,
+    Disabled,
     Sage,
     Int8,
 }
@@ -32,7 +33,7 @@ pub(super) fn spec() -> ParamSpec {
         max: None,
         step: None,
         default: json!("auto"),
-        choices: ["auto", "flash", "sage", "int8"].into_iter().map(String::from).collect(),
+        choices: ["auto", "flash", "sage", "int8", "disabled"].into_iter().map(String::from).collect(),
     }
 }
 
@@ -43,9 +44,10 @@ impl Attention {
             Some(value) => match value.as_str() {
                 Some("auto") => return Ok(Self::Auto),
                 Some("flash") => Self::Flash,
+                Some("disabled") => Self::Disabled,
                 Some("sage") => Self::Sage,
                 Some("int8") => Self::Int8,
-                _ => return Err(bad(KEY, "expected auto, flash, sage or int8")),
+                _ => return Err(bad(KEY, "expected auto, flash, sage, int8 or disabled")),
             },
         };
         if !cuda(backend) || request.operation == Operation::Upscale {
@@ -58,6 +60,7 @@ impl Attention {
         match self {
             Self::Auto => "auto",
             Self::Flash => "flash",
+            Self::Disabled => "disabled",
             Self::Sage => "sage",
             Self::Int8 => "int8",
         }
@@ -72,6 +75,7 @@ impl Attention {
         match self {
             Self::Auto => write("flash_attn_mode", "auto"),
             Self::Flash => write(KEY, "flash"),
+            Self::Disabled => write(KEY, "off"),
             Self::Sage => write(KEY, "auto,diffusion=sage"),
             Self::Int8 => write(KEY, "auto,diffusion=int8"),
         }

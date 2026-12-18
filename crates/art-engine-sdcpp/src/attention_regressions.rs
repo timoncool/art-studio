@@ -26,7 +26,7 @@ fn old_recipes_and_libraries_only_receive_the_legacy_auto_option() {
 
 #[test]
 fn explicit_modes_round_trip_and_rejected_context_keys_never_retry_auto() {
-    for (asked, native) in [("flash", "flash"), ("sage", "auto,diffusion=sage"), ("int8", "auto,diffusion=int8")] {
+    for (asked, native) in [("flash", "flash"), ("disabled", "off"), ("sage", "auto,diffusion=sage"), ("int8", "auto,diffusion=int8")] {
         let mut r = request();
         r.raw.insert(KEY.into(), json!(asked));
         let replay: Request = serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
@@ -53,7 +53,7 @@ fn cuda_manifest_is_bounded_and_device_names_do_not_match_descriptions() {
         assert_eq!(param.is_some(), cuda(backend));
         if let Some(param) = param {
             assert_eq!(param.default, json!("auto"));
-            assert_eq!(param.choices, ["auto", "flash", "sage", "int8"]);
+            assert_eq!(param.choices, ["auto", "flash", "sage", "int8", "disabled"]);
         }
         let mut r = request();
         r.raw.insert(KEY.into(), json!("sage"));
