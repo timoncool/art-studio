@@ -169,7 +169,7 @@ export function HoverPicture({id,width,height,thumbWidth}: {id:string; width:num
 export default function LibraryGrid({
   works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, groupByDate = false, onFirstUp,
 }: LibraryGridProps) {
-  const { preview, events } = useGalleryPeek();
+  const { preview, events, describedBy } = useGalleryPeek();
   const batchBusy = useLibraryBatch(state => state.busy);
   const { t: translate } = useTranslation();
   const t = translate as typeof translate & ((key: StackKey, options: {
@@ -436,7 +436,7 @@ export default function LibraryGrid({
                 }}
                 onPointerCancel={() => { pointerStart.current = null; }}>
                 <button type="button" className="lb-tile" data-work-id={id} title={title} tabIndex={tabIndex}
-                  aria-label={title} aria-describedby={dimensionId}
+                  aria-label={title} aria-describedby={describedBy(work) ?? dimensionId}
                   onClick={(event) => {
                     const from = pointerStart.current?.from ?? active?.work.id ?? null;
                     pointerStart.current = null;

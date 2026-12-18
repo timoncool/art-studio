@@ -1,4 +1,5 @@
 import type { ModelCard, Recipe, Size } from "../../../lib/art";
+import { batchChoice } from "../batch";
 import { MAX_COUNT } from "../createLogic";
 import { formRecipe, useCreate } from "../createStore";
 import { stripComments } from "../prompt/syntax";
@@ -175,7 +176,7 @@ export function applyRecipe(recipe: Recipe, seedMode: SeedMode, words: { prompt:
   state.moveTo({ modelId: model.id, count: recipe.batch_count ?? recipe.count ?? 1 }, true);
   if (words) state.set({ prompt: words.prompt });
   useCreate.setState({ negative });
-  state.setForm({ ...formFrom(recipe, model, useKept.getState()), batchSize: recipe.batch_size ?? 1, seed: recipe.seed == null ? "" : String(recipe.seed), seedMode });
+  state.setForm({ ...formFrom(recipe, model, useKept.getState()), batchSize: batchChoice(recipe), seed: recipe.seed == null ? "" : String(recipe.seed), seedMode });
   recallSections(recipe);
   return true;
 }

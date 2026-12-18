@@ -29,7 +29,8 @@ const useGallery = createWorksSearch({
 export default function GenerationGallery({ projectId, tasks }: {projectId: string | null; tasks: TaskView[]}) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
-  const { events, preview } = useGalleryPeek();
+  const mosaic = useRef<HTMLDivElement>(null);
+  const { events, preview, hide, describedBy } = useGalleryPeek();
   const [columns, setColumns] = useState(initialColumns);
   const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target;
@@ -61,7 +62,8 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
   useEffect(() => { useGallery.getState().reread(); }, [completed]);
   useChanged(WORKS_CHANGED, () => useGallery.getState().reread());
   return <div className="cr-gallery">
-    <SearchField store={useGallery} inputRef={input} />
+    <SearchField store={useGallery} inputRef={input}
+      onDown={() => mosaic.current?.querySelector<HTMLButtonElement>(".cr-tile-image")?.focus()} />
     <label className="cr-density">
       <input type="range" min={2} max={5} value={columns} aria-label={t("library.gallery.size")}
         onChange={event => {
@@ -75,11 +77,19 @@ export default function GenerationGallery({ projectId, tasks }: {projectId: stri
       if (state.next !== null && state.phase === "ready" && el.scrollHeight - el.scrollTop - el.clientHeight < 160) void state.more();
     }}>
       {(!found.length || phase === "failed") && <SearchFeedback store={useGallery} projectName={null} modelName={id => id} />}
-      <div className="cr-mosaic" onKeyDown={navigate} style={{gridTemplateColumns: "repeat(" + columns + ",minmax(0,1fr))"}}>
+      <div ref={mosaic} className="cr-mosaic" onKeyDown={navigate} style={{gridTemplateColumns: "repeat(" + columns + ",minmax(0,1fr))"}}>
         {found.filter(w => !hidden.includes(w.id)).map(work => (
           <div className="cr-tile" key={work.id} {...events(work)}>
           <button className="cr-tile-image" type="button" aria-current={work.id === active}
-            aria-label={work.prompt || work.id}
+            aria-label={work.prompt || work.id} aria-describedby={describedBy(work)}
+            onKeyDown={event => {
+              if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+              event.preventDefault();
+              event.stopPropagation();
+              hide();
+              const rect = event.currentTarget.getBoundingClientRect();
+              useFeed.getState().openContext(work.id, rect.left / pageZoom(), rect.bottom / pageZoom());
+            }}
             draggable onDragStart={event => dragWork(event, work.id)}
             onContextMenu={event => {
               event.preventDefault();

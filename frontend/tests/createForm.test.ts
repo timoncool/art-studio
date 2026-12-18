@@ -25,7 +25,7 @@ import {
   changedFields, dropDefault, fieldsOf, guidanceWord, isChanged, isTuned, keepDefault, NO_SETTINGS, QUALITIES, qualityNow, qualityOf, qualitySteps, settingsFrom, settingsPart, typedNumber, valueOf, withField,
 } from "../src/components/create/form/settings";
 import {
-  accepts, budgetsFor, canonicalSizes, choiceOf, familySizePresets, MAX_OWN_ASPECTS, megapixels, nearest, ratioOf, reduced, reproportioned, size2k, sizeAt, sizeNow, swapped, typedSide, withOwnAspect, type OwnAspect,
+  accepts, budgetsFor, canonicalSizes, choiceOf, familySizePresets, MAX_OWN_ASPECTS, megapixels, nearest, ratioOf, reduced, reproportioned, size2k, sizeAt, sizeNow, smallSizes, swapped, typedSide, withOwnAspect, type OwnAspect,
 } from "../src/components/create/form/size";
 
 const card = (id: string, change: Partial<ModelCard> = {}): ModelCard => ({
@@ -112,6 +112,10 @@ describe("size", () => {
   });
 
   it("corrects a size as the service does: on the grid, within the sides and the pixels", () => {
+    const unusual = { ...model.size, min_side: 270, max_side: 1023, multiple: 32 };
+    expect(smallSizes(unusual, "1:1").map(item => item.width)).toEqual([288, 384, 512]);
+    expect(smallSizes(unusual, "16:9")[0]).toEqual({ width: 512, height: 288 });
+    expect(nearest(unusual, { width: 10, height: 1800 })).toEqual({ width: 288, height: 992 });
     expect(nearest(model.size, { width: 1024, height: 1024 })).toEqual({ width: 1024, height: 1024 });
     expect(nearest(model.size, { width: 1921, height: 1081 })).toEqual({ width: 1920, height: 1088 });
     for (const size of [{ width: 1000, height: 700 }, { width: 5000, height: 3000 }, { width: 10, height: 10 }, { width: 4000, height: 2000 }]) {
@@ -985,7 +989,7 @@ describe("the form in the store", () => {
       expect(await useCreate.getState().press()).toBe(true);
       expect(fetch).toHaveBeenCalledTimes(2);
       emit("task-1-0", firstPicture);
-      await waitForJob("task-3-0");
+      await vi.waitFor(() => expect(orders).toHaveLength(3));
       expect(orders.map(({ count, prompt }) => ({ count, prompt }))).toEqual([
         { count: 1, prompt: "a cat" },
         { count: 4, prompt: "a dog" },
@@ -998,6 +1002,7 @@ describe("the form in the store", () => {
       for (let index = 0; index < 4; index += 1) {
         emit(`task-2-${index}`, { type: "done", result: { ...firstPicture.result, work: `manual-picture-${index}`, seed: 7 + index } });
       }
+      await waitForJob("task-3-0");
       emit("task-3-0", status === "error" ? { type: "error", error: "Picture failed" } : { type: "cancelled" });
       expect(useCreate.getState().loop).toBe(false);
       expect(useKept.getState().notice).toEqual({ key: "create.form.loopStopped", values: undefined });

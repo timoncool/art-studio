@@ -20,11 +20,15 @@ export function fitsBatch(size: number, count: number, limit: number) {
     Number.isSafeInteger(count) && count > 0 && count * size <= MAX_PICTURES;
 }
 
-export function batchRecipe(recipe: Recipe, size: number, mode: SeedMode, seed: string): Recipe {
+export type BatchChoice = number | "auto";
+export const batchChoice = (recipe: Recipe): BatchChoice => recipe.auto_batch ? "auto" : recipe.batch_size ?? 1;
+
+export function batchRecipe(recipe: Recipe, size: BatchChoice, mode: SeedMode, seed: string): Recipe {
   const count = recipe.count ?? 1;
   const chosen = modeOf(mode, seed);
   // Old presets walked backwards between launches but forwards inside one launch.
   const seed_mode = chosen === "down" ? "up" : chosen;
+  if (size === "auto") return { ...recipe, auto_batch: true, batch_size: 1, count, seed_mode };
   if (size <= 1) return count > 1 ? { ...recipe, seed_mode } : recipe;
   const result = { ...recipe, batch_count: count, batch_size: size, seed_mode };
   delete result.count;
@@ -34,6 +38,7 @@ export function batchRecipe(recipe: Recipe, size: number, mode: SeedMode, seed: 
 /** Replays, grids and a loop iteration always request one picture, never a saved GPU group. */
 export function singlePicture(recipe: Recipe): Recipe {
   const single = { ...recipe, count: 1 };
+  delete single.auto_batch;
   delete single.batch_count;
   delete single.batch_size;
   delete single.seed_mode;

@@ -1,6 +1,6 @@
 import { modelLabelById } from "./modelLabel";
 import { create } from "zustand";
-import { art, ArtError, followJob, nextWorkMarkGeneration, type MemoryProblem, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work, type WorkSummary } from "../../lib/art";
+import { art, ArtError, followJob, nextWorkMarkGeneration, type AutoBatch, type MemoryProblem, type ModelCard, type Recipe, type Refusal, type Sides, type Size, type Work, type WorkSummary } from "../../lib/art";
 import i18n from "../../lib/i18n";
 import { useStore } from "../../store";
 import { sizeAccepted } from "../models/modelsLogic";
@@ -15,7 +15,7 @@ import { guidanceOverride } from "./prompt/avoid";
 import { usesSyntax } from "./prompt/faults";
 import { stripComments } from "./prompt/syntax";
 import { countingFor, useVariants } from "./prompt/variantsStore";
-import { batchLimit, batchRecipe, fitsBatch, singlePicture } from "./batch";
+import { batchChoice, batchLimit, batchRecipe, fitsBatch, singlePicture, type BatchChoice } from "./batch";
 import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, queuedUnit, shownOf } from "./taskViews";
 import { mergedTasks, summaryOf } from "./feedLogic";
@@ -68,7 +68,7 @@ export type PlanLine =
   | { state: "idle" }
   | { state: "asking" }
   /** `otherStart`: the seconds were measured on pictures that started otherwise (loading the model or not) than this one will. */
-  | { state: "ok"; nativePlacement?: boolean; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; otherStart: boolean; width: number; height: number; problems: MemoryProblem[] }
+  | { state: "ok"; autoBatch?: AutoBatch; nativePlacement?: boolean; fit: "fits" | "with_offload" | "does_not_fit"; seconds: number | null; otherStart: boolean; width: number; height: number; problems: MemoryProblem[] }
   | { state: "refused"; text: string; refusal: Refusal };
 
 type FormField = "batchSize" | "aspect" | "exactSize" | "budget" | "sizeLock" | "steps" | "guidance" | "sampler" | "scheduler" | "raw" | "seed" | "seedMode" | "loop" | "loopbackCount";
@@ -85,7 +85,7 @@ type State = {
   /** The proportion as "across:down": one of the usual ones or the person's own. */
   aspect: string;
   count: number;
-  batchSize: number;
+  batchSize: BatchChoice;
   /** Empty asks for the model's own number of steps. */
   steps: string;
   /** Empty asks for a new seed for every task. */
@@ -261,11 +261,13 @@ export function formRecipe(state: Pick<State, "prompt" | "negative" | "count" | 
   };
   const recipe = contributed(base, model);
   const sizeLimit = state.mode || useGrid.getState().on ? 1 : batchLimit(model, recipe);
-  const batch = fitsBatch(state.batchSize, state.count, sizeLimit) ? state.batchSize : 1;
-  return batchRecipe(recipe, batch, state.seedMode, state.seed);
+  const batch = state.batchSize === "auto" ? (sizeLimit > 1 ? "auto" : 1)
+    : fitsBatch(state.batchSize, state.count, sizeLimit) ? state.batchSize : 1;
+  return batchRecipe(sizeLimit > 1 ? { ...recipe, auto_batch: false } : recipe, batch, state.seedMode, state.seed);
 }
 
 let selectionRevision = 0;
+const subscriptions = new Map<string, { task: string; stop: () => void }>();
 
 export const useCreate = create<State>((set, get) => {
   const markWrites = new Map<string, MarkWrite>();
@@ -336,7 +338,9 @@ export const useCreate = create<State>((set, get) => {
     for (const unit of task.units) {
       const jobId = unit.jobId;
       if (!jobId || unit.batchIndex) continue;
-      followJob(jobId, (event) => {
+      subscriptions.get(jobId)?.stop();
+      const stop = followJob(jobId, (event) => {
+        if (event.type === "done" || event.type === "cancelled" || event.type === "error") subscriptions.delete(jobId);
         patchUnit(task.id, jobId, unit.index, event);
         if (event.type === "done") {
           const works = event.result.works?.length ? event.result.works : [event.result.work];
@@ -345,7 +349,8 @@ export const useCreate = create<State>((set, get) => {
             marks: { ...state.marks, ...Object.fromEntries(works.map(id => [id, NO_MARKS])) },
           }));
         }
-      });
+      }, { task: task.id, size: unit.size });
+      subscriptions.set(jobId, { task: task.id, stop });
     }
   };
   const submitTask = async (project: string | null, make: () => Promise<TaskView>, source?: string) => {
@@ -449,7 +454,7 @@ export const useCreate = create<State>((set, get) => {
     get().moveTo({ ...given, ...(given.aspect ? { exactSize: null } : {}), mode: null, modePrompt: "" }, recipe !== null);
     const card = get().models.find((one) => one.id === given.modelId);
     if (recipe && card) get().setForm({
-      ...formFrom(recipe, card, useKept.getState()), batchSize: recipe.batch_size ?? 1,
+      ...formFrom(recipe, card, useKept.getState()), batchSize: batchChoice(recipe),
       ...(recipe.seed_mode && given.seed === undefined ? {
         seedMode: recipe.seed_mode, seed: recipe.seed_mode === "random" || recipe.seed == null ? "" : String(recipe.seed),
       } : {}),
@@ -530,10 +535,10 @@ export const useCreate = create<State>((set, get) => {
       }
       if (!options.keepRefusal || get().plan.state !== "refused") set({ plan: { state: "asking" } });
       try {
-        const { plan, memory, recipe: filled, problems, time_source: source } = await (options.selection && !grid.on ? art.plan(recipe, true) : art.plan(recipe));
+        const { plan, memory, recipe: filled, problems, time_source: source, auto_batch: autoBatch } = await (options.selection && !grid.on ? art.plan(recipe, true) : art.plan(recipe));
         if (!isCurrent()) return;
-        const seconds = plan.seconds == null ? null : plan.seconds * (recipe.batch_count ?? recipe.count ?? 1);
-        const line: PlanLine = { state: "ok", ...(memory?.native_placement ? { nativePlacement: true } : {}), fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems };
+        const seconds = plan.seconds == null ? null : plan.seconds * (autoBatch?.batch_count ?? recipe.batch_count ?? recipe.count ?? 1);
+        const line: PlanLine = { state: "ok", ...(autoBatch ? { autoBatch } : {}), ...(memory?.native_placement ? { nativePlacement: true } : {}), fit: plan.fit, seconds, otherStart: source === "measured_other_start", width: filled.width ?? 0, height: filled.height ?? 0, problems };
         set({ plan: line, comparisonBasePlan: { key: JSON.stringify(recipe), line } });
       } catch (problem) {
         if (!isCurrent()) return;
@@ -640,7 +645,7 @@ export const useCreate = create<State>((set, get) => {
         }
       }
       // a time measured on pictures that started otherwise does not set how long the queue waits
-      const planned = state.plan.state === "ok" && state.plan.seconds != null && !state.plan.otherStart ? state.plan.seconds / Math.max(1, recipe.batch_count ?? recipe.count ?? 1) : null;
+      const planned = state.plan.state === "ok" && state.plan.seconds != null && !state.plan.otherStart ? state.plan.seconds / Math.max(1, state.plan.autoBatch?.batch_count ?? recipe.batch_count ?? recipe.count ?? 1) : null;
       await queue(loopIteration ? singlePicture(recipe) : recipe, undefined, { ahead, planned });
       return true;
     },
@@ -832,6 +837,15 @@ export const useCreate = create<State>((set, get) => {
 });
 
 useCreate.subscribe((state, before) => {
+  // Navigation does not drop queued work. Only retire listeners when the store drops their task.
+  if (subscriptions.size && state.tasks !== before.tasks && state.tasks.length <= before.tasks.length &&
+      (state.tasks.length < before.tasks.length || state.tasks[0]?.id !== before.tasks[0]?.id)) {
+    const kept = new Set(state.tasks.map(t => t.id));
+    for (const [job, sub] of subscriptions) if (!kept.has(sub.task)) {
+      subscriptions.delete(job);
+      sub.stop();
+    }
+  }
   if (state.activeTask !== before.activeTask || state.activeUnit !== before.activeUnit || state.viewing !== before.viewing) selectionRevision++;
   // The debounced plan watches the section revision, including grid inputs not in the ordinary plan's dependencies.
   if (useGrid.getState().on && (

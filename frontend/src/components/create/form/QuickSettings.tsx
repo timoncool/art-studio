@@ -4,8 +4,8 @@ import { Box, ChevronDown } from "lucide-react";
 import { ASPECTS, type ModelCard, type Size } from "../../../lib/art";
 import { useBatch } from "./useBatch";
 import { useCreate } from "../createStore";
-import { chooseAspect, chooseBudget } from "./actions";
-import { accepts, budgetsFor, canonicalSizes, size2k, sizeAt } from "./size";
+import { chooseAspect, chooseBudget, chooseFamilySize } from "./actions";
+import { accepts, budgetsFor, canonicalSizes, size2k, sizeAt, smallSizes } from "./size";
 import { useSize } from "./hooks";
 import { useKept } from "./kept";
 
@@ -32,7 +32,7 @@ export default function QuickSettings({ model, hidden }: { model?: ModelCard; hi
   const { t } = useTranslation();
   const models = useCreate(s => s.models);
   const aspect = useCreate(s => s.aspect);
-  const { count, size, maxCount } = useBatch();
+  const { count, size, maxCount, automatic } = useBatch();
   const set = useCreate(s => s.set);
   const custom = useKept(s => s.aspects);
   const ratios = [...new Set([...(model ? canonicalSizes(model).map(item => item.aspect) : ASPECTS), ...custom.map(item => item.ratio), aspect])];
@@ -43,7 +43,7 @@ export default function QuickSettings({ model, hidden }: { model?: ModelCard; hi
       <Choice model label={t("create.chooseModel")} value={model?.id ?? ""} items={choices} change={modelId => set({ modelId })} />
       <Choice label={t("create.form.aspects")} value={aspect} items={ratios.map(id => ({ id, text: id }))} change={chooseAspect} />
       {model && <SizePicker model={model} />}
-      <Choice label={t("batching.count")} value={String(count)}
+      <Choice label={t(automatic ? "batching.pictures" : "batching.count")} value={String(count)}
         items={Array.from({ length: maxCount }, (_, i) => ({ id: String(i+1), text: size === 1 ? `×${i+1}` : `${i+1}×${size}` }))}
         change={value => set({ count: Number(value) })} />
     </div>
@@ -55,14 +55,17 @@ export function SizePicker({ model }: { model: ModelCard }) {
   const aspect = useCreate(s => s.aspect);
   const size = useSize(model);
   if (!size) return null;
-  const options = new Map<string, Parameters<typeof chooseBudget>[0]>();
+  const options = new Map<string, () => void>();
   for (const budget of [null, ...budgetsFor(model), "2k" as const]) {
     const item = budget === "2k" ? size2k(model.size, aspect) : sizeAt(model, aspect, budget);
-    if (item && accepts(model.size, item) && !options.has(dimensions(item))) options.set(dimensions(item), budget);
+    if (item && accepts(model.size, item) && !options.has(dimensions(item))) options.set(dimensions(item), () => chooseBudget(budget));
+  }
+  for (const item of smallSizes(model.size, aspect)) {
+    if (!options.has(dimensions(item))) options.set(dimensions(item), () => chooseFamilySize(aspect, item));
   }
   const current = dimensions(size);
   const items = [...options.keys()].sort((a,b) => parseInt(a) - parseInt(b)).map(id => ({ id, text: id }));
   if (!options.has(current)) items.unshift({ id: current, text: current });
   return <Choice label={t("create.chooseSize")} value={current} items={items}
-    change={id => { const budget = options.get(id); if (budget !== undefined) chooseBudget(budget); }} />;
+    change={id => options.get(id)?.()} />;
 }

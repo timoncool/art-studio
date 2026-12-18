@@ -487,6 +487,10 @@ describe("the pace of the steps", () => {
     one = applied(one, { type: "progress", stage: "sampling", step: 1, steps: 20 }, 8000);
     one = applied(one, { type: "progress", stage: "sampling", step: 2, steps: 20, eta_s: 30 }, 9500);
     expect(one).toMatchObject({ step: 2, steps: 20, pace: 1.5, stepAt: 9500, stageAt: 8000, eta: 30, etaAt: 9500, startedAt: 1000 });
+    one = applied(one, { type: "progress", preview: 4 }, 10500);
+    expect(one).toMatchObject({ eta: 30, etaAt: 9500 });
+    expect(leftOf(task([one]), 10500)).toBe(29);
+    expect(applied(one, { type: "progress", stage: "decoding" }, 11000).eta).toBeNull();
   });
 });
 

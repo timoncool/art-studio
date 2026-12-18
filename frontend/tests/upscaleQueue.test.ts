@@ -60,7 +60,7 @@ afterEach(() => {
 });
 
 function finishUpscale(): void {
-  expect(followJob).toHaveBeenCalledExactlyOnceWith("upscale-job", expect.any(Function));
+  expect(followJob).toHaveBeenCalledExactlyOnceWith("upscale-job", expect.any(Function), expect.objectContaining({ task: expect.any(String), size: expect.any(Object) }));
   vi.mocked(followJob).mock.calls[0][1](done);
 }
 

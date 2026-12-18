@@ -2,12 +2,13 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PlugZap, RefreshCw } from "lucide-react";
 import { api } from "../lib/api";
-import { WATCH_EVERY_MS } from "../lib/serviceWatch";
+import { lostAfter, overdue, watchVisibility, WATCH_EVERY_MS } from "../lib/serviceWatch";
 
 const RETRY_MS = 2000;
 
 export default function ServerOffline({ onReconnect }: { onReconnect?: () => void }) {
   const { t } = useTranslation();
+  const [rechecking, setRechecking] = useState(() => Boolean(onReconnect && document.hidden));
   const [seconds, setSeconds] = useState(0);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,20 +28,34 @@ export default function ServerOffline({ onReconnect }: { onReconnect?: () => voi
       banner.close();
       if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
     };
-  }, []);
+  }, [rechecking]);
 
   useEffect(() => {
+    let suspended = Boolean(onReconnect && document.hidden);
+    let resumeMisses: number | null = suspended ? 0 : null;
     let pending: { controller: AbortController; timeout: number | undefined } | null = null;
     const probe = () => {
-      if (pending) return;
+      if (pending || suspended || (onReconnect && document.hidden)) return;
       const controller = new AbortController();
+      const deadline = Date.now() + WATCH_EVERY_MS;
       const settle = (reachable: boolean, problem: string | null = null) => {
         if (pending?.controller !== controller) return;
         window.clearTimeout(pending.timeout);
         pending = null;
         setChecking(false);
         setError(problem);
-        if (!reachable) return;
+        if (!reachable) {
+          if (resumeMisses !== null && !document.hidden) {
+            const next = lostAfter(resumeMisses, false);
+            if (overdue(deadline)) resumeMisses = 0;
+            else if (!next.lost) resumeMisses = next.misses;
+            else {
+              resumeMisses = null;
+              setRechecking(false);
+            }
+          }
+          return;
+        }
         if (onReconnect) onReconnect();
         else window.location.reload();
       };
@@ -58,17 +73,32 @@ export default function ServerOffline({ onReconnect }: { onReconnect?: () => voi
     const started = Date.now();
     const tick = window.setInterval(() => setSeconds(Math.round((Date.now() - started) / 1000)), 1000);
     const retry = window.setInterval(probe, RETRY_MS);
+    const cancel = () => {
+      if (!pending) return;
+      const previous = pending;
+      pending = null;
+      window.clearTimeout(previous.timeout);
+      previous.controller.abort();
+    };
+    // A banner from the previous foreground session must not steal focus
+    // on return unless a fresh request confirms the outage is still active.
+    const unsubscribe = onReconnect ? watchVisibility((visible) => {
+      suspended = !visible;
+      resumeMisses = 0;
+      cancel();
+      setRechecking(true);
+      if (visible) probe();
+    }) : undefined;
     return () => {
+      unsubscribe?.();
       check.current = null;
       window.clearInterval(tick);
       window.clearInterval(retry);
-      if (pending) {
-        window.clearTimeout(pending.timeout);
-        pending.controller.abort();
-        pending = null;
-      }
+      cancel();
     };
   }, [onReconnect]);
+
+  if (rechecking) return null;
 
   const content = (
     <>

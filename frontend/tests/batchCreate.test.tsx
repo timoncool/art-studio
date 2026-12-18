@@ -52,6 +52,27 @@ it("distinguishes four serial jobs from one group of four, including seed modes,
   expect(Object.keys(singlePicture(recipe))).not.toContain("seed_mode");
 });
 
+it("asks Auto for a total, estimates by the chosen number of passes and never applies Auto on single replay", async () => {
+  useCreate.setState({ count: 16, batchSize: "auto" });
+  const recipe = formRecipe(state(), card);
+  expect(recipe).toMatchObject({ auto_batch: true, count: 16, batch_size: 1, seed_mode: "random" });
+  expect(recipe).not.toHaveProperty("batch_count");
+  expect(singlePicture(recipe)).not.toHaveProperty("auto_batch");
+  vi.spyOn(art, "plan").mockResolvedValue({
+    plan: { fit: "fits", seconds: 2, strategy: "test", vram_bytes: 1, ram_bytes: 1 },
+    recipe: { model: card.id, count: 4, batch_size: 4 }, problems: [], time_source: "measured", time_stale: false,
+    auto_batch: { reason: "selected", batch_count: 4, batch_size: 4 },
+  });
+  await state().askPlan();
+  expect(state().plan).toMatchObject({ state: "ok", seconds: 8, autoBatch: { batch_count: 4, batch_size: 4 } });
+  expect(state()).toMatchObject({ count: 16, batchSize: "auto" });
+  useCreate.setState({ count: 4, batchSize: 4 });
+  expect(formRecipe(state(), card)).toMatchObject({ auto_batch: false, batch_count: 4, batch_size: 4 });
+  state().recallRecipe(recipe);
+  expect(state()).toMatchObject({ count: 16, batchSize: "auto" });
+  expect(formRecipe(state(), { ...card, place: "cloud" })).not.toHaveProperty("auto_batch");
+});
+
 it("requires an advertised local capability, text-only input and a compatible sampler", () => {
   const recipe = { model: card.id };
   expect(batchLimit(card, { ...recipe, sampler: "dpm++2m" })).toBe(8);

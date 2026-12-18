@@ -1,6 +1,6 @@
 import { art } from "../../../../lib/art";
 import { currentProjectVersion } from "../../../projects/current";
-import { batchLimit, fitsBatch } from "../../batch";
+import { batchChoice, batchLimit, fitsBatch } from "../../batch";
 import { recalled } from "../../createLogic";
 import { useCreate } from "../../createStore";
 import { WORK_DRAG } from "../../feedLogic";
@@ -100,9 +100,11 @@ export async function takeComposerDrop(data: DataTransfer, signal: AbortSignal):
   const fields = model ? fieldsOf(model) : [];
   const supportedSettings = (["guidance", "sampler", "scheduler"] as const)
     .every((field) => recipe[field] === undefined || fields.includes(field));
+  const limit = batchLimit(model, recipe);
   if (!model?.caps.create || model.unavailable || !validSize ||
+    (recipe.auto_batch && (limit <= 1 || (recipe.batch_size ?? 1) !== 1)) ||
     (recipe.negative && !model.caps.negative_prompt) ||
-    !fitsBatch(recipe.batch_size ?? 1, recipe.batch_count ?? recipe.count ?? 1, batchLimit(model, recipe)) ||
+    !fitsBatch(recipe.batch_size ?? 1, recipe.batch_count ?? recipe.count ?? 1, limit) ||
     !supportedSettings || form.recallRecipe(recipe)) {
     setNotice({ key: "create.refs.recallFileUnsupported" });
     return;
@@ -136,7 +138,7 @@ export async function recallWork(work: string): Promise<void> {
     }
     useCreate.getState().moveTo(given, true);
     // A saved single work must not inherit the previous draft's entire GPU group.
-    useCreate.getState().setForm({ batchSize: found.recipe.batch_size ?? 1 });
+    useCreate.getState().setForm({ batchSize: batchChoice(found.recipe) });
     recallSections(found.recipe);
   } catch (problem) {
     setNotice({ key: "create.refs.recallFailed", values: { code: codeOf(problem, "recall_failed") } });

@@ -12,7 +12,7 @@ import { useGrids } from "../src/components/create/grid/gridsStore";
 import { useReferences } from "../src/components/create/sections/references/store";
 import HomeScreen from "../src/components/home/HomeScreen";
 import { useProjects } from "../src/components/projects/projectStore";
-import type { ModelCard } from "../src/lib/art";
+import { art, type ModelCard, type Task } from "../src/lib/art";
 import en from "../src/locales/en.json";
 import { useStore } from "../src/store";
 
@@ -442,6 +442,28 @@ it("edits four compact choices without reopening settings or mutating a running 
     tasks: [{ prompt: "An earlier result", model: "m", units: [{ status: "running", jobId: "job" }] }] });
 });
 
+it("accepts a distinct series between groups and locks only until the new POST returns", async () => {
+  const { model, task } = exampleSeries();
+  task.units.push({ ...task.units[0], index: 1, jobId: "second", status: "queued", work: null });
+  act(() => {
+    useReferences.setState({ slots: [] });
+    useCreate.setState({ models: [model], modelId: model.id, prompt: "next prompt", tasks: [task],
+      activeTask: task.id, activeUnit: 1, plan: { state: "asking" }, count: 1, batchSize: 1 });
+  });
+  let resolve!: (task: Task) => void;
+  const post = vi.spyOn(art, "create").mockImplementation(() => new Promise<Task>(done => { resolve = done; }));
+  vi.stubGlobal("EventSource", class { close() {} });
+  expect(main().disabled).toBe(false);
+  act(() => main().click());
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(main().getAttribute("aria-busy")).toBe("true");
+  act(() => main().click());
+  expect(post).toHaveBeenCalledTimes(1);
+  await act(async () => resolve({ id: "new-task", recipe: post.mock.calls[0][0], units: [{ index: 0, seed: 1, job_id: "new-job" }] }));
+  expect(main().disabled).toBe(false);
+  expect(useCreate.getState().tasks.map(one => one.prompt)).toEqual(["next prompt", "An earlier result"]);
+});
+
 it("keeps separate batch inputs, shows their product and disables parallel runs for an unsupported model", () => {
   const { model } = exampleSeries();
   act(() => useReferences.setState({ slots: [] }));
@@ -452,7 +474,7 @@ it("keeps separate batch inputs, shows their product and disables parallel runs 
     field.value = value;
     field.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  expect(size.options.length).toBe(16);
+  expect(size.options.length).toBe(17);
   expect(size.getAttribute("aria-description")).toContain("16");
   change(size, "16");
   expect(count.options.length).toBe(4);
@@ -462,7 +484,7 @@ it("keeps separate batch inputs, shows their product and disables parallel runs 
   change(size, "4");
   change(count, "16");
   expect(count.options.length).toBe(16);
-  expect(size.options[4].disabled).toBe(true);
+  expect(Array.from(size.options).find(option => option.value === "5")?.disabled).toBe(true);
   expect(element(".cr-batch-total").textContent).toContain("64");
   expect(useCreate.getState()).toMatchObject({ count: 16, batchSize: 4, loop: false });
   act(() => useCreate.setState({ modelId: model.id }));
@@ -471,6 +493,46 @@ it("keeps separate batch inputs, shows their product and disables parallel runs 
   expect(element(".cr-batch-total").textContent).toContain("16");
   act(() => useCreate.setState({ modelId: gpu.id }));
   expect(size.value).toBe("4");
+  change(size, "auto");
+  expect(count.options).toHaveLength(64);
+  expect(element(".cr-batch-total").textContent).toContain("16");
+  expect(useCreate.getState().batchSize).toBe("auto");
+  act(() => useCreate.setState({ plan: { state: "ok", fit: "fits", seconds: 4, otherStart: false,
+    width: 768, height: 512, problems: [], autoBatch: { reason: "selected", batch_count: 4, batch_size: 4 } } }));
+  expect(size.selectedOptions[0].text).toContain("4×4");
+  change(size, "1");
+  expect(useCreate.getState().batchSize).toBe(1);
+});
+
+it("shows exact pixels in one row, with small sizes, grid validation and no second pair in the ratio menu", () => {
+  const { model } = exampleSeries();
+  act(() => useCreate.setState({ models: [model], modelId: model.id, panelOpen: true, aspect: "1:1", sizeLock: true, exactSize: null }));
+  const [width, height] = host.querySelectorAll<HTMLInputElement>(".cr-exact input");
+  expect([width.min, width.max, width.step]).toEqual(["256", "2048", "8"]);
+  const picker = element<HTMLSelectElement>(".cr-exact select");
+  const compact = element<HTMLSelectElement>(".cr-sum .cr-choice:nth-child(3) select");
+  for (const list of [picker, compact]) {
+    expect(Array.from(list.options, option => option.value)).toEqual(expect.arrayContaining(["256×256", "512×512"]));
+  }
+  act(() => { picker.value = "512×512"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect([width.value, height.value]).toEqual(["512", "512"]);
+  function enter(value: string) {
+    act(() => {
+      width.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(width, value);
+      width.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    press(width, "Enter");
+  }
+  enter("256");
+  expect(useCreate.getState().exactSize).toEqual({ width: 256, height: 256 });
+  enter("255");
+  expect(width.getAttribute("aria-invalid")).toBe("true");
+  activate(element(".cr-size-block .warn button"));
+  expect([width.value, height.value]).toEqual(["256", "256"]);
+  activate(element(".cr-ratio-toggle"));
+  expect(host.querySelectorAll(".cr-exact input")).toHaveLength(2);
+  expect(element(".cr-exact input")).toBe(width);
 });
 
 it("keeps quality dots between model and size and swaps both exact pixel fields", () => {

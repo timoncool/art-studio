@@ -24,8 +24,9 @@ export function useGalleryPeek() {
       window.removeEventListener("resize", hide);
     };
   }, [anchor]);
+  const describedBy = (work: WorkSummary) => anchor?.work.id === work.id ? id : undefined;
   const events = (work: WorkSummary) => ({
-    "aria-describedby": anchor?.work.id === work.id ? id : undefined,
+    "aria-describedby": describedBy(work),
     onPointerEnter: (event: PointerEvent<HTMLElement>) => {
       if (event.pointerType !== "touch") show({ work, tile: event.currentTarget });
     },
@@ -36,7 +37,7 @@ export function useGalleryPeek() {
     },
     onBlurCapture: hide,
   });
-  if (!anchor?.tile.isConnected) return { events, hide, preview: null };
+  if (!anchor?.tile.isConnected) return { events, hide, describedBy, preview: null };
   const { work, tile } = anchor;
   const rect = tile.getBoundingClientRect();
   const zoom = pageZoom();
@@ -57,5 +58,5 @@ export function useGalleryPeek() {
       <p>{work.prompt}</p>
     </div>, document.body,
   );
-  return { events, hide, preview };
+  return { events, hide, describedBy, preview };
 }

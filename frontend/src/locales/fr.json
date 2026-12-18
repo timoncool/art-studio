@@ -1,5 +1,8 @@
 {
   "batching": {
+    "sending": "Ajout à la file…",
+    "pictures": "Images",
+    "autoHint": "Choisissez le nombre total d’images. Le mode automatique ajuste le lot selon les mesures de vitesse et de mémoire. Sans mesures, il génère une image à la fois.",
     "enabled": "Jusqu’à {{limit}} images à la fois et {{total}} par série.",
     "progress": "Lot {{index}}/{{count}} × {{size}}",
     "count": "Lots",
@@ -1295,6 +1298,7 @@
       "width": "Largeur, pixels",
       "height": "Hauteur, pixels",
       "swap": "Échanger les côtés",
+      "sideRange": "{{label}}: {{min}}–{{max}} px · pas {{step}}",
       "sizeRefused": "Le modèle n'accepte pas {{width}} × {{height}} : chaque côté est un multiple de {{multiple}}, dans ses limites.",
       "sizeFix": "Corriger en {{width}} × {{height}}",
       "sizeMultiple": "Chaque côté est un multiple de {{multiple}}, de {{min}} à {{max}}.",

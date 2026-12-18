@@ -46,9 +46,11 @@ it("native Upscale queues once and keeps the shown source on refusal", async () 
   const replies = [accepted, refused, late];
   const orders: unknown[] = [];
   const streams: string[] = [];
+  const close = vi.fn();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("EventSource", class {
     constructor(url: string) { streams.push(new URL(url, location.href).pathname); }
+    close() { close(); }
   });
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const path = new URL(url, location.href).pathname;
@@ -171,4 +173,5 @@ it("native Upscale queues once and keeps the shown source on refusal", async () 
     setCurrentProjectId(previousProject);
     vi.unstubAllGlobals();
   }
+  expect(close).toHaveBeenCalledTimes(streams.length);
 });

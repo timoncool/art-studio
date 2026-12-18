@@ -50,6 +50,14 @@ it("restores density and navigates between rows, the last tile and the search fi
     press("Home");
     press("ArrowUp");
     expect(document.activeElement).toBe(host.querySelector("input"));
+    press("ArrowDown");
+    expect(document.activeElement).toBe(tiles[0]);
+    const tip = document.body.querySelector("[role=tooltip]");
+    expect(tip).not.toBeNull();
+    expect(tiles[0].getAttribute("aria-describedby")).toBe(tip?.id);
+    press("ContextMenu");
+    expect(useFeed.getState().context?.work).toBe("w4");
+    expect(document.body.querySelector("[role=tooltip]")).toBeNull();
   } finally {
     act(() => root.unmount());
     host.remove();

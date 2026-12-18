@@ -24,7 +24,6 @@ import { FormNotice, Presets, PresetsButton, UndoNote } from "./form/Presets";
 import { AdvancedRow, LoopRow, QualityRow, SeedRow } from "./form/Rows";
 import { canSwitchSection, sectionEnabled } from "./form/sectionSwitches";
 import { isTuned } from "./form/settings";
-import { SizePicker } from "./form/QuickSettings";
 import SizeMenu from "./form/SizeMenu";
 import { unavailableKey } from "./modelDownload";
 import type { ModelInstall } from "./useModelInstall";
@@ -121,11 +120,14 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const { t } = useTranslation();
   const models = useCreate((s) => s.models);
   const label = model ? modelLabel(model, models) : t("create.noModel");
-  const { count, size: batchSize, limit, total, maxCount } = useBatch();
-  const batchHint = limit > 1 ? t("batching.enabled", { limit, total: MAX_COUNT }) : t("batching.hint");
+  const { count, size: batchSize, limit, total, maxCount, automatic } = useBatch();
   const setForm = useCreate(s => s.setForm);
   const mode = useCreate((s) => s.mode);
   const plan = useCreate(basePlanForLaunch);
+  const autoPlan = automatic && plan.state === "ok" && plan.autoBatch &&
+    plan.autoBatch.batch_count * plan.autoBatch.batch_size === total ? plan.autoBatch : null;
+  const batchHint = automatic ? t("batching.autoHint") :
+    limit > 1 ? t("batching.enabled", { limit, total: MAX_COUNT }) : t("batching.hint");
   const gridOn = useGrid((s) => s.on);
   const loop = useCreate((s) => s.loop);
   const seedMode = useCreate((s) => s.seedMode);
@@ -207,29 +209,28 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
         </div>
         <QualityRow model={model} />
         <div className="cr-size-block">
-          <div className="cr-pair cr-size-count">
-            <div>
-              <div className="cr-label gr-label">{t("create.size")}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
-              {model && <SizePicker model={model} />}
-            </div>
+          <div className="cr-size-count">
+            <div className="cr-label gr-label">{t("create.size")}{size && <CompareButton field="size" values={[`${size.width}x${size.height}`]} name={t("create.size")} />}</div>
             <output className="cr-batch-total mono">{t("batching.total", { total })}</output>
           </div>
+          {model && <SizeMenu key={model.id} model={model} open={sizesOpen} toggle={() => setSizesOpen(!sizesOpen)} />}
           <div className="cr-batch-fields" title={batchHint}>
             <label>
-              <span className="cr-label">{t("batching.count")}</span>
+              <span className="cr-label">{t(automatic ? "batching.pictures" : "batching.count")}</span>
               <select className="cr-input mono" value={count} onChange={e => set({ count: Number(e.currentTarget.value) })}>
                 {Array.from({ length: maxCount }, (_, i) => <option key={i}>{i + 1}</option>)}
               </select>
             </label>
             <label>
               <span className="cr-label">{t("batching.size")}</span>
-              <select className="cr-input mono" value={batchSize} disabled={limit <= 1} aria-description={batchHint}
-                onChange={e => setForm({ batchSize: Number(e.currentTarget.value) })}>
+              <select className="cr-input mono" value={automatic ? "auto" : batchSize} disabled={limit <= 1} aria-description={batchHint}
+                onChange={e => setForm({ batchSize: e.currentTarget.value === "auto" ? "auto" : Number(e.currentTarget.value) })}>
+                {limit > 1 && <option value="auto">{autoPlan
+                  ? `${t("settings.auto")} · ${autoPlan.batch_count}×${autoPlan.batch_size}` : t("settings.auto")}</option>}
                 {Array.from({ length: limit }, (_, i) => <option key={i} disabled={(i + 1) * count > MAX_COUNT}>{i + 1}</option>)}
               </select>
             </label>
           </div>
-          {model && <SizeMenu model={model} open={sizesOpen} toggle={() => setSizesOpen(!sizesOpen)} />}
         </div>
         <div className="cr-layers">
           {basicSections.map((section) => <SectionRow key={section.id} section={section} model={model} />)}

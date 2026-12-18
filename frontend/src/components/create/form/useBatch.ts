@@ -22,6 +22,7 @@ export function useBatch() {
     const recipe = contributed({ model: model.id, prompt: stripComments(useCreate.getState().prompt).trim(), ...settingsPart(settings, model, kept) }, model);
     return batchLimit(model, recipe);
   });
-  const size = fitsBatch(requested, count, limit) ? requested : 1;
-  return { size, count, total: (!mode && variants) || count * size, limit, maxCount: Math.floor(MAX_PICTURES / size) };
+  const automatic = requested === "auto" && limit > 1;
+  const size = requested !== "auto" && fitsBatch(requested, count, limit) ? requested : 1;
+  return { size, count, automatic, total: (!mode && variants) || count * size, limit, maxCount: Math.floor(MAX_PICTURES / size) };
 }

@@ -4,6 +4,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, it, vi } from "vitest";
 import AboutBlocks from "../src/components/shell/AboutBlocks";
+import { useStore } from "../src/store";
 import TopBar from "../src/components/shell/TopBar";
 import en from "../src/locales/en.json";
 
@@ -46,6 +47,42 @@ afterEach(() => {
   host?.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("keeps the live phase, counter slots and ETA column mounted through batch changes and background loading", async () => {
+  const { frame } = await renderVersion("1.0.0");
+  const before = useStore.getState();
+  const update = (index: number, step: number, left: string | null) => act(() => {
+    const said = `Creating · Batch ${index}/12 × 4`;
+    useStore.getState().setLive({ said, text: `${said} · step ${step} of 16`, left, pct: 12 });
+  });
+  try {
+    update(9, 9, null);
+    const button = frame.querySelector(".header-status")!;
+    const phase = button.querySelector(".header-phase");
+    const counters = [...button.querySelectorAll(".header-counter")];
+    const timer = button.querySelector('[role="timer"]');
+    expect(button.classList.contains("tabnum")).toBe(true);
+    expect(counters.map(element => element.textContent)).toEqual(["9", "12", "4", "9", "16"]);
+    expect(timer?.textContent).toBe("");
+    expect(button.querySelector(".animate-spin")).toBeNull();
+    act(() => useStore.getState().setProgress("download", "loading", 5));
+    update(9, 10, "~15 s left");
+    expect(button.querySelector(".header-phase")).toBe(phase);
+    expect(button.querySelector('[role="timer"]')).toBe(timer);
+    expect(timer?.textContent).toBe("~15 s left");
+    expect(timer?.getAttribute("aria-live")).toBe("off");
+    expect(button.getAttribute("aria-label")).toContain("step 10 of 16 · ~15 s left");
+    expect(counters[3].textContent).toBe("10");
+    update(10, 0, null);
+    expect(counters[0].textContent).toBe("10");
+    expect(counters[3].textContent).toBe("0");
+    expect(button.querySelector('[role="timer"]')).toBe(timer);
+    expect(timer?.textContent).toBe("");
+    expect(frame.querySelector('[role="status"]')?.textContent).toBe("Creating · Batch 10/12 × 4");
+  } finally {
+    act(() => useStore.setState({ live: before.live, progress: before.progress }));
+  }
 });
 
 it("shows the same release version from app metadata in the Frame and About", async () => {

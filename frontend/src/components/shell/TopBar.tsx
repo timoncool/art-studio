@@ -1,6 +1,6 @@
 import { lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Bot, ChevronDown, HelpCircle, Keyboard, Loader2, Mic, MoreVertical, ScrollText, Search, Settings, Sparkles, X, type LucideIcon } from "lucide-react";
+import { Bot, ChevronDown, HelpCircle, Keyboard, Mic, MoreVertical, ScrollText, Search, Settings, Sparkles, X, type LucideIcon } from "lucide-react";
 import { SWATCHES, pickSwatch, setAccent } from "../../lib/accent";
 import { useFrame } from "../../lib/frame";
 import { COMPACT_BELOW, headerLevel, inMenu, placeOf, type HeaderItem } from "../../lib/headerLevels";
@@ -205,6 +205,14 @@ function SettingsLayer({ target, request, opener, overNews, getFocusIntent, onCl
   );
 }
 
+// Keep each counter on the same grid as the number of digits increases.
+// Only the visual line gets padding; the journal and accessible name stay plain.
+function StableCounters({ text }: { text: string }) {
+  return text.split(/(\d+)/).map((part, i) => i % 2
+    ? <span key={i} className="header-counter">{part}</span>
+    : part);
+}
+
 // The status line in the header: the app's current action, expanding on click into the full journal.
 function StatusBar({ narrow }: { narrow: boolean }) {
   const { t } = useTranslation();
@@ -253,27 +261,28 @@ function StatusBar({ narrow }: { narrow: boolean }) {
   const eta = (() => {
     const left = progress.eta;
     if (left == null) return "";
-    return ` · ${t("status.eta", { time: left >= 3600 ? `${Math.floor(left / 3600)}:${String(Math.floor((left % 3600) / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })}`;
+    return `${t("status.eta", { time: left >= 3600 ? `${Math.floor(left / 3600)}:${String(Math.floor((left % 3600) / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })}`;
   })();
-  const busyText = working || !live ? `${progress.msg || stageText}${progress.pct != null ? ` · ${progress.pct}%` : ""}${eta}` : live.text;
-  const counted = !working && live ? live.left : null;
+  const busyText = live?.text ?? `${progress.msg || stageText}${progress.pct != null ? ` · ${progress.pct}%` : ""}`;
+  const counted = live ? live.left : working ? eta : null;
   // a finished step stays in the bar for a moment; an error stays until the log is opened
   const errored = !busy && last?.kind === "error" && last.t > seen;
   const recent = !!last && (errored || now - last.t < 10_000);
   const text = busy ? busyText : (recent && last ? words(last) : t(firstRun ? "status.setupNeeded" : "status.idle"));
+  const description = [t("status.log") + ": " + text, counted].filter(Boolean).join(" · ");
   const fmt = (ms: number) => new Date(ms).toLocaleTimeString();
   return (
     <div className={`flex flex-1 justify-center ${narrow ? "min-w-12" : "relative min-w-10 px-1 md:px-3"}`}>
-      <span className="sr-only" role="status" aria-live="polite">{live && !working ? live.said : text}</span>
-      <button onClick={() => { setOpen((o) => !o); look(); }} title={t("status.log")} aria-label={`${t("status.log")}: ${text}`} aria-expanded={open}
-        className="inline-flex min-h-6 min-w-6 items-center justify-center gap-2 max-w-full px-2 py-1 rounded-md text-[12px] text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)] transition-colors">
-        {busy
-          ? (counted
-            ? <span role="timer" className="mono tabnum text-[11px] text-[var(--color-accent)] shrink-0">{counted}</span>
-            : <Loader2 size={13} className="animate-spin text-[var(--color-accent)] shrink-0" />)
-          : <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${errored ? "bg-[var(--color-warn)]" : "bg-[var(--color-accent)]"}`} />}
-        {!narrow && <span className="min-w-0 truncate">{text}</span>}
-        {activities.length > 0 && <ChevronDown size={13} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />}
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{live?.said ?? text}</span>
+      <button onClick={() => { setOpen((o) => !o); look(); }} title={busy ? description : t("status.log")} aria-label={description} aria-expanded={open}
+        className="header-status tabnum inline-flex min-h-6 min-w-6 items-center justify-center gap-2 max-w-full px-2 py-1 rounded-md text-[12px] text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)]"
+        data-busy={busy} data-narrow={narrow}>
+        <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full shrink-0 ${errored ? "bg-[var(--color-warn)]" : "bg-[var(--color-accent)]"}`} />
+        {!narrow && <span className="header-phase min-w-0 truncate text-start">{busy ? <StableCounters text={text} /> : text}</span>}
+        {busy && <span role="timer" aria-live="off" className="header-eta mono truncate text-[11px] text-[var(--color-accent)]">
+          {counted && <StableCounters text={counted} />}
+        </span>}
+        <ChevronDown size={13} aria-hidden="true" className={`shrink-0 ${activities.length ? "" : "invisible"} ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <>

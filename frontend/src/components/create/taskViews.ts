@@ -54,7 +54,8 @@ export function applied(unit: UnitView, event: ArtJobEvent, now: number = Date.n
         steps: event.steps ?? unit.steps, pct: Math.max(unit.pct, event.pct ?? 0), frame: Math.max(unit.frame, event.preview ?? 0),
         ...paceAfter(unit, event.step ?? unit.step, now),
         startedAt: unit.startedAt ?? now, stageAt: stage === unit.stage && unit.stageAt != null ? unit.stageAt : now,
-        eta: event.eta_s ?? null, etaAt: now,
+        // Preview-only updates don't invalidate the previous reading or reset its clock.
+        ...(event.eta_s === undefined && stage === unit.stage ? {} : { eta: event.eta_s ?? null, etaAt: now }),
       };
     }
     case "done": {

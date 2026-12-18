@@ -4,12 +4,14 @@ import { pageZoom, UI_SCALE_EVENT } from "../../lib/uiScale";
 
 export default function PanelResize({ left, floating, label }: { left: boolean; floating: boolean; label: string }) {
   const grip = useRef<HTMLDivElement>(null);
+  const vertical = useRef<HTMLDivElement>(null);
   const key = "art:panel:" + (left ? "gallery" : "settings") + (floating ? ":float" : ":dock");
   const rightEdge = left || floating;
   const min = left ? 190 : 284;
   useEffect(() => {
     const handle = grip.current!;
     const panel = handle.parentElement!;
+    const bottom = vertical.current;
     const peer = panel.parentElement?.querySelector<HTMLElement>(left ? ".cr-panel" : ".cr-strip");
     const width = (px: number) => {
       const zoom = pageZoom();
@@ -24,7 +26,10 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
     };
     const height = (px: number) => {
       const room = (window.innerHeight - panel.getBoundingClientRect().top) / pageZoom() - 4;
-      panel.style.setProperty("--panel-h", Math.max(180, Math.min(room, Math.round(px))) + "px");
+      const value = Math.max(180, Math.min(room, Math.round(px)));
+      panel.style.setProperty("--panel-h", value + "px");
+      bottom?.setAttribute("aria-valuenow", String(Math.round(value)));
+      bottom?.setAttribute("aria-valuemax", String(Math.max(180, Math.round(room))));
     };
     const restore = () => {
       const w = Number(localStorage.getItem(key));
@@ -32,6 +37,7 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
       if (Number.isFinite(w) && w > 0) width(w);
       else handle.setAttribute("aria-valuenow", String(panel.offsetWidth));
       if (floating && Number.isFinite(h) && h > 0) height(h);
+      else bottom?.setAttribute("aria-valuenow", String(panel.offsetHeight));
     };
     const save = () => {
       localStorage.setItem(key, String(panel.offsetWidth));
@@ -46,7 +52,16 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
         panel.offsetWidth + (event.key === "ArrowRight" === rightEdge ? 16 : -16));
       save();
     };
+    const keyboardHeight = (event: KeyboardEvent) => {
+      if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      height(event.key === "Home" ? 180 : event.key === "End" ? window.innerHeight / pageZoom() :
+        panel.offsetHeight + (event.key === "ArrowDown" ? 16 : -16));
+      localStorage.setItem(key + ":h", String(panel.offsetHeight));
+    };
     restore();
+    bottom?.addEventListener("keydown", keyboardHeight);
     handle.addEventListener("keydown", keyboard);
     window.addEventListener("resize", restore);
     window.addEventListener(UI_SCALE_EVENT, restore);
@@ -71,6 +86,7 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
     return () => {
       instance.unset();
       handle.removeEventListener("keydown", keyboard);
+      bottom?.removeEventListener("keydown", keyboardHeight);
       window.removeEventListener("resize", restore);
       window.removeEventListener(UI_SCALE_EVENT, restore);
       peerChanges.disconnect();
@@ -83,6 +99,6 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
   return <>
     <div ref={grip} role="separator" aria-label={label} aria-orientation="vertical" aria-valuemin={min}
       tabIndex={0} className={"cr-width " + (rightEdge ? "right" : "left")} />
-    {floating && <div className="cr-height" />}
+    {floating && <div ref={vertical} role="separator" aria-label={label} aria-orientation="horizontal" aria-valuemin={180} tabIndex={0} className="cr-height" />}
   </>;
 }

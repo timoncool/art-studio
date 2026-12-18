@@ -1,4 +1,5 @@
 import { BASE, WINDOW_ID } from "./api";
+import { jobFollower, type JobRow } from "./jobFollower";
 import type { UpscaleRequest } from "../components/upscale/upscaleState";
 import type { TimingStep } from "./runPeak";
 import type { GridOrder, GridPlan, GridSummary, GridView } from "./grids";
@@ -67,7 +68,7 @@ export type LoraRef = { asset: string; weight?: number };
 export type Recipe = {
   model: string; operation?: Operation; prompt?: string; negative?: string;
   width?: number; height?: number; steps?: number; seed?: number; count?: number;
-  batch_count?: number; batch_size?: number; seed_mode?: "random" | "up" | "locked";
+  auto_batch?: boolean; batch_count?: number; batch_size?: number; seed_mode?: "random" | "up" | "locked";
   guidance?: number; sampler?: string; scheduler?: string;
   source?: { work?: string; input?: string; of?: string; strength?: number }; mask?: PictureRef;
   upscale?: { factor: number }; extend?: Sides;
@@ -101,7 +102,11 @@ export type MemoryProblem = {
 };
 /** A known cause from the symptom guide, in the window's language. */
 export type Symptom = { code: string; text: string };
-export type Planned = { memory?: { native_placement?: boolean }; recipe: Recipe; plan: Plan; problems: MemoryProblem[]; time_source: "measured" | "measured_other_start" | "engine" | "journal" | "unknown"; time_stale: boolean };
+export type AutoBatch = {
+  reason: "selected" | "manual" | "single" | "unsupported" | "different_prompts" | "no_measurements" | "memory" | "no_gain";
+  batch_count: number; batch_size: number; single_ms?: number; batch_ms?: number; peak_vram_bytes?: number;
+};
+export type Planned = { auto_batch?: AutoBatch; memory?: { native_placement?: boolean }; recipe: Recipe; plan: Plan; problems: MemoryProblem[]; time_source: "measured" | "measured_other_start" | "engine" | "journal" | "unknown"; time_stale: boolean };
 /** The memory rules of the settings as the service reads them. */
 export type MemoryRules = { mode: "auto" | "ram" | "disk"; reserve_bytes: number; limit_bytes: number | null; idle: number | null; pin: boolean; weights: "quant" | "full" };
 export type MemoryCard = { index: number; name: string; total_bytes: number; free_bytes: number; shared: boolean; live: boolean; counted_total_bytes: number; counted_free_bytes: number };
@@ -130,7 +135,7 @@ export type Asset = {
 };
 export type Unit = { index: number; job_id: string; seed: number; seeds?: number[]; works?: string[] };
 /** `history_error`: the prompt history could not keep the prompt; the pictures are made anyway. */
-export type Task = { id: string; batch_count?: number; batch_size?: number; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
+export type Task = { id: string; auto_batch?: AutoBatch; batch_count?: number; batch_size?: number; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
   id: string; created_at: number; width: number; height: number; prompt: string; operation: string;
   model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean; kept?: boolean;
@@ -339,9 +344,9 @@ export const art = {
     call<{ favorite: boolean; disliked: boolean; kept?: boolean }>(`/works/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(marks) }),
   cancelJob: (jobId: string) => post<unknown>(`/jobs/${encodeURIComponent(jobId)}/cancel`, {}),
   queueTasks: () => call<{ tasks: QueueTask[]; queue: QueueState }>("/tasks"),
-  queueTask: async (id: string): Promise<QueueTask | null> => {
+  queueTask: async (id: string, signal?: AbortSignal): Promise<QueueTask | null> => {
     try {
-      const task = await call<QueueTask>(`/tasks/${encodeURIComponent(id)}`);
+      const task = await call<QueueTask>(`/tasks/${encodeURIComponent(id)}`, signal ? { ...POLLED, signal } : {});
       if (!task || task.id !== id || !QUEUE_TASK_STATUSES.includes(task.status) || !Array.isArray(task.units) || task.units.some((unit) => !unit)) {
         throw new ArtError("invalid_task_response", "", {});
       }
@@ -479,15 +484,11 @@ function validStyleRanges(ranges: unknown, text: string): boolean {
 export type VariantList = { total: number; capped: boolean; variants: { n: number; prompt: string; negative?: string }[]; negative_dropped?: string[] };
 
 /** Follows a job's events until it ends. Returns the function that stops following. */
-export function followJob(jobId: string, on: (event: ArtJobEvent) => void): () => void {
-  const source = new EventSource(`${BASE}/jobs/${encodeURIComponent(jobId)}/events`);
-  source.onmessage = (message) => {
-    const event = JSON.parse(message.data as string) as ArtJobEvent;
-    on(event);
-    if (event.type === "done" || event.type === "error" || event.type === "cancelled") source.close();
-  };
-  return () => source.close();
-}
+export const followJob = jobFollower(
+  id => new EventSource(`${BASE}/jobs/${encodeURIComponent(id)}/events`),
+  signal => call<{ jobs: JobRow[] }>("/jobs", { ...POLLED, signal, cache: "no-store" }).then(response => response.jobs),
+  (id, signal) => art.queueTask(id, signal),
+);
 
 
 /** What the engines hold: whether a run is going and the model kept in memory, with the card memory the engine says it takes. */

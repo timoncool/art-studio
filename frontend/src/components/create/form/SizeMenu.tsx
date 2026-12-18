@@ -6,8 +6,9 @@ import Hint from "../../Hint";
 import { useCreate } from "../createStore";
 import { chooseAspect, chooseFamilySize, fixSize, resetSize, swapSides, toggleSizeLock } from "./actions";
 import AspectTrack from "./AspectTrack";
+import { SizePicker } from "./QuickSettings";
 import { useKept } from "./kept";
-import { accepts, canonicalSizes, familySizePresets, MAX_OWN_ASPECTS, nearest, reduced, reproportioned, sizeNow, typedSide, type OwnAspectProblem } from "./size";
+import { accepts, canonicalSizes, familySizePresets, MAX_OWN_ASPECTS, nearest, reduced, reproportioned, sideRange, sizeNow, typedSide, type OwnAspectProblem } from "./size";
 
 const ASPECT_NAMES = { "1:1": "square", "4:3": "classic", "3:4": "classicTall", "3:2": "photo", "2:3": "photoTall", "16:9": "wide", "9:16": "tall" } as const;
 const PROBLEM_KEYS = { name: "create.form.ownNoName", ratio: "create.form.ownBadRatio", limit: "create.form.ownLimit", taken: "create.form.ownTaken" } as const satisfies Record<OwnAspectProblem, string>;
@@ -23,13 +24,27 @@ function ExactSize({ model, size, lock, draft, setDraft, commit }: {
   commit: () => void;
 }) {
   const { t } = useTranslation();
+  const { min, max, step } = sideRange(model.size);
   const side = (which: keyof Size, label: string) => (
     <input
-      className="cr-input cr-num mono" inputMode="numeric" aria-label={label} title={label}
+      className="cr-input cr-num mono" type="number" inputMode="numeric" min={min} max={max} step={step}
+      aria-label={label} title={t("create.form.sideRange", { label, min, max, step })}
+      aria-invalid={!accepts(model.size, size)}
       value={draft?.side === which ? draft.text : String(size[which])}
-      onChange={(event) => setDraft({ side: which, text: event.target.value.replace(/\D/g, "").slice(0, 5) })}
+      onChange={(event) => {
+        const text = event.target.value;
+        if (/^\d{0,5}$/.test(text)) setDraft({ side: which, text });
+      }}
       onBlur={commit}
-      onKeyDown={(event) => { if (event.key === "Enter") commit(); }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          commit();
+        } else if (event.key === "Escape" && draft) {
+          event.stopPropagation();
+          setDraft(null);
+        }
+      }}
     />
   );
   const fixed = accepts(model.size, size) ? null : nearest(model.size, size);
@@ -40,6 +55,7 @@ function ExactSize({ model, size, lock, draft, setDraft, commit }: {
         {side("width", t("create.form.width"))}
         <span className="cr-muted">×</span>
         {side("height", t("create.form.height"))}
+        <SizePicker model={model} />
         <button type="button" className="cr-icon cr-icon-s" title={lockLabel} aria-label={lockLabel} aria-pressed={lock} onClick={toggleSizeLock}>{lock ? <Lock size={15} /> : <LockOpen size={15} />}</button>
         <button type="button" className="cr-icon cr-icon-s" title={t("create.form.swap")} aria-label={t("create.form.swap")} onClick={swapSides}><ArrowLeftRight size={15} /></button>
       </div>
@@ -140,7 +156,7 @@ export default function SizeMenu({ model, open = true, toggle }: { model: ModelC
         <AspectTrack model={model} />
         <button type="button" className="cr-icon cr-icon-s" title={t("create.form.sizeReset.model")} aria-label={t("create.form.sizeReset.model")} onClick={() => resetSize("model")}><RotateCcw size={15} /></button>
       </div>
-      {(open || !accepts(model.size, size)) && <ExactSize model={model} size={size} lock={lock} draft={draft} setDraft={setDraft} commit={commitDraft} />}
+      <ExactSize model={model} size={size} lock={lock} draft={draft} setDraft={setDraft} commit={commitDraft} />
       {open && <div className="cr-size-menu">
       {presets.length > 0 && <div>
         <div className="cr-label">{t("create.form.recommendedSize")}</div>

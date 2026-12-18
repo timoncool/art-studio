@@ -15,7 +15,7 @@ export default function LaunchWatch() {
   const status = headerStatus(tasks, now);
   const words = status?.words.map((part) => t(part.key, part.values ?? {})) ?? [];
   const text = words.join(" · ");
-  const said = words.slice(0, 2).join(" · ");
+  const said = words.filter((_, index) => status?.words[index]?.key !== "create.launch.stepOfLong").slice(0, 2).join(" · ");
   const left = status?.left ? t(status.left.key, status.left.values ?? {}) : null;
   const pct = status?.pct ?? null;
   useEffect(() => {

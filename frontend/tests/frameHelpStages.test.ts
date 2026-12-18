@@ -261,6 +261,116 @@ describe("the service connection in the shell", () => {
     }
   });
 
+  it("drops the pre-sleep miss and ignores the cancelled probe when the window returns", async () => {
+    await mount();
+    vi.useFakeTimers();
+    await toStage("ready");
+    let rejectStale!: (error: TypeError) => void;
+    health.mockRejectedValueOnce(miss)
+      .mockReturnValueOnce(new Promise((_, reject) => { rejectStale = reject; }))
+      .mockRejectedValueOnce(miss).mockResolvedValueOnce(new Response());
+    await advance(2 * WATCH_EVERY_MS);
+    const stale = health.mock.lastCall?.[0]?.signal;
+    const hidden = vi.spyOn(document, "hidden", "get");
+    try {
+      hidden.mockReturnValue(true);
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(stale?.aborted).toBe(true);
+      await advance(125_000);
+      expect(health).toHaveBeenCalledTimes(2);
+      hidden.mockReturnValue(false);
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("pageshow"));
+        rejectStale(miss);
+      });
+      expect(health).toHaveBeenCalledTimes(3);
+      expect(banners()).toHaveLength(0);
+      await advance(WATCH_EVERY_MS);
+      expect(health).toHaveBeenCalledTimes(4);
+      expect(banners()).toHaveLength(0);
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+
+  it("revalidates an overdue timeout after sleep without visibility events", async () => {
+    await mount();
+    vi.useFakeTimers();
+    await toStage("ready");
+    health.mockRejectedValueOnce(miss).mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(new Response());
+    await advance(2 * WATCH_EVERY_MS);
+    vi.setSystemTime(Date.now() + 125_000);
+    await advance(2 * WATCH_EVERY_MS + 1);
+    expect(health).toHaveBeenCalledTimes(3);
+    expect(banners()).toHaveLength(0);
+  });
+
+  it("allows a slow confirmation, but two unanswered probes still report a real outage", async () => {
+    await mount();
+    vi.useFakeTimers();
+    await toStage("ready");
+    let resolveSlow!: (response: Response) => void;
+    health.mockRejectedValueOnce(miss)
+      .mockReturnValueOnce(new Promise((resolve) => { resolveSlow = resolve; }));
+    await advance(3 * WATCH_EVERY_MS + 1);
+    expect(health).toHaveBeenCalledTimes(2);
+    expect(banners()).toHaveLength(0);
+    await act(async () => { resolveSlow(new Response()); });
+    await advance(3 * WATCH_EVERY_MS - 1);
+    expect(banners()).toHaveLength(0);
+    await advance(2);
+    expect(banners()).toHaveLength(1);
+    expect(health).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not reopen a background alert before a fresh answer, ignoring stale retry success", async () => {
+    await mount();
+    vi.useFakeTimers();
+    await toStage("ready");
+    let answerStale!: (response: Response) => void;
+    let answerFresh!: (response: Response) => void;
+    health.mockRejectedValueOnce(miss).mockRejectedValueOnce(miss)
+      .mockReturnValueOnce(new Promise((resolve) => { answerStale = resolve; }))
+      .mockReturnValueOnce(new Promise((resolve) => { answerFresh = resolve; }))
+      .mockResolvedValueOnce(new Response());
+    await advance(2 * WATCH_EVERY_MS);
+    expect(banners()).toHaveLength(1);
+    await advance(2000);
+    const stale = health.mock.lastCall?.[0]?.signal;
+    act(() => { window.dispatchEvent(new Event("pagehide")); });
+    expect(stale?.aborted).toBe(true);
+    expect(banners()).toHaveLength(0);
+    await advance(125_000);
+    expect(health).toHaveBeenCalledTimes(3);
+    act(() => { window.dispatchEvent(new Event("pageshow")); });
+    await act(async () => { answerStale(new Response()); });
+    expect(health).toHaveBeenCalledTimes(4);
+    expect(banners()).toHaveLength(0);
+    await act(async () => { answerFresh(new Response()); });
+    await advance(WATCH_EVERY_MS);
+    expect(health).toHaveBeenCalledTimes(5);
+    expect(banners()).toHaveLength(0);
+  });
+
+  it("requires fresh failures to show a previous alert again on resume", async () => {
+    await mount();
+    vi.useFakeTimers();
+    await toStage("ready");
+    health.mockRejectedValue(miss);
+    await advance(2 * WATCH_EVERY_MS);
+    expect(banners()).toHaveLength(1);
+    act(() => { window.dispatchEvent(new Event("pagehide")); });
+    await advance(124_000);
+    await act(async () => { window.dispatchEvent(new Event("pageshow")); });
+    expect(health).toHaveBeenCalledTimes(3);
+    expect(banners()).toHaveLength(0);
+    await advance(2000);
+    expect(health).toHaveBeenCalledTimes(4);
+    expect(banners()).toHaveLength(1);
+  });
+
   it("aborts the old watcher and ignores a late failure when setup turns ready", async () => {
     await mount();
     vi.useFakeTimers();

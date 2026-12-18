@@ -1,5 +1,8 @@
 {
   "batching": {
+    "sending": "正在加入队列…",
+    "pictures": "图片总数",
+    "autoHint": "选择图片总数。自动模式根据速度和显存实测数据确定每批大小。没有实测数据时逐张生成。",
     "enabled": "每批最多同时生成 {{limit}} 张，整个系列最多生成 {{total}} 张。",
     "progress": "批次 {{index}}/{{count}} × {{size}}",
     "count": "批次数",
@@ -1281,6 +1284,7 @@
       "width": "宽度（像素）",
       "height": "高度（像素）",
       "swap": "交换宽高",
+      "sideRange": "{{label}}: {{min}}–{{max}} px · 步长 {{step}}",
       "sizeRefused": "模型不接受 {{width}} × {{height}}：每条边须为 {{multiple}} 的倍数，并在其限制之内。",
       "sizeFix": "修正为 {{width}} × {{height}}",
       "sizeMultiple": "每条边为 {{multiple}} 的倍数，范围 {{min}} 至 {{max}}。",

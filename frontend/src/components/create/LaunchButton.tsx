@@ -157,11 +157,11 @@ export function MainButton({ launch, formula }: { launch: Launch; formula?: { te
       count: launch.stops.length,
     });
   }
-  const [shown, swapping] = useSwap(label);
+  const [shown, swapping] = useSwap(formula ? "" : label);
   const off = launch.stops.length > 0;
   const button = (
     <button
-      type="button" className={`cr-main gap-2${off ? " off" : ""}`} disabled={submitting} aria-label={time ? `${launch.name} · ${time}` : launch.name}
+      type="button" className={`cr-main gap-2${off ? " off" : ""}`} disabled={submitting} aria-busy={submitting} aria-label={submitting ? t("batching.sending") : time ? `${launch.name} · ${time}` : launch.name}
       aria-describedby={formula?.id} aria-expanded={off ? launch.listOpen : undefined} onClick={(event) => launch.go({ ahead: event.shiftKey })}
     >
       {formula ? <ArrowUp className="cr-send" size={21} aria-hidden="true" />
@@ -172,7 +172,7 @@ export function MainButton({ launch, formula }: { launch: Launch; formula?: { te
     <span className="cr-split">
       {time && <span className="sr-only" role="timer">{time}</span>}
       {formula ? (
-        <Tip text={formula.text} className="inline-flex [@media(max-width:600px)]:min-w-0 [@media(max-width:600px)]:flex-1">
+        <Tip text={submitting ? t("batching.sending") : formula.text} className="inline-flex [@media(max-width:600px)]:min-w-0 [@media(max-width:600px)]:flex-1">
           {button}
         </Tip>
       ) : button}

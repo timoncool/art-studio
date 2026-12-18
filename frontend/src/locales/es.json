@@ -1,5 +1,8 @@
 {
   "batching": {
+    "sending": "Añadiendo a la cola…",
+    "pictures": "Imágenes",
+    "autoHint": "Elige el número total de imágenes. El modo automático ajusta el lote según las mediciones de velocidad y memoria. Sin mediciones, genera una a la vez.",
     "enabled": "Hasta {{limit}} imágenes a la vez y {{total}} por serie.",
     "progress": "Lote {{index}}/{{count}} × {{size}}",
     "count": "Número de lotes",
@@ -1295,6 +1298,7 @@
       "width": "Ancho, píxeles",
       "height": "Alto, píxeles",
       "swap": "Intercambiar los lados",
+      "sideRange": "{{label}}: {{min}}–{{max}} px · paso {{step}}",
       "sizeRefused": "El modelo no admite {{width}} × {{height}}: cada lado es múltiplo de {{multiple}} y está dentro de sus límites.",
       "sizeFix": "Corregir a {{width}} × {{height}}",
       "sizeMultiple": "Cada lado es múltiplo de {{multiple}}, de {{min}} a {{max}}.",

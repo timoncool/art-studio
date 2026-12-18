@@ -42,11 +42,28 @@ export function accepts(rule: SizeRule, size: Size): boolean {
     && (rule.max_pixels === 0 || size.width * size.height <= rule.max_pixels);
 }
 
+export function sideRange(rule: SizeRule) {
+  const step = Math.max(1, rule.multiple);
+  const min = Math.max(1, Math.ceil(rule.min_side / step)) * step;
+  return { step, min, max: Math.floor(rule.max_side / step) * step };
+}
+
+/** Small-side shortcuts retain the current orientation, including non-square canvases. */
+export function smallSizes(rule: SizeRule, aspect: string): Size[] {
+  const pair = ratioOf(aspect);
+  if (!pair) return [];
+  const { min, step } = sideRange(rule);
+  const [width, height] = pair;
+  const shortest = Math.min(width, height);
+  return [...new Set([min, 256, 384, 512])].map(side => ({
+    width: Math.round(width / shortest * side / step) * step,
+    height: Math.round(height / shortest * side / step) * step,
+  })).filter(size => accepts(rule, size));
+}
+
 /** The nearest size the rule accepts, as the service corrects it (`SizeRule::nearest`). */
 export function nearest(rule: SizeRule, size: Size): Size {
-  const multiple = Math.max(1, rule.multiple);
-  const low = Math.max(rule.min_side, multiple);
-  const high = Math.max(rule.max_side, multiple);
+  const { step: multiple, min: low, max: high } = sideRange(rule);
   const snap = (side: number) => Math.min(high, Math.max(low, Math.max(1, Math.round(side / multiple)) * multiple));
   let width = Math.max(1, size.width);
   let height = Math.max(1, size.height);
@@ -57,7 +74,7 @@ export function nearest(rule: SizeRule, size: Size): Size {
   }
   width = snap(width);
   height = snap(height);
-  while (rule.max_pixels > 0 && width * height > rule.max_pixels && (width > multiple || height > multiple)) {
+  while (rule.max_pixels > 0 && width * height > rule.max_pixels && (width > low || height > low)) {
     if (width >= height) width -= multiple;
     else height -= multiple;
   }

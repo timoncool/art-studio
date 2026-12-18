@@ -35,6 +35,7 @@ it.each([true, false])("restores independent docked and floating widths and resp
   vi.spyOn(host, "clientWidth", "get").mockReturnValue(1120);
   vi.spyOn(peer, "offsetWidth", "get").mockReturnValue(300);
   vi.spyOn(panel, "offsetWidth", "get").mockImplementation(width);
+  vi.spyOn(panel, "offsetHeight", "get").mockImplementation(() => parseFloat(panel.style.getPropertyValue("--panel-h")) || 200);
   try {
     render(false);
     const key = (key: string) => act(() => {
@@ -50,6 +51,11 @@ it.each([true, false])("restores independent docked and floating widths and resp
     render(true);
     expect(width()).toBe(400);
     expect(panel.style.getPropertyValue("--panel-h")).toBe("320px");
+    const bottom = panel.querySelector('[role="separator"][aria-orientation="horizontal"]')!;
+    act(() => { bottom.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(bottom.getAttribute("aria-valuenow")).toBe("336");
+    expect(localStorage.getItem(float + ":h")).toBe("336");
+    expect(localStorage.getItem(float)).toBe("400");
     document.documentElement.style.zoom = "2";
     localStorage.setItem(float, "720");
     act(() => { window.dispatchEvent(new Event(UI_SCALE_EVENT)); });

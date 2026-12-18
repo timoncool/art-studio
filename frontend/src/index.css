@@ -71,6 +71,17 @@ body::after {
 .mono, time { font-family: var(--font-mono); font-feature-settings: "tnum"; }
 .tabnum { font-variant-numeric: tabular-nums; }
 
+/* The activity button has a stable start, even while the memory chip loads.
+   Keep an empty ETA track between readings. No spin, pulse or text transition. */
+.header-status[data-busy=true] {
+  display:grid; width:100%; grid-template-columns:6px minmax(0,1fr) min(34%,12em) 13px;
+  justify-content:start; overflow:hidden;
+}
+.header-status[data-busy=true][data-narrow=true] { grid-template-columns:6px minmax(0,1fr) 13px; }
+.header-status .header-eta { text-align:end; }
+.header-status .header-counter { display:inline-block; min-width:2ch; text-align:end; }
+
+
 @keyframes indet { 0% { transform: translateX(-130%); } 100% { transform: translateX(430%); } }
 .anim-indeterminate { animation: indet 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
 @media (prefers-reduced-motion: reduce) { .anim-indeterminate { animation: none; width: 100% !important; opacity: 0.5; } }

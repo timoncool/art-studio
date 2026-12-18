@@ -1,5 +1,8 @@
 {
   "batching": {
+    "sending": "Adding to the queue…",
+    "pictures": "Pictures",
+    "autoHint": "Choose the total number of pictures. Auto uses measured speed and memory to choose the batch size. Without measurements it runs one at a time.",
     "enabled": "Up to {{limit}} pictures at once and {{total}} per series.",
     "progress": "Batch {{index}}/{{count}} × {{size}}",
     "count": "Batch count",
@@ -1288,6 +1291,7 @@
       "width": "Width, pixels",
       "height": "Height, pixels",
       "swap": "Swap the sides",
+      "sideRange": "{{label}}: {{min}}–{{max}} px · step {{step}}",
       "sizeRefused": "The model does not take {{width}} × {{height}}: each side is a multiple of {{multiple}}, within its limits.",
       "sizeFix": "Fix to {{width}} × {{height}}",
       "sizeMultiple": "Each side is a multiple of {{multiple}}, from {{min}} to {{max}}.",
