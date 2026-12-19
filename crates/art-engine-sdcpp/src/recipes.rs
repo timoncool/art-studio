@@ -24,6 +24,8 @@ pub(crate) struct Recipe {
     pub context: Context,
     #[serde(default)]
     pub disabled_features: Vec<String>,
+    #[serde(default)]
+    pub features: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -223,7 +225,15 @@ fn family_of(recipe: &Recipe, checked: &Verified) -> Family {
         // sdcpp-c-1 maps only one prompt and one inpaint mask.
         max_region_conditions: 0,
         lora: checked.lora,
-        references: checked.references,
+        // 4.6 explicitly declares ref_images in its signed recipe. The adapter
+        // supplies one image through that option, not through an inpaint mask.
+        references: if recipe.disabled("ref_images") {
+            0
+        } else if recipe.id == "ideogram4-6" && recipe.features.iter().any(|f| f == "ref_images") {
+            checked.references.max(1)
+        } else {
+            checked.references
+        },
         edit_by_words: checked.edit_by_words,
         // sdcpp-c-1 has no verified exact RGB edit input; reference images do not provide it.
         exact_colour: false,
@@ -294,6 +304,16 @@ mod tests {
     fn ideogram_46_recipe_is_distilled_and_does_not_require_the_40_unconditional_model() {
         let recipe: Recipe = serde_json::from_str(include_str!("../recipes/ideogram4-6.json")).unwrap();
         assert_eq!(recipe.id, "ideogram4-6");
+        let mut spec = recipe.clone();
+        assert_eq!(family_of(&spec, &Verified::default()).caps.references, 1);
+        spec.disabled_features.push("ref_images".into());
+        assert_eq!(family_of(&spec, &Verified::default()).caps.references, 0);
+        spec.disabled_features.clear();
+        spec.id = "ideogram4".into();
+        assert_eq!(family_of(&spec, &Verified::default()).caps.references, 0);
+        spec.id = recipe.id.clone();
+        spec.features.clear();
+        assert_eq!(family_of(&spec, &Verified::default()).caps.references, 0);
         assert_eq!(recipe.defaults.steps, Some(12));
         assert_eq!(recipe.defaults.cfg_scale, Some(1.0));
         assert_eq!(recipe.defaults.scheduler.as_deref(), Some("logit_normal"));

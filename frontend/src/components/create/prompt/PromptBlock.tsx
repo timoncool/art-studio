@@ -21,6 +21,7 @@ import FrameCard from "./FrameCard";
 import GuidePanel from "./GuidePanel";
 import HistoryPanel from "./HistoryPanel";
 import Popover from "./Popover";
+import Zones from "./IdeogramZones";
 import PromptField, { PromptBudget } from "./PromptField";
 import { usePromptUi } from "./promptUi";
 import { usePromptHistory } from "../../projects/historyStore";
@@ -229,6 +230,8 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   if (mode) return <PromptField boxRef={boxRef} value={value} onChange={changePrompt} placeholder={placeholder} wildcards={wildcards.names} />;
   const tools = (
       <div className="pf-bar">
+        {(model?.family === "ideogram4" || model?.family === "ideogram4-6") &&
+          <Zones model={model} value={value} apply={replaceAll} />}
         {toolSlot ? (
           <Tip text={t(view === "text" ? "create.prompt.viewFrame" : "create.prompt.viewText")}>
             <button type="button" className={`cr-icon${view === "frame" ? " on" : ""}`} aria-pressed={view === "frame"}

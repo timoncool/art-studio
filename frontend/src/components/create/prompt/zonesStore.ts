@@ -1,0 +1,62 @@
+import { create } from "zustand";
+import { art, type ModelCard } from "../../../lib/art";
+import { useCreate } from "../createStore";
+import { accepts } from "../form/size";
+import { nearestAspect } from "../sections/references/logic";
+
+export const isIdeogramFamily = (family: string | undefined): boolean =>
+  family === "ideogram4" || family === "ideogram4-6";
+
+/** An installed Ideogram model: the one already chosen, else 4.6 (it takes a reference photo), else 4.0. */
+export function ideogramModelFor(models: ModelCard[], currentId: string | null): ModelCard | undefined {
+  const ready = models.filter((card) => isIdeogramFamily(card.family) && !card.unavailable);
+  if (ready.length === 0) return undefined;
+  return ready.find((card) => card.id === currentId)
+    ?? ready.find((card) => card.family === "ideogram4-6")
+    ?? ready[0];
+}
+
+export function zonesAvailable(models: ModelCard[]): boolean {
+  return models.some((card) => isIdeogramFamily(card.family) && !card.unavailable);
+}
+
+export type ZonesWork = { id: string; width: number; height: number };
+
+type TriggerState = {
+  ask: { id: number; work: ZonesWork } | null;
+  request: (work: ZonesWork) => void;
+  done: (id: number) => void;
+};
+
+let serial = 0;
+
+export const useZonesTrigger = create<TriggerState>((set) => ({
+  ask: null,
+  request: (work) => set({ ask: { id: ++serial, work } }),
+  done: (id) => set((state) => (state.ask?.id === id ? { ask: null } : state)),
+}));
+
+/** Opens the zone editor on a finished work: switches to an installed Ideogram model and seeds the form with the work. */
+export async function openZonesForWork(workId: string): Promise<void> {
+  const form = useCreate.getState();
+  const model = ideogramModelFor(form.models, form.modelId);
+  if (!model) {
+    useCreate.setState({ notice: { key: "zones.modelMissing" } });
+    return;
+  }
+  let work;
+  try {
+    work = await art.work(workId);
+  } catch (problem) {
+    useCreate.setState({ notice: { key: "zones.openFailed", values: { detail: problem instanceof Error ? problem.message : String(problem) } } });
+    return;
+  }
+  const size = { width: work.width, height: work.height };
+  useCreate.getState().moveTo({
+    modelId: model.id,
+    prompt: work.prompt,
+    aspect: nearestAspect(size.width / size.height),
+    exactSize: accepts(model.size, size) ? size : null,
+  }, true);
+  useZonesTrigger.getState().request({ id: work.id, width: size.width, height: size.height });
+}

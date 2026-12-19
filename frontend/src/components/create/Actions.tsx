@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Columns2, Expand, ImagePlus, Maximize2, Pencil, Power, Square, StepForward } from "lucide-react";
+import { Columns2, Expand, ImagePlus, Maximize2, Pencil, Power, Scan, Square, StepForward } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { Tip } from "../Hint";
@@ -15,16 +15,19 @@ import { addReference } from "./sections/references/actions";
 import { addVerdict, type Slot } from "./sections/references/logic";
 import { useReferences } from "./sections/references/store";
 import { shownOf } from "./taskViews";
+import { openZonesForWork, zonesAvailable } from "./prompt/zonesStore";
 
 const RESULT_STEPS = [
   { step: "refine", label: "create.launch.refine", Icon: Pencil },
   { step: "upscale", label: "create.upscale", Icon: Maximize2 },
   { step: "reference", label: "viewer.steps.asReference", Icon: ImagePlus },
+  { step: "zones", label: "zones.action", Icon: Scan },
 ] as const;
 
 type ResultStep = (typeof RESULT_STEPS)[number]["step"];
 
-function resultStepRefusal(step: ResultStep, model: ModelCard | undefined, loadError: string | null, slots: Slot[]): Words | null {
+function resultStepRefusal(step: ResultStep, model: ModelCard | undefined, loadError: string | null, slots: Slot[], models: ModelCard[]): Words | null {
+  if (step === "zones") return zonesAvailable(models) ? null : { key: "zones.modelMissing" };
   if (loadError !== null) return { key: "create.unavailable.other" };
   if (!model) return { key: "create.launch.problem.noModel" };
   if (isNotInstalled(model)) return { key: "create.launch.problem.notInstalled", values: { name: model.name } };
@@ -42,6 +45,7 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
   const set = useCreate((s) => s.set);
   const stop = useCreate((s) => s.stop);
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
+  const models = useCreate((s) => s.models);
   const loadError = useCreate((s) => s.loadError);
   const replacement = useCreate((s) => replacementOf(s, unit));
   const activity = replacement?.units.find((candidate) => candidate.status === "running") ?? replacement?.units[0] ?? unit;
@@ -73,8 +77,9 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
       if (modelCan(currentModel, step)) state.setMode(step);
       return;
     }
-    if (resultStepRefusal(step, currentModel, state.loadError, useReferences.getState().slots)) return;
-    if (step === "reference") void addReference(work);
+    if (resultStepRefusal(step, currentModel, state.loadError, useReferences.getState().slots, state.models)) return;
+    if (step === "zones") void openZonesForWork(work);
+    else if (step === "reference") void addReference(work);
     else if (step === "refine") refineShown();
     else state.setMode(step);
   };
@@ -92,7 +97,7 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
         <div className="cr-result-actions" inert={!showResult} aria-hidden={!showResult}>
           {RESULT_STEPS.map(({ step, label, Icon }) => {
             const refusal: Words | null = canUseWork
-              ? resultStepRefusal(step, model, loadError, slots)
+              ? resultStepRefusal(step, model, loadError, slots, models)
               : { key: "projects.boards.noPicture" };
             const name = t(label);
             const tip = refusal ? t(refusal.key, { ...refusal.values }) : step === "upscale" ? withKey(name, "create-upscale") : null;

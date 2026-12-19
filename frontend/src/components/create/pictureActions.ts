@@ -5,6 +5,7 @@ import { canvasOpenAvailable, openCanvasWork } from "../canvas/canvasStore";
 import { useCreate } from "./createStore";
 import { menuFor, shownWork, type MenuItemId } from "./feedLogic";
 import { referencesReady, useFeed } from "./feedStore";
+import { openZonesForWork, zonesAvailable } from "./prompt/zonesStore";
 import { useFeedSearch } from "./search/feedSearch";
 import { isFiltered } from "./search/worksQuery";
 
@@ -30,6 +31,7 @@ export function menuFacts(work: string, gallery?: WorkSummary) {
     fromWords: (found?.operation ?? task?.operation) === "create",
     sizeKnown: found ? found.width > 0 && found.height > 0 : !!unit && unit.size.width > 0 && unit.size.height > 0,
     canEdit: !!work && canvasOpenAvailable(),
+    canZones: zonesAvailable(create.models),
   };
 }
 
@@ -88,6 +90,7 @@ export function runMenuItem(item: MenuItemId, work: string, gallery?: WorkSummar
       break;
     }
     case "edit": openCanvasWork(work); break;
+    case "zones": void openZonesForWork(work); break;
     case "newProject": case "control": case "template": case "compare": break;
   }
 }

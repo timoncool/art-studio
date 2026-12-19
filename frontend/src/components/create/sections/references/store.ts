@@ -122,31 +122,34 @@ function replacementTarget(id: string): Slot {
   return target;
 }
 
-export async function replaceWork(id: string, work: string, project: number): Promise<void> {
-  if (currentProjectVersion() !== project || refusesAdd(replacementTarget(id))) return;
-  await art.work(work);
-  if (currentProjectVersion() !== project) return;
-  const source = { work };
-  const bitmap = await bitmapOf(urlOf(source));
+async function replaceSource(id: string, source: PictureRef, size: Size, project: number, preloaded?: ImageBitmap): Promise<Slot | null> {
+  if (currentProjectVersion() !== project || refusesAdd(replacementTarget(id))) return null;
+  let bitmap = preloaded;
+  let own = false;
   try {
-    const slot = newSlot(id, source, bitmap, false);
+    const slot = newSlot(id, source, size, false);
     let detail: Detail;
     let ref: PictureRef;
     do {
-      if (currentProjectVersion() !== project) return;
+      if (currentProjectVersion() !== project) return null;
       detail = state().detail;
       const plan = renderPlan(slot, detail);
       ref = source;
       if (plan.kind === "render") {
+        if (!bitmap) {
+          bitmap = await bitmapOf(urlOf(source));
+          own = true;
+        }
+        if (currentProjectVersion() !== project) return null;
         const png = await rendered(bitmap, plan);
-        if (currentProjectVersion() !== project) return;
+        if (currentProjectVersion() !== project) return null;
         ref = await keepRendered(png);
       }
     } while (detail !== state().detail);
 
-    if (currentProjectVersion() !== project) return;
+    if (currentProjectVersion() !== project) return null;
     const target = replacementTarget(id);
-    if (refusesAdd(target)) return;
+    if (refusesAdd(target)) return null;
     const replacement: Slot = {
       ...slot, enabled: target.enabled, autoOff: target.autoOff, meaning: target.meaning, sent: { state: "ready", ref },
     };
@@ -156,9 +159,34 @@ export async function replaceWork(id: string, work: string, project: number): Pr
       slots: now.slots.map((one) => one === target ? replacement : one),
       notice: now.notice?.replacementSlot !== id ? now.notice : now.undo ? removalNotice(now.undo.removed.length) : null,
     }));
+    return replacement;
+  } finally {
+    if (own) bitmap?.close();
+  }
+}
+
+export async function replaceWork(id: string, work: string, project: number): Promise<Slot | null> {
+  if (currentProjectVersion() !== project || refusesAdd(replacementTarget(id))) return null;
+  await art.work(work);
+  if (currentProjectVersion() !== project) return null;
+  const source = { work };
+  const bitmap = await bitmapOf(urlOf(source));
+  try {
+    return await replaceSource(id, source, { width: bitmap.width, height: bitmap.height }, project, bitmap);
   } finally {
     bitmap.close();
   }
+}
+
+/** Adds a picture already kept in the library inputs. */
+export function addStoredInput(input: { id: string; width: number; height: number }): Slot | null {
+  if (refusesAdd()) return null;
+  return open({ input: input.id }, { width: input.width, height: input.height }, false);
+}
+
+/** Replaces a slot's picture with an input that was already kept. */
+export function replaceStoredInput(id: string, input: { id: string; width: number; height: number }, project: number): Promise<Slot | null> {
+  return replaceSource(id, { input: input.id }, { width: input.width, height: input.height }, project);
 }
 
 /** Adds a picture given as a file; anything that is not a picture is refused with words. */

@@ -191,19 +191,21 @@ export function marksToFlip(works: string[], marks: Record<string, Marks>, kind:
 
 export type MenuGroupId = "continue" | "use" | "repeat" | "other";
 export type MenuItemId =
-  | "edit" | "newProject" | "upscale" | "extend" | "reference" | "control" | "template" | "similar" | "prompt" | "promptOnly" | "seed" | "size"
+  | "edit" | "newProject" | "upscale" | "extend" | "reference" | "zones" | "control" | "template" | "similar" | "prompt" | "promptOnly" | "seed" | "size"
   | "compare" | "gallery" | "open" | "download" | "remove";
 export type MenuItem = { id: MenuItemId } & Availability;
 export type MenuGroup = { id: MenuGroupId; items: MenuItem[] };
 
 /** The menu of a picture in groups. What cannot be done stays in its place, dimmed with the reason. */
-export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; referencesReady: boolean; fromWords: boolean; sizeKnown: boolean; canEdit?: boolean }): MenuGroup[] {
+export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; referencesReady: boolean; fromWords: boolean; sizeKnown: boolean; canEdit?: boolean; canZones?: boolean }): MenuGroup[] {
   const item = (id: MenuItemId, reason: string | null = null): MenuItem => ({ id, enabled: reason === null, reason });
+  const zones = facts.canZones === undefined ? "create.soon" : facts.canZones ? null : "zones.modelMissing";
   return [
     {
       id: "continue",
       items: [
         item("edit", facts.canEdit === undefined ? "create.feed.stage5" : facts.canEdit ? null : "canvas.unavailable"),
+        item("zones", zones),
         item("newProject", "create.feed.stage5"),
         item("upscale", facts.canUpscale ? null : "create.modelCant"), item("extend", facts.canExtend ? null : "create.modelCant"),
       ],
