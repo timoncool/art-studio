@@ -1285,6 +1285,7 @@ fn send(agent: &ureq::Agent, url: &str, bearer: Option<&str>, range: Option<(u64
 pub(crate) fn dl_agent() -> Result<ureq::Agent, DlError> {
     let mut cfg = ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .accept_encoding("identity")
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_recv_response(Some(Duration::from_secs(60)))
         // certificates by the system's store, as reqwest does: a proxy or antivirus that re-signs HTTPS with its own
