@@ -359,7 +359,6 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
       {view === "frame" && !structured && <FrameCard value={value} onChange={fromCard} />}
       {structured && model ? (
         <StructuredPrompt
-          model={model}
           caption={structured}
           onChange={changePrompt}
           onPlain={() => replaceAll(captionToText(structured))}

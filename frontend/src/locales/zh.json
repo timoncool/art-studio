@@ -56,7 +56,7 @@
     "replaceRef": "应用时此照片将替换参考图 @{{n}}",
     "structuredTitle": "Ideogram 提示",
     "configure": "配置",
-    "asPlain": "转为普通文本",
+    "asPlain": "普通文本",
     "zonesList": "分区",
     "addField": "添加字段",
     "removeField": "移除字段",

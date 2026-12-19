@@ -56,7 +56,7 @@
     "replaceRef": "Это фото заменит референс @{{n}} при применении",
     "structuredTitle": "Запрос Ideogram",
     "configure": "Настроить",
-    "asPlain": "В обычный текст",
+    "asPlain": "В текст",
     "zonesList": "Зоны",
     "addField": "Добавить поле",
     "removeField": "Убрать поле",

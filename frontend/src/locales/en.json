@@ -56,7 +56,7 @@
     "replaceRef": "This photo will replace reference @{{n}} when applied",
     "structuredTitle": "Ideogram prompt",
     "configure": "Configure",
-    "asPlain": "To plain text",
+    "asPlain": "Plain text",
     "zonesList": "Zones",
     "addField": "Add a field",
     "removeField": "Remove field",

@@ -1,11 +1,9 @@
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Scan } from "lucide-react";
-import type { ModelCard } from "../../../lib/art";
+import { Scan } from "lucide-react";
 import { cleanCaption, type Caption } from "./zones";
 import "./structured.css";
 
-export default function StructuredPrompt({ model, caption, onChange, onPlain, onEdit }: {
-  model: ModelCard;
+export default function StructuredPrompt({ caption, onChange, onPlain, onEdit }: {
   caption: Caption;
   onChange: (text: string) => void;
   onPlain: () => void;
@@ -34,30 +32,29 @@ export default function StructuredPrompt({ model, caption, onChange, onPlain, on
     <div className="pf-struct" role="group" aria-label={t("zones.structuredTitle")}>
       <div className="pf-struct-head">
         <div className="pf-struct-title">
-          <Scan size={15} aria-hidden="true" />
+          <Scan size={14} aria-hidden="true" />
           <b>{t("zones.structuredTitle")}</b>
-          <span>{model.name}</span>
+          <span className="pf-struct-count" aria-label={t("zones.zonesList")}>{elements.length}</span>
         </div>
         <div className="pf-struct-acts">
-          <button type="button" className="cr-chip cr-small" onClick={() => onEdit()}>
-            <Scan size={14} />{t("zones.configure")}
+          <button type="button" className="pf-struct-act" onClick={() => onEdit()}>
+            <Scan size={13} aria-hidden="true" />{t("zones.configure")}
           </button>
-          <button type="button" className="cr-chip cr-small gh" onClick={onPlain}>{t("zones.asPlain")}</button>
+          <button type="button" className="pf-struct-link" onClick={onPlain}>{t("zones.asPlain")}</button>
         </div>
       </div>
-      <label className="pf-struct-scene">
-        <span>{t("zones.scene")}</span>
-        <textarea
-          rows={2}
-          value={caption.high_level_description ?? ""}
-          placeholder={t("zones.sceneHint")}
-          onChange={(event) => updateScene(event.target.value)}
-        />
-      </label>
+      <textarea
+        className="pf-struct-scene"
+        rows={1}
+        value={caption.high_level_description ?? ""}
+        placeholder={t("zones.sceneHint")}
+        aria-label={t("zones.scene")}
+        onChange={(event) => updateScene(event.target.value)}
+      />
       {rows.length > 0 && (
         <dl className="pf-struct-meta">
           {rows.map((row) => (
-            <div key={row.id}>
+            <div key={row.id} title={`${row.label}: ${row.value}`}>
               <dt>{row.label}</dt>
               <dd>{row.value}</dd>
             </div>
@@ -70,17 +67,13 @@ export default function StructuredPrompt({ model, caption, onChange, onPlain, on
             <li key={index}>
               <button
                 type="button"
+                title={element.text || element.desc || t("zones.zone")}
                 aria-label={`${t("zones.zone")} ${index + 1}: ${element.text || element.desc || t("zones.zone")}`}
                 onClick={() => onEdit(index)}
               >
                 <b>{index + 1}</b>
-                <span className="pf-struct-kind">{element.type === "text" ? t("zones.text") : t("zones.obj")}</span>
-                <span className="pf-struct-desc">
-                  {element.text && <em>{element.text}</em>}
-                  {element.text && element.desc ? " — " : ""}
-                  {element.desc || t("zones.zone")}
-                </span>
-                <ChevronRight size={14} aria-hidden="true" />
+                {element.type === "text" && <small>{t("zones.text")}</small>}
+                <span>{element.text || element.desc || t("zones.zone")}</span>
               </button>
             </li>
           ))}
