@@ -2,7 +2,7 @@ import { formatNames } from "../../lib/workExport";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { assistantApi, useAssistantStore } from "../../lib/assistant";
-import { Film, Activity, ScanEye } from "lucide-react";
+import { Film, Activity, Plus, ScanEye, Trash2 } from "lucide-react";
 import { api, slot, SELECTION_CHANGED, type EngineSettings } from "../../lib/api";
 import SettingSwitch from "./SettingSwitch";
 
@@ -64,14 +64,19 @@ type DetectorConfig = {
   tag_threshold_scale?: number;
   checks?: Partial<Record<(typeof DETECTOR_CHECKS)[number], boolean>>;
   limits?: { max_tags?: number; max_boxes?: number };
+  extra_presets?: string[];
 };
+
+type CustomLabelData = { id: string; title?: string; prompt: string; threshold?: number };
+type LabelSetData = { id: string; title?: string; multi?: boolean; labels: CustomLabelData[] };
 
 type DetectorStatus = {
   active_preset?: string;
   labels_version?: string | null;
   models?: Record<string, { present?: boolean }>;
-  presets?: { id: string; title?: string; builtin?: boolean; custom?: boolean; version?: number }[];
+  presets?: { id: string; title?: string; builtin?: boolean; custom?: boolean; version?: number; label_sets?: LabelSetData[] }[];
   rollback_available?: boolean;
+  extra_presets?: string[];
   scan?: { queued?: number; active?: number; done?: number; failed?: number; workers?: number };
 };
 
@@ -85,6 +90,8 @@ function DetectorSettings() {
   const [detecting, setDetecting] = useState(false);
   const [scanActive, setScanActive] = useState(false);
   const [detectNote, setDetectNote] = useState<string | null>(null);
+  const [labelDraft, setLabelDraft] = useState<{ id: string; sets: LabelSetData[] } | null>(null);
+  const [labelNote, setLabelNote] = useState<string | null>(null);
   const load = () => Promise.all([
     fetch("/detector/settings").then(r => r.json()),
     fetch("/detector/status").then(r => r.json()).catch(() => null),
@@ -185,6 +192,40 @@ function DetectorSettings() {
       }
     } catch { setFailed(true); } finally { setDetecting(false); }
   };
+  const activePreset = status?.presets?.find((preset) => preset.id === (status.active_preset ?? "library"));
+  const activeCustom = activePreset?.custom === true;
+  const labelSets = labelDraft && activePreset && labelDraft.id === activePreset.id ? labelDraft.sets : (activePreset?.label_sets ?? []);
+  const changeLabelSets = (sets: LabelSetData[]) => {
+    if (!activePreset) return;
+    setLabelDraft({ id: activePreset.id, sets });
+    setLabelNote(null);
+  };
+  const addSet = () => changeLabelSets([...labelSets, {
+    id: labelSets.some((set) => set.id === "labels") ? `labels-${labelSets.length + 1}` : "labels",
+    title: "", multi: true, labels: [{ id: "label", prompt: "a photo of something", threshold: 0.1 }],
+  }]);
+  const patchSet = (index: number, patch: Partial<LabelSetData>) => changeLabelSets(labelSets.map((set, at) => at === index ? { ...set, ...patch } : set));
+  const patchLabel = (setIndex: number, labelIndex: number, patch: Partial<CustomLabelData>) => changeLabelSets(labelSets.map((set, at) => at === setIndex
+    ? { ...set, labels: set.labels.map((label, li) => li === labelIndex ? { ...label, ...patch } : label) } : set));
+  const removeSet = (index: number) => changeLabelSets(labelSets.filter((_, at) => at !== index));
+  const addLabel = (setIndex: number) => changeLabelSets(labelSets.map((set, at) => at === setIndex
+    ? { ...set, labels: [...set.labels, { id: `label-${set.labels.length + 1}`, prompt: "a photo of something", threshold: 0.1 }] } : set));
+  const removeLabel = (setIndex: number, labelIndex: number) => changeLabelSets(labelSets.map((set, at) => at === setIndex
+    ? { ...set, labels: set.labels.filter((_, li) => li !== labelIndex) } : set));
+  const saveLabels = async () => {
+    if (!activePreset || saving) return;
+    setSaving(true); setFailed(false); setLabelNote(null);
+    try {
+      const response = await fetch("/detector/presets", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: activePreset.id, update: true, title: activePreset.title ?? activePreset.id, label_sets: labelSets }),
+      });
+      if (!response.ok) throw new Error("failed");
+      setLabelDraft(null);
+      setLabelNote(t("detector.labelsSaved"));
+      await load();
+    } catch { setFailed(true); } finally { setSaving(false); }
+  };
   const enabled = config?.enabled === true;
   const threshold = config?.tag_threshold_scale ?? 1;
   return <>
@@ -245,6 +286,70 @@ function DetectorSettings() {
           </select>
         </>}
       </div>}
+      {status?.presets && status.presets.filter((preset) => preset.id !== (status.active_preset ?? "library")).length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px]">
+          <span>{t("detector.extraPresets")}</span>
+          {status.presets.filter((preset) => preset.id !== (status.active_preset ?? "library")).map((preset) => {
+            const active = (config?.extra_presets ?? []).includes(preset.id);
+            return <label key={preset.id} className="flex items-center gap-1.5">
+              <input type="checkbox" checked={active} disabled={saving || scanActive}
+                onChange={(event) => {
+                  const current = config?.extra_presets ?? [];
+                  const next = event.currentTarget.checked ? [...current, preset.id] : current.filter((id) => id !== preset.id);
+                  void save({ extra_presets: next });
+                }} />
+              {preset.title ?? preset.id}
+            </label>;
+          })}
+        </div>
+      )}
+      {activeCustom && activePreset && (
+        <div className="border-t border-[var(--color-border)] px-3 py-2 text-[13px]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">{t("detector.labelSets")}</span>
+            <button type="button" className="cr-chip cr-small" disabled={saving} onClick={addSet}>
+              <Plus size={14} aria-hidden="true" />{t("detector.addLabelSet")}
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-[var(--color-muted)]">{t("detector.labelsHint")}</p>
+          {labelSets.map((set, setIndex) => (
+            <div key={setIndex} className="mt-2 space-y-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)]/40 p-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input className="w-32 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" placeholder={t("detector.labelSetId")} aria-label={t("detector.labelSetId")}
+                  value={set.id} disabled={saving} onChange={(event) => patchSet(setIndex, { id: event.currentTarget.value })} />
+                <input className="min-w-32 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" placeholder={t("detector.labelSetTitle")} aria-label={t("detector.labelSetTitle")}
+                  value={set.title ?? ""} disabled={saving} onChange={(event) => patchSet(setIndex, { title: event.currentTarget.value })} />
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={set.multi !== false} disabled={saving} onChange={(event) => patchSet(setIndex, { multi: event.currentTarget.checked })} />
+                  {t("detector.multiLabel")}
+                </label>
+                <button type="button" className="cr-chip cr-small" disabled={saving} aria-label={t("detector.removeLabelSet")} title={t("detector.removeLabelSet")}
+                  onClick={() => removeSet(setIndex)}><Trash2 size={13} aria-hidden="true" /></button>
+              </div>
+              {set.labels.map((label, labelIndex) => (
+                <div key={labelIndex} className="flex flex-wrap items-center gap-2">
+                  <input className="w-28 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" placeholder={t("detector.labelId")} aria-label={t("detector.labelId")}
+                    value={label.id} disabled={saving} onChange={(event) => patchLabel(setIndex, labelIndex, { id: event.currentTarget.value })} />
+                  <input className="min-w-40 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" placeholder={t("detector.labelPrompt")} aria-label={t("detector.labelPrompt")}
+                    value={label.prompt} disabled={saving} onChange={(event) => patchLabel(setIndex, labelIndex, { prompt: event.currentTarget.value })} />
+                  <input type="number" step="0.01" min="0" max="1" className="w-20 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1"
+                    aria-label={t("detector.thresholdShort")} title={t("detector.thresholdShort")} value={label.threshold ?? 0.1} disabled={saving}
+                    onChange={(event) => patchLabel(setIndex, labelIndex, { threshold: Number(event.currentTarget.value) })} />
+                  <button type="button" className="cr-chip cr-small" disabled={saving} aria-label={t("detector.removeLabel")} title={t("detector.removeLabel")}
+                    onClick={() => removeLabel(setIndex, labelIndex)}><Trash2 size={13} aria-hidden="true" /></button>
+                </div>
+              ))}
+              <button type="button" className="cr-chip cr-small" disabled={saving} onClick={() => addLabel(setIndex)}>
+                <Plus size={13} aria-hidden="true" />{t("detector.addLabel")}
+              </button>
+            </div>
+          ))}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" className="cr-chip cr-small" disabled={saving || !labelDraft} onClick={() => void saveLabels()}>{t("detector.saveLabels")}</button>
+            {labelNote && <span role="status" className="text-xs text-[var(--color-muted)]">{labelNote}</span>}
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-[13px]">
         <input className="min-w-40 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5"
           maxLength={80} value={customName} disabled={saving}

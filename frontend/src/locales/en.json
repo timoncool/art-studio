@@ -4613,6 +4613,21 @@
     "scanStarted": "Started: {{queued}} of {{total}}, workers: {{workers}}",
     "scanProgress": "Scanning: queued {{queued}}, running {{active}}, done {{done}}, failed {{failed}}",
     "scanDone": "Done: {{done}}, failed: {{failed}}",
-    "scanNone": "Nothing to scan"
+    "scanNone": "Nothing to scan",
+    "extraPresets": "Extra presets",
+    "labelSets": "Custom labels",
+    "addLabelSet": "Add label set",
+    "labelSetId": "Set id",
+    "labelSetTitle": "Title",
+    "multiLabel": "Multiple",
+    "removeLabelSet": "Remove label set",
+    "labelId": "Label id",
+    "labelPrompt": "Text prompt",
+    "thresholdShort": "Threshold",
+    "removeLabel": "Remove label",
+    "addLabel": "Add label",
+    "saveLabels": "Save labels",
+    "labelsSaved": "Labels saved",
+    "labelsHint": "Each label is matched by a MobileCLIP text prompt; about 0.08–0.15 usually separates matches."
   }
 }

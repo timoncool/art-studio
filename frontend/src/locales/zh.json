@@ -4575,6 +4575,21 @@
     "scanStarted": "已启动：{{queued}} / {{total}}，线程：{{workers}}",
     "scanProgress": "扫描中：排队 {{queued}}，运行 {{active}}，完成 {{done}}，失败 {{failed}}",
     "scanDone": "完成：{{done}}，失败：{{failed}}",
-    "scanNone": "没有可扫描的内容"
+    "scanNone": "没有可扫描的内容",
+    "extraPresets": "附加预设",
+    "labelSets": "自定义标签",
+    "addLabelSet": "添加标签组",
+    "labelSetId": "标签组 ID",
+    "labelSetTitle": "名称",
+    "multiLabel": "多个",
+    "removeLabelSet": "删除标签组",
+    "labelId": "标签 ID",
+    "labelPrompt": "模型文本描述",
+    "thresholdShort": "阈值",
+    "removeLabel": "删除标签",
+    "addLabel": "添加标签",
+    "saveLabels": "保存标签",
+    "labelsSaved": "标签已保存",
+    "labelsHint": "每个标签通过 MobileCLIP 文本描述与图片比较；约 0.08–0.15 的阈值通常能区分匹配项。"
   }
 }

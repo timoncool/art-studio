@@ -10,6 +10,8 @@ pub(crate) struct Work {
     pub(crate) metrics: Option<super::metrics::Metrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) detector: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) detectors: Option<Value>,
     pub(crate) id: String,
     /// Unix seconds.
     pub(crate) created_at: u64,

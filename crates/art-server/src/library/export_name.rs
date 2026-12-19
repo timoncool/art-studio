@@ -87,6 +87,7 @@ mod tests {
         Work {
             metrics: None,
             detector: None,
+            detectors: None,
             id: id.into(),
             created_at: 0,
             file: "day/source.png".into(),

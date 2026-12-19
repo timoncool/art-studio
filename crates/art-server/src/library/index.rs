@@ -345,10 +345,12 @@ fn backfill_detector_summary(conn: &Connection, works: &Path) -> Result<(), Libr
         let sidecar = files::sidecar_of(&works.join(&file));
         let Ok(work) = files::read_sidecar(&sidecar) else { continue; };
         if work.id != id || work.file != file { continue; }
-        let report = work.metrics.as_ref().and_then(|m| m.detector.as_ref()).or(work.detector.as_ref());
-        if let Some(report) = report {
-            let (level, categories, quality) = super::metrics::detector_summary(report);
-            let mut flags = super::metrics::detector_artifacts(report);
+        let single = work.metrics.as_ref().and_then(|m| m.detector.as_ref()).or(work.detector.as_ref());
+        let map = work.metrics.as_ref().and_then(|m| m.detectors.as_ref()).or(work.detectors.as_ref());
+        let reports = super::metrics::detector_reports(single, map);
+        if !reports.is_empty() {
+            let (level, categories, quality) = super::metrics::detector_summary_over(&reports);
+            let mut flags = super::metrics::detector_artifacts_over(&reports);
             if let Some(saved) = work.metrics.as_ref().map(|m| &m.artifacts) {
                 flags.extend(saved.iter().cloned());
             }
@@ -2173,6 +2175,7 @@ mod tests {
         let work = Work {
             metrics: None,
             detector: None,
+            detectors: None,
             id: id.into(),
             created_at: 1,
             file: file.into(),

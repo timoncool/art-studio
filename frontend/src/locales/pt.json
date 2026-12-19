@@ -4651,6 +4651,21 @@
     "scanStarted": "Iniciado: {{queued}} de {{total}}, threads: {{workers}}",
     "scanProgress": "Verificando: na fila {{queued}}, ativos {{active}}, prontos {{done}}, falhas {{failed}}",
     "scanDone": "Pronto: {{done}}, falhas: {{failed}}",
-    "scanNone": "Nada para verificar"
+    "scanNone": "Nada para verificar",
+    "extraPresets": "Presets extras",
+    "labelSets": "Tags próprios",
+    "addLabelSet": "Adicionar conjunto",
+    "labelSetId": "ID do conjunto",
+    "labelSetTitle": "Nome",
+    "multiLabel": "Várias",
+    "removeLabelSet": "Remover conjunto",
+    "labelId": "ID da tag",
+    "labelPrompt": "Texto para o modelo",
+    "thresholdShort": "Limite",
+    "removeLabel": "Remover tag",
+    "addLabel": "Adicionar tag",
+    "saveLabels": "Salvar tags",
+    "labelsSaved": "Tags salvas",
+    "labelsHint": "Cada tag é comparada com a imagem por um texto MobileCLIP; 0,08–0,15 costuma separar as correspondências."
   }
 }

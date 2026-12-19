@@ -16,6 +16,9 @@ pub(crate) struct Metrics {
     semantic: Option<Semantic>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) detector: Option<serde_json::Value>,
+    /// Reports of every preset scanned for this work, keyed by preset id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) detectors: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) artifacts: Vec<String>,
 }
@@ -43,20 +46,60 @@ impl Metrics {
     pub(super) fn indexed_tags(&self) -> String {
         let mut tags = self.tags.clone();
         if let Some(review) = &self.semantic { tags.extend(review.tags.iter().cloned()); }
-        if let Some(detector) = &self.detector {
-            if let Some(found) = detector["tags"].as_array() {
-                for entry in found {
-                    if let Some(tag) = entry["tag"].as_str() {
-                        let tag = tag.trim().to_lowercase();
-                        if !tag.is_empty() && tag.len() <= 80 && tag.chars().all(|c| c.is_alphanumeric() || " -_".contains(c)) && !tags.contains(&tag) {
-                            tags.push(tag);
-                        }
+        let reports = detector_reports(self.detector.as_ref(), self.detectors.as_ref());
+        add_detector_tags(&reports, &mut tags);
+        serde_json::json!({"image":tags, "prompt":self.prompt_tags}).to_string()
+    }
+}
+
+/// Reports stored either as the legacy single report or as the per-preset map.
+pub(super) fn detector_reports<'a>(single: Option<&'a serde_json::Value>, map: Option<&'a serde_json::Value>) -> Vec<&'a serde_json::Value> {
+    let mut reports: Vec<&serde_json::Value> = map.and_then(|value| value.as_object())
+        .map(|map| map.values().filter(|value| value.is_object()).collect())
+        .unwrap_or_default();
+    if reports.is_empty() {
+        if let Some(single) = single.filter(|value| value.is_object()) { reports.push(single); }
+    }
+    reports
+}
+
+fn add_detector_tags(reports: &[&serde_json::Value], tags: &mut Vec<String>) {
+    for detector in reports {
+        if let Some(found) = detector["tags"].as_array() {
+            for entry in found {
+                if let Some(tag) = entry["tag"].as_str() {
+                    let tag = tag.trim().to_lowercase();
+                    if !tag.is_empty() && tag.len() <= 80 && tag.chars().all(|c| c.is_alphanumeric() || " -_".contains(c)) && !tags.contains(&tag) {
+                        tags.push(tag);
                     }
                 }
             }
         }
-        serde_json::json!({"image":tags, "prompt":self.prompt_tags}).to_string()
     }
+}
+
+/// Summary over every stored preset: highest rating level, union of categories and best quality.
+pub(super) fn detector_summary_over(reports: &[&serde_json::Value]) -> (Option<i64>, Option<String>, Option<i64>) {
+    let mut level: Option<i64> = None;
+    let mut quality: Option<i64> = None;
+    let mut categories: Vec<String> = Vec::new();
+    for report in reports {
+        let (report_level, report_categories, report_quality) = detector_summary(report);
+        if let Some(value) = report_level { level = Some(level.map_or(value, |old| old.max(value))); }
+        if let Some(value) = report_quality { quality = Some(quality.map_or(value, |old| old.max(value))); }
+        if let Some(names) = report_categories.and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok()) {
+            for name in names { if !categories.contains(&name) { categories.push(name); } }
+        }
+    }
+    let categories = (!reports.is_empty()).then(|| serde_json::to_string(&categories).unwrap_or_else(|_| "[]".into()));
+    (level, categories, quality)
+}
+
+pub(super) fn detector_artifacts_over(reports: &[&serde_json::Value]) -> Vec<String> {
+    let mut flags = Vec::new();
+    for report in reports { flags.extend(detector_artifacts(report)); }
+    normalize_artifacts(&mut flags);
+    flags
 }
 
 const ARTIFACT_ORDER: [&str; 8] = ["overexposed", "underexposed", "oversaturated", "blurry", "noisy", "artifacts", "low_contrast", "weird"];
@@ -159,6 +202,12 @@ impl Library {
 
     /// Stores a detector report in the companion JSON and refreshes indexed tags.
     pub(crate) fn save_detector(&self, id: &str, report: serde_json::Value) -> Result<(), LibraryError> {
+        let preset = report.get("preset").and_then(|value| value.as_str()).unwrap_or("library").to_string();
+        self.save_detector_reports(id, vec![(preset, report)])
+    }
+
+    /// Stores one report per active preset, keeping earlier reports of other presets, and refreshes the index summary.
+    pub(crate) fn save_detector_reports(&self, id: &str, reports: Vec<(String, serde_json::Value)>) -> Result<(), LibraryError> {
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
         let path = files::sidecar_of(&self.image_of(conn, id)?);
@@ -167,43 +216,59 @@ impl Library {
         if row["id"] != id {
             return Err(LibraryError::Io("missing work for detector".into()));
         }
-        let (level, categories, quality) = detector_summary(&report);
-        let detected_artifacts = detector_artifacts(&report);
-        let embedding: Option<Vec<u8>> = report.get("embedding").and_then(|value| value.as_array()).map(|values| {
-            let mut bytes = Vec::with_capacity(values.len() * 4);
-            for value in values { bytes.extend_from_slice(&(value.as_f64().unwrap_or(0.0) as f32).to_le_bytes()); }
-            bytes
-        });
-        let artifact_json;
-        let indexed = if row["metrics"].is_object() {
+        let has_metrics = row["metrics"].is_object();
+        let (old_single, old_map) = if has_metrics {
+            (row["metrics"]["detector"].is_object().then(|| row["metrics"]["detector"].clone()),
+             row["metrics"]["detectors"].as_object().map(|map| serde_json::Value::Object(map.clone())))
+        } else {
+            (row["detector"].is_object().then(|| row["detector"].clone()),
+             row["detectors"].as_object().map(|map| serde_json::Value::Object(map.clone())))
+        };
+        let mut map = old_map.and_then(|value| value.as_object().cloned()).unwrap_or_default();
+        if map.is_empty() {
+            if let Some(single) = &old_single {
+                let preset = single.get("preset").and_then(|value| value.as_str()).unwrap_or("library").to_string();
+                map.insert(preset, single.clone());
+            }
+        }
+        let primary_report = reports.first().map(|(_, report)| report.clone());
+        for (preset, report) in &reports { map.insert(preset.clone(), report.clone()); }
+        let map_value = serde_json::Value::Object(map);
+        let report_refs: Vec<&serde_json::Value> = map_value.as_object().map(|map| map.values().collect()).unwrap_or_default();
+        let (level, categories, quality) = detector_summary_over(&report_refs);
+        let mut artifact_flags = row["metrics"].get("artifacts").and_then(|value| value.as_array())
+            .map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>())
+            .unwrap_or_default();
+        artifact_flags.extend(detector_artifacts_over(&report_refs));
+        normalize_artifacts(&mut artifact_flags);
+        let artifact_json = serde_json::to_string(&artifact_flags).unwrap_or_else(|_| "[]".into());
+        let indexed = if has_metrics {
             let mut metrics: Metrics = serde_json::from_value(row["metrics"].clone()).map_err(|err| io(&path, err))?;
-            metrics.artifacts.extend(detected_artifacts);
-            normalize_artifacts(&mut metrics.artifacts);
-            artifact_json = serde_json::to_string(&metrics.artifacts).unwrap_or_else(|_| "[]".into());
-            metrics.detector = Some(report);
+            metrics.detectors = Some(map_value.clone());
+            if let Some(primary) = &primary_report { metrics.detector = Some(primary.clone()); }
+            metrics.artifacts = artifact_flags;
             row["metrics"]["detector"] = metrics.detector.clone().unwrap_or(serde_json::Value::Null);
+            row["metrics"]["detectors"] = metrics.detectors.clone().unwrap_or(serde_json::Value::Null);
             row["metrics"]["artifacts"] = serde_json::json!(metrics.artifacts);
             metrics.indexed_tags()
         } else {
-            artifact_json = serde_json::to_string(&detected_artifacts).unwrap_or_else(|_| "[]".into());
-            row["detector"] = report.clone();
+            row["detectors"] = map_value.clone();
+            if let Some(primary) = &primary_report { row["detector"] = primary.clone(); }
             let mut tags: Vec<String> = Vec::new();
-            if let Some(found) = report["tags"].as_array() {
-                for entry in found {
-                    if let Some(tag) = entry["tag"].as_str() {
-                        let tag = tag.trim().to_lowercase();
-                        if !tag.is_empty() && tag.len() <= 80 && tag.chars().all(|c| c.is_alphanumeric() || " -_".contains(c)) && !tags.contains(&tag) {
-                            tags.push(tag);
-                        }
-                    }
-                }
-            }
+            add_detector_tags(&report_refs, &mut tags);
             serde_json::json!({"image":tags, "prompt":[]}).to_string()
         };
         let bytes = serde_json::to_vec_pretty(&row).map_err(|err| io(&path, err))?;
         let tx = conn.unchecked_transaction().map_err(index::failed)?;
         tx.execute("UPDATE works SET metric_tags = ?1, detector_level = coalesce(?2, detector_level), detector_categories = coalesce(?3, detector_categories), quality_score = coalesce(?4, quality_score), artifact_flags = ?6 WHERE id = ?5",
             rusqlite::params![indexed, level, categories, quality, id, artifact_json]).map_err(index::failed)?;
+        let embedding: Option<Vec<u8>> = report_refs.iter().find_map(|report| {
+            let values = report.get("embedding").and_then(|value| value.as_array())?;
+            if values.is_empty() { return None; }
+            let mut bytes = Vec::with_capacity(values.len() * 4);
+            for value in values { bytes.extend_from_slice(&(value.as_f64().unwrap_or(0.0) as f32).to_le_bytes()); }
+            Some(bytes)
+        });
         if let Some(vector) = embedding {
             tx.execute_batch("CREATE TABLE IF NOT EXISTS detector_vectors (work_id TEXT PRIMARY KEY, vector BLOB NOT NULL);").map_err(index::failed)?;
             tx.execute("INSERT OR REPLACE INTO detector_vectors (work_id, vector) VALUES (?, ?)", rusqlite::params![id, vector]).map_err(index::failed)?;
@@ -239,7 +304,9 @@ impl Library {
             let Ok(text) = std::fs::read(&path) else { missing.push(id); continue; };
             let Ok(row) = serde_json::from_slice::<serde_json::Value>(&text) else { missing.push(id); continue; };
             let detected = row.get("metrics").and_then(|m| m.get("detector")).is_some_and(|d| d.is_object())
-                || row.get("detector").is_some_and(|d| d.is_object());
+                || row.get("detector").is_some_and(|d| d.is_object())
+                || row.get("metrics").and_then(|m| m.get("detectors")).and_then(|d| d.as_object()).is_some_and(|m| !m.is_empty())
+                || row.get("detectors").and_then(|d| d.as_object()).is_some_and(|m| !m.is_empty());
             if !detected { missing.push(id); }
         }
         Ok(missing)
@@ -407,6 +474,7 @@ pub(super) fn measure(p: &Pixels, prompt: &str) -> Option<Metrics> {
         version: 3,
         semantic: None,
         detector: None,
+        detectors: None,
         artifacts,
         score: Some(score),
         prompt_tags,
@@ -623,6 +691,46 @@ fn detector_summary_maps_nsfw_levels_and_categories() {
     assert_eq!(detector_summary(&serde_json::json!({"quality":{"mos":53.6}})).2, Some(54));
     assert_eq!(detector_summary(&serde_json::json!({"quality":{"mos":-3.0}})).2, Some(0));
     assert_eq!(detector_summary(&serde_json::json!({"quality":{"mos":130.0}})).2, Some(100));
+}
+
+#[test]
+fn detector_reports_of_several_presets_are_kept_and_summarised() {
+    let root = tempfile::tempdir().unwrap();
+    let lib = Library::new(root.path().join("data"));
+    let work = lib.add(super::tests::new_work("labels", 3)).unwrap();
+    lib.save_detector(&work.id, serde_json::json!({
+        "preset": "library",
+        "nsfw": {"safe": 0.9, "light": 0.1, "medium": 0.0, "explicit": 0.0},
+        "categories": [],
+        "tags": [{"facet": "style", "tag": "realistic", "score": 1.0}],
+        "embedding": [1.0, 0.0],
+    })).unwrap();
+    lib.save_detector_reports(&work.id, vec![("user-animals".into(), serde_json::json!({
+        "preset": "user-animals",
+        "preset_title": "Animals",
+        "nsfw": {"safe": 0.0, "light": 0.0, "medium": 0.0, "explicit": 0.8},
+        "categories": [{"category": "blood", "score": 1.0, "detected": true}],
+        "tags": [{"facet": "animals", "tag": "sheep", "score": 0.6}],
+        "embedding": [1.0, 0.0],
+    }))]).unwrap();
+    let shown = lib.get(&work.id).unwrap().work;
+    let reports = shown.detectors.as_ref().and_then(|value| value.as_object()).unwrap();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports["library"]["preset"], "library");
+    assert_eq!(reports["user-animals"]["tags"][0]["tag"], "sheep");
+    assert_eq!(shown.detector.as_ref().unwrap()["preset"], "user-animals");
+    let (level, categories, tags): (i64, String, String) = {
+        let guard = lib.index().unwrap();
+        let conn = guard.as_ref().unwrap();
+        conn.query_row(
+            "SELECT detector_level, detector_categories, metric_tags FROM works WHERE id = ?", [&work.id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).unwrap()
+    };
+    assert_eq!(level, 3);
+    assert!(categories.contains("blood"), "{categories}");
+    assert!(tags.contains("sheep") && tags.contains("realistic"), "{tags}");
+    assert!(!lib.undetected_ids().unwrap().contains(&work.id));
 }
 
 #[test]

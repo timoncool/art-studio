@@ -123,15 +123,17 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "detector_preset_create",
-                description: "Create a user detector preset under models/presets/user-*.json by copying a base preset (library, signed or user id) and applying title, site, checks, limits and tag_threshold_scale overrides. Answers {preset}.",
+                description: "Create a user detector preset under models/presets/user-*.json by copying a base preset (library, signed or user id) and applying title, site, checks, limits, tag_threshold_scale and label_sets overrides. label_sets are custom label facets scored by MobileCLIP2 text prompts, e.g. animals: sheep/dog/cat or colors: white/black/red. Answers {preset}.",
                 schema: || object(json!({
                     "title": { "type": "string", "description": "user preset title, up to 80 bytes" },
                     "base": { "type": "string", "description": "preset id to copy: library (default), a signed preset id or a user id" },
                     "id": { "type": "string", "description": "optional user- id, lowercase letters, digits, dots, dashes or underscores" },
+                    "update": { "type": "boolean", "description": "update this existing user preset id in place, keeping .previous for rollback" },
                     "site": { "type": ["string", "null"], "description": "label site filter or null" },
                     "checks": { "type": "object", "description": "booleans for levels, categories, tags, signals, embedding, boxes, quality" },
                     "limits": { "type": "object", "description": "max_tags and max_boxes, 0..1000" },
                     "tag_threshold_scale": { "type": "number", "description": "tag threshold scale in (0, 1]" },
+                    "label_sets": { "type": ["array", "null"], "description": "custom label sets: [{id,title?,multi?,labels:[{id,title?,prompt,threshold?}]}]; threshold is cosine similarity 0..1 (default 0.1), multi=false keeps only the best label" },
                 }), &["title"]),
                 call: |args| post("/detector/presets".into(), args.clone()),
             },
@@ -165,8 +167,8 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "detector_settings_set",
-                description: "Change library image detector settings: enabled=true|false, site, preset (library or preset id from models/presets), tag_threshold_scale=0.05..1, checks={levels,categories,tags,signals,embedding,boxes,quality}, limits={max_tags,max_boxes}.",
-                schema: || object(json!({ "enabled": { "type": "boolean" }, "preset": { "type": "string" }, "tag_threshold_scale": { "type": "number" }, "checks": { "type": "object" }, "limits": { "type": ["object", "null"], "description": "max_tags and max_boxes, 0..1000; null clears the override" } }), &[]),
+                description: "Change library image detector settings: enabled=true|false, site, preset (primary preset id), extra_presets (additional preset ids scanned alongside the primary one, each with its own label_sets and checks), tag_threshold_scale=0.05..1, checks={levels,categories,tags,signals,embedding,boxes,quality}, limits={max_tags,max_boxes}.",
+                schema: || object(json!({ "enabled": { "type": "boolean" }, "preset": { "type": "string" }, "extra_presets": { "type": ["array", "null"], "description": "additional preset ids scanned alongside the primary preset; null clears" }, "tag_threshold_scale": { "type": "number" }, "checks": { "type": "object" }, "limits": { "type": ["object", "null"], "description": "max_tags and max_boxes, 0..1000; null clears the override" } }), &[]),
                 call: |args| post("/detector/settings".into(), args.clone()),
             },
             Tool {

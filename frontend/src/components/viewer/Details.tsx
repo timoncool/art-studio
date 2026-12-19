@@ -241,29 +241,38 @@ export default function Details({ item, compared, info, variant, actions, dockHa
         {info.work.metrics.semantic.tags.length > 0 && <span className="block">{t("semanticReview.tags")}: {info.work.metrics.semantic.tags.join(", ")}</span>}
       </p>}
       {info.work?.id === item.id && (() => {
-        const det = info.work.detector ?? info.work.metrics?.detector;
-        if (!det) return null;
-        const n = det.nsfw;
-        const rating = n ? (n.explicit >= 0.5 ? "explicit" : n.medium + n.explicit >= 0.5 ? "mature" : n.light + n.medium + n.explicit >= 0.3 ? "sensitive" : "safe") : null;
-        const tags = det.tags ?? [];
-        const cats = (det.categories ?? []).filter(c => c.detected).map(c => c.category);
-        const level = rating === "explicit" ? 3 : rating === "mature" ? 2 : rating === "sensitive" ? 1 : 0;
+        const map = info.work.detectors ?? info.work.metrics?.detectors;
+        const single = info.work.detector ?? info.work.metrics?.detector;
+        const reports = map && Object.keys(map).length > 0
+          ? Object.entries(map)
+          : single ? [[single.preset ?? "library", single] as const] : [];
+        if (reports.length === 0) return null;
         return <div className="lx-note lb-detector-details">
-          {rating && <button type="button" className="cr-chip cr-small lb-meta-chip"
-            onClick={() => filterByDetector({ detectorLevel: level as 0 | 1 | 2 | 3 })}>
-            {t("detector.rating")}: {t(("detector." + rating) as "detector.safe")}
-          </button>}
-          {tags.map(x => <button key={x.facet + "/" + x.tag} type="button" className="cr-chip cr-small lb-meta-chip"
-            title={t("library.detector.filterTag")}
-            onClick={() => filterByDetector({ metricTag: x.tag })}>
-            {x.facet}/{x.tag}
-          </button>)}
-          {cats.map(c => <button key={c} type="button" className="cr-chip cr-small lb-meta-chip"
-            onClick={() => filterByDetector({ detectorCategory: c })}>
-            {t((`detector.categoryNames.${c}`) as "detector.safe")}
-          </button>)}
-          {(det.boxes?.length ?? 0) > 0 && <span className="block">{t("detector.boxes")}: {det.boxes!.map(b => b.label).join(", ")}</span>}
-          {det.quality && <span className="block">{t("detector.quality")}: {det.quality.mos.toLocaleString(i18n.language, { maximumFractionDigits: 1 })}/100</span>}
+          {reports.map(([id, det]) => {
+            const n = det.nsfw;
+            const rating = n ? (n.explicit >= 0.5 ? "explicit" : n.medium + n.explicit >= 0.5 ? "mature" : n.light + n.medium + n.explicit >= 0.3 ? "sensitive" : "safe") : null;
+            const tags = det.tags ?? [];
+            const cats = (det.categories ?? []).filter(c => c.detected).map(c => c.category);
+            const level = rating === "explicit" ? 3 : rating === "mature" ? 2 : rating === "sensitive" ? 1 : 0;
+            return <div key={id} className="lb-detector-preset">
+              <span className="block font-medium">{det.preset_title ?? det.preset ?? id}</span>
+              {rating && <button type="button" className="cr-chip cr-small lb-meta-chip"
+                onClick={() => filterByDetector({ detectorLevel: level as 0 | 1 | 2 | 3 })}>
+                {t("detector.rating")}: {t(("detector." + rating) as "detector.safe")}
+              </button>}
+              {tags.map(x => <button key={id + "/" + x.facet + "/" + x.tag} type="button" className="cr-chip cr-small lb-meta-chip"
+                title={t("library.detector.filterTag")}
+                onClick={() => filterByDetector({ metricTag: x.tag })}>
+                {x.facet}/{x.tag}
+              </button>)}
+              {cats.map(c => <button key={id + "/" + c} type="button" className="cr-chip cr-small lb-meta-chip"
+                onClick={() => filterByDetector({ detectorCategory: c })}>
+                {t((`detector.categoryNames.${c}`) as "detector.safe")}
+              </button>)}
+              {(det.boxes?.length ?? 0) > 0 && <span className="block">{t("detector.boxes")}: {det.boxes!.map(b => b.label).join(", ")}</span>}
+              {det.quality && <span className="block">{t("detector.quality")}: {det.quality.mos.toLocaleString(i18n.language, { maximumFractionDigits: 1 })}/100</span>}
+            </div>;
+          })}
         </div>;
       })()}
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}

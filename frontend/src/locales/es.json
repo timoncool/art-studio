@@ -4651,6 +4651,21 @@
     "scanStarted": "Iniciado: {{queued}} de {{total}}, hilos: {{workers}}",
     "scanProgress": "Escaneando: en cola {{queued}}, activos {{active}}, listos {{done}}, errores {{failed}}",
     "scanDone": "Listo: {{done}}, errores: {{failed}}",
-    "scanNone": "Nada que escanear"
+    "scanNone": "Nada que escanear",
+    "extraPresets": "Presets adicionales",
+    "labelSets": "Etiquetas propias",
+    "addLabelSet": "Añadir conjunto",
+    "labelSetId": "ID del conjunto",
+    "labelSetTitle": "Nombre",
+    "multiLabel": "Varias",
+    "removeLabelSet": "Quitar conjunto",
+    "labelId": "ID de etiqueta",
+    "labelPrompt": "Texto para el modelo",
+    "thresholdShort": "Umbral",
+    "removeLabel": "Quitar etiqueta",
+    "addLabel": "Añadir etiqueta",
+    "saveLabels": "Guardar etiquetas",
+    "labelsSaved": "Etiquetas guardadas",
+    "labelsHint": "Cada etiqueta se compara con la imagen por un texto de MobileCLIP; 0,08–0,15 suele separar las coincidencias."
   }
 }

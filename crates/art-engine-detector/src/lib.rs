@@ -2,8 +2,9 @@
 //! It returns signals only (vector, NSFW levels, and in later passes labels and boxes);
 //! it never makes moderation decisions.
 
-use std::path::Path;
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use ort::session::Session;
 use ort::value::Tensor;
@@ -15,7 +16,7 @@ mod text;
 
 pub use text::TextEncoder;
 pub use labels::{CategoryScore, Labels, LevelSignals, Signals, TagHit};
-pub use presets::{Checks, Limits, Preset, PresetStore};
+pub use presets::{Checks, CustomLabel, LabelSet, Limits, Preset, PresetStore};
 
 const S2_SIZE: u32 = 256;
 const FREEPIK_SIZE: u32 = 448;
@@ -77,6 +78,7 @@ pub struct Detection {
 }
 
 pub struct Detector {
+    dir: PathBuf,
     labels: Labels,
     s2: Mutex<Session>,
     freepik: Mutex<Session>,
@@ -84,14 +86,74 @@ pub struct Detector {
     lumina: Option<Mutex<Session>>,
 }
 
+/// L2-normalized text embedding in the shared MobileCLIP2-S2 space, cached per models folder and prompt.
+pub fn text_embedding(dir: &Path, text: &str) -> Result<Vec<f32>, DetectorError> {
+    static ENCODERS: OnceLock<Mutex<HashMap<PathBuf, Arc<TextEncoder>>>> = OnceLock::new();
+    static EMBEDDINGS: OnceLock<Mutex<HashMap<(PathBuf, String), Vec<f32>>>> = OnceLock::new();
+    let key = (dir.to_path_buf(), text.to_string());
+    if let Some(found) = EMBEDDINGS.get_or_init(|| Mutex::new(HashMap::new())).lock().ok().and_then(|cache| cache.get(&key).cloned()) {
+        return Ok(found);
+    }
+    let encoder = {
+        let mut map = ENCODERS.get_or_init(|| Mutex::new(HashMap::new())).lock()
+            .map_err(|_| DetectorError::Failed("text encoder lock".into()))?;
+        if let Some(existing) = map.get(dir) {
+            existing.clone()
+        } else {
+            let opened = Arc::new(TextEncoder::open(dir)?);
+            map.insert(dir.to_path_buf(), opened.clone());
+            opened
+        }
+    };
+    let values = encoder.embed(text)?;
+    if let Ok(mut cache) = EMBEDDINGS.get_or_init(|| Mutex::new(HashMap::new())).lock() {
+        cache.insert(key, values.clone());
+    }
+    Ok(values)
+}
+
+/// Applies user label sets to one normalized image embedding. Cosine similarity equals the dot product.
+pub(crate) fn custom_tag_hits(
+    sets: &[LabelSet],
+    embedding: &[f32],
+    mut text_of: impl FnMut(&str) -> Result<Vec<f32>, DetectorError>,
+) -> Result<Vec<TagHit>, DetectorError> {
+    let mut hits = Vec::new();
+    for set in sets {
+        let mut passed = Vec::new();
+        for label in &set.labels {
+            let text = text_of(&label.prompt)?;
+            if text.len() != embedding.len() {
+                return Err(DetectorError::Failed("custom label embedding shape".into()));
+            }
+            let score = embedding.iter().zip(text.iter()).map(|(a, b)| a * b).sum::<f32>();
+            if score.is_finite() && score >= label.threshold {
+                passed.push((score, label.id.clone()));
+            }
+        }
+        if set.multi {
+            for (score, tag) in passed {
+                hits.push(TagHit { facet: set.id.clone(), tag, score });
+            }
+        } else if let Some((score, tag)) = passed.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)) {
+            hits.push(TagHit { facet: set.id.clone(), tag, score });
+        }
+    }
+    Ok(hits)
+}
+
 pub(crate) fn open_session(bytes: &[u8]) -> Result<Session, DetectorError> {
     dub_core::runtime::ensure_ort_dylib();
     let environment = dub_core::runtime::ort_env().map_err(|_| DetectorError::Failed("onnxruntime".into()))?;
     Session::builder(&environment)
         .map_err(|_| DetectorError::Failed("onnx session builder".into()))?
-        .with_intra_threads(2)
+        .with_intra_threads(1)
         .map_err(|_| DetectorError::Failed("onnx threads".into()))?
         .with_inter_threads(1)
+        .map_err(|_| DetectorError::Failed("onnx threads".into()))?
+        .with_intra_op_spinning(false)
+        .map_err(|_| DetectorError::Failed("onnx threads".into()))?
+        .with_inter_op_spinning(false)
         .map_err(|_| DetectorError::Failed("onnx threads".into()))?
         .with_no_environment_execution_providers()
         .map_err(|_| DetectorError::Failed("onnx cpu options".into()))?
@@ -121,6 +183,7 @@ impl Detector {
             Err(_) => None,
         };
         Ok(Self {
+            dir: dir.to_path_buf(),
             labels,
             s2: Mutex::new(open_session(&s2_bytes)?),
             freepik: Mutex::new(open_session(&freepik_bytes)?),
@@ -144,36 +207,56 @@ impl Detector {
 
     /// Runs the checks enabled by `preset` and applies its limits.
     pub fn detect_with_preset(&self, rgb: &[u8], width: u32, height: u32, preset: &Preset) -> Result<Detection, DetectorError> {
+        let mut detections = self.detect_with_presets(rgb, width, height, std::slice::from_ref(preset))?;
+        detections.pop().ok_or_else(|| DetectorError::Failed("preset missing".into()))
+    }
+
+    /// Runs every active preset against one image, encoding the image once and sharing the model
+    /// passes (levels, boxes, quality) between presets.
+    pub fn detect_with_presets(&self, rgb: &[u8], width: u32, height: u32, presets: &[Preset]) -> Result<Vec<Detection>, DetectorError> {
         let image = image::RgbImage::from_raw(width, height, rgb.to_vec())
             .ok_or_else(|| DetectorError::Failed("image layout".into()))?;
         let embedding = self.encode(&image)?;
-        let probs = if preset.checks.levels { self.freepik(&image)? } else { [0.0; 4] };
-        let signals = if preset.checks.signals { self.labels.signals(&embedding) } else {
-            Signals {
-                child: f32::NEG_INFINITY,
-                person_animal: f32::NEG_INFINITY,
-                zoo: f32::NEG_INFINITY,
-                levels: LevelSignals { nsfw: 0.0, nudity: 0.0, explicit: 0.0 },
+        let probs = if presets.iter().any(|preset| preset.checks.levels) { Some(self.freepik(&image)?) } else { None };
+        let boxes = if presets.iter().any(|preset| preset.checks.boxes) { Some(self.boxes(&image)?) } else { None };
+        let quality = if presets.iter().any(|preset| preset.checks.quality) { self.quality(&image)? } else { None };
+        let mut out = Vec::with_capacity(presets.len());
+        for preset in presets {
+            let selected = probs.unwrap_or([0.0; 4]);
+            let signals = if preset.checks.signals { self.labels.signals(&embedding) } else {
+                Signals {
+                    child: f32::NEG_INFINITY,
+                    person_animal: f32::NEG_INFINITY,
+                    zoo: f32::NEG_INFINITY,
+                    levels: LevelSignals { nsfw: 0.0, nudity: 0.0, explicit: 0.0 },
+                }
+            };
+            let categories = if preset.checks.categories { self.labels.categories(&embedding) } else { Vec::new() };
+            let mut tags = if preset.label_sets.is_empty() {
+                Vec::new()
+            } else {
+                custom_tag_hits(&preset.label_sets, &embedding, |prompt| text_embedding(&self.dir, prompt))?
+            };
+            if preset.checks.tags {
+                tags.extend(self.labels.tags(&embedding, preset.site.as_deref(), preset.tag_threshold_scale));
             }
-        };
-        let categories = if preset.checks.categories { self.labels.categories(&embedding) } else { Vec::new() };
-        let mut tags = if preset.checks.tags { self.labels.tags(&embedding, preset.site.as_deref(), preset.tag_threshold_scale) } else { Vec::new() };
-        tags.truncate(preset.limits.max_tags);
-        let mut boxes = if preset.checks.boxes { self.boxes(&image)? } else { Vec::new() };
-        boxes.truncate(preset.limits.max_boxes);
-        let quality = if preset.checks.quality { self.quality(&image)? } else { None };
-        Ok(Detection {
-            model_version: "2026.11.1".into(),
-            labels_version: self.labels.version.clone(),
-            dim: self.labels.dim,
-            embedding: if preset.checks.embedding { embedding } else { Vec::new() },
-            nsfw: NsfwLevels { safe: probs[0], light: probs[1], medium: probs[2], explicit: probs[3] },
-            signals,
-            categories,
-            tags,
-            boxes,
-            quality,
-        })
+            tags.truncate(preset.limits.max_tags);
+            let mut chosen_boxes = boxes.clone().unwrap_or_default();
+            chosen_boxes.truncate(preset.limits.max_boxes);
+            out.push(Detection {
+                model_version: "2026.11.1".into(),
+                labels_version: self.labels.version.clone(),
+                dim: self.labels.dim,
+                embedding: if preset.checks.embedding { embedding.clone() } else { Vec::new() },
+                nsfw: NsfwLevels { safe: selected[0], light: selected[1], medium: selected[2], explicit: selected[3] },
+                signals,
+                categories,
+                tags,
+                boxes: chosen_boxes,
+                quality: if preset.checks.quality { quality.clone() } else { None },
+            });
+        }
+        Ok(out)
     }
 
     /// Lumina v2 perceptual quality (MOS 0..100, six defects, five attributes) for `lumina_v2.int8.onnx`.
@@ -379,5 +462,43 @@ mod tests {
         assert!(Preset::parse(r#"{"id":"x"}"#).is_err());
         let parsed = Preset::parse(r#"{"id":"custom","title":"Custom","site":"sfw","checks":{"boxes":false}}"#).unwrap();
         assert!(!parsed.checks.boxes && parsed.checks.levels);
+    }
+
+    #[test]
+    fn custom_labels_score_and_respect_multi_and_thresholds() {
+        let data = crate::presets::Preset::parse(r#"{
+            "id":"animals","title":"Animals",
+            "checks":{"tags":false,"levels":false,"categories":false,"signals":false,"embedding":false,"boxes":false,"quality":false},
+            "label_sets":[
+                {"id":"animals","labels":[
+                    {"id":"sheep","prompt":"sheep","threshold":0.5},
+                    {"id":"cat","prompt":"cat","threshold":0.5},
+                    {"id":"dog","prompt":"dog","threshold":0.5}
+                ]},
+                {"id":"colors","multi":false,"labels":[
+                    {"id":"white","prompt":"white","threshold":0.1},
+                    {"id":"black","prompt":"black","threshold":0.1}
+                ]}
+            ]
+        }"#).unwrap();
+        let embedding = [1.0f32, 0.0, 0.0];
+        let vectors: std::collections::HashMap<&str, [f32; 3]> = [
+            ("sheep", [0.8, 0.6, 0.0]), ("cat", [0.6, 0.8, 0.0]), ("dog", [0.2, 0.8, 0.5]),
+            ("white", [0.7, 0.7, 0.0]), ("black", [0.9, 0.1, 0.0]),
+        ].into_iter().collect();
+        let hits = custom_tag_hits(&data.label_sets, &embedding, |prompt| Ok(vectors[prompt].to_vec())).unwrap();
+        assert!(hits.iter().any(|hit| hit.facet == "animals" && hit.tag == "sheep"));
+        assert!(hits.iter().any(|hit| hit.facet == "animals" && hit.tag == "cat"));
+        assert!(!hits.iter().any(|hit| hit.tag == "dog"));
+        assert_eq!(hits.iter().filter(|hit| hit.facet == "colors").count(), 1);
+        assert_eq!(hits.iter().find(|hit| hit.facet == "colors").unwrap().tag, "black");
+    }
+
+    #[test]
+    fn preset_rejects_invalid_custom_labels() {
+        assert!(crate::presets::Preset::parse(r#"{"id":"x","title":"X","label_sets":[{"id":"set","labels":[]}]}"#).is_err());
+        assert!(crate::presets::Preset::parse(r#"{"id":"x","title":"X","label_sets":[{"id":"set","labels":[{"id":"a","prompt":"  ","threshold":0.3}]}]}"#).is_err());
+        assert!(crate::presets::Preset::parse(r#"{"id":"x","title":"X","label_sets":[{"id":"set","labels":[{"id":"a","prompt":"a cat","threshold":1.5}]}]}"#).is_err());
+        assert!(crate::presets::Preset::parse(r#"{"id":"x","title":"X","label_sets":[{"id":"set","labels":[{"id":"a","prompt":"a cat"}]}]}"#).is_ok());
     }
 }

@@ -4651,6 +4651,21 @@
     "scanStarted": "Lancé : {{queued}} sur {{total}}, flux : {{workers}}",
     "scanProgress": "Analyse : en file {{queued}}, actifs {{active}}, terminés {{done}}, échecs {{failed}}",
     "scanDone": "Terminé : {{done}}, échecs : {{failed}}",
-    "scanNone": "Rien à analyser"
+    "scanNone": "Rien à analyser",
+    "extraPresets": "Préréglages supplémentaires",
+    "labelSets": "Étiquettes personnalisées",
+    "addLabelSet": "Ajouter un ensemble",
+    "labelSetId": "ID de l'ensemble",
+    "labelSetTitle": "Nom",
+    "multiLabel": "Plusieurs",
+    "removeLabelSet": "Retirer l'ensemble",
+    "labelId": "ID d'étiquette",
+    "labelPrompt": "Texte pour le modèle",
+    "thresholdShort": "Seuil",
+    "removeLabel": "Retirer l'étiquette",
+    "addLabel": "Ajouter une étiquette",
+    "saveLabels": "Enregistrer les étiquettes",
+    "labelsSaved": "Étiquettes enregistrées",
+    "labelsHint": "Chaque étiquette est comparée à l'image par un texte MobileCLIP ; environ 0,08–0,15 sépare les correspondances."
   }
 }

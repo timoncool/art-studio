@@ -178,6 +178,7 @@ impl Library {
         let work = Work {
             metrics: if new.purpose.is_none() && settings["image_metrics"] == "on" {metrics::measure(&new.image, &new.prompt)} else {None},
             detector: None,
+            detectors: None,
             id: uuid::Uuid::new_v4().simple().to_string(),
             created_at: crate::platform::time::unix_seconds(),
             file: self.next_file(&new.prompt, &new.image, &settings)?,

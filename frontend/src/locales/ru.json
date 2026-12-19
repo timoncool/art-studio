@@ -4689,6 +4689,21 @@
     "scanStarted": "Запущено: {{queued}} из {{total}}, потоков: {{workers}}",
     "scanProgress": "Сканирование: в очереди {{queued}}, идёт {{active}}, готово {{done}}, ошибок {{failed}}",
     "scanDone": "Готово: {{done}}, ошибок: {{failed}}",
-    "scanNone": "Нечего сканировать"
+    "scanNone": "Нечего сканировать",
+    "extraPresets": "Дополнительные пресеты",
+    "labelSets": "Свои лейблы",
+    "addLabelSet": "Добавить набор",
+    "labelSetId": "ID набора",
+    "labelSetTitle": "Название",
+    "multiLabel": "Несколько",
+    "removeLabelSet": "Удалить набор",
+    "labelId": "ID метки",
+    "labelPrompt": "Текст для модели",
+    "thresholdShort": "Порог",
+    "removeLabel": "Удалить метку",
+    "addLabel": "Добавить метку",
+    "saveLabels": "Сохранить лейблы",
+    "labelsSaved": "Лейблы сохранены",
+    "labelsHint": "Каждая метка сравнивается с картинкой через текстовое описание MobileCLIP; порог 0.08–0.15 обычно отделяет нужное."
   }
 }

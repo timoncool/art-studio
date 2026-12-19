@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex};
 
 use axum::extract::{Path as AxPath, Query as UrlQuery, State};
 use axum::http::StatusCode;
@@ -14,18 +14,9 @@ use serde_json::{json, Value};
 
 use crate::library::Library;
 
-/// Free-text detector embedding shared by semantic search; opening the model is lazy and kept for the process.
+/// Free-text detector embedding shared by semantic search and custom labels.
 pub(super) fn embed_text(models_root: &Path, text: &str) -> Result<Vec<f32>, String> {
-    static ENCODER: OnceLock<Mutex<Option<(PathBuf, art_engine_detector::TextEncoder)>>> = OnceLock::new();
-    let dir = models_root.join("detector");
-    let cell = ENCODER.get_or_init(|| Mutex::new(None));
-    let mut guard = cell.lock().map_err(|_| "text encoder lock".to_string())?;
-    let stale = guard.as_ref().is_none_or(|(opened, _)| opened != &dir);
-    if stale {
-        let encoder = art_engine_detector::TextEncoder::open(&dir).map_err(|error| format!("{error:?}"))?;
-        *guard = Some((dir, encoder));
-    }
-    guard.as_ref().expect("opened above").1.embed(text).map_err(|error| format!("{error:?}"))
+    art_engine_detector::text_embedding(&models_root.join("detector"), text).map_err(|error| format!("{error:?}"))
 }
 
 /// GET /works/{id}/similar - nearest works by the detector vector (cosine).
@@ -65,6 +56,7 @@ fn preset_entries(st: &crate::AppState, active: &str) -> Vec<Value> {
                             "version": loaded.as_ref().map(|preset| preset.version),
                             "active": active == id,
                             "file": item.get("file"), "sha256": item.get("sha256"),
+                            "label_sets": loaded.as_ref().map(|preset| serde_json::to_value(&preset.label_sets).unwrap_or(Value::Null)),
                         }));
                     }
                 }
@@ -76,6 +68,7 @@ fn preset_entries(st: &crate::AppState, active: &str) -> Vec<Value> {
             "id": preset.id, "title": preset.title, "version": preset.version,
             "builtin": false, "custom": true, "active": active == preset.id,
             "file": format!("{}.json", preset.id),
+            "label_sets": serde_json::to_value(&preset.label_sets).unwrap_or(Value::Null),
         }));
     }
     presets
@@ -106,9 +99,16 @@ pub(super) async fn status(State(st): State<crate::AppState>) -> Json<Value> {
         },
         "labels_version": labels_version,
         "presets": preset_entries(&st, active),
+        "extra_presets": extra_ids(&config),
         "rollback_available": art_engine_detector::PresetStore::new(presets_dir(&st)).has_previous(),
         "scan": st.detector_pool.status(),
     }))
+}
+
+fn extra_ids(config: &Value) -> Vec<String> {
+    config.get("extra_presets").and_then(Value::as_array).map(|items| {
+        items.iter().filter_map(Value::as_str).map(str::to_owned).collect()
+    }).unwrap_or_default()
 }
 
 /// GET /detector/presets - built-in, signed catalogue and user presets.
@@ -117,11 +117,12 @@ pub(super) async fn presets_get(State(st): State<crate::AppState>) -> Json<Value
     let active = config.get("preset").and_then(Value::as_str).unwrap_or("library");
     Json(json!({
         "presets": preset_entries(&st, active),
+        "extra_presets": extra_ids(&config),
         "rollback_available": art_engine_detector::PresetStore::new(presets_dir(&st)).has_previous(),
     }))
 }
 
-const PRESET_PATCH_KEYS: &[&str] = &["id", "title", "base", "site", "checks", "limits", "tag_threshold_scale"];
+const PRESET_PATCH_KEYS: &[&str] = &["id", "title", "base", "update", "site", "checks", "limits", "tag_threshold_scale", "label_sets"];
 const PRESET_CHECKS: &[&str] = &["levels", "categories", "tags", "signals", "embedding", "boxes", "quality"];
 
 fn slug_preset_id(title: &str) -> String {
@@ -189,32 +190,43 @@ fn apply_preset_patch(base: &art_engine_detector::Preset, body: &Value) -> Resul
         preset.tag_threshold_scale = scale.as_f64().filter(|scale| *scale > 0.0 && *scale <= 1.0)
             .ok_or("tag_threshold_scale must be in (0, 1]")? as f32;
     }
+    if let Some(sets) = object.get("label_sets") {
+        preset.label_sets = if sets.is_null() {
+            Vec::new()
+        } else {
+            serde_json::from_value(sets.clone()).map_err(|error| format!("label_sets: {error}"))?
+        };
+    }
     Ok(preset)
 }
 
-/// POST /detector/presets {title, base?, id?, site?, checks?, limits?, tag_threshold_scale?} — copies a preset
-/// into a user preset (`user-...json`) and answers `{preset}`.
+/// POST /detector/presets {title, base?, id?, update?, site?, checks?, limits?, tag_threshold_scale?, label_sets?}
+/// copies a preset into a user preset (`user-...json`) and answers `{preset}`; with update=true and an
+/// existing user id it saves the patched fields in place, keeping the previous file for rollback.
 pub(super) async fn presets_create(State(st): State<crate::AppState>, Json(body): Json<Value>) -> Response {
     let dir = presets_dir(&st);
-    let base_id = body.get("base").and_then(Value::as_str).unwrap_or("library");
-    let base = match load_preset_for(&dir, base_id) {
-        Ok(preset) => preset,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_unknown", "detail": format!("{base_id}: {error}")}))).into_response(),
-    };
-    let mut preset = match apply_preset_patch(&base, &body) {
-        Ok(preset) => preset,
-        Err(detail) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_invalid", "detail": detail}))).into_response(),
-    };
+    let update = body.get("update").and_then(Value::as_bool).unwrap_or(false);
     let explicit = match body.get("id") {
         None | Some(Value::Null) => None,
         Some(Value::String(id)) if valid_preset_id(id) && id.starts_with("user-") => Some(id.as_str()),
         Some(_) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_invalid", "detail": "id must start with user- and use lowercase letters, digits, dots, dashes or underscores"}))).into_response(),
     };
+    let existing = explicit.filter(|id| dir.join(format!("{id}.json")).exists());
+    if existing.is_some() && !update {
+        return (StatusCode::CONFLICT, Json(json!({"error": "detector_preset_exists", "detail": existing}))).into_response();
+    }
+    let base_id = if update { existing } else { None }.unwrap_or_else(|| body.get("base").and_then(Value::as_str).unwrap_or("library"));
+    let base = match load_preset_for(&dir, base_id) {
+        Ok(preset) => preset,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_unknown", "detail": format!("{base_id}: {error}")}))).into_response(),
+    };
+    let prior_version = existing.map(|_| base.version);
+    let mut preset = match apply_preset_patch(&base, &body) {
+        Ok(preset) => preset,
+        Err(detail) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_invalid", "detail": detail}))).into_response(),
+    };
     let store = art_engine_detector::PresetStore::new(&dir);
     let id = if let Some(id) = explicit {
-        if dir.join(format!("{id}.json")).exists() {
-            return (StatusCode::CONFLICT, Json(json!({"error": "detector_preset_exists", "detail": id}))).into_response();
-        }
         id.to_string()
     } else {
         let stem = slug_preset_id(body.get("title").and_then(Value::as_str).unwrap_or(&base.title));
@@ -228,7 +240,7 @@ pub(super) async fn presets_create(State(st): State<crate::AppState>, Json(body)
     };
     preset.id = id.clone();
     if preset.title.trim().is_empty() { preset.title = id.clone(); }
-    preset.version = 1;
+    preset.version = prior_version.map_or(1, |version| version.saturating_add(1));
     let parsed = match art_engine_detector::Preset::parse(&serde_json::to_string(&preset).unwrap_or_default()) {
         Ok(preset) => preset,
         Err(detail) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_invalid", "detail": detail}))).into_response(),
@@ -297,6 +309,30 @@ pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch):
             current.as_object_mut().map(|o| { o.remove("preset_file"); o.remove("preset"); });
         }
     }
+    if let Some(extras) = patch.get("extra_presets") {
+        if extras.is_null() {
+            current.as_object_mut().map(|o| o.remove("extra_presets"));
+        } else {
+            let Some(items) = extras.as_array() else {
+                return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_settings_invalid", "detail": "extra_presets must be an array of preset ids"}))).into_response();
+            };
+            let mut ids: Vec<String> = Vec::new();
+            for item in items {
+                let Some(id) = item.as_str().filter(|id| !id.trim().is_empty()) else {
+                    return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_settings_invalid", "detail": "extra_presets must be preset ids"}))).into_response();
+                };
+                if id != "library" && !(valid_preset_id(id) && load_preset_for(&presets_dir(&st), id).is_ok()) {
+                    return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_unknown", "detail": id}))).into_response();
+                }
+                if !ids.iter().any(|known| known == id) { ids.push(id.to_string()); }
+            }
+            if ids.is_empty() {
+                current.as_object_mut().map(|o| o.remove("extra_presets"));
+            } else {
+                current["extra_presets"] = json!(ids);
+            }
+        }
+    }
     let bytes = serde_json::to_vec_pretty(&current).unwrap_or_default();
     if let Err(error) = crate::platform::fs::write_atomic(&path, &bytes) {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"detector_settings_failed","detail":format!("{error:?}")}))).into_response();
@@ -341,7 +377,7 @@ pub(super) async fn library_detect(State(st): State<crate::AppState>, Json(body)
 }
 
 fn detector_enabled(st: &crate::AppState) -> bool {
-    enabled_settings(&st.models_root.join("detector.json"), &presets_dir(st)).is_some()
+    enabled_presets(&st.models_root.join("detector.json"), &presets_dir(st)).is_some()
 }
 
 /// Queue and status of the library detector worker pool.
@@ -407,14 +443,38 @@ impl DetectorPool {
     }
 }
 
+/// One worker keeps one copy of the detector sessions: S2, Freepik, NudeNet and Lumina weights.
+const WORKER_WEIGHT_BYTES: u64 = 768 * 1024 * 1024;
+
+/// ONNX Runtime guidance: one active Run() per physical core with intra_op threads = 1 keeps the
+/// total thread count at the physical core budget; hyper-threads add little for dense inference.
+/// Each worker holds its own model sessions, so at most half of available memory is budgeted for them.
+fn worker_count_for(physical_cores: usize, available_bytes: u64) -> usize {
+    let physical = physical_cores.max(1);
+    if available_bytes == 0 {
+        return physical;
+    }
+    let by_memory = (available_bytes / 2 / WORKER_WEIGHT_BYTES) as usize;
+    physical.min(by_memory.max(1)).max(1)
+}
+
 fn detector_workers() -> usize {
-    let cores = std::thread::available_parallelism().map(|count| count.get()).unwrap_or(2);
-    (cores / 4).clamp(2, 4).min(cores.max(1))
+    let physical = sysinfo::System::physical_core_count().ok().filter(|count| *count > 0)
+        .or_else(|| std::thread::available_parallelism().ok().map(|count| count.get()))
+        .unwrap_or(2);
+    let available = match sysinfo::System::new() {
+        Ok(mut memory) => {
+            memory.refresh_memory();
+            memory.available_memory()
+        }
+        Err(_) => 0,
+    };
+    worker_count_for(physical, available)
 }
 
 /// Runs one work through its worker's own detector. Returns whether the work ended with a saved report.
-fn detect_one(library: &Library, models: &Path, config: &Path, presets: &Path, detector: &mut Option<art_engine_detector::Detector>, id: &str) -> bool {
-    let Some(preset) = enabled_settings(config, presets) else { return true; };
+fn detect_one(library: &Library, models: &Path, config: &Path, presets_dir: &Path, detector: &mut Option<art_engine_detector::Detector>, id: &str) -> bool {
+    let Some(presets) = enabled_presets(config, presets_dir) else { return true; };
     if detector.is_none() {
         match art_engine_detector::Detector::open(models) {
             Ok(opened) => *detector = Some(opened),
@@ -425,17 +485,22 @@ fn detect_one(library: &Library, models: &Path, config: &Path, presets: &Path, d
         }
     }
     let Some(engine) = detector.as_ref() else { return false; };
-    let result = (|| -> Result<serde_json::Value, String> {
+    let result = (|| -> Result<Vec<(String, serde_json::Value)>, String> {
         let png = library.preview_bytes(id, 512).map_err(|error| error.detail().to_owned())?;
         let img = image::load_from_memory(&png).map_err(|error| error.to_string())?.to_rgb8();
-        let detection = engine.detect_with_preset(img.as_raw(), img.width(), img.height(), &preset).map_err(|error| format!("{error:?}"))?;
-        let mut report = serde_json::to_value(&detection).map_err(|error| error.to_string())?;
-        report["preset"] = json!(preset.id);
-        report["box_space"] = json!({"width": img.width(), "height": img.height()});
-        Ok(report)
+        let detections = engine.detect_with_presets(img.as_raw(), img.width(), img.height(), &presets).map_err(|error| format!("{error:?}"))?;
+        let mut reports = Vec::with_capacity(detections.len());
+        for (preset, detection) in presets.iter().zip(detections) {
+            let mut report = serde_json::to_value(&detection).map_err(|error| error.to_string())?;
+            report["preset"] = json!(preset.id);
+            report["preset_title"] = json!(preset.title);
+            report["box_space"] = json!({"width": img.width(), "height": img.height()});
+            reports.push((preset.id.clone(), report));
+        }
+        Ok(reports)
     })();
     match result {
-        Ok(report) => match library.save_detector(id, report) {
+        Ok(reports) => match library.save_detector_reports(id, reports) {
             Ok(()) => {
                 tracing::info!(work = id, "[detector] library work detected");
                 true
@@ -490,7 +555,7 @@ pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) -> Arc<
     let backfill_presets = presets.clone();
     let pool_for_start = pool.clone();
     let _ = std::thread::Builder::new().name("library-detector".into()).spawn(move || {
-        if enabled_settings(&backfill_config, &backfill_presets).is_some() {
+        if enabled_presets(&backfill_config, &backfill_presets).is_some() {
             match backfill_library.backfill_detector_vectors() {
                 Ok(count) if count > 0 => tracing::info!(count, "[detector] vectors restored from reports"),
                 Ok(_) => {}
@@ -561,14 +626,15 @@ fn apply_config_overrides(mut preset: art_engine_detector::Preset, value: &Value
 }
 
 /// Reads `models/detector.json`: `{"enabled": true, "site": "sfw", ...}`; absent or
-/// `enabled != true` disables detection. A preset file can be named with `preset_file`.
-fn enabled_settings(path: &Path, presets_dir: &Path) -> Option<art_engine_detector::Preset> {
+/// `enabled != true` disables detection. The primary preset takes the settings overrides; every
+/// preset in `extra_presets` runs alongside it with its own JSON fields (label sets, limits and checks).
+fn enabled_presets(path: &Path, presets_dir: &Path) -> Option<Vec<art_engine_detector::Preset>> {
     let text = std::fs::read_to_string(path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     if value["enabled"].as_bool() != Some(true) {
         return None;
     }
-    let preset = if let Some(id) = value["preset"].as_str().filter(|id| *id != "library") {
+    let primary = if let Some(id) = value["preset"].as_str().filter(|id| *id != "library") {
         match load_preset_for(presets_dir, id) {
             Ok(preset) => preset,
             Err(error) => {
@@ -587,7 +653,17 @@ fn enabled_settings(path: &Path, presets_dir: &Path) -> Option<art_engine_detect
     } else {
         art_engine_detector::Preset::builtin_library()
     };
-    Some(apply_config_overrides(preset, &value))
+    let mut presets = vec![apply_config_overrides(primary, &value)];
+    if let Some(extras) = value.get("extra_presets").and_then(serde_json::Value::as_array) {
+        for id in extras.iter().filter_map(serde_json::Value::as_str) {
+            if presets.iter().any(|existing| existing.id == id) { continue; }
+            match load_preset_for(presets_dir, id) {
+                Ok(preset) => presets.push(preset),
+                Err(error) => tracing::warn!(preset = id, %error, "[detector] extra preset is invalid, skipped"),
+            }
+        }
+    }
+    Some(presets)
 }
 
 #[cfg(test)]
@@ -653,10 +729,33 @@ mod tests {
         assert_eq!(overridden.limits.max_boxes, 4);
         assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "limits": { "max_tags": 1001 } }))).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "limits": { "unknown": 1 } }))).await.0, StatusCode::BAD_REQUEST);
+        let (status, labeled) = call(Method::POST, "/detector/presets", Some(json!({
+            "title": "Animals", "label_sets": [{ "id": "animals", "labels": [{ "id": "sheep", "prompt": "a photo of a sheep" }] }],
+        }))).await;
+        assert_eq!(status, StatusCode::OK, "{labeled}");
+        assert_eq!(labeled["preset"]["label_sets"][0]["id"], "animals");
+        let labeled_id = labeled["preset"]["id"].as_str().unwrap().to_string();
+        assert_eq!(call(Method::POST, "/detector/presets", Some(json!({
+            "title": "Bad labels", "label_sets": [{ "id": "animals", "labels": [{ "id": "sheep", "prompt": "sheep", "threshold": 2 }] }],
+        }))).await.0, StatusCode::BAD_REQUEST);
+        let (status, saved) = call(Method::POST, "/detector/settings", Some(json!({ "extra_presets": [labeled_id] }))).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["extra_presets"][0], labeled_id);
+        let (_, detector_status) = call(Method::GET, "/detector/status", None).await;
+        assert_eq!(detector_status["extra_presets"][0], labeled_id);
+        assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "extra_presets": ["missing-preset"] }))).await.0, StatusCode::BAD_REQUEST);
+        let config_path = presets.parent().unwrap().join("detector.json");
+        let settings: Value = serde_json::from_str(&std::fs::read_to_string(&config_path).unwrap()).unwrap();
+        assert_eq!(settings["extra_presets"][0], labeled_id);
         assert_eq!(call(Method::POST, "/library/detect", Some(json!({}))).await.0, StatusCode::CONFLICT);
         assert_eq!(call(Method::POST, "/library/detect", Some(json!({"all": true}))).await.0, StatusCode::CONFLICT);
         assert_eq!(call(Method::POST, "/works/missing/detect", Some(json!({}))).await.0, StatusCode::CONFLICT);
         assert_eq!(call(Method::POST, "/detector/presets/rollback", Some(json!({}))).await.0, StatusCode::CONFLICT);
+        std::fs::write(&config_path, serde_json::to_string(&json!({"enabled": true, "preset": "library", "extra_presets": [labeled_id]})).unwrap()).unwrap();
+        let loaded = enabled_presets(&config_path, &presets).unwrap();
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[1].id, labeled_id);
+        assert_eq!(loaded[1].label_sets[0].labels[0].prompt, "a photo of a sheep");
 
         std::fs::create_dir_all(&presets).unwrap();
         std::fs::write(presets.join("index.json"), "new pack").unwrap();
@@ -666,5 +765,14 @@ mod tests {
         assert_eq!(rolled["restored"], 1);
         assert_eq!(std::fs::read_to_string(presets.join("index.json")).unwrap(), "old pack");
         assert!(!presets.join("index.json.previous").exists());
+    }
+
+    #[test]
+    fn detector_worker_budget_uses_physical_cores_and_memory() {
+        assert_eq!(worker_count_for(16, 64 * 1024 * 1024 * 1024), 16);
+        assert_eq!(worker_count_for(4, 16 * 1024 * 1024 * 1024), 4);
+        assert_eq!(worker_count_for(8, 4 * 1024 * 1024 * 1024), 2);
+        assert_eq!(worker_count_for(16, 0), 16);
+        assert_eq!(worker_count_for(0, 0), 1);
     }
 }

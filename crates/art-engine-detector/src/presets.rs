@@ -41,6 +41,33 @@ impl Default for Checks {
     }
 }
 
+/// One user-defined label scored against the image by the MobileCLIP2 text encoder.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CustomLabel {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Text prompt encoded by the text model, e.g. "a photo of a sheep".
+    pub prompt: String,
+    /// Minimum cosine similarity between the image and prompt embeddings.
+    #[serde(default = "default_custom_threshold")]
+    pub threshold: f32,
+}
+
+/// A facet of custom labels, e.g. "animals" with sheep/dog/cat or "colors" with white/black/red.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LabelSet {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// true keeps every label above its threshold; false keeps only the best one.
+    #[serde(default = "yes")]
+    pub multi: bool,
+    pub labels: Vec<CustomLabel>,
+}
+
+fn default_custom_threshold() -> f32 { 0.1 }
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Preset {
     pub id: String,
@@ -56,6 +83,9 @@ pub struct Preset {
     /// Lower than 1 shows more facet tags; 1 keeps the calibrated package thresholds.
     #[serde(default = "unit_scale")]
     pub tag_threshold_scale: f32,
+    /// User-defined label facets scored by text prompts, added to the detector tags.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub label_sets: Vec<LabelSet>,
 }
 
 fn one() -> u32 { 1 }
@@ -75,6 +105,7 @@ impl Preset {
             checks: Checks::default(),
             limits: Limits::default(),
             tag_threshold_scale: 1.0,
+            label_sets: Vec::new(),
         }
     }
 
@@ -86,8 +117,46 @@ impl Preset {
         if !(preset.tag_threshold_scale > 0.0 && preset.tag_threshold_scale <= 1.0) {
             return Err("tag_threshold_scale must be in (0, 1]".into());
         }
+        if preset.label_sets.len() > 32 {
+            return Err("at most 32 label sets are allowed".into());
+        }
+        let mut set_ids = Vec::new();
+        for set in &preset.label_sets {
+            if !custom_part_id(&set.id) {
+                return Err(format!("invalid label set id: {}", set.id));
+            }
+            if set_ids.contains(&set.id) {
+                return Err(format!("duplicate label set id: {}", set.id));
+            }
+            set_ids.push(set.id.clone());
+            if set.labels.is_empty() || set.labels.len() > 256 {
+                return Err(format!("label set {} must have 1..256 labels", set.id));
+            }
+            let mut label_ids = Vec::new();
+            for label in &set.labels {
+                if !custom_part_id(&label.id) {
+                    return Err(format!("invalid label id in {}: {}", set.id, label.id));
+                }
+                if label_ids.contains(&label.id) {
+                    return Err(format!("duplicate label id in {}: {}", set.id, label.id));
+                }
+                label_ids.push(label.id.clone());
+                let prompt = label.prompt.trim();
+                if prompt.is_empty() || prompt.len() > 240 || prompt.contains('\0') {
+                    return Err(format!("label {}/{} needs a prompt up to 240 bytes", set.id, label.id));
+                }
+                if !(label.threshold.is_finite() && (0.0..=1.0).contains(&label.threshold)) {
+                    return Err(format!("label {}/{} threshold must be in [0, 1]", set.id, label.id));
+                }
+            }
+        }
         Ok(preset)
     }
+}
+
+fn custom_part_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
 }
 
 /// A preset pack installed on disk: `index.json` names files and their SHA-256; every install
