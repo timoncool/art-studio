@@ -39,7 +39,7 @@ pub const ENGINE_ID: &str = "sdcpp";
 
 /// The revisions of the engine's source this adapter is written against, latest first.
 /// A library of another revision is refused, since option keys may have changed.
-pub const PINS: &[&str] = &["3e73864", "862b312", "1f496eb", "ffc9d39", "b19aac3", "4da3dd9", "b0d4b74", "532d2c1"];
+pub const PINS: &[&str] = &["e018b8b", "3e73864", "862b312", "1f496eb", "ffc9d39", "b19aac3", "4da3dd9", "b0d4b74", "532d2c1"];
 
 /// How this adapter talks to the library: the options and calls of the opaque C API (`docs/guides/c_api.md` of
 /// the fork) as of `PINS`. A release of the engine in the program's catalogue names its protocol; one this adapter
@@ -53,7 +53,8 @@ pub fn joint_batch_revision(commit: &str) -> bool {
 }
 
 pub fn extended_image_batch(commit: &str) -> bool {
-    commit.len() >= 7 && "3e73864accd8ec0819e18d2723ac9a9adf2a04fc".starts_with(commit)
+    commit.len() >= 7 && ["e018b8be95450e0a2a3b9a152306e369761b973d", "3e73864accd8ec0819e18d2723ac9a9adf2a04fc"]
+        .iter().any(|revision| revision.starts_with(commit))
 }
 
 pub fn joint_batch_limit(commit: &str) -> u32 {

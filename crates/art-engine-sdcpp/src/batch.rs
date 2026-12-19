@@ -169,6 +169,9 @@ mod tests {
             assert!(eligible(&request, Some("euler")));
             assert_eq!(family_limit("862b312", family), 1);
             assert_eq!(family_limit("3e73864", family), 64);
+            assert_eq!(family_limit("e018b8b", family), 64);
+            assert_eq!(family_limit("e018b8be95450e0a2a3b9a152306e369761b973d", family), 64);
+            assert_eq!(family_limit("e018b8b0", family), 1);
             assert_eq!(family_limit("3e738640", family), 1);
         }
         for family in ["sd1-5", "custom-sdxl", "flux3-klein-base"] {

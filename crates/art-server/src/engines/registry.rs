@@ -218,6 +218,8 @@ mod tests {
         let mut doc = crate::families::doc().clone();
         let id = "ideogram4-6";
         assert!(permits_recipe(&doc, id, "3e73864"));
+        assert!(permits_recipe(&doc, id, "e018b8b"));
+        assert!(!permits_recipe(&doc, id, "e018b8b0"));
         assert!(!permits_recipe(&doc, id, "3e738640"));
         assert!(!permits_recipe(&doc, id, "532d2c1"));
         let engine = doc.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap();
@@ -227,9 +229,11 @@ mod tests {
         let recipe = doc.families.iter_mut().find(|f| f.id == id).unwrap().recipe.as_mut().unwrap();
         recipe.min_release = Some("c0ffee1".into());
         assert!(!permits_recipe(&doc, id, "3e73864"));
+        assert!(!permits_recipe(&doc, id, "e018b8b"));
         doc.families.iter_mut().find(|f| f.id == id).unwrap().recipe.as_mut().unwrap().min_release = Some("a5bbabb".into());
         doc.engines.get_mut(art_engine_sdcpp::ENGINE_ID).unwrap().releases.iter_mut().find(|r| r.version == "a5bbabb").unwrap().withdrawn = true;
         assert!(!permits_recipe(&doc, id, "3e73864"));
+        assert!(!permits_recipe(&doc, id, "e018b8b"));
     }
 
     #[test]
