@@ -1,6 +1,6 @@
 //! One optional animation per saved picture, independent of the 16-frame viewer history.
 use super::{Arc, Frame as RawFrame};
-const MAX_RECORDING_BYTES: usize = 96 * 1024 * 1024;
+const MAX_RECORDING_BYTES: usize = 256 * 1024 * 1024;
 use crate::library::Library;
 use std::sync::{mpsc, OnceLock};
 
@@ -12,7 +12,7 @@ pub(super) struct Recording {
 }
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-const CAP: usize = 384 * 1024 * 1024;
+const CAP: usize = 768 * 1024 * 1024;
 static PENDING_BYTES: AtomicUsize = AtomicUsize::new(0);
 // Deferred clips of a paused task do not run. Count only jobs handed to
 // the exporter, including the one actually publishing its final file.
