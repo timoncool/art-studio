@@ -2367,7 +2367,7 @@
     "strength": "强度",
     "operation": "操作",
     "reset": "重置",
-    "smart": "智能选择",
+    "smart": "魔棒",
     "frame": "扩图边框",
     "smartHint": "点击物体或拖出选框。按 Shift 添加点，按 Alt 排除点。",
     "checkingSource": "正在对照源图检查画布…",
@@ -4596,6 +4596,11 @@
     "back": "返回工作室",
     "layerName": "图片",
     "problem": "无法在编辑器中打开图片：{{detail}}",
-    "notReady": "编辑器未启动"
+    "notReady": "编辑器未启动",
+    "notInstalled": "miniPaint 编辑器尚未安装。下载一次后即可离线使用。",
+    "install": "下载编辑器",
+    "installing": "正在下载编辑器…",
+    "installError": "无法下载编辑器：{{detail}}",
+    "tryAgain": "重试"
   }
 }

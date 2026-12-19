@@ -2384,7 +2384,7 @@
     "strength": "Strength",
     "operation": "Operation",
     "reset": "Reset",
-    "smart": "Smart Select",
+    "smart": "Magic wand",
     "frame": "Outpaint frame",
     "smartHint": "Click an object or drag a box. Shift adds a point; Alt excludes a point.",
     "checkingSource": "Checking the canvas against the source…",
@@ -4634,6 +4634,11 @@
     "back": "Back to studio",
     "layerName": "Picture",
     "problem": "Could not open the picture in the editor: {{detail}}",
-    "notReady": "The editor did not start"
+    "notReady": "The editor did not start",
+    "notInstalled": "The miniPaint editor is not installed yet. It downloads once and then works without the internet.",
+    "install": "Download editor",
+    "installing": "Downloading the editor…",
+    "installError": "Could not download the editor: {{detail}}",
+    "tryAgain": "Try again"
   }
 }

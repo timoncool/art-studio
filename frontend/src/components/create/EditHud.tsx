@@ -4,6 +4,35 @@ import { GripHorizontal } from "lucide-react";
 
 type HudBox = { x: number; y: number; w: number; h: number };
 
+const SNAP = 8;
+
+/** Snaps a dragged panel to the window edges and to the edges/centres of the other panels. */
+function snapPosition(x: number, y: number, w: number, h: number, self: HTMLElement | null): { x: number; y: number } {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const maxX = Math.max(4, vw - w - 4);
+  const maxY = Math.max(4, vh - h - 4);
+  const xs = [4, maxX];
+  const ys = [4, maxY];
+  for (const other of document.querySelectorAll<HTMLElement>(".cr-hud")) {
+    if (other === self) continue;
+    const rect = other.getBoundingClientRect();
+    xs.push(rect.left, rect.right - w, rect.left + rect.width / 2 - w / 2);
+    ys.push(rect.top, rect.bottom - h, rect.top + rect.height / 2 - h / 2);
+  }
+  const closest = (value: number, targets: number[], max: number) => {
+    let best = Math.max(4, Math.min(max, value));
+    let distance = SNAP + 0.01;
+    for (const target of targets) {
+      const clamped = Math.max(4, Math.min(max, target));
+      const gap = Math.abs(clamped - value);
+      if (gap < distance) { distance = gap; best = clamped; }
+    }
+    return best;
+  };
+  return { x: closest(x, xs, maxX), y: closest(y, ys, maxY) };
+}
+
 function loadBox(key: string): HudBox | null {
   try {
     const raw = localStorage.getItem(key);
@@ -19,7 +48,7 @@ export default function EditHud({ id, label, className, minW = 46, minH = 80, pl
   id: string; label: string; className: string; minW?: number; minH?: number;
   place: (stage: DOMRect | null) => HudBox; children?: ReactNode;
 }) {
-  const key = `art:hud:${id}`;
+  const key = `art:hud2:${id}`;
   const element = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<HudBox>(() => loadBox(key)
     ?? place(document.querySelector(".cr-stage")?.getBoundingClientRect() ?? null));
@@ -38,9 +67,8 @@ export default function EditHud({ id, label, className, minW = 46, minH = 80, pl
       const el = element.current;
       const w = el?.offsetWidth ?? box.w;
       const h = el?.offsetHeight ?? box.h;
-      const x = Math.max(4, Math.min(window.innerWidth - w - 4, event.clientX - start.dx));
-      const y = Math.max(4, Math.min(window.innerHeight - h - 4, event.clientY - start.dy));
-      setBox((previous) => ({ ...previous, x: Math.round(x), y: Math.round(y) }));
+      const snapped = snapPosition(event.clientX - start.dx, event.clientY - start.dy, w, h, el);
+      setBox((previous) => ({ ...previous, x: Math.round(snapped.x), y: Math.round(snapped.y) }));
     };
     const up = () => setDragging(false);
     window.addEventListener("pointermove", move);

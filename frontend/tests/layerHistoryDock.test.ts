@@ -196,7 +196,7 @@ it("renders one property dock before the tool options and leaves Smart Select an
   expect(select('.cv-inspector [data-canvas-slot="properties"]')).not.toBeNull();
   expect(select('.cv-inspector section[aria-label="History"]')).not.toBeNull();
   expect(button("Undo").closest(".cv-options")).not.toBeNull();
-  const smart = button("Smart Select");
+  const smart = button(en.canvasRegion.smart);
   smart.focus();
   expect(document.activeElement).toBe(smart);
   await act(async () => { expect(press(smart, "s", { code: "KeyS" }).defaultPrevented).toBe(true); });

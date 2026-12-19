@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Crop, Scan } from "lucide-react";
+import { Crop, WandSparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ApiError, SELECTION_CHANGED } from "../../../lib/api";
 import { art, ArtError, type ModelCard } from "../../../lib/art";
@@ -974,7 +974,7 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
     {createPortal(<div className="region-rail" data-key-area="canvas">
       {smart && <button type="button" className="region-icon" aria-label={t("canvasRegion.smart")}
         title={withKey(t("canvasRegion.smart"), "tool-select-object")} aria-pressed={host.tool === "smart"}
-        onClick={() => host.setTool("smart")}><Scan size={18} aria-hidden /></button>}
+        onClick={() => host.setTool("smart")}><WandSparkles size={18} aria-hidden /></button>}
       <button type="button" className="region-icon" aria-label={t("canvasRegion.frame")}
         title={withKey(t("canvasRegion.frame"), "tool-frame")} aria-pressed={host.tool === "frame"}
         onClick={() => host.setTool("frame")}><Crop size={18} aria-hidden /></button>

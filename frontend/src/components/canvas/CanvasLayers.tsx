@@ -120,7 +120,10 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
         </div>
         <CanvasAdjustment key={tab.incarnation} tab={tab} />
         <TextLayers key={`text-${tab.incarnation}`} tab={tab} />
-        {(Object.keys(STACKS) as (keyof typeof STACKS)[]).map((stack) => <section key={stack} aria-label={t(STACKS[stack])}>
+        {(Object.keys(STACKS) as (keyof typeof STACKS)[]).map((stack) => {
+          const members = rows.filter((layer) => layerStack(layer.kind) === stack);
+          if (members.length === 0) return null;
+          return (<section key={stack} aria-label={t(STACKS[stack])}>
           <div className="flex items-center justify-between px-2">
             <h3>{t(STACKS[stack])}</h3>
             {stack === "regionInput" && <button type="button" className="cr-chip cr-small"
@@ -128,7 +131,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
               onClick={saveRegion}>{t("prompts.style.save")}</button>}
           </div>
           <ul className="cv-layer-list" data-layer-stack={stack}>
-            {rows.filter((layer) => layerStack(layer.kind) === stack).map((layer) => {
+            {members.map((layer) => {
               const kind = layer.kind;
               const enabled = kind === "regionInput" || kind === "control" ? layer.meta.enabled === true : layer.visible;
               const label = kind === "regionInput" || kind === "control" ? t(STACKS[kind]) : t(`canvas.kind.${kind}`);
@@ -193,7 +196,8 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
               );
             })}
           </ul>
-        </section>)}
+        </section>);
+        })}
       </section>
       <section className="cv-pane" aria-label={t("canvas.properties")}>
         <div className="cv-pane-heading"><h2>{t("canvas.properties")}</h2></div>

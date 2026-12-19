@@ -2401,7 +2401,7 @@
     "strength": "Intensité",
     "operation": "Opération",
     "reset": "Réinitialiser",
-    "smart": "Sélection intelligente",
+    "smart": "Baguette magique",
     "frame": "Cadre d’extension",
     "smartHint": "Cliquez sur un objet ou tracez un cadre. Maj ajoute un point ; Alt l’exclut.",
     "checkingSource": "Comparaison de la toile à la source…",
@@ -4672,6 +4672,11 @@
     "back": "Retour au studio",
     "layerName": "Image",
     "problem": "Impossible d'ouvrir l'image dans l'éditeur : {{detail}}",
-    "notReady": "L'éditeur ne s'est pas lancé"
+    "notReady": "L'éditeur ne s'est pas lancé",
+    "notInstalled": "L'éditeur miniPaint n'est pas encore installé. Il se télécharge une fois puis fonctionne sans internet.",
+    "install": "Télécharger l'éditeur",
+    "installing": "Téléchargement de l'éditeur…",
+    "installError": "Impossible de télécharger l'éditeur : {{detail}}",
+    "tryAgain": "Réessayer"
   }
 }

@@ -12,6 +12,7 @@ import { useCreate, type TaskView } from "../create/createStore";
 import { currentProjectId } from "../projects/current";
 import CanvasLayers from "./CanvasLayers";
 import CanvasSurface, { type SurfaceApi } from "./CanvasSurface";
+import FabricSurface, { type FabricSurfaceHost } from "./fabric/FabricSurface";
 import { canvasError } from "./canvasApi";
 import { compositeOps, drawing, encodePng, isAttachedFilter } from "./canvasPixels";
 import { isCanvasConflict, useCanvas, useCanvasAvailability, type CanvasTab } from "./canvasStore";
@@ -263,6 +264,31 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
     } satisfies SamplingHost & Omit<CanvasHost, "doc" | "viewport" | "selection" | "tool" | "settings" | "activeLayerId" | "temporaryPan" | "tools"
       | "addLayer" | "patchLayer" | "undoLastEdit" | "setBusy" | "readCompositeStamp" | "captureComposite" | "acceptComposite">;
   }, [key, incarnation, surface]);
+  const fabricHost = useMemo<FabricSurfaceHost>(() => {
+    const live = () => {
+      const state = useCanvas.getState();
+      if (state.active !== key || state.tabs[key]?.incarnation !== incarnation) throw canvasError("canvas_stale_action");
+      return state;
+    };
+    return {
+      layerPixels: methods.layerPixels,
+      compositePixels: () => live().compositePixels(key),
+      addLayer: async (draft, placement) => {
+        if (!await live().flush(key)) throw canvasError("canvas_unsaved");
+        const result = live().addLayer(key, draft, placement);
+        if (!await live().flush(key)) throw canvasError("canvas_unsaved");
+        return result.id;
+      },
+      patchLayer: async (id, patch) => {
+        if (!await live().flush(key)) throw canvasError("canvas_unsaved");
+        live().patchLayer(key, id, patch);
+        if (!await live().flush(key)) throw canvasError("canvas_unsaved");
+      },
+      setSelection: methods.setSelection,
+      setTool: methods.setTool,
+      setBrush: methods.setBrush,
+    };
+  }, [key, incarnation, methods]);
 
   const { rail, options, viewport, properties, results, finishing } = slots;
   const active = tab.layers.find((layer) => layer.id === tab.activeLayerId);
@@ -348,18 +374,25 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
         onPointerDown={(event) => {
           if (event.target === event.currentTarget || event.target instanceof HTMLCanvasElement) event.currentTarget.focus({ preventScroll: true });
         }}>
-        {viewport && (anchors || inspector) && <CanvasSurface tab={tab} viewport={viewport} inspector={inspector} onZoom={setZoom} ref={surface} />}
+        {viewport && (anchors || inspector) && (anchors
+          ? <FabricSurface tab={tab} viewport={viewport} inspector={inspector} slots={{ rail, options }} onZoom={setZoom} ref={surface} host={fabricHost} />
+          : <CanvasSurface tab={tab} viewport={viewport} inspector={inspector} onZoom={setZoom} ref={surface} />)}
       </div>
     ),
     results: <div className={anchors ? "cv-results cv-results-docked" : "cv-results"} data-key-area="canvas" ref={slotRef} data-canvas-slot="results" />,
     layers: <CanvasLayers tab={tab} properties={slotRef} />,
   };
-  const host = complete && addons.map(([path, Component]) => (
-    <Addon key={path} Component={Component} tab={tab} slots={complete} setBusy={busy.get(path)!} base={{
-      ...methods, doc: addonView.doc, viewport: complete.viewport, selection: tab.selection,
-      tool: tab.tool, settings: tab.settings, activeLayerId: tab.activeLayerId, temporaryPan: tab.temporaryPan, tools,
-    }} />
-  ));
+  // The docked stage gives the quick-edit core to FabricSurface; the other addons (region, adjust, detail) stay.
+  const stageReplaced = (path: string) =>
+    path.endsWith("ToolsRail.tsx") || path.endsWith("CutoutTools.tsx") || path.endsWith("CanvasText.tsx");
+  const host = complete && addons
+    .filter(([path]) => !anchors || !stageReplaced(path))
+    .map(([path, Component]) => (
+      <Addon key={path} Component={Component} tab={tab} slots={complete} setBusy={busy.get(path)!} base={{
+        ...methods, doc: addonView.doc, viewport: complete.viewport, selection: tab.selection,
+        tool: tab.tool, settings: tab.settings, activeLayerId: tab.activeLayerId, temporaryPan: tab.temporaryPan, tools,
+      }} />
+    ));
   if (anchors) {
     return <>
       {createPortal(parts.options, anchors.options)}

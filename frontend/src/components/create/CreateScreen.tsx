@@ -320,8 +320,8 @@ export default function CreateScreen() {
                 </EditHud>
                 <EditHud id="options" label={t("canvas.toolOptions")} className="cr-hud-options" minW={190} minH={80}
                   place={(stage) => stage
-                    ? { x: Math.round(stage.left + 60), y: Math.round(stage.top + 8), w: 252, h: 236 }
-                    : { x: 424, y: 80, w: 252, h: 236 }}>
+                    ? { x: Math.round(stage.left + 60), y: Math.round(stage.top + 8), w: 252, h: 330 }
+                    : { x: 424, y: 80, w: 252, h: 330 }}>
                   <div ref={optionsRef} />
                 </EditHud>
                 <EditHud id="layers" label={t("canvas.layers")} className="cr-hud-layers" minW={200} minH={120}

@@ -2401,7 +2401,7 @@
     "strength": "Intensidad",
     "operation": "Operación",
     "reset": "Restablecer",
-    "smart": "Selección inteligente",
+    "smart": "Varita mágica",
     "frame": "Marco de expansión",
     "smartHint": "Haz clic en un objeto o arrastra un recuadro. Mayús añade un punto; Alt lo excluye.",
     "checkingSource": "Comparando el lienzo con el original…",
@@ -4672,6 +4672,11 @@
     "back": "Volver al estudio",
     "layerName": "Imagen",
     "problem": "No se pudo abrir la imagen en el editor: {{detail}}",
-    "notReady": "El editor no se inició"
+    "notReady": "El editor no se inició",
+    "notInstalled": "El editor miniPaint aún no está instalado. Se descarga una vez y luego funciona sin internet.",
+    "install": "Descargar el editor",
+    "installing": "Descargando el editor…",
+    "installError": "No se pudo descargar el editor: {{detail}}",
+    "tryAgain": "Reintentar"
   }
 }
