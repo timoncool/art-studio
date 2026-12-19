@@ -4646,6 +4646,11 @@
     "maxBoxes": "Recuadros por imagen",
     "limitsHint": "Los valores del preset son 24 y 32.",
     "detectMissing": "Detectar obras sin informe",
-    "detectQueued": "En cola: {{queued}}, pendientes: {{remaining}}"
+    "detectQueued": "En cola: {{queued}}, pendientes: {{remaining}}",
+    "rescanAll": "Reescanear todas las obras",
+    "scanStarted": "Iniciado: {{queued}} de {{total}}, hilos: {{workers}}",
+    "scanProgress": "Escaneando: en cola {{queued}}, activos {{active}}, listos {{done}}, errores {{failed}}",
+    "scanDone": "Listo: {{done}}, errores: {{failed}}",
+    "scanNone": "Nada que escanear"
   }
 }

@@ -4570,6 +4570,11 @@
     "maxBoxes": "每张图片的框数",
     "limitsHint": "预设默认值为 24 和 32。",
     "detectMissing": "检测尚无报告的画作",
-    "detectQueued": "已排队：{{queued}}，剩余：{{remaining}}"
+    "detectQueued": "已排队：{{queued}}，剩余：{{remaining}}",
+    "rescanAll": "重新扫描所有画作",
+    "scanStarted": "已启动：{{queued}} / {{total}}，线程：{{workers}}",
+    "scanProgress": "扫描中：排队 {{queued}}，运行 {{active}}，完成 {{done}}，失败 {{failed}}",
+    "scanDone": "完成：{{done}}，失败：{{failed}}",
+    "scanNone": "没有可扫描的内容"
   }
 }

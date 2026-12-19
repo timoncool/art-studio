@@ -72,6 +72,7 @@ type DetectorStatus = {
   models?: Record<string, { present?: boolean }>;
   presets?: { id: string; title?: string; builtin?: boolean; custom?: boolean; version?: number }[];
   rollback_available?: boolean;
+  scan?: { queued?: number; active?: number; done?: number; failed?: number; workers?: number };
 };
 
 function DetectorSettings() {
@@ -82,6 +83,7 @@ function DetectorSettings() {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const [detecting, setDetecting] = useState(false);
+  const [scanActive, setScanActive] = useState(false);
   const [detectNote, setDetectNote] = useState<string | null>(null);
   const load = () => Promise.all([
     fetch("/detector/settings").then(r => r.json()),
@@ -89,9 +91,30 @@ function DetectorSettings() {
   ]).then(([value, info]: [unknown, DetectorStatus | null]) => {
     setConfig(value && typeof value === "object" ? value as DetectorConfig : {});
     setStatus(info && typeof info === "object" ? info : null);
+    if (info && ((info.scan?.queued ?? 0) + (info.scan?.active ?? 0) > 0)) setScanActive(true);
     setFailed(false);
   }).catch(() => setFailed(true));
   useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    if (!scanActive) return;
+    let alive = true;
+    const timer = window.setInterval(() => {
+      void fetch("/detector/status").then(response => response.json()).then((info: DetectorStatus) => {
+        if (!alive || !info || typeof info !== "object") return;
+        setStatus(info);
+        const scan = info.scan;
+        if (!scan) return;
+        const queued = scan.queued ?? 0, active = scan.active ?? 0, done = scan.done ?? 0, failedCount = scan.failed ?? 0;
+        if (queued + active === 0) {
+          setScanActive(false);
+          setDetectNote(t("detector.scanDone", { done, failed: failedCount }));
+        } else {
+          setDetectNote(t("detector.scanProgress", { queued, active, done, failed: failedCount }));
+        }
+      }).catch(() => {});
+    }, 1000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [scanActive, t]);
   const save = async (patch: DetectorConfig) => {
     if (saving) return;
     setSaving(true); setFailed(false);
@@ -146,14 +169,20 @@ function DetectorSettings() {
     const other = limitOf(otherKey);
     void save({ limits: key === "max_tags" ? { max_tags: value, max_boxes: other } : { max_tags: other, max_boxes: value } });
   };
-  const detectMissing = async () => {
-    if (detecting) return;
+  const startScan = async (all: boolean) => {
+    if (detecting || scanActive) return;
     setDetecting(true); setFailed(false); setDetectNote(null);
     try {
-      const response = await fetch("/library/detect", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      const response = await fetch("/library/detect", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ all }) });
       if (!response.ok) throw new Error("failed");
-      const body = await response.json() as { queued?: number; remaining?: number };
-      setDetectNote(t("detector.detectQueued", { queued: body.queued ?? 0, remaining: body.remaining ?? 0 }));
+      const body = await response.json() as { queued?: number; total?: number; workers?: number };
+      const queued = body.queued ?? 0;
+      if (queued > 0) {
+        setScanActive(true);
+        setDetectNote(t("detector.scanStarted", { queued, total: body.total ?? queued, workers: body.workers ?? 1 }));
+      } else {
+        setDetectNote(t("detector.scanNone"));
+      }
     } catch { setFailed(true); } finally { setDetecting(false); }
   };
   const enabled = config?.enabled === true;
@@ -225,8 +254,10 @@ function DetectorSettings() {
           onClick={() => void createPreset()}>{t("detector.createPreset")}</button>
         {status?.rollback_available && <button type="button" className="cr-chip cr-small" disabled={saving}
           onClick={() => void rollbackPresets()}>{t("detector.rollbackPresets")}</button>}
-        <button type="button" className="cr-chip cr-small" disabled={saving || detecting}
-          onClick={() => void detectMissing()}>{t("detector.detectMissing")}</button>
+        <button type="button" className="cr-chip cr-small" disabled={saving || detecting || scanActive}
+          onClick={() => void startScan(false)}>{t("detector.detectMissing")}</button>
+        <button type="button" className="cr-chip cr-small" disabled={saving || detecting || scanActive}
+          onClick={() => void startScan(true)}>{t("detector.rescanAll")}</button>
         {detectNote && <span role="status" className="text-xs text-[var(--color-muted)]">{detectNote}</span>}
       </div>
     </fieldset>}

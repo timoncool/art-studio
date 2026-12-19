@@ -159,9 +159,9 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "library_detect",
-                description: "Queue every library work that has no detector report yet. Detection data only, no moderation. Answers {queued, remaining}.",
-                schema: nothing,
-                call: |_| post("/library/detect".into(), json!({})),
+                description: "Queue library works for detection: by default every work without a detector report; with all=true every work in the library, to rescan after updating models or preset. The worker pool runs several works in parallel. Detection data only, no moderation. Answers {queued, total, skipped, remaining, workers}.",
+                schema: || object(json!({ "all": { "type": "boolean", "description": "rescan every work in the library, not only works without a report" } }), &[]),
+                call: |args| post("/library/detect".into(), json!({ "all": args.get("all").and_then(Value::as_bool).unwrap_or(false) })),
             },
             Tool {
                 name: "detector_settings_set",

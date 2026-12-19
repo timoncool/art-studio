@@ -23,8 +23,8 @@ pub struct AppState {
     pub(crate) engines: std::sync::Arc<crate::engines::Engines>,
     /// The works: `<root>/data/works`, their index and thumbnails.
     pub(crate) library: std::sync::Arc<crate::library::Library>,
-    /// Work ids waiting for the library detector worker.
-    pub(super) detector_queue: std::sync::mpsc::SyncSender<String>,
+    /// Queue and worker pool of the library detector.
+    pub(super) detector_pool: std::sync::Arc<super::detector_api::DetectorPool>,
     pub(super) prompt_group_pages: super::prompt_group_pages::PromptGroupPages,
     pub(crate) vision: std::sync::Arc<crate::vision::Vision>,
     /// The latest preview frame of every unit that runs.
@@ -144,7 +144,7 @@ impl AppState {
         let assistant = super::assistant_runtime::AssistantRuntime::new();
         assistant.configure_review(&super::assistant_runtime::AssistantConfig::load(&mroot));
         super::assistant_api::watch_reviews(&library, &assistant);
-        let detector_queue = super::detector_api::watch_detector(&library, &mroot);
+        let detector_pool = super::detector_api::watch_detector(&library, &mroot);
         let (tasks, unfinished) = crate::create::Tasks::open(&repo_root.join("data"), &library);
         if unfinished > 0 {
             tracing::info!("[jobs] interrupted pictures of tasks: {unfinished} (they can be continued)");
@@ -162,7 +162,7 @@ impl AppState {
             autosaves: super::documents_api::Autosaves::default(),
             engines,
             library,
-            detector_queue,
+            detector_pool,
             prompt_group_pages: Default::default(),
             vision: std::sync::Arc::new(crate::vision::Vision::new(None)),
             previews: crate::create::Previews::default(),

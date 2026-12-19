@@ -2,10 +2,9 @@
 //! saved work, off the generation path, and stores its report in the companion JSON.
 //! There is no moderation here: only detection signals and labels.
 
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
-
-use std::collections::HashMap;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use axum::extract::{Path as AxPath, Query as UrlQuery, State};
 use axum::http::StatusCode;
@@ -108,6 +107,7 @@ pub(super) async fn status(State(st): State<crate::AppState>) -> Json<Value> {
         "labels_version": labels_version,
         "presets": preset_entries(&st, active),
         "rollback_available": art_engine_detector::PresetStore::new(presets_dir(&st)).has_previous(),
+        "scan": st.detector_pool.status(),
     }))
 }
 
@@ -318,94 +318,198 @@ pub(super) async fn work_detect(State(st): State<crate::AppState>, AxPath(id): A
     if st.library.get(&id).is_err() {
         return (StatusCode::NOT_FOUND, Json(json!({"error":"work_not_found","detail":id}))).into_response();
     }
-    match st.detector_queue.try_send(id.clone()) {
-        Ok(()) => Json(json!({"queued": id})).into_response(),
-        Err(std::sync::mpsc::TrySendError::Full(_)) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error":"detector_queue_full","detail":"try again when the worker catches up"}))).into_response(),
-        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error":"detector_worker_stopped","detail":"restart Art Studio"}))).into_response(),
-    }
+    let (added, _skipped) = st.detector_pool.enqueue([id.clone()], false);
+    Json(json!({"queued": id, "added": added})).into_response()
 }
 
-/// Queues every work without a detector report yet; answers how many were queued and left for the next press.
-pub(super) async fn library_detect(State(st): State<crate::AppState>) -> Response {
+/// Queues library works for detection. Body `{"all": true}` rescans every work; otherwise only works without a report.
+/// Answers `{queued, total, skipped, remaining, workers}`; the worker pool processes the queue in parallel.
+pub(super) async fn library_detect(State(st): State<crate::AppState>, Json(body): Json<Value>) -> Response {
     if !detector_enabled(&st) {
         return (StatusCode::CONFLICT, Json(json!({"error":"detector_disabled","detail":"enable the detector in Settings"}))).into_response();
     }
+    let rescan_all = body.get("all").and_then(Value::as_bool).unwrap_or(false);
     let library = st.library.clone();
-    let ids = match tokio::task::spawn_blocking(move || library.undetected_ids()).await {
+    let ids = match tokio::task::spawn_blocking(move || if rescan_all { library.all_ids() } else { library.undetected_ids() }).await {
         Ok(Ok(ids)) => ids,
         Ok(Err(error)) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"detector_scan_failed","detail":error.detail()}))).into_response(),
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"detector_scan_failed","detail":error.to_string()}))).into_response(),
     };
     let total = ids.len();
-    let mut queued = 0usize;
-    for id in ids {
-        match st.detector_queue.try_send(id) {
-            Ok(()) => queued += 1,
-            Err(_) => break,
-        }
-    }
-    Json(json!({"queued": queued, "remaining": total - queued})).into_response()
+    let (queued, skipped) = st.detector_pool.enqueue(ids, false);
+    Json(json!({"queued": queued, "total": total, "skipped": skipped, "remaining": 0, "workers": st.detector_pool.workers()})).into_response()
 }
 
 fn detector_enabled(st: &crate::AppState) -> bool {
     enabled_settings(&st.models_root.join("detector.json"), &presets_dir(st)).is_some()
 }
 
-pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) -> std::sync::mpsc::SyncSender<String> {
+/// Queue and status of the library detector worker pool.
+#[derive(Default)]
+struct PoolState {
+    queue: VecDeque<String>,
+    pending: HashSet<String>,
+    active: usize,
+    done: usize,
+    failed: usize,
+}
+
+type PoolShared = Arc<(Mutex<PoolState>, Condvar)>;
+
+/// Shared queue and worker pool for the library detector. Every worker opens its own
+/// detector sessions, so independent works are inferred concurrently on the CPU.
+pub(super) struct DetectorPool {
+    shared: PoolShared,
+    workers: usize,
+}
+
+impl DetectorPool {
+    fn new(workers: usize) -> Self {
+        Self { shared: Arc::new((Mutex::new(PoolState::default()), Condvar::new())), workers }
+    }
+
+    fn workers(&self) -> usize { self.workers }
+
+    /// Adds ids not already queued or running. Automatic additions stop at 1024 pending;
+    /// an explicit scan takes the whole library. Counters restart when a new scan starts idle.
+    fn enqueue(&self, ids: impl IntoIterator<Item = String>, auto: bool) -> (usize, usize) {
+        let (lock, wake) = &*self.shared;
+        let mut state = lock.lock().unwrap_or_else(|error| error.into_inner());
+        if !auto && state.queue.is_empty() && state.active == 0 {
+            state.done = 0;
+            state.failed = 0;
+        }
+        let mut added = 0usize;
+        let mut skipped = 0usize;
+        for id in ids {
+            if state.pending.contains(&id) || (auto && state.pending.len() >= 1024) || (!auto && state.pending.len() >= 100_000) {
+                skipped += 1;
+                if auto { tracing::warn!(work = id, "[detector] queue is full or unavailable"); }
+                continue;
+            }
+            state.pending.insert(id.clone());
+            state.queue.push_back(id);
+            added += 1;
+        }
+        if added > 0 { wake.notify_all(); }
+        (added, skipped)
+    }
+
+    fn status(&self) -> Value {
+        let state = self.shared.0.lock().unwrap_or_else(|error| error.into_inner());
+        json!({
+            "queued": state.queue.len(),
+            "active": state.active,
+            "done": state.done,
+            "failed": state.failed,
+            "workers": self.workers,
+        })
+    }
+}
+
+fn detector_workers() -> usize {
+    let cores = std::thread::available_parallelism().map(|count| count.get()).unwrap_or(2);
+    (cores / 4).clamp(2, 4).min(cores.max(1))
+}
+
+/// Runs one work through its worker's own detector. Returns whether the work ended with a saved report.
+fn detect_one(library: &Library, models: &Path, config: &Path, presets: &Path, detector: &mut Option<art_engine_detector::Detector>, id: &str) -> bool {
+    let Some(preset) = enabled_settings(config, presets) else { return true; };
+    if detector.is_none() {
+        match art_engine_detector::Detector::open(models) {
+            Ok(opened) => *detector = Some(opened),
+            Err(error) => {
+                tracing::warn!(work = id, ?error, "[detector] engine unavailable");
+                return false;
+            }
+        }
+    }
+    let Some(engine) = detector.as_ref() else { return false; };
+    let result = (|| -> Result<serde_json::Value, String> {
+        let png = library.preview_bytes(id, 512).map_err(|error| error.detail().to_owned())?;
+        let img = image::load_from_memory(&png).map_err(|error| error.to_string())?.to_rgb8();
+        let detection = engine.detect_with_preset(img.as_raw(), img.width(), img.height(), &preset).map_err(|error| format!("{error:?}"))?;
+        let mut report = serde_json::to_value(&detection).map_err(|error| error.to_string())?;
+        report["preset"] = json!(preset.id);
+        report["box_space"] = json!({"width": img.width(), "height": img.height()});
+        Ok(report)
+    })();
+    match result {
+        Ok(report) => match library.save_detector(id, report) {
+            Ok(()) => {
+                tracing::info!(work = id, "[detector] library work detected");
+                true
+            }
+            Err(error) => {
+                tracing::warn!(work = id, ?error, "[detector] report not saved");
+                false
+            }
+        },
+        Err(error) => {
+            tracing::warn!(work = id, %error, "[detector] detection failed");
+            false
+        }
+    }
+}
+
+fn detector_worker(library: Arc<Library>, models: PathBuf, config: PathBuf, presets: PathBuf, shared: PoolShared) {
+    let mut detector: Option<art_engine_detector::Detector> = None;
+    loop {
+        let id = {
+            let (lock, wake) = &*shared;
+            let mut state = lock.lock().unwrap_or_else(|error| error.into_inner());
+            loop {
+                if let Some(id) = state.queue.pop_front() {
+                    state.active += 1;
+                    break id;
+                }
+                state = wake.wait(state).unwrap_or_else(|error| error.into_inner());
+            }
+        };
+        let ok = detect_one(&library, &models, &config, &presets, &mut detector, &id);
+        let mut state = shared.0.lock().unwrap_or_else(|error| error.into_inner());
+        state.active = state.active.saturating_sub(1);
+        state.pending.remove(&id);
+        if ok { state.done += 1; } else { state.failed += 1; }
+    }
+}
+
+pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) -> Arc<DetectorPool> {
     let config = models_root.join("detector.json");
     let models = models_root.join("detector");
-    let presets_dir = models_root.join("presets");
-    let config_for_loop = config.clone();
-    let (tx, rx) = std::sync::mpsc::sync_channel::<String>(1024);
-    let added = tx.clone();
-    let library = library.clone();
+    let presets = models_root.join("presets");
+    let workers = detector_workers();
+    let pool = Arc::new(DetectorPool::new(workers));
+    let added = pool.clone();
     library.watch_added(move |id| {
-        if added.try_send(id.to_string()).is_err() {
-            tracing::warn!(work = id, "[detector] queue is full or unavailable");
-        }
+        let _ = added.enqueue([id.to_string()], true);
     });
+    let backfill_library = library.clone();
+    let worker_library = library.clone();
+    let backfill_config = config.clone();
+    let backfill_presets = presets.clone();
+    let pool_for_start = pool.clone();
     let _ = std::thread::Builder::new().name("library-detector".into()).spawn(move || {
-        if enabled_settings(&config_for_loop, &presets_dir).is_some() {
-            match library.backfill_detector_vectors() {
+        if enabled_settings(&backfill_config, &backfill_presets).is_some() {
+            match backfill_library.backfill_detector_vectors() {
                 Ok(count) if count > 0 => tracing::info!(count, "[detector] vectors restored from reports"),
                 Ok(_) => {}
                 Err(error) => tracing::warn!(?error, "[detector] vector backfill failed"),
             }
         }
-        let mut detector: Option<art_engine_detector::Detector> = None;
-        for id in rx {
-            let Some(settings) = enabled_settings(&config_for_loop, &presets_dir) else { continue; };
-            if detector.is_none() {
-                let env = Path::new(&models);
-                match art_engine_detector::Detector::open(env) {
-                    Ok(opened) => detector = Some(opened),
-                    Err(error) => {
-                        tracing::warn!(work = id, ?error, "[detector] engine unavailable");
-                        continue;
-                    }
-                }
-            }
-            let Some(engine) = detector.as_ref() else { continue; };
-            let result = (|| -> Result<serde_json::Value, String> {
-                let png = library.preview_bytes(&id, 512).map_err(|e| e.detail().to_owned())?;
-                let img = image::load_from_memory(&png).map_err(|e| e.to_string())?.to_rgb8();
-                let preset = settings;
-                let detection = engine.detect_with_preset(img.as_raw(), img.width(), img.height(), &preset).map_err(|e| format!("{e:?}"))?;
-                let mut report = serde_json::to_value(&detection).map_err(|e| e.to_string())?;
-                report["preset"] = serde_json::json!(preset.id);
-                report["box_space"] = serde_json::json!({"width": img.width(), "height": img.height()});
-                Ok(report)
-            })();
-            match result {
-                Ok(report) => match library.save_detector(&id, report) {
-                    Ok(()) => tracing::info!(work = id, "[detector] library work detected"),
-                    Err(error) => tracing::warn!(work = id, ?error, "[detector] report not saved"),
-                },
-                Err(error) => tracing::warn!(work = id, %error, "[detector] detection failed"),
-            }
+        for index in 0..workers {
+            let library = worker_library.clone();
+            let models = models.clone();
+            let config = config.clone();
+            let presets = presets.clone();
+            let shared = pool_for_start.shared.clone();
+            let spawned = std::thread::Builder::new().name(format!("library-detector-{}", index + 1))
+                .spawn(move || detector_worker(library, models, config, presets, shared));
+            if let Err(error) = spawned { tracing::warn!(%error, "[detector] worker did not start"); }
         }
+        tracing::info!(workers, "[detector] worker pool started");
     });
-    tx
+    pool
 }
 
 fn valid_preset_id(id: &str) -> bool {
@@ -458,7 +562,7 @@ fn apply_config_overrides(mut preset: art_engine_detector::Preset, value: &Value
 
 /// Reads `models/detector.json`: `{"enabled": true, "site": "sfw", ...}`; absent or
 /// `enabled != true` disables detection. A preset file can be named with `preset_file`.
-fn enabled_settings(path: &PathBuf, presets_dir: &Path) -> Option<art_engine_detector::Preset> {
+fn enabled_settings(path: &Path, presets_dir: &Path) -> Option<art_engine_detector::Preset> {
     let text = std::fs::read_to_string(path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     if value["enabled"].as_bool() != Some(true) {
@@ -550,6 +654,7 @@ mod tests {
         assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "limits": { "max_tags": 1001 } }))).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "limits": { "unknown": 1 } }))).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(Method::POST, "/library/detect", Some(json!({}))).await.0, StatusCode::CONFLICT);
+        assert_eq!(call(Method::POST, "/library/detect", Some(json!({"all": true}))).await.0, StatusCode::CONFLICT);
         assert_eq!(call(Method::POST, "/works/missing/detect", Some(json!({}))).await.0, StatusCode::CONFLICT);
         assert_eq!(call(Method::POST, "/detector/presets/rollback", Some(json!({}))).await.0, StatusCode::CONFLICT);
 

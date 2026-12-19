@@ -216,6 +216,16 @@ impl Library {
         Ok(())
     }
 
+    /// Every work id in the library, oldest first.
+    pub(crate) fn all_ids(&self) -> Result<Vec<String>, LibraryError> {
+        let guard = self.index()?;
+        let conn = guard.as_ref().expect("opened above");
+        let mut statement = conn.prepare("SELECT id FROM works ORDER BY created_at, id").map_err(index::failed)?;
+        let ids: Vec<String> = statement.query_map([], |row| row.get::<_, String>(0)).map_err(index::failed)?
+            .filter_map(Result::ok).collect();
+        Ok(ids)
+    }
+
     /// Works whose companion JSON has no detector report at all.
     pub(crate) fn undetected_ids(&self) -> Result<Vec<String>, LibraryError> {
         let guard = self.index()?;
@@ -621,6 +631,7 @@ fn undetected_ids_lists_only_works_without_a_detector_report() {
     let lib = Library::new(root.path().join("data"));
     let first = lib.add(super::tests::new_work("first", 1)).unwrap();
     let second = lib.add(super::tests::new_work("second", 2)).unwrap();
+    assert_eq!(lib.all_ids().unwrap().len(), 2);
     assert_eq!(lib.undetected_ids().unwrap().len(), 2);
     lib.save_detector(&first.id, serde_json::json!({"preset": "library", "tags": []})).unwrap();
     assert_eq!(lib.undetected_ids().unwrap(), vec![second.id]);

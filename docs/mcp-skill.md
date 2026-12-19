@@ -706,7 +706,7 @@ Without a mapped neck, the pose uses the highest available mapped chest or spine
 VRM export requires visible finger bones to form an unbroken chain from the wrist.
 If rendering returns `pose_busy`, retry shortly.
 - detector_settings_get / detector_settings_set: library image detector settings (enabled off by default, preset, checks, tag threshold scale, limits max_tags/max_boxes); returns detection signals and labels only, no moderation decisions.
-- work_detect / library_detect: queue one work or every work without a detector report for the library detector (409 detector_disabled when off, {queued} / {queued, remaining}); detection data only, no moderation decisions.
+- work_detect / library_detect: queue one work or library works for the library detector (default: only works without a report; all=true: rescan every work in the library; 409 detector_disabled when off; answers {queued} / {queued, total, skipped, remaining, workers}); the worker pool runs works in parallel; detection data only, no moderation decisions.
 - works_similar: works nearest to one work by the detector vector (cosine), {works:[{id, score}]}.
 - `detector_status`: detector status: enabled, active preset, model files with sizes, labels version, installed signed and user presets, rollback_available.
 - `detector_presets_list` / `detector_preset_create` / `detector_presets_rollback`: list built-in, signed and user detector presets; create a user preset from a base with title/site/checks/limits/tag_threshold_scale; restore the previous signed pack or user preset versions.

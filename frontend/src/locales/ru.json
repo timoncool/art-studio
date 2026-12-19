@@ -4684,6 +4684,11 @@
     "maxBoxes": "Рамки на картинку",
     "limitsHint": "По умолчанию в пресете 24 и 32.",
     "detectMissing": "Обработать работы без детекции",
-    "detectQueued": "В очереди: {{queued}}, осталось: {{remaining}}"
+    "detectQueued": "В очереди: {{queued}}, осталось: {{remaining}}",
+    "rescanAll": "Пересканировать все работы",
+    "scanStarted": "Запущено: {{queued}} из {{total}}, потоков: {{workers}}",
+    "scanProgress": "Сканирование: в очереди {{queued}}, идёт {{active}}, готово {{done}}, ошибок {{failed}}",
+    "scanDone": "Готово: {{done}}, ошибок: {{failed}}",
+    "scanNone": "Нечего сканировать"
   }
 }

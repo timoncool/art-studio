@@ -4646,6 +4646,11 @@
     "maxBoxes": "Caixas por imagem",
     "limitsHint": "Padrões do preset: 24 e 32.",
     "detectMissing": "Detectar obras sem relatório",
-    "detectQueued": "Na fila: {{queued}}, restantes: {{remaining}}"
+    "detectQueued": "Na fila: {{queued}}, restantes: {{remaining}}",
+    "rescanAll": "Reescanear todas as obras",
+    "scanStarted": "Iniciado: {{queued}} de {{total}}, threads: {{workers}}",
+    "scanProgress": "Verificando: na fila {{queued}}, ativos {{active}}, prontos {{done}}, falhas {{failed}}",
+    "scanDone": "Pronto: {{done}}, falhas: {{failed}}",
+    "scanNone": "Nada para verificar"
   }
 }

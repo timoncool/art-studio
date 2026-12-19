@@ -4646,6 +4646,11 @@
     "maxBoxes": "Cadres par image",
     "limitsHint": "Valeurs du préréglage : 24 et 32.",
     "detectMissing": "Détecter les œuvres sans rapport",
-    "detectQueued": "En file : {{queued}}, restantes : {{remaining}}"
+    "detectQueued": "En file : {{queued}}, restantes : {{remaining}}",
+    "rescanAll": "Rescanner toutes les œuvres",
+    "scanStarted": "Lancé : {{queued}} sur {{total}}, flux : {{workers}}",
+    "scanProgress": "Analyse : en file {{queued}}, actifs {{active}}, terminés {{done}}, échecs {{failed}}",
+    "scanDone": "Terminé : {{done}}, échecs : {{failed}}",
+    "scanNone": "Rien à analyser"
   }
 }

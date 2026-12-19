@@ -4608,6 +4608,11 @@
     "maxBoxes": "Boxes per picture",
     "limitsHint": "The preset defaults are 24 and 32.",
     "detectMissing": "Detect works without a report",
-    "detectQueued": "Queued: {{queued}}, still waiting: {{remaining}}"
+    "detectQueued": "Queued: {{queued}}, still waiting: {{remaining}}",
+    "rescanAll": "Rescan all works",
+    "scanStarted": "Started: {{queued}} of {{total}}, workers: {{workers}}",
+    "scanProgress": "Scanning: queued {{queued}}, running {{active}}, done {{done}}, failed {{failed}}",
+    "scanDone": "Done: {{done}}, failed: {{failed}}",
+    "scanNone": "Nothing to scan"
   }
 }
