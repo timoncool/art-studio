@@ -22,6 +22,7 @@ class FakeStream {
 }
 
 const answers: Array<Record<string, unknown>> = [];
+const writes: string[] = [];
 const health = vi.fn<(init?: RequestInit) => Promise<Response>>();
 const setupStatus = vi.fn<() => Promise<Response>>();
 const editedWork: Work = {
@@ -31,6 +32,7 @@ const editedWork: Work = {
   timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 }, favorite: false, disliked: false,
 };
 vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+  if (init?.method && init.method !== "GET") writes.push(String(url));
   if (String(url).endsWith("/mcp/window/result")) {
     answers.push(JSON.parse(String(init?.body ?? "null")));
     return Promise.resolve(new Response(null, { status: 204 }));
@@ -138,9 +140,9 @@ describe("the service connection in the shell", () => {
     act(() => { viewer.dispatchEvent(keydown("\\", "Backslash")); });
     expect(original()?.src).toMatch(/\/works\/original\/display$/);
 
-    health.mockRejectedValueOnce(miss).mockRejectedValueOnce(miss)
+    health.mockRejectedValueOnce(miss).mockRejectedValueOnce(miss).mockRejectedValueOnce(miss)
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
-    await advance(WATCH_EVERY_MS * 2);
+    await advance(WATCH_EVERY_MS * 3);
     expect(banners()).toHaveLength(1);
     expect(original()).not.toBeNull();
     const retry = banners()[0].querySelector("button")!;
@@ -151,7 +153,7 @@ describe("the service connection in the shell", () => {
     expect(original()).toBeNull();
 
     await act(async () => retry.click());
-    expect(health).toHaveBeenCalledTimes(3);
+    expect(health).toHaveBeenCalledTimes(4);
     expect(banners()).toHaveLength(0);
     expect(document.querySelector(".lx-overlay")).toBe(viewer);
     expect(original()).toBeNull();
@@ -182,12 +184,12 @@ describe("the service connection in the shell", () => {
     expect(document.activeElement).toBe(paletteInput);
 
     let answerExpiredProbe!: (response: Response) => void;
-    health.mockRejectedValueOnce(miss).mockRejectedValueOnce(miss)
+    health.mockRejectedValueOnce(miss).mockRejectedValueOnce(miss).mockRejectedValueOnce(miss)
       .mockReturnValueOnce(new Promise((resolve) => { answerExpiredProbe = resolve; }))
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
     await advance(WATCH_EVERY_MS);
     expect(banners()).toHaveLength(0);
-    await advance(WATCH_EVERY_MS);
+    await advance(2 * WATCH_EVERY_MS);
     expect(banners()).toHaveLength(1);
     const retry = banners()[0].querySelector("button")!;
     expect(document.activeElement).toBe(retry);
@@ -223,7 +225,7 @@ describe("the service connection in the shell", () => {
       if (retry.dispatchEvent(enter)) retry.click();
     });
     expect(enter.defaultPrevented).toBe(false);
-    expect(health).toHaveBeenCalledTimes(3);
+    expect(health).toHaveBeenCalledTimes(4);
     expect(palette()).toBe(openPalette);
     const expiredSignal = health.mock.lastCall?.[0]?.signal;
     expect(expiredSignal?.aborted).toBe(false);
@@ -232,8 +234,10 @@ describe("the service connection in the shell", () => {
     expect(retry.getAttribute("aria-disabled")).toBe("false");
     await act(async () => { answerExpiredProbe(new Response(null, { status: 200 })); });
     expect(banners()).toHaveLength(1);
+    writes.length = 0;
     await advance(2000);
-    expect(health).toHaveBeenCalledTimes(4);
+    expect(writes).toEqual([]);
+    expect(health).toHaveBeenCalledTimes(5);
     expect(banners()).toHaveLength(0);
     expect(document.querySelector("main")).toBe(screen);
     expect(useStore.getState().stage).toBe("ready");
@@ -244,7 +248,7 @@ describe("the service connection in the shell", () => {
     expect(document.activeElement).toBe(draft);
     expect(draft.value).toBe("unsaved draft");
     await advance(WATCH_EVERY_MS);
-    expect(health).toHaveBeenCalledTimes(5);
+    expect(health).toHaveBeenCalledTimes(6);
     expect(banners()).toHaveLength(0);
   });
 
@@ -307,7 +311,7 @@ describe("the service connection in the shell", () => {
     expect(banners()).toHaveLength(0);
   });
 
-  it("allows a slow confirmation, but two unanswered probes still report a real outage", async () => {
+  it("allows a slow confirmation, but sustained timeouts still report a real outage", async () => {
     await mount();
     vi.useFakeTimers();
     await toStage("ready");
@@ -318,11 +322,74 @@ describe("the service connection in the shell", () => {
     expect(health).toHaveBeenCalledTimes(2);
     expect(banners()).toHaveLength(0);
     await act(async () => { resolveSlow(new Response()); });
-    await advance(3 * WATCH_EVERY_MS - 1);
+    // Quiet interval after the slow response, 4/8/8 s deadlines, two quiet intervals.
+    await advance(26_000 - 1);
     expect(banners()).toHaveLength(0);
-    await advance(2);
+    await advance(1);
     expect(banners()).toHaveLength(1);
+    expect(health).toHaveBeenCalledTimes(5);
+    for (const [init] of health.mock.calls.slice(2)) expect(init?.signal?.aborted).toBe(true);
+  });
+
+  it("never interrupts the editor on two quick failures or a long GPU stall followed by an answer", async () => {
+    await mount();
+    vi.useFakeTimers();
+    await toStage("ready");
+    const screen = document.querySelector("main");
+    const show = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+    try {
+      health.mockRejectedValueOnce(miss).mockRejectedValueOnce(miss).mockResolvedValueOnce(new Response())
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockResolvedValueOnce(new Response());
+      for (const ms of [4000, 4000, 4000, 4000, 6000, 10000]) await advance(ms);
+      expect(health).toHaveBeenCalledTimes(6);
+      expect(show).not.toHaveBeenCalled();
+      expect(document.querySelector("main")).toBe(screen);
+    } finally {
+      show.mockRestore();
+    }
+  });
+
+  it("discards both failures after a delayed browser timer and waits for new evidence", async () => {
+    await mount();
+    vi.useFakeTimers();
+    await toStage("ready");
+    health.mockRejectedValue(miss);
+    await advance(2 * WATCH_EVERY_MS);
+    vi.setSystemTime(Date.now() + 1500);
+    await advance(2 * WATCH_EVERY_MS);
     expect(health).toHaveBeenCalledTimes(4);
+    expect(banners()).toHaveLength(0);
+    await advance(WATCH_EVERY_MS);
+    expect(banners()).toHaveLength(1);
+  });
+
+  it("starts a fresh elapsed clock on resume and never launches overlapping retries", async () => {
+    await mount();
+    vi.useFakeTimers();
+    await toStage("ready");
+    health.mockRejectedValue(miss);
+    await advance(3 * WATCH_EVERY_MS);
+    const elapsed = (n: number) => expect(banners()[0].textContent).toContain(en.offline.retrying.replace("{{seconds}}", String(n)));
+    await advance(3000);
+    elapsed(3);
+    act(() => { document.dispatchEvent(new Event("freeze")); });
+    expect(banners()).toHaveLength(0);
+    await advance(60_000);
+    await act(async () => { document.dispatchEvent(new Event("resume")); });
+    await advance(2 * WATCH_EVERY_MS);
+    elapsed(0);
+    const count = health.mock.calls.length;
+    health.mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce(new Response());
+    const retry = banners()[0].querySelector("button")!;
+    act(() => { retry.click(); retry.click(); });
+    await advance(2000);
+    expect(health).toHaveBeenCalledTimes(count + 1);
+    elapsed(2);
+    await advance(4000);
+    expect(health).toHaveBeenCalledTimes(count + 2);
+    expect(banners()).toHaveLength(0);
   });
 
   it("does not reopen a background alert before a fresh answer, ignoring stale retry success", async () => {
@@ -331,11 +398,11 @@ describe("the service connection in the shell", () => {
     await toStage("ready");
     let answerStale!: (response: Response) => void;
     let answerFresh!: (response: Response) => void;
-    health.mockRejectedValueOnce(miss).mockRejectedValueOnce(miss)
+    health.mockRejectedValueOnce(miss).mockRejectedValueOnce(miss).mockRejectedValueOnce(miss)
       .mockReturnValueOnce(new Promise((resolve) => { answerStale = resolve; }))
       .mockReturnValueOnce(new Promise((resolve) => { answerFresh = resolve; }))
       .mockResolvedValueOnce(new Response());
-    await advance(2 * WATCH_EVERY_MS);
+    await advance(3 * WATCH_EVERY_MS);
     expect(banners()).toHaveLength(1);
     await advance(2000);
     const stale = health.mock.lastCall?.[0]?.signal;
@@ -343,14 +410,14 @@ describe("the service connection in the shell", () => {
     expect(stale?.aborted).toBe(true);
     expect(banners()).toHaveLength(0);
     await advance(125_000);
-    expect(health).toHaveBeenCalledTimes(3);
+    expect(health).toHaveBeenCalledTimes(4);
     act(() => { window.dispatchEvent(new Event("pageshow")); });
     await act(async () => { answerStale(new Response()); });
-    expect(health).toHaveBeenCalledTimes(4);
+    expect(health).toHaveBeenCalledTimes(5);
     expect(banners()).toHaveLength(0);
     await act(async () => { answerFresh(new Response()); });
     await advance(WATCH_EVERY_MS);
-    expect(health).toHaveBeenCalledTimes(5);
+    expect(health).toHaveBeenCalledTimes(6);
     expect(banners()).toHaveLength(0);
   });
 
@@ -359,15 +426,18 @@ describe("the service connection in the shell", () => {
     vi.useFakeTimers();
     await toStage("ready");
     health.mockRejectedValue(miss);
-    await advance(2 * WATCH_EVERY_MS);
+    await advance(3 * WATCH_EVERY_MS);
     expect(banners()).toHaveLength(1);
     act(() => { window.dispatchEvent(new Event("pagehide")); });
     await advance(124_000);
     await act(async () => { window.dispatchEvent(new Event("pageshow")); });
-    expect(health).toHaveBeenCalledTimes(3);
-    expect(banners()).toHaveLength(0);
-    await advance(2000);
     expect(health).toHaveBeenCalledTimes(4);
+    expect(banners()).toHaveLength(0);
+    await advance(WATCH_EVERY_MS);
+    expect(health).toHaveBeenCalledTimes(5);
+    expect(banners()).toHaveLength(0);
+    await advance(WATCH_EVERY_MS);
+    expect(health).toHaveBeenCalledTimes(6);
     expect(banners()).toHaveLength(1);
   });
 

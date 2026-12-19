@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RefreshCw } from "lucide-react";
 import { api, SetupError } from "./lib/api";
@@ -13,7 +13,6 @@ import { useFramePanels } from "./components/shell/framePanels";
 import { hubChanged, showsNow, useHubState, type HubView } from "./lib/studioHub";
 import { HubBars } from "./components/HubBars";
 import HubPopup from "./components/HubPopup";
-import ServerOffline from "./components/ServerOffline";
 import ResourceMonitor from "./components/ResourceMonitor";
 import BridgeHost from "./components/BridgeHost";
 import TopBar from "./components/shell/TopBar";
@@ -135,9 +134,6 @@ export default function App() {
   // A network error (fetch rejected with TypeError) means no service on the port: the offline screen; an HTTP error means the service answered and leads to the window.
   const [setupError, setSetupError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [serviceLost, setServiceLost] = useState(false);
-  const loseService = useCallback(() => setServiceLost(true), []);
-  const recoverService = useCallback(() => setServiceLost(false), []);
   useLayoutEffect(() => {
     const isolateKeyboard = (event: KeyboardEvent) => {
       if (!document.querySelector("dialog[data-service-offline][open]")) return;
@@ -219,7 +215,7 @@ export default function App() {
         ) : (
           <div className="flex-1 min-w-0 min-h-0 flex flex-col">
             {stage === "boot" && <div className="flex-1 grid place-items-center"><Loader2 size={22} className="animate-spin text-[var(--color-muted)]" /></div>}
-            {stage === "offline" && <ServerOffline />}
+            {stage === "offline" && <ServiceWatch startup />}
             {stage === "failed" && (
               <div className="flex-1 grid place-items-center px-6 py-10">
                 <div role="alert" className="w-full max-w-md text-center space-y-3 break-words">
@@ -266,7 +262,6 @@ export default function App() {
       <BridgeHost />
       <UndoHost />
       <LaunchGuard />
-      {!serviceLost && <ServiceWatch onLost={loseService} />}
       <LaunchWatch />
       {stage === "ready" && <QueueWatch />}
       <Hotkeys />
@@ -274,7 +269,7 @@ export default function App() {
       {closeBlock && <Problem className="fixed inset-x-4 bottom-10 z-[85] mx-auto max-w-lg bg-[var(--color-overlay)] shadow-xl"
         problem={{ text: t(closeMessage[closeBlock.reason]), code: closeBlock.code ?? null }}
         actions={[{ label: t("a11y.close"), run: () => setCloseBlock(null) }]} />}
-      {serviceLost && <ServerOffline onReconnect={recoverService} />}
+      {(stage === "ready" || stage === "setup") && <ServiceWatch key={stage} />}
     </div>
   );
 }

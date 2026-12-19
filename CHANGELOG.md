@@ -21,6 +21,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Studio connection:** Brief delays and waking the computer no longer count as repeated failures. Reconnect without reloading an open workspace.
 - **Plugins:** Recheck declarative action permissions and validate Animation frame order, dimensions and exact timestamps before returning a preview.
 
 - **Project copies:** Finishing a copy no longer switches away from a newly opened project or borrows its settings.
