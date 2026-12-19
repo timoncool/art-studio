@@ -21,6 +21,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Library review.** Filter chips now name the same groups as the picker. Trash is a filter, not a command to discard a picture.
+
 - **Quick gallery.** Keep the collapse control on the same row as the title in narrow and detached panels.
 
 - **Reference cards.** Keep crop sizes together and let reference roles and actions fit narrow settings panels.

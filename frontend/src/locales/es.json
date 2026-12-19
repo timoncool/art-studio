@@ -25,7 +25,7 @@
     "score": "Puntuación de IA",
     "tags": "Etiquetas descriptivas"
   },
-  "libraryReview": {"kept": "Conservar", "disliked": "Marcar para borrar", "favorite": "Mejores", "pending": "Sin revisar", "review": "Revisión", "score": "Puntuación técnica", "tags": "Etiquetas de imagen", "prompt": "Etiqueta del texto", "all": "Todo", "restore": "Restaurar"},
+  "libraryReview": {"keptFilter": "Conservadas", "trash": "Papelera", "kept": "Conservar", "disliked": "Marcar para borrar", "favorite": "Mejores", "pending": "Sin revisar", "review": "Revisión", "score": "Puntuación técnica", "tags": "Etiquetas de imagen", "prompt": "Etiqueta del texto", "all": "Todo", "restore": "Restaurar"},
   "media": {
     "metrics": "Análisis de imágenes",
     "metricsHint": "Mide detalle, brillo y saturación en las obras nuevas. No evalúa el valor artístico.",

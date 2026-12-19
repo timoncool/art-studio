@@ -25,7 +25,7 @@
     "score": "Note IA",
     "tags": "Étiquettes descriptives"
   },
-  "libraryReview": {"kept": "Garder", "disliked": "Mettre à la corbeille", "favorite": "Favoris", "pending": "Non trié", "review": "Tri", "score": "Note technique", "tags": "Tags de l’image", "prompt": "Tag de la consigne", "all": "Tout", "restore": "Restaurer"},
+  "libraryReview": {"keptFilter": "Conservées", "trash": "Corbeille", "kept": "Garder", "disliked": "Mettre à la corbeille", "favorite": "Favoris", "pending": "Non trié", "review": "Tri", "score": "Note technique", "tags": "Tags de l’image", "prompt": "Tag de la consigne", "all": "Tout", "restore": "Restaurer"},
   "media": {
     "metrics": "Analyse des images",
     "metricsHint": "Mesure locale des détails, de la luminosité et de la saturation des nouvelles œuvres, sans jugement esthétique.",

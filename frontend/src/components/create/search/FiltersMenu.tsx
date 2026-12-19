@@ -106,7 +106,7 @@ export function SearchFilterGroups({ store, projectName, modelName, operationNam
     <>
       {!reviewControls && <FilterGroup label={t("create.search.group.rating")} mode={mode} type="radio" format={format}
         options={RATINGS.map((value) => ({
-          value, label: t(`create.search.rating.${value}`), checked: state.rating === value, count: counts[value],
+          value, label: value === "any" ? t("create.search.rating.any") : t(value === "liked" ? "libraryReview.favorite" : "libraryReview.trash"), checked: state.rating === value, count: counts[value],
         }))} onChoose={chooseRating} />}
       <FilterGroup label={t("create.search.group.model")} mode={mode} type="checkbox" format={format}
         options={visibleModels.map(({ value, count }) => ({

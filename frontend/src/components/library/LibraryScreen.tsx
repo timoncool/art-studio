@@ -468,9 +468,9 @@ export default function LibraryScreen() {
               }}>
               <option value="any">{t("libraryReview.all")}</option>
               <option value="pending">{t("libraryReview.pending")}</option>
-              <option value="kept">{t("libraryReview.kept")}</option>
+              <option value="kept">{t("libraryReview.keptFilter")}</option>
               <option value="liked">{t("libraryReview.favorite")}</option>
-              <option value="disliked">{t("libraryReview.disliked")}</option>
+              <option value="disliked">{t("libraryReview.trash")}</option>
             </select>
           </label>
           <label>

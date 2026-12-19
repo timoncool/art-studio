@@ -35,7 +35,7 @@ async function mount({ hasFacets = true, projectName = "Alpha", selected = ["old
   { hasFacets?: boolean; projectName?: string | null; selected?: string[] } = {}) {
   const i18n = createInstance();
   await i18n.init({
-    lng: "en-US", resources: { "en-US": { translation: { create: { search: labels } } } },
+    lng: "en-US", resources: { "en-US": { translation: { create: { search: labels }, libraryReview: { favorite: "Best", trash: "Trash" } } } },
   });
   const store = createWorksSearch({ alwaysOpen: true });
   const calls = vi.fn<ReturnType<typeof store.getState>["setFilters"]>();
@@ -79,7 +79,7 @@ describe("work search filter groups", () => {
     expect(new Set([...host.querySelectorAll("aside fieldset")].map((field) => field.querySelector("input")!.name)).size)
       .toBe(5);
     expect(host.querySelectorAll('[role="menu"] button:not([tabindex="-1"])')).toHaveLength(0);
-    expect(button("Liked")?.getAttribute("role")).toBe("menuitemradio");
+    expect(button("Best")?.getAttribute("role")).toBe("menuitemradio");
     expect(button("Operation edit")?.getAttribute("role")).toBe("menuitemcheckbox");
   });
 
@@ -108,7 +108,7 @@ describe("work search filter groups", () => {
     expect(groupText("aside", "legend")).toEqual(["Rating", "Model", "Operation", "When"]);
     expect(button("Project Alpha")).toBeUndefined();
     await click(field("liked"));
-    await click(button("Disliked"));
+    await click(button("Trash"));
     await click(field("today"));
     expect(calls.mock.calls).toEqual([[{ rating: "liked" }], [{ rating: "disliked" }], [{ when: "today" }]]);
   });
@@ -131,13 +131,13 @@ describe("work search filter groups", () => {
 
   it("keeps rating alternatives enabled after choosing a rating and shows only supported counts", async () => {
     const { calls } = await mount();
-    expect(button("Disliked")?.querySelector("small")?.textContent).toBe("0");
-    await click(button("Disliked"));
+    expect(button("Trash")?.querySelector("small")?.textContent).toBe("0");
+    await click(button("Trash"));
     expect(field("disliked").checked).toBe(true);
-    expect(button("Liked")?.querySelector("small")).toBeNull();
+    expect(button("Best")?.querySelector("small")).toBeNull();
     expect(button("Any")?.querySelector("small")).toBeNull();
     expect(field("liked").disabled).toBe(false);
-    await click(button("Liked"));
+    await click(button("Best"));
     expect(calls.mock.calls).toEqual([[{ rating: "disliked" }], [{ rating: "liked" }]]);
   });
 });
