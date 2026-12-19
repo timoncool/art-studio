@@ -4640,6 +4640,10 @@
     "quality": "Pontuação de qualidade",
     "customPresetName": "Nome do preset próprio",
     "createPreset": "Criar preset próprio",
-    "rollbackPresets": "Reverter presets"
+    "rollbackPresets": "Reverter presets",
+    "limits": "Limites",
+    "maxTags": "Tags por imagem",
+    "maxBoxes": "Caixas por imagem",
+    "limitsHint": "Padrões do preset: 24 e 32."
   }
 }

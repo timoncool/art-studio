@@ -4602,6 +4602,10 @@
     "quality": "Quality score",
     "customPresetName": "User preset name",
     "createPreset": "Create user preset",
-    "rollbackPresets": "Roll back presets"
+    "rollbackPresets": "Roll back presets",
+    "limits": "Limits",
+    "maxTags": "Tags per picture",
+    "maxBoxes": "Boxes per picture",
+    "limitsHint": "The preset defaults are 24 and 32."
   }
 }

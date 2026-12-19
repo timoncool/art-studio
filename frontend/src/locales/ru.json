@@ -4678,6 +4678,10 @@
     "quality": "Оценка качества",
     "customPresetName": "Название своего пресета",
     "createPreset": "Создать свой пресет",
-    "rollbackPresets": "Откатить пресеты"
+    "rollbackPresets": "Откатить пресеты",
+    "limits": "Лимиты",
+    "maxTags": "Теги на картинку",
+    "maxBoxes": "Рамки на картинку",
+    "limitsHint": "По умолчанию в пресете 24 и 32."
   }
 }

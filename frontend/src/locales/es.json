@@ -4640,6 +4640,10 @@
     "quality": "Puntuación de calidad",
     "customPresetName": "Nombre del preajuste propio",
     "createPreset": "Crear preajuste propio",
-    "rollbackPresets": "Revertir presets"
+    "rollbackPresets": "Revertir presets",
+    "limits": "Límites",
+    "maxTags": "Etiquetas por imagen",
+    "maxBoxes": "Recuadros por imagen",
+    "limitsHint": "Los valores del preset son 24 y 32."
   }
 }

@@ -4640,6 +4640,10 @@
     "quality": "Note de qualité",
     "customPresetName": "Nom du préréglage",
     "createPreset": "Créer mon préréglage",
-    "rollbackPresets": "Rétablir les préréglages"
+    "rollbackPresets": "Rétablir les préréglages",
+    "limits": "Limites",
+    "maxTags": "Étiquettes par image",
+    "maxBoxes": "Cadres par image",
+    "limitsHint": "Valeurs du préréglage : 24 et 32."
   }
 }

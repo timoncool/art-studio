@@ -63,6 +63,7 @@ type DetectorConfig = {
   preset?: string;
   tag_threshold_scale?: number;
   checks?: Partial<Record<(typeof DETECTOR_CHECKS)[number], boolean>>;
+  limits?: { max_tags?: number; max_boxes?: number };
 };
 
 type DetectorStatus = {
@@ -131,6 +132,18 @@ function DetectorSettings() {
       await load();
     } catch { setFailed(true); } finally { setSaving(false); }
   };
+  const limitOf = (key: "max_tags" | "max_boxes") => config?.limits?.[key] ?? (key === "max_tags" ? 24 : 32);
+  const commitLimit = (key: "max_tags" | "max_boxes", raw: string, input: HTMLInputElement) => {
+    const fallback = limitOf(key);
+    const value = /^\d+$/.test(raw.trim()) && Number(raw) <= 1000 ? Number(raw) : null;
+    if (value === null || value === fallback) {
+      input.value = String(fallback);
+      return;
+    }
+    const otherKey = key === "max_tags" ? "max_boxes" : "max_tags";
+    const other = limitOf(otherKey);
+    void save({ limits: key === "max_tags" ? { max_tags: value, max_boxes: other } : { max_tags: other, max_boxes: value } });
+  };
   const enabled = config?.enabled === true;
   const threshold = config?.tag_threshold_scale ?? 1;
   return <>
@@ -157,6 +170,24 @@ function DetectorSettings() {
         </select>
         <span className="text-xs text-[var(--color-muted)]">{t("detector.thresholdHint")}</span>
       </label>
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-[13px]">
+        <span>{t("detector.limits")}</span>
+        <label className="flex items-center gap-1.5">
+          {t("detector.maxTags")}
+          <input key={`tags-${limitOf("max_tags")}`} inputMode="numeric" className="w-20 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5"
+            disabled={saving} defaultValue={String(limitOf("max_tags"))}
+            onBlur={(event) => commitLimit("max_tags", event.currentTarget.value, event.currentTarget)}
+            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+        </label>
+        <label className="flex items-center gap-1.5">
+          {t("detector.maxBoxes")}
+          <input key={`boxes-${limitOf("max_boxes")}`} inputMode="numeric" className="w-20 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5"
+            disabled={saving} defaultValue={String(limitOf("max_boxes"))}
+            onBlur={(event) => commitLimit("max_boxes", event.currentTarget.value, event.currentTarget)}
+            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+        </label>
+        <span className="text-xs text-[var(--color-muted)]">{t("detector.limitsHint")}</span>
+      </div>
       {status && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-xs text-[var(--color-muted)]">
         <span>{t("detector.statusLabels", { version: status.labels_version ?? "—" })}</span>
         <span>{t("detector.statusModels", {

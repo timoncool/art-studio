@@ -4564,6 +4564,10 @@
     "quality": "画质评分",
     "customPresetName": "自定义预设名称",
     "createPreset": "创建自己的预设",
-    "rollbackPresets": "回滚预设"
+    "rollbackPresets": "回滚预设",
+    "limits": "限制",
+    "maxTags": "每张图片的标签数",
+    "maxBoxes": "每张图片的框数",
+    "limitsHint": "预设默认值为 24 和 32。"
   }
 }
