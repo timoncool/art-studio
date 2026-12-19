@@ -20,7 +20,7 @@ import { discussWork, useAssistantStore } from "../../lib/assistant";
 import { LibraryColorFilter } from "./LibraryColorFilter";
 import { SearchFeedback, SearchMore } from "../create/search/SearchResults";
 import { searchOperationLabel } from "../create/search/searchLabels";
-import { isFiltered, isSortedOrder, metricPresets, validMetricTag } from "../create/search/worksQuery";
+import { chipsOf, isFiltered, isSortedOrder } from "../create/search/worksQuery";
 import { useLibraryNav } from "./libraryNav";
 import { libraryQuery, subscribeLibraryTrash, useLibraryBatch, useLibrarySearch, useLibraryTrash } from "./librarySearch";
 import LibrarySavedViews from "./LibrarySavedViews";
@@ -33,6 +33,7 @@ import LibraryTrashNotice from "./LibraryTrashNotice";
 import LibraryGrid from "./LibraryGrid";
 import LibraryFolders from "./LibraryFolders";
 import LibraryDetectorNav from "./LibraryDetectorNav";
+import LibraryFilterFields from "./LibraryFilterFields";
 import LibraryQuickActions from "./LibraryQuickActions";
 import { applyQuickCleanup, clearedState, QUICK_CLEANUPS, quickCleanupOf, type QuickCleanupId } from "./quickActions";
 import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
@@ -53,8 +54,6 @@ function subscribeLibraryWidth(onChange: () => void) {
 function wideLibrary() {
   return window.matchMedia(WIDE_LIBRARY).matches;
 }
-
-const DETECTOR_CATEGORIES = ["human_waste", "blood", "religious_hate", "copyrights", "weapons_and_military", "celebrity"] as const;
 
 type Viewing = { id: string; works: WorkSummary[]; awaitsFirstPage?: boolean };
 type DuplicateOpen = { key: string; signal: AbortSignal; button: HTMLButtonElement | null };
@@ -116,8 +115,7 @@ export default function LibraryScreen() {
     return visibleWorks.filter(({ id }) => selectedIds.has(id));
   }, [visibleWorks, visibleSelection]);
   const phase = useLibrarySearch((state) => state.phase);
-  const metricOptions = metricPresets.map(tag => ({ tag, label: t(`media.${tag}`) }));
-  const metricValue = metricOptions.find(item => item.tag === searchState.metricTag)?.label ?? searchState.metricTag ?? "";
+  const activeFilterCount = chipsOf(searchState).length;
   const applySearchState = useLibrarySearch((state) => state.applyState);
   const queryIssue = useLibrarySearch((state) => state.queryIssue);
   const invalidWords = useLibrarySearch((state) => state.queryIssue ? state.state.words : "");
@@ -407,6 +405,9 @@ export default function LibraryScreen() {
   const groups = <>
     <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar" reviewControls={mode === "works"}
       modelName={modelName} operationName={(id) => searchOperationLabel(t, id)} />
+    {mode !== "prompts" && <LibraryColorFilter value={searchState.color}
+      onChange={(color) => useLibrarySearch.getState().setFilters({ color })} inline />}
+    <LibraryFilterFields visible={mode === "works"} />
     <LibraryDetectorNav visible={mode === "works"} />
   </>;
   const readFeedback = askFault && <div className="lb-feedback">
@@ -436,169 +437,49 @@ export default function LibraryScreen() {
       if (remove) removeSelected(ids);
       else markSelected(selectedWorks.length ? selectedWorks : visibleWorks.filter((work) => work.id === id), "favorite");
     }}>
-      <div className="lb-search-toolbar">
-        <SearchField store={useLibrarySearch} inputRef={input} invalid={queryIssue !== null}
-          describedBy={queryIssue ? searchIssueId : undefined}
-          onDown={mode !== "works" || empty ? undefined : () => grid.current?.querySelector<HTMLButtonElement>(".lb-tile")?.focus()} />
-        <button type="button" ref={filterTrigger} className="cr-chip lb-filter-trigger"
-          aria-controls={filterId} aria-expanded={wide ? desktopFiltersOpen : undefined} aria-haspopup={wide ? undefined : "dialog"}
-          onClick={() => {
-            if (wide) setDesktopFiltersOpen((open) => !open);
-            else filterDialog.current?.showModal();
-          }}>
-          <SlidersHorizontal size={16} aria-hidden="true" />{t("create.search.filters")}
-        </button>
-        <details className="lb-gallery-settings" hidden={mode !== "works"}>
-          <summary>{t("library.gallery.settings")}</summary>
-          <div className="lb-gallery-fields">
-            <label>
-              {t("library.gallery.size")}
-              <select value={preferences.size} onChange={(event) => {
-                const size = GALLERY_SIZES.find((option) => option === Number(event.currentTarget.value));
-                if (size !== undefined) changePreferences({ ...preferences, size });
-              }}>
-                {GALLERY_SIZES.map((size) => <option key={size} value={size}>{number.format(size)}</option>)}
-              </select>
-            </label>
-            <label>
-              {t("library.gallery.aspect")}
-              <select value={preferences.aspect} onChange={(event) => {
-                const aspect = event.currentTarget.value;
-                if (aspect === "square" || aspect === "natural") changePreferences({ ...preferences, aspect });
-              }}>
-                <option value="square">{t("library.gallery.square")}</option>
-                <option value="natural">{t("library.gallery.natural")}</option>
-              </select>
-            </label>
-            <label>
-              {t("library.gallery.blurMature")}
-              <select value={preferences.blurMature ? "on" : "off"} onChange={(event) => {
-                changePreferences({ ...preferences, blurMature: event.currentTarget.value === "on" });
-              }}>
-                <option value="off">{t("library.gallery.blurOff")}</option>
-                <option value="on">{t("library.gallery.blurOn")}</option>
-              </select>
-            </label>
-          </div>
-        </details>
-        {mode !== "prompts" && <LibraryColorFilter key={JSON.stringify(searchState.color)} value={searchState.color}
-          onChange={(color) => useLibrarySearch.getState().setFilters({ color })} />}
-        <LibrarySearchHelp />
+      <div className="lb-toolbar">
+        <div className="lb-search-box">
+          <SearchField store={useLibrarySearch} inputRef={input} invalid={queryIssue !== null}
+            describedBy={queryIssue ? searchIssueId : undefined}
+            onDown={mode !== "works" || empty ? undefined : () => grid.current?.querySelector<HTMLButtonElement>(".lb-tile")?.focus()} />
+          <LibrarySearchHelp />
+        </div>
+        <div className="lb-toolbar-actions">
+          <button type="button" ref={filterTrigger} className="cr-chip lb-filter-trigger"
+            aria-controls={filterId} aria-expanded={wide ? desktopFiltersOpen : undefined} aria-haspopup={wide ? undefined : "dialog"}
+            onClick={() => {
+              if (wide) setDesktopFiltersOpen((open) => !open);
+              else filterDialog.current?.showModal();
+            }}>
+            <SlidersHorizontal size={16} aria-hidden="true" />{t("create.search.filters")}
+            {activeFilterCount > 0 && <span className="lb-chip-count">{number.format(activeFilterCount)}</span>}
+          </button>
+          <LibrarySavedViews state={searchState} onApply={(state) => {
+            if (state.color || state.sort !== "recent") setMode("works");
+            applySearchState(state);
+          }} canSave={!queryIssue} />
+        </div>
       </div>
-      <div className="flex min-w-0 flex-wrap items-start gap-3">
-        <div className="flex flex-wrap gap-1" role="group" aria-label={t("library.promptGroups.viewLabel")}>
-          <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
+      <div className="lb-viewbar">
+        <div className="lb-tabs" role="group" aria-label={t("library.promptGroups.viewLabel")}>
+          <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
             ref={worksModeButton} aria-pressed={mode === "works"} onClick={() => setMode("works")}>
             {t("library.promptGroups.works")}
           </button>
-          <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
+          <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
             disabled={!!searchState.color} ref={promptsModeButton} aria-pressed={mode === "prompts"} onClick={() => setMode("prompts")}>
             {t("library.promptGroups.prompts")}
           </button>
-          <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
+          <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
             aria-pressed={mode === "folders"} onClick={() => setMode("folders")}>
             {t("library.folders.tab")}
           </button>
-          <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
+          <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
             aria-pressed={mode === "duplicates"} onClick={() => setMode("duplicates")}>
             {t("library.duplicates.heading")}
           </button>
         </div>
-        {mode === "works" && <div className="lb-gallery-fields py-0!">
-          <label>
-            {t("libraryReview.review")}
-            <select value={searchState.rating === "any" ? searchState.review ?? "any" : searchState.rating}
-              onChange={event => {
-                const value = event.currentTarget.value;
-                applySearchState({ ...searchState, rating: value === "liked" || value === "disliked" ? value : "any",
-                  review: value === "pending" || value === "kept" ? value : undefined });
-              }}>
-              <option value="any">{t("libraryReview.all")}</option>
-              <option value="pending">{t("libraryReview.pending")}</option>
-              <option value="kept">{t("libraryReview.keptFilter")}</option>
-              <option value="liked">{t("libraryReview.favorite")}</option>
-              <option value="disliked">{t("libraryReview.trash")}</option>
-            </select>
-          </label>
-          <label>
-            {t("libraryReview.tags")}
-            <input type="search" maxLength={80} list="library-metric-tags" key={metricValue}
-              defaultValue={metricValue} placeholder={t("semanticReview.tags")}
-              onChange={event => event.currentTarget.setCustomValidity("")}
-              onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
-              onBlur={event => {
-                const input = event.currentTarget;
-                const value = input.value.trim();
-                const tag = metricOptions.find(item => item.label === value)?.tag ?? value;
-                if (tag && !validMetricTag(tag)) {
-                  input.setCustomValidity(t("semanticReview.invalidTag"));
-                  input.reportValidity();
-                  return;
-                }
-                if (tag !== (searchState.metricTag ?? "")) applySearchState({ ...searchState, metricTag: tag || undefined });
-              }} />
-            <datalist id="library-metric-tags">
-              {metricOptions.map(({ tag, label }) => <option key={tag} value={label} />)}
-            </datalist>
-          </label>
-          <label>
-            {t("libraryReview.prompt")}
-            <input type="search" maxLength={80} key={searchState.promptTag ?? ""} defaultValue={searchState.promptTag}
-              onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
-              onBlur={event => applySearchState({ ...searchState, promptTag: event.currentTarget.value.trim() || undefined })} />
-          </label>
-          <label>
-            {t("library.detector.level")}
-            <select value={searchState.detectorLevel === undefined ? "any" : String(searchState.detectorLevel)}
-              onChange={event => {
-                const value = event.currentTarget.value;
-                const detectorLevel = value === "0" || value === "1" || value === "2" || value === "3" ? Number(value) as 0 | 1 | 2 | 3 : undefined;
-                applySearchState({ ...searchState, detectorLevel });
-              }}>
-              <option value="any">{t("libraryReview.all")}</option>
-              <option value="0">{t("detector.safe")}</option>
-              <option value="1">{t("detector.sensitive")}</option>
-              <option value="2">{t("detector.mature")}</option>
-              <option value="3">{t("detector.explicit")}</option>
-            </select>
-          </label>
-          <label>
-            {t("library.detector.category")}
-            <select value={searchState.detectorCategory ?? ""}
-              onChange={event => applySearchState({ ...searchState, detectorCategory: event.currentTarget.value || undefined })}>
-              <option value="">{t("libraryReview.all")}</option>
-              {DETECTOR_CATEGORIES.map(category => <option key={category} value={category}>{t((`detector.categoryNames.${category}`) as "detector.safe")}</option>)}
-            </select>
-          </label>
-          <label>
-            {t("library.sort.label")}
-            <select value={searchState.sort} onChange={(event) => {
-              const sort = event.currentTarget.value;
-              const { state } = useLibrarySearch.getState();
-              if (sort === state.sort) return;
-              if (isSortedOrder(sort) || sort === "recent") applySearchState({ ...state, sort, randomSeed: undefined });
-              if (sort === "random") {
-                const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
-                applySearchState({ ...state, sort, randomSeed });
-              }
-            }}>
-              <option value="recent">{t("library.sort.recent")}</option>
-              <option value="detector_level">{t("library.sort.detector_level")}</option>
-              <option value="quality">{t("library.sort.quality")}</option>
-              <option value="visual_score">{t("semanticReview.score")}</option>
-              <option value="score">{t("libraryReview.score")}</option>
-              <option value="detail">{t("media.detail")}</option>
-              <option value="random">{t("library.sort.random")}</option>
-            </select>
-          </label>
-        </div>}
-        <LibrarySavedViews state={searchState} onApply={(state) => {
-          if (state.color || state.sort !== "recent") setMode("works");
-          applySearchState(state);
-        }} canSave={!queryIssue} />
       </div>
-      {(mode === "works" || mode === "duplicates") && <LibraryQuickActions active={activeCleanup}
-        duplicatesActive={mode === "duplicates"} onApply={applyCleanup} onDuplicates={() => setMode("duplicates")} />}
       {queryIssue && (
         <p id={searchIssueId} role="alert" className="cr-note warn wrap-anywhere">
           {t(queryIssue.reason === "steps" ? "library.searchStepsInvalid"
@@ -627,6 +508,7 @@ export default function LibraryScreen() {
           <X size={14} className="shrink-0" aria-hidden="true" />
         </button>
       )}
+      {mode === "works" && <LibraryQuickActions active={activeCleanup} onApply={applyCleanup} />}
       <div className="lb-search-layout">
         {wide && <aside id={filterId} className="lb-filters" aria-label={t("create.search.filters")} hidden={!desktopFiltersOpen}>
           <div className="lb-filter-groups">{groups}</div>
@@ -653,29 +535,29 @@ export default function LibraryScreen() {
           )}
           {duplicateKey !== null && duplicateQuery && !("issue" in duplicateQuery) && (
             <div hidden={viewing !== null}>
-              <LibraryDuplicateMaintenance project={duplicateQuery.project ?? null}
-                readiness={art.duplicateReadiness}
-                backfill={backfillDuplicatePage}
-                labels={{
-                  pending: ({ remaining, has_more }) => t("library.duplicateMaintenance.pending", {
-                    count: remaining, more: has_more ? "+" : "",
-                  }),
-                  result: ({ examined, updated, skipped }) => t("library.duplicateMaintenance.result", {
-                    examined, updated, skipped,
-                  }),
-                  loading: t("library.duplicateMaintenance.loading"),
-                  readinessFailed: t("library.duplicateMaintenance.readinessFailed"),
-                  retryReadiness: t("create.search.retry"),
-                  run: t("library.duplicateMaintenance.run"),
-                  disclosure: t("library.duplicateMaintenance.disclosure"),
-                  confirm: t("library.duplicateMaintenance.confirm"),
-                  decline: t("common.cancel"),
-                  running: t("library.duplicateMaintenance.running"),
-                  runFailed: t("library.duplicateMaintenance.runFailed"),
-                  retryRun: t("create.search.retry"),
-                  continue: t("library.duplicateMaintenance.continue"),
-                }} />
               <LibraryDuplicates key={duplicateRevision} query={duplicateQuery} load={art.workDuplicates} hidden={hidden}
+                maintenance={<LibraryDuplicateMaintenance project={duplicateQuery.project ?? null}
+                  readiness={art.duplicateReadiness}
+                  backfill={backfillDuplicatePage}
+                  labels={{
+                    pending: ({ remaining, has_more }) => t("library.duplicateMaintenance.pending", {
+                      count: remaining, more: has_more ? "+" : "",
+                    }),
+                    result: ({ examined, updated, skipped }) => t("library.duplicateMaintenance.result", {
+                      examined, updated, skipped,
+                    }),
+                    loading: t("library.duplicateMaintenance.loading"),
+                    readinessFailed: t("library.duplicateMaintenance.readinessFailed"),
+                    retryReadiness: t("create.search.retry"),
+                    run: t("library.duplicateMaintenance.run"),
+                    disclosure: t("library.duplicateMaintenance.disclosure"),
+                    confirm: t("library.duplicateMaintenance.confirm"),
+                    decline: t("common.cancel"),
+                    running: t("library.duplicateMaintenance.running"),
+                    runFailed: t("library.duplicateMaintenance.runFailed"),
+                    retryRun: t("create.search.retry"),
+                    continue: t("library.duplicateMaintenance.continue"),
+                  }} />}
                 onDelete={(ids) => useLibraryTrash.getState().remove(ids)} onOpen={(id) => {
               const signal = duplicateScope.current;
               if (!signal || !screen.current) return;
@@ -698,8 +580,68 @@ export default function LibraryScreen() {
           )}
           {mode === "works" && (
             <>
-              {!blankLibrary && !queryIssue && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName}
-                hiddenCount={works.length - visibleWorks.length} />}
+              <div className="lb-results-toolbar">
+                <div className="min-w-0 flex-1">
+                  {!blankLibrary && !queryIssue && <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName}
+                    hiddenCount={works.length - visibleWorks.length} />}
+                </div>
+                {!queryIssue && <div className="lb-results-controls">
+                  <label className="lb-inline-field">
+                    <span>{t("library.sort.label")}</span>
+                    <select value={searchState.sort} onChange={(event) => {
+                      const sort = event.currentTarget.value;
+                      const { state } = useLibrarySearch.getState();
+                      if (sort === state.sort) return;
+                      if (isSortedOrder(sort) || sort === "recent") applySearchState({ ...state, sort, randomSeed: undefined });
+                      if (sort === "random") {
+                        const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
+                        applySearchState({ ...state, sort, randomSeed });
+                      }
+                    }}>
+                      <option value="recent">{t("library.sort.recent")}</option>
+                      <option value="detector_level">{t("library.sort.detector_level")}</option>
+                      <option value="quality">{t("library.sort.quality")}</option>
+                      <option value="visual_score">{t("semanticReview.score")}</option>
+                      <option value="score">{t("libraryReview.score")}</option>
+                      <option value="detail">{t("media.detail")}</option>
+                      <option value="random">{t("library.sort.random")}</option>
+                    </select>
+                  </label>
+                  <details className="lb-gallery-settings lb-popover">
+                    <summary>{t("library.gallery.settings")}</summary>
+                    <div className="lb-gallery-fields lb-popover-panel">
+                      <label>
+                        {t("library.gallery.size")}
+                        <select value={preferences.size} onChange={(event) => {
+                          const size = GALLERY_SIZES.find((option) => option === Number(event.currentTarget.value));
+                          if (size !== undefined) changePreferences({ ...preferences, size });
+                        }}>
+                          {GALLERY_SIZES.map((size) => <option key={size} value={size}>{number.format(size)}</option>)}
+                        </select>
+                      </label>
+                      <label>
+                        {t("library.gallery.aspect")}
+                        <select value={preferences.aspect} onChange={(event) => {
+                          const aspect = event.currentTarget.value;
+                          if (aspect === "square" || aspect === "natural") changePreferences({ ...preferences, aspect });
+                        }}>
+                          <option value="square">{t("library.gallery.square")}</option>
+                          <option value="natural">{t("library.gallery.natural")}</option>
+                        </select>
+                      </label>
+                      <label>
+                        {t("library.gallery.blurMature")}
+                        <select value={preferences.blurMature ? "on" : "off"} onChange={(event) => {
+                          changePreferences({ ...preferences, blurMature: event.currentTarget.value === "on" });
+                        }}>
+                          <option value="off">{t("library.gallery.blurOff")}</option>
+                          <option value="on">{t("library.gallery.blurOn")}</option>
+                        </select>
+                      </label>
+                    </div>
+                  </details>
+                </div>}
+              </div>
               {batchBusy && <p className="cr-note" role="status">
                 {t(batchBusy === "mark" ? "library.marking" : "library.downloading")}
               </p>}

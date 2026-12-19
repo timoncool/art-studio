@@ -82,6 +82,8 @@ type State = {
   pause: () => Promise<void>;
   resume: () => Promise<void>;
   clearFinished: () => Promise<void>;
+  clearErrors: () => Promise<void>;
+  clearAll: () => Promise<void>;
   stop: (id: string, when: "now" | "after_current") => Promise<void>;
   cancel: (id: string) => Promise<void>;
   move: (id: string, slot: Slot) => Promise<void>;
@@ -491,6 +493,8 @@ export const useQueue = create<State>((set, get) => {
     pause: () => done(art.queuePause),
     resume: () => done(art.queueResume),
     clearFinished: () => done(art.queueClearFinished),
+    clearErrors: () => done(art.queueClearErrors),
+    clearAll: () => done(art.queueClearAll),
     stop: async (id, when) => {
       const job = runningJobOf(get().tasks, id);
       set({ confirm: null });

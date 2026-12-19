@@ -709,7 +709,9 @@
       "idle": "Fila vazia",
       "busy": "Fila: {{running}} agora · {{waiting}} em espera",
       "interrupted": "{{n}} para continuar"
-    }
+    },
+    "clearErrors": "Limpar erros",
+    "clearAll": "Limpar tudo"
   },
   "lora": {
     "summary": "{{number}} · {{list}}",
@@ -1995,6 +1997,18 @@
       "lowAiScoreHint": "Pontuação de IA ≤ {{limit}} de 100",
       "lowTechScoreHint": "Pontuação técnica ≤ {{limit}} de 100",
       "matureChip": "Classificação: 18+ ou mais"
+    },
+    "color": {
+      "palette": "Cores populares",
+      "themes": "Temas",
+      "all": "Todas",
+      "warm": "Quentes",
+      "cool": "Frias",
+      "dark": "Escuras",
+      "light": "Claras",
+      "swatch": "Cor {{hex}}, imagens: {{count}}",
+      "none": "Nenhuma cor neste tema",
+      "empty": "As cores aparecem após indexar as imagens"
     }
   },
   "viewer": {
@@ -4550,6 +4564,9 @@
     "statusLabels": "Etiquetas: {{version}}",
     "statusModels": "Modelos: S2 {{s2}}, NSFW {{nsfw}}, NudeNet {{nudenet}}",
     "statusPreset": "Predefinição:",
-    "quality": "Pontuação de qualidade"
+    "quality": "Pontuação de qualidade",
+    "customPresetName": "Nome do preset próprio",
+    "createPreset": "Criar preset próprio",
+    "rollbackPresets": "Reverter presets"
   }
 }

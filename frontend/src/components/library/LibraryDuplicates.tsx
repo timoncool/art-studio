@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { art, type WorksQuery } from "../../lib/art";
 import { serializePromptGroupsQuery } from "./promptGroupsClient";
 
@@ -11,6 +11,7 @@ type Props = {
   load: (query: WorksQuery, cursor: string | null, signal: AbortSignal) => Promise<DuplicatePage>;
   hidden?: string[];
   onDelete?: (ids: string[]) => void;
+  maintenance?: ReactNode;
   labels: {
     heading: string;
     loading: string;
@@ -38,10 +39,12 @@ const tileStyle = { "--lb-tile-size": "96px" } as CSSProperties;
 
 export default function LibraryDuplicates(props: Props) {
   const headingId = useId();
+  const { maintenance, ...results } = props;
 
   return <section aria-labelledby={headingId} className="grid min-w-0 gap-3">
     <h2 id={headingId} className="font-semibold">{props.labels.heading}</h2>
-    <DuplicateResults key={serializePromptGroupsQuery(props.query)} {...props} />
+    {maintenance}
+    <DuplicateResults key={serializePromptGroupsQuery(props.query)} {...results} />
   </section>;
 }
 

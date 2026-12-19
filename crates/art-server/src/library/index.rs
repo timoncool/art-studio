@@ -2,7 +2,7 @@
 //! only here and a rescan never rewrites it.
 
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
@@ -1029,6 +1029,13 @@ pub(crate) struct Facets {
     pub(crate) detector_levels: Vec<Count<i64>>,
     pub(crate) detector_categories: Vec<Count<String>>,
     pub(crate) metric_tags: Vec<Count<String>>,
+    pub(crate) palette: Vec<PaletteColor>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct PaletteColor {
+    pub(crate) hex: String,
+    pub(crate) count: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1511,7 +1518,108 @@ pub(crate) fn facets(conn: &Connection, query: &Query) -> Result<Facets, Library
         detector_levels: level_rows,
         detector_categories: category_rows,
         metric_tags: tag_rows,
+        palette: popular_palette(conn, query)?,
     })
+}
+
+const PALETTE_LIMIT: usize = 16;
+const PALETTE_MERGE_DISTANCE_SQ: f32 = 0.12 * 0.12;
+
+fn rgb_to_oklab(rgb: [f32; 3]) -> [f32; 3] {
+    fn linear(channel: f32) -> f32 {
+        let c = channel / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    }
+    let (r, g, b) = (linear(rgb[0]), linear(rgb[1]), linear(rgb[2]));
+    let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    [
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    ]
+}
+
+fn lab_distance_sq(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
+}
+
+struct PaletteCenter {
+    rgb: [f32; 3],
+    lab: [f32; 3],
+    weight: f32,
+    count: u64,
+}
+
+/// Popular colors of the works under the current filters, ignoring the color filter itself. Each picture's five
+/// stored palette colors are weighted by rank, similar colors are merged by OKLab distance, and the result keeps
+/// at most 16 colors ordered by how many pictures contain them.
+fn popular_palette(conn: &Connection, query: &Query) -> Result<Vec<PaletteColor>, LibraryError> {
+    let mut base = query.clone();
+    base.color = None;
+    let (where_clause, values) = conditions(&base, None, None)?;
+    let filter = if where_clause.is_empty() { " WHERE color_palette IS NOT NULL".to_string() }
+        else { format!("{where_clause} AND color_palette IS NOT NULL") };
+    let mut statement = conn.prepare_cached(&format!("SELECT color_palette FROM works{filter}")).map_err(failed)?;
+    let mut rows = statement.query(params_from_iter(values)).map_err(failed)?;
+    let mut works: Vec<Vec<[f32; 3]>> = Vec::new();
+    while let Some(row) = rows.next().map_err(failed)? {
+        let text: String = row.get(0).map_err(failed)?;
+        let Ok(swatches) = serde_json::from_str::<Vec<[f64; 3]>>(&text) else { continue; };
+        let colors: Vec<[f32; 3]> = swatches.into_iter().filter_map(|[r, g, b]| {
+            (r.is_finite() && g.is_finite() && b.is_finite()).then_some([r as f32, g as f32, b as f32])
+        }).collect();
+        if !colors.is_empty() { works.push(colors); }
+    }
+    let mut bins: HashMap<u32, ([f32; 3], f32)> = HashMap::new();
+    for colors in &works {
+        for (index, color) in colors.iter().enumerate() {
+            let weight = (colors.len().saturating_sub(index)).max(1) as f32;
+            let key = color.map(|channel| ((channel.clamp(0.0, 255.0) / 255.0 * 15.0).round() as u32))
+                .into_iter().fold(0u32, |key, part| (key << 4) | part);
+            let entry = bins.entry(key).or_insert(([0.0; 3], 0.0));
+            for channel in 0..3 { entry.0[channel] += color[channel] * weight; }
+            entry.1 += weight;
+        }
+    }
+    let mut bins: Vec<(u32, [f32; 3], f32)> = bins.into_iter().map(|(key, (sum, weight))| {
+        (key, sum.map(|channel| channel / weight), weight)
+    }).collect();
+    bins.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
+    let mut centers: Vec<PaletteCenter> = Vec::new();
+    for (_, rgb, weight) in bins {
+        let lab = rgb_to_oklab(rgb);
+        let nearest = centers.iter().enumerate().map(|(index, center)| (index, lab_distance_sq(lab, center.lab)))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        match nearest {
+            Some((index, distance)) if distance < PALETTE_MERGE_DISTANCE_SQ || centers.len() >= PALETTE_LIMIT => {
+                let center = &mut centers[index];
+                let total = center.weight + weight;
+                for channel in 0..3 { center.rgb[channel] = (center.rgb[channel] * center.weight + rgb[channel] * weight) / total; }
+                center.lab = rgb_to_oklab(center.rgb);
+                center.weight = total;
+            }
+            _ => centers.push(PaletteCenter { rgb, lab, weight, count: 0 }),
+        }
+    }
+    for colors in &works {
+        let mut seen = vec![false; centers.len()];
+        for color in colors {
+            let lab = rgb_to_oklab(*color);
+            let Some((index, _)) = centers.iter().enumerate().map(|(index, center)| (index, lab_distance_sq(lab, center.lab)))
+                .min_by(|a, b| a.1.total_cmp(&b.1)) else { continue; };
+            if !seen[index] { seen[index] = true; centers[index].count += 1; }
+        }
+    }
+    centers.sort_by(|a, b| b.count.cmp(&a.count).then(b.weight.total_cmp(&a.weight)));
+    Ok(centers.into_iter().filter(|center| center.count > 0).map(|center| PaletteColor {
+        hex: format!("#{:02x}{:02x}{:02x}",
+            center.rgb[0].clamp(0.0, 255.0).round() as u8,
+            center.rgb[1].clamp(0.0, 255.0).round() as u8,
+            center.rgb[2].clamp(0.0, 255.0).round() as u8),
+        count: center.count,
+    }).collect())
 }
 
 const MAX_SIMILARITY_CANDIDATES: usize = 50_000;
@@ -2460,8 +2568,29 @@ mod tests {
                 "detector_levels": [],
                 "detector_categories": [],
                 "metric_tags": [],
+                "palette": [],
             })
         );
+    }
+
+    #[test]
+    fn palette_suggestions_merge_colors_and_rank_by_works() {
+        let root = tempfile::tempdir().unwrap();
+        let conn = open(root.path(), &root.path().join("works")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, color_palette)
+             VALUES ('a', 1, 'a.png', 64, 64, 'p', 'create', 'm', 1, '[[255,0,0],[0,0,255]]'),
+                    ('b', 2, 'b.png', 64, 64, 'p', 'create', 'm', 2, '[[255,0,0]]'),
+                    ('c', 3, 'c.png', 64, 64, 'p', 'create', 'm', 3, '[[0,0,255]]'),
+                    ('d', 4, 'd.png', 64, 64, 'p', 'create', 'm', 4, NULL);",
+        ).unwrap();
+        let query = Query { limit: 60, color: Some(ColorFilter { rgb: [0, 0, 255], distance: 0 }), ..Default::default() };
+        let palette = facets(&conn, &query).unwrap().palette;
+        assert_eq!(palette.len(), 2);
+        assert_eq!(palette[0].hex, "#ff0000");
+        assert_eq!(palette[0].count, 2);
+        assert_eq!(palette[1].hex, "#0000ff");
+        assert_eq!(palette[1].count, 2);
     }
 
     fn assert_fast_search(size: u32) {

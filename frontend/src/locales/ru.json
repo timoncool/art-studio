@@ -711,7 +711,9 @@
       "idle": "Очередь пуста",
       "busy": "Очередь: сейчас {{running}} · ждут {{waiting}}",
       "interrupted": "продолжить: {{n}}"
-    }
+    },
+    "clearErrors": "Очистить ошибки",
+    "clearAll": "Очистить всё"
   },
   "lora": {
     "summary": "{{number}} · {{list}}",
@@ -2010,6 +2012,18 @@
       "lowAiScoreHint": "Оценка ИИ ≤ {{limit}} из 100",
       "lowTechScoreHint": "Техническая оценка ≤ {{limit}} из 100",
       "matureChip": "Рейтинг: 18+ и выше"
+    },
+    "color": {
+      "palette": "Популярные цвета",
+      "themes": "Темы",
+      "all": "Все",
+      "warm": "Тёплые",
+      "cool": "Холодные",
+      "dark": "Тёмные",
+      "light": "Светлые",
+      "swatch": "Цвет {{hex}}, картинок: {{count}}",
+      "none": "В этой теме цветов нет",
+      "empty": "Цвета появятся после индексации картинок"
     }
   },
   "viewer": {
@@ -4588,6 +4602,9 @@
     "statusLabels": "Метки: {{version}}",
     "statusModels": "Модели: S2 {{s2}}, NSFW {{nsfw}}, NudeNet {{nudenet}}",
     "statusPreset": "Пресет:",
-    "quality": "Оценка качества"
+    "quality": "Оценка качества",
+    "customPresetName": "Название своего пресета",
+    "createPreset": "Создать свой пресет",
+    "rollbackPresets": "Откатить пресеты"
   }
 }

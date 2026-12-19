@@ -454,13 +454,51 @@ impl Tasks {
         remove_folder(&self.shared.dir.join(task));
     }
 
-    /// Drops the records of the tasks that are all over: nothing of theirs waits, runs or can be continued.
+/// Drops the records of the tasks that are all over: nothing of theirs waits, runs or can be continued.
     pub(crate) fn clear_finished(&self) -> usize {
-        let gone: Vec<String> = self.lock().values().filter(|batch| batch.units.iter().all(UnitRec::is_finished)).map(|batch| batch.id.clone()).collect();
+        let gone: Vec<String> = self.lock().values().filter(|batch| finished_task(batch)).map(|batch| batch.id.clone()).collect();
         for id in &gone {
             self.discard(id);
         }
         gone.len()
+    }
+
+    /// Drops the tasks that ended with an error, were cancelled or were interrupted, plus unreadable records.
+    pub(crate) fn clear_errors(&self) -> usize {
+        let gone: Vec<String> = self.lock().values().filter(|batch| error_task(batch)).map(|batch| batch.id.clone()).collect();
+        for id in &gone {
+            self.discard(id);
+        }
+        gone.len() + self.clear_broken()
+    }
+
+    /// Drops every task that is not running, waiting or taken out of the queue, and every unreadable record.
+    pub(crate) fn clear_all(&self) -> usize {
+        let gone: Vec<String> = self.lock().values().filter(|batch| clearable_task(batch)).map(|batch| batch.id.clone()).collect();
+        for id in &gone {
+            self.discard(id);
+        }
+        gone.len() + self.clear_broken()
+    }
+
+    fn clear_broken(&self) -> usize {
+        let ids: Vec<String> = self.shared.broken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).keys().cloned().collect();
+        let mut gone = 0;
+        for id in ids {
+            let folder = self.shared.dir.join(&id);
+            match std::fs::remove_dir_all(&folder) {
+                Ok(()) => {
+                    self.shared.broken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&id);
+                    gone += 1;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    self.shared.broken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&id);
+                    gone += 1;
+                }
+                Err(error) => tracing::error!("[ERROR] {}: {error}", folder.display()),
+            }
+        }
+        gone
     }
 
     fn forget_oldest_finished(&self) {
@@ -469,6 +507,18 @@ impl Tasks {
             self.discard(id);
         }
     }
+}
+
+fn finished_task(batch: &Batch) -> bool {
+    batch.units.iter().all(UnitRec::is_finished)
+}
+
+fn clearable_task(batch: &Batch) -> bool {
+    batch.units.iter().all(|unit| unit.is_finished() || unit.state == "interrupted")
+}
+
+fn error_task(batch: &Batch) -> bool {
+    clearable_task(batch) && batch.units.iter().any(|unit| matches!(unit.state.as_str(), "error" | "cancelled" | "interrupted"))
 }
 
 struct SavedMember {
@@ -1082,6 +1132,20 @@ pub(crate) async fn clear_finished(deps: &Deps) -> Value {
     json!({ "jobs": jobs.len(), "tasks": tasks })
 }
 
+/// Empties failed, cancelled and interrupted tasks plus failed jobs; completed tasks stay.
+pub(crate) async fn clear_errors(deps: &Deps) -> Value {
+    let jobs = deps.jobs.clear_errors().await;
+    let tasks = deps.tasks.clear_errors();
+    json!({ "jobs": jobs.len(), "tasks": tasks })
+}
+
+/// Empties every task that is not active (done, failed, cancelled, interrupted, unreadable) and all terminal jobs.
+pub(crate) async fn clear_all(deps: &Deps) -> Value {
+    let jobs = deps.jobs.clear_finished().await;
+    let tasks = deps.tasks.clear_all();
+    json!({ "jobs": jobs.len(), "tasks": tasks })
+}
+
 pub(crate) async fn list(deps: &Deps) -> Value {
     let mut tasks = Vec::new();
     for batch in deps.tasks.newest_first() {
@@ -1367,6 +1431,21 @@ mod tests {
 
     fn unit(index: u32, state: &str) -> UnitRec {
         UnitRec { index, seed: u64::from(index), seeds: vec![], works: vec![], job_id: String::new(), state: state.into(), work: None, error: None }
+    }
+
+    #[test]
+    fn clear_modes_keep_done_tasks_for_errors_and_keep_active_tasks_for_all() {
+        let batch = |units: Vec<UnitRec>| Batch {
+            id: "t".into(), created_at: 0, recipe: serde_json::from_value(json!({ "model": "mock" })).unwrap(),
+            ahead: false, project: None, purpose: None, grid: None, auto_batch: None, units, unreconciled: false,
+        };
+        let done = batch(vec![unit(0, "done"), unit(1, "done")]);
+        let failed = batch(vec![unit(0, "done"), unit(1, "error")]);
+        let interrupted = batch(vec![unit(0, "interrupted")]);
+        let active = batch(vec![unit(0, "running"), unit(1, "error")]);
+        assert!(finished_task(&done) && finished_task(&failed) && !finished_task(&interrupted) && !finished_task(&active));
+        assert!(!error_task(&done) && error_task(&failed) && error_task(&interrupted) && !error_task(&active));
+        assert!(clearable_task(&done) && clearable_task(&failed) && clearable_task(&interrupted) && !clearable_task(&active));
     }
 
     #[test]

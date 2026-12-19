@@ -81,7 +81,7 @@ describe("the counter", () => {
       task("r", "running", [unit(0, "running")]), waiting("a", [1]), waiting("b", [2]),
       task("cut", "interrupted", [unit(0, "interrupted")]), task("done", "done", [unit(0, "done")]), task("gone", "removed", [unit(0, "removed")]),
     ]));
-    expect(counts).toEqual({ running: 1, waiting: 2, interrupted: 1, removed: 1, finished: 1 });
+    expect(counts).toEqual({ running: 1, waiting: 2, interrupted: 1, removed: 1, finished: 1, errors: 1, clearable: 2 });
     expect(activeCount(counts)).toBe(3);
   });
 });
@@ -605,6 +605,8 @@ describe("the orders of the window", () => {
     ["taskRetry", () => useQueue.getState().retry("a")],
     ["taskRemove", () => useQueue.getState().remove("a")],
     ["queueClearFinished", () => useQueue.getState().clearFinished()],
+    ["queueClearErrors", () => useQueue.getState().clearErrors()],
+    ["queueClearAll", () => useQueue.getState().clearAll()],
   ] as const)("reconciles the global queue and shows the %s refusal after switching projects", async (api, actOnQueue) => {
     const { createElement, act } = await import("react");
     const { createRoot } = await import("react-dom/client");

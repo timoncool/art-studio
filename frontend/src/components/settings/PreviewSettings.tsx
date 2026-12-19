@@ -69,13 +69,15 @@ type DetectorStatus = {
   active_preset?: string;
   labels_version?: string | null;
   models?: Record<string, { present?: boolean }>;
-  presets?: { id: string; builtin?: boolean }[];
+  presets?: { id: string; title?: string; builtin?: boolean; custom?: boolean; version?: number }[];
+  rollback_available?: boolean;
 };
 
 function DetectorSettings() {
   const { t, i18n } = useTranslation();
   const [config, setConfig] = useState<DetectorConfig | null>(null);
   const [status, setStatus] = useState<DetectorStatus | null>(null);
+  const [customName, setCustomName] = useState("");
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const load = () => Promise.all([
@@ -96,6 +98,37 @@ function DetectorSettings() {
       const next = await r.json() as DetectorConfig;
       setConfig(next);
       if (patch.preset) setStatus((current) => current ? { ...current, active_preset: patch.preset } : current);
+    } catch { setFailed(true); } finally { setSaving(false); }
+  };
+  const createPreset = async () => {
+    const title = customName.trim();
+    if (saving || !title) return;
+    setSaving(true); setFailed(false);
+    try {
+      const created = await fetch("/detector/presets", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title, base: status?.active_preset ?? "library" }),
+      });
+      if (!created.ok) throw new Error("failed");
+      const body = await created.json() as { preset?: { id?: string } };
+      if (!body.preset?.id) throw new Error("failed");
+      const selected = await fetch("/detector/settings", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ preset: body.preset.id }),
+      });
+      if (!selected.ok) throw new Error("failed");
+      setConfig(await selected.json() as DetectorConfig);
+      setCustomName("");
+      await load();
+    } catch { setFailed(true); } finally { setSaving(false); }
+  };
+  const rollbackPresets = async () => {
+    if (saving) return;
+    setSaving(true); setFailed(false);
+    try {
+      const response = await fetch("/detector/presets/rollback", { method: "POST" });
+      if (!response.ok) throw new Error("failed");
+      await load();
     } catch { setFailed(true); } finally { setSaving(false); }
   };
   const enabled = config?.enabled === true;
@@ -136,10 +169,20 @@ function DetectorSettings() {
           <select className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1"
             disabled={saving} value={status.active_preset ?? "library"}
             onChange={(event) => void save({ preset: event.currentTarget.value })}>
-            {status.presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.id}</option>)}
+            {status.presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.title ?? preset.id}</option>)}
           </select>
         </>}
       </div>}
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-[13px]">
+        <input className="min-w-40 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5"
+          maxLength={80} value={customName} disabled={saving}
+          aria-label={t("detector.customPresetName")} placeholder={t("detector.customPresetName")}
+          onChange={(event) => setCustomName(event.currentTarget.value)} />
+        <button type="button" className="cr-chip cr-small" disabled={saving || !customName.trim()}
+          onClick={() => void createPreset()}>{t("detector.createPreset")}</button>
+        {status?.rollback_available && <button type="button" className="cr-chip cr-small" disabled={saving}
+          onClick={() => void rollbackPresets()}>{t("detector.rollbackPresets")}</button>}
+      </div>
     </fieldset>}
   </>;
 }

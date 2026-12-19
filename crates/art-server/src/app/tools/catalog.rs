@@ -111,9 +111,35 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "detector_status",
-                description: "Library image detector status: enabled flag, active preset, model files present with sizes, labels version and installed presets. Detection data only, never moderation decisions.",
+                description: "Library image detector status: enabled flag, active preset, model files present with sizes, labels version, installed signed and user presets and whether a previous preset pack can be rolled back. Detection data only, never moderation decisions.",
                 schema: nothing,
                 call: |_| get("/detector/status".into()),
+            },
+            Tool {
+                name: "detector_presets_list",
+                description: "Library image detector presets: built-in library, signed catalogue presets and user presets with title, version and active flag; rollback_available tells whether a previous signed pack or user preset version exists.",
+                schema: nothing,
+                call: |_| get("/detector/presets".into()),
+            },
+            Tool {
+                name: "detector_preset_create",
+                description: "Create a user detector preset under models/presets/user-*.json by copying a base preset (library, signed or user id) and applying title, site, checks, limits and tag_threshold_scale overrides. Answers {preset}.",
+                schema: || object(json!({
+                    "title": { "type": "string", "description": "user preset title, up to 80 bytes" },
+                    "base": { "type": "string", "description": "preset id to copy: library (default), a signed preset id or a user id" },
+                    "id": { "type": "string", "description": "optional user- id, lowercase letters, digits, dots, dashes or underscores" },
+                    "site": { "type": ["string", "null"], "description": "label site filter or null" },
+                    "checks": { "type": "object", "description": "booleans for levels, categories, tags, signals, embedding, boxes, quality" },
+                    "limits": { "type": "object", "description": "max_tags and max_boxes, 0..1000" },
+                    "tag_threshold_scale": { "type": "number", "description": "tag threshold scale in (0, 1]" },
+                }), &["title"]),
+                call: |args| post("/detector/presets".into(), args.clone()),
+            },
+            Tool {
+                name: "detector_presets_rollback",
+                description: "Roll back the detector preset pack and changed user presets to their previous versions (.previous files restored). Answers restored count.",
+                schema: nothing,
+                call: |_| post("/detector/presets/rollback".into(), json!({})),
             },
             Tool {
                 name: "works_similar",

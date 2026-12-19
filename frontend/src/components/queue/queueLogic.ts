@@ -80,11 +80,15 @@ export function rowsOf(tasks: QueueTask[], asked: Record<string, "now" | "after_
     .map(({ row }) => row);
 }
 
-export type Counts = { running: number; waiting: number; interrupted: number; removed: number; finished: number };
+export type Counts = { running: number; waiting: number; interrupted: number; removed: number; finished: number; errors: number; clearable: number };
 
 export function countsOf(rows: QueueRow[]): Counts {
   const of = (...states: RowState[]) => rows.filter((row) => states.includes(row.state)).length;
-  return { running: of("running"), waiting: of("waiting"), interrupted: of("interrupted", "broken"), removed: of("removed"), finished: of("done", "failed", "cancelled") };
+  return {
+    running: of("running"), waiting: of("waiting"), interrupted: of("interrupted", "broken"), removed: of("removed"),
+    finished: of("done", "failed", "cancelled"), errors: of("failed", "cancelled", "interrupted", "broken"),
+    clearable: rows.filter((row) => !["running", "waiting", "removed"].includes(row.state)).length,
+  };
 }
 
 export type StopAllLosses = { pictures: number; tasks: number; jobs: number; running: "none" | "picture" | "other" };

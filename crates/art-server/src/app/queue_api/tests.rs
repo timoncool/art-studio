@@ -204,6 +204,11 @@ async fn the_queue_is_paused_ordered_stopped_and_cleared_through_its_routes() {
     assert!(cleared["tasks"].as_u64().unwrap() >= 3 && cleared["jobs"].as_u64().unwrap() >= 5, "{cleared}");
     let (_, listed) = call(&app, "GET", "/tasks", None).await;
     assert!(listed["tasks"].as_array().unwrap().is_empty());
+    let (status, bad) = call(&app, "POST", "/jobs/clear", Some(json!({ "what": "bogus" }))).await;
+    assert_eq!((status, bad["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_request")));
+    let (status, empty) = call(&app, "POST", "/jobs/clear", Some(json!({ "what": "all" }))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((empty["tasks"].as_u64(), empty["jobs"].as_u64()), (Some(0), Some(0)));
     let copy_id = changed["id"].as_str().unwrap();
     let (status, cleared_copy) = call(&app, "GET", &format!("/tasks/{copy_id}"), None).await;
     assert_eq!((status, cleared_copy["error"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));

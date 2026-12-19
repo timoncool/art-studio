@@ -709,7 +709,9 @@
       "idle": "File vide",
       "busy": "File : {{running}} en cours · {{waiting}} en attente",
       "interrupted": "{{n}} à continuer"
-    }
+    },
+    "clearErrors": "Effacer les erreurs",
+    "clearAll": "Tout effacer"
   },
   "lora": {
     "summary": "{{number}} · {{list}}",
@@ -1995,6 +1997,18 @@
       "lowAiScoreHint": "Score IA ≤ {{limit}} sur 100",
       "lowTechScoreHint": "Score technique ≤ {{limit}} sur 100",
       "matureChip": "Classement : 18+ et plus"
+    },
+    "color": {
+      "palette": "Couleurs populaires",
+      "themes": "Thèmes",
+      "all": "Toutes",
+      "warm": "Chaudes",
+      "cool": "Froides",
+      "dark": "Sombres",
+      "light": "Claires",
+      "swatch": "Couleur {{hex}}, images : {{count}}",
+      "none": "Aucune couleur dans ce thème",
+      "empty": "Les couleurs apparaissent après l’indexation des images"
     }
   },
   "viewer": {
@@ -4550,6 +4564,9 @@
     "statusLabels": "Étiquettes : {{version}}",
     "statusModels": "Modèles : S2 {{s2}}, NSFW {{nsfw}}, NudeNet {{nudenet}}",
     "statusPreset": "Préréglage :",
-    "quality": "Note de qualité"
+    "quality": "Note de qualité",
+    "customPresetName": "Nom du préréglage",
+    "createPreset": "Créer mon préréglage",
+    "rollbackPresets": "Rétablir les préréglages"
   }
 }

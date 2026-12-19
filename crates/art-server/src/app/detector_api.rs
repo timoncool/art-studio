@@ -41,7 +41,45 @@ pub(super) async fn similar(State(st): State<crate::AppState>, AxPath(id): AxPat
     }
 }
 
-/// GET /detector/status — model files, labels version and installed presets for settings.
+fn presets_dir(st: &crate::AppState) -> PathBuf {
+    st.models_root.join("presets")
+}
+
+fn preset_entries(st: &crate::AppState, active: &str) -> Vec<Value> {
+    let dir = presets_dir(st);
+    let store = art_engine_detector::PresetStore::new(&dir);
+    let mut presets = vec![json!({
+        "id": "library", "title": "Library", "builtin": true, "custom": false, "active": active == "library",
+    })];
+    if let Ok(text) = std::fs::read_to_string(dir.join("index.json")) {
+        if let Ok(index) = serde_json::from_str::<Value>(&text) {
+            if let Some(items) = index.get("presets").and_then(Value::as_array) {
+                for item in items {
+                    if let Some(id) = item.get("id").and_then(Value::as_str) {
+                        let loaded = store.load(id).ok();
+                        presets.push(json!({
+                            "id": id, "builtin": false, "custom": false,
+                            "title": loaded.as_ref().map(|preset| preset.title.clone()),
+                            "version": loaded.as_ref().map(|preset| preset.version),
+                            "active": active == id,
+                            "file": item.get("file"), "sha256": item.get("sha256"),
+                        }));
+                    }
+                }
+            }
+        }
+    }
+    for preset in store.custom_presets() {
+        presets.push(json!({
+            "id": preset.id, "title": preset.title, "version": preset.version,
+            "builtin": false, "custom": true, "active": active == preset.id,
+            "file": format!("{}.json", preset.id),
+        }));
+    }
+    presets
+}
+
+/// GET /detector/status - model files, labels version and installed presets for settings.
 pub(super) async fn status(State(st): State<crate::AppState>) -> Json<Value> {
     let models = st.models_root.join("detector");
     let file = |name: &str| match std::fs::metadata(models.join(name)) {
@@ -51,22 +89,11 @@ pub(super) async fn status(State(st): State<crate::AppState>) -> Json<Value> {
     let labels_version = std::fs::read_to_string(models.join("labels.json")).ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|value| value.get("version").and_then(Value::as_str).map(str::to_owned));
-    let mut presets = vec![json!({"id": "library", "builtin": true})];
-    if let Ok(text) = std::fs::read_to_string(st.models_root.join("presets").join("index.json")) {
-        if let Ok(index) = serde_json::from_str::<Value>(&text) {
-            if let Some(items) = index.get("presets").and_then(Value::as_array) {
-                for item in items {
-                    if let Some(id) = item.get("id").and_then(Value::as_str) {
-                        presets.push(json!({"id": id, "builtin": false, "file": item.get("file"), "sha256": item.get("sha256")}));
-                    }
-                }
-            }
-        }
-    }
     let config = read_config(&st.models_root.join("detector.json"));
+    let active = config.get("preset").and_then(Value::as_str).unwrap_or("library");
     Json(json!({
         "enabled": config["enabled"] == true,
-        "active_preset": config.get("preset").and_then(Value::as_str).unwrap_or("library"),
+        "active_preset": active,
         "models": {
             "mobileclip2_s2": file("mobileclip2_s2_vision.onnx"),
             "freepik_nsfw": file("freepik_nsfw_int8.onnx"),
@@ -74,8 +101,146 @@ pub(super) async fn status(State(st): State<crate::AppState>) -> Json<Value> {
             "lumina": file("lumina_v2.int8.onnx"),
         },
         "labels_version": labels_version,
-        "presets": presets,
+        "presets": preset_entries(&st, active),
+        "rollback_available": art_engine_detector::PresetStore::new(presets_dir(&st)).has_previous(),
     }))
+}
+
+/// GET /detector/presets - built-in, signed catalogue and user presets.
+pub(super) async fn presets_get(State(st): State<crate::AppState>) -> Json<Value> {
+    let config = read_config(&st.models_root.join("detector.json"));
+    let active = config.get("preset").and_then(Value::as_str).unwrap_or("library");
+    Json(json!({
+        "presets": preset_entries(&st, active),
+        "rollback_available": art_engine_detector::PresetStore::new(presets_dir(&st)).has_previous(),
+    }))
+}
+
+const PRESET_PATCH_KEYS: &[&str] = &["id", "title", "base", "site", "checks", "limits", "tag_threshold_scale"];
+const PRESET_CHECKS: &[&str] = &["levels", "categories", "tags", "signals", "embedding", "boxes", "quality"];
+
+fn slug_preset_id(title: &str) -> String {
+    let slug: String = title.trim().to_lowercase().chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else if c.is_whitespace() || c == '-' || c == '_' { '-' } else { '\0' })
+        .filter(|c| *c != '\0')
+        .collect::<String>()
+        .split('-').filter(|part| !part.is_empty()).collect::<Vec<_>>().join("-");
+    let slug = if slug.len() > 40 { slug[..40].trim_end_matches('-').to_string() } else { slug };
+    format!("user-{}", if slug.is_empty() { "preset" } else { &slug })
+}
+
+fn apply_preset_patch(base: &art_engine_detector::Preset, body: &Value) -> Result<art_engine_detector::Preset, String> {
+    let object = body.as_object().ok_or("preset body must be an object")?;
+    if let Some(key) = object.keys().find(|key| !PRESET_PATCH_KEYS.contains(&key.as_str())) {
+        return Err(format!("unknown preset field: {key}"));
+    }
+    let mut preset = base.clone();
+    if let Some(title) = object.get("title") {
+        let title = title.as_str().map(str::trim).filter(|title| !title.is_empty() && title.len() <= 80)
+            .ok_or("title must be a nonempty string up to 80 bytes")?;
+        preset.title = title.to_string();
+    }
+    if let Some(site) = object.get("site") {
+        preset.site = match site {
+            Value::Null => None,
+            Value::String(site) if !site.trim().is_empty() && site.len() <= 32 => Some(site.trim().to_string()),
+            _ => return Err("site must be a nonempty string up to 32 bytes or null".into()),
+        };
+    }
+    if let Some(checks) = object.get("checks") {
+        let checks = checks.as_object().ok_or("checks must be an object")?;
+        for (key, value) in checks {
+            if !PRESET_CHECKS.contains(&key.as_str()) {
+                return Err(format!("unknown check: {key}"));
+            }
+            let on = value.as_bool().ok_or_else(|| format!("check {key} must be boolean"))?;
+            match key.as_str() {
+                "levels" => preset.checks.levels = on,
+                "categories" => preset.checks.categories = on,
+                "tags" => preset.checks.tags = on,
+                "signals" => preset.checks.signals = on,
+                "embedding" => preset.checks.embedding = on,
+                "boxes" => preset.checks.boxes = on,
+                "quality" => preset.checks.quality = on,
+                _ => unreachable!(),
+            }
+        }
+    }
+    if let Some(limits) = object.get("limits") {
+        let limits = limits.as_object().ok_or("limits must be an object")?;
+        if let Some(key) = limits.keys().find(|key| !matches!(key.as_str(), "max_tags" | "max_boxes")) {
+            return Err(format!("unknown limits field: {key}"));
+        }
+        if let Some(value) = limits.get("max_tags") {
+            preset.limits.max_tags = value.as_u64().filter(|value| *value <= 1000)
+                .ok_or("max_tags must be an integer 0..1000")? as usize;
+        }
+        if let Some(value) = limits.get("max_boxes") {
+            preset.limits.max_boxes = value.as_u64().filter(|value| *value <= 1000)
+                .ok_or("max_boxes must be an integer 0..1000")? as usize;
+        }
+    }
+    if let Some(scale) = object.get("tag_threshold_scale") {
+        preset.tag_threshold_scale = scale.as_f64().filter(|scale| *scale > 0.0 && *scale <= 1.0)
+            .ok_or("tag_threshold_scale must be in (0, 1]")? as f32;
+    }
+    Ok(preset)
+}
+
+/// POST /detector/presets {title, base?, id?, site?, checks?, limits?, tag_threshold_scale?} — copies a preset
+/// into a user preset (`user-...json`) and answers `{preset}`.
+pub(super) async fn presets_create(State(st): State<crate::AppState>, Json(body): Json<Value>) -> Response {
+    let dir = presets_dir(&st);
+    let base_id = body.get("base").and_then(Value::as_str).unwrap_or("library");
+    let base = match load_preset_for(&dir, base_id) {
+        Ok(preset) => preset,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_unknown", "detail": format!("{base_id}: {error}")}))).into_response(),
+    };
+    let mut preset = match apply_preset_patch(&base, &body) {
+        Ok(preset) => preset,
+        Err(detail) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_invalid", "detail": detail}))).into_response(),
+    };
+    let explicit = match body.get("id") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(id)) if valid_preset_id(id) && id.starts_with("user-") => Some(id.as_str()),
+        Some(_) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_invalid", "detail": "id must start with user- and use lowercase letters, digits, dots, dashes or underscores"}))).into_response(),
+    };
+    let store = art_engine_detector::PresetStore::new(&dir);
+    let id = if let Some(id) = explicit {
+        if dir.join(format!("{id}.json")).exists() {
+            return (StatusCode::CONFLICT, Json(json!({"error": "detector_preset_exists", "detail": id}))).into_response();
+        }
+        id.to_string()
+    } else {
+        let stem = slug_preset_id(body.get("title").and_then(Value::as_str).unwrap_or(&base.title));
+        let mut candidate = stem.clone();
+        let mut suffix = 2;
+        while dir.join(format!("{candidate}.json")).exists() {
+            candidate = format!("{stem}-{suffix}");
+            suffix += 1;
+        }
+        candidate
+    };
+    preset.id = id.clone();
+    if preset.title.trim().is_empty() { preset.title = id.clone(); }
+    preset.version = 1;
+    let parsed = match art_engine_detector::Preset::parse(&serde_json::to_string(&preset).unwrap_or_default()) {
+        Ok(preset) => preset,
+        Err(detail) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_invalid", "detail": detail}))).into_response(),
+    };
+    match store.save_custom(&id, &parsed) {
+        Ok(()) => Json(json!({"preset": parsed})).into_response(),
+        Err(detail) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "detector_preset_failed", "detail": detail}))).into_response(),
+    }
+}
+
+/// POST /detector/presets/rollback — restores the previous signed presets and previous user preset versions.
+pub(super) async fn presets_rollback(State(st): State<crate::AppState>) -> Response {
+    let store = art_engine_detector::PresetStore::new(presets_dir(&st));
+    match store.rollback_pack() {
+        Ok(restored) => Json(json!({"restored": restored, "rollback_available": store.has_previous()})).into_response(),
+        Err(detail) => (StatusCode::CONFLICT, Json(json!({"error": "detector_no_previous_preset", "detail": detail}))).into_response(),
+    }
 }
 
 pub(super) async fn settings_get(State(st): State<crate::AppState>) -> Json<Value> {
@@ -87,6 +252,11 @@ pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch):
     let mut current = read_config(&path);
     for key in ["enabled", "site", "preset_file", "tag_threshold_scale"] {
         if let Some(value) = patch.get(key) {
+            if key == "tag_threshold_scale" && !value.is_null()
+                && !(value.as_f64().is_some_and(|scale| scale > 0.0 && scale <= 1.0))
+            {
+                return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_settings_invalid", "detail": "tag_threshold_scale must be in (0, 1]"}))).into_response();
+            }
             if value.is_null() { current.as_object_mut().map(|o| o.remove(key)); } else { current[key] = value.clone(); }
         }
     }
@@ -95,7 +265,10 @@ pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch):
         if let Some(Value::Object(map)) = entry { for (k, v) in checks { map.insert(k.clone(), v.clone()); } }
     }
     if let Some(id) = patch.get("preset").and_then(Value::as_str) {
-        if id != "library" && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')) {
+        if id != "library" && !(valid_preset_id(id) && load_preset_for(&presets_dir(&st), id).is_ok()) {
+            return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_unknown", "detail": id}))).into_response();
+        }
+        if id != "library" {
             current["preset"] = json!(id);
             current.as_object_mut().map(|o| o.remove("preset_file"));
         } else {
@@ -170,29 +343,32 @@ pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) {
     }).ok();
 }
 
-/// Reads `models/detector.json`: `{"enabled": true, "site": "sfw", ...}`; absent or
-/// `enabled != true` disables detection. A preset file can be named with `preset_file`.
-fn enabled_settings(path: &PathBuf, presets_dir: &Path) -> Option<art_engine_detector::Preset> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    if value["enabled"].as_bool() != Some(true) {
-        return None;
+fn valid_preset_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+}
+
+fn load_preset_for(presets_dir: &Path, id: &str) -> Result<art_engine_detector::Preset, String> {
+    if id == "library" {
+        return Ok(art_engine_detector::Preset::builtin_library());
     }
-    if let Some(id) = value["preset"].as_str().filter(|id| *id != "library") {
-        match art_engine_detector::PresetStore::new(presets_dir).load(id) {
-            Ok(preset) => return Some(preset),
-            Err(error) => tracing::warn!(preset = id, %error, "[detector] signed preset is invalid, using the built-in preset"),
-        }
+    let store = art_engine_detector::PresetStore::new(presets_dir);
+    if id.starts_with("user-") {
+        return store.load_custom(id);
     }
-    if let Some(preset_file) = value["preset_file"].as_str() {
-        if let Ok(preset_text) = std::fs::read_to_string(preset_file) {
-            if let Ok(preset) = art_engine_detector::Preset::parse(&preset_text) {
-                return Some(preset);
+    match store.load(id) {
+        Ok(preset) => Ok(preset),
+        Err(error) => match store.rollback_pack() {
+            Ok(restored) => {
+                tracing::warn!(preset = id, %error, restored, "[detector] signed preset is invalid, rolled back to the previous version");
+                store.load(id)
             }
-        }
-        tracing::warn!(preset_file, "[detector] preset file is invalid, using the built-in preset");
+            Err(_) => Err(error),
+        },
     }
-    let mut preset = art_engine_detector::Preset::builtin_library();
+}
+
+fn apply_config_overrides(mut preset: art_engine_detector::Preset, value: &Value) -> art_engine_detector::Preset {
     if let Some(site) = value["site"].as_str() {
         preset.site = Some(site.to_string());
     }
@@ -205,5 +381,105 @@ fn enabled_settings(path: &PathBuf, presets_dir: &Path) -> Option<art_engine_det
         if let Some(v) = checks.get("boxes").and_then(serde_json::Value::as_bool) { preset.checks.boxes = v; }
         if let Some(v) = checks.get("quality").and_then(serde_json::Value::as_bool) { preset.checks.quality = v; }
     }
-    Some(preset)
+    if let Some(scale) = value["tag_threshold_scale"].as_f64().filter(|scale| *scale > 0.0 && *scale <= 1.0) {
+        preset.tag_threshold_scale = scale as f32;
+    }
+    preset
+}
+
+/// Reads `models/detector.json`: `{"enabled": true, "site": "sfw", ...}`; absent or
+/// `enabled != true` disables detection. A preset file can be named with `preset_file`.
+fn enabled_settings(path: &PathBuf, presets_dir: &Path) -> Option<art_engine_detector::Preset> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    if value["enabled"].as_bool() != Some(true) {
+        return None;
+    }
+    let preset = if let Some(id) = value["preset"].as_str().filter(|id| *id != "library") {
+        match load_preset_for(presets_dir, id) {
+            Ok(preset) => preset,
+            Err(error) => {
+                tracing::warn!(preset = id, %error, "[detector] preset is invalid, using the built-in preset");
+                art_engine_detector::Preset::builtin_library()
+            }
+        }
+    } else if let Some(preset_file) = value["preset_file"].as_str() {
+        match std::fs::read_to_string(preset_file).ok().and_then(|text| art_engine_detector::Preset::parse(&text).ok()) {
+            Some(preset) => preset,
+            None => {
+                tracing::warn!(preset_file, "[detector] preset file is invalid, using the built-in preset");
+                art_engine_detector::Preset::builtin_library()
+            }
+        }
+    } else {
+        art_engine_detector::Preset::builtin_library()
+    };
+    Some(apply_config_overrides(preset, &value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{header, Method, Request};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn preset_routes_create_select_validate_and_roll_back() {
+        let root = tempfile::tempdir().unwrap();
+        let state = crate::AppState::new(root.path());
+        let presets = state.models_root.join("presets");
+        let app = crate::build_router(state);
+        let call = |method: Method, uri: &str, body: Option<Value>| {
+            let app = app.clone();
+            let uri = uri.to_string();
+            async move {
+                let request = Request::builder().method(method).uri(uri)
+                    .header(header::HOST, "127.0.0.1:8798")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(body.map(|value| Body::from(value.to_string())).unwrap_or_else(Body::empty)).unwrap();
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (status, serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null))
+            }
+        };
+
+        let (status, created) = call(Method::POST, "/detector/presets", Some(json!({
+            "title": "My Clean", "checks": { "tags": false }, "tag_threshold_scale": 0.5,
+        }))).await;
+        assert_eq!(status, StatusCode::OK, "{created}");
+        let id = created["preset"]["id"].as_str().unwrap().to_string();
+        assert!(id.starts_with("user-"), "{id}");
+        assert_eq!(created["preset"]["title"], "My Clean");
+        assert_eq!(created["preset"]["checks"]["tags"], false);
+        assert_eq!(created["preset"]["tag_threshold_scale"], 0.5);
+        let (_, second) = call(Method::POST, "/detector/presets", Some(json!({ "title": "My Clean" }))).await;
+        assert_eq!(second["preset"]["id"], format!("{id}-2"));
+
+        let (_, list) = call(Method::GET, "/detector/presets", None).await;
+        assert!(list["presets"].as_array().unwrap().iter().any(|preset| preset["id"] == id && preset["custom"] == true));
+        assert_eq!(list["rollback_available"], false);
+
+        let (status, _) = call(Method::POST, "/detector/settings", Some(json!({ "preset": id }))).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, detector_status) = call(Method::GET, "/detector/status", None).await;
+        assert_eq!(detector_status["active_preset"], id);
+        assert_eq!(detector_status["presets"][0]["id"], "library");
+
+        assert_eq!(call(Method::POST, "/detector/presets", Some(json!({ "title": "Bad", "tag_threshold_scale": 2 }))).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(Method::POST, "/detector/presets", Some(json!({ "title": "Bad", "unknown": 1 }))).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "preset": "missing" }))).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "tag_threshold_scale": 0 }))).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(Method::POST, "/detector/presets/rollback", Some(json!({}))).await.0, StatusCode::CONFLICT);
+
+        std::fs::create_dir_all(&presets).unwrap();
+        std::fs::write(presets.join("index.json"), "new pack").unwrap();
+        std::fs::write(presets.join("index.json.previous"), "old pack").unwrap();
+        let (status, rolled) = call(Method::POST, "/detector/presets/rollback", Some(json!({}))).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(rolled["restored"], 1);
+        assert_eq!(std::fs::read_to_string(presets.join("index.json")).unwrap(), "old pack");
+        assert!(!presets.join("index.json.previous").exists());
+    }
 }

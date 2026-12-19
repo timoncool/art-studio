@@ -705,7 +705,9 @@
       "idle": "队列为空",
       "busy": "队列：进行中 {{running}} · 等待 {{waiting}}",
       "interrupted": "待继续 {{n}}"
-    }
+    },
+    "clearErrors": "清除错误",
+    "clearAll": "清除全部"
   },
   "lora": {
     "summary": "{{number}} · {{list}}",
@@ -1965,6 +1967,18 @@
       "lowAiScoreHint": "AI 评分 ≤ {{limit}}（满分 100）",
       "lowTechScoreHint": "技术评分 ≤ {{limit}}（满分 100）",
       "matureChip": "评级：18+ 及以上"
+    },
+    "color": {
+      "palette": "热门颜色",
+      "themes": "主题",
+      "all": "全部",
+      "warm": "暖色",
+      "cool": "冷色",
+      "dark": "深色",
+      "light": "浅色",
+      "swatch": "颜色 {{hex}}，图片：{{count}}",
+      "none": "此主题没有颜色",
+      "empty": "图片索引后会显示颜色"
     }
   },
   "viewer": {
@@ -4474,6 +4488,9 @@
     "statusLabels": "标签：{{version}}",
     "statusModels": "模型：S2 {{s2}}，NSFW {{nsfw}}，NudeNet {{nudenet}}",
     "statusPreset": "预设：",
-    "quality": "画质评分"
+    "quality": "画质评分",
+    "customPresetName": "自定义预设名称",
+    "createPreset": "创建自己的预设",
+    "rollbackPresets": "回滚预设"
   }
 }

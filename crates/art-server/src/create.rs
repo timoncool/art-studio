@@ -27,7 +27,8 @@ pub(crate) use preview::Slot;
 pub(crate) use recipe::{new_seed, prepare_canvas_request, seed_of, LoraRef, Recipe};
 use recipe::{prepare, LoraNote, Op, Prepared};
 pub(crate) use tasks::{
-    clear_finished as clear_history, discard as discard_task, duplicate as duplicate_task, list as list_tasks, move_task, remove_task, repeat as repeat_task,
+    clear_all as clear_history_all, clear_errors as clear_history_errors, clear_finished as clear_history,
+    discard as discard_task, duplicate as duplicate_task, list as list_tasks, move_task, remove_task, repeat as repeat_task,
     restore_task, load_queue, save_queue, resume as resume_task, retry as retry_task, stop as stop_task, view_of as task_view, TaskError, Tasks,
 };
 

@@ -168,6 +168,7 @@ export type WorksFacets = {
   detector_levels?: WorkFacet<number>[];
   detector_categories?: WorkFacet<string>[];
   metric_tags?: WorkFacet<string>[];
+  palette?: { hex: string; count: number }[];
 };
 export type IndexedWork = WorkSummary & { n: number };
 export type DuplicateWorksPage = {
@@ -378,7 +379,9 @@ export const art = {
   },
   queuePause: () => post<QueueState>("/queue/pause", {}),
   queueResume: () => post<QueueState>("/queue/resume", {}),
-  queueClearFinished: () => post<{ jobs: number; tasks: number }>("/jobs/clear", {}),
+  queueClearFinished: () => post<{ jobs: number; tasks: number }>("/jobs/clear", { what: "finished" }),
+  queueClearErrors: () => post<{ jobs: number; tasks: number }>("/jobs/clear", { what: "errors" }),
+  queueClearAll: () => post<{ jobs: number; tasks: number }>("/jobs/clear", { what: "all" }),
   queueCancel: () => post<{ waiting_cancelled: number; running_stopping: string[]; queue: QueueState }>("/queue/cancel", {}),
   queueSave: (path: string) => post<{ path: string; tasks: number }>("/queue/save", { path }),
   restartTaskRuntime: (id: string, jobId: string) => post<{ reset: true }>(`/tasks/${encodeURIComponent(id)}/stop`, { when: "restart_runtime", job_id: jobId }),

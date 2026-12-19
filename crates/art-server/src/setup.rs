@@ -1633,6 +1633,20 @@ fn publish(repo_root: &Path, f: Wanted, part: &Path, cancel: &dyn Fn() -> bool, 
     }
     let dest = repo_root.join(f.dest_rel);
     let Some(archive) = f.pinned.filter(|_| f.extract != Extract::None) else {
+        if dest.is_file() && f.dest_rel.starts_with("models/presets/") && f.dest_rel.ends_with(".json") {
+            let same = match (std::fs::read(&dest), std::fs::read(part)) {
+                (Ok(old), Ok(new)) => old == new,
+                _ => false,
+            };
+            if same {
+                discard_part(part);
+                return Ok(hash);
+            }
+            let name = dest.file_name().and_then(|name| name.to_str()).unwrap_or("preset.json");
+            std::fs::copy(&dest, dest.with_file_name(format!("{name}.previous"))).map_err(|e| {
+                DlError::new("io", t!("setup-finalize", path = dest.display().to_string(), error = e.to_string()))
+            })?;
+        }
         std::fs::rename(part, &dest).map_err(|e| {
             DlError::new("io", t!("setup-rename", path = dest.display().to_string(), error = e.to_string()))
         })?;

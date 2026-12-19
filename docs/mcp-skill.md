@@ -279,7 +279,7 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,
   `queue_cancel_all`, `queue_save` and `queue_load` (the waiting tasks to a file and back, to run later),
-  `jobs_clear` (empty the history), `job_move`, `job_remove` and `job_restore` (take a waiting
+  `jobs_clear` (empty the history: `what` finished default, errors or all), `job_move`, `job_remove` and `job_restore` (take a waiting
   job out and put it back where it stood).
 - Tasks (one press of the button, a unit per picture): `tasks_list`, `task_get`, `task_stop` (after the picture in
   hand, or now), `task_move`, `task_remove`, `task_restore`, `task_repeat` (the same recipe and seeds),
@@ -698,4 +698,5 @@ VRM export requires visible finger bones to form an unbroken chain from the wris
 If rendering returns `pose_busy`, retry shortly.
 - detector_settings_get / detector_settings_set: library image detector settings (enabled off by default, preset, checks, tag threshold scale); returns detection signals and labels only, no moderation decisions.
 - works_similar: works nearest to one work by the detector vector (cosine), {works:[{id, score}]}.
-- `detector_status`: detector status: enabled, active preset, model files with sizes, labels version, installed presets.
+- `detector_status`: detector status: enabled, active preset, model files with sizes, labels version, installed signed and user presets, rollback_available.
+- `detector_presets_list` / `detector_preset_create` / `detector_presets_rollback`: list built-in, signed and user detector presets; create a user preset from a base with title/site/checks/limits/tag_threshold_scale; restore the previous signed pack or user preset versions.

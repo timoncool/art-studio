@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Trash2 } from "lucide-react";
+import { Bookmark, Trash2 } from "lucide-react";
 import type { SearchState } from "../create/search/worksQuery";
 import {
   copySavedSearch, readLibrarySavedViews, removeLibraryView, saveLibraryView, savedViewName,
@@ -18,6 +18,7 @@ export default function LibrarySavedViews({ state, onApply, canSave = true }: {
   const [operationError, setOperationError] = useState<"readFailed" | "writeFailed" | "limit" | null>(null);
   const [status, setStatus] = useState<{ key: "saved" | "applied" | "removed"; name: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const details = useRef<HTMLDetailsElement>(null);
   const inputId = useId();
   const views = "views" in kept ? kept.views : [];
   const readFailed = "error" in kept;
@@ -49,10 +50,20 @@ export default function LibrarySavedViews({ state, onApply, canSave = true }: {
     return true;
   }
 
-  return (
-    <details className="lb-gallery-settings">
-      <summary>{t("library.savedViews.label")}</summary>
-      <div className="grid min-w-0 max-w-96 gap-2 pb-2">
+  const close = () => {
+    details.current?.removeAttribute("open");
+    details.current?.querySelector<HTMLElement>("summary")?.focus();
+  };
+
+  return (<>
+    <details ref={details} className="lb-popover lb-saved-views" onKeyDown={(event) => {
+      if (event.key !== "Escape" || !details.current?.open || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }}>
+      <summary><Bookmark size={14} aria-hidden="true" />{t("library.savedViews.label")}</summary>
+      <div className="lb-popover-panel grid min-w-0 gap-2">
         <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
           event.preventDefault();
           if (!canSave || !savedViewName(name) || atLimit) return;
@@ -82,6 +93,7 @@ export default function LibrarySavedViews({ state, onApply, canSave = true }: {
                   onClick={() => {
                     onApply(copySavedSearch(view.state));
                     setStatus({ key: "applied", name: view.name });
+                    close();
                   }}
                 ><bdi>{view.name}</bdi></button>
                 <button
@@ -102,10 +114,10 @@ export default function LibrarySavedViews({ state, onApply, canSave = true }: {
           </p>
         )}
         {atLimit && error !== "limit" && <p className="cr-note">{t("library.savedViews.limit", { count: SAVED_VIEW_LIMIT })}</p>}
-        <p className="sr-only" role="status">
-          {status && t(`library.savedViews.${status.key}`, { name: status.name })}
-        </p>
       </div>
     </details>
-  );
+    <p className="sr-only" role="status">
+      {status && t(`library.savedViews.${status.key}`, { name: status.name })}
+    </p>
+  </>);
 }

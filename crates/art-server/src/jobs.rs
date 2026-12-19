@@ -1601,6 +1601,20 @@ impl JobQueue {
         changed("cleared", &gone);
         gone
     }
+
+    /// Drops failed and cancelled jobs from the history; done jobs stay.
+    pub async fn clear_errors(&self) -> Vec<String> {
+        let mut g = self.inner.lock().await;
+        let gone: Vec<String> = g.jobs.iter()
+            .filter(|(_, j)| matches!(j.status, JobStatus::Error | JobStatus::Cancelled))
+            .map(|(id, _)| id.clone()).collect();
+        for id in &gone {
+            g.jobs.remove(id);
+        }
+        drop(g);
+        changed("cleared", &gone);
+        gone
+    }
 }
 
 impl Default for JobQueue {

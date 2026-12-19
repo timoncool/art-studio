@@ -530,6 +530,7 @@ describe("work search mounted in Library", () => {
     expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([first.id, second.id]);
     await click(action(en.create.search.showMore));
     input().focus();
+    await click(summary);
     await click(apply);
     expect(read).toHaveBeenCalledTimes(4);
     const sent = (index: number) => Object.fromEntries(new URL(read.mock.calls[index][0], "http://studio.test").searchParams);
@@ -540,7 +541,7 @@ describe("work search mounted in Library", () => {
     await act(async () => finishOld(Response.json({ works: [second], next: null, next_cursor: null })));
     expect(tiles().map(({ dataset }) => dataset.workId)).toEqual([added.id, first.id]);
     expect(useLibrarySearch.getState().next).toBe("live cursor");
-    expect(document.activeElement).toBe(input());
+    expect(document.activeElement).toBe(summary);
     expect(seed).not.toHaveBeenCalled();
   });
 
@@ -548,7 +549,7 @@ describe("work search mounted in Library", () => {
     const read = vi.spyOn(art, "works").mockResolvedValue({ ...page([]), next_cursor: null });
     await mount();
     const choose = (value: string) => act(async () => {
-      const select = host.querySelector<HTMLOptionElement>(`.lb-gallery-fields option[value="${value}"]`)!.closest("select")!;
+      const select = host.querySelector<HTMLOptionElement>(`option[value="${value}"]`)!.closest("select")!;
       select.value = value;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });

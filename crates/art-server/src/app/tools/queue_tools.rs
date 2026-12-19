@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use super::{get, id_only, nothing, object, post, segment, text, Tool};
+use super::{get, given, id_only, nothing, object, post, segment, text, Tool};
 
 fn place() -> Value {
     json!({
@@ -62,9 +62,17 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "jobs_clear",
-            description: "Empty the history of the queue: the finished jobs and the records of the tasks that are all over leave the lists. Waiting and running jobs and tasks that can still be continued stay; the works stay in the library.",
-            schema: nothing,
-            call: |_| post("/jobs/clear".into(), json!({})),
+            description: "Empty the history of the queue. what=finished (default) removes the finished jobs and tasks whose units are all done, failed or cancelled; what=errors removes failed, cancelled, interrupted and unreadable tasks plus failed jobs; what=all removes every task that is not running or waiting plus all terminal jobs. Waiting and running tasks stay and works stay in the library.",
+            schema: || object(json!({
+                "what": { "type": "string", "enum": ["finished", "errors", "all"], "description": "finished (default), errors or all" },
+            }), &[]),
+            call: |args| {
+                let mut body = json!({});
+                if let Some(what) = given(args, "what") {
+                    body["what"] = json!(what);
+                }
+                post("/jobs/clear".into(), body)
+            },
         },
         Tool {
             name: "job_move",

@@ -60,15 +60,17 @@ describe("Library gallery preferences", () => {
     await i18n.init({ resources: { en: { translation: { ...en, library } } }, lng: "en" });
     root = createRoot(host);
     await act(async () => root!.render(createElement(I18nextProvider, { i18n }, createElement(LibraryScreen))));
-    const settings = host.querySelector("details")!;
-    expect(settings.querySelector("summary")?.textContent).toBe("Gallery settings");
+    settings = [...host.querySelectorAll("details")]
+      .find((item) => item.querySelector("summary")?.textContent === "Gallery settings")!;
+    expect(settings).toBeDefined();
     settings.open = true;
   }
 
+  let settings: HTMLDetailsElement;
   const tiles = () => Array.from(host.querySelectorAll<HTMLButtonElement>(".lb-tile"));
   const grid = () => host.querySelector<HTMLDivElement>(".lb-grid")!;
-  const sizeSelect = () => host.querySelectorAll("select")[0];
-  const aspectSelect = () => host.querySelectorAll("select")[1];
+  const sizeSelect = () => settings.querySelectorAll("select")[0];
+  const aspectSelect = () => settings.querySelectorAll("select")[1];
 
   async function setOption(select: HTMLSelectElement, value: string) {
     await act(async () => {

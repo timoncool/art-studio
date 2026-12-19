@@ -142,6 +142,8 @@ export default function QueueWatch() {
     { id: "queue-pause", label: t("queue.pause"), group, disabled: paused, run: () => void useQueue.getState().pause() },
     { id: "queue-resume", label: t("queue.resume"), group, disabled: !paused, run: () => void useQueue.getState().resume() },
     { id: "queue-clear-finished", label: t("queue.clearFinished"), group, disabled: counts.finished === 0, run: () => void useQueue.getState().clearFinished() },
+    { id: "queue-clear-errors", label: t("queue.clearErrors"), group, disabled: counts.errors === 0, run: () => void useQueue.getState().clearErrors() },
+    { id: "queue-clear-all", label: t("queue.clearAll"), group, disabled: counts.clearable === 0, run: () => void useQueue.getState().clearAll() },
     { id: "queue-stop-all", label: t("queue.command.stopAll"), group, disabled: nothingToStop, run: () => useQueue.getState().ask({ kind: "stopAll" }) },
     { id: "queue-save", label: t("queue.save"), group, disabled: counts.waiting === 0, run: () => void useQueue.getState().save() },
     ...COMMANDS.map(({ action, id, label }): Command => {

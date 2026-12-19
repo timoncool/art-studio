@@ -85,8 +85,16 @@ pub(super) async fn queue_cancel(State(st): State<AppState>) -> Response {
     }
 }
 
-pub(super) async fn history_clear(State(st): State<AppState>) -> Response {
-    Json(create::clear_history(&deps(&st)).await).into_response()
+pub(super) async fn history_clear(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
+    let what = body.get("what").and_then(Value::as_str).unwrap_or("finished");
+    let cleared = match what {
+        "finished" => create::clear_history(&deps(&st)).await,
+        "errors" => create::clear_history_errors(&deps(&st)).await,
+        "all" => create::clear_history_all(&deps(&st)).await,
+        _ => return refuse(StatusCode::BAD_REQUEST, "bad_request",
+            t!("engine-bad-request", field = "what".to_string(), detail = "finished, errors or all".to_string())),
+    };
+    Json(cleared).into_response()
 }
 
 async fn jobs_answer(st: &AppState, ids: Result<Vec<String>, QueueError>) -> Response {

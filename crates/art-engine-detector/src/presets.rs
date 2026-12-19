@@ -131,6 +131,80 @@ impl PresetStore {
         if !previous.exists() { return Err("no previous preset to roll back to".into()); }
         std::fs::rename(&previous, self.dir.join(file)).map_err(|e| e.to_string())
     }
+
+    pub fn save_custom(&self, id: &str, preset: &Preset) -> Result<(), String> {
+        if !custom_id(id) {
+            return Err("custom preset id must start with user- and use lowercase letters, digits, dots, dashes or underscores".into());
+        }
+        if preset.id != id {
+            return Err("preset id does not match".into());
+        }
+        let text = serde_json::to_vec_pretty(preset).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        let file = format!("{id}.json");
+        let path = self.dir.join(&file);
+        if path.exists() {
+            std::fs::copy(&path, self.dir.join(format!("{file}.previous"))).map_err(|e| e.to_string())?;
+        }
+        write_atomic(&path, &text)
+    }
+
+    pub fn load_custom(&self, id: &str) -> Result<Preset, String> {
+        if !custom_id(id) {
+            return Err("not a custom preset id".into());
+        }
+        let bytes = std::fs::read(self.dir.join(format!("{id}.json"))).map_err(|e| e.to_string())?;
+        let preset = Preset::parse(std::str::from_utf8(&bytes).map_err(|e| e.to_string())?)?;
+        if preset.id != id {
+            return Err("custom preset id does not match its file".into());
+        }
+        Ok(preset)
+    }
+
+    pub fn custom_presets(&self) -> Vec<Preset> {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else { return Vec::new(); };
+        let mut presets: Vec<Preset> = entries.filter_map(Result::ok)
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let id = name.strip_suffix(".json")?;
+                if !custom_id(id) { return None; }
+                self.load_custom(id).ok()
+            })
+            .collect();
+        presets.sort_by(|a, b| a.id.cmp(&b.id));
+        presets
+    }
+
+    pub fn has_previous(&self) -> bool {
+        std::fs::read_dir(&self.dir).ok().is_some_and(|entries| entries.filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().ends_with(".previous")))
+    }
+
+    /// Restores every `<file>.previous` (the signed pack and changed custom presets) in one step.
+    pub fn rollback_pack(&self) -> Result<usize, String> {
+        let entries = std::fs::read_dir(&self.dir).map_err(|e| e.to_string())?;
+        let mut restored = 0;
+        for entry in entries.filter_map(Result::ok) {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(target) = name.strip_suffix(".previous") else { continue; };
+            if target.is_empty() || target.contains(['/', '\\']) || target.contains("..") { continue; }
+            let previous = entry.path();
+            if !previous.is_file() { continue; }
+            let bytes = std::fs::read(&previous).map_err(|e| e.to_string())?;
+            write_atomic(&self.dir.join(target), &bytes)?;
+            std::fs::remove_file(&previous).map_err(|e| e.to_string())?;
+            restored += 1;
+        }
+        if restored == 0 {
+            return Err("no previous preset to roll back to".into());
+        }
+        Ok(restored)
+    }
+}
+
+fn custom_id(id: &str) -> bool {
+    id.strip_prefix("user-").is_some_and(|rest| !rest.is_empty() && rest.len() <= 48
+        && rest.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-' | b'.')))
 }
 
 fn verify_sha256(bytes: &[u8], expected: &str) -> Result<(), String> {
@@ -169,6 +243,34 @@ mod store_tests {
         store.rollback("rich.json").unwrap();
         index(&sha1);
         assert_eq!(store.load("rich").unwrap().tag_threshold_scale, 0.5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn custom_presets_round_trip_and_the_whole_pack_rolls_back() {
+        let dir = std::env::temp_dir().join(format!("art_detector_presets_custom_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = PresetStore::new(&dir);
+        let mut preset = Preset::builtin_library();
+        preset.id = "user-my-clean".into();
+        preset.title = "My clean".into();
+        preset.tag_threshold_scale = 0.5;
+        assert!(store.save_custom("bad-id", &preset).is_err());
+        store.save_custom("user-my-clean", &preset).unwrap();
+        assert_eq!(store.load_custom("user-my-clean").unwrap().tag_threshold_scale, 0.5);
+        assert_eq!(store.custom_presets().iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["user-my-clean"]);
+        let v1 = br#"{"id":"rich","title":"Rich","tag_threshold_scale":0.5}"#;
+        let v2 = br#"{"id":"rich","title":"Rich","tag_threshold_scale":0.25}"#;
+        store.install("rich.json", v1, &hex::encode(Sha256::digest(v1))).unwrap();
+        store.install("rich.json", v2, &hex::encode(Sha256::digest(v2))).unwrap();
+        assert!(store.has_previous());
+        preset.tag_threshold_scale = 0.25;
+        store.save_custom("user-my-clean", &preset).unwrap();
+        assert_eq!(store.rollback_pack().unwrap(), 2);
+        assert!(!store.has_previous());
+        assert_eq!(store.load_custom("user-my-clean").unwrap().tag_threshold_scale, 0.5);
+        assert!(store.rollback_pack().is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
