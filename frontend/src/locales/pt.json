@@ -4527,6 +4527,9 @@
       "boxes": "Caixas"
     },
     "threshold": "Limite das etiquetas",
-    "thresholdHint": "Valor menor mostra mais etiquetas e mais ruído."
+    "thresholdHint": "Valor menor mostra mais etiquetas e mais ruído.",
+    "statusLabels": "Etiquetas: {{version}}",
+    "statusModels": "Modelos: S2 {{s2}}, NSFW {{nsfw}}, NudeNet {{nudenet}}",
+    "statusPreset": "Predefinição:"
   }
 }

@@ -60,17 +60,30 @@ const TAG_THRESHOLDS = [0.25, 0.5, 0.75, 1] as const;
 
 type DetectorConfig = {
   enabled?: boolean;
+  preset?: string;
   tag_threshold_scale?: number;
   checks?: Partial<Record<(typeof DETECTOR_CHECKS)[number], boolean>>;
+};
+
+type DetectorStatus = {
+  active_preset?: string;
+  labels_version?: string | null;
+  models?: Record<string, { present?: boolean }>;
+  presets?: { id: string; builtin?: boolean }[];
 };
 
 function DetectorSettings() {
   const { t, i18n } = useTranslation();
   const [config, setConfig] = useState<DetectorConfig | null>(null);
+  const [status, setStatus] = useState<DetectorStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const load = () => fetch("/detector/settings").then(r => r.json()).then((value: unknown) => {
+  const load = () => Promise.all([
+    fetch("/detector/settings").then(r => r.json()),
+    fetch("/detector/status").then(r => r.json()).catch(() => null),
+  ]).then(([value, info]: [unknown, DetectorStatus | null]) => {
     setConfig(value && typeof value === "object" ? value as DetectorConfig : {});
+    setStatus(info && typeof info === "object" ? info : null);
     setFailed(false);
   }).catch(() => setFailed(true));
   useEffect(() => { void load(); }, []);
@@ -82,6 +95,7 @@ function DetectorSettings() {
       if (!r.ok) throw new Error("failed");
       const next = await r.json() as DetectorConfig;
       setConfig(next);
+      if (patch.preset) setStatus((current) => current ? { ...current, active_preset: patch.preset } : current);
     } catch { setFailed(true); } finally { setSaving(false); }
   };
   const enabled = config?.enabled === true;
@@ -110,6 +124,22 @@ function DetectorSettings() {
         </select>
         <span className="text-xs text-[var(--color-muted)]">{t("detector.thresholdHint")}</span>
       </label>
+      {status && <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-xs text-[var(--color-muted)]">
+        <span>{t("detector.statusLabels", { version: status.labels_version ?? "—" })}</span>
+        <span>{t("detector.statusModels", {
+          s2: status.models?.mobileclip2_s2?.present ? "✓" : "—",
+          nsfw: status.models?.freepik_nsfw?.present ? "✓" : "—",
+          nudenet: status.models?.nudenet?.present ? "✓" : "—",
+        })}</span>
+        {status.presets && status.presets.length > 0 && <>
+          <span>{t("detector.statusPreset")}</span>
+          <select className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1"
+            disabled={saving} value={status.active_preset ?? "library"}
+            onChange={(event) => void save({ preset: event.currentTarget.value })}>
+            {status.presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.id}</option>)}
+          </select>
+        </>}
+      </div>}
     </fieldset>}
   </>;
 }

@@ -4489,6 +4489,9 @@
       "boxes": "Boxes"
     },
     "threshold": "Tag threshold",
-    "thresholdHint": "Lower values show more tags and more noise."
+    "thresholdHint": "Lower values show more tags and more noise.",
+    "statusLabels": "Labels: {{version}}",
+    "statusModels": "Models: S2 {{s2}}, NSFW {{nsfw}}, NudeNet {{nudenet}}",
+    "statusPreset": "Preset:"
   }
 }

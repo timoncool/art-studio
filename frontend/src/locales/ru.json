@@ -4565,6 +4565,9 @@
       "boxes": "Рамки"
     },
     "threshold": "Порог тегов",
-    "thresholdHint": "Меньше — больше тегов и шума."
+    "thresholdHint": "Меньше — больше тегов и шума.",
+    "statusLabels": "Метки: {{version}}",
+    "statusModels": "Модели: S2 {{s2}}, NSFW {{nsfw}}, NudeNet {{nudenet}}",
+    "statusPreset": "Пресет:"
   }
 }

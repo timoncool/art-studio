@@ -4451,6 +4451,9 @@
       "boxes": "检测框"
     },
     "threshold": "标签阈值",
-    "thresholdHint": "值越低，标签越多，噪声也越多。"
+    "thresholdHint": "值越低，标签越多，噪声也越多。",
+    "statusLabels": "标签：{{version}}",
+    "statusModels": "模型：S2 {{s2}}，NSFW {{nsfw}}，NudeNet {{nudenet}}",
+    "statusPreset": "预设："
   }
 }

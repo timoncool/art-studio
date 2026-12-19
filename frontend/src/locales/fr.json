@@ -4527,6 +4527,9 @@
       "boxes": "Boîtes"
     },
     "threshold": "Seuil des étiquettes",
-    "thresholdHint": "Une valeur plus basse affiche plus d’étiquettes et plus de bruit."
+    "thresholdHint": "Une valeur plus basse affiche plus d’étiquettes et plus de bruit.",
+    "statusLabels": "Étiquettes : {{version}}",
+    "statusModels": "Modèles : S2 {{s2}}, NSFW {{nsfw}}, NudeNet {{nudenet}}",
+    "statusPreset": "Préréglage :"
   }
 }

@@ -93,9 +93,13 @@ pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch):
         let entry = current.as_object_mut().map(|o| o.entry("checks").or_insert_with(|| json!({})));
         if let Some(Value::Object(map)) = entry { for (k, v) in checks { map.insert(k.clone(), v.clone()); } }
     }
-    if let Some(file) = patch.get("preset").and_then(Value::as_str) {
-        if file != "library" { current["preset_file"] = json!(st.models_root.join("presets").join(format!("{file}.json"))); }
-        else { current.as_object_mut().map(|o| o.remove("preset_file")); }
+    if let Some(id) = patch.get("preset").and_then(Value::as_str) {
+        if id != "library" && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
+            current["preset"] = json!(id);
+            current.as_object_mut().map(|o| o.remove("preset_file"));
+        } else {
+            current.as_object_mut().map(|o| { o.remove("preset_file"); o.remove("preset"); });
+        }
     }
     let bytes = serde_json::to_vec_pretty(&current).unwrap_or_default();
     if let Err(error) = crate::platform::fs::write_atomic(&path, &bytes) {

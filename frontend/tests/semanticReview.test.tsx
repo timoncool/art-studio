@@ -47,7 +47,7 @@ it("updates only local semantic review, explains unavailable vision and keeps th
     await act(async () => semantic.click());
     expect(host.querySelector("[role=alert]")?.textContent).toContain(i18n.t("semanticReview.error"));
     expect(semantic.getAttribute("aria-checked")).toBe("true");
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch).toHaveBeenCalledTimes(5);
   } finally {
     act(() => root.unmount());
     host.remove();
