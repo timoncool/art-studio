@@ -12,14 +12,10 @@ import {
 } from "../src/components/canvas/canvasPixels";
 import { canMoveLayer, createCanvasStore, mergeCanvas, openProjectCanvas, useCanvas, type CompositeResultDraft } from "../src/components/canvas/canvasStore";
 import type { CanvasNode, Descriptor, EditorMetadata, HashRef, MediaRef, StoredDocument } from "../src/components/canvas/canvasTypes";
-import { feedKey } from "../src/components/create/feedLogic";
-import { runMenuItem } from "../src/components/create/pictureActions";
 import { useProjects } from "../src/components/projects/projectStore";
 import Hotkeys from "../src/components/shell/Hotkeys";
-import { keyAction } from "../src/components/viewer/lightboxLogic";
 import { art } from "../src/lib/art";
 import { projectsApi } from "../src/lib/projectsApi";
-import { useStore } from "../src/store";
 
 const png = () => new Blob(["mock PNG"], { type: "image/png" });
 const group = { kind: "stack", name: "Group", visible: true, opacity: 1, isolated: false, op: "svg:src-over" } as const;
@@ -1327,28 +1323,21 @@ describe("canvas entrypoints and feature discovery", () => {
     await expect(documentApi.exportOra("p/q", "d?", "D:/new.ora", "root")).resolves.toEqual({ path: "D:/new.ora" });
   });
 
-  it("dispatches feed and viewer E to the work opener without exposing unsupported creation or export", async () => {
+  it("keeps the work opener gated by the document tools and refuses export when the service cannot export", async () => {
     const { port, store } = service("work");
     const probe = new Set<string>(documentTools.filter((name) => name !== "document_export"));
     const previous = useCanvas.getState();
     useCanvas.setState({ tools: probe });
     const open = vi.fn(store.getState().openWork);
     useCanvas.setState({ openWork: open });
-    const e = { key: "e", code: "KeyE", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false };
     try {
-      expect(feedKey(["work"], "work", e, false)).toEqual({ do: "item", item: "edit", id: "work" });
-      expect(keyAction(e)).toBe("canvas");
       const openProject = vi.fn(store.getState().openProject);
       useCanvas.setState({ tools: new Set(["document_open"]), openProject });
-      runMenuItem("edit", "work");
       openProjectCanvas("project", "work");
-      expect(open).not.toHaveBeenCalled();
       expect(openProject).not.toHaveBeenCalled();
       useCanvas.setState({ tools: probe });
-      runMenuItem("edit", "work");
+      await open("work", null);
       expect(open).toHaveBeenCalledWith("work", null);
-      expect(useStore.getState().section).toBe("create");
-      await open.mock.results[0].value;
       expect(port.open).toHaveBeenCalledWith({ workId: "work", pid: undefined });
       store.setState({ tools: probe });
       await expect(store.getState().exportOra(store.getState().active!, "D:/new.ora")).rejects.toMatchObject({ code: "canvas_service_unavailable" });

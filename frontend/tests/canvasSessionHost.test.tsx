@@ -31,7 +31,7 @@ function mount() {
 }
 
 /** The place that shows the picture: five boxes, nothing of the editor's own. */
-function Place({ owner, onDone }: { owner?: "stage" | "viewer"; onDone?: () => void }) {
+function Place({ owner }: { owner?: "stage" | "viewer" }) {
   const { anchors, viewportRef, railRef, optionsRef, panelRef, resultsRef } = useCanvasAnchors();
   return (
     <div className="place">
@@ -40,7 +40,7 @@ function Place({ owner, onDone }: { owner?: "stage" | "viewer"; onDone?: () => v
       <div className="place-panel" ref={panelRef} />
       <div className="place-results" ref={resultsRef} />
       <div className="place-viewport" ref={viewportRef} />
-      {anchors && <CanvasSession anchors={anchors as CanvasAnchors} owner={owner} onDone={onDone} />}
+      {anchors && <CanvasSession anchors={anchors as CanvasAnchors} owner={owner} />}
     </div>
   );
 }
@@ -86,7 +86,7 @@ describe("canvas session in the place that shows the picture", () => {
     const place = mount();
     const workspace = mount();
     try {
-      await act(async () => place.root.render(createElement(I18nextProvider, { i18n }, createElement(Place, { onDone: () => undefined }))));
+      await act(async () => place.root.render(createElement(I18nextProvider, { i18n }, createElement(Place))));
       expect(place.container.querySelector('[role="tablist"]')).toBeNull();
       expect(place.container.querySelector(".cv-workspace")).toBeNull();
       expect(place.container.querySelector(".cv-tabs-bar")).toBeNull();
@@ -94,7 +94,7 @@ describe("canvas session in the place that shows the picture", () => {
       expect(place.container.querySelector(".place-rail .cv-rail")).not.toBeNull();
       expect(place.container.querySelector(".place-panel .cv-inspector")).not.toBeNull();
       expect(place.container.querySelector(".place-options .cv-options")).not.toBeNull();
-      expect(place.container.querySelector(".place-panel .cv-done")?.textContent).toBe("canvas.done");
+      expect(place.container.querySelector(".place-panel .cv-done")).toBeNull();
       await act(async () => workspace.root.render(createElement(I18nextProvider, { i18n }, createElement(CanvasSession))));
       expect(workspace.container.querySelector('[role="tablist"]')).not.toBeNull();
     } finally {

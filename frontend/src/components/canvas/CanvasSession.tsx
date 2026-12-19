@@ -266,6 +266,11 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
 
   const { rail, options, viewport, properties, results, finishing } = slots;
   const active = tab.layers.find((layer) => layer.id === tab.activeLayerId);
+  const activeLabel = active
+    ? (/^[0-9a-f]{16,}$/i.test(active.name)
+      ? t(active.kind === "regionInput" ? "canvas.kind.region" : active.kind === "control" ? "create.layer.control" : `canvas.kind.${active.kind}`)
+      : active.name)
+    : "";
   const editingLocked = tab.transitioning || !!tab.pendingStroke;
   const { head, revision } = tab;
   const patch = (id: string, change: Parameters<ReturnType<typeof useCanvas.getState>["patchLayer"]>[2]) => {
@@ -286,52 +291,55 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
   }).format(zoom);
   const complete = rail && options && viewport && properties && results && finishing
     ? { rail, options, viewport, properties, results, finishing, inspector } : null;
+  const layerFields = active && (
+    <div className="cv-property-fields" key={active.id}>
+      <label>{t("canvas.name")}
+        <input key={active.id} className="cr-input" defaultValue={activeLabel} disabled={active.locked || active.inheritedLock || editingLocked}
+          onBlur={(event) => {
+            const name = event.currentTarget.value.trim();
+            if (name && name !== activeLabel) patch(active.id, { name });
+            else event.currentTarget.value = activeLabel;
+          }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+      </label>
+      {isAttachedFilter(active) ? <small>{t("canvas.filterCompositing")}</small> : <>
+        <label>{t("canvas.opacity")}
+          <input key={active.opacity} className="cr-input" type="number" min={0} max={100} step={1} defaultValue={Math.round(100 * active.opacity)}
+            disabled={active.locked || active.inheritedLock || !!active.compositeParentId || editingLocked} onBlur={(event) => {
+              const field = event.currentTarget;
+              const value = field.valueAsNumber;
+              if (field.validity.valid && Number.isFinite(value) && value !== Math.round(active.opacity * 100)) patch(active.id, { opacity: value / 100 });
+              else field.value = String(Math.round(active.opacity * 100));
+            }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+        </label>
+        <label>{t("canvas.blend")}
+          <select className="cr-input" value={active.node.op}
+            disabled={active.locked || active.inheritedLock || !!active.compositeParentId || active.meta.compositeResult === true || editingLocked}
+            onChange={(event) => patch(active.id, { op: event.target.value })}>
+            {!compositeOps.has(active.node.op) && <option value={active.node.op}>{active.node.op}</option>}
+            {[...compositeOps].map(([op, name]) => <option key={op} value={op}>{t(`canvas.blends.${name}`)}</option>)}
+          </select>
+        </label>
+      </>}
+    </div>
+  );
   const parts = {
     options: (
       <div className={anchors ? "cv-options cv-options-docked" : "cv-options"} data-key-area="canvas">
-        {active && (
-          <div className="cv-property-fields flex flex-wrap items-center" key={active.id}>
-            <label>{t("canvas.name")}
-              <input key={active.name} className="cr-input" defaultValue={active.name} disabled={active.locked || active.inheritedLock || editingLocked}
-                onBlur={(event) => {
-                  const name = event.currentTarget.value.trim();
-                  if (name && name !== active.name) patch(active.id, { name });
-                  else event.currentTarget.value = active.name;
-                }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-            </label>
-            {isAttachedFilter(active) ? <small>{t("canvas.filterCompositing")}</small> : <>
-              <label>{t("canvas.opacity")}
-                <input key={active.opacity} className="cr-input" type="number" min={0} max={100} step={1} defaultValue={Math.round(100 * active.opacity)}
-                  disabled={active.locked || active.inheritedLock || !!active.compositeParentId || editingLocked} onBlur={(event) => {
-                    const field = event.currentTarget;
-                    const value = field.valueAsNumber;
-                    if (field.validity.valid && Number.isFinite(value) && value !== Math.round(active.opacity * 100)) patch(active.id, { opacity: value / 100 });
-                    else field.value = String(Math.round(active.opacity * 100));
-                  }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-              </label>
-              <label>{t("canvas.blend")}
-                <select className="cr-input" value={active.node.op}
-                  disabled={active.locked || active.inheritedLock || !!active.compositeParentId || active.meta.compositeResult === true || editingLocked}
-                  onChange={(event) => patch(active.id, { op: event.target.value })}>
-                  {!compositeOps.has(active.node.op) && <option value={active.node.op}>{active.node.op}</option>}
-                  {[...compositeOps].map(([op, name]) => <option key={op} value={op}>{t(`canvas.blends.${name}`)}</option>)}
-                </select>
-              </label>
-            </>}
-          </div>
-        )}
-        <button type="button" className="cr-chip cr-small" aria-label={t("canvas.undo")} title={withKey(t("canvas.undo"), "undo", overrides)}
-          disabled={!canCheckoutHistory(tab) || !historyTarget(tab, "undo")}
-          onClick={() => checkoutHistory(tab, { direction: "undo" })}><Undo2 size={14} /></button>
+        {!anchors && layerFields}
         <div className="cv-addon-options" ref={slotRef} data-canvas-slot="options" />
-        <button type="button" className="cr-chip cr-small" {...named(withKey(t("keys.action.canvas-fit"), "canvas-fit", overrides))}
-          onClick={() => surface.current?.fit()}><Scan size={14} /></button>
-        <button type="button" className="cr-chip cr-small" title={withKey(t("keys.action.canvas-actual"), "canvas-actual", overrides)} onClick={() => surface.current?.actual()}>
-          {zoomLabel}
-        </button>
-        <div ref={slotRef} data-canvas-slot="finishing" />
-        {!anchors && <button type="button" className="cr-chip cr-small cv-panel-toggle" {...named(t("canvas.inspector"))} aria-expanded={panel}
-          onClick={() => setPanel(!panel)}><PanelRight size={14} /></button>}
+        <div className="cv-options-row">
+          <button type="button" className="cr-chip cr-small" aria-label={t("canvas.undo")} title={withKey(t("canvas.undo"), "undo", overrides)}
+            disabled={!canCheckoutHistory(tab) || !historyTarget(tab, "undo")}
+            onClick={() => checkoutHistory(tab, { direction: "undo" })}><Undo2 size={14} /></button>
+          <button type="button" className="cr-chip cr-small" {...named(withKey(t("keys.action.canvas-fit"), "canvas-fit", overrides))}
+            onClick={() => surface.current?.fit()}><Scan size={14} /></button>
+          <button type="button" className="cr-chip cr-small" title={withKey(t("keys.action.canvas-actual"), "canvas-actual", overrides)} onClick={() => surface.current?.actual()}>
+            {zoomLabel}
+          </button>
+          <div ref={slotRef} data-canvas-slot="finishing" />
+          {!anchors && <button type="button" className="cr-chip cr-small cv-panel-toggle" {...named(t("canvas.inspector"))} aria-expanded={panel}
+            onClick={() => setPanel(!panel)}><PanelRight size={14} /></button>}
+        </div>
       </div>
     ),
     rail: <div className={anchors ? "cv-rail cv-rail-docked" : "cv-rail"} data-key-area="canvas" ref={slotRef} data-canvas-slot="rail" />,
@@ -359,6 +367,7 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
       {createPortal(parts.viewport, anchors.viewport)}
       {createPortal(parts.results, anchors.results)}
       {createPortal(parts.layers, anchors.panel)}
+      {complete && layerFields && createPortal(layerFields, complete.properties)}
       {host}
     </>;
   }
@@ -382,8 +391,8 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
  * The editor of the active document. Without `anchors` it is the standalone workspace with its document strip;
  * with them it fills the boxes of the place that shows the picture and draws no screen of its own.
  */
-export default function CanvasSession({ anchors, owner = "stage", onDone }: {
-  anchors?: CanvasAnchors; owner?: "stage" | "viewer"; onDone?: () => void;
+export default function CanvasSession({ anchors, owner = "stage" }: {
+  anchors?: CanvasAnchors; owner?: "stage" | "viewer";
 }) {
   const { t } = useTranslation();
   const state = useCanvas();
@@ -501,7 +510,6 @@ export default function CanvasSession({ anchors, owner = "stage", onDone }: {
   if (owner !== "viewer" && viewerOwns) return null;
   if (anchors) {
     const status = <>
-      {onDone && <button type="button" className="cr-chip cr-small cv-done" onClick={onDone}>{t("canvas.done")}</button>}
       {state.opening && <p className="cv-status" role="status">{t("canvas.opening")}</p>}
       {discoveryFailure && <div className="cv-status" role="alert"><CanvasProblem problem={discoveryFailure} />
         <button type="button" className="cr-chip cr-small" disabled={state.discovering} onClick={() => {

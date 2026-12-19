@@ -125,7 +125,7 @@ export type FeedKey =
   | { do: "clear" };
 
 /** The keys of the feed that act on the picture of the focused cell. */
-export type KeyedItem = "upscale" | "similar" | "edit";
+export type KeyedItem = "upscale" | "similar";
 
 /** What a key does in the feed, by the keys the table holds now: the cells are walked, marked and opened; Shift extends a walk. */
 export function feedKey(order: string[], focus: string | null, event: KeyLike, hasSelection: boolean): FeedKey | null {
@@ -137,7 +137,6 @@ export function feedKey(order: string[], focus: string | null, event: KeyLike, h
   switch (hit.id) {
     case "create-upscale": return { do: "item", item: "upscale", id: current };
     case "create-vary": return { do: "item", item: "similar", id: current };
-    case "feed-to-canvas": return { do: "item", item: "edit", id: current };
     case "feed-next": return { do: "focus", id: order[Math.min(order.length - 1, at + 1)], extend: hit.extend };
     case "feed-prev": return { do: "focus", id: order[Math.max(0, at - 1)], extend: hit.extend };
     case "feed-first": return { do: "focus", id: order[0], extend: hit.extend };
@@ -150,7 +149,7 @@ export function feedKey(order: string[], focus: string | null, event: KeyLike, h
   }
 }
 
-const FEED_KEYS: readonly string[] = ["create-upscale", "create-vary", "feed-to-canvas", "feed-next", "feed-prev", "feed-mark", "feed-open", "feed-delete", "feed-first", "feed-last", "feed-clear-selection", "feed-select-all"];
+const FEED_KEYS: readonly string[] = ["create-upscale", "create-vary", "feed-next", "feed-prev", "feed-mark", "feed-open", "feed-delete", "feed-first", "feed-last", "feed-clear-selection", "feed-select-all"];
 const FEED_LOOSE: readonly string[] = ["feed-next", "feed-prev", "feed-mark", "feed-open", "feed-delete", "feed-first", "feed-last"];
 
 /** The finished works of the selected cells, in the feed's order. */
@@ -191,20 +190,19 @@ export function marksToFlip(works: string[], marks: Record<string, Marks>, kind:
 
 export type MenuGroupId = "continue" | "use" | "repeat" | "other";
 export type MenuItemId =
-  | "edit" | "newProject" | "upscale" | "extend" | "reference" | "zones" | "control" | "template" | "similar" | "prompt" | "promptOnly" | "seed" | "size"
+  | "newProject" | "upscale" | "extend" | "reference" | "zones" | "control" | "template" | "similar" | "prompt" | "promptOnly" | "seed" | "size"
   | "compare" | "gallery" | "open" | "download" | "remove";
 export type MenuItem = { id: MenuItemId } & Availability;
 export type MenuGroup = { id: MenuGroupId; items: MenuItem[] };
 
 /** The menu of a picture in groups. What cannot be done stays in its place, dimmed with the reason. */
-export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; referencesReady: boolean; fromWords: boolean; sizeKnown: boolean; canEdit?: boolean; canZones?: boolean }): MenuGroup[] {
+export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; referencesReady: boolean; fromWords: boolean; sizeKnown: boolean; canZones?: boolean }): MenuGroup[] {
   const item = (id: MenuItemId, reason: string | null = null): MenuItem => ({ id, enabled: reason === null, reason });
   const zones = facts.canZones === undefined ? "create.soon" : facts.canZones ? null : "zones.modelMissing";
   return [
     {
       id: "continue",
       items: [
-        item("edit", facts.canEdit === undefined ? "create.feed.stage5" : facts.canEdit ? null : "canvas.unavailable"),
         item("zones", zones),
         item("newProject", "create.feed.stage5"),
         item("upscale", facts.canUpscale ? null : "create.modelCant"), item("extend", facts.canExtend ? null : "create.modelCant"),

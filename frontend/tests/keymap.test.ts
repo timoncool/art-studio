@@ -94,9 +94,9 @@ describe("the table by area, whole", () => {
   const arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
   const expected: Record<AreaId, string[]> = {
     everywhere: [..."12345678"].map((n) => `Ctrl+${n}`).concat(["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Ctrl+K", "Ctrl+P", "Ctrl+,", "F1", "F11", "Ctrl+Z", "Ctrl+Shift+Z", "F10", "?", "Ctrl++", "Ctrl+=", "Ctrl+-", "Ctrl+_", "Ctrl+0"]),
-    feed: ["Ctrl+Enter", "Ctrl+Shift+Enter", "Ctrl+Alt+Enter", "Shift+X", "Alt+A", "/", ...arrows, "Space", "Enter", "I", "E", "U", "V", "G", "Delete", "Ctrl+V"],
+    feed: ["Ctrl+Enter", "Ctrl+Shift+Enter", "Ctrl+Alt+Enter", "Shift+X", "Alt+A", "/", ...arrows, "Space", "Enter", "I", "U", "V", "G", "Delete", "Ctrl+V"],
     prompt: ["Ctrl+Enter", "Alt+ArrowUp", "Alt+ArrowDown", "Alt+L", "@", "Ctrl+Shift+M", "Ctrl+V"],
-    viewer: ["Escape", "ArrowLeft", "ArrowRight", "1", "F", "+", "-", "C", "\\", "T", "I", "S", "E", "U", "V", "Ctrl+I", "Shift+A", "Shift+R", "Shift+P", "Shift+S", "Shift+D"],
+    viewer: ["Escape", "ArrowLeft", "ArrowRight", "1", "F", "+", "-", "C", "\\", "T", "I", "S", "U", "V", "Ctrl+I", "Shift+A", "Shift+R", "Shift+P", "Shift+S", "Shift+D"],
     canvas: [..."VHSMLWBEGUTIJKOYCAFP", "Shift+C", "Shift+R", "X", "D", "[", "]", "Space", "\\", "Z", "Q", "Ctrl+T", "Ctrl+J", "Ctrl+G", "Ctrl+E", "Ctrl+A", "Ctrl+D", "Ctrl+Shift+I",
       "Shift+N", "Shift+B", "Ctrl+V", "Ctrl+0", "Ctrl+Alt+0", "Ctrl+I", "Ctrl+Enter", "Ctrl+Alt+Enter", "Enter", "Tab", "Escape", "Ctrl+Tab", "Ctrl+Shift+Tab"],
     pose: ["1", "2", "3", "Ctrl+Shift+F", "Enter", "Escape"],
@@ -186,7 +186,7 @@ describe("areas", () => {
     expect(areasOf(ACTIONS.find((def) => def.id === "feed-search")!)).toEqual(["feed"]);
     expect(areasOf(ACTIONS.find((def) => def.id === "feed-delete")!)).toEqual(["feed"]);
     expect(areasOf(ACTIONS.find((def) => def.id === "create-go")!)).toEqual(["feed"]);
-    expect(actionsIn("library").map((def) => def.id)).toContain("feed-to-canvas");
+    expect(actionsIn("library").map((def) => def.id)).toContain("feed-mark");
     expect(actionsIn("library").map((def) => def.id)).not.toContain("create-first");
   });
 });

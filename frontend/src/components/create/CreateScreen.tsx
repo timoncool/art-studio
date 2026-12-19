@@ -15,8 +15,7 @@ import FieldMenu from "./sections/grid/FieldMenu";
 import { useStore } from "../../store";
 import CanvasSession from "../canvas/CanvasSession";
 import { useCanvasAnchors } from "../canvas/canvasAnchors";
-import { canOpenCanvas } from "../canvas/canvasApi";
-import { openCanvasWork, useCanvas } from "../canvas/canvasStore";
+import { useCanvas, useCanvasAvailability } from "../canvas/canvasStore";
 import Lightbox from "../viewer/Lightbox";
 import { itemOfWork, itemsOfTask } from "../viewer/lightboxLogic";
 import { CREATE_STEPS } from "../viewer/repeat";
@@ -38,6 +37,7 @@ import FeedCommands from "./FeedCommands";
 import { PictureContext } from "./PictureMenu";
 import Strip from "./Strip";
 import Stage from "./Stage";
+import EditHud from "./EditHud";
 import Actions from "./Actions";
 import Composer from "./Composer";
 import Panel from "./Panel";
@@ -174,7 +174,7 @@ export default function CreateScreen() {
   const model = useCreate((s) => s.models.find((card) => card.id === s.modelId));
   const canvasTab = useCanvas((s) => s.active ? s.tabs[s.active] : undefined);
   const canvasOpening = useCanvas((s) => s.opening);
-  const canDropWork = useCanvas((s) => canOpenCanvas(s.tools));
+  const canvasProblem = useCanvas((s) => s.openProblem);
   const install = useModelInstall(modelsInstalled);
   useModeKeys();
   useLaunchKeys();
@@ -217,7 +217,22 @@ export default function CreateScreen() {
   const [preview, setPreview] = useState<string | null>(null);
   if (preview !== null && preview !== previewKey) setPreview(null);
   const showResult = preview !== null && preview === previewKey;
-  const editing = !!canvasTab && !showResult && gridShown === null;
+  const shownResult = unit?.status === "done" && !mode && gridShown === null ? unit.work : null;
+  const resultProject = task?.project ?? project;
+  const editing = !!canvasTab && !!shownResult && !showResult && gridShown === null;
+  const canvasReady = useCanvasAvailability(!!shownResult);
+  useEffect(() => {
+    if (!canvasReady || !shownResult) return;
+    const state = useCanvas.getState();
+    const active = state.active ? state.tabs[state.active] : undefined;
+    if (active) {
+      if (!active.doc || active.doc.sourceWork === shownResult) return;
+      state.deactivate();
+      return;
+    }
+    if (state.opening || state.openProblem) return;
+    void state.openWork(shownResult, resultProject);
+  }, [canvasReady, shownResult, resultProject, canvasOpening, canvasProblem, canvasTab]);
   const gridOnStage = !editing && gridShown !== null;
   const { anchors, viewportRef, railRef, optionsRef, panelRef, resultsRef } = useCanvasAnchors();
   useLayoutEffect(() => {
@@ -276,23 +291,15 @@ export default function CreateScreen() {
             </button>
           </span>
       <Panel model={model} open={panelOpen} install={install} />
-      {editing && (
-        <aside className="cr-edit" aria-label={t("canvas.title")}>
-          <div className="cr-edit-tools" ref={railRef} />
-          <div className="cr-edit-options" ref={optionsRef} />
-          <div className="cr-edit-panel" ref={panelRef} />
-          <div className="cr-edit-results" ref={resultsRef} />
-        </aside>
-      )}
       <section ref={center} className="cr-center" onDragOver={(event) => {
-        if (canDropWork && !event.defaultPrevented && event.dataTransfer.types.includes(WORK_DRAG)) {
+        if (!event.defaultPrevented && event.dataTransfer.types.includes(WORK_DRAG)) {
           event.preventDefault();
           event.dataTransfer.dropEffect = "copy";
         }
       }} onDrop={(event) => {
-        if (!canDropWork || event.defaultPrevented) return;
+        if (event.defaultPrevented) return;
         const work = event.dataTransfer.getData(WORK_DRAG);
-        if (work) { event.preventDefault(); openCanvasWork(work); }
+        if (work) { event.preventDefault(); void useFeed.getState().showWork(work); }
       }}>
         <LayoutTabs />
         {loadError && <div className="cr-failure">{loadError}</div>}
@@ -302,10 +309,33 @@ export default function CreateScreen() {
             <div className="cr-stage-actions">
               <Actions task={task} unit={unit} />
             </div>
-            <Stage task={task} unit={unit} overlay={editing ? <StageSurface bind={viewportRef} /> : null} />
+            <Stage task={task} unit={unit} overlay={editing ? (
+              <>
+                <StageSurface bind={viewportRef} />
+                <EditHud id="tools" label={t("canvas.tool.label")} className="cr-hud-tools" minW={46} minH={120}
+                  place={(stage) => stage
+                    ? { x: Math.round(stage.left + 8), y: Math.round(stage.top + stage.height / 2 - 176), w: 46, h: 352 }
+                    : { x: 372, y: 200, w: 46, h: 352 }}>
+                  <div className="cr-hud-rail" ref={railRef} role="toolbar" />
+                </EditHud>
+                <EditHud id="options" label={t("canvas.toolOptions")} className="cr-hud-options" minW={190} minH={80}
+                  place={(stage) => stage
+                    ? { x: Math.round(stage.left + 60), y: Math.round(stage.top + 8), w: 252, h: 236 }
+                    : { x: 424, y: 80, w: 252, h: 236 }}>
+                  <div ref={optionsRef} />
+                </EditHud>
+                <EditHud id="layers" label={t("canvas.layers")} className="cr-hud-layers" minW={200} minH={120}
+                  place={(stage) => stage
+                    ? { x: Math.round(stage.right - 252), y: Math.round(stage.top + 8), w: 244, h: 420 }
+                    : { x: 900, y: 80, w: 244, h: 420 }}>
+                  <div ref={panelRef} />
+                </EditHud>
+                <div className="cr-hud-results" ref={resultsRef} />
+              </>
+            ) : null} />
           </>
         )}
-        {editing && anchors && <CanvasSession anchors={anchors} onDone={() => useCanvas.getState().deactivate()} />}
+        {editing && anchors && <CanvasSession anchors={anchors} />}
         <InstallTrouble />
         <Composer model={model} task={task} busy={busy} />
       </section>

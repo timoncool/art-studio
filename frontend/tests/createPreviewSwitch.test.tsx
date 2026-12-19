@@ -74,7 +74,7 @@ function pressKey(target: Element, init?: KeyboardEventInit) {
 const canvas = () => host.querySelector<HTMLElement>("[data-test-canvas]");
 const picture = () => host.querySelector(".cr-picture-open img");
 const stage = () => host.querySelector(".cr-stage .cr-hero");
-const panel = () => host.querySelector(".cr-edit");
+const panel = () => host.querySelector(".cr-hud-tools");
 
 it("edits on the picture of the stage and puts the editor away to look at the result", () => {
   const mounted = canvas()!;
@@ -104,9 +104,8 @@ it("leaves Z to a focused text field and does not consume it without a completed
   expect(canvas()).not.toBeNull();
 
   act(() => useCreate.setState({ tasks: [{ ...task, units: [{ ...task.units[0], status: "queued", work: null }] }] }));
-  canvas()!.focus();
-  expect(pressKey(canvas()!)).toBe(false);
-  expect(canvas()).not.toBeNull();
+  expect(canvas()).toBeNull();
+  expect(pressKey(document.body)).toBe(false);
 });
 
 it("resets the preview when the open document or displayed result changes", () => {

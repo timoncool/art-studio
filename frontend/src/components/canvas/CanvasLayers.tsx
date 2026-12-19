@@ -180,7 +180,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
                   <button type="button" className="cv-layer-name" aria-pressed={tab.activeLayerId === layer.id}
                     onClick={() => store.changeView(tab.key, { activeLayerId: layer.id })}>
                     {layer.kind === "filter" && <span aria-hidden="true">↳ </span>}
-                    {layer.name || label}
+                    {/^[0-9a-f]{16,}$/i.test(layer.name) ? label : layer.name || label}
                   </button>
                   {layer.kind === "group" && <button type="button" className="cv-icon" aria-expanded={!collapsed.has(layer.id)}
                     {...named(t(collapsed.has(layer.id) ? "canvas.expandGroup" : "canvas.collapseGroup", { name: layer.name }))}

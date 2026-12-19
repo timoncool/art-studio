@@ -1016,7 +1016,8 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
         change={(area) => change({ area })} useLayer={maskLayer && !selection ? useMaskLayer : null} />}
       {visionError != null && <p className="region-quiet" role="status">{t("canvasRegion.visionUnavailable", { detail: regionError(visionError) })}</p>}
     </>, slots.properties)}
-    {createPortal(<>
+    {(selection || region || savedInput || layerMask || outside || framingComposite || host.tool === "smart" || host.tool === "frame"
+      || state.preparing || state.waiting || state.error != null || state.cancelled) && createPortal(<>
       {selection && <MaskOutline host={host} mask={selection.mask} preview={false} />}
       {savedInput?.summary && <MaskOutline host={host} mask={savedInput.png} preview={false} />}
       {shown && <Projected host={host} bounds={shown} className={state.waiting ? "region-result-outline region-working" : "region-result-outline"}
@@ -1028,7 +1029,8 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
         busy={busy || smartPending || coveragePending} prompt={prompt}
         chooseWhole={needsSelection ? () => patch(docKey, { requireSelection: false }) : null} />
     </>, slots.viewport)}
-    {createPortal(<ResultStrip
+    {(group.length + reviewItems.length > 0 || state.preparing || state.waiting || state.stopping || state.cancelled
+      || state.error != null || undoNow || selection || layerMask) && createPortal(<ResultStrip
       review={review} setReview={switchReview} reviewCount={reviewItems.length} count={group.length} index={currentIndex} item={item}
       navigate={setIndex} busy={busy} preparing={state.preparing} waiting={!!state.waiting} stopping={state.stopping}
       progress={state.progress} cancelled={state.cancelled} error={state.error} checking={checking}

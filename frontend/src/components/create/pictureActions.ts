@@ -1,7 +1,6 @@
 import type { WorkSummary } from "../../lib/art";
 import { openGalleryWork } from "./openGalleryWork";
 import { showInLibrary } from "../library/libraryNav";
-import { canvasOpenAvailable, openCanvasWork, useCanvas } from "../canvas/canvasStore";
 import { useCreate } from "./createStore";
 import { capableModelsFor } from "./createLogic";
 import { menuFor, shownWork, type MenuItemId } from "./feedLogic";
@@ -31,7 +30,6 @@ export function menuFacts(work: string, gallery?: WorkSummary) {
     canUpscale: !!found || unit?.status === "done", canExtend: !!model && (model.caps.mask !== "none" || capableModelsFor(create.models, "extend").length > 0), referencesReady,
     fromWords: (found?.operation ?? task?.operation) === "create",
     sizeKnown: found ? found.width > 0 && found.height > 0 : !!unit && unit.size.width > 0 && unit.size.height > 0,
-    canEdit: !!work && canvasOpenAvailable(),
     canZones: zonesAvailable(create.models),
   };
 }
@@ -88,13 +86,6 @@ export function runMenuItem(item: MenuItemId, work: string, gallery?: WorkSummar
       }
       const unit = create.tasks.flatMap((one) => one.units).find((one) => one.work === work);
       if (unit) useCreate.setState({ exactSize: { width: unit.size.width, height: unit.size.height } });
-      break;
-    }
-    case "edit": {
-      const canvas = useCanvas.getState();
-      const open = canvas.active ? canvas.tabs[canvas.active] : undefined;
-      if (open?.doc.sourceWork === work) canvas.deactivate();
-      else openCanvasWork(work);
       break;
     }
     case "zones": void openZonesForWork(work); break;

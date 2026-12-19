@@ -3,7 +3,7 @@ import { useCreate } from "./createStore";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  ArchiveX, Check, Star, Undo2, Columns2, Download, Ellipsis, Expand, FilePlus, Hash, ImagePlus, LayoutTemplate, Maximize2, Pencil, Quote, Ruler, Search, Shuffle, SlidersHorizontal,
+  ArchiveX, Check, Star, Undo2, Columns2, Download, Ellipsis, Expand, FilePlus, Hash, ImagePlus, LayoutTemplate, Maximize2, Quote, Ruler, Search, Shuffle, SlidersHorizontal,
   TextCursorInput, Trash2, ZoomIn, Scan, type LucideIcon,
 } from "lucide-react";
 import { isPaletteOpen } from "../../lib/keyStore";
@@ -17,7 +17,7 @@ import { menuOf, runMenuItem } from "./pictureActions";
 import { useMenu } from "./useMenu";
 
 const ICONS: Record<MenuItemId, LucideIcon> = {
-  edit: Pencil, newProject: FilePlus, upscale: Maximize2, extend: Expand, reference: ImagePlus, zones: Scan, control: SlidersHorizontal, template: LayoutTemplate,
+  newProject: FilePlus, upscale: Maximize2, extend: Expand, reference: ImagePlus, zones: Scan, control: SlidersHorizontal, template: LayoutTemplate,
   similar: Shuffle, prompt: TextCursorInput, promptOnly: Quote, seed: Hash, size: Ruler, compare: Columns2, gallery: Search, open: ZoomIn, download: Download, remove: Trash2,
 };
 

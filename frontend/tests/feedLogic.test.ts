@@ -89,10 +89,10 @@ describe("feedKey", () => {
     expect(feedKey(order, "c", key("End"), false)).toEqual({ do: "focus", id: "e", extend: false });
     expect(feedKey(order, "c", key("ArrowDown", { shiftKey: true }), false)).toEqual({ do: "focus", id: "d", extend: true });
   });
-  it("upscales with U, makes similar with V and edits with E, by the physical key and without modifiers", () => {
+  it("upscales with U and makes similar with V, by the physical key and without modifiers", () => {
     expect(feedKey(order, "c", key("u", { code: "KeyU" }), false)).toEqual({ do: "item", item: "upscale", id: "c" });
     expect(feedKey(order, "c", key("м", { code: "KeyV" }), false)).toEqual({ do: "item", item: "similar", id: "c" });
-    expect(feedKey(order, "c", key("e", { code: "KeyE" }), false)).toEqual({ do: "item", item: "edit", id: "c" });
+    expect(feedKey(order, "c", key("e", { code: "KeyE" }), false)).toBeNull();
     expect(feedKey(order, "c", key("v", { code: "KeyV", ctrlKey: true }), false)).toBeNull();
     expect(feedKey(order, "c", key("U", { code: "KeyU", shiftKey: true }), false)).toBeNull();
   });
@@ -196,9 +196,9 @@ describe("menuFor", () => {
   it("keeps the groups in order: Continue, Use as, Repeat, the rest", () => {
     expect(menuFor({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true, sizeKnown: true }).map((group) => group.id)).toEqual(["continue", "use", "repeat", "other"]);
   });
-  it("dims the canvas and control items with the stage that brings them", () => {
+  it("has no separate canvas entry and dims the control item with the stage that brings it", () => {
     const items = all({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true, sizeKnown: true });
-    expect(items.edit).toEqual({ id: "edit", enabled: false, reason: "create.feed.stage5" });
+    expect(items.edit).toBeUndefined();
     expect(items.control).toEqual({ id: "control", enabled: false, reason: "create.feed.stage6" });
     expect(items.upscale.enabled).toBe(true);
     expect(items.reference.enabled).toBe(true);
