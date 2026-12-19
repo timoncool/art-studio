@@ -12,7 +12,7 @@ use serde::Serialize;
 mod labels;
 mod presets;
 pub use labels::{CategoryScore, Labels, LevelSignals, Signals, TagHit};
-pub use presets::{Checks, Limits, Preset};
+pub use presets::{Checks, Limits, Preset, PresetStore};
 
 const S2_SIZE: u32 = 256;
 const FREEPIK_SIZE: u32 = 448;

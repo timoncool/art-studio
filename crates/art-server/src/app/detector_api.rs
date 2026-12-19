@@ -95,6 +95,7 @@ fn read_config(path: &Path) -> Value {
 pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) {
     let config = models_root.join("detector.json");
     let models = models_root.join("detector");
+    let presets_dir = models_root.join("presets");
     let config_for_loop = config.clone();
     let (tx, rx) = std::sync::mpsc::sync_channel::<String>(1024);
     let library = library.clone();
@@ -106,7 +107,7 @@ pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) {
     std::thread::Builder::new().name("library-detector".into()).spawn(move || {
         let mut detector: Option<art_engine_detector::Detector> = None;
         for id in rx {
-            let Some(settings) = enabled_settings(&config_for_loop) else { continue; };
+            let Some(settings) = enabled_settings(&config_for_loop, &presets_dir) else { continue; };
             if detector.is_none() {
                 let env = Path::new(&models);
                 match art_engine_detector::Detector::open(env) {
@@ -140,11 +141,17 @@ pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) {
 
 /// Reads `models/detector.json`: `{"enabled": true, "site": "sfw", ...}`; absent or
 /// `enabled != true` disables detection. A preset file can be named with `preset_file`.
-fn enabled_settings(path: &PathBuf) -> Option<art_engine_detector::Preset> {
+fn enabled_settings(path: &PathBuf, presets_dir: &Path) -> Option<art_engine_detector::Preset> {
     let text = std::fs::read_to_string(path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     if value["enabled"].as_bool() != Some(true) {
         return None;
+    }
+    if let Some(id) = value["preset"].as_str().filter(|id| *id != "library") {
+        match art_engine_detector::PresetStore::new(presets_dir).load(id) {
+            Ok(preset) => return Some(preset),
+            Err(error) => tracing::warn!(preset = id, %error, "[detector] signed preset is invalid, using the built-in preset"),
+        }
     }
     if let Some(preset_file) = value["preset_file"].as_str() {
         if let Ok(preset_text) = std::fs::read_to_string(preset_file) {
