@@ -257,6 +257,18 @@ fn noted<T>(problems: &mut Vec<String>, read: Result<T, String>) -> Option<T> {
     read.map_err(|error| problems.push(error)).ok()
 }
 
+// Optional catalogue downloads have no third-party sidecar. Only infer their
+// base when the exact bytes are listed for one unambiguous model family.
+fn catalogue_lora<'a>(doc: &'a crate::families::Doc, bytes: u64, hash: &str) -> Option<(&'a str, &'a str)> {
+    let mut matches = doc.families.iter().filter_map(|family| {
+        family.extras.iter().filter_map(|extra| doc.file(&extra.file)).find(|file| {
+            file.role == crate::families::PartRole::Lora && file.bytes == bytes && file.sha256.eq_ignore_ascii_case(hash)
+        }).map(|file| (family.id.as_str(), file.name.as_str()))
+    });
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
+
 fn describe(root: &Path, found: &scan::Found) -> Asset {
     let mut problems: Vec<String> = found.known.header_error.iter().cloned().collect();
     let own = noted(&mut problems, sidecar::read(&found.path)).flatten().filter(|own| {
@@ -272,6 +284,8 @@ fn describe(root: &Path, found: &scan::Found) -> Asset {
     let title = header.as_ref().and_then(|header| header.modelspec.get("title")).and_then(Value::as_str).map(str::to_string);
     let from_header = header.as_ref().map(header_triggers).unwrap_or_default();
     let kind = own.as_ref().map_or(found.kind, |own| own.kind);
+    let listed = (kind == Kind::Lora)
+        .then(|| catalogue_lora(crate::families::doc(), found.known.bytes, &found.known.sha256)).flatten();
     // The family, most certain first: the site's word (the program's own record, then another program's site
     // record beside the file); for a file no site speaks for, what the names of a LoRA's tensors say (the
     // record in a header is often wrong); then the folder, and last the base a record or a header names.
@@ -279,6 +293,7 @@ fn describe(root: &Path, found: &scan::Found) -> Asset {
     let family = own
         .as_ref()
         .and_then(|own| own.family.clone())
+        .or_else(|| listed.map(|(family, _)| family.to_owned()))
         .or_else(|| named(foreign.and_then(|foreign| foreign.base.as_deref())))
         .or_else(|| (kind == Kind::Lora).then(|| found.known.tensor_family.clone()).flatten())
         .or_else(|| found.folder_family.clone())
@@ -291,7 +306,7 @@ fn describe(root: &Path, found: &scan::Found) -> Asset {
         .map_or(&[], |foreign| &foreign.triggers);
     Asset {
         triggers: merge_triggers(site_words, sidecar_words, &from_header),
-        name: own.as_ref().map(|own| own.name.clone()).or_else(|| foreign.and_then(|foreign| foreign.name.clone())).or(title).unwrap_or(stem),
+        name: own.as_ref().map(|own| own.name.clone()).or_else(|| listed.map(|(_, name)| name.to_owned())).or_else(|| foreign.and_then(|foreign| foreign.name.clone())).or(title).unwrap_or(stem),
         kind,
         sub_kind: own.as_ref().and_then(|own| own.sub_kind.clone()).or_else(|| foreign.and_then(|foreign| foreign.sub_kind.clone())),
         family,

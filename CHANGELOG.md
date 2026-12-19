@@ -21,6 +21,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Installed LoRAs.** The picker recognises optional catalogue adapters by exact file hash and size, and uses their model family and display name when unambiguous.
+
 - **LoRA search.** When Civitai cannot filter by the selected base, the picker switches to Hugging Face with the same model and LoRA filter.
 
 - **Library review.** Filter chips now name the same groups as the picker. Trash is a filter, not a command to discard a picture.

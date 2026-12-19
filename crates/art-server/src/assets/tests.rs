@@ -713,3 +713,17 @@ fn krea_2_is_one_family_whether_a_header_a_sidecar_or_the_site_names_it() {
         assert_eq!(asset.family.as_deref(), Some(site), "{}", asset.file);
     }
 }
+
+#[test]
+fn optional_lora_needs_exact_identity_and_a_unique_catalogue_base() {
+    let mut doc = crate::families::doc().clone();
+    let index = doc.families.iter().position(|f| f.id == "qwen-image-21-uncensored").unwrap();
+    let extra = doc.families[index].extras.iter().find(|e| e.file == "image-lora-qwen21-omni-turbo-4step").unwrap().clone();
+    let file = doc.file(&extra.file).unwrap().clone();
+    let identify = |d: &crate::families::Doc| catalogue_lora(d, file.bytes, &file.sha256.to_uppercase()).map(|(id, name)| (id.to_owned(), name.to_owned()));
+    assert_eq!(identify(&doc), Some((doc.families[index].id.clone(), file.name.clone())));
+    assert_eq!(catalogue_lora(&doc, file.bytes + 1, &file.sha256), None);
+    assert_eq!(catalogue_lora(&doc, file.bytes, &"0".repeat(64)), None);
+    doc.families.iter_mut().find(|f| f.id == "qwen-image-21-turbo").unwrap().extras.push(extra);
+    assert_eq!(identify(&doc), None);
+}
