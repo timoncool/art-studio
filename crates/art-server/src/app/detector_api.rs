@@ -5,13 +5,59 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use axum::extract::State;
+use std::collections::HashMap;
+
+use axum::extract::{Path as AxPath, Query as UrlQuery, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
 use crate::library::Library;
+
+fn vector(value: &Value) -> Option<Vec<f32>> {
+    value.get("embedding")?.as_array()?.iter().map(|v| v.as_f64().map(|n| n as f32)).collect()
+}
+
+fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    if a.len() != b.len() || a.is_empty() { return 0.0; }
+    let (mut dot, mut na, mut nb) = (0.0f32, 0.0f32, 0.0f32);
+    for (x, y) in a.iter().zip(b) { dot += x * y; na += x * x; nb += y * y; }
+    if na > 0.0 && nb > 0.0 { dot / (na.sqrt() * nb.sqrt()) } else { 0.0 }
+}
+
+/// GET /works/{id}/similar — nearest works by the detector vector (cosine).
+pub(super) async fn similar(State(st): State<crate::AppState>, AxPath(id): AxPath<String>, UrlQuery(params): UrlQuery<HashMap<String, String>>) -> Response {
+    let limit = params.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(20).clamp(1, 200);
+    let library = st.library.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+        let shown = library.get(&id).map_err(|e| e.detail().to_owned())?;
+        let target = shown.work.detector.as_ref().and_then(vector).ok_or_else(|| "no detector vector for this work".to_string())?;
+        let mut query = crate::library::Query::default();
+        query.limit = 500;
+        let mut ranked: Vec<(String, f32)> = Vec::new();
+        loop {
+            let page = library.list(&query).map_err(|e| e.detail().to_owned())?;
+            for item in &page.works {
+                if item.id == id { continue; }
+                if let Ok(other) = library.get(&item.id) {
+                    if let Some(v) = other.work.detector.as_ref().and_then(vector) {
+                        ranked.push((item.id.clone(), cosine(&target, &v)));
+                    }
+                }
+            }
+            match page.next { Some(next) => query.before = Some(next), None => break }
+        }
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+        ranked.truncate(limit);
+        Ok(json!({"works": ranked.iter().map(|(id, score)| json!({"id": id, "score": score})).collect::<Vec<_>>()}))
+    }).await;
+    match result {
+        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Err(detail)) => (StatusCode::NOT_FOUND, Json(json!({"error":"no_detector_vector","detail":detail}))).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"similar_failed","detail":error.to_string()}))).into_response(),
+    }
+}
 
 pub(super) async fn settings_get(State(st): State<crate::AppState>) -> Json<Value> {
     Json(read_config(&st.models_root.join("detector.json")))

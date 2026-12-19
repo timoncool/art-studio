@@ -110,6 +110,16 @@ pub(super) fn tools() -> &'static [Tool] {
                 call: |_| get("/detector/settings".into()),
             },
             Tool {
+                name: "works_similar",
+                description: "Works closest to this one by the detector vector (cosine similarity); detection data only, no moderation. Answers {works:[{id, score}]}.",
+                schema: || object(json!({ "id": { "type": "string", "description": "work id" }, "limit": { "type": "integer", "description": "1..200, default 20" } }), &["id"]),
+                call: |args| {
+                    let id = text(args, "id")?;
+                    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20);
+                    get(format!("/works/{}/similar?limit={limit}", id))
+                },
+            },
+            Tool {
                 name: "detector_settings_set",
                 description: "Change library image detector settings: enabled=true|false, site, preset (library or preset id from models/presets), tag_threshold_scale=0.05..1, checks={levels,categories,tags,signals,embedding,boxes}.",
                 schema: || object(json!({ "enabled": { "type": "boolean" }, "preset": { "type": "string" }, "tag_threshold_scale": { "type": "number" }, "checks": { "type": "object" } }), &[]),
