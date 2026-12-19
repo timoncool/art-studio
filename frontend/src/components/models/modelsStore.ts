@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Card, Entry, Media, SourceInfo } from "../../lib/catalog";
+import { CatalogFailure, type Card, type Entry, type Media, type SourceInfo } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
 import { useCreate } from "../create/createStore";
 import { authorKey, clampTile, failureView, favouriteOf, filtersFor, hoverPictures, keptFavourites, keptFilters, keptHide, keptPresets, keptWords, lineageOf, offeredFamilies, presetOf, searchQuery, siteFamilies, TILE_DEFAULT, toggleFamily, withPreset, type FailureView, type Filters, type Hide, type Lineage, type Preset } from "./modelsLogic";
@@ -149,6 +149,32 @@ export const useModels = create<State>((set, get) => {
   const offered = (state: State) => offeredFamilies(siteFamilies(useCreate.getState().models), state.hiddenBases).map((family) => family.id);
   const keepFilters = (filters: Record<string, Filters>) =>
     keep(FILTERS_KEY, JSON.stringify(Object.fromEntries(Object.entries(filters).map(([id, one]) => [id, { ...one, text: "" }]))));
+  const search = async (fallback?: SourceInfo): Promise<void> => {
+    const state = get();
+    const source = sourceOf(state);
+    // The favourites are shown from the kept list: the site is asked again when that switch goes off.
+    if (!source || state.favouritesOnly) return;
+    clearTimeout(typing);
+    const mine = ++searchAsk;
+    set({ phase: "loading", problem: null, items: [], next: null, loadingMore: false, moreProblem: null });
+    try {
+      const page = await catalog.search(searchQuery(source, state.filters[source.id], state.adult, null));
+      if (mine === searchAsk) set({ phase: "ready", items: page.items, next: page.next });
+    } catch (problem) {
+      if (mine !== searchAsk) return;
+      // A site may support base filters without knowing this particular family.
+      const current = get();
+      const selected = state.filters[source.id];
+      if (fallback && problem instanceof CatalogFailure && problem.code === "unsupported_filter" &&
+          current.tab === source.id && current.filters[source.id] === selected && !current.favouritesOnly) {
+        const filters: Filters = { ...filtersFor(fallback, selected.families), kind: "lora", families: selected.families };
+        set({ tab: fallback.id, filters: { ...current.filters, [fallback.id]: filters } });
+        await search();
+        return;
+      }
+      set({ phase: "failed", problem: failureView(problem) });
+    }
+  };
   const patchFilters = (change: (filters: Filters, source: SourceInfo) => Filters) => {
     const state = get();
     const source = sourceOf(state);
@@ -231,7 +257,7 @@ export const useModels = create<State>((set, get) => {
       const filters: Filters = { ...filtersFor(source, [family]), kind: "lora", families: [family] };
       set(state => ({ tab: source.id, favouritesOnly: false, presetProblem: null,
         filters: { ...state.filters, [source.id]: filters } }));
-      void get().search();
+      void search(source.id === "civitai" ? sources.find(one => one.id === "hf") : undefined);
       return true;
     },
     setTab: (tab) => {
@@ -316,21 +342,7 @@ export const useModels = create<State>((set, get) => {
       keep(TILE_KEY, String(tile));
       set({ tile });
     },
-    search: async () => {
-      const state = get();
-      const source = sourceOf(state);
-      // The favourites are shown from the kept list: the site is asked again when that switch goes off.
-      if (!source || state.favouritesOnly) return;
-      clearTimeout(typing);
-      const mine = ++searchAsk;
-      set({ phase: "loading", problem: null, items: [], next: null, loadingMore: false, moreProblem: null });
-      try {
-        const page = await catalog.search(searchQuery(source, state.filters[source.id], state.adult, null));
-        if (mine === searchAsk) set({ phase: "ready", items: page.items, next: page.next });
-      } catch (problem) {
-        if (mine === searchAsk) set({ phase: "failed", problem: failureView(problem) });
-      }
-    },
+    search: () => search(),
     more: async () => {
       const state = get();
       const source = sourceOf(state);

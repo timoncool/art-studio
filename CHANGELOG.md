@@ -21,6 +21,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **LoRA search.** When Civitai cannot filter by the selected base, the picker switches to Hugging Face with the same model and LoRA filter.
+
 - **Library review.** Filter chips now name the same groups as the picker. Trash is a filter, not a command to discard a picture.
 
 - **Quick gallery.** Keep the collapse control on the same row as the title in narrow and detached panels.

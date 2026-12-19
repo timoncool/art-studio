@@ -348,6 +348,24 @@ describe("tiles", () => {
     expect(familyCoverUrl("qwen-image-21","custom")).toBe(family);
   });
 
+  it.each(["qwen-image-21-turbo", "qwen-image-21-uncensored"])("keeps %s on a LoRA site without a Civitai base", async family => {
+    const prior = useModels.getState();
+    const search = vi.spyOn(catalog, "search")
+      .mockRejectedValueOnce(new CatalogFailure("unsupported_filter", "unknown base", {}))
+      .mockResolvedValue({ items: [], next: null });
+    try {
+      useModels.setState({ sources: [civitai, hf] });
+      expect(await useModels.getState().browseLoras(family)).toBe(true);
+      await vi.waitFor(() => expect(useModels.getState().phase).toBe("ready"));
+      expect(search).toHaveBeenCalledTimes(2);
+      expect(useModels.getState().tab).toBe("hf");
+      expect(Object.fromEntries(new URLSearchParams(search.mock.calls[1][0]))).toMatchObject({source: "hf", family, kind: "lora"});
+    } finally {
+      useModels.setState(prior);
+      search.mockRestore();
+    }
+  });
+
   it("opens a single LoRA search with the chosen base rather than stale filters", async () => {
     const prior = useModels.getState();
     const search = vi.spyOn(catalog,"search").mockResolvedValue({ items: [], next: null });
