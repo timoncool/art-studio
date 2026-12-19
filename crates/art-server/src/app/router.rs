@@ -25,6 +25,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/detector/presets", get(super::detector_api::presets_get).post(super::detector_api::presets_create))
         .route("/detector/presets/rollback", post(super::detector_api::presets_rollback))
         .route("/works/{id}/similar", get(super::detector_api::similar))
+        .route("/works/{id}/detect", post(super::detector_api::work_detect))
+        .route("/library/detect", post(super::detector_api::library_detect))
         .route("/engine/select", post(endpoints::select_model))
         .route("/engine/presets", get(endpoints::presets_list))
         .route("/engine/preset", post(endpoints::preset_apply))

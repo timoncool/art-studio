@@ -216,6 +216,25 @@ impl Library {
         Ok(())
     }
 
+    /// Works whose companion JSON has no detector report at all.
+    pub(crate) fn undetected_ids(&self) -> Result<Vec<String>, LibraryError> {
+        let guard = self.index()?;
+        let conn = guard.as_ref().expect("opened above");
+        let mut statement = conn.prepare("SELECT id FROM works ORDER BY created_at, id").map_err(index::failed)?;
+        let ids: Vec<String> = statement.query_map([], |row| row.get::<_, String>(0)).map_err(index::failed)?
+            .filter_map(Result::ok).collect();
+        let mut missing = Vec::new();
+        for id in ids {
+            let path = files::sidecar_of(&self.image_of(conn, &id)?);
+            let Ok(text) = std::fs::read(&path) else { missing.push(id); continue; };
+            let Ok(row) = serde_json::from_slice::<serde_json::Value>(&text) else { missing.push(id); continue; };
+            let detected = row.get("metrics").and_then(|m| m.get("detector")).is_some_and(|d| d.is_object())
+                || row.get("detector").is_some_and(|d| d.is_object());
+            if !detected { missing.push(id); }
+        }
+        Ok(missing)
+    }
+
     /// Fills `detector_vectors` from companion JSON reports saved before the vector table existed.
     pub(crate) fn backfill_detector_vectors(&self) -> Result<usize, LibraryError> {
         let guard = self.index()?;
@@ -594,4 +613,15 @@ fn detector_summary_maps_nsfw_levels_and_categories() {
     assert_eq!(detector_summary(&serde_json::json!({"quality":{"mos":53.6}})).2, Some(54));
     assert_eq!(detector_summary(&serde_json::json!({"quality":{"mos":-3.0}})).2, Some(0));
     assert_eq!(detector_summary(&serde_json::json!({"quality":{"mos":130.0}})).2, Some(100));
+}
+
+#[test]
+fn undetected_ids_lists_only_works_without_a_detector_report() {
+    let root = tempfile::tempdir().unwrap();
+    let lib = Library::new(root.path().join("data"));
+    let first = lib.add(super::tests::new_work("first", 1)).unwrap();
+    let second = lib.add(super::tests::new_work("second", 2)).unwrap();
+    assert_eq!(lib.undetected_ids().unwrap().len(), 2);
+    lib.save_detector(&first.id, serde_json::json!({"preset": "library", "tags": []})).unwrap();
+    assert_eq!(lib.undetected_ids().unwrap(), vec![second.id]);
 }

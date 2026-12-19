@@ -310,19 +310,61 @@ fn read_config(path: &Path) -> Value {
         .unwrap_or_else(|| json!({"enabled": false}))
 }
 
-pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) {
+/// Queues one work for the detector worker. 409 when the detector is off, 503 when the queue is full.
+pub(super) async fn work_detect(State(st): State<crate::AppState>, AxPath(id): AxPath<String>) -> Response {
+    if !detector_enabled(&st) {
+        return (StatusCode::CONFLICT, Json(json!({"error":"detector_disabled","detail":"enable the detector in Settings"}))).into_response();
+    }
+    if st.library.get(&id).is_err() {
+        return (StatusCode::NOT_FOUND, Json(json!({"error":"work_not_found","detail":id}))).into_response();
+    }
+    match st.detector_queue.try_send(id.clone()) {
+        Ok(()) => Json(json!({"queued": id})).into_response(),
+        Err(std::sync::mpsc::TrySendError::Full(_)) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error":"detector_queue_full","detail":"try again when the worker catches up"}))).into_response(),
+        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error":"detector_worker_stopped","detail":"restart Art Studio"}))).into_response(),
+    }
+}
+
+/// Queues every work without a detector report yet; answers how many were queued and left for the next press.
+pub(super) async fn library_detect(State(st): State<crate::AppState>) -> Response {
+    if !detector_enabled(&st) {
+        return (StatusCode::CONFLICT, Json(json!({"error":"detector_disabled","detail":"enable the detector in Settings"}))).into_response();
+    }
+    let library = st.library.clone();
+    let ids = match tokio::task::spawn_blocking(move || library.undetected_ids()).await {
+        Ok(Ok(ids)) => ids,
+        Ok(Err(error)) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"detector_scan_failed","detail":error.detail()}))).into_response(),
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"detector_scan_failed","detail":error.to_string()}))).into_response(),
+    };
+    let total = ids.len();
+    let mut queued = 0usize;
+    for id in ids {
+        match st.detector_queue.try_send(id) {
+            Ok(()) => queued += 1,
+            Err(_) => break,
+        }
+    }
+    Json(json!({"queued": queued, "remaining": total - queued})).into_response()
+}
+
+fn detector_enabled(st: &crate::AppState) -> bool {
+    enabled_settings(&st.models_root.join("detector.json"), &presets_dir(st)).is_some()
+}
+
+pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) -> std::sync::mpsc::SyncSender<String> {
     let config = models_root.join("detector.json");
     let models = models_root.join("detector");
     let presets_dir = models_root.join("presets");
     let config_for_loop = config.clone();
     let (tx, rx) = std::sync::mpsc::sync_channel::<String>(1024);
+    let added = tx.clone();
     let library = library.clone();
     library.watch_added(move |id| {
-        if tx.try_send(id.to_string()).is_err() {
+        if added.try_send(id.to_string()).is_err() {
             tracing::warn!(work = id, "[detector] queue is full or unavailable");
         }
     });
-    std::thread::Builder::new().name("library-detector".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("library-detector".into()).spawn(move || {
         if enabled_settings(&config_for_loop, &presets_dir).is_some() {
             match library.backfill_detector_vectors() {
                 Ok(count) if count > 0 => tracing::info!(count, "[detector] vectors restored from reports"),
@@ -362,7 +404,8 @@ pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) {
                 Err(error) => tracing::warn!(work = id, %error, "[detector] detection failed"),
             }
         }
-    }).ok();
+    });
+    tx
 }
 
 fn valid_preset_id(id: &str) -> bool {
@@ -506,6 +549,8 @@ mod tests {
         assert_eq!(overridden.limits.max_boxes, 4);
         assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "limits": { "max_tags": 1001 } }))).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "limits": { "unknown": 1 } }))).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(Method::POST, "/library/detect", Some(json!({}))).await.0, StatusCode::CONFLICT);
+        assert_eq!(call(Method::POST, "/works/missing/detect", Some(json!({}))).await.0, StatusCode::CONFLICT);
         assert_eq!(call(Method::POST, "/detector/presets/rollback", Some(json!({}))).await.0, StatusCode::CONFLICT);
 
         std::fs::create_dir_all(&presets).unwrap();
