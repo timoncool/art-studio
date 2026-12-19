@@ -81,14 +81,14 @@ export default function EditHud({ id, label, className, minW = 46, minH = 80, pl
   return (
     <div ref={element} className={`cr-hud ${className}`} role="group" aria-label={label}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
-      <div className="cr-hud-grip" role="separator" aria-label={label} onPointerDown={(event) => {
+      <div className="cr-hud-grip" role="separator" tabIndex={0} aria-label={label} onPointerDown={(event) => {
         if (event.button !== 0 || (event.target as Element).closest("button,input,select,textarea")) return;
         drag.current = { dx: event.clientX - box.x, dy: event.clientY - box.y };
         setDragging(true);
         event.preventDefault();
       }}><GripHorizontal size={13} aria-hidden /></div>
       <div className="cr-hud-body">{children}</div>
-      <div className="cr-hud-resize" role="separator" aria-label={label} />
+      <div className="cr-hud-resize" role="separator" tabIndex={0} aria-label={label} />
     </div>
   );
 }
