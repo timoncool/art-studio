@@ -1,7 +1,7 @@
 use super::{files::*, jobs_api::*, pose_api, setup_api::*, ui_api::*};
 use super::{colour_api, documents_api};
 use crate::app::{
-    assets_api, assistant_api, catalog_api, cloud_policy, cloud_policy_api, control_api, create_api, diagnostics, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, pipelines_api, projects_api, prompts_api,
+    assets_api, assistant_api, catalog_api, cloud_policy, cloud_policy_api, control_api, create_api, diagnostics, editor_api, endpoints, engines_api, families_api, first_run_api, grids_api, guard, hub, journal, machine_api, memory_api, network_api, pipelines_api, projects_api, prompts_api,
     queue_api, region_api, secrets_api, service, studio_settings, text_fonts_api, text_mask_api, timings, tools, updates_api, upscale_api, vision_api, voice_api,
 };
 use crate::{mcp, AppState};
@@ -99,6 +99,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/engines/pin", post(engines_api::pin))
         .route("/engines/rollback", post(engines_api::rollback))
         .route("/engines/folder", axum::routing::put(engines_api::folder))
+        .route("/editor/status", get(editor_api::status))
+        .route("/editor/install", post(editor_api::install))
+        .route("/editor/files/{*path}", get(editor_api::files))
         .route("/runs", get(create_api::runs_get))
         .route("/models", get(create_api::models_get))
         .route("/tasks", get(queue_api::tasks_list).post(upscale_api::task_create))

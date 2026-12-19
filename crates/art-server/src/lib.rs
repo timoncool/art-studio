@@ -12,6 +12,7 @@ mod colour;
 mod control;
 mod create;
 mod documents;
+mod editor;
 mod engines;
 pub use engines::runtime::init_runtime_process;
 mod families;

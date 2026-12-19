@@ -196,10 +196,11 @@ fn parameters(path: &str) -> Result<(String, Vec<Value>), String> {
     let mut parameters = Vec::new();
     let mut shape = Vec::new();
     for part in path.split('/') {
-        if let Some(name) = part
+        if let Some(raw) = part
             .strip_prefix('{')
             .and_then(|part| part.strip_suffix('}'))
         {
+            let name = raw.strip_prefix('*').unwrap_or(raw);
             if name.is_empty()
                 || !name
                     .bytes()
@@ -242,12 +243,13 @@ fn inventory(source: &str, version: &str) -> Result<Value, String> {
         if !shapes.insert(shape) {
             return Err(format!("duplicate route path template {path}"));
         }
+        let path = path.replace("{*", "{");
         let mut item = BTreeMap::new();
         for method in methods {
             item.insert(
                 method,
                 json!({
-                    "operationId": operation_id(method, path),
+                    "operationId": operation_id(method, &path),
                     "responses": {"default": {"description": "Response defined by the route"}}
                 }),
             );

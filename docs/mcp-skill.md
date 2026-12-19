@@ -288,6 +288,10 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   record could not be read: `status: broken`, code `task_record_broken`, every other order on it is refused).
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.
+- The miniPaint editor: `minipaint_status` (whether the full-screen miniPaint editor is installed, its version, the
+  bytes on disk and the files still missing) and `minipaint_install` (download its pinned files from GitHub or take
+  them from a local cache, checking size and SHA-256; idempotent; refused with `offline` in the mode without the
+  network when no cache has them). Its installed files are served at `GET /editor/files/{path}` for the iframe.
 - Voice input (Settings > Voice input): `voice_status` (microphone devices, recording state, selected TinyASR
   pack, installed packs with sizes and paths, free space and the running download), `voice_install` (download the
   selected or named TinyASR pack and Silero VAD into `models/voice`, with size and SHA-256 checked; a paused

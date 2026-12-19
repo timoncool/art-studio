@@ -83,6 +83,19 @@ pub(super) fn tools() -> Vec<Tool> {
             schema: || object(json!({ "engine": { "type": "string" }, "backend": { "type": "string", "enum": ["cuda13", "cuda12", "vulkan", "metal", "cpu"] }, "folder": { "type": ["string", "null"], "description": "an absolute path, or null to use the downloaded builds" } }), &["engine"]),
             call: |args| send(Method::PUT, "/engines/folder".into(), json!({ "engine": text(args, "engine")?, "backend": args.get("backend").cloned().unwrap_or(Value::Null), "folder": args.get("folder").cloned().unwrap_or(Value::Null) })),
         },
+        // ---------------------------------------------------------------- the editor
+        Tool {
+            name: "minipaint_status",
+            description: "The full-screen miniPaint editor as a downloadable component: installed, version, bytes on disk and the relative paths still missing (missing).",
+            schema: nothing,
+            call: |_| get("/editor/status".into()),
+        },
+        Tool {
+            name: "minipaint_install",
+            description: "Install the full-screen miniPaint editor: download its pinned files from GitHub (or take them from a local cache) with exact size and SHA-256 checked, keeping files already installed. Idempotent. Refused with offline in the mode without the network when the local cache lacks the files. GET /editor/files/{path} serves the installed files to its iframe.",
+            schema: nothing,
+            call: |_| post("/editor/install".into(), json!({})),
+        },
         // ---------------------------------------------------------------- crash codes and the machine
         Tool {
             name: "diagnostics_crash_get",

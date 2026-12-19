@@ -8,6 +8,7 @@ mod control_api;
 mod create_api;
 mod detector_api;
 mod documents_api;
+mod editor_api;
 pub mod diagnostics;
 mod endpoints;
 mod engines_api;

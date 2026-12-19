@@ -508,7 +508,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         || OVERWRITES.contains(&name);
     // what reaches the internet: OpenRouter and every download
     let open_world = name.starts_with("openrouter_") && !matches!(name, "openrouter_status" | "openrouter_delete_key")
-        || matches!(name, "models_download" | "proxy_test" | "catalog_search" | "catalog_entry" | "catalog_key_set" | "catalog_peek" | "catalog_install" | "families_install" | "families_refresh" | "asset_updates" | "first_run_download" | "first_run_download_set" | "voice_install");
+        || matches!(name, "models_download" | "proxy_test" | "catalog_search" | "catalog_entry" | "catalog_key_set" | "catalog_peek" | "catalog_install" | "families_install" | "families_refresh" | "asset_updates" | "first_run_download" | "first_run_download_set" | "voice_install" | "minipaint_install");
     let title = name.replace('_', " ");
     let idempotent = read_only || name.ends_with("_set") || name.contains("_select");
     json!({ "title": title, "readOnlyHint": read_only, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": open_world })

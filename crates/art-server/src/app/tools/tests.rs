@@ -72,6 +72,7 @@ const NOT_TOOLS: &[(&str, &str, &str)] = &[
     ("POST", "/voice/start", "Microphone recording is person-only via the studio window"),
     ("POST", "/voice/stop", "Microphone recording stop and prompt dictation is person-only via the studio window"),
     ("POST", "/voice/cancel", "Microphone recording cancel is person-only via the studio window"),
+    ("GET", "/editor/files/{*path}", "Serves the installed miniPaint editor files to its iframe; file delivery, not a tool."),
 ];
 
 /// Arguments for every property of a tool, and one set more for each other choice of an enum.

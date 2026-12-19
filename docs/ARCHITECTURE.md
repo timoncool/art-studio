@@ -416,6 +416,7 @@ overrides it.
     .setup-download.json     the download job, and the files of a job that is not manifest components
   data/
     components/1/            components.json and .sig as fetched, when newer than the shipped one; earlier.json
+    components/editor/       the miniPaint editor installed on demand: minipaint/4.16.0/ with index.html, dist/, images/
     works/<yyyy-mm-dd>/      <n>-<slug>.png and <n>-<slug>.json: a work and its sidecar
     library.db               the index; rebuilt from the sidecars when lost
     prompts/wildcards/       <name>.txt, one value per line, folders for names with /
