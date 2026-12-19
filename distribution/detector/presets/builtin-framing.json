@@ -1,0 +1,33 @@
+{
+  "id": "builtin-framing",
+  "title": "Framing",
+  "version": 1,
+  "checks": {
+    "levels": false,
+    "categories": false,
+    "tags": false,
+    "signals": false,
+    "embedding": true,
+    "boxes": false,
+    "quality": false
+  },
+  "limits": { "max_tags": 32, "max_boxes": 0 },
+  "label_sets": [
+    {
+      "id": "framing",
+      "title": "Camera framing",
+      "multi": true,
+      "max_labels": 3,
+      "labels": [
+        { "id": "close_up", "prompt": "a close-up shot", "alternatives": ["an extreme close-up", "a close-up of a face"], "threshold": 0.12 },
+        { "id": "full_body", "prompt": "a full body shot", "alternatives": ["a full body portrait showing the whole person", "a standing figure from head to toe"], "threshold": 0.12 },
+        { "id": "wide_shot", "prompt": "a wide shot", "alternatives": ["a wide establishing shot", "a panoramic wide view"], "threshold": 0.12 },
+        { "id": "aerial", "prompt": "an aerial view", "alternatives": ["a bird's-eye view from above", "a drone photograph from high above"], "threshold": 0.12 },
+        { "id": "low_angle", "prompt": "a low angle shot", "alternatives": ["a worm's-eye view looking up", "shot from below"], "threshold": 0.12 },
+        { "id": "high_angle", "prompt": "a high angle shot", "alternatives": ["shot from above looking down", "a high angle view of the subject"], "threshold": 0.12 },
+        { "id": "bokeh", "prompt": "shallow depth of field", "alternatives": ["a blurred bokeh background", "a portrait with bokeh"], "threshold": 0.12 },
+        { "id": "macro", "prompt": "a macro photograph", "alternatives": ["an extreme macro close-up", "a macro detail shot"], "threshold": 0.12 }
+      ]
+    }
+  ]
+}

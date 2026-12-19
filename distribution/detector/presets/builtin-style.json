@@ -1,0 +1,72 @@
+{
+  "id": "builtin-style",
+  "title": "Style & medium",
+  "version": 1,
+  "checks": {
+    "levels": false,
+    "categories": false,
+    "tags": false,
+    "signals": false,
+    "embedding": true,
+    "boxes": false,
+    "quality": false
+  },
+  "limits": { "max_tags": 32, "max_boxes": 0 },
+  "label_sets": [
+    {
+      "id": "style",
+      "title": "Style and medium",
+      "multi": false,
+      "labels": [
+        {
+          "id": "photo",
+          "prompt": "a photograph",
+          "alternatives": ["a photorealistic photograph", "a realistic camera photo", "a DSLR photograph", "a still from a live-action movie", "an editorial photograph with natural light"],
+          "threshold": 0.07
+        },
+        {
+          "id": "anime",
+          "prompt": "an anime screencap",
+          "alternatives": ["a Japanese anime illustration", "an anime style drawing with cel shading", "an anime key visual", "an anime character closeup"],
+          "threshold": 0.07
+        },
+        {
+          "id": "3d_render",
+          "prompt": "a 3D CGI render",
+          "alternatives": ["a 3D computer graphics render", "a 3D model rendered in Blender", "an octane render", "a realistic 3D render"],
+          "threshold": 0.07
+        },
+        {
+          "id": "digital_painting",
+          "prompt": "a digital painting",
+          "alternatives": ["a digital illustration", "concept art digital painting", "a digital painting with visible brush strokes", "a stylized digital artwork"],
+          "threshold": 0.07
+        },
+        {
+          "id": "traditional_art",
+          "prompt": "a traditional oil painting",
+          "alternatives": ["a watercolor painting on paper", "a traditional gouache painting", "an acrylic painting on canvas", "an impasto oil painting"],
+          "threshold": 0.07
+        },
+        {
+          "id": "illustration",
+          "prompt": "a 2D cartoon illustration",
+          "alternatives": ["a flat vector illustration", "a storybook illustration", "a western comic book illustration", "a colorful 2D illustration"],
+          "threshold": 0.07
+        },
+        {
+          "id": "pixel_art",
+          "prompt": "pixel art",
+          "alternatives": ["16-bit pixel art game sprite", "retro pixel art", "pixel art landscape"],
+          "threshold": 0.07
+        },
+        {
+          "id": "sketch",
+          "prompt": "a pencil sketch",
+          "alternatives": ["a black and white line drawing", "a rough pencil sketch on paper", "a charcoal drawing"],
+          "threshold": 0.07
+        }
+      ]
+    }
+  ]
+}

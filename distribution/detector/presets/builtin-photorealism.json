@@ -1,0 +1,36 @@
+{
+  "id": "builtin-photorealism",
+  "title": "Photorealism",
+  "version": 1,
+  "checks": {
+    "levels": false,
+    "categories": false,
+    "tags": false,
+    "signals": false,
+    "embedding": true,
+    "boxes": false,
+    "quality": false
+  },
+  "limits": { "max_tags": 32, "max_boxes": 0 },
+  "label_sets": [
+    {
+      "id": "realism",
+      "title": "Photorealism or not",
+      "multi": false,
+      "labels": [
+        {
+          "id": "photorealism",
+          "prompt": "a photorealistic photograph",
+          "alternatives": ["a realistic camera photo", "a raw DSLR photograph", "an editorial photograph with natural light", "a film photograph", "a close-up photo of a real person"],
+          "threshold": 0.06
+        },
+        {
+          "id": "non_photorealism",
+          "prompt": "a non-photorealistic illustration or painting",
+          "alternatives": ["an anime illustration", "a 3D CGI render", "a digital painting", "a cartoon illustration", "a watercolor painting", "a pencil sketch", "a pixel art image", "a traditional oil painting"],
+          "threshold": 0.06
+        }
+      ]
+    }
+  ]
+}

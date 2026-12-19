@@ -44,6 +44,13 @@ fn preset_entries(st: &crate::AppState, active: &str) -> Vec<Value> {
     let mut presets = vec![json!({
         "id": "library", "title": "Library", "builtin": true, "custom": false, "active": active == "library",
     })];
+    for preset in art_engine_detector::builtins() {
+        presets.push(json!({
+            "id": preset.id, "title": preset.title, "version": preset.version,
+            "builtin": true, "custom": false, "active": active == preset.id,
+            "label_sets": serde_json::to_value(&preset.label_sets).unwrap_or(Value::Null),
+        }));
+    }
     if let Ok(text) = std::fs::read_to_string(dir.join("index.json")) {
         if let Ok(index) = serde_json::from_str::<Value>(&text) {
             if let Some(items) = index.get("presets").and_then(Value::as_array) {
@@ -586,6 +593,9 @@ fn load_preset_for(presets_dir: &Path, id: &str) -> Result<art_engine_detector::
     if id == "library" {
         return Ok(art_engine_detector::Preset::builtin_library());
     }
+    if let Some(preset) = art_engine_detector::builtin(id) {
+        return Ok(preset);
+    }
     let store = art_engine_detector::PresetStore::new(presets_dir);
     if id.starts_with("user-") {
         return store.load_custom(id);
@@ -708,6 +718,8 @@ mod tests {
 
         let (_, list) = call(Method::GET, "/detector/presets", None).await;
         assert!(list["presets"].as_array().unwrap().iter().any(|preset| preset["id"] == id && preset["custom"] == true));
+        assert!(list["presets"].as_array().unwrap().iter().any(|preset| preset["id"] == "builtin-style" && preset["builtin"] == true
+            && preset["label_sets"].as_array().is_some_and(|sets| !sets.is_empty())));
         assert_eq!(list["rollback_available"], false);
 
         let (status, _) = call(Method::POST, "/detector/settings", Some(json!({ "preset": id }))).await;

@@ -1,0 +1,35 @@
+{
+  "id": "builtin-palette",
+  "title": "Palette",
+  "version": 1,
+  "checks": {
+    "levels": false,
+    "categories": false,
+    "tags": false,
+    "signals": false,
+    "embedding": true,
+    "boxes": false,
+    "quality": false
+  },
+  "limits": { "max_tags": 32, "max_boxes": 0 },
+  "label_sets": [
+    {
+      "id": "palette",
+      "title": "Colour palette",
+      "multi": true,
+      "max_labels": 3,
+      "labels": [
+        { "id": "monochrome", "prompt": "monochrome", "alternatives": ["black and white image", "greyscale photo"], "threshold": 0.12 },
+        { "id": "sepia", "prompt": "sepia tone", "alternatives": ["vintage sepia photograph", "brown aged photo tone"], "threshold": 0.12 },
+        { "id": "warm", "prompt": "warm colours", "alternatives": ["warm orange and red tones", "warm golden color palette"], "threshold": 0.12 },
+        { "id": "cool", "prompt": "cool colours", "alternatives": ["cool blue tones", "cool cyan and teal palette"], "threshold": 0.12 },
+        { "id": "pastel", "prompt": "pastel colours", "alternatives": ["soft pastel palette", "light pink and mint colors"], "threshold": 0.12 },
+        { "id": "vibrant", "prompt": "vibrant saturated colours", "alternatives": ["vivid bright colors", "colorful high saturation image"], "threshold": 0.12 },
+        { "id": "muted", "prompt": "muted desaturated colours", "alternatives": ["muted earthy color palette", "low saturation colors"], "threshold": 0.12 },
+        { "id": "neon", "prompt": "neon colours", "alternatives": ["neon pink and cyan palette", "glowing neon colors"], "threshold": 0.12 },
+        { "id": "earth_tones", "prompt": "earth tones", "alternatives": ["brown and beige natural colors", "olive green and brown palette"], "threshold": 0.12 },
+        { "id": "dark", "prompt": "dark moody colours", "alternatives": ["dark black and deep blue palette", "low-key dark tones"], "threshold": 0.12 }
+      ]
+    }
+  ]
+}

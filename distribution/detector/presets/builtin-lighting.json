@@ -1,0 +1,34 @@
+{
+  "id": "builtin-lighting",
+  "title": "Lighting",
+  "version": 1,
+  "checks": {
+    "levels": false,
+    "categories": false,
+    "tags": false,
+    "signals": false,
+    "embedding": true,
+    "boxes": false,
+    "quality": false
+  },
+  "limits": { "max_tags": 32, "max_boxes": 0 },
+  "label_sets": [
+    {
+      "id": "lighting",
+      "title": "Lighting and mood",
+      "multi": true,
+      "max_labels": 3,
+      "labels": [
+        { "id": "cinematic", "prompt": "cinematic lighting", "alternatives": ["dramatic film lighting", "movie still lighting", "cinematic scene lighting"], "threshold": 0.12 },
+        { "id": "studio", "prompt": "studio lighting", "alternatives": ["softbox studio photography lighting", "professional studio portrait lighting"], "threshold": 0.12 },
+        { "id": "daylight", "prompt": "natural daylight", "alternatives": ["bright sunny daylight", "daylight outdoors"], "threshold": 0.12 },
+        { "id": "golden_hour", "prompt": "golden hour sunset light", "alternatives": ["warm sunset light", "golden hour photography", "orange sunset glow"], "threshold": 0.12 },
+        { "id": "night", "prompt": "a night scene", "alternatives": ["dark night lighting", "nighttime city lights"], "threshold": 0.12 },
+        { "id": "neon", "prompt": "neon lights", "alternatives": ["neon cyberpunk lighting", "glowing colorful neon signs"], "threshold": 0.12 },
+        { "id": "dramatic", "prompt": "dramatic high contrast lighting", "alternatives": ["chiaroscuro lighting", "dark dramatic shadows and light"], "threshold": 0.12 },
+        { "id": "soft", "prompt": "soft diffused light", "alternatives": ["gentle soft lighting", "soft pastel illumination"], "threshold": 0.12 },
+        { "id": "backlit", "prompt": "backlighting", "alternatives": ["rim light silhouette", "backlit subject with glowing edges"], "threshold": 0.12 }
+      ]
+    }
+  ]
+}

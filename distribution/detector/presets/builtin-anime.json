@@ -1,0 +1,36 @@
+{
+  "id": "builtin-anime",
+  "title": "Anime",
+  "version": 1,
+  "checks": {
+    "levels": false,
+    "categories": false,
+    "tags": false,
+    "signals": false,
+    "embedding": true,
+    "boxes": false,
+    "quality": false
+  },
+  "limits": { "max_tags": 32, "max_boxes": 0 },
+  "label_sets": [
+    {
+      "id": "anime",
+      "title": "Anime or not",
+      "multi": false,
+      "labels": [
+        {
+          "id": "anime",
+          "prompt": "an anime screencap",
+          "alternatives": ["a Japanese anime style illustration", "an anime cel with lineart", "an anime key visual", "a manga style anime character", "an anime character with big eyes"],
+          "threshold": 0.06
+        },
+        {
+          "id": "not_anime",
+          "prompt": "a live-action photograph",
+          "alternatives": ["a 3D CGI render", "a western cartoon illustration", "a realistic digital painting", "a traditional oil painting", "a western comic book illustration", "a realistic photograph of a real person"],
+          "threshold": 0.06
+        }
+      ]
+    }
+  ]
+}

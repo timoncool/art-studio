@@ -49,6 +49,9 @@ pub struct CustomLabel {
     pub title: Option<String>,
     /// Text prompt encoded by the text model, e.g. "a photo of a sheep".
     pub prompt: String,
+    /// Extra phrasings averaged with `prompt` as one text embedding (CLIP prompt ensembling).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<String>,
     /// Minimum cosine similarity between the image and prompt embeddings.
     #[serde(default = "default_custom_threshold")]
     pub threshold: f32,
@@ -63,6 +66,9 @@ pub struct LabelSet {
     /// true keeps every label above its threshold; false keeps only the best one.
     #[serde(default = "yes")]
     pub multi: bool,
+    /// Maximum labels emitted from a multi-label set; None keeps every label above threshold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_labels: Option<usize>,
     pub labels: Vec<CustomLabel>,
 }
 
@@ -132,6 +138,9 @@ impl Preset {
             if set.labels.is_empty() || set.labels.len() > 256 {
                 return Err(format!("label set {} must have 1..256 labels", set.id));
             }
+            if set.max_labels.is_some_and(|max| max == 0 || max > 256) {
+                return Err(format!("label set {} max_labels must be 1..256", set.id));
+            }
             let mut label_ids = Vec::new();
             for label in &set.labels {
                 if !custom_part_id(&label.id) {
@@ -144,6 +153,15 @@ impl Preset {
                 let prompt = label.prompt.trim();
                 if prompt.is_empty() || prompt.len() > 240 || prompt.contains('\0') {
                     return Err(format!("label {}/{} needs a prompt up to 240 bytes", set.id, label.id));
+                }
+                if label.alternatives.len() > 8 {
+                    return Err(format!("label {}/{} has more than 8 alternatives", set.id, label.id));
+                }
+                for alternative in &label.alternatives {
+                    let alternative = alternative.trim();
+                    if alternative.is_empty() || alternative.len() > 240 || alternative.contains('\0') {
+                        return Err(format!("label {}/{} has an empty or oversized alternative prompt", set.id, label.id));
+                    }
                 }
                 if !(label.threshold.is_finite() && (0.0..=1.0).contains(&label.threshold)) {
                     return Err(format!("label {}/{} threshold must be in [0, 1]", set.id, label.id));

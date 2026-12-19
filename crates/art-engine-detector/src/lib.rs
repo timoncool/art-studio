@@ -10,12 +10,14 @@ use ort::session::Session;
 use ort::value::Tensor;
 use serde::Serialize;
 
+mod builtins;
 mod labels;
 mod presets;
 mod text;
 
 pub use text::TextEncoder;
 pub use labels::{CategoryScore, Labels, LevelSignals, Signals, TagHit};
+pub use builtins::{builtin, builtins};
 pub use presets::{Checks, CustomLabel, LabelSet, Limits, Preset, PresetStore};
 
 const S2_SIZE: u32 = 256;
@@ -112,17 +114,37 @@ pub fn text_embedding(dir: &Path, text: &str) -> Result<Vec<f32>, DetectorError>
     Ok(values)
 }
 
+/// A label's text embedding: prompt and alternatives are encoded separately, averaged and normalized
+/// (CLIP prompt ensembling).
+fn label_embedding(dir: &Path, label: &CustomLabel) -> Result<Vec<f32>, DetectorError> {
+    let mut sum: Option<Vec<f32>> = None;
+    for text in std::iter::once(&label.prompt).chain(label.alternatives.iter()) {
+        let vector = text_embedding(dir, text)?;
+        match &mut sum {
+            Some(acc) => for (slot, value) in acc.iter_mut().zip(&vector) { *slot += value; },
+            None => sum = Some(vector),
+        }
+    }
+    let mut sum = sum.ok_or_else(|| DetectorError::Failed("custom label prompt".into()))?;
+    let norm = sum.iter().map(|value| value * value).sum::<f32>().sqrt();
+    if !norm.is_finite() || norm <= 0.0 {
+        return Err(DetectorError::Failed("custom label text norm".into()));
+    }
+    for value in &mut sum { *value /= norm; }
+    Ok(sum)
+}
+
 /// Applies user label sets to one normalized image embedding. Cosine similarity equals the dot product.
 pub(crate) fn custom_tag_hits(
     sets: &[LabelSet],
     embedding: &[f32],
-    mut text_of: impl FnMut(&str) -> Result<Vec<f32>, DetectorError>,
+    mut text_of: impl FnMut(&CustomLabel) -> Result<Vec<f32>, DetectorError>,
 ) -> Result<Vec<TagHit>, DetectorError> {
     let mut hits = Vec::new();
     for set in sets {
         let mut passed = Vec::new();
         for label in &set.labels {
-            let text = text_of(&label.prompt)?;
+            let text = text_of(label)?;
             if text.len() != embedding.len() {
                 return Err(DetectorError::Failed("custom label embedding shape".into()));
             }
@@ -132,6 +154,8 @@ pub(crate) fn custom_tag_hits(
             }
         }
         if set.multi {
+            passed.sort_by(|a, b| b.0.total_cmp(&a.0));
+            if let Some(max) = set.max_labels { passed.truncate(max); }
             for (score, tag) in passed {
                 hits.push(TagHit { facet: set.id.clone(), tag, score });
             }
@@ -235,7 +259,7 @@ impl Detector {
             let mut tags = if preset.label_sets.is_empty() {
                 Vec::new()
             } else {
-                custom_tag_hits(&preset.label_sets, &embedding, |prompt| text_embedding(&self.dir, prompt))?
+                custom_tag_hits(&preset.label_sets, &embedding, |label| label_embedding(&self.dir, label))?
             };
             if preset.checks.tags {
                 tags.extend(self.labels.tags(&embedding, preset.site.as_deref(), preset.tag_threshold_scale));
@@ -486,12 +510,27 @@ mod tests {
             ("sheep", [0.8, 0.6, 0.0]), ("cat", [0.6, 0.8, 0.0]), ("dog", [0.2, 0.8, 0.5]),
             ("white", [0.7, 0.7, 0.0]), ("black", [0.9, 0.1, 0.0]),
         ].into_iter().collect();
-        let hits = custom_tag_hits(&data.label_sets, &embedding, |prompt| Ok(vectors[prompt].to_vec())).unwrap();
+        let hits = custom_tag_hits(&data.label_sets, &embedding, |label| Ok(vectors[label.prompt.as_str()].to_vec())).unwrap();
         assert!(hits.iter().any(|hit| hit.facet == "animals" && hit.tag == "sheep"));
         assert!(hits.iter().any(|hit| hit.facet == "animals" && hit.tag == "cat"));
         assert!(!hits.iter().any(|hit| hit.tag == "dog"));
         assert_eq!(hits.iter().filter(|hit| hit.facet == "colors").count(), 1);
         assert_eq!(hits.iter().find(|hit| hit.facet == "colors").unwrap().tag, "black");
+    }
+
+    #[test]
+    fn builtin_presets_parse_and_have_distinct_ids() {
+        let presets = builtins();
+        assert!(presets.len() >= 7);
+        let mut ids = std::collections::HashSet::new();
+        for preset in presets {
+            let parsed = crate::presets::Preset::parse(&serde_json::to_string(preset).unwrap()).unwrap();
+            assert!(ids.insert(parsed.id.clone()));
+            assert!(!parsed.label_sets.is_empty());
+        }
+        assert!(builtin("builtin-style").is_some());
+        assert!(builtin("builtin-photorealism").is_some());
+        assert!(builtin("builtin-anime").is_some());
     }
 
     #[test]

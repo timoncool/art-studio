@@ -1,0 +1,36 @@
+{
+  "id": "builtin-subject",
+  "title": "Subject",
+  "version": 1,
+  "checks": {
+    "levels": false,
+    "categories": false,
+    "tags": false,
+    "signals": false,
+    "embedding": true,
+    "boxes": false,
+    "quality": false
+  },
+  "limits": { "max_tags": 32, "max_boxes": 0 },
+  "label_sets": [
+    {
+      "id": "subject",
+      "title": "Subject",
+      "multi": true,
+      "max_labels": 3,
+      "labels": [
+        { "id": "portrait", "prompt": "a portrait of a person", "alternatives": ["a head and shoulders portrait", "a close-up face portrait", "a studio portrait"], "threshold": 0.12 },
+        { "id": "landscape", "prompt": "a landscape scenery", "alternatives": ["a mountain landscape", "a nature landscape with trees and hills", "a scenic view of nature"], "threshold": 0.12 },
+        { "id": "animal", "prompt": "an animal", "alternatives": ["a wild animal photograph", "a pet animal", "a creature in nature"], "threshold": 0.12 },
+        { "id": "architecture", "prompt": "architecture", "alternatives": ["a building exterior", "city architecture", "an architectural interior"], "threshold": 0.12 },
+        { "id": "fantasy", "prompt": "a fantasy scene", "alternatives": ["fantasy art with magic", "a fantasy world with a castle", "epic fantasy concept art"], "threshold": 0.12 },
+        { "id": "sci_fi", "prompt": "a science fiction scene", "alternatives": ["futuristic sci-fi art", "a spaceship in space", "cyberpunk technology"], "threshold": 0.12 },
+        { "id": "still_life", "prompt": "a still life", "alternatives": ["a still life painting of objects", "a still life arrangement of flowers and fruit"], "threshold": 0.12 },
+        { "id": "vehicle", "prompt": "a vehicle", "alternatives": ["a car on a road", "a motorcycle", "a ship or aircraft"], "threshold": 0.12 },
+        { "id": "food", "prompt": "food photography", "alternatives": ["a dish of food on a table", "a delicious meal close-up"], "threshold": 0.12 },
+        { "id": "abstract", "prompt": "abstract art", "alternatives": ["abstract shapes and patterns", "abstract geometric composition"], "threshold": 0.12 },
+        { "id": "fashion", "prompt": "a fashion model portrait", "alternatives": ["fashion photography of stylish clothes", "a model in a couture outfit"], "threshold": 0.12 }
+      ]
+    }
+  ]
+}
