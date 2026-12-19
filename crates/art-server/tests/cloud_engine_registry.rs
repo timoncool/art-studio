@@ -134,7 +134,10 @@ async fn local_snapshot_registers_remote_catalog_and_offline_plan() {
         .unwrap();
     assert_eq!(card["place"], "cloud");
     assert_eq!(card["caps"]["create"], true);
-    assert_eq!(card["caps"], remotes[0]["families"][0]["caps"]);
+    // /models supplements engine capabilities with the effective batch limit.
+    let mut expected = remotes[0]["families"][0]["caps"].clone();
+    expected["batch_size"] = json!(1);
+    assert_eq!(card["caps"], expected);
     let mut recipe =
         json!({"model":MODEL,"prompt":"fixture","width":64,"height":64,"steps":1,"seed":17});
     let (status, plan) = call(&api, Method::POST, "/tasks/plan", Some(recipe.clone())).await;
