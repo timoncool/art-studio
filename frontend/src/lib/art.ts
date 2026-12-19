@@ -175,7 +175,7 @@ export type WorksFacets = {
 };
 export type IndexedWork = WorkSummary & { n: number };
 export type DuplicateWorksPage = {
-  groups: { project: string | null; digest: string; work_ids: string[] }[];
+  groups: { project: string | null; digest: string; work_ids: string[]; protected_ids?: string[] }[];
   next_cursor: string | null;
 };
 export type WorksPage = { works: IndexedWork[]; next: number | null; next_cursor?: string | null; facets?: WorksFacets };
@@ -188,7 +188,7 @@ export type DetectorReport = {
   nsfw?: { safe: number; light: number; medium: number; explicit: number };
   signals?: { child: number; person_animal: number; zoo: number };
   categories?: { category: string; score: number; detected: boolean }[];
-  tags?: { facet: string; tag: string; score: number }[];
+  tags?: { facet: string; facet_title?: string; tag: string; tag_title?: string; score: number }[];
   boxes?: { label: string; score: number; x: number; y: number; w: number; h: number }[];
   box_space?: { width: number; height: number };
   quality?: { mos: number; defects: number[]; attrs: number[] };
@@ -383,7 +383,7 @@ export const art = {
   },
   queuePause: () => post<QueueState>("/queue/pause", {}),
   queueResume: () => post<QueueState>("/queue/resume", {}),
-  queueClearFinished: () => post<{ jobs: number; tasks: number }>("/jobs/clear", { what: "finished" }),
+  queueClearFinished: () => post<{ jobs: number; tasks: number }>("/jobs/clear", { what: "done" }),
   queueClearErrors: () => post<{ jobs: number; tasks: number }>("/jobs/clear", { what: "errors" }),
   queueClearAll: () => post<{ jobs: number; tasks: number }>("/jobs/clear", { what: "all" }),
   queueCancel: () => post<{ waiting_cancelled: number; running_stopping: string[]; queue: QueueState }>("/queue/cancel", {}),
@@ -410,7 +410,7 @@ export const art = {
   gridPictureUrl: (id: string, page: number, stamp = 0) => `${BASE}/grids/${encodeURIComponent(id)}/picture?page=${page}&v=${stamp}`,
   gridPictureSave: (id: string, page: number) => post<{ grid: string; page: number; work: Work }>(`/grids/${encodeURIComponent(id)}/picture`, { page }),
   /** Keeps a picture (PNG, JPEG or WebP bytes) as an input a recipe can name; the same bytes give the same id. */
-  addInput: (picture: Blob) => call<Input>("/inputs", { method: "POST", body: picture, headers: { "Content-Type": picture.type || "application/octet-stream" } }),
+  addInput: (picture: Blob, signal?: AbortSignal) => call<Input>("/inputs", { method: "POST", signal, body: picture, headers: { "Content-Type": picture.type || "application/octet-stream" } }),
   inputUrl: (id: string) => `${BASE}/inputs/${encodeURIComponent(id)}`,
   convertWork: (id: string, format: string) => post<{file: string}>('/works/'+encodeURIComponent(id)+'/convert',{format}),
   fileUrl: (id: string) => BASE+'/works/'+encodeURIComponent(id)+'/display',

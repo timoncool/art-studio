@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adjust, captionToText, cleanCaption, draw, parseCaption, point, structuredCaption, validBox, type Box } from "../src/components/create/prompt/zones";
+import { adjust, captionToText, cleanCaption, draw, parseCaption, point, promptPosition, structuredCaption, validBox, type Box } from "../src/components/create/prompt/zones";
 
 describe("Ideogram zone prompts", () => {
   const box: Box = [20, 100, 500, 950];
@@ -7,6 +7,23 @@ describe("Ideogram zone prompts", () => {
     const rect = { left: 10, top: 20, width: 800, height: 400 } as DOMRect;
     expect(draw(point(rect, 770, 220), point(rect, 90, 28))).toEqual(box);
     expect(point(rect, 0, 600)).toEqual([1000, 0]);
+  });
+  it("uses space beside portrait images and stays visible on small screens", () => {
+    const stage = { left: 30, top: 60, width: 900, height: 500 };
+    const image = { left: 380, top: 60, width: 200, height: 500 };
+    const panel = { width: 300, height: 200 };
+    const wide = promptPosition(stage, image, panel, [0, 0, 1000, 1000]);
+    expect(wide.x).toBeGreaterThan(image.left + image.width - stage.left);
+    expect(wide.x + panel.width).toBeLessThan(stage.width);
+    const phone = { left: 8, top: 150, width: 340, height: 260 };
+    const landscape = { left: 20, top: 195, width: 316, height: 170 };
+    for (const box of [[0, 0, 1000, 1000], [500, 50, 980, 200], [50, 700, 650, 800]] as Box[]) {
+      const { x, y } = promptPosition(phone, landscape, panel, box);
+      expect(x).toBeGreaterThanOrEqual(8);
+      expect(y).toBeGreaterThanOrEqual(8);
+      expect(x + panel.width).toBeLessThanOrEqual(phone.width - 8);
+      expect(y + panel.height).toBeLessThanOrEqual(phone.height - 8);
+    }
   });
   it("keeps the dimensions on edge collisions and never inverts handles", () => {
     expect(adjust(box, "move", -90, 80)).toEqual([0, 150, 480, 1000]);
@@ -24,6 +41,7 @@ describe("Ideogram zone prompts", () => {
   });
   it("does not overwrite an unsupported caption or malformed coordinates", () => {
     expect(parseCaption("{bad")).toBeNull();
+    expect(parseCaption('{"high_level_description":null,"compositional_deconstruction":{"background":"","elements":[]}}')).toBeNull();
     expect(parseCaption('{"other":1}')).toBeNull();
     expect(parseCaption('{"compositional_deconstruction":{"background":"","elements":[{"type":"obj","desc":"sea","bbox":[1,0,0,42]}]}}')).toBeNull();
   });

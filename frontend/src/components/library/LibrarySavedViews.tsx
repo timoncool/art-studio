@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bookmark, Trash2 } from "lucide-react";
+import { Bookmark, ChevronDown, Trash2 } from "lucide-react";
 import type { SearchState } from "../create/search/worksQuery";
 import {
   copySavedSearch, readLibrarySavedViews, removeLibraryView, saveLibraryView, savedViewName,
@@ -56,13 +56,15 @@ export default function LibrarySavedViews({ state, onApply, canSave = true }: {
   };
 
   return (<>
-    <details ref={details} className="lb-popover lb-saved-views" onKeyDown={(event) => {
+    <details ref={details} className="lb-popover lb-saved-views" onBlur={(event) => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+    }} onKeyDown={(event) => {
       if (event.key !== "Escape" || !details.current?.open || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
       close();
     }}>
-      <summary><Bookmark size={14} aria-hidden="true" />{t("library.savedViews.label")}</summary>
+      <summary><Bookmark size={14} aria-hidden="true" />{t("library.savedViews.label")}<ChevronDown size={14} aria-hidden="true" /></summary>
       <div className="lb-popover-panel grid min-w-0 gap-2">
         <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
           event.preventDefault();

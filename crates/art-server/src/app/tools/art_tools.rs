@@ -171,6 +171,34 @@ fn colour_schema() -> Value {
     schema
 }
 
+fn point_selection_schema() -> Value {
+    selection_schema(json!({
+        "points": { "type": "array", "maxItems": crate::vision::MAX_POINTS, "items": {
+            "type": "object", "additionalProperties": false, "required": ["x", "y", "label"],
+            "properties": {
+                "x": { "type": "integer", "minimum": 0 }, "y": { "type": "integer", "minimum": 0 },
+                "label": { "type": "string", "enum": ["positive", "negative"] }
+            }
+        }},
+        "box": { "type": "object", "additionalProperties": false, "required": ["x", "y", "width", "height"],
+            "properties": {
+                "x": { "type": "integer", "minimum": 0 }, "y": { "type": "integer", "minimum": 0 },
+                "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 }
+            }
+        }
+    }), &[])
+}
+
+fn selection_schema(mut properties: Value, required: &[&str]) -> Value {
+    properties["source_input"] = json!({
+        "type": "string", "minLength": 1,
+        "description": "an input_add id for an edited composite; overrides source_work"
+    });
+    let mut schema = vision_schema(properties, required);
+    schema["anyOf"] = json!([{ "required": ["source_work"] }, { "required": ["source_input"] }]);
+    schema
+}
+
 fn vision_schema(mut properties: Value, required: &[&str]) -> Value {
     properties["source_work"] = json!({ "type": "string", "description": "the source library work id" });
     let mut schema = object(properties, required);
@@ -306,7 +334,7 @@ pub(super) fn works_list_tool() -> Tool {
             "metric_tag": { "type": "string", "description": "exact measured image tag (dark, bright, monochrome, colorful), local semantic review tag or detector tag" },
             "prompt_tag": { "type": "string", "description": "exact phrase tag extracted from the prompt" },
             "artifact": { "type": "string", "enum": ["overexposed","underexposed","oversaturated","blurry","noisy","artifacts","low_contrast","weird"], "description": "works flagged with this detected visual artifact" },
-            "semantic": { "type": "boolean", "description": "rank by MobileCLIP2-S2 semantic similarity to q (text words) instead of prompt keyword matching" },
+            "semantic": { "type": "boolean", "description": "rank by MobileCLIP2-S2 semantic similarity to q (plain words); prompt_exact remains a filter; incompatible with sort, cursor and random_seed" },
             "detector_level": { "type": "integer", "minimum": 0, "maximum": 3, "description": "exact image rating bucket: 0 safe, 1 sensitive, 2 mature, 3 explicit" },
             "detector_category": { "type": "string", "description": "exact detector category id" },
             "min_detector_level": { "type": "integer", "minimum": 0, "maximum": 3, "description": "image rating bucket at or above this level" },
@@ -333,7 +361,7 @@ pub(super) fn works_list_tool() -> Tool {
             if let Some(value) = args.get("kept") {
                 pairs.push(("kept", Some(if value.as_bool().ok_or("kept: expected boolean")? { "1" } else { "0" }.to_owned())));
             }
-            for name in ["sort", "cursor", "metric_tag", "prompt_tag", "artifact"] {
+            for name in ["sort", "cursor", "metric_tag", "prompt_tag"] {
                 if args.get(name).is_some_and(|value| !value.is_string()) {
                     return Err(format!("{name}: expected text"));
                 }
@@ -628,31 +656,33 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |_| get("/vision/status".into()),
         },
         Tool {
+            name: "vision_device",
+            description: "Save Auto, CPU or CUDA for vision selection. Returns vision status; restart only when device.restart_required is true.",
+            schema: || {
+                let mut schema = object(json!({"device":{"type":"string","enum":["auto","cpu","cuda"]}}), &["device"]);
+                schema["additionalProperties"] = json!(false);
+                schema
+            },
+            call: |args| post("/vision/device".into(), args.clone()),
+        },
+        Tool {
+            name: "vision_preview",
+            description: "Preview a point or box selection without saving inputs. Returns a union PNG or no content for an empty mask.",
+            schema: point_selection_schema,
+            call: |args| post("/vision/preview".into(), args.clone()),
+        },
+        Tool {
             name: "vision_select",
             description: "Select objects by one or more positive points or a half-open box. Negative points exclude objects; positive points add them in order. Coordinates are source pixels. Returns per-instance mask inputs, bounds and a union input.",
-            schema: || vision_schema(json!({
-                "points": { "type": "array", "maxItems": crate::vision::MAX_POINTS, "items": {
-                    "type": "object", "additionalProperties": false, "required": ["x", "y", "label"],
-                    "properties": {
-                        "x": { "type": "integer", "minimum": 0 }, "y": { "type": "integer", "minimum": 0 },
-                        "label": { "type": "string", "enum": ["positive", "negative"] }
-                    }
-                }},
-                "box": { "type": "object", "additionalProperties": false, "required": ["x", "y", "width", "height"],
-                    "properties": {
-                        "x": { "type": "integer", "minimum": 0 }, "y": { "type": "integer", "minimum": 0 },
-                        "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 }
-                    }
-                }
-            }), &["source_work"]),
+            schema: point_selection_schema,
             call: |args| post("/vision/select".into(), args.clone()),
         },
         Tool {
             name: "vision_text",
-            description: "Find instances named by the text in a library work. Returns a mask and bounds per instance and their union; no matches yields empty masks and a null union.",
-            schema: || vision_schema(json!({
+            description: "Find instances named by the text in a library work or edited input. Returns a mask and bounds per instance and their union; no matches yields empty masks and a null union.",
+            schema: || selection_schema(json!({
                 "text": vision_text_field()
-            }), &["source_work", "text"]),
+            }), &["text"]),
             call: |args| post("/vision/text".into(), args.clone()),
         },
         Tool {
@@ -1025,6 +1055,8 @@ mod tests {
         for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "model", "operation", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "facets", "detector_level", "detector_category", "min_detector_level", "max_quality", "min_quality", "max_score", "max_visual_score"] {
             assert!(schema["properties"][name]["description"].is_string(), "{name}");
         }
+        let flagged = (tool.call)(&json!({ "artifact": "blurry" })).unwrap();
+        assert_eq!(flagged.path, "/works?artifact=blurry");
         let detector = (tool.call)(&json!({
             "detector_level": 2, "detector_category": "blood", "min_detector_level": 1,
             "max_quality": 35, "min_quality": 10, "max_score": 40, "max_visual_score": 50, "sort": "quality",

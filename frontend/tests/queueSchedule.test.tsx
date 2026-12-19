@@ -60,7 +60,8 @@ describe("Queue header global stop", () => {
           queue = { ...empty, ...queue, paused: true };
           return Response.json(queue);
         case "/jobs/clear":
-          tasks = [];
+          expect(JSON.parse(String(init.body))).toEqual({ what: "done" });
+          tasks = tasks.filter((task) => task.status !== "done");
           return Response.json({ jobs: 1, tasks: 1 });
         default: throw new Error(`Unexpected request: ${path}`);
       }

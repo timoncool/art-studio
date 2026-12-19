@@ -60,3 +60,9 @@
   pointer-events: auto;
   touch-action: none;
 }
+
+.cv-text-handle::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}

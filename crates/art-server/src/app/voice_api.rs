@@ -9,7 +9,13 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 
 fn voice_wav_path(workspace: &Path) -> PathBuf {
-    workspace.join(".voice-prompt.wav")
+    workspace.join(format!(".voice-prompt-{}.wav", uuid::Uuid::new_v4()))
+}
+
+fn discard_recording(path: &Path) {
+    if let Err(error) = std::fs::remove_file(path) {
+        tracing::warn!(%error, "temporary voice recording cleanup failed");
+    }
 }
 
 fn internal_error(e: impl std::fmt::Display) -> Response {
@@ -47,13 +53,16 @@ pub(super) async fn stop(State(st): State<AppState>) -> Response {
     let models_root = st.models_root.clone();
     let result = tokio::task::spawn_blocking(move || -> Result<(String, f64), (StatusCode, &'static str, String)> {
         let (path, seconds) = voice_input::stop().map_err(|e| (StatusCode::BAD_REQUEST, "not_recording", e))?;
-        let peak = voice_input::wav_peak(&path).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, "voice_read_failed", e))?;
+        let peak = voice_input::wav_peak(&path).map_err(|e| {
+            discard_recording(&path);
+            (StatusCode::INTERNAL_SERVER_ERROR, "voice_read_failed", e)
+        })?;
         if peak < voice_input::SILENT_PEAK {
-            let _ = std::fs::remove_file(&path);
+            discard_recording(&path);
             return Err((StatusCode::BAD_REQUEST, "record_silent", "No speech detected in the recording.".into()));
         }
         let text = voice_input::transcribe_wav(&models_root, &path);
-        let _ = std::fs::remove_file(&path);
+        discard_recording(&path);
         match text {
             Ok(t) => Ok((t, seconds)),
             Err(e) if e == "asr_not_installed" => Err((StatusCode::CONFLICT, "asr_not_installed", "Local speech recognition model is not installed yet.".into())),
@@ -69,9 +78,12 @@ pub(super) async fn stop(State(st): State<AppState>) -> Response {
 }
 
 /// POST /voice/cancel — cancels an active recording and removes the temporary WAV file.
-pub(super) async fn cancel() -> Json<serde_json::Value> {
-    let _ = tokio::task::spawn_blocking(voice_input::cancel).await;
-    Json(json!({ "recording": false }))
+pub(super) async fn cancel() -> Response {
+    match tokio::task::spawn_blocking(voice_input::cancel).await {
+        Ok(Ok(())) => Json(json!({ "recording": false })).into_response(),
+        Ok(Err(error)) => internal_error(error),
+        Err(error) => internal_error(error),
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -136,4 +148,13 @@ pub(super) async fn remove(State(st): State<AppState>, Json(body): Json<PackBody
         Ok(Err(code)) => install_error(&code),
         Err(e) => internal_error(e),
     }
+}
+
+
+#[test]
+fn a_new_recording_cannot_overwrite_the_clip_being_transcribed() {
+    let root = Path::new("workspace");
+    let first = voice_wav_path(root);
+    assert_eq!(first.parent(), Some(root));
+    assert_ne!(first, voice_wav_path(root));
 }

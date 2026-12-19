@@ -143,7 +143,9 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
   const [shaking, setShaking] = useState(false);
   const [improving, setImproving] = useState(false);
   const [neuralizing, setNeuralizing] = useState(false);
+  const sending = useCreate((s) => s.submitting || s.preparingCanvas);
   const canvasKey = useCanvas((s) => (s.active && s.tabs[s.active] ? s.active : null));
+  const editingCanvas = useCanvas((s) => !!s.active && !!s.tabs[s.active]?.busy);
   const [improveError, setImproveError] = useState<string | null>(null);
   const upscaleButton = useRef<HTMLButtonElement>(null);
   const shown = useCreate((s) => {
@@ -240,14 +242,14 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
       const ahead = heard(event, "create-first");
       if (ahead || heard(event, "create-go") || heard(event, "prompt-create")) {
         event.preventDefault();
-        goRef.current({ ahead });
+        if (!event.repeat) goRef.current({ ahead });
         return;
       }
       if (event.key !== "Enter" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const onControl = event.target instanceof HTMLButtonElement || event.target instanceof HTMLAnchorElement;
       if (inMode && !onControl) {
         event.preventDefault();
-        goRef.current({ ahead: false });
+        if (!event.repeat) goRef.current({ ahead: false });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -332,9 +334,10 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
           </div>
           <QuickSettings model={model} hidden={panelOpen || !!mode} />
         </div>
-        {canvasKey && !mode && (
-          <button type="button" className="cr-chip cr-neuralize" disabled={neuralizing} title={t("canvas.neuralize.tip")} onClick={() => {
-            if (neuralizing) return;
+        {canvasKey && (!mode || neuralizing) && (
+          <button type="button" className="cr-chip cr-neuralize" aria-busy={neuralizing} aria-disabled={sending || neuralizing || editingCanvas}
+            title={t(editingCanvas ? "batching.canvasBusy" : "canvas.neuralize.tip")} onClick={(event) => {
+            if (sending || neuralizing || editingCanvas || event.detail > 1) return;
             setNeuralizing(true);
             void neuralizeCanvas(canvasKey).catch((error: unknown) => {
               useCreate.setState({ submitError: error instanceof Error ? error.message : String(error) });

@@ -22,10 +22,12 @@ vi.mock("../src/components/canvas/tools/toolsInput", async (importOriginal) => {
 });
 vi.mock("../src/components/canvas/region/RegionTools", () => ({ default: () => null }));
 
+let sampleByte = 0;
 let pixels: WeakMap<HTMLCanvasElement, Map<string, CanvasRenderingContext2D>>;
 const encodedSizes: { width: number; height: number }[] = [];
 
 function installContexts() {
+  sampleByte = 0;
   pixels = new WeakMap();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement, kind: string) {
     let contexts = pixels.get(this);
@@ -42,7 +44,7 @@ function installContexts() {
       get(obj, prop) {
         if (prop in obj) return obj[prop as string];
         if (prop === "measureText") return (text: string) => ({ width: text.length * 6 });
-        if (prop === "getImageData") return (_x: number, _y: number, width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
+        if (prop === "getImageData") return (_x: number, _y: number, width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(sampleByte) });
         if (prop === "createImageData") return (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
         if (prop === "getTransform") return () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
         if (prop === "createLinearGradient" || prop === "createRadialGradient") return () => ({ addColorStop: noop });
@@ -88,6 +90,10 @@ function service() {
     get: vi.fn(async (pid: string, id: string, step?: string) => {
       const active = step ?? record.head;
       return { pid, id, revision, head: record.head, active, steps: [...record.steps], points: [], document: record.versions.get(active)! };
+    }),
+    checkout: vi.fn(async (pid: string, id: string, step: string) => {
+      record.head = step;
+      return { pid, id, head: step, revision: ++revision };
     }),
     save,
     media: vi.fn(async () => png()),
@@ -210,6 +216,31 @@ const buttonNamed = (root: ParentNode, label: string) => [...root.querySelectorA
 )!;
 
 describe("Fabric quick-edit surface in the stage anchors", () => {
+  it("heals a detail in one stroke and restores the original stack in one undo", async () => {
+    const { place, viewport, tab, key } = await mountStage();
+    await waitFor(() => expect(viewport.querySelector("canvas.upper-canvas")).not.toBeNull());
+    const upper = viewport.querySelector("canvas.upper-canvas")!;
+    const original = tab().descriptor.stack;
+    sampleByte = 255;
+    await act(async () => { buttonNamed(place.container, en.canvas.tool.heal).click(); await settle(5); });
+    expect(tab().tool).toBe("heal");
+    await act(async () => {
+      pe(upper, "pointerdown", 38, 42);
+      pe(document, "pointermove", 40, 44);
+      pe(document, "pointerup", 42, 46);
+      await settle(10);
+    });
+    await waitFor(() => {
+      expect(tab().layers[0].name).toBe(en.canvas.tool.heal);
+      expect(tab().busy).toBe(false);
+      expect(tab().saved).toBe(tab().generation);
+    });
+    expect(tab().descriptor.stack.slice(1)).toEqual(original);
+    await act(async () => { await useCanvas.getState().undoEdit(key, tab().generation); });
+    expect(tab().descriptor.stack).toEqual(original);
+  });
+
+
   it("draws with the Fabric brush, saves the layer, selects, cuts out with controls and writes text", async () => {
     const { place, viewport, tab, save } = await mountStage();
     const upper = await (async () => {
@@ -254,9 +285,15 @@ describe("Fabric quick-edit surface in the stage anchors", () => {
       expect(tab().selection?.bounds).toEqual({ x: 5, y: 5, width: 20, height: 20 });
     });
     const beforeCutout = tab().layers.length;
+    const original = tab().descriptor.stack;
+    const beforeSave = save.mock.calls.length;
     await act(async () => { buttonNamed(options, en.canvas.cutout.action).click(); await settle(20); });
     await waitFor(() => {
-      expect(tab().layers.length).toBe(beforeCutout + 1);
+      expect(tab().layers.length).toBe(beforeCutout + 2);
+      expect(tab().descriptor.stack[1].op).toBe("svg:dst-out");
+      expect(tab().descriptor.stack.slice(2)).toEqual(original);
+      expect(save.mock.calls.length).toBe(beforeSave + 1);
+      expect(tab().busy).toBe(false);
       expect(tab().layers.some((layer) => layer.name === en.canvas.cutout.layerName)).toBe(true);
       expect(tab().saved).toBe(tab().generation);
       expect(tab().selection).toBeNull();
@@ -304,6 +341,77 @@ describe("Fabric quick-edit surface in the stage anchors", () => {
       expect(tab().layers.some((layer) => layer.kind === "text" && layer.name === en.canvas.kind.text)).toBe(true);
       expect(tab().saved).toBe(tab().generation);
     });
+  });
+
+  it("recolors only the selection in one undoable action and preserves the original layers", async () => {
+    const { tab, key, save, place } = await mountStage();
+    const original = tab().descriptor.stack;
+    const selection = { mask: png(), bounds: { x: 4, y: 5, width: 7, height: 8 }, areas: 1 };
+    sampleByte = 255;
+    await act(async () => { useCanvas.getState().changeView(key, { selection }); });
+    const options = place.container.querySelector(".place-options")!;
+    await act(async () => { buttonNamed(options, en.canvas.cutout.recolour).click(); await settle(32); });
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(tab().selection).toBeNull();
+      expect(tab().busy).toBe(false);
+    });
+    expect(tab().descriptor.stack[0]).toMatchObject({
+      kind: "stack", children: [
+        { x: 4, y: 5, op: "svg:src-over" },
+        { x: 4, y: 5, op: "svg:dst-out" },
+      ],
+    });
+    expect(tab().descriptor.stack.slice(1)).toEqual(original);
+    await act(async () => { await useCanvas.getState().undoEdit(key, tab().generation); });
+    expect(tab().descriptor.stack).toEqual(original);
+  });
+
+  it("scales by the corner directly, keeps the knockout in place and saves a single undo step", async () => {
+    const { tab, key, save, viewport } = await mountStage();
+    const original = tab().descriptor.stack;
+    const selection = { mask: png(), bounds: { x: 4, y: 5, width: 16, height: 12 }, areas: 1 };
+    sampleByte = 255;
+    await act(async () => { useCanvas.getState().changeView(key, { selection, tool: "rect" }); });
+    const handle = viewport.querySelector<HTMLButtonElement>('[data-corner="nw"]')!;
+    await act(async () => {
+      pe(handle, "pointerdown", 34, 40);
+      pe(handle, "pointermove", 42, 46);
+      pe(handle, "pointercancel", 42, 46);
+    });
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => {
+      pe(handle, "pointerdown", 34, 40);
+      pe(handle, "pointermove", 42, 46);
+      pe(handle, "pointerup", 42, 46);
+      await settle(32);
+    });
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(tab().tool).toBe("move");
+      expect(tab().busy).toBe(false);
+    });
+    expect(encodedSizes).toContainEqual({ width: 8, height: 6 });
+    expect(document.querySelector<HTMLInputElement>(".cv-fabric-field input[type=number]")?.value).toBe("50");
+    expect(tab().descriptor.stack.slice(0, 2)).toMatchObject([
+      { x: 12, y: 11, op: "svg:src-over" }, { x: 4, y: 5, op: "svg:dst-out" },
+    ]);
+    await act(async () => { await useCanvas.getState().undoEdit(key, tab().generation); });
+    expect(tab().descriptor.stack).toEqual(original);
+  });
+
+  it("rejects a stale cut without inserting a partially applied layer", async () => {
+    const { tab, key, save } = await mountStage();
+    const selection = { mask: png(), bounds: { x: 1, y: 1, width: 3, height: 4 }, areas: 1 };
+    const { addCutout, changeView } = useCanvas.getState();
+    const before = tab().descriptor;
+    await act(async () => changeView(key, { selection }));
+    expect(() => addCutout(key, {
+      name: "Cut", backingName: "Fill", fill: true, backing: png(), png: png(), selection,
+      generation: tab().generation + 1,
+    })).toThrow();
+    expect(tab().descriptor).toBe(before);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("shows the lasso tool and creates a selection from a polygon gesture", async () => {

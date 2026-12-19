@@ -454,31 +454,37 @@ impl Tasks {
         remove_folder(&self.shared.dir.join(task));
     }
 
-/// Drops the records of the tasks that are all over: nothing of theirs waits, runs or can be continued.
+    // A concurrent retry or resume can claim a terminal unit. Check the
+    // predicate under the same lock that removes the record, not on a snapshot.
+    fn clear_matching(&self, eligible: fn(&Batch) -> bool) -> std::collections::HashSet<String> {
+        let candidates: Vec<String> = self.lock().values()
+            .filter(|batch| eligible(batch)).map(|batch| batch.id.clone()).collect();
+        candidates.into_iter().filter(|id| self.discard_if(id, eligible)).collect()
+    }
+
+    fn discard_if(&self, task: &str, eligible: fn(&Batch) -> bool) -> bool {
+        let _writing = self.shared.files.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        {
+            let mut all = self.lock();
+            if !all.get(task).is_some_and(eligible) {
+                return false;
+            }
+            all.remove(task);
+        }
+        remove_folder(&self.shared.dir.join(task));
+        true
+    }
+
     pub(crate) fn clear_finished(&self) -> usize {
-        let gone: Vec<String> = self.lock().values().filter(|batch| finished_task(batch)).map(|batch| batch.id.clone()).collect();
-        for id in &gone {
-            self.discard(id);
-        }
-        gone.len()
+        self.clear_matching(finished_task).len()
     }
 
-    /// Drops the tasks that ended with an error, were cancelled or were interrupted, plus unreadable records.
     pub(crate) fn clear_errors(&self) -> usize {
-        let gone: Vec<String> = self.lock().values().filter(|batch| error_task(batch)).map(|batch| batch.id.clone()).collect();
-        for id in &gone {
-            self.discard(id);
-        }
-        gone.len() + self.clear_broken()
+        self.clear_matching(error_task).len() + self.clear_broken()
     }
 
-    /// Drops every task that is not running, waiting or taken out of the queue, and every unreadable record.
     pub(crate) fn clear_all(&self) -> usize {
-        let gone: Vec<String> = self.lock().values().filter(|batch| clearable_task(batch)).map(|batch| batch.id.clone()).collect();
-        for id in &gone {
-            self.discard(id);
-        }
-        gone.len() + self.clear_broken()
+        self.clear_matching(clearable_task).len() + self.clear_broken()
     }
 
     fn clear_broken(&self) -> usize {
@@ -509,12 +515,23 @@ impl Tasks {
     }
 }
 
+fn successful_task(batch: &Batch) -> bool {
+    !batch.units.is_empty() && batch.units.iter().all(|unit| unit.state == "done")
+}
+
 fn finished_task(batch: &Batch) -> bool {
     batch.units.iter().all(UnitRec::is_finished)
 }
 
 fn clearable_task(batch: &Batch) -> bool {
     batch.units.iter().all(|unit| unit.is_finished() || unit.state == "interrupted")
+}
+
+/// Remove only successful series. Keep every job belonging to a mixed or active series.
+pub(crate) async fn clear_done(deps: &Deps) -> Value {
+    let tasks = deps.tasks.clear_matching(successful_task);
+    let jobs = deps.jobs.clear_done(&tasks).await;
+    json!({ "jobs": jobs.len(), "tasks": tasks.len() })
 }
 
 fn error_task(batch: &Batch) -> bool {
@@ -1443,6 +1460,11 @@ mod tests {
         let failed = batch(vec![unit(0, "done"), unit(1, "error")]);
         let interrupted = batch(vec![unit(0, "interrupted")]);
         let active = batch(vec![unit(0, "running"), unit(1, "error")]);
+        let cancelled = batch(vec![unit(0, "done"), unit(1, "cancelled")]);
+        assert!(successful_task(&done));
+        for preserved in [&failed, &cancelled, &interrupted, &active, &batch(vec![])] {
+            assert!(!successful_task(preserved));
+        }
         assert!(finished_task(&done) && finished_task(&failed) && !finished_task(&interrupted) && !finished_task(&active));
         assert!(!error_task(&done) && error_task(&failed) && error_task(&interrupted) && !error_task(&active));
         assert!(clearable_task(&done) && clearable_task(&failed) && clearable_task(&interrupted) && !clearable_task(&active));
@@ -1475,6 +1497,23 @@ mod tests {
         assert_eq!(serialized["recipe"], expected);
         let read: Batch = serde_json::from_value(serialized).unwrap();
         assert_eq!(read.recipe.view(), expected);
+    }
+
+    #[test]
+    fn history_cleanup_rechecks_a_candidate_claimed_by_retry() {
+        let root = tempfile::tempdir().unwrap();
+        let library = Library::new(root.path().join("data"));
+        let (tasks, _) = Tasks::open(&root.path().join("data"), &library);
+        let recipe: Recipe = serde_json::from_value(json!({ "model": "mock" })).unwrap();
+        tasks.create(new_batch("t1", recipe, None, false, 5, 1)).unwrap();
+        tasks.set_unit("t1", 0, |unit| unit.state = "error".into());
+        assert!(error_task(&tasks.get("t1").unwrap()));
+        assert!(tasks.claim("t1", "error", "queued").is_ok());
+        assert!(!tasks.discard_if("t1", error_task));
+        assert!(!tasks.discard_if("t1", clearable_task));
+        assert!(!tasks.discard_if("t1", finished_task));
+        assert_eq!(tasks.get("t1").unwrap().units[0].state, "queued");
+        assert!(tasks.shared.dir.join("t1/batch.json").is_file());
     }
 
     #[test]

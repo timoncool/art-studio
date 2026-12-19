@@ -73,6 +73,7 @@
   "batching": {
     "parallel": "Batch size",
     "advice": "Leave this at 1. Generating one picture at a time is usually faster than generating several at once.",
+    "canvasBusy": "Wait for the canvas edit to finish.",
     "sending": "Adding to the queue…",
     "queued": "Queued",
     "started": "Started",
@@ -709,7 +710,9 @@
       "interrupted": "{{n}} to continue"
     },
     "clearErrors": "Clear errors",
-    "clearAll": "Clear all"
+    "clearAllWarning": "Remove {{n}} history entries? Interrupted tasks can no longer be resumed. Library works and the active queue will stay.",
+    "clearErrorsWarning": "Remove failed, cancelled, interrupted and unreadable entries ({{n}})? Interrupted tasks can no longer be resumed. Library works and the active queue will stay.",
+    "clearAll": "Clear history"
   },
   "lora": {
     "summary": "{{number}} · {{list}}",
@@ -828,6 +831,7 @@
     "chooseModel": "Choose a model",
     "upscaler": "Upscaler model",
     "chooseUpscaler": "Choose an upscaler",
+    "assetsFailed": "Could not load installed upscalers.",
     "noUpscalers": "No upscaler is installed. Find one on OpenModelDB and install it.",
     "openOpenmodeldb": "OpenModelDB in Models",
     "restoreMissingUpscaler": "{{upscaler}} (unavailable)",
@@ -1882,6 +1886,7 @@
       "more": "Show more",
       "thumbnail": "Image {{index}} of {{count}} in this group",
       "copies": "Copies: {{count}}",
+      "keep": "Will keep",
       "deleteExtras": "Delete extras ({{count}})",
       "deleteAllExtras": "Delete all extras ({{count}})"
     },
@@ -1984,6 +1989,8 @@
       "level": "Rating",
       "category": "Category",
       "tagsCloud": "Tags",
+      "filterModel": "Show works by this model",
+      "filterAllSets": "Find this tag across all sets",
       "filterTag": "Filter by tag",
       "artifacts": "Artifacts"
     },
@@ -2309,6 +2316,25 @@
   },
   "settings": {
     "sounds": "Notification sounds",
+    "vision": {
+      "title": "Smart selection device",
+      "active": "In use: {{device}}",
+      "unavailable": "CUDA is unavailable.",
+      "restart": "Restart the studio to apply your choice.",
+      "read": "Could not read the selection device.",
+      "write": "Could not save the setting. Select a device again."
+    },
+    "estimate": {
+      "title": "Cloud cost estimate",
+      "model": "Model",
+      "count": "Images",
+      "range": "Enter 1–256 images.",
+      "unknown": "No verified price for this model.",
+      "hint": "Local catalogue rates for text-to-image at default settings. No request or payment is made.",
+      "missing": "This profile has no local cloud catalogue. An API key alone does not provide rates.",
+      "empty": "The catalogue has no text-to-image models.",
+      "failed": "Could not read local prices."
+    },
     "engineTab": "Engine",
     "redownload": "Re-download",
     "browseFolder": "Import from folder",
@@ -2390,6 +2416,9 @@
     "reset": "Reset",
     "smart": "Magic wand",
     "frame": "Outpaint frame",
+    "pointBox": "Click or drag a box",
+    "addPoint": "Add a point · Shift",
+    "excludePoint": "Exclude a point · Alt",
     "smartHint": "Click an object or drag a box. Shift adds a point; Alt excludes a point.",
     "checkingSource": "Checking the canvas against the source…",
     "findWords": "Find objects by words",
@@ -2414,6 +2443,8 @@
     "resultPreview": "Result preview",
     "accept": "Accept as layer",
     "acceptHidden": "Accept as hidden layer",
+    "opacity": "Opacity",
+    "referenceOnly": "This model has no mask input. It receives the marked crop; the studio applies the mask to the result.",
     "chooseWhole": "Use whole image",
     "toLibrary": "Open in Library",
     "discard": "Discard",
@@ -2464,7 +2495,7 @@
       "modelUnavailable": "This model is unavailable.",
       "unsupported": "This model does not support the operation.",
       "frameInvalid": "Set a frame that fits the model’s size grid and limits.",
-      "noRemoval": "Checked removal is not available. Choose another operation.",
+      "noRemoval": "Install a point selection model to verify object removal.",
       "needPrompt": "Enter a prompt for this operation.",
       "sourceMissing": "Open a library work as the source.",
       "areaLimit": "Reduce the redraw band to 256 pixels or less.",
@@ -2499,6 +2530,7 @@
     },
     "step": {
       "native_mask": "Native mask",
+      "reference_only": "Single reference",
       "marked_reference": "Marked reference",
       "img2img": "Img2img over selection"
     },
@@ -2631,6 +2663,7 @@
     "returnToPreview": "Return to preview",
     "filterCompositing": "Change opacity and blending on the parent layer.",
     "title": "Canvas",
+    "panelSize": "Reset size · Arrow keys to resize",
     "toolOptions": "Tool settings",
     "tabs": {
       "label": "Open documents",
@@ -2734,6 +2767,9 @@
       "brush": "Brush",
       "eraser": "Eraser",
       "eyedropper": "Eyedropper",
+      "heal": "Spot removal",
+      "healTip": "Brush over the detail and its edges",
+      "healHint": "Use a smaller stroke and leave some visible background around it. For large objects, choose Remove.",
       "sampleTransparent": "This pixel is transparent. Choose a visible pixel.",
       "sampleRgb": "RGB({{red}}, {{green}}, {{blue}})",
       "sampleUnavailable": "No color could be sampled here. Try a visible pixel on the canvas.",
@@ -2755,6 +2791,9 @@
     },
     "untitled": "Canvas",
     "cutout": {
+      "dragScale": "Drag to resize the selection on a new layer. Arrow keys: 10% steps.",
+      "recolour": "Recolor",
+      "recolourHint": "Apply the foreground color to the selection on a new layer, preserving light, shadows and texture",
       "action": "Cut out to layer",
       "fillAction": "Cut and fill",
       "layerName": "Cutout",
@@ -4593,6 +4632,8 @@
       "weapons_and_military": "Weapons and military",
       "celebrity": "Celebrity"
     },
+    "settingsFailed": "Check the analysis settings and selected preset, then try again.",
+    "labelsInvalid": "Use unique IDs (A–Z, 0–9, . _ -, up to 64 characters), prompts of 1–240 bytes and thresholds from 0 to 1.",
     "checksTitle": "Checks",
     "checks": {
       "levels": "Rating levels",
@@ -4615,7 +4656,7 @@
     "limits": "Limits",
     "maxTags": "Tags per picture",
     "maxBoxes": "Boxes per picture",
-    "limitsHint": "The preset defaults are 24 and 32.",
+    "limitsHint": "Each limit accepts 0–1,000.",
     "detectMissing": "Detect works without a report",
     "detectQueued": "Queued: {{queued}}, still waiting: {{remaining}}",
     "rescanAll": "Rescan all works",
@@ -4632,6 +4673,9 @@
     "removeLabelSet": "Remove label set",
     "labelId": "Label id",
     "labelPrompt": "Text prompt",
+    "manualAlternatives": "Alternatives: up to 8, one per line.",
+    "alternativePrompts": "Alternatives: up to 8, one per line. Changing the main prompt clears them.",
+    "resetLabels": "Discard edits",
     "thresholdShort": "Threshold",
     "removeLabel": "Remove label",
     "addLabel": "Add label",
@@ -4643,6 +4687,13 @@
   "editor": {
     "title": "Editor",
     "back": "Back to studio",
+    "exportCopy": "Download PNG",
+    "unsaved": "Closing the editor discards your changes. Cancel and download a PNG to keep a copy. To preserve layers use the miniPaint File menu.",
+    "discard": "Leave editor",
+    "exportError": "Could not download PNG: {{detail}}",
+    "updateAvailable": "miniPaint {{version}} is available.",
+    "update": "Update editor",
+    "keepVersion": "Use {{version}}",
     "layerName": "Picture",
     "problem": "Could not open the picture in the editor: {{detail}}",
     "notReady": "The editor did not start",

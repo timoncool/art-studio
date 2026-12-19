@@ -32,7 +32,8 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
   const setError = useVoiceStore((s) => s.setError);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
   const [device, setDevice] = useState<string>(loadSavedDevice);
   const rootRef = useRef<HTMLSpanElement | null>(null);
   const pollRef = useRef<number | null>(null);
@@ -66,17 +67,15 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
 
   const chooseDevice = (next: string) => {
     setDevice(next);
-    setPickerOpen(false);
     try {
       window.localStorage.setItem(MIC_KEY, next);
-    } catch {
-      // ignore storage errors
+    } catch (error) {
+      setError(error);
     }
   };
 
   const handleClick = async () => {
     setError(null);
-    setPickerOpen(false);
     if (recording) {
       setTranscribing(true);
       try {
@@ -88,7 +87,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
         setError(e);
       } finally {
         setTranscribing(false);
-        void refresh();
+        await refresh();
       }
       return;
     }
@@ -110,7 +109,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
     const picked = cur.devices.includes(device) ? device : cur.devices[0];
     try {
       await voiceApi.start(picked);
-      void refresh();
+      await refresh();
     } catch (e) {
       setError(e);
     }
@@ -120,8 +119,10 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
     setError(null);
     try {
       await voiceApi.cancel();
+    } catch (e) {
+      setError(e);
     } finally {
-      void refresh();
+      await refresh();
     }
   };
 
@@ -145,7 +146,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
     } catch (e) {
       setError(e);
     } finally {
-      void refresh();
+      await refresh();
     }
   };
 
@@ -154,31 +155,30 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
     void refresh();
   };
 
-  const openPicker = async () => {
-    if (pickerOpen) {
-      setPickerOpen(false);
-      return;
+  const run = async (action: () => Promise<void>) => {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      await action();
+    } finally {
+      pending.current = false;
+      setBusy(false);
     }
-    await refresh();
-    setPickerOpen(true);
   };
 
-  useEscapeLayer(() => {
-    setDownloadOpen(false);
-    setPickerOpen(false);
-  }, downloadOpen || pickerOpen);
+  useEscapeLayer(() => setDownloadOpen(false), downloadOpen);
 
   useEffect(() => {
-    if (!downloadOpen && !pickerOpen) return;
+    if (!downloadOpen) return;
     const onDown = (e: PointerEvent) => {
       if (rootRef.current && e.target instanceof Node && !rootRef.current.contains(e.target)) {
         setDownloadOpen(false);
-        setPickerOpen(false);
       }
     };
     window.addEventListener("pointerdown", onDown);
     return () => window.removeEventListener("pointerdown", onDown);
-  }, [downloadOpen, pickerOpen]);
+  }, [downloadOpen]);
 
   const levelPct = Math.min(100, Math.round((status?.level ?? 0) * 180));
   const currentPack = selectedPack(status ?? null);
@@ -191,13 +191,13 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
 
   return (
     <span ref={rootRef} className="relative inline-flex items-center gap-1">
-      {recording ? (
+      {recording && !transcribing ? (
         <span className="cr-mic-live" role="group" aria-label={t("voice.stopHint")}>
           <Tip text={t("voice.stopHint")}>
             <button
               type="button"
-              className="cr-mic-stop"
-              onClick={() => void handleClick()}
+              className="cr-mic-stop" disabled={busy || transcribing}
+              onClick={() => void run(handleClick)}
               aria-label={t("voice.stop")}
             >
               <span className="cr-mic-dot" aria-hidden="true" />
@@ -213,7 +213,8 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
             <button
               type="button"
               className="cr-icon"
-              onClick={() => void handleCancel()}
+              disabled={busy || transcribing}
+              onClick={() => void run(handleCancel)}
               aria-label={t("voice.cancel")}
             >
               <X size={15} aria-hidden="true" />
@@ -226,96 +227,33 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
             <button
               type="button"
               className="cr-icon"
-              disabled={transcribing}
-              onClick={() => void handleClick()}
+              disabled={busy || transcribing}
+              onClick={() => void run(handleClick)}
               aria-label={t("voice.dictate")}
             >
-              {transcribing ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+              {transcribing ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
             </button>
           </Tip>
           {devices.length > 1 && (
-            <Tip text={activeDevice || t("voice.dictate")}>
-              <button
-                type="button"
-                className="cr-icon"
-                disabled={transcribing}
-                onClick={() => void openPicker()}
-                aria-label={activeDevice ? `${t("voice.dictate")}: ${activeDevice}` : t("voice.dictateHint")}
-                aria-expanded={pickerOpen}
-              >
-                <ChevronDown size={14} aria-hidden="true" />
-              </button>
-            </Tip>
+            <label className="cr-icon relative focus-within:outline-2 focus-within:outline-[var(--color-accent)]" title={activeDevice}>
+              <ChevronDown size={14} aria-hidden="true" />
+              <select className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                disabled={busy || transcribing}
+                aria-label={t("voice.dictateHint")}
+                value={activeDevice}
+                onChange={(event) => chooseDevice(event.currentTarget.value)}>
+                {devices.map((name, index) => <option key={index} value={name}>{name}</option>)}
+              </select>
+            </label>
           )}
         </>
-      )}
-
-      {pickerOpen && devices.length > 1 && (
-        <div
-          role="menu"
-          style={{
-            position: "absolute",
-            bottom: "calc(100% + 8px)",
-            left: 0,
-            zIndex: 40,
-            minWidth: 220,
-            maxWidth: 300,
-            padding: 6,
-            borderRadius: 10,
-            border: "1px solid var(--color-border)",
-            background: "var(--color-overlay)",
-            boxShadow: "0 12px 32px rgba(0,0,0,0.45)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 2,
-          }}
-        >
-          {devices.map((d) => (
-            <button
-              key={d}
-              type="button"
-              role="menuitemradio"
-              aria-checked={d === activeDevice}
-              onClick={() => chooseDevice(d)}
-              style={{
-                textAlign: "left",
-                padding: "6px 8px",
-                borderRadius: 6,
-                border: "none",
-                cursor: "pointer",
-                fontSize: 12,
-                background: d === activeDevice ? "color-mix(in oklab, var(--color-accent) 16%, transparent)" : "transparent",
-                color: d === activeDevice ? "var(--color-accent)" : "var(--color-text)",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
       )}
 
       {downloadOpen && (
         <div
           role="dialog"
           aria-label={t("voice.installTitle")}
-          style={{
-            position: "absolute",
-            bottom: "calc(100% + 8px)",
-            left: 0,
-            zIndex: 40,
-            width: 320,
-            padding: "10px 12px",
-            borderRadius: 10,
-            border: "1px solid var(--color-border)",
-            background: "var(--color-overlay)",
-            boxShadow: "0 12px 32px rgba(0,0,0,0.45)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-          }}
+          className="absolute bottom-[calc(100%+8px)] left-0 z-40 flex max-h-[70vh] w-80 max-w-[calc(100vw-6rem)] flex-col gap-2 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-overlay)] px-3 py-2.5 shadow-[var(--panel-shadow)] [overflow-wrap:anywhere]"
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <strong style={{ fontSize: 12 }}>{t("voice.installTitle")}</strong>
@@ -326,8 +264,9 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
           {download ? (
             <VoiceDownloadProgress
               download={download}
-              onPause={download.error ? undefined : () => void pauseDownload()}
-              onResume={() => void startDownload(download.pack)}
+              busy={busy}
+              onPause={download.error ? undefined : () => void run(pauseDownload)}
+              onResume={() => void run(() => startDownload(download.pack))}
             />
           ) : status?.asr_installed ? (
             <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
@@ -354,7 +293,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
             </div>
           ) : installing ? (
             <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
-              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" />
               <span>{t("voice.installing", { pct: status?.install_pct ?? 0 })}</span>
             </div>
           ) : (
@@ -371,7 +310,8 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
                 type="button"
                 className="cr-chip"
                 style={{ background: "var(--color-accent-fill)", color: "var(--color-on-accent)", borderColor: "transparent", justifyContent: "center" }}
-                onClick={() => void startDownload(status?.selected_pack ?? "")}
+                disabled={busy || !fits}
+                onClick={() => void run(() => startDownload(status?.selected_pack ?? ""))}
               >
                 <Download size={14} aria-hidden="true" />
                 <span>{t("voice.installAction")}</span>
@@ -396,8 +336,8 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
             path: status.models_dir,
           })}${fits ? "" : ` ${t("voice.noSpace")}`}`}
           confirmLabel={t("voice.installAction")}
-          disabled={!fits}
-          onConfirm={() => startDownload(status.selected_pack)}
+          disabled={!fits || busy}
+          onConfirm={() => run(() => startDownload(status.selected_pack))}
           onCancel={() => setConfirmOpen(false)}
         />
       )}

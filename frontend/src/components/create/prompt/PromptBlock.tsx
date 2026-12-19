@@ -110,7 +110,7 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   const closeEye = () => setEyeOpen(false);
   const closeWildcards = () => useWildcards.getState().setOpen(false);
 
-  const diceRevision = useRef(0);
+  const promptRevision = useRef(0);
   const modelId = model?.id;
   const draftSelection = useRef<{
     text: string;
@@ -136,10 +136,10 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
     };
   }, [boxRef, mode, onFieldChange, structuredActive]);
   useLayoutEffect(() => () => {
-    diceRevision.current += 1;
+    promptRevision.current += 1;
   }, [value, modelId, mode, boxRef]);
   const changePrompt = (text: string) => {
-    diceRevision.current += 1;
+    promptRevision.current += 1;
     onChange(text);
   };
   const replaceAll = (text: string) => {
@@ -171,18 +171,18 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
     boxRef.current?.focus();
   };
   const roll = async () => {
-    const revision = ++diceRevision.current;
+    const revision = ++promptRevision.current;
     setDiceError(null);
     const examples = EXAMPLES.map((id) => t(`create.examples.${id}`));
     const current = () => boxRef.current?.value ?? useCreate.getState().prompt;
     const words = (problem: unknown) => (problem instanceof EmptyPromptError ? t("create.prompt.diceEmpty") : problem instanceof Error ? problem.message : String(problem));
     try {
       const rolled = await rollWithBundled(serviceSource(art.randomPrompts, i18n.language.split("-")[0], current), bundledSource(examples, current));
-      if (revision !== diceRevision.current) return;
+      if (revision !== promptRevision.current) return;
       replaceAll(rolled.text);
       if (rolled.serviceFailure !== null) setDiceError(words(rolled.serviceFailure), true);
     } catch (problem) {
-      if (revision === diceRevision.current) setDiceError(words(problem));
+      if (revision === promptRevision.current) setDiceError(words(problem));
     }
   };
 
@@ -233,23 +233,27 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
     const source = kind === "describe" ? value : structured ? (structured.high_level_description?.trim() || captionToText(structured)) : value;
     if (kind !== "describe" && !source.trim()) return;
     setAiError(null);
+    const revision = ++promptRevision.current;
     setAiBusy(kind);
     try {
       const res = await assistantApi.action({ action: kind, text: source, image_data_url: imageDataUrl });
+      if (revision !== promptRevision.current) return;
       if (res.text.trim()) {
-        if (kind === "improve" && structured) replaceAll(JSON.stringify(cleanCaption({ ...structured, high_level_description: res.text.trim() })));
+        if (structured) replaceAll(JSON.stringify(cleanCaption({ ...structured, high_level_description: res.text.trim() })));
         else replaceAll(res.text.trim());
       }
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : String(err));
+      if (revision === promptRevision.current) setAiError(err instanceof Error ? err.message : String(err));
     } finally {
       setAiBusy(null);
     }
   };
   const onDescribeFile = (file: File | undefined) => {
     if (!file) return;
+    const revision = promptRevision.current;
     const reader = new FileReader();
     reader.onload = () => {
+      if (revision !== promptRevision.current) return;
       if (typeof reader.result === "string") void runAiAction("describe", reader.result);
     };
     reader.readAsDataURL(file);
@@ -259,8 +263,8 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   const tools = (
       <div className="pf-bar">
         {model && isIdeogramFamily(model.family) &&
-          <Zones model={model} value={value} apply={replaceAll} />}
-        {toolSlot ? (
+          <Zones model={model} value={value} apply={replaceAll} showTrigger={!structuredActive} />}
+        {!structuredActive && (toolSlot ? (
           <Tip text={t(view === "text" ? "create.prompt.viewFrame" : "create.prompt.viewText")}>
             <button type="button" className={`cr-icon${view === "frame" ? " on" : ""}`} aria-pressed={view === "frame"}
               aria-label={t(view === "text" ? "create.prompt.viewFrame" : "create.prompt.viewText")}
@@ -272,7 +276,7 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
               {t(id === "text" ? "create.prompt.viewText" : "create.prompt.viewFrame")}
             </button>
           ))}
-        </span>}
+        </span>)}
         <Tip text={t("create.prompt.styles")}>
           <button ref={stylesButton} type="button" className={`cr-icon pf-icon-count${stylesOpen || chosenCount > 0 ? " on" : ""}`} aria-label={t("create.prompt.styles")} aria-expanded={stylesOpen}
             onClick={() => (stylesOpen ? closeStyles() : useStyle.getState().open())}>

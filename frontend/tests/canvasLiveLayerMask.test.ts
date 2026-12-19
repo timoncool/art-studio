@@ -43,6 +43,7 @@ function mockBitmaps() {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
     return {
       canvas: this,
+      save: vi.fn(), restore: vi.fn(), fillRect: vi.fn(), clearRect: vi.fn(),
       createImageData: empty,
       drawImage: (image: Raster) => drawn.set(this, image),
       getImageData: (_x: number, _y: number, width: number, height: number) => {

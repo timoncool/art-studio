@@ -2,6 +2,9 @@
 //! upstream commit, installed under the data folder on demand (from a local cache first, then the network) with
 //! size and SHA-256 checked, and served to its iframe from there.
 
+mod catalogue;
+pub(crate) use catalogue::Release;
+
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -73,6 +76,8 @@ pub(crate) struct Status {
     pub(crate) version: String,
     pub(crate) bytes: u64,
     pub(crate) missing: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) update: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -148,19 +153,19 @@ fn valid_file(path: &Path, pin: &Pin) -> bool {
 
 /// The folders searched for the editor's files before the network: the app's resources, the data cache, a
 /// window build that still carries the vendored copy, and resources next to the running executable.
-fn cache_roots(root: &Path) -> Vec<PathBuf> {
+fn cache_roots(root: &Path, version: &str) -> Vec<PathBuf> {
     let mut roots = vec![
-        root.join("resources").join("editor").join("minipaint").join(VERSION),
-        root.join("resources").join("editor").join(VERSION),
+        root.join("resources").join("editor").join("minipaint").join(version),
+        root.join("resources").join("editor").join(version),
         root.join("resources").join("editor"),
-        root.join("data").join("editor-cache").join("minipaint").join(VERSION),
-        root.join("data").join("editor-cache").join(VERSION),
+        root.join("data").join("editor-cache").join("minipaint").join(version),
+        root.join("data").join("editor-cache").join(version),
         root.join("frontend").join("public").join("minipaint"),
         root.join("frontend").join("dist").join("minipaint"),
     ];
     if let Some(exe_dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
-        roots.push(exe_dir.join("resources").join("editor").join("minipaint").join(VERSION));
-        roots.push(exe_dir.join("resources").join("editor").join(VERSION));
+        roots.push(exe_dir.join("resources").join("editor").join("minipaint").join(version));
+        roots.push(exe_dir.join("resources").join("editor").join(version));
         roots.push(exe_dir.join("resources").join("editor"));
     }
     roots
@@ -176,13 +181,13 @@ fn status_in(target: &Path, version: &str, pins: &[Pin]) -> Status {
             missing.push(pin.path.to_string());
         }
     }
-    Status { installed: missing.is_empty(), version: version.to_string(), bytes, missing }
+    Status { installed: missing.is_empty(), version: version.to_string(), bytes, missing, update: None }
 }
 
 /// GET /editor/status: whether every pinned file is installed (by exact size), the bytes present and the
 /// relative paths that are still missing.
 pub(crate) fn status(root: &Path) -> Status {
-    status_in(&install_dir(root, VERSION), VERSION, PINS)
+    catalogue::available(root, crate::families::doc().minipaint.as_ref()).0
 }
 
 fn find_cached(roots: &[PathBuf], pin: &Pin) -> Option<Vec<u8>> {
@@ -209,8 +214,8 @@ fn write_editor_file(dest: &Path, body: &[u8], rel: &str) -> Result<(), EditorEr
         .map_err(|error| EditorError::new("io", t!("editor-write-failed", path = rel.to_string(), detail = error)))
 }
 
-fn download(pin: &Pin) -> Result<Vec<u8>, EditorError> {
-    let url = format!("https://raw.githubusercontent.com/viliusle/miniPaint/{COMMIT}/{}", pin.path);
+fn download(commit: &str, pin: &Pin) -> Result<Vec<u8>, EditorError> {
+    let url = format!("https://raw.githubusercontent.com/viliusle/miniPaint/{commit}/{}", pin.path);
     let failed = |detail: String| EditorError::new("download_failed", t!("editor-download-failed", url = url.clone(), detail = detail));
     let agent = crate::setup::dl_agent().map_err(|error| failed(error.detail))?;
     let response = agent.get(&url).call().map_err(|error| failed(error.to_string()))?;
@@ -234,7 +239,12 @@ fn download(pin: &Pin) -> Result<Vec<u8>, EditorError> {
 pub(crate) fn install(root: &Path, offline: bool) -> Result<Installed, EditorError> {
     static SERIAL: Mutex<()> = Mutex::new(());
     let _serial = SERIAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    install_with(root, VERSION, PINS, &cache_roots(root), offline, &download)
+    let pack = catalogue::package(crate::families::doc().minipaint.as_ref());
+    let mut cache = cache_roots(root, pack.version);
+    if pack.version != VERSION {
+        cache.push(install_dir(root, VERSION));
+    }
+    install_with(root, pack.version, &pack.pins, &cache, offline, &|pin| download(pack.commit, pin))
 }
 
 fn install_with(
@@ -341,16 +351,34 @@ pub(crate) fn mime_of(path: &Path) -> &'static str {
 /// `path_invalid` for traversal or another name outside the editor folder, and with `file_missing` for a file
 /// that is not there.
 pub(crate) fn installed_file(root: &Path, requested: &str) -> Result<InstalledFile, EditorError> {
-    let target = install_dir(root, VERSION);
-    if !status_in(&target, VERSION, PINS).installed {
+    // Relative links must keep using the same version for the lifetime of the iframe.
+    let release = crate::families::doc().minipaint.as_ref();
+    let (pack, requested) = match requested.split_once('/') {
+        Some((folder, rest)) if folder.starts_with('@') => {
+            let version = &folder[1..];
+            let pack = catalogue::package(if version == VERSION { None } else { release });
+            if version != pack.version {
+                return Err(EditorError::new("not_installed", t!("editor-not-installed")));
+            }
+            (pack, rest)
+        }
+        _ => (catalogue::available(root, release).1, requested),
+    };
+    let target = install_dir(root, pack.version);
+    if !status_in(&target, pack.version, &pack.pins).installed {
         return Err(EditorError::new("not_installed", t!("editor-not-installed")));
     }
     let rel = safe_rel(requested).ok_or_else(|| EditorError::new("path_invalid", t!("editor-path-invalid", path = requested.to_string())))?;
+    let pin = pack.pins.iter().find(|pin| pin.path == requested)
+        .ok_or_else(|| EditorError::new("file_missing", t!("editor-file-missing", path = requested.to_string())))?;
     let root_canon = target.canonicalize().map_err(|_| EditorError::new("not_installed", t!("editor-not-installed")))?;
     let candidate = target.join(rel);
     let canonical = candidate.canonicalize().map_err(|_| EditorError::new("file_missing", t!("editor-file-missing", path = requested.to_string())))?;
     if !canonical.starts_with(&root_canon) || !canonical.is_file() {
         return Err(EditorError::new("path_invalid", t!("editor-path-invalid", path = requested.to_string())));
+    }
+    if pack.version != VERSION && !valid_file(&canonical, pin) {
+        return Err(EditorError::new("not_installed", t!("editor-not-installed")));
     }
     let mime = mime_of(&canonical);
     Ok(InstalledFile { path: canonical, mime })
@@ -473,6 +501,8 @@ mod tests {
             std::fs::File::create(&path).unwrap().set_len(pin.bytes).unwrap();
         }
         assert_eq!(installed_file(root.path(), "index.html").unwrap().mime, "text/html; charset=utf-8");
+        assert_eq!(installed_file(root.path(), &format!("@{VERSION}/index.html")).unwrap().mime, "text/html; charset=utf-8");
+        assert_eq!(installed_file(root.path(), "@9.9.9/index.html").err().unwrap().code, "not_installed");
         assert_eq!(installed_file(root.path(), "../out.log").err().unwrap().code, "path_invalid");
         assert_eq!(installed_file(root.path(), "not-there.txt").err().unwrap().code, "file_missing");
     }

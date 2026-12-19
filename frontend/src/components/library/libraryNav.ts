@@ -1,8 +1,10 @@
 import { create } from "zustand";
 import { useStore } from "../../store";
 import { useLibrarySearch } from "./librarySearch";
+import { DEFAULTS, type SearchFilters } from "../create/search/worksQuery";
 
 type Nav = {
+  filterRevision: number;
   /** The work another screen asked the Library to open; the Library takes it once. */
   request: string | null;
   ask: (work: string) => void;
@@ -10,6 +12,7 @@ type Nav = {
 };
 
 export const useLibraryNav = create<Nav>((set, get) => ({
+  filterRevision: 0,
   request: null,
   ask: (work) => set({ request: work }),
   take: () => {
@@ -25,9 +28,12 @@ export function showInLibrary(work: string): void {
   useStore.getState().setSection("library");
 }
 
-/** Applies a detector filter to the Library and closes the open viewer. */
-export function filterByDetector(patch: { detectorLevel?: 0 | 1 | 2 | 3; detectorCategory?: string; metricTag?: string }): void {
-  useLibrarySearch.getState().setFilters(patch);
+type WorkFilter = Partial<Pick<SearchFilters, "models" | "metricTag" | "promptTag" | "detectorLevel" | "detectorCategory">>;
+
+/** A fact is a destination, not another constraint on an unrelated previous search. */
+export function showMatchingWorks(patch: WorkFilter): void {
+  const search = useLibrarySearch.getState();
+  search.applyState({ ...DEFAULTS, scope: search.state.scope, ...patch });
+  useLibraryNav.setState(({ filterRevision }) => ({ request: null, filterRevision: filterRevision + 1 }));
   useStore.getState().setSection("library");
-  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 }

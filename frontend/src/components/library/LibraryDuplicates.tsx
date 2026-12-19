@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { art, type WorksQuery } from "../../lib/art";
 import { serializePromptGroupsQuery } from "./promptGroupsClient";
 
-type DuplicateGroup = { project: string | null; digest: string; work_ids: string[] };
+type DuplicateGroup = { project: string | null; digest: string; work_ids: string[]; protected_ids?: string[] };
 type DuplicatePage = { groups: DuplicateGroup[]; next_cursor: string | null };
 
 type Props = {
@@ -20,6 +20,7 @@ type Props = {
     retry: string;
     loadMore: string;
     thumbnail: (index: number, count: number) => string;
+    keep?: string;
     copies?: (count: number) => string;
     deleteExtras?: (count: number) => string;
     deleteAllExtras?: (count: number) => string;
@@ -35,6 +36,13 @@ type Results = {
 
 const initialResults: Results = { groups: [], cursor: null, phase: "loading", triggered: false };
 const groupKey = ({ project, digest }: DuplicateGroup) => JSON.stringify([project, digest]);
+function proposedCopies(group: DuplicateGroup, hidden: Set<string>) {
+  const ids = group.work_ids.filter((id) => !hidden.has(id));
+  const retained = new Set(group.protected_ids?.filter((id) => !hidden.has(id)));
+  if (!retained.size && ids.length) retained.add(ids[0]);
+  return { ids, retained, extras: ids.filter((id) => !retained.has(id)) };
+}
+
 const tileStyle = { "--lb-tile-size": "96px" } as CSSProperties;
 
 export default function LibraryDuplicates(props: Props) {
@@ -103,13 +111,13 @@ function DuplicateResults({ query, onOpen, load, labels, hidden = [], onDelete }
     const index = focusIndex.current;
     if (index === null) return;
     focusIndex.current = null;
-    const target = index < 0 ? empty.current : list.current?.children[index]?.querySelector("button");
+    const target = index < 0 ? empty.current : list.current?.children[index]?.querySelector<HTMLButtonElement>("button[data-work-id]");
     target?.focus();
   }, [results]);
 
   const pending = results.phase === "loading";
   const failed = results.phase === "failed";
-  const extras = results.groups.flatMap((group) => group.work_ids.filter((id) => !hiddenSet.has(id)).slice(1));
+  const extras = results.groups.flatMap((group) => proposedCopies(group, hiddenSet).extras);
 
   return <div className="grid min-w-0 gap-3">
     {onDelete && labels.deleteAllExtras && extras.length > 0 && <button type="button"
@@ -142,7 +150,7 @@ function DuplicateGroupRow({ group, onOpen, labels, hidden, onDelete }: Pick<Pro
   group: DuplicateGroup;
   hidden: Set<string>;
 }) {
-  const ids = group.work_ids.filter((id) => !hidden.has(id));
+  const { ids, retained, extras } = proposedCopies(group, hidden);
   const [visible, setVisible] = useState(thumbnailsPerReveal);
   const gridId = useId();
   const grid = useRef<HTMLUListElement>(null);
@@ -158,7 +166,6 @@ function DuplicateGroupRow({ group, onOpen, labels, hidden, onDelete }: Pick<Pro
   }, [visible]);
 
   if (ids.length === 0) return null;
-  const extras = ids.slice(1);
 
   return <li className="border-b border-border pb-3">
     {(labels.copies || (onDelete && labels.deleteExtras)) && <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
@@ -171,9 +178,12 @@ function DuplicateGroupRow({ group, onOpen, labels, hidden, onDelete }: Pick<Pro
     <ul id={gridId} ref={grid} className="lb-grid" style={tileStyle}>
       {ids.slice(0, visible).map((id, index) => (
         <li className="lb-cell" key={id}>
-          <button type="button" className="lb-tile" data-work-id={id} aria-label={labels.thumbnail(index + 1, ids.length)}
+          <button type="button" className="lb-tile" data-work-id={id} aria-label={retained.has(id) && labels.keep && ids.length > 1
+            ? `${labels.thumbnail(index + 1, ids.length)} · ${labels.keep}`
+            : labels.thumbnail(index + 1, ids.length)}
             onClick={() => onOpen(id)}>
             <img src={art.thumbUrl(id, 192)} alt="" loading="lazy" width={96} height={96} />
+            {retained.has(id) && labels.keep && ids.length > 1 && <span className="lb-keep">{labels.keep}</span>}
           </button>
         </li>
       ))}

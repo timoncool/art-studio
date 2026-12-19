@@ -189,14 +189,32 @@ impl PresetStore {
     }
 
     pub fn load(&self, id: &str) -> Result<Preset, String> {
+        self.load_version(id, "")
+    }
+
+    /// Read a verified previous revision without replacing unrelated files on disk.
+    pub fn load_previous(&self, id: &str) -> Result<Preset, String> {
+        self.load_version(id, ".previous")
+    }
+
+    fn load_version(&self, id: &str, suffix: &str) -> Result<Preset, String> {
         let index: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(self.dir.join("index.json")).map_err(|e| e.to_string())?
+            &std::fs::read(self.dir.join(format!("index.json{suffix}"))).map_err(|e| e.to_string())?
         ).map_err(|e| e.to_string())?;
         let entries = index["presets"].as_array().ok_or("presets index is invalid")?;
         let entry = entries.iter().find(|e| e["id"].as_str() == Some(id)).ok_or("preset not found")?;
         let file = entry["file"].as_str().ok_or("preset file is missing")?;
         let expected = entry["sha256"].as_str().ok_or("preset sha256 is missing")?;
-        let bytes = std::fs::read(self.dir.join(file)).map_err(|e| e.to_string())?;
+        if file.is_empty() || file.contains(['/', '\\', ':']) || !file.ends_with(".json") {
+            return Err("invalid signed preset filename".into());
+        }
+        let path = self.dir.join(format!("{file}{suffix}"));
+        let bytes = if !suffix.is_empty() && !path.exists() {
+            // Unchanged pack members have no backup; the old index hash must still match.
+            std::fs::read(self.dir.join(file))
+        } else {
+            std::fs::read(path)
+        }.map_err(|e| e.to_string())?;
         verify_sha256(&bytes, expected)?;
         Preset::parse(std::str::from_utf8(&bytes).map_err(|e| e.to_string())?)
     }
@@ -227,6 +245,7 @@ impl PresetStore {
             return Err("preset id does not match".into());
         }
         let text = serde_json::to_vec_pretty(preset).map_err(|e| e.to_string())?;
+        Preset::parse(std::str::from_utf8(&text).map_err(|e| e.to_string())?)?;
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         let file = format!("{id}.json");
         let path = self.dir.join(&file);
@@ -325,7 +344,11 @@ mod store_tests {
         store.install("rich.json", v1, &sha1).unwrap();
         store.install("rich.json", v2, &sha2).unwrap();
         let index = |sha: &str| std::fs::write(dir.join("index.json"), format!(r#"{{"presets":[{{"id":"rich","file":"rich.json","sha256":"{sha}"}}]}}"#)).unwrap();
+        index(&sha1);
+        std::fs::copy(dir.join("index.json"), dir.join("index.json.previous")).unwrap();
         index(&sha2);
+        assert_eq!(store.load_previous("rich").unwrap().tag_threshold_scale, 0.5);
+        assert!(store.load_previous("unknown").is_err());
         assert_eq!(store.load("rich").unwrap().tag_threshold_scale, 0.25);
         store.rollback("rich.json").unwrap();
         index(&sha1);

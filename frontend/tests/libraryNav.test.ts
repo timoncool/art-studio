@@ -87,6 +87,19 @@ describe("showing a work in the Library", () => {
 });
 
 describe("viewing work through gallery updates", () => {
+  it("builds folders from the same filtered library and continues the same result pages", async () => {
+    const pages = vi.spyOn(art, "works")
+      .mockResolvedValueOnce(searchPage([work("alpha", 2)], 2))
+      .mockResolvedValueOnce(searchPage([work("beta", 1)]));
+    await mount();
+    await click(action(en.library.folders.tab));
+    expect(host.querySelectorAll(".lb-folder-card")).toHaveLength(1);
+    expect(pages).toHaveBeenCalledTimes(1);
+    await click(action(en.create.search.showMore));
+    expect(host.querySelectorAll(".lb-folder-card")).toHaveLength(2);
+    expect(pages).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps a picture from a later page open and loaded tiles available during a failed refresh", async () => {
     const a = work("a", 2);
     const b = work("b", 1);

@@ -228,18 +228,25 @@ fn encoding_is_single_flight_per_key_and_bounded_by_bytes() {
         assert!(Arc::ptr_eq(&first.join().unwrap(), &second.join().unwrap()));
     });
     assert_eq!(calls.load(Relaxed), 1);
+    let half = cache::MAX_ENCODING_BYTES / (2 * size_of::<f32>());
     let large = || Embedding {
-        source_size: (MAX_SIDE, MAX_SIDE), width: MAX_SIDE, height: MAX_SIDE, values: vec![0.0; MAX_PIXELS].into_boxed_slice(),
+        source_size: (1, 1), width: half as u32, height: 1, values: vec![0.0; half].into_boxed_slice(),
     };
     let failure = blake3::hash(b"failure");
     assert_eq!(cache.get(failure, || Err(VisionError::failed("injected"))).err().unwrap().code, "vision_failed");
     assert!(cache.get(failure, || Ok(entry())).is_ok());
-    cache.get(blake3::hash(b"full"), || Ok(large())).unwrap();
+    let first_half = blake3::hash(b"first half");
+    let second_half = blake3::hash(b"second half");
+    cache.get(first_half, || Ok(large())).unwrap();
+    cache.get(key, || panic!("one half still leaves room for small entries")).unwrap();
+    cache.get(first_half, || panic!("the first half must remain cached")).unwrap();
+    cache.get(second_half, || Ok(large())).unwrap();
+    cache.get(first_half, || panic!("both halves fit the byte limit exactly")).unwrap();
     cache.get(key, || {
         calls.fetch_add(1, Relaxed);
         Ok(entry())
     }).unwrap();
-    assert_eq!(calls.load(Relaxed), 2, "64 MiB evicts all earlier entries");
+    assert_eq!(calls.load(Relaxed), 2, "filling the byte budget evicts all earlier entries");
 }
 
 #[test]
@@ -680,6 +687,74 @@ fn edgetam_selection_picks_the_best_candidate_and_applies_sigmoid() {
 
 #[test]
 #[ignore = "needs EdgeTAM graphs via ART_VISION_TEST_MODELS and ORT_DYLIB_PATH"]
+fn benchmark_interactive_selection() {
+    let models = std::path::PathBuf::from(std::env::var_os("ART_VISION_TEST_MODELS").expect("model directory"));
+    let cuda = std::env::var_os("ART_VISION_TEST_CUDA").is_some_and(|v| v == "1");
+    let mut approved = if std::env::var_os("ART_VISION_INSTALLED").is_some() {
+        edge::vetted_on(&models, cuda).expect("installed selection graphs")
+    } else {
+        vetted(&models).expect("EdgeTAM graphs")
+    };
+    if let Some(path) = std::env::var_os("ART_VISION_COMPARE") {
+        let path = std::path::PathBuf::from(path);
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let mut matched = false;
+        for (model, index, file, length, digest, data, size, data_hash) in [
+            ("EdgeTAM-ONNX", 1, "prompt_encoder_mask_decoder.onnx", 213114, "d3668299ec3edf70fbb139ec642b54bf3d4be453fd1b688a6b5938e0856fe546", "prompt_encoder_mask_decoder.onnx_data", 20958208, "dfa2125e30d08d388732f20c18fb63ab0f0f590cd270eb307f0c2b65919d1be8"),
+            ("sam2.1-hiera-tiny-ONNX", 0, "vision_encoder.onnx", 354238, "4f30aacd3aaefbca81a0b7fe4c1fc96345570ea0a6f80ced599493d1b3be2e8c", "vision_encoder.onnx_data", 134084864, "e83df9866a5afe68ea7f0f721f18f65137fc3acbf0da1c74e946d363e09c69cc"),
+            ("sam2.1-hiera-tiny-ONNX", 1, "prompt_encoder_mask_decoder.onnx", 213114, "874414704c5d686db7d206a35f6e15d26563d50c8c4468fccc6739bd7e491dcf", "prompt_encoder_mask_decoder.onnx_data", 20958208, "e9874d900dd4134ed60eab1e97910327c2419e0b2954485d8fd6e7f1a1470f47"),
+            ("sam2.1-hiera-large-ONNX", 0, "vision_encoder.onnx", 1350487, "ad3a8161c6bd6d8beea811300c60e20d626035feaa3c19622ace27b22e25bec8", "vision_encoder.onnx_data", 888587456, "88c501a65b6aaeac99b65a275f3f559727404283930d107d499fda8714ba7e5a"),
+            ("sam2.1-hiera-large-ONNX", 1, "prompt_encoder_mask_decoder.onnx", 213114, "a21b3b09f6e5f5838d630d92a150914ca58f8f58b603b8f53fc32b03da982203", "prompt_encoder_mask_decoder.onnx_data", 20958208, "bfdcd4f7ee04298a82fe1aaf1bd7b8edf544d36901e1a886f01892fb915bd63c"),
+        ] {
+            if name != model { continue; }
+            let graph = &mut approved.graphs[index];
+            graph.path = path.join("onnx").join(file);
+            graph.byte_len = length;
+            graph.sha256 = edge::sha256(digest);
+            graph.data = vec![DataFile { name: data, byte_len: size, sha256: edge::sha256(data_hash) }];
+            matched = true;
+        }
+        assert!(matched, "unknown comparison graph");
+    }
+    let backend = approved.bind_on(cuda);
+    println!("selection backend: {}", backend.identity());
+    let cases = std::env::var("ART_VISION_CASES").expect("JSON list of image, x, y, left, top, right, bottom in thousandths");
+    let cases: Vec<(String, u32, u32, u32, u32, u32, u32)> = serde_json::from_str(&cases).unwrap();
+    let out = std::env::var_os("ART_VISION_BENCH_OUTPUT").map(std::path::PathBuf::from);
+    for (index, (file, x, y, left, top, right, bottom)) in cases.iter().enumerate() {
+        let rgb = image::open(file).unwrap().into_rgb8();
+        let (width, height) = rgb.dimensions();
+        let pixels = Pixels { width, height, channels: 3, data: rgb.into_raw() };
+        let start = std::time::Instant::now();
+        let embedding = backend.encode(&pixels).unwrap();
+        let encoded = start.elapsed();
+        let area = BoxPrompt { x: left * width / 1000, y: top * height / 1000,
+            width: (right - left) * width / 1000, height: (bottom - top) * height / 1000 };
+        let mut samples = Vec::new();
+        for step in 0..=10 {
+            let point = Point { x: (x + step) * width / 1000, y: y * height / 1000, label: PointLabel::Positive };
+            let started = std::time::Instant::now();
+            let selected = if step == 10 { backend.select(&embedding, &[], Some(area.clone())) }
+                else { backend.select(&embedding, &[point], None) }.unwrap();
+            samples.push(started.elapsed());
+            if !matches!(step, 0 | 9 | 10) { continue; }
+            let grid = &selected[0].0;
+            let bounds = mask_bounds(grid, (width, height));
+            println!("case={index} step={step} bounds={bounds:?}");
+            if let Some(dir) = &out {
+                let mask = image::GrayImage::from_fn(grid.width, grid.height, |x,y| {
+                    image::Luma([if grid.values[(y * grid.width + x) as usize] >= 0.5 {255} else {0}])
+                });
+                mask.save(dir.join(format!("mask-{cuda}-{index}-{step}.png"))).unwrap();
+            }
+        }
+        samples[1..10].sort();
+        println!("cuda={cuda} case={index} encode={encoded:?} first_point={:?} point_median={:?} box={:?}", samples[0], samples[5], samples[10]);
+    }
+}
+
+#[test]
+#[ignore = "needs EdgeTAM graphs via ART_VISION_TEST_MODELS and ORT_DYLIB_PATH"]
 fn the_live_edgetam_backend_selects_an_object() {
     use std::path::PathBuf;
 
@@ -776,7 +851,7 @@ fn sam3_vetted_requires_installed_graphs_and_exposes_text_only() {
     ] {
         std::fs::write(edge.join(name), bytes).unwrap();
     }
-    let combined = Vision::load(&models);
+    let combined = Vision::load_on(&models, false);
     assert_eq!(combined.status().backend, EngineMode::Onnx);
     assert_eq!(
         serde_json::to_value(combined.status()).unwrap(),
@@ -995,7 +1070,8 @@ fn the_live_sam3_backend_selects_an_object_by_text() {
     if image_given {
         assert!(!masks.is_empty(), "the named object must be found in the test image");
     }
-    let vision = Vision::load(&models);
+    let cuda = std::env::var_os("ART_VISION_TEST_CUDA").is_some_and(|value| value == "1");
+    let vision = Vision::load_on(&models, cuda);
     assert_eq!(vision.status().backend, EngineMode::Onnx);
     assert!(vision.status().capabilities.text);
     let edge_installed = edge::vetted(&models).is_some();
@@ -1005,7 +1081,9 @@ fn the_live_sam3_backend_selects_an_object_by_text() {
     let mut work = new_work("live sam3", 0);
     work.image = pixels.clone();
     let work_id = library.add(work).unwrap().id;
+    let started = std::time::Instant::now();
     let selection = vision.text(&library, &work_id, &text).unwrap();
+    let first = started.elapsed();
     assert_eq!((selection.width, selection.height), (pixels.width, pixels.height));
     assert_eq!(selection.masks.len(), masks.len());
     for instance in &selection.masks {
@@ -1019,6 +1097,11 @@ fn the_live_sam3_backend_selects_an_object_by_text() {
         assert_eq!((points.width, points.height), (pixels.width, pixels.height));
         println!("[OK] live combined vision points: {} masks", points.masks.len());
     }
+    let started = std::time::Instant::now();
+    let repeated = vision.text(&library, &work_id, &text).unwrap();
+    let repeat = started.elapsed();
+    assert_eq!(repeated.union_input_id, selection.union_input_id);
+    println!("[OK] live SAM 3 cuda={cuda} selection including mask storage: first {first:?}, repeat {repeat:?}");
     let point = Point { x: 0, y: 0, label: PointLabel::Positive };
     assert_eq!(backend.select(&embedding, &[point], None).err().unwrap().code, "vision_unavailable");
     assert_eq!(backend.foreground(&pixels, BackgroundMode::Fast).err().unwrap().code, "vision_unavailable");
@@ -1051,4 +1134,20 @@ fn mask_bounds(grid: &Grid, source: (u32, u32)) -> Option<BoxPrompt> {
             height: scale_y(bottom).saturating_sub(scale_y(top)),
         }
     })
+}
+
+#[test]
+fn tiny_requires_cuda_and_a_complete_pair_of_graphs() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("aux/vision/sam2.1-hiera-tiny-ONNX");
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["vision_encoder.onnx", "vision_encoder.onnx_data", "prompt_encoder_mask_decoder.onnx"] {
+        std::fs::write(dir.join(name), []).unwrap();
+    }
+    assert!(edge::vetted_on(root.path(), true).is_none());
+    std::fs::write(dir.join("prompt_encoder_mask_decoder.onnx_data"), []).unwrap();
+    assert!(edge::vetted_on(root.path(), false).is_none());
+    let chosen = edge::vetted_on(root.path(), true).unwrap();
+    assert_eq!(chosen.graphs.len(), 2);
+    assert!(chosen.graphs.iter().all(|g| g.path.starts_with(&dir) && g.data.len() == 1));
 }

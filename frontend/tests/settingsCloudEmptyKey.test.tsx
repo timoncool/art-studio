@@ -19,6 +19,7 @@ it("refuses to check an empty OpenRouter key and only reads local settings on op
   const i18n = createInstance();
   await i18n.init({ lng: "en", resources: { en: { translation: en } } });
   const settingsUrl = `${BASE}/engine/openrouter/settings`;
+  const estimatesUrl = `${BASE}/cloud/estimates`;
   const settings: OpenRouterSettings = {
     configured: false,
     source: null,
@@ -26,6 +27,9 @@ it("refuses to check an empty OpenRouter key and only reads local settings on op
   };
   const fetchRequest = vi.fn(async (input: string, init?: RequestInit) => {
     const request = new Request(new URL(input, location.href), init);
+    if (request.url === new URL(estimatesUrl, location.href).href && request.method === "GET") {
+      return Response.json({ catalog_available: false, estimates: [] });
+    }
     if (request.url !== new URL(settingsUrl, location.href).href || request.method !== "GET") {
       throw new Error(`Unexpected request: ${request.method} ${request.url}`);
     }
@@ -61,13 +65,17 @@ it("refuses to check an empty OpenRouter key and only reads local settings on op
     if (!check) throw new Error("Missing key check button");
     expect(check.disabled).toBe(true);
     await act(async () => check.click());
-    expect(fetchRequest.mock.calls).toEqual([[settingsUrl, { headers: expect.any(Headers) }]]);
+    expect(dialog.textContent).toContain(en.settings.estimate.missing);
+    expect(fetchRequest.mock.calls).toEqual([
+      [settingsUrl, { headers: expect.any(Headers) }],
+      [estimatesUrl, { headers: expect.any(Headers) }],
+    ]);
 
     const done = Array.from(dialog.querySelectorAll("button")).find((button) => button.textContent === en.prefs.done);
     if (!done) throw new Error("Missing settings Done button");
     await act(async () => done.click());
     expect(host.querySelector('[role="dialog"]')).toBeNull();
-    expect(fetchRequest).toHaveBeenCalledTimes(1);
+    expect(fetchRequest).toHaveBeenCalledTimes(2);
   } finally {
     act(() => root.unmount());
     host.remove();

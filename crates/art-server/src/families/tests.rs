@@ -626,7 +626,10 @@ fn compatibility_has_three_honest_states() {
         fn lora(&self, _: &str) -> bool { false }
         fn upscale(&self) -> bool { true }
     }
-    assert_eq!((of_file(&doc, "4x.pth", Kind::Upscaler, None, &Upscaling).state, of_file(&doc, "4x.pth", Kind::Upscaler, None, &Upscaling).reason), (State::Works, "works"));
+    let supported = of_file(&doc, "4x.pth", Kind::Upscaler, None, &Upscaling);
+    assert_eq!((supported.state, supported.reason), (State::Works, "works"));
+    let unsupported = of_file(&doc, "4x.ONNX", Kind::Upscaler, None, &Upscaling);
+    assert_eq!((unsupported.state, unsupported.reason), (State::NotSupported, "format"));
     let family = |id: &str| {
         let compat = of_family(doc.family(id).unwrap(), &runs);
         (compat.state, compat.reason)

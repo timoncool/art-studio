@@ -107,6 +107,18 @@ describe("Library duplicate groups", () => {
     expect(load.mock.calls[2][2].aborted).toBe(true);
   });
 
+  it("focuses the first retained picture rather than a destructive action after pagination", async () => {
+    load.mockResolvedValueOnce({ groups: [{ project: null, digest: "first", work_ids: ["a", "b"] }], next_cursor: "next" })
+      .mockResolvedValueOnce({ groups: [{ project: null, digest: "second", work_ids: ["c", "d"] }], next_cursor: null });
+    await act(async () => root.render(createElement(LibraryDuplicates, {
+      query: {}, load, onOpen, onDelete: vi.fn(), labels: { ...labels, keep: "Will keep", deleteExtras: () => "delete" },
+    })));
+    action().focus();
+    await click(action());
+    expect(document.activeElement).toBe(thumbnails()[2]);
+    expect(thumbnails()[2].textContent).toBe("Will keep");
+  });
+
   it("retries an initial failure and moves focus to the empty state", async () => {
     load.mockRejectedValueOnce(new Error("disconnected"))
       .mockResolvedValueOnce({ groups: [], next_cursor: null });
@@ -217,6 +229,21 @@ describe("Library duplicate groups", () => {
       .find((button) => button.textContent === "delete all 2")!;
     await click(removeAll);
     expect(onDelete).toHaveBeenCalledExactlyOnceWith(["c", "e"]);
+  });
+
+  it("preserves every protected picture for both group and bulk cleanup", async () => {
+    const group = { project: null, digest: "same", work_ids: ["a", "b", "c"], protected_ids: ["a", "b"] };
+    load.mockResolvedValueOnce({ groups: [group], next_cursor: null });
+    const onDelete = vi.fn();
+    await act(async () => root.render(createElement(LibraryDuplicates, {
+      query: {}, load, onOpen, onDelete,
+      labels: { ...labels, keep: "Will keep", deleteExtras: () => "delete", deleteAllExtras: () => "all" },
+    })));
+    expect(thumbnails().map((tile) => tile.textContent)).toEqual(["Will keep", "Will keep", ""]);
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>("button.bad")];
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) await click(button);
+    expect(onDelete.mock.calls).toEqual([[["c"]], [["c"]]]);
   });
 
   it("hides pending copies and offers deleting the extras while keeping the first", async () => {

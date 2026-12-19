@@ -94,6 +94,9 @@ pub(crate) fn of_file(doc: &Doc, name: &str, kind: Kind, family: Option<&str>, r
     let read = name.rsplit_once('.').is_some_and(|(_, extension)| matches!(extension.to_ascii_lowercase().as_str(), "gguf" | "safetensors" | "sft"));
     match () {
         _ if is_multipart(name) => said(State::NotSupported, "multipart_gguf", name),
+        _ if kind == Kind::Upscaler && name.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("onnx")) => {
+            said(State::NotSupported, "format", name)
+        }
         _ if weights && !read => said(State::NotSupported, "format", name),
         _ => of_kind(doc, kind, family, runs),
     }

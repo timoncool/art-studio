@@ -14,7 +14,7 @@ import type { MenuItemId } from "./feedLogic";
 import { useFeed } from "./feedStore";
 import { LaunchMenuItems } from "./LaunchParts";
 import { menuOf, runMenuItem } from "./pictureActions";
-import { useMenu } from "./useMenu";
+import { menuNavigation, useMenu } from "./useMenu";
 
 const ICONS: Record<MenuItemId, LucideIcon> = {
   editor: Brush, newProject: FilePlus, upscale: Maximize2, extend: Expand, reference: ImagePlus, zones: Scan, control: SlidersHorizontal, template: LayoutTemplate,
@@ -59,14 +59,14 @@ function MenuGroups({ work, hideOff, done, repeat, gallery }: { work: string; ga
 /** The menu of the picture on screen, under its "More" button; what cannot be done is dimmed with its reason. */
 export default function PictureMenu({ work }: { work: string }) {
   const { t } = useTranslation();
-  const { open, setOpen, box, trigger } = useMenu();
+  const { open, setOpen, box, trigger, menuProps } = useMenu();
   return (
     <div className="cr-more" ref={box}>
       <Tip text={t("create.more")}>
         <button type="button" ref={trigger} className="cr-icon" aria-label={t("create.more")} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Ellipsis size={16} /></button>
       </Tip>
       {open && (
-        <div className="cr-menu" role="menu">
+        <div className="cr-menu" role="menu" aria-label={t("create.more")} {...menuProps}>
           <MenuGroups work={work} hideOff={false} done={() => setOpen(false)} repeat={<LaunchMenuItems work={work} onPick={() => setOpen(false)} />} />
         </div>
       )}
@@ -127,19 +127,7 @@ export function PictureContext() {
   const top = Math.max(8, Math.min(context.y, window.innerHeight / zoom - 420));
   return (
     <div ref={menu} className="cr-menu cr-context" role="menu" style={{ left, top, zIndex: 60 }}
-      onKeyDown={event => {
-        if (event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
-        if (event.key === "Tab") { closeContext(); return; }
-        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
-        if (!buttons.length) return;
-        const at = buttons.indexOf(event.target as HTMLButtonElement);
-        const next = new Map([["ArrowDown", (at + 1) % buttons.length], ["ArrowUp", (at + buttons.length - 1) % buttons.length],
-          ["Home", 0], ["End", buttons.length - 1]]).get(event.key);
-        if (next === undefined) return;
-        event.preventDefault();
-        event.stopPropagation();
-        buttons[next].focus();
-      }}>
+      onKeyDown={event => menuNavigation(event, closeContext)}>
       {context.gallery && <GalleryReview work={context.gallery.summary} done={dismiss} />}
       <MenuGroups work={context.work} gallery={context.gallery?.summary} hideOff done={dismiss} />
     </div>

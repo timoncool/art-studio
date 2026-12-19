@@ -6,7 +6,7 @@ import { poseApi, type PoseApi, type PosePreset, type PoseScene } from "./poseAp
 type ListResult = { attempt: number } & ({ presets: PosePreset[] } | { error: unknown });
 type Selection = { id: string };
 type PreviewResult = { selection: Selection } &
-  ({ scene: PoseScene; url: string; release(): void } | { error: unknown });
+  ({ scene: PoseScene; bitmap: Blob; url: string; release(): void } | { error: unknown });
 
 function PoseProblem({ error, retry }: { error: unknown; retry(): void }) {
   const { t } = useTranslation();
@@ -28,7 +28,7 @@ function PickerPanel({ id, api, trigger, onPick, close }: {
   id: string;
   api: PoseApi;
   trigger: RefObject<HTMLButtonElement | null>;
-  onPick(scene: PoseScene): void;
+  onPick(scene: PoseScene, bitmap: Blob): void;
   close(): void;
 }) {
   const { t, i18n } = useTranslation();
@@ -76,7 +76,7 @@ function PickerPanel({ id, api, trigger, onPick, close }: {
         if (signal.aborted) return;
         const url = URL.createObjectURL(bitmap);
         ownedUrl = url;
-        setPreviewResult({ selection, scene, url, release });
+        setPreviewResult({ selection, scene, bitmap, url, release });
       } catch (error) {
         if (!signal.aborted) setPreviewResult({ selection, error });
       }
@@ -151,13 +151,13 @@ function PickerPanel({ id, api, trigger, onPick, close }: {
       {presets.length > 0 && <button type="button" className="cr-chip cr-small justify-self-start" disabled={!ready} onClick={() => {
         if (!ready) return;
         close();
-        onPick(ready.scene);
+        onPick(ready.scene, ready.bitmap);
       }}>{t("pose.picker.confirm")}</button>}
     </section>
   );
 }
 
-export default function PosePresetPicker({ onPick, api = poseApi }: { onPick(scene: PoseScene): void; api?: PoseApi }) {
+export default function PosePresetPicker({ onPick, api = poseApi }: { onPick(scene: PoseScene, bitmap: Blob): void; api?: PoseApi }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);

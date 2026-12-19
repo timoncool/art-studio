@@ -18,7 +18,7 @@ use crate::library::{self, LibraryError, RandomOrder, RandomPagingError};
 use crate::{models, AppState};
 
 pub(super) fn deps(state: &AppState) -> create::Deps {
-    create::Deps { jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone(), tasks: state.tasks.clone(), prompts: state.prompts.clone() }
+    create::Deps { vision: state.vision.clone(), jobs: state.jobs.clone(), engines: state.engines.clone(), library: state.library.clone(), assets: state.assets.clone(), previews: state.previews.clone(), tasks: state.tasks.clone(), prompts: state.prompts.clone() }
 }
 
 /// A refusal as the window reads it: the code, the words in its language, and what it can offer instead.
@@ -543,7 +543,7 @@ fn works_page_query(asked: &[(String, String)]) -> Result<(library::Query, bool,
     Ok((query, with_facets, random))
 }
 
-const SORT_VALUES: &str = "detail, score, visual_score, detector_level or quality";
+const SORT_VALUES: &str = "random, detail, score, visual_score, detector_level or quality";
 
 pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<Vec<(String, String)>>) -> Response {
     let semantic = match single_works_parameter(&asked, "semantic") {
@@ -557,6 +557,11 @@ pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Quer
         if matches!(single_works_parameter(&asked, "syntax"), Ok(Some("expression"))) {
             return bad_works_parameter("semantic", "plain words, without syntax=expression").into_response();
         }
+        for key in ["sort", "cursor", "random_seed"] {
+            if asked.iter().any(|(name, _)| name == key) {
+                return bad_works_parameter(key, "unavailable with semantic=1").into_response();
+            }
+        }
         let text = match single_works_parameter(&asked, "q") {
             Ok(Some(text)) if !text.trim().is_empty() && !text.contains('\0') => text.to_owned(),
             Ok(_) => return bad_works_parameter("q", "nonblank words for semantic search").into_response(),
@@ -566,9 +571,9 @@ pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Quer
             Ok(parsed) => parsed,
             Err(fail) => return fail.into_response(),
         };
+        // The semantic vector replaces keyword search, not the exact-prompt filter.
         query.text = None;
         query.expression = None;
-        query.prompt_exact = None;
         let models_root = state.models_root.clone();
         let vector = match tokio::task::spawn_blocking(move || super::detector_api::embed_text(&models_root, &text)).await {
             Ok(Ok(vector)) => vector,
@@ -1655,6 +1660,10 @@ mod library_tests {
                 (status, serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null))
             }
         };
+        for order in ["sort=quality", "random_seed=4", "cursor=abc"] {
+            let url = format!("/works?semantic=1&q=lake&{order}");
+            assert_eq!(get(&url).await.0, StatusCode::BAD_REQUEST, "{order}");
+        }
         let (status, page) = get("/works?max_quality=35&sort=quality&facets=1").await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(page["works"].as_array().unwrap().len(), 1);

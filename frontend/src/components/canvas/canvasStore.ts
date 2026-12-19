@@ -21,6 +21,11 @@ type ReleasedStroke = {
 // The result and its backdrop-clearing mask share order and visibility.
 type CanvasTabLayer = CanvasLayer & { compositeParentId?: string };
 
+export type CanvasCutout = {
+  selection: CanvasSelection; generation: number; name: string; backingName: string;
+  png: Blob; backing: Blob; fill: boolean; destination?: CanvasBounds;
+};
+
 export type CanvasTab = {
   key: string; incarnation: string; doc: CanvasDoc; descriptor: EditorDescriptor; tags: EditorMetadata; layers: CanvasTabLayer[];
   persistedDescriptor?: StoredDocument["document"];
@@ -35,7 +40,7 @@ export type CanvasTab = {
 
 type EditPatch = LayerPatch & { locked?: boolean; op?: string };
 export type CompositeResultDraft = Pick<NewCanvasLayer, "name" | "png" | "visible" | "workId" | "meta">
-  & Pick<CanvasTab, "incarnation" | "generation"> & Pick<CanvasDoc, "width" | "height"> & { knockoutName: string };
+  & Pick<CanvasTab, "incarnation" | "generation"> & Pick<CanvasDoc, "width" | "height"> & { knockoutName: string; selection?: CanvasSelection };
 export type LayerInsertion = "before" | "after";
 type RestoreSource = { png: Blob; x: number; y: number; hash: string; step: string };
 type State = {
@@ -59,7 +64,8 @@ type State = {
   preview(key: string, id: string, png: Blob | null): void;
   layerPixels(key: string, id: string): Promise<Blob>;
   readRestoreSource(key: string, incarnation: string, step: string, id: string): Promise<RestoreSource>;
-  compositePixels(key: string): Promise<Blob>;
+  compositePixels(key: string, omitTop?: string): Promise<Blob>;
+  addCutout(key: string, cut: CanvasCutout): string;
   addLayer(key: string, draft: NewCanvasLayer, placement?: LayerPlacement): { id: string; generation: number };
   addCompositeResult(key: string, draft: CompositeResultDraft, knockoutPng: Blob, resize?: LayerPlacement["resize"]): { id: string; generation: number };
   patchLayer(key: string, id: string, patch: EditPatch): number;
@@ -200,8 +206,26 @@ function changesStackOrder(tab: CanvasTab, layer: CanvasTabLayer, target: Canvas
   return layerInsertionIndex(siblings, layer.id, target.id, insertion) !== siblings.indexOf(layer.id);
 }
 
+function deletionSet(tab: CanvasTab, layer: CanvasTabLayer): Set<string> | null {
+  if (layer.locked || layer.inheritedLock || layer.compositeParentId) return null;
+  const ids = new Set([layer.id]);
+  for (let i = tab.layers.indexOf(layer) + 1; i < tab.layers.length && tab.layers[i].depth > layer.depth; i++) {
+    const child = tab.layers[i];
+    const ownedMask = child.kind === "mask" && child.compositeParentId && ids.has(child.compositeParentId);
+    if ((child.locked && !ownedMask) || child.inheritedLock) return null;
+    ids.add(child.id);
+  }
+  if (ids.size === tab.layers.length || tab.layers.some(other => !ids.has(other.id) &&
+      typeof other.meta.parentId === "string" && ids.has(other.meta.parentId))) return null;
+  return ids;
+}
+
+export function canDeleteLayer(tab: CanvasTab, layer: CanvasTabLayer): boolean {
+  return !tab.transitioning && !tab.pendingStroke && !tab.busy && !tab.painting && !!deletionSet(tab, layer);
+}
+
 export function canMoveLayer(tab: CanvasTab, id: string, targetId: string, insertion: LayerInsertion): boolean {
-  if (id === targetId || tab.transitioning || tab.pendingStroke) return false;
+  if (id === targetId || tab.transitioning || tab.pendingStroke || tab.busy || tab.painting) return false;
   const layer = tab.layers.find((one) => one.id === id);
   const target = tab.layers.find((one) => one.id === targetId);
   return !!layer && !!target && !layer.locked && !layer.inheritedLock && !layer.compositeParentId && layer.siblings === target.siblings
@@ -668,11 +692,14 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         checkCurrent();
         return { ...source, png, step };
       },
-      compositePixels: async (key) => {
+      compositePixels: async (key, omitTop) => {
         const start = writable(key);
         if (get().active !== key) throw canvasError("canvas_stale_action");
         if (start.painting) throw canvasError("canvas_busy");
-        const png = await merge(start.descriptor, start.tags,
+        if (omitTop && start.tags.layers[0]?.id !== omitTop) throw canvasError("canvas_stale_action");
+        const descriptor = omitTop ? { ...start.descriptor, stack: start.descriptor.stack.slice(1) } : start.descriptor;
+        const tags = omitTop ? { ...start.tags, layers: start.tags.layers.slice(1) } : start.tags;
+        const png = await merge(descriptor, tags,
           (hash) => port.media(start.doc.pid, start.doc.id, hash), start.previews);
         const current = tabOf(key);
         if (get().active !== key || start.incarnation !== current.incarnation || start.generation !== current.generation ||
@@ -681,6 +708,37 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         }
         validatePng(png);
         return png;
+      },
+      addCutout: (key, cut) => {
+        const tab = writable(key);
+        if (tab.generation !== cut.generation || tab.selection !== cut.selection || tab.painting || tab.previews.size) {
+          throw canvasError("canvas_stale_action");
+        }
+        validatePng(cut.png);
+        validatePng(cut.backing);
+        const id = crypto.randomUUID();
+        const { x, y } = cut.selection.bounds;
+        const dest = cut.destination ?? cut.selection.bounds;
+        validateGeometry(x, y, 1);
+        validateGeometry(dest.x, dest.y, 1);
+        if (![dest.width, dest.height].every(v => Number.isSafeInteger(v) && v > 0)
+            || dest.x < 0 || dest.y < 0 || dest.x + dest.width > tab.doc.width || dest.y + dest.height > tab.doc.height) {
+          throw canvasError("canvas_mask_bounds");
+        }
+        // A single history step. The mask knocks out the composite, not the source pixels of each layer.
+        const style = { kind: "layer" as const, x, y, opacity: 1, visible: true };
+        const stack = [
+          { ...style, x: dest.x, y: dest.y, name: cut.name, op: ordinaryBlend, png: cut.png },
+          { ...style, name: cut.backingName, op: cut.fill ? ordinaryBlend : "svg:dst-out", png: cut.backing },
+          ...tab.descriptor.stack,
+        ];
+        const layers: LayerTag[] = [
+          { id, kind: "raster", locked: false },
+          { id: crypto.randomUUID(), kind: cut.fill ? "raster" : "mask", locked: false },
+          ...tab.tags.layers,
+        ];
+        applyEdit(tab, { ...tab.descriptor, stack }, { ...tab.tags, layers }, id, true);
+        return id;
       },
       addLayer: (key, draft, placement = {}, stroke?: ReleasedStroke) => {
         const tab = writable(key, stroke);
@@ -743,6 +801,11 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         )) {
           throw canvasError("canvas_invalid_resize");
         }
+        if (draft.selection && (resize || draft.selection !== tab.selection || tab.previews.size)) {
+          throw canvasError("canvas_stale_action");
+        }
+        const { x, y } = draft.selection?.bounds ?? { x: 0, y: 0 };
+        validateGeometry(x, y, 1);
         const bounds = resize ? { width: resize.width, height: resize.height } : descriptor;
         const backdrop = resize ? shiftNodes(descriptor.stack, resize.offsetX, resize.offsetY) : descriptor.stack;
 
@@ -752,8 +815,8 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         // ORA stacks are top-first. The pass-through group clears the old backdrop before drawing the full result.
         const group: CanvasNode<HashRef | Blob> = {
           ...style, kind: "stack", name, visible, isolated: false, children: [
-            { ...style, kind: "layer", name, visible: true, x: 0, y: 0, png: draft.png },
-            { ...style, kind: "layer", name: draft.knockoutName, visible: true, x: 0, y: 0, op: "svg:dst-out", png: knockoutPng },
+            { ...style, kind: "layer", name, visible: true, x, y, png: draft.png },
+            { ...style, kind: "layer", name: draft.knockoutName, visible: true, x, y, op: "svg:dst-out", png: knockoutPng },
           ],
         };
         const tag: LayerTag = {
@@ -866,16 +929,10 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
       deleteLayer: (key, id) => {
         const tab = writable(key);
         const layer = locate(tab, id);
-        if (layer.locked || layer.inheritedLock) throw canvasError("canvas_invalid_layer", id);
+        const doomed = deletionSet(tab, layer);
+        if (!doomed || tab.busy || tab.painting) throw canvasError("canvas_invalid_layer", id);
         const position = tab.layers.indexOf(layer);
-        const doomed = new Set<string>([id]);
-        for (let index = position + 1; index < tab.layers.length && tab.layers[index].depth > layer.depth; index++) {
-          const child = tab.layers[index];
-          if (child.locked || child.inheritedLock) throw canvasError("canvas_invalid_layer", id);
-          doomed.add(child.id);
-        }
         const remaining = tab.layers.filter((other) => !doomed.has(other.id));
-        if (remaining.length === 0) throw canvasError("canvas_invalid_layer", id);
         let selected = tab.activeLayerId;
         if (selected === null || doomed.has(selected)) {
           const sibling = tab.layers.slice(position + 1).find((other) => !doomed.has(other.id) && other.depth === layer.depth)

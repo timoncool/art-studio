@@ -175,6 +175,24 @@ describe("next actions of the finished Create result", () => {
     expect(useCreate.getState().mode).toBe("extend");
   });
 
+  it("focuses compatible models and ignores a stale choice after switching pictures", () => {
+    const first = { ...model, id: "first", name: "First" };
+    const second = { ...model, id: "second", name: "Second" };
+    useCreate.setState({ models: [{ ...model, caps: { ...model.caps, refine: false } }, first, second] });
+    act(() => root.render(<Panel />));
+    act(() => button("create.launch.refine").click());
+    const items = host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]');
+    expect(document.activeElement).toBe(items[0]);
+    act(() => { items[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(document.activeElement).toBe(items[1]);
+    act(() => {
+      useCreate.setState({ activeUnit: 0 });
+      items[1].click();
+      expect(useCreate.getState().modelId).toBe(model.id);
+      expect(useCreate.getState().mode).toBeNull();
+    });
+  });
+
   it("does not trust a model card after the current list fails to load", () => {
     act(() => root.render(<Panel />));
     const actions = labels.map(button);

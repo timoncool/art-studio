@@ -71,7 +71,7 @@ it("opens the installed editor in the interface language", async () => {
 
   expect(calls).toEqual([{ url: `${BASE}/editor/status`, method: "GET" }]);
   expect(host!.querySelector(".ed-title")?.textContent).toBe(ru.editor.title);
-  expect(frame()?.getAttribute("src")).toBe(`${BASE}/editor/files/index.html?lang=ru`);
+  expect(frame()?.getAttribute("src")).toBe(`/editor/files/@1.0/index.html?lang=ru`);
   expect(host!.querySelector(".ed-card")).toBeNull();
 });
 
@@ -101,7 +101,7 @@ it("downloads the editor from the card once and then opens it", async () => {
 
   await act(async () => download.resolve(json({ installed: true })));
   await settle();
-  expect(frame()?.getAttribute("src")).toBe(`${BASE}/editor/files/index.html?lang=en`);
+  expect(frame()?.getAttribute("src")).toBe(`/editor/files/index.html?lang=en`);
 });
 
 it("shows the failure card and asks the status again on Try again", async () => {
@@ -124,7 +124,7 @@ it("shows the failure card and asks the status again on Try again", async () => 
     { url: `${BASE}/editor/status`, method: "GET" },
     { url: `${BASE}/editor/status`, method: "GET" },
   ]);
-  expect(frame()?.getAttribute("src")).toBe(`${BASE}/editor/files/index.html?lang=en`);
+  expect(frame()?.getAttribute("src")).toBe(`/editor/files/index.html?lang=en`);
 });
 
 it("refuses an empty status answer and recovers on Try again", async () => {
@@ -155,7 +155,7 @@ it("ignores a status answer for a picture that is no longer open", async () => {
 
   await act(async () => useEditor.setState({ work: "work-b" }));
   await settle();
-  expect(frame()?.getAttribute("src")).toBe(`${BASE}/editor/files/index.html?lang=en`);
+  expect(frame()?.getAttribute("src")).toBe(`/editor/files/index.html?lang=en`);
 
   await act(async () => stale.resolve(json({ installed: false })));
   await settle();
@@ -180,7 +180,7 @@ it("keeps one download when the picture changes in the middle", async () => {
   await act(async () => download.resolve(json({ installed: true })));
   await settle();
   expect(useEditor.getState().work).toBe("work-b");
-  expect(frame()?.getAttribute("src")).toBe(`${BASE}/editor/files/index.html?lang=en`);
+  expect(frame()?.getAttribute("src")).toBe(`/editor/files/index.html?lang=en`);
   expect(posts()).toHaveLength(1);
 });
 
@@ -201,4 +201,53 @@ it("closes on Escape and from the card's back button", async () => {
   await settle();
   expect(useEditor.getState().work).toBeNull();
   expect(host!.querySelector(".ed-overlay")).toBeNull();
+});
+
+it("checks installation again before remounting the same work and never shows a stale iframe", async () => {
+  await open();
+  await settle();
+  expect(frame()).not.toBeNull();
+  await act(async () => useEditor.getState().close());
+  const check = deferred<Response>();
+  reply = () => check.promise;
+  await act(async () => useEditor.getState().open("work-1"));
+  expect(frame()).toBeNull();
+  await act(async () => check.resolve(json({ installed: false })));
+  await settle();
+  expect(mainButton()?.textContent).toBe(en.editor.install);
+});
+
+it("offers component repair when the iframe fails to load", async () => {
+  await open();
+  await settle();
+  await act(async () => { frame()!.dispatchEvent(new Event("error")); });
+  expect(host?.querySelector(".ed-problem")?.textContent).toContain(en.editor.notReady);
+  await act(async () => host!.querySelector<HTMLButtonElement>(".ed-problem button")!.click());
+  await settle();
+  expect(posts()).toHaveLength(1);
+  expect(host?.querySelector(".ed-problem")).toBeNull();
+  expect(frame()?.hidden).toBe(false);
+});
+
+it("lets the installed editor stay offline when a newer signed version is available", async () => {
+  reply = () => json({ installed: true, version: "4.16.0", update: "4.20.0" });
+  await open();
+  await settle();
+  expect(host?.textContent).toContain("4.20.0");
+  expect(mainButton()?.textContent).toBe(en.editor.update);
+  await act(async () => host!.querySelector<HTMLButtonElement>(".ed-card .cr-chip")!.click());
+  expect(posts()).toHaveLength(0);
+  expect(frame()?.getAttribute("src")).toBe("/editor/files/@4.16.0/index.html?lang=en");
+});
+
+it("opens all resources from the new revision after the explicit update", async () => {
+  reply = url => url.endsWith("/editor/install")
+    ? json({ installed: true, version: "4.20.0" })
+    : json({ installed: true, version: "4.16.0", update: "4.20.0" });
+  await open();
+  await settle();
+  await act(async () => mainButton()!.click());
+  await settle();
+  expect(posts()).toHaveLength(1);
+  expect(frame()?.getAttribute("src")).toBe("/editor/files/@4.20.0/index.html?lang=en");
 });

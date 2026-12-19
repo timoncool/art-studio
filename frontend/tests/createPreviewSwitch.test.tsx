@@ -153,3 +153,26 @@ it("uses the remapped combo and leaves it alone while a menu or dialog is open",
   expect(pressKey(document.body, remapped)).toBe(true);
   expect(canvas()).not.toBeNull();
 });
+
+it("restores the pre-drag HUD layout if the system cancels before release", () => {
+  const tools = panel() as HTMLElement;
+  const grip = tools.querySelector<HTMLButtonElement>(".cr-hud-grip")!;
+  const docked = tools.dataset.docked;
+  const style = tools.style.cssText;
+  grip.setPointerCapture = vi.fn();
+  grip.hasPointerCapture = () => true;
+  const send = (type: string, clientX: number) => act(() => {
+    const event = new MouseEvent(type, { bubbles: true, button: 0, clientX, clientY: 40 });
+    Object.defineProperty(event, "pointerId", { value: 5 });
+    grip.dispatchEvent(event);
+  });
+  send("pointerdown", 50);
+  send("pointermove", 120);
+  expect(tools.dataset.docked).toBe("false");
+  send("pointermove", 1);
+  send("pointercancel", 1);
+  send("lostpointercapture", 1);
+  expect(tools.dataset.docked).toBe(docked);
+  expect(tools.style.cssText).toBe(style);
+  expect(tools.dataset.target).toBeUndefined();
+});

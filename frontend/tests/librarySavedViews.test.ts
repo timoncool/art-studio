@@ -18,6 +18,12 @@ const search: SearchState = {
 const randomSearch: SearchState = { ...search, sort: "random", randomSeed: 0 };
 const wordsOnly = { ...DEFAULTS, words: "Other search" };
 
+it("keeps punctuation literal and the exact prompt filter when ranking by meaning", () => {
+  const query = libraryQuery({ ...DEFAULTS, semantic: true, words: "red, blue", promptExact: "a fox" }, null);
+  expect(query).toMatchObject({ semantic: 1, q: "red, blue", prompt_exact: "a fox" });
+  expect(query).not.toHaveProperty("syntax");
+});
+
 it("distinguishes pending works from explicit keeps and passes both tag sources to the index", () => {
   expect(libraryQuery({ ...DEFAULTS, review: "pending", metricTag: "dark", promptTag: "blue sky" }, null))
     .toMatchObject({ favorite: false, disliked: false, kept: false, metric_tag: "dark", prompt_tag: "blue sky" });

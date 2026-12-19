@@ -17,7 +17,7 @@ const MASK_PIXELS: usize = MASK_SIDE * MASK_SIDE;
 const EMBEDDING_0: usize = 32 * 256 * 256;
 const EMBEDDING_1: usize = 64 * 128 * 128;
 const EMBEDDING_2: usize = 256 * 64 * 64;
-const EMBEDDING_LEN: usize = EMBEDDING_0 + EMBEDDING_1 + EMBEDDING_2;
+pub(super) const EMBEDDING_LEN: usize = EMBEDDING_0 + EMBEDDING_1 + EMBEDDING_2;
 const EMBEDDING_WIDTH: u32 = 4096;
 const EMBEDDING_HEIGHT: u32 = 1024;
 
@@ -97,17 +97,61 @@ pub(crate) fn vetted(models_root: &Path) -> Option<VettedGraphs> {
     })
 }
 
+const TINY: &str = "sam2.1-hiera-tiny-fp32-1024-v1";
+
+// Both exports use the same three embedding planes and prompt tensor contract.
+// Select a complete pair only; never mix an encoder with another model's decoder.
+pub(crate) fn vetted_on(models_root: &Path, cuda: bool) -> Option<VettedGraphs> {
+    let directory = models_root.join("aux/vision/sam2.1-hiera-tiny-ONNX");
+    if !cuda || ![VISION_GRAPH, VISION_DATA, "prompt_encoder_mask_decoder.onnx", "prompt_encoder_mask_decoder.onnx_data"]
+        .iter().all(|name| directory.join(name).is_file())
+    {
+        return vetted(models_root);
+    }
+    Some(VettedGraphs {
+        capabilities: Capabilities { points: true, ..Capabilities::default() },
+        graphs: vec![
+            Graph {
+                role: VISION_ROLE,
+                revision: TINY,
+                path: directory.join("vision_encoder.onnx"),
+                byte_len: 354238,
+                sha256: sha256("4f30aacd3aaefbca81a0b7fe4c1fc96345570ea0a6f80ced599493d1b3be2e8c"),
+                data: vec![DataFile {
+                    name: "vision_encoder.onnx_data",
+                    byte_len: 134084864,
+                    sha256: sha256("e83df9866a5afe68ea7f0f721f18f65137fc3acbf0da1c74e946d363e09c69cc"),
+                }],
+            },
+            Graph {
+                role: PROMPT_ROLE,
+                revision: TINY,
+                path: directory.join("prompt_encoder_mask_decoder.onnx"),
+                byte_len: 213114,
+                sha256: sha256("874414704c5d686db7d206a35f6e15d26563d50c8c4468fccc6739bd7e491dcf"),
+                data: vec![DataFile {
+                    name: "prompt_encoder_mask_decoder.onnx_data",
+                    byte_len: 20958208,
+                    sha256: sha256("e9874d900dd4134ed60eab1e97910327c2419e0b2954485d8fd6e7f1a1470f47"),
+                }],
+            },
+        ],
+        adapter: Box::new(|run| Box::new(EdgeTam { run, identity: TINY })),
+    })
+}
+
 struct EdgeTam {
+    identity: &'static str,
     run: Box<RunGraph>,
 }
 
 fn bind(run: Box<RunGraph>) -> Box<dyn VisionBackend> {
-    Box::new(EdgeTam { run })
+    Box::new(EdgeTam { run, identity: IDENTITY })
 }
 
 impl VisionBackend for EdgeTam {
     fn identity(&self) -> &str {
-        IDENTITY
+        self.identity
     }
 
     fn encode(&self, pixels: &Pixels) -> Result<Embedding, VisionError> {

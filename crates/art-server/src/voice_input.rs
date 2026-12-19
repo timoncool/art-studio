@@ -447,9 +447,11 @@ pub fn stop() -> Result<(PathBuf, f64), String> {
     Ok((st.path, (elapsed * 10.0).round() / 10.0))
 }
 
-pub fn cancel() {
-    if let Ok((path, _)) = stop() {
-        let _ = std::fs::remove_file(path);
+pub fn cancel() -> Result<(), String> {
+    match stop() {
+        Ok((path, _)) => std::fs::remove_file(path).map_err(|e| e.to_string()),
+        Err(error) if error == "Not recording" => Ok(()),
+        Err(error) => Err(error),
     }
 }
 
@@ -603,6 +605,69 @@ fn join_words(words: &[tinyasr::Word]) -> String {
     out.trim().to_string()
 }
 
+#[derive(PartialEq, Eq)]
+struct VoiceFile {
+    path: PathBuf,
+    bytes: u64,
+    modified: std::time::SystemTime,
+}
+
+impl VoiceFile {
+    fn identify(path: &Path) -> Result<Self, String> {
+        let meta = path.metadata().map_err(|e| format!("{}: {e}", path.display()))?;
+        let modified = meta.modified().map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(Self { path: path.to_path_buf(), bytes: meta.len(), modified })
+    }
+}
+
+struct WarmVoice {
+    files: [VoiceFile; 2],
+    models: std::sync::Arc<tinyasr::Models>,
+    used: Instant,
+}
+
+static WARM_VOICE: Mutex<Option<WarmVoice>> = Mutex::new(None);
+const VOICE_IDLE: Duration = Duration::from_secs(60);
+
+fn load_voice(asr_file: &Path, vad_file: &Path) -> Result<tinyasr::Models, String> {
+    let asr = std::fs::read(asr_file).map_err(|e| format!("{}: {e}", asr_file.display()))?;
+    let vad = std::fs::read(vad_file).map_err(|e| format!("{}: {e}", vad_file.display()))?;
+    let mut models = tinyasr::Models::load(tinyasr::Files { asr: &asr, vad: &vad }).map_err(|e| format!("tinyasr: {e}"))?;
+    let threads = std::thread::available_parallelism().map(|n| n.get().min(16)).unwrap_or(4);
+    models.set_threads(threads);
+    Ok(models)
+}
+
+// The blocking voice endpoint shares only read-only weights, never audio or session state.
+fn voice_models(asr: &Path, vad: &Path) -> Result<std::sync::Arc<tinyasr::Models>, String> {
+    use std::sync::Arc;
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return load_voice(asr, vad).map(Arc::new);
+    };
+    let files = [VoiceFile::identify(asr)?, VoiceFile::identify(vad)?];
+    let mut cache = WARM_VOICE.lock().map_err(|_| "voice model cache poisoned".to_string())?;
+    let models = match cache.as_ref() {
+        Some(entry) if entry.files == files => Arc::clone(&entry.models),
+        _ => {
+            *cache = None;
+            Arc::new(load_voice(asr, vad)?)
+        }
+    };
+    let used = Instant::now();
+    *cache = Some(WarmVoice { files, models: Arc::clone(&models), used });
+    runtime.spawn(async move {
+        tokio::time::sleep(VOICE_IDLE).await;
+        // Each newer access schedules its own expiry. Never block a runtime thread on a model load.
+        if let Ok(mut cache) = WARM_VOICE.try_lock() {
+            if cache.as_ref().is_some_and(|entry| entry.used == used) {
+                let expired = cache.take();
+                tokio::task::spawn_blocking(move || drop(expired));
+            }
+        }
+    });
+    Ok(models)
+}
+
 pub fn transcribe_wav(models_root: &Path, wav: &Path) -> Result<String, String> {
     let pack = selected_pack(models_root);
     let asr_file = pack_path(models_root, &pack);
@@ -614,11 +679,7 @@ pub fn transcribe_wav(models_root: &Path, wav: &Path) -> Result<String, String> 
     if pcm.is_empty() {
         return Ok(String::new());
     }
-    let asr = std::fs::read(&asr_file).map_err(|e| format!("{}: {e}", asr_file.display()))?;
-    let vad = std::fs::read(&vad_file).map_err(|e| format!("{}: {e}", vad_file.display()))?;
-    let mut models = tinyasr::Models::load(tinyasr::Files { asr: &asr, vad: &vad }).map_err(|e| format!("tinyasr: {e}"))?;
-    let threads = std::thread::available_parallelism().map(|n| n.get().min(16)).unwrap_or(4);
-    models.set_threads(threads);
+    let models = voice_models(&asr_file, &vad_file)?;
     let transcription = tinyasr::Transcription::new(&models, &pcm, &[], tinyasr::DEFAULT_BEAM);
     let mut words: Vec<tinyasr::Word> = Vec::new();
     for piece in transcription {
@@ -983,6 +1044,22 @@ pub fn remove_pack(models_root: &Path, pack: &str) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voice_cache_distinguishes_packs_and_replaced_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("en.tzf");
+        let other = dir.path().join("ru.tzf");
+        std::fs::write(&first, b"abc").unwrap();
+        std::fs::write(&other, b"abc").unwrap();
+        let before = VoiceFile::identify(&first).unwrap();
+        assert!(before == VoiceFile::identify(&first).unwrap());
+        assert!(before != VoiceFile::identify(&other).unwrap());
+        std::fs::write(&first, b"abcd").unwrap();
+        assert!(before != VoiceFile::identify(&first).unwrap());
+        std::fs::remove_file(&first).unwrap();
+        assert!(VoiceFile::identify(&first).is_err());
+    }
 
     #[test]
     fn catalogue_lists_packs_with_pinned_sizes_and_hashes() {

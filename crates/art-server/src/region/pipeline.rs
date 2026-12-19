@@ -30,6 +30,7 @@ const MARK: [u8; 3] = [255, 0, 255];
 enum Step {
     NativeMask,
     MarkedReference,
+    ReferenceOnly,
     Img2Img,
 }
 
@@ -38,6 +39,7 @@ impl Step {
         match self {
             Self::NativeMask => "native_mask",
             Self::MarkedReference => "marked_reference",
+            Self::ReferenceOnly => "reference_only",
             Self::Img2Img => "img2img",
         }
     }
@@ -117,18 +119,22 @@ fn supported(
     if caps.mask == MaskSupport::Native {
         ladder.push(Step::NativeMask);
     }
-    if caps.edit_by_words && caps.references >= 1 {
+    if spec.operation != RegionOperation::Extend && caps.edit_by_words && caps.references >= 1 {
         ladder.push(Step::MarkedReference);
     }
-    if ladder.is_empty() && caps.refine && spec.operation != RegionOperation::Extend {
-        ladder.push(Step::Img2Img);
+    if ladder.is_empty() && spec.operation != RegionOperation::Extend {
+        if caps.refine {
+            ladder.push(Step::Img2Img);
+        } else if caps.create && caps.references >= 1 {
+            ladder.push(Step::ReferenceOnly);
+        }
     }
     // A generic LoRA capability does not identify an operation-specific removal or inpaint setup.
     if ladder.is_empty() || spec.ladder_lora.is_some() {
-        let feature = if spec.ladder_lora.is_some() { "ladder_lora" } else { "mask / edit_by_words + references / refine" };
+        let feature = if spec.ladder_lora.is_some() { "ladder_lora" } else if spec.operation == RegionOperation::Extend { "native mask" } else { "mask / edit_by_words + references / refine / create + references" };
         return Err(RegionError::new("region_unsupported", format!("{}: {feature}", family.id)));
     }
-    if spec.operation == RegionOperation::Refine || matches!(ladder.as_slice(), [Step::Img2Img]) {
+    if matches!(ladder.as_slice(), [Step::Img2Img]) {
         if let Some(max) = caps.max_refine_strength.filter(|max| options.strength > *max) {
             return Err(CreateError::from(EngineError::OutOfRange {
                 field: "source.strength".into(),
@@ -219,7 +225,7 @@ fn local_weights(selection: &Mask, bounds: Rect, settings: &AreaSettings, streng
 }
 
 fn plan_areas(
-    source: &Pixels, selection: &Mask, spec: &RegionSpec, model: &Resolved, check_cancel: &impl Fn() -> Result<(), RegionError>,
+    source: &Pixels, selection: &Mask, spec: &RegionSpec, model: &Resolved, step: Step, check_cancel: &impl Fn() -> Result<(), RegionError>,
 ) -> Result<Vec<PatchArea>, RegionError> {
     let settings = AreaSettings::from(&spec.settings);
     let defaults = &model.family.defaults;
@@ -245,7 +251,17 @@ fn plan_areas(
         let bounds = redraw.bounds().ok_or_else(RegionError::empty_selection)?;
         let picked = cropped_mask(&selection, bounds)?;
         let redraw = cropped_mask(&redraw, bounds)?;
-        let weights = local_weights(&selection, bounds, &settings, spec.options.strength)?;
+        // Refine already applies denoising strength; a second inward ramp would erase thin strokes.
+        // Reference-only models have no denoising input: strength controls compositing instead.
+        let mut weights = match step {
+            Step::NativeMask | Step::MarkedReference => local_weights(&selection, bounds, &settings, spec.options.strength)?,
+            Step::Img2Img | Step::ReferenceOnly => local_weights(&selection, bounds, &settings, 1.0)?,
+        };
+        if matches!(step, Step::ReferenceOnly) {
+            for weight in &mut weights.data {
+                *weight *= spec.options.strength;
+            }
+        }
         Ok(PatchArea { selection, picked, redraw, bounds, cut, weights })
     }).collect()
 }
@@ -259,7 +275,7 @@ fn coverage(selection: &Mask, cut: &Cut, expansion: u32, step: Step) -> Result<P
                 if picked != 0 { picked } else { expanded }
             }).collect()
         }
-        Step::MarkedReference => dilated_data(selection, expansion, |nearest| picked[nearest]),
+        Step::MarkedReference | Step::ReferenceOnly => dilated_data(selection, expansion, |nearest| picked[nearest]),
         Step::Img2Img => picked.to_vec(),
     };
     let (left, top, cut_width, cut_height) = cut.rect;
@@ -318,16 +334,24 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
     let (rgba_pixels, _) = cropped.data.as_chunks::<4>();
     let data = rgba_pixels.iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect();
     let canonical = Pixels { width, height, channels: 3, data };
+    let local_prompt = || {
+        if spec.operation == RegionOperation::Remove {
+            format!("Reconstruct the unobstructed background, matching the surroundings. {}", options.prompt)
+        } else {
+            options.prompt.clone()
+        }
+    };
     let (operation, prompt, mask) = match step {
         Step::NativeMask => {
             let mask = coverage(&patch.selection, cut, spec.settings.expansion, step)?;
-            (Operation::Fill, options.prompt.clone(), Some(mask))
+            (Operation::Fill, local_prompt(), Some(mask))
         }
-        Step::Img2Img => (Operation::Refine, options.prompt.clone(), None),
-        Step::MarkedReference => {
+        Step::Img2Img => (Operation::Refine, local_prompt(), None),
+        Step::MarkedReference | Step::ReferenceOnly => {
             let mask = coverage(&patch.selection, cut, spec.settings.expansion, step)?;
             let graded = mask.data.iter().any(|&covered| (1..255).contains(&covered));
-            (Operation::Edit, marked_prompt(spec, graded), Some(mask))
+            let operation = if matches!(step, Step::ReferenceOnly) { Operation::Create } else { Operation::Edit };
+            (operation, marked_prompt(spec, graded), Some(mask))
         }
     };
     let mut request = Request::new(
@@ -335,12 +359,13 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
     );
     match (step, mask) {
         (Step::NativeMask, Some(mask)) => request.mask = Some(EngineMask { image: mask }),
-        (Step::MarkedReference, Some(mask)) => {
+        (Step::MarkedReference | Step::ReferenceOnly, Some(mask)) => {
             let mut marked = canonical.clone();
             let (marked_pixels, _) = marked.data.as_chunks_mut::<3>();
             for (pixel, covered) in marked_pixels.iter_mut().zip(mask.data) {
                 if covered != 0 {
-                    let covered = u32::from(covered);
+                    // Preserve the object's appearance beneath the mark when no clean source is supplied.
+                    let covered = if matches!(step, Step::ReferenceOnly) { u32::from(covered).div_ceil(2) } else { u32::from(covered) };
                     for (channel, mark) in pixel.iter_mut().zip(MARK) {
                         let mixed = u32::from(*channel) * (255 - covered) + u32::from(mark) * covered;
                         *channel = ((mixed + 127) / 255) as u8;
@@ -351,7 +376,9 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
         }
         _ => {}
     }
-    request.source = Some(Source { image: canonical, strength: options.strength });
+    if !matches!(step, Step::ReferenceOnly) {
+        request.source = Some(Source { image: canonical, strength: options.strength });
+    }
     request.negative = options.negative.clone();
     request.guidance = options.guidance;
     request.sampler = options.sampler.clone();
@@ -458,7 +485,13 @@ type Detector<'a> = dyn Fn(&Pixels, (u32, u32)) -> Result<Mask, RegionError> + S
 pub(crate) fn run_region(
     deps: &Deps, source: &Pixels, selection: &Mask, spec: &RegionSpec, progress: &ProgressFn,
 ) -> Result<RegionRun, RegionError> {
-    run_with_detector(deps, source, selection, spec, progress, None)
+    let detect = |pixels: &Pixels, point| {
+        let data = deps.vision.point_mask(pixels, point)
+            .map_err(|error| RegionError::new("region_detector_unavailable", error.code))?;
+        Mask::new(pixels.width, pixels.height, data)
+    };
+    let detector = deps.vision.supports_points().then_some(&detect as &Detector<'_>);
+    run_with_detector(deps, source, selection, spec, progress, detector)
 }
 
 fn run_with_detector(
@@ -474,7 +507,7 @@ fn run_with_detector(
     require_rgba(source)?;
     progress(json!({ "stage": "preparing" }));
     let (model, ladder) = supported(deps, selection, (source.width, source.height), spec, detector.is_some())?;
-    let patches = plan_areas(source, selection, spec, &model, &check_cancel)?;
+    let patches = plan_areas(source, selection, spec, &model, ladder[0], &check_cancel)?;
     let settings = AreaSettings::from(&spec.settings);
     let entire_area = area(selection, &settings);
     let loras: Vec<_> = spec.options.loras.iter().map(|lora| (lora.asset.clone(), lora.weight)).collect();
@@ -591,7 +624,7 @@ async fn enqueue(
     let (path, size, selection, spec, input, source_input) = tokio::task::spawn_blocking(crate::app::carry(move || {
         let path = preflight.library.image(&work_id)?;
         let size = file_size(&path)?;
-        supported(&preflight, &selection, size, &spec, false)?;
+        supported(&preflight, &selection, size, &spec, preflight.vision.supports_points())?;
         let path = if let Some(input) = &source_input {
             let composite = preflight.library.input(input)?;
             require_size(file_size(&composite)?, size)?;

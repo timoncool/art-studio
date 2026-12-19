@@ -5,12 +5,24 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ## Unreleased
 
+### Changed
+
+- **Selection controls.** Choose Auto, CUDA or CPU. Hover previews stay out of the library; click to select, adjust the outline, recolour it or resize it from a corner.
+- **Spot healing.** Repair small defects from nearby texture on a separate layer with one-step undo.
+- **Local masked edits** preserve thin strokes on refine models and use a marked crop with adjustable result opacity on reference-only generators.
+- **Library shortcuts.** Filter by model or tag from a picture, and pick a popular colour without opening the manual colour picker.
+- **Queue cleanup.** Clearing completed generations keeps errors, cancellations and mixed results.
+- **Offline estimates.** Check the standard text-to-image cost when verified local rates are available, without submitting a paid job.
+- **Full editor updates** can now arrive independently through the signed component catalogue.
+
+- **Object selection** prefers SAM 2.1 Tiny on CUDA when its complete verified model is installed. Existing EdgeTAM installations continue to work.
+
 ### Added
 
 - **Full editor.** Open a full miniPaint editor over the studio from a picture's menu: it installs on first use as a separate downloadable component, follows the studio theme and language, and returns to the studio.
 - **Cutout modes.** Cut an object into its own layer and leave a transparent hole in the layers below, or cut and fill the hole with the chosen background colour, like Photoshop's cut and fill; the background colour sits beside the brush colours.
 - **Refine the edited canvas.** A clear button in the composer row, next to the main launch button, sends the current edited canvas to img2img with the form's prompt and starts the refinement at once.
-- **Picture selection.** The selection tool selects the clicked or boxed object (EdgeTAM) as a tinted silhouette, selects what a typed word names (SAM 3), and works on an edited canvas by sending the current composite with every click, box and word.
+- **Picture selection.** The selection tool selects the clicked or boxed object as a tinted silhouette, selects what a typed word names (SAM 3), and works on an edited canvas using the current composite.
 - **Copy picture and delete layer.** Copy the picture to the clipboard from the picture menu, the viewer or the command palette; layers can be deleted from the Layers panel.
 - **Semantic search.** Search the Library by the meaning of a phrase with the local text encoder; the toggle sits in the search bar and is saved with saved searches.
 - **Artifact filters.** Filter the Library by overexposure, underexposure, oversaturation, blur, noise, compression artifacts, low contrast and odd colour, with preset chips and saved searches.
@@ -45,6 +57,14 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Animation previews:** Request up to 120 consecutive frames in one MCP call, including audio-driven values and exact playback times.
 
 ### Fixed
+
+- **Generation requests** show immediate feedback and reject duplicate submissions while keeping the queue available after acknowledgement.
+- **Editor panels** fit the workspace, support docking and restore usable dimensions.
+- **Canvas cutouts** preserve original layers and group the cut and fill into one undo step.
+- **Detector presets and library search** retain indexed reports, reset filters consistently and protect marked copies during duplicate cleanup.
+- **Tiled model upscaling** keeps details aligned across odd overlaps and checks intermediate dimensions before allocation.
+- **Queue history** asks before clearing resumable work and rejects malformed cleanup requests.
+- **Object selection** reuses SAM 3 image features across text prompts and accepts edited inputs through MCP.
 
 - **EdgeTAM selection.** The selection now covers the whole clicked or boxed object with a filled silhouette: the vision encoder runs in full precision, because the quantized one returned broken fragment masks.
 - **Voice dictation.** Stopping the microphone now waits for the recording file to be finalized, so real speech is transcribed instead of reporting that no speech was detected; the dictation control is a single microphone icon, and recording shows a live level pill with timer and cancel.

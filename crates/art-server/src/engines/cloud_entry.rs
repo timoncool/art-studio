@@ -13,7 +13,7 @@ use super::registry::Entry;
 
 const MAX_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024;
 
-pub(super) fn from_profile(root: &Path) -> Result<Option<Entry>, CloudError> {
+fn read_catalog(root: &Path) -> Result<Option<CloudCatalog>, CloudError> {
     let data = root.join("data");
     let snapshot = match File::open(data.join("cloud-catalog.json")) {
         Ok(file) => file,
@@ -28,7 +28,16 @@ pub(super) fn from_profile(root: &Path) -> Result<Option<Entry>, CloudError> {
     if bytes.len() > MAX_SNAPSHOT_BYTES {
         return Err(CloudError::Invalid);
     }
-    let catalog = CloudCatalog::from_snapshot(&bytes)?;
+    CloudCatalog::from_snapshot(&bytes).map(Some)
+}
+
+pub(crate) fn cloud_estimates(root: &Path) -> Result<Option<Vec<art_engine_cloud::CreateEstimate>>, CloudError> {
+    Ok(read_catalog(root)?.map(|catalog| catalog.create_estimates()))
+}
+
+pub(super) fn from_profile(root: &Path) -> Result<Option<Entry>, CloudError> {
+    let Some(catalog) = read_catalog(root)? else { return Ok(None) };
+    let data = root.join("data");
     let client = dub_llm::net::async_builder()
         .user_agent(USER_AGENT)
         .https_only(true)

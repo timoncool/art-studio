@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { art, type ModelCard } from "../../../lib/art";
+import { currentProjectVersion } from "../../projects/current";
 import { useCreate } from "../createStore";
 import { accepts } from "../form/size";
 import { nearestAspect } from "../sections/references/logic";
@@ -33,6 +34,7 @@ type TriggerState = {
 
 let serial = 0;
 let openSerial = 0;
+let workRequest = 0;
 
 export const useZonesTrigger = create<TriggerState>((set) => ({
   ask: null,
@@ -45,7 +47,11 @@ export const useZonesTrigger = create<TriggerState>((set) => ({
 
 /** Opens the zone editor on a finished work: switches to an installed Ideogram model and seeds the form with the work. */
 export async function openZonesForWork(workId: string): Promise<void> {
+  const request = ++workRequest;
+  const project = currentProjectVersion();
   const form = useCreate.getState();
+  const stale = () => request !== workRequest || project !== currentProjectVersion()
+    || form.modelId !== useCreate.getState().modelId || form.prompt !== useCreate.getState().prompt;
   const model = ideogramModelFor(form.models, form.modelId);
   if (!model) {
     useCreate.setState({ notice: { key: "zones.modelMissing" } });
@@ -55,9 +61,11 @@ export async function openZonesForWork(workId: string): Promise<void> {
   try {
     work = await art.work(workId);
   } catch (problem) {
+    if (stale()) return;
     useCreate.setState({ notice: { key: "zones.openFailed", values: { detail: problem instanceof Error ? problem.message : String(problem) } } });
     return;
   }
+  if (stale()) return;
   const size = { width: work.width, height: work.height };
   useCreate.getState().moveTo({
     modelId: model.id,

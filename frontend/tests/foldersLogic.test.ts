@@ -24,6 +24,36 @@ describe("buildFolders", () => {
     expect(folders[0].covers).toEqual(["a", "b"]);
   });
 
+  it("keeps a Russian subject across page boundaries, repeated ids and many new characters", () => {
+    const day = new Date(2026, 11, 19, 12).getTime() / 1000;
+    const first = work("first", day, "Рыбак, маяк и море");
+    const initial = buildFolders([first], "Без названия")[0];
+    const people = ["Моряк", "Девушка", "Мужчина", "Ребёнок", "Путник", "Девочка", "Певец"];
+    const next = people.map((person, i) => work(person, day - i - 1, person + ", маяк и море"));
+    const pages = buildFolders([first, first, ...next, work("x", day, "Город в джунглях")], "Без названия");
+    const group = pages.find(folder => folder.key === initial.key)!;
+    expect(group.name).toBe(initial.name);
+    expect(group.works.map(w => w.id)).toEqual(["first", ...people]);
+    expect(pages).toHaveLength(2);
+  });
+
+  it("ignores Ideogram keys, positions and shared style metadata in labels and topics", () => {
+    const caption = (scene: string, background: string) => JSON.stringify({
+      high_level_description: scene,
+      style_description: { medium: "cinematic watercolor", lighting: "warm sunrise" },
+      compositional_deconstruction: { background, elements: [{ type: "object", desc: "дерево", bbox: [1, 1, 100, 100] }] },
+    });
+    const day = new Date(2026, 11, 19, 12).getTime() / 1000;
+    const folders = buildFolders([
+      work("a", day, caption("Лесная тропа", "холм")),
+      work("b", day - 1, "Лесная тропа"),
+      work("c", day - 2, caption("Космический корабль", "звёзды")),
+      work("d", day - 3, caption("", "река")),
+    ], "Без названия");
+    expect(folders.map(f => f.name)).toEqual(["Лесная тропа", "Космический корабль", "Река дерево"]);
+    expect(folders[0].covers).toEqual(["a", "b"]);
+  });
+
   it("names blank prompts with the fallback", () => {
     const day = Math.floor(new Date(2026, 11, 19, 12, 0, 0).getTime() / 1000);
     const folders = buildFolders([work("a", day, "")], "No description");

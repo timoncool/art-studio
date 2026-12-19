@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
-import { ChevronDown, ChevronUp, GripHorizontal } from "lucide-react";
+import { ChevronDown, ChevronUp, GripHorizontal, LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../../lib/art";
 import type { Bounds, Host, Operation, Point } from "./regionApi";
 import { operations } from "./regionApi";
-import { operationReason, type Draft, type Reason } from "./regionState";
+import { operationReason, regionMethod, type Draft, type Reason } from "./regionState";
 
-export default function RegionBar({ host, anchor, draft, change, operation, reason, models, model, outside, run, busy, prompt, chooseWhole }: {
-  host: Host; anchor: Bounds | null; draft: Draft; change: (patch: Partial<Draft>) => void;
+export default function RegionBar({ host, savedPrompt, launching, points, anchor, draft, change, operation, reason, models, model, outside, run, busy, prompt, chooseWhole }: {
+  host: Host; savedPrompt: boolean; launching: boolean; points: boolean; anchor: Bounds | null; draft: Draft; change: (patch: Partial<Draft>) => void;
   operation: Operation; reason: Reason | null; models: ModelCard[]; model: ModelCard | undefined; outside: boolean;
   run: () => void; busy: boolean; prompt: RefObject<HTMLInputElement | null>; chooseWhole: (() => void) | null;
 }) {
@@ -15,16 +15,17 @@ export default function RegionBar({ host, anchor, draft, change, operation, reas
   const box = useRef<HTMLDivElement>(null);
   const grip = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ pointer: number; start: Point; offset: Point } | null>(null);
-  const refineBacked = operation === "refine" || (operation !== "extend" && model !== undefined && model.caps.mask !== "native");
-  const max = refineBacked ? model?.caps.max_refine_strength ?? 1 : 1;
+  const method = model && regionMethod(model.caps);
+  const referenceOnly = !outside && method === "reference_only";
+  const strengthLabel = referenceOnly ? t("canvasRegion.opacity") : t("canvasRegion.strength");
+  const max = method === "img2img" ? model?.caps.max_refine_strength ?? 1 : 1;
   const strength = Math.min(draft.strength, max);
   const number = new Intl.NumberFormat(i18n.resolvedLanguage, { style: "percent" });
   useLayoutEffect(() => {
     const row = box.current;
     if (!row) return;
-    let animation = 0;
+    const { viewport } = host;
     const tick = () => {
-      const { viewport } = host;
       const size = viewport.getBoundingClientRect();
       const height = row.offsetHeight;
       const width = row.offsetWidth;
@@ -33,10 +34,13 @@ export default function RegionBar({ host, anchor, draft, change, operation, reas
       const left = Math.max(0, Math.min(x, size.width - width));
       const top = Math.max(0, Math.min(y, size.height - height));
       row.style.transform = `translate(${left}px, ${top}px)`;
-      animation = requestAnimationFrame(tick);
     };
     tick();
-    return () => cancelAnimationFrame(animation);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(tick);
+    observer.observe(viewport);
+    observer.observe(row);
+    return () => observer.disconnect();
   }, [host, draft.offset]);
   useLayoutEffect(() => {
     if (!draft.collapsed) return;
@@ -71,29 +75,33 @@ export default function RegionBar({ host, anchor, draft, change, operation, reas
         {draft.collapsed ? <ChevronDown size={16} aria-hidden /> : <ChevronUp size={16} aria-hidden />}
       </button>
       {!draft.collapsed && <>
-        <input ref={prompt} className="region-words" value={draft.words} placeholder={t("canvasRegion.prompt")}
+        <input ref={prompt} readOnly={savedPrompt} className="region-words" value={draft.words} placeholder={t("canvasRegion.prompt")}
           aria-label={t("canvasRegion.prompt")} onChange={(event) => change({ words: event.currentTarget.value })} />
         <select aria-label={t("canvasRegion.model")} value={model?.id ?? ""} onChange={(event) => change({ model: event.currentTarget.value })}>
           <option value="" disabled>{t("canvasRegion.reason.chooseModel")}</option>
           {models.map((card) => <option key={card.id} value={card.id}>{card.name}</option>)}
         </select>
         {!outside && <div className="region-strength">
-          <label>{t("canvasRegion.strength")}<input type="range" min={0.01} max={max} step={0.01} value={strength}
+          <label>{strengthLabel}<input type="range" min={0.01} max={max} step={0.01} value={strength}
             onChange={(event) => change({ strength: event.currentTarget.valueAsNumber })} /></label>
-          <input type="number" min={0.01} max={max} step={0.01} value={strength} aria-label={t("canvasRegion.strength")}
+          <input type="number" min={0.01} max={max} step={0.01} value={strength} aria-label={strengthLabel}
             onChange={(event) => { if (event.currentTarget.validity.valid && event.currentTarget.value) change({ strength: event.currentTarget.valueAsNumber }); }} />
           <output>{number.format(strength)}</output>
         </div>}
         <select aria-label={t("canvasRegion.operation")} value={operation}
           onChange={(event) => change({ operation: event.currentTarget.value as Operation })}>
           {operations.map((candidate) => {
-            const problem = operationReason(candidate, model, draft.words, outside, anchor);
+            const problem = operationReason(candidate, model, draft.words, outside, anchor, points);
             return <option key={candidate} value={candidate} disabled={problem !== null && candidate !== operation} title={problem ? t(`canvasRegion.reason.${problem}`) : undefined}>
               {t(`canvasRegion.verb.${candidate}`)}
             </option>;
           })}
         </select>
-        <button type="button" className="region-primary" disabled={busy || reason !== null} onClick={run}>{t(`canvasRegion.verb.${operation}`)}</button>
+        <button type="button" className="region-primary" disabled={busy || reason !== null} onClick={run} aria-busy={launching}>
+          <span>{t(`canvasRegion.verb.${operation}`)}</span>
+          {launching && <LoaderCircle size={16} aria-hidden />}
+        </button>
+        {referenceOnly && !reason && <span className="region-reason region-quiet" role="status">{t("canvasRegion.referenceOnly")}</span>}
         {reason && <span className="region-reason" role="status">{t(`canvasRegion.reason.${reason}`)}</span>}
         {chooseWhole && <button type="button" disabled={busy} onClick={chooseWhole}>{t("canvasRegion.chooseWhole")}</button>}
       </>}

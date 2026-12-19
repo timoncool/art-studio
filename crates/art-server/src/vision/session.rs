@@ -13,7 +13,14 @@ use super::{DataFile, Graph, TensorInput, TensorOutput, TensorValues, VettedGrap
 
 impl VettedGraphs {
     pub(super) fn bind(self) -> Box<dyn VisionBackend> {
-        let sessions = Sessions::default();
+        self.bind_on(false)
+    }
+
+    pub(super) fn bind_on(self, cuda: bool) -> Box<dyn VisionBackend> {
+        self.bind_plan(Arc::new(SessionPlan::new(cuda, false)))
+    }
+
+    pub(super) fn bind_plan(self, plan: Arc<SessionPlan>) -> Box<dyn VisionBackend> {
         (self.adapter)(Box::new(move |role, inputs, outputs| {
             let mut matches = self.graphs.iter().filter(|graph| graph.role == role);
             let graph = matches.next().ok_or_else(VisionError::unavailable)?;
@@ -21,9 +28,87 @@ impl VettedGraphs {
                 return Err(VisionError::failed("graph role"));
             }
             validate_inputs(&inputs)?;
-            let session = sessions.acquire(graph, open)?;
+            let session = plan.acquire(|sessions, cuda| {
+                sessions.acquire(graph, |bytes, graph| open(bytes, graph, cuda))
+            })?;
             run_outputs(&session, inputs, outputs)
         }))
+    }
+}
+
+const CUDA_PROVIDER: &str = "ONNX CUDA provider";
+const CUDA_GRAPH: &str = "ONNX CUDA graph";
+
+// Both backends share a single decision for the lifetime of the app. Dropping the CUDA
+// table also releases previously cached GPU sessions once their in-flight calls finish.
+pub(super) struct SessionPlan {
+    cpu: Sessions<Session>,
+    gpu: Mutex<Option<Arc<Sessions<Session>>>>,
+    automatic: bool,
+}
+
+impl SessionPlan {
+    pub(super) fn new(cuda: bool, automatic: bool) -> Self {
+        Self {
+            cpu: Sessions::default(),
+            gpu: Mutex::new(cuda.then(Arc::default)),
+            automatic,
+        }
+    }
+
+    pub(super) fn uses_cuda(&self) -> bool {
+        self.gpu.lock().unwrap_or_else(|error| error.into_inner()).is_some()
+    }
+
+    pub(super) fn acquire<T>(
+        &self,
+        mut initialize: impl FnMut(&Sessions<Session>, bool) -> Result<T, VisionError>,
+    ) -> Result<T, VisionError> {
+        let active = self.gpu.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        if let Some(gpu) = active {
+            match initialize(&gpu, true) {
+                Err(error) if self.automatic && matches!(error.detail.as_ref(), CUDA_PROVIDER | CUDA_GRAPH) => {
+                    tracing::warn!("[vision] Auto could not initialize CUDA; switching to CPU: {error:?}");
+                    self.gpu.lock().unwrap_or_else(|error| error.into_inner()).take();
+                }
+                result => return result,
+            }
+        }
+        initialize(&self.cpu, false)
+    }
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+
+    #[test]
+    fn auto_retries_only_cuda_initialization_and_releases_sessions() {
+        for detail in [CUDA_PROVIDER, CUDA_GRAPH] {
+            let plan = SessionPlan::new(true, true);
+            let weak = Arc::downgrade(plan.gpu.lock().unwrap().as_ref().unwrap());
+            let mut calls = Vec::new();
+            plan.acquire(|_, cuda| {
+                calls.push(cuda);
+                if cuda { Err(VisionError::failed(detail)) } else { Ok(()) }
+            }).unwrap();
+            assert_eq!(calls, [true, false]);
+            assert!(weak.upgrade().is_none());
+            assert!(!plan.acquire(|_, cuda| Ok(cuda)).unwrap());
+        }
+    }
+
+    #[test]
+    fn explicit_cuda_and_invalid_graph_hash_never_retry() {
+        for (automatic, detail) in [(false, CUDA_PROVIDER), (false, CUDA_GRAPH), (true, "graph checksum")] {
+            let plan = SessionPlan::new(true, automatic);
+            let failure = plan.acquire::<()>(|_, cuda| {
+                assert!(cuda);
+                Err(VisionError::failed(detail))
+            }).unwrap_err();
+            assert_eq!(failure.detail, detail);
+            assert!(plan.uses_cuda());
+        }
     }
 }
 
@@ -38,7 +123,7 @@ struct Entry<T> {
     slot: Slot<T>,
 }
 
-struct Sessions<T> {
+pub(super) struct Sessions<T> {
     table: Mutex<HashMap<GraphKey, Entry<T>>>,
 }
 
@@ -162,12 +247,12 @@ fn require_file(path: &Path) -> Result<(), VisionError> {
     }
 }
 
-fn open(bytes: &[u8], graph: &Graph) -> Result<Session, VisionError> {
+fn open(bytes: &[u8], graph: &Graph, cuda: bool) -> Result<Session, VisionError> {
     let runtime = std::env::var_os("ORT_DYLIB_PATH").map(PathBuf::from);
-    open_with_runtime(bytes, graph, runtime.as_deref())
+    open_with_runtime(bytes, graph, runtime.as_deref(), cuda)
 }
 
-fn open_with_runtime(bytes: &[u8], graph: &Graph, runtime: Option<&Path>) -> Result<Session, VisionError> {
+fn open_with_runtime(bytes: &[u8], graph: &Graph, runtime: Option<&Path>, cuda: bool) -> Result<Session, VisionError> {
     require_file(runtime.ok_or_else(VisionError::unavailable)?)?;
     // Dynamic ORT initialization can panic before the builder can return an error.
     let builder = std::panic::catch_unwind(|| {
@@ -176,17 +261,24 @@ fn open_with_runtime(bytes: &[u8], graph: &Graph, runtime: Option<&Path>) -> Res
         Session::builder(&environment).map_err(|_| VisionError::failed("ONNX session builder"))
     })
     .map_err(|_| VisionError::failed("ONNX Runtime initialization"))??;
+    let provider = if cuda { ort::ep::CUDA::default().build() } else { ort::ep::CPU::default().build() };
     let mut builder = builder
         .with_no_environment_execution_providers()
-        .map_err(|_| VisionError::failed("ONNX CPU session options"))?
-        .with_execution_providers([ort::ep::CPU::default().build().error_on_failure()])
-        .map_err(|_| VisionError::failed("ONNX CPU provider"))?;
+        .map_err(|_| VisionError::failed("ONNX session options"))?
+        .with_execution_providers([provider.error_on_failure()])
+        .map_err(|err| {
+            tracing::error!(cuda, "Vision provider initialization failed: {err}");
+            VisionError::failed(if cuda { CUDA_PROVIDER } else { "ONNX CPU provider" })
+        })?;
     let session = if graph.data.is_empty() {
         builder.commit_from_memory(bytes)
     } else {
         builder.commit_from_file(&graph.path)
     };
-    session.map_err(|_| VisionError::failed("ONNX graph"))
+    session.map_err(|err| {
+        tracing::error!(cuda, role = graph.role, "Vision graph initialization failed: {err}");
+        VisionError::failed(if cuda { CUDA_GRAPH } else { "ONNX graph" })
+    })
 }
 
 fn element_count(shape: &[usize]) -> Option<usize> {
@@ -341,7 +433,7 @@ mod tests {
         };
         assert!(matches!(verified_bytes(&graph), Err(error) if error.code == "vision_unavailable"));
         let missing_runtime = root.path().join("missing-runtime");
-        assert!(matches!(open_with_runtime(b"graph", &graph, Some(&missing_runtime)), Err(error) if error.code == "vision_unavailable"));
+        assert!(matches!(open_with_runtime(b"graph", &graph, Some(&missing_runtime), false), Err(error) if error.code == "vision_unavailable"));
         let input = TensorInput { name: "pixels", shape: vec![1, 3, 2, 2], values: vec![0.0; 11].into() };
         assert_eq!(validate_inputs(&[input]).unwrap_err().code, "vision_failed");
         assert_eq!(element_count(&[usize::MAX, 2]), None);

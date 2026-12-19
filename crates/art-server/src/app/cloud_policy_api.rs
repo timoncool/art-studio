@@ -16,6 +16,13 @@ fn answer(result: Result<CloudStagePolicy, PolicyError>) -> Response {
     }
 }
 
+pub(super) async fn estimates(State(state): State<AppState>) -> Response {
+    match tokio::task::spawn_blocking(move || crate::engines::cloud_estimates(&state.repo_root)).await {
+        Ok(Ok(rows)) => Json(serde_json::json!({ "catalog_available": rows.is_some(), "estimates": rows.unwrap_or_default() })).into_response(),
+        _ => refuse(StatusCode::INTERNAL_SERVER_ERROR, "cloud_estimates_unavailable", t!("cloud-estimates-unavailable")),
+    }
+}
+
 pub(super) async fn get(State(state): State<AppState>) -> Response {
     answer(tokio::task::spawn_blocking(move || cloud_policy::load(&state.repo_root))
         .await.unwrap_or(Err(PolicyError::Storage)))

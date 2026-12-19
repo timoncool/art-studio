@@ -309,15 +309,22 @@ export default function CreateScreen() {
             <div className="cr-stage-actions">
               <Actions task={task} unit={unit} />
             </div>
+            <div className={editing ? "cr-edit-space" : "cr-stage-slot"}>
             <Stage task={task} unit={unit} overlay={editing ? (
               <>
                 <StageSurface bind={viewportRef} />
-                <EditHud id="tools" label={t("canvas.tool.label")} className="cr-hud-tools" minW={46} minH={120}
+                <div className="cr-hud-results" ref={resultsRef} />
+              </>
+            ) : null} />
+            {editing && (
+              <>
+                <EditHud id="tools" label={t("canvas.tool.label")} className="cr-hud-tools" minW={52} minH={120}
                   place={(stage) => stage
                     ? { x: Math.round(stage.left + 8), y: Math.round(stage.top + stage.height / 2 - 176), w: 46, h: 352 }
                     : { x: 372, y: 200, w: 46, h: 352 }}>
                   <div className="cr-hud-rail" ref={railRef} role="toolbar" />
                 </EditHud>
+                <div className="cr-edit-dock">
                 <EditHud id="options" label={t("canvas.toolOptions")} className="cr-hud-options" minW={228} minH={80} autoHeight
                   place={(stage) => stage
                     ? { x: Math.round(stage.left + 60), y: Math.round(stage.top + 8), w: 288, h: 280 }
@@ -330,9 +337,10 @@ export default function CreateScreen() {
                     : { x: 900, y: 80, w: 244, h: 420 }}>
                   <div ref={panelRef} />
                 </EditHud>
-                <div className="cr-hud-results" ref={resultsRef} />
+                </div>
               </>
-            ) : null} />
+            )}
+            </div>
           </>
         )}
         {editing && anchors && <CanvasSession anchors={anchors} />}

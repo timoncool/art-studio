@@ -9,6 +9,7 @@ use crate::{engines::Engines, AppState};
 fn deps(root: &std::path::Path) -> Deps {
     let state = AppState::new(root);
     Deps {
+        vision: state.vision.clone(),
         jobs: state.jobs, engines: Arc::new(Engines::bare()), library: state.library, assets: state.assets,
         previews: state.previews, tasks: state.tasks, prompts: state.prompts,
     }
@@ -142,6 +143,23 @@ async fn upscaler_mode_runs_the_engine_upscaler_with_the_installed_asset_and_kee
 }
 
 #[tokio::test]
+async fn unsupported_upscaler_format_is_rejected_without_starting_a_worker() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, fixture) = upscaler_deps(root.path());
+    let dir = root.path().join("models/upscaler/other");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Test.onnx"), b"unsupported").unwrap();
+    deps.assets.scan().unwrap();
+    let assets = deps.assets.list(&crate::assets::Filter { kind: Some(Kind::Upscaler), ..Default::default() }).unwrap();
+    let source = picture(&deps, Pixels::filled(16, 8, 4, 91), None);
+    let mut asked = enlargement(&source, "upscaler", json!({ "kind": "factor", "factor": 2 }));
+    asked["upscaler_asset"] = json!(assets[0].id);
+    let error = queue_enlargement(&deps, asked).await.unwrap_err();
+    assert_eq!(error.code, "upscale_method_unavailable");
+    assert!(fixture.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn upscaler_mode_refuses_unknown_and_non_upscaler_assets_before_queuing() {
     let root = tempfile::tempdir().unwrap();
     let (deps, fixture) = upscaler_deps(root.path());
@@ -179,6 +197,17 @@ async fn upscaler_mode_refuses_unknown_and_non_upscaler_assets_before_queuing() 
     assert!(error.detail.contains("options"), "{error:?}");
     assert!(fixture.requests.lock().unwrap().is_empty());
     assert_eq!(works_count(&deps), 1);
+}
+
+#[test]
+fn an_odd_overlap_does_not_shift_the_upscaled_picture() {
+    let tile = Tile { x: 3, y: 1, w: 4, h: 4 };
+    let crop = Tile { x: 1, y: 0, w: 3, h: 3 };
+    let pixels = RgbaImage::from_fn(6, 6, |x, y| image::Rgba([x as u8 + 2, y as u8, 0, 255]));
+    let result = fit_upscale_tile(pixels, tile, crop, (8, 8), (16, 16));
+    assert_eq!(result.dimensions(), (4, 4));
+    assert_eq!(result.get_pixel(0, 0).0, [3, 1, 0, 255]);
+    assert_eq!(result.get_pixel(3, 3).0, [6, 4, 0, 255]);
 }
 
 #[tokio::test]
@@ -289,6 +318,11 @@ async fn upscaler_mode_replays_the_saved_work_and_refuses_broken_receipts() {
     let mut half_tile = saved.recipe.clone();
     half_tile.as_object_mut().unwrap().remove("overlap");
     let error = RequestKind::replay_saved(&add_saved(half_tile), None).err().unwrap();
+    assert_eq!(error.code, "upscale_request_invalid", "{error:?}");
+    let mut missing_layout = saved.recipe.clone();
+    missing_layout.as_object_mut().unwrap().remove("tile");
+    missing_layout.as_object_mut().unwrap().remove("overlap");
+    let error = RequestKind::replay_saved(&add_saved(missing_layout), None).err().unwrap();
     assert_eq!(error.code, "upscale_request_invalid", "{error:?}");
     let mut unknown_asset = saved.recipe.clone();
     unknown_asset["upscaler_asset"] = json!("00000000000000000000000000000000");

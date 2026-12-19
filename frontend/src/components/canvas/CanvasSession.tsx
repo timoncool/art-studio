@@ -189,7 +189,6 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
   if (addonView.generation !== tab.generation || addonView.doc.frame !== tab.doc.frame) {
     setAddonView({ generation: tab.generation, doc: tab.doc });
   }
-  const busyAddons = useRef(new Set<string>());
   const { key, incarnation } = tab;
   useLayoutEffect(() => {
     const element = editor.current;
@@ -208,15 +207,20 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
     const name = element.dataset.canvasSlot as keyof Slots;
     setSlots((previous) => previous[name] === element ? previous : { ...previous, [name]: element });
   }, []);
-  const busy = useMemo(() => new Map(addons.map(([path]) => [path, (active: boolean) => {
-    const use = useCanvas.getState();
-    if (use.tabs[key]?.incarnation !== incarnation) return;
-    if (active) {
-      if (use.active !== key) return;
-      busyAddons.current.add(path);
-    } else busyAddons.current.delete(path);
-    use.changeView(key, { busy: busyAddons.current.size > 0 });
-  }])), [key, incarnation]);
+  const busy = useMemo(() => {
+    const pending = new Set<string>();
+    return new Map([...addons.map(([path]) => path), "fabric"].map((path) => [path, (active: boolean) => {
+      const store = useCanvas.getState();
+      const live = store.tabs[key];
+      if (live?.incarnation !== incarnation) return;
+      if (active) {
+        if (store.active !== key) return;
+        pending.add(path);
+      } else pending.delete(path);
+      const occupied = pending.size > 0;
+      if (live.busy !== occupied) store.changeView(key, { busy: occupied });
+    }]));
+  }, [key, incarnation]);
   const methods = useMemo(() => {
     const current = (allowInactive = false) => {
       const state = useCanvas.getState();
@@ -271,8 +275,19 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
       return state;
     };
     return {
-      layerPixels: methods.layerPixels,
-      compositePixels: () => live().compositePixels(key),
+      setBusy: busy.get("fabric")!,
+      compositePixels: (omitTop) => live().compositePixels(key, omitTop),
+      addRecolour: async (draft, knockout) => {
+        if (!await live().flush(key)) throw canvasError("canvas_unsaved");
+        live().addCompositeResult(key, draft, knockout);
+        if (!await live().flush(key)) throw canvasError("canvas_unsaved");
+      },
+      addCutout: async (cut) => {
+        if (!await live().flush(key)) throw canvasError("canvas_unsaved");
+        const id = live().addCutout(key, cut);
+        if (!await live().flush(key)) throw canvasError("canvas_unsaved");
+        return id;
+      },
       addLayer: async (draft, placement) => {
         if (!await live().flush(key)) throw canvasError("canvas_unsaved");
         const result = live().addLayer(key, draft, placement);
@@ -288,7 +303,7 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
       setTool: methods.setTool,
       setBrush: methods.setBrush,
     };
-  }, [key, incarnation, methods]);
+  }, [key, incarnation, methods, busy]);
 
   const { rail, options, viewport, properties, results, finishing } = slots;
   const active = tab.layers.find((layer) => layer.id === tab.activeLayerId);

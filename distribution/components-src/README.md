@@ -1,10 +1,23 @@
 # Updating Art components without shipping the application
 
-The installed application reads one signed manifest. Change the two source tables here, not
+The installed application reads one signed manifest. Change the source tables here, not
 the signed files in `docs/components/1`. Only the publisher advances the sequence and date.
 No application version bump, installer, or release tag is involved in a catalogue refresh.
 
 ## What goes where
+
+- **miniPaint** (optional): `minipaint.json` contains one object with `version` (three numeric
+  parts), `commit` (40 lowercase hex characters from viliusle/miniPaint) and `files`. Every
+  file is `{ "path": "...", "bytes": 123, "sha256": "..." }`; measure exact upstream bytes,
+  not a checkout with platform line endings. Include `index.html`, `dist/bundle.js`,
+  `MIT-LICENSE.txt` and all required assets under `dist/` and `images/`. No URL, destination
+  override, arbitrary archive, or code in the models table. The service constructs the URL
+  from the fixed upstream repository, the signed commit and the relative path.
+  The generator keeps the previous signed miniPaint section if the optional source is absent.
+  Only versions newer than the built-in pins are offered. A partial or damaged candidate does
+  not replace the built-in installation; the latter can still be opened offline when installed.
+  Verify the embedded editor's layer insertion, history, theme, language and PNG export against
+  the new build before publishing. An incompatible bridge still needs application changes.
 
 - **Engine**: prepend the actual revision reported by `sd_commit()` to
   `engines.json → engines.sdcpp.releases`. Keep previous revisions in order, even if withdrawn.

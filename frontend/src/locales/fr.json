@@ -73,6 +73,7 @@
   "batching": {
     "parallel": "Taille du lot",
     "advice": "Gardez la valeur 1. Générer les images une par une est généralement plus rapide.",
+    "canvasBusy": "Attendez la fin de la modification du canevas.",
     "sending": "Ajout à la file…",
     "queued": "En attente",
     "started": "Démarré",
@@ -711,7 +712,9 @@
       "interrupted": "{{n}} à continuer"
     },
     "clearErrors": "Effacer les erreurs",
-    "clearAll": "Tout effacer"
+    "clearAllWarning": "Supprimer ces entrées de l’historique ({{n}}) ? La reprise sera impossible. La bibliothèque et la file active seront conservées.",
+    "clearErrorsWarning": "Supprimer les entrées en échec, annulées, interrompues ou illisibles ({{n}}) ? La reprise sera impossible. La bibliothèque et la file active seront conservées.",
+    "clearAll": "Effacer l’historique"
   },
   "lora": {
     "summary": "{{number}} · {{list}}",
@@ -830,6 +833,7 @@
     "chooseModel": "Choisir un modèle",
     "upscaler": "Modèle d'agrandissement",
     "chooseUpscaler": "Choisissez un agrandisseur",
+    "assetsFailed": "Impossible de charger les modèles d’agrandissement installés.",
     "noUpscalers": "Aucun agrandisseur installé. Trouvez-en un sur OpenModelDB et installez-le.",
     "openOpenmodeldb": "OpenModelDB dans Modèles",
     "restoreMissingUpscaler": "{{upscaler}} (indisponible)",
@@ -1896,6 +1900,7 @@
       "more": "Afficher plus",
       "thumbnail": "Image {{index}} sur {{count}} dans le groupe",
       "copies": "Copies : {{count}}",
+      "keep": "Conservée",
       "deleteExtras": "Supprimer les copies en trop ({{count}})",
       "deleteAllExtras": "Supprimer toutes les copies en trop ({{count}})"
     },
@@ -1999,6 +2004,8 @@
       "level": "Classement",
       "category": "Catégorie",
       "tagsCloud": "Étiquettes",
+      "filterModel": "Voir les œuvres de ce modèle",
+      "filterAllSets": "Rechercher cette étiquette dans tous les ensembles",
       "filterTag": "Filtrer par étiquette",
       "artifacts": "Artefacts"
     },
@@ -2326,6 +2333,25 @@
   },
   "settings": {
     "sounds": "Sons de notification",
+    "vision": {
+      "title": "Appareil de sélection intelligente",
+      "active": "Actuel : {{device}}",
+      "unavailable": "CUDA est indisponible.",
+      "restart": "Redémarrez le studio pour appliquer ce choix.",
+      "read": "Impossible de lire le périphérique de sélection.",
+      "write": "Échec de l’enregistrement. Sélectionnez de nouveau le périphérique."
+    },
+    "estimate": {
+      "title": "Estimation du coût cloud",
+      "model": "Modèle",
+      "count": "Nombre d’images",
+      "range": "Indiquez 1 à 256 images.",
+      "unknown": "Aucun tarif vérifié pour ce modèle.",
+      "hint": "Tarifs du catalogue local pour la génération par texte avec les paramètres par défaut. Aucun envoi ni paiement.",
+      "missing": "Ce profil ne dispose pas de catalogue cloud local. La clé API seule ne fournit pas les tarifs.",
+      "empty": "Aucun modèle texte-image dans le catalogue.",
+      "failed": "Lecture des tarifs locaux impossible."
+    },
     "engineTab": "Moteur",
     "redownload": "Retélécharger",
     "browseFolder": "Importer d’un dossier",
@@ -2407,6 +2433,9 @@
     "reset": "Réinitialiser",
     "smart": "Baguette magique",
     "frame": "Cadre d’extension",
+    "pointBox": "Clic ou rectangle",
+    "addPoint": "Ajouter un point · Maj",
+    "excludePoint": "Exclure un point · Alt",
     "smartHint": "Cliquez sur un objet ou tracez un cadre. Maj ajoute un point ; Alt l’exclut.",
     "checkingSource": "Comparaison de la toile à la source…",
     "findWords": "Chercher des objets par mots",
@@ -2431,6 +2460,8 @@
     "resultPreview": "Aperçu du résultat",
     "accept": "Accepter comme calque",
     "acceptHidden": "Accepter comme calque masqué",
+    "opacity": "Opacité",
+    "referenceOnly": "Ce modèle ne prend pas de masque. Il reçoit la zone marquée et le studio applique le masque au résultat.",
     "chooseWhole": "Utiliser l’image entière",
     "toLibrary": "Ouvrir dans la bibliothèque",
     "discard": "Écarter",
@@ -2482,7 +2513,7 @@
       "modelUnavailable": "Ce modèle est indisponible.",
       "unsupported": "Ce modèle ne prend pas cette opération en charge.",
       "frameInvalid": "Réglez le cadre selon le pas et les limites de taille du modèle.",
-      "noRemoval": "Le retrait avec vérification est indisponible. Choisissez une autre opération.",
+      "noRemoval": "Pour vérifier la suppression de l’objet, installez un modèle de sélection par point.",
       "needPrompt": "Saisissez une instruction pour cette opération.",
       "sourceMissing": "Ouvrez une œuvre de la bibliothèque comme source.",
       "areaLimit": "Réduisez la bande à redessiner à 256 pixels au maximum.",
@@ -2517,6 +2548,7 @@
     },
     "step": {
       "native_mask": "Masque natif",
+      "reference_only": "Référence unique",
       "marked_reference": "Image de référence marquée",
       "img2img": "Img2img sur la sélection"
     },
@@ -2649,6 +2681,7 @@
     "returnToPreview": "Revenir à l’aperçu",
     "filterCompositing": "Modifiez l’opacité et le mode de fusion sur le calque parent.",
     "title": "Canevas",
+    "panelSize": "Rétablir la taille · Redimensionner avec les flèches",
     "toolOptions": "Réglages de l'outil",
     "tabs": {
       "label": "Documents",
@@ -2752,6 +2785,9 @@
       "brush": "Pinceau",
       "eraser": "Gomme",
       "eyedropper": "Pipette",
+      "heal": "Correction localisée",
+      "healTip": "Recouvrez le détail et ses bords",
+      "healHint": "Réduisez le trait et laissez le fond visible autour. Pour les grands objets, choisissez Retirer.",
       "sampleTransparent": "Ce pixel est transparent. Choisissez un pixel visible.",
       "sampleRgb": "RVB ({{red}}, {{green}}, {{blue}})",
       "sampleUnavailable": "Impossible de prélever une couleur ici. Essayez sur un pixel visible du canevas.",
@@ -2773,6 +2809,9 @@
     },
     "untitled": "Canevas",
     "cutout": {
+      "dragScale": "Faites glisser pour redimensionner la sélection sur un nouveau calque. Flèches : pas de 10 %.",
+      "recolour": "Recolorer",
+      "recolourHint": "Recolorer la sélection sur un nouveau calque en conservant la lumière, les ombres et la texture",
       "action": "Découper dans un calque",
       "fillAction": "Découper et remplir",
       "layerName": "Découpe",
@@ -4631,6 +4670,8 @@
       "weapons_and_military": "Armes et militaire",
       "celebrity": "Célébrités"
     },
+    "settingsFailed": "Vérifiez les paramètres d’analyse et le préréglage, puis réessayez.",
+    "labelsInvalid": "Utilisez des identifiants uniques (A–Z, 0–9, . _ -, 64 caractères max.), des textes de 1 à 240 octets et des seuils de 0 à 1.",
     "checksTitle": "Vérifications",
     "checks": {
       "levels": "Niveaux",
@@ -4653,7 +4694,7 @@
     "limits": "Limites",
     "maxTags": "Étiquettes par image",
     "maxBoxes": "Cadres par image",
-    "limitsHint": "Valeurs du préréglage : 24 et 32.",
+    "limitsHint": "Valeurs autorisées : de 0 à 1 000.",
     "detectMissing": "Détecter les œuvres sans rapport",
     "detectQueued": "En file : {{queued}}, restantes : {{remaining}}",
     "rescanAll": "Rescanner toutes les œuvres",
@@ -4670,6 +4711,9 @@
     "removeLabelSet": "Retirer l'ensemble",
     "labelId": "ID d'étiquette",
     "labelPrompt": "Texte pour le modèle",
+    "manualAlternatives": "Variantes : 8 maximum, une par ligne.",
+    "alternativePrompts": "Variantes : 8 maximum, une par ligne. Modifier le texte principal les efface.",
+    "resetLabels": "Annuler les modifications",
     "thresholdShort": "Seuil",
     "removeLabel": "Retirer l'étiquette",
     "addLabel": "Ajouter une étiquette",
@@ -4681,6 +4725,13 @@
   "editor": {
     "title": "Éditeur",
     "back": "Retour au studio",
+    "exportCopy": "Télécharger le PNG",
+    "unsaved": "En quittant, vous perdrez vos modifications. Annulez et téléchargez un PNG pour garder une copie. Pour conserver les calques, utilisez le menu Fichier de miniPaint.",
+    "discard": "Quitter l’éditeur",
+    "exportError": "Impossible de télécharger le PNG : {{detail}}",
+    "updateAvailable": "miniPaint {{version}} est disponible.",
+    "update": "Mettre à jour l’éditeur",
+    "keepVersion": "Utiliser {{version}}",
     "layerName": "Image",
     "problem": "Impossible d'ouvrir l'image dans l'éditeur : {{detail}}",
     "notReady": "L'éditeur ne s'est pas lancé",

@@ -442,3 +442,30 @@ fn preview_window_matches_single_frames_and_rejects_invalid_requests() {
     assert_eq!(small.as_array().unwrap().len(), 1);
     peer.finish();
 }
+
+#[test]
+fn audio_window_keeps_absolute_frame_indices_at_the_120_frame_boundary() {
+    let peer = Peer::start();
+    let schedule = json!({
+        "max_frames": 123, "prompts": [],
+        "tracks": {"angle": [
+            {"frame": 0, "value": 0, "interpolation": {"type": "formula", "expression": "bpm / 60"}},
+            {"frame": 122, "value": 8}
+        ]}
+    });
+    let mut call = window_call(&schedule, 2, 120);
+    let mut audio = json!({});
+    for frame in 2..122 {
+        audio[frame.to_string()] = json!({"bpm": 60 + frame, "beat": null, "volume": null, "pitch": null});
+    }
+    call["arguments"]["audio"] = audio.clone();
+    let frames = tool_result(&peer.request(json!(1), "tools/call", call));
+    assert_eq!(frames.as_array().unwrap().len(), 120);
+    for frame in [2, 60, 121] {
+        let mut single = preview_call(&schedule, frame, 1920);
+        single["arguments"]["audio"] = audio.clone();
+        let one = tool_result(&peer.request(json!(frame), "tools/call", single));
+        assert_eq!(frames[(frame - 2) as usize], one);
+    }
+    peer.finish();
+}

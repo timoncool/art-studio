@@ -45,6 +45,7 @@ function stubCanvas() {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
     return {
       canvas: this,
+      save: vi.fn(), restore: vi.fn(), fillRect: vi.fn(), clearRect: vi.fn(),
       createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
       drawImage: ({ data }: ImageData) => drawn.set(this, data),
       putImageData: ({ data }: ImageData) => drawn.set(this, data),

@@ -47,6 +47,22 @@ function Confirming() {
   const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
   if (!confirm) return null;
   const close = () => useQueue.getState().ask(null);
+  if (confirm.kind === "clearAll" || confirm.kind === "clearErrors") {
+    const all = confirm.kind === "clearAll";
+    const counts = countsOf(rows);
+    const label = t(all ? "queue.clearAll" : "queue.clearErrors");
+    return (
+      <ConfirmDialog
+        danger title={label} confirmLabel={label}
+        message={t(all ? "queue.clearAllWarning" : "queue.clearErrorsWarning", { n: all ? counts.clearable : counts.errors })}
+        onConfirm={() => {
+          close();
+          return all ? useQueue.getState().clearAll() : useQueue.getState().clearErrors();
+        }}
+        onCancel={close}
+      />
+    );
+  }
   if (confirm.kind === "stopAll") {
     const lost = stopAllLosses(queue, rows);
     const key = { picture: "queue.confirm.stopAll", other: "queue.confirm.stopAllOther", none: "queue.confirm.stopAllIdle" }[lost.running] as ParseKeys;
@@ -142,8 +158,8 @@ export default function QueueWatch() {
     { id: "queue-pause", label: t("queue.pause"), group, disabled: paused, run: () => void useQueue.getState().pause() },
     { id: "queue-resume", label: t("queue.resume"), group, disabled: !paused, run: () => void useQueue.getState().resume() },
     { id: "queue-clear-finished", label: t("queue.clearFinished"), group, disabled: counts.finished === 0, run: () => void useQueue.getState().clearFinished() },
-    { id: "queue-clear-errors", label: t("queue.clearErrors"), group, disabled: counts.errors === 0, run: () => void useQueue.getState().clearErrors() },
-    { id: "queue-clear-all", label: t("queue.clearAll"), group, disabled: counts.clearable === 0, run: () => void useQueue.getState().clearAll() },
+    { id: "queue-clear-errors", label: t("queue.clearErrors"), group, disabled: counts.errors === 0, run: () => useQueue.getState().ask({ kind: "clearErrors" }) },
+    { id: "queue-clear-all", label: t("queue.clearAll"), group, disabled: counts.clearable === 0, run: () => useQueue.getState().ask({ kind: "clearAll" }) },
     { id: "queue-stop-all", label: t("queue.command.stopAll"), group, disabled: nothingToStop, run: () => useQueue.getState().ask({ kind: "stopAll" }) },
     { id: "queue-save", label: t("queue.save"), group, disabled: counts.waiting === 0, run: () => void useQueue.getState().save() },
     ...COMMANDS.map(({ action, id, label }): Command => {

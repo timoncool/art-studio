@@ -20,6 +20,7 @@ struct LadderEngine {
     mock: MockEngine,
     native: bool,
     reference: bool,
+    reference_only: AtomicBool,
     refine: bool,
     fault: AtomicBool,
     wrong_size: AtomicBool,
@@ -39,7 +40,7 @@ impl Engine for LadderEngine {
         family.size.max_pixels = self.max_pixels.load(Ordering::SeqCst);
         family.caps.mask = if self.native { MaskSupport::Native } else { MaskSupport::None };
         family.caps.edit_by_words = self.reference;
-        family.caps.references = u8::from(self.reference);
+        family.caps.references = u8::from(self.reference || self.reference_only.load(Ordering::SeqCst));
         family.caps.refine = self.refine;
         manifest
     }
@@ -73,7 +74,15 @@ impl Engine for LadderEngine {
             return Err(EngineError::Backend { code: "canned_failure".into(), detail: "failure".into() });
         }
         assert_eq!(request.steps, self.describe().families[0].defaults.steps);
-        let mut picture = request.source.as_ref().unwrap().image.clone();
+        let mut picture = if request.operation == Operation::Create {
+            assert!(request.source.is_none() && request.mask.is_none());
+            assert_eq!(request.references.len(), 1);
+            let reference = &request.references[0].image;
+            assert!(reference.data.chunks_exact(3).any(|p| p[0] > p[1] && p[2] > p[1]));
+            Pixels::filled(reference.width, reference.height, 3, 64)
+        } else {
+            request.source.as_ref().unwrap().image.clone()
+        };
         if request.operation == Operation::Edit {
             assert!(request.mask.is_none());
             assert_eq!(request.references.len(), 1);
@@ -98,7 +107,7 @@ impl Engine for LadderEngine {
                 let y = index as u32 / picture.width;
                 pixel.fill(64 + ((x * 37 + y * 17) % 11) as u8);
             }
-        } else {
+        } else if request.operation == Operation::Fill {
             let mask = &request.mask.as_ref().unwrap().image;
             assert_eq!((mask.width, mask.height, mask.channels), (picture.width, picture.height, 1));
             assert!(mask.data.contains(&255));
@@ -131,7 +140,7 @@ fn deps_with(root: &Path, native: bool, reference: bool, refine: bool) -> (Deps,
     let mock = MockEngine::new(Duration::ZERO);
     let max_pixels = AtomicU64::new(mock.describe().families[0].size.max_pixels);
     let engine = Arc::new(LadderEngine {
-        mock, native, reference, refine, max_pixels,
+        mock, native, reference, reference_only: AtomicBool::new(false), refine, max_pixels,
         fault: AtomicBool::new(false), calls: Mutex::new(Vec::new()),
         wrong_size: AtomicBool::new(false), requests: Mutex::new(Vec::new()),
     });
@@ -141,6 +150,7 @@ fn deps_with(root: &Path, native: bool, reference: bool, refine: bool) -> (Deps,
     let library = Arc::new(Library::new(data.clone()));
     let (tasks, _) = create::Tasks::open(&data, &library);
     let deps = Deps {
+        vision: std::sync::Arc::new(crate::vision::Vision::new(None)),
         jobs: crate::JobQueue::new(), library, assets: Arc::new(Assets::new(root)),
         prompts: Arc::new(Prompts::new(data)), previews: create::Previews::default(), tasks,
         engines: Arc::new(Engines::bare_with(Entry { id: ENGINE.into(), engine: engine.clone(), own_sets: vec![set] })),
@@ -521,7 +531,7 @@ async fn marked_reference_preserves_pressure_in_expansion_and_stitch() {
             assert!(request.prompt.contains("Fainter magenta indicates a weaker edit"));
         }
 
-        let patches = plan_areas(&source, &selection, &fill, &model, &|| Ok(())).unwrap();
+        let patches = plan_areas(&source, &selection, &fill, &model, Step::NativeMask, &|| Ok(())).unwrap();
         let native = region_request(&source, &patches[0], &fill, &model, Step::NativeMask, 7).unwrap();
         assert!(native.references.is_empty());
         assert_eq!(native.mask.unwrap().image.data, expected_native);
@@ -585,6 +595,42 @@ async fn a_plain_refine_model_inpaints_by_crop_img2img_and_keeps_outside_bit_for
 }
 
 #[tokio::test]
+async fn software_inpainting_preserves_unselected_pixels_even_for_a_one_pixel_stroke() {
+    for reference_only in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let (deps, engine) = deps_with(root.path(), false, false, !reference_only);
+        engine.reference_only.store(reference_only, Ordering::SeqCst);
+        let mut source = Pixels::filled(SIDE, SIDE, 4, 64);
+        let mut coverage = vec![0; (SIDE * SIDE) as usize];
+        let index = (POINT.1 * SIDE + POINT.0) as usize;
+        source.data[index * 4..index * 4 + 3].fill(124);
+        coverage[index] = 255;
+        let selection = Mask::new(SIDE, SIDE, coverage).unwrap();
+        let mut fill = spec(RegionOperation::Replace, 0);
+        fill.settings.expansion = 0;
+        fill.settings.blend = 0;
+        fill.options.strength = 0.5;
+        fill.options.prompt = "a green leaf".into();
+        let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
+        assert!(run.accepted, "{:?}", run.attempts);
+        assert!(untouched_outside(&source, &run.image, &selection).unwrap().passed);
+        let value = run.image.pixel(POINT.0, POINT.1)[0];
+        if reference_only {
+            assert_eq!(run.attempts[0].step, "reference_only");
+            assert_eq!(*engine.calls.lock().unwrap(), [Operation::Create]);
+            assert_eq!(value, 94);
+        } else {
+            assert_eq!(run.attempts[0].step, "img2img");
+            assert_eq!(*engine.calls.lock().unwrap(), [Operation::Refine]);
+            assert_ne!(value, 124);
+        }
+        let extend = spec(RegionOperation::Extend, 0);
+        let error = super::run_region(&deps, &source, &selection, &extend, &progress()).unwrap_err();
+        assert_eq!(error.code, "region_unsupported");
+    }
+}
+
+#[tokio::test]
 async fn refuses_invalid_input_and_missing_paths_before_run() {
     let root = tempfile::tempdir().unwrap();
     let (no_edit, engine) = deps(root.path(), false, false);
@@ -610,6 +656,23 @@ async fn refuses_invalid_input_and_missing_paths_before_run() {
     lora.ladder_lora = Some("not-configured".into());
     assert_eq!(error(&deps, &source, &selection, &lora), "region_unsupported");
     assert!(engine.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn remove_runs_the_shared_point_backend_and_checks_the_merged_pixels() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut deps, _) = deps(root.path(), true, true);
+    deps.vision = Arc::new(crate::vision::Vision::fixture());
+    let (source, selection) = scene();
+    let spec = spec(RegionOperation::Remove, 0);
+    let result = run_region(&deps, &source, &selection, &spec, &progress()).unwrap();
+    assert!(!result.attempts.is_empty());
+    for attempt in result.attempts {
+        assert!(attempt.checks.iter().any(|check| check.name == "removed"));
+    }
+    let _all = deps.vision.admission.try_acquire_many(deps.vision.admission.available_permits() as u32).unwrap();
+    let error = run_region(&deps, &source, &selection, &spec, &progress()).unwrap_err();
+    assert_eq!(error.code, "region_detector_unavailable");
 }
 
 #[tokio::test]

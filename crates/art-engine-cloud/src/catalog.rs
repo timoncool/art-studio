@@ -189,7 +189,47 @@ pub(crate) fn valid_model_id(provider: Provider, id: &str) -> bool {
         && id.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }
 
+/// One text-only output at the defaults. No provider client, keys or spend ledger are needed.
+#[derive(Serialize)]
+pub struct CreateEstimate {
+    pub family: String,
+    pub name: String,
+    pub provider: Provider,
+    pub width: u32,
+    pub height: u32,
+    pub amount_microusd: Option<String>,
+}
+
 impl CloudCatalog {
+    pub fn create_estimates(&self) -> Vec<CreateEstimate> {
+        let mut estimates = Vec::new();
+        for family in self.families() {
+            let Some(model) = self.models.get(&family.id) else { continue };
+            if !model.supports(Operation::Create) {
+                continue;
+            }
+            let defaults = &family.defaults;
+            let mut request = Request::new(
+                &family.id, Operation::Create, "Landscape", defaults.width, defaults.height, defaults.steps, 1,
+            );
+            request.guidance = defaults.guidance;
+            let amount = self.prepare_quote(&request).ok().map(|quote| quote.amount_microusd.to_string());
+            estimates.push(CreateEstimate {
+                family: family.id.clone(), provider: model.provider(), name: display_text(&model.snapshot.name),
+                width: defaults.width, height: defaults.height, amount_microusd: amount,
+            });
+        }
+        estimates.sort_by(|a, b| a.family.cmp(&b.family));
+        estimates
+    }
+
+    pub(crate) fn prepare_quote(&self, request: &Request) -> Result<ConfirmedRequestQuote, CloudError> {
+        let model = self.model(&request.family)?;
+        model.validate(request).map_err(|_| CloudError::Invalid)?;
+        let values = model.values(request)?;
+        model.confirmed_request_quote(&values, request).ok_or(CloudError::PriceUnknown)
+    }
+
     pub fn from_snapshot(bytes: &[u8]) -> Result<Self, CloudError> {
         let snapshot: Snapshot = serde_json::from_slice(bytes).map_err(|_| CloudError::Invalid)?;
         if !matches!(snapshot.version, 1 | 2) {
@@ -548,6 +588,20 @@ mod exact_tariff_snapshot_tests {
         let restored = CloudCatalog::from_snapshot(&catalog.to_snapshot().unwrap()).unwrap();
         assert_eq!(restored.model(FAMILY).unwrap().snapshot.exact_tariff, Some(tariff));
         assert_eq!(approximate(&restored), approximate(&read(&document(1))));
+    }
+
+    #[test]
+    fn local_estimates_use_the_verified_price_and_never_the_approximate_legacy_rate() {
+        let mut fixture = document(2);
+        fixture["models"][0]["exact_tariff"] = json!({
+            "provider":"openrouter","model":"fixture/paint","usd_per_output":"0.0001231"
+        });
+        let rows = read(&fixture).create_estimates();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].family, FAMILY);
+        assert_eq!(rows[0].amount_microusd.as_deref(), Some("124"));
+        fixture["version"] = json!(1);
+        assert!(read(&fixture).create_estimates()[0].amount_microusd.is_none());
     }
 
     #[test]

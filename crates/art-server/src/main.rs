@@ -38,9 +38,9 @@ async fn main() -> anyhow::Result<()> {
 
     // The folders of downloaded binaries go on PATH before startup, so a download finds them without a restart.
     art_server::apply_gpu_choice(&repo_root);
+    art_server::set_ort_dylib_env(&repo_root);
     augment_path_for_tools(&repo_root);
     init_proxy_route(&repo_root);
-    art_server::set_ort_dylib_env(&repo_root);
 
     let state = AppState::new(&repo_root);
     tracing::info!(

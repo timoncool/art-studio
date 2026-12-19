@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import BatchExport from "./BatchExport";
-import { Download, Star, Images, SlidersHorizontal, Sparkles, Check, ArchiveX, Trash2, X } from "lucide-react";
+import { ChevronDown, Download, Star, Images, SlidersHorizontal, Sparkles, Check, ArchiveX, Trash2, X } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { heard, useKeyAction } from "../../lib/keyStore";
 import { useStore } from "../../store";
+import { useFeed } from "../create/feedStore";
 import { useCreate } from "../create/createStore";
 import { useProjects } from "../projects/projectStore";
 import { NO_SELECTION, pruned, summaryOf, type Selection } from "../create/feedLogic";
@@ -115,7 +116,7 @@ export default function LibraryScreen() {
     return visibleWorks.filter(({ id }) => selectedIds.has(id));
   }, [visibleWorks, visibleSelection]);
   const phase = useLibrarySearch((state) => state.phase);
-  const activeFilterCount = chipsOf(searchState).length;
+  const activeFilterCount = chipsOf(searchState).length + (searchState.color ? 1 : 0);
   const applySearchState = useLibrarySearch((state) => state.applyState);
   const queryIssue = useLibrarySearch((state) => state.queryIssue);
   const invalidWords = useLibrarySearch((state) => state.queryIssue ? state.state.words : "");
@@ -153,7 +154,12 @@ export default function LibraryScreen() {
   const [readFault, setAskFault] = useState<{ id: string; fault: Fault; duplicate?: DuplicateOpen } | null>(null);
   const duplicateScope = useRef<AbortSignal | null>(null);
   const activeCleanup = mode === "works" ? quickCleanupOf(searchState) : null;
-  const scoreField = searchState.sort === "quality" ? "quality_score"
+  const semanticOrder = useMemo(() => {
+    if (!searchState.semantic) return false;
+    const query = libraryQuery(searchState, projectId);
+    return !("issue" in query) && query.semantic === 1;
+  }, [searchState, projectId]);
+  const scoreField = semanticOrder ? undefined : searchState.sort === "quality" ? "quality_score"
     : searchState.sort === "score" || searchState.sort === "visual_score" ? searchState.sort : undefined;
   const applyCleanup = (id: QuickCleanupId) => {
     if (activeCleanup === id) {
@@ -183,6 +189,14 @@ export default function LibraryScreen() {
     : readFault;
   const openRequest = useRef(0);
   const request = useLibraryNav((s) => s.request);
+  useLayoutEffect(() => useLibraryNav.subscribe((next, previous) => {
+    if (next.filterRevision === previous.filterRevision) return;
+    openRequest.current++;
+    setMode("works");
+    setSelection(NO_SELECTION);
+    setPendingCleanup(null);
+    setAskFault(null);
+  }), []);
   useKeyAction("library-search", viewing ? null : () => {
     if (!filterDialog.current?.open) input.current?.focus();
   });
@@ -254,6 +268,18 @@ export default function LibraryScreen() {
     setAskFault(null);
     setViewing(null);
   }, []);
+  const editWork = async (id: string) => {
+    const request = ++recallRequest.current;
+    const task = await useFeed.getState().showWork(id);
+    if (request !== recallRequest.current || useStore.getState().section !== "library") return;
+    if (!task) {
+      setAskFault({ id, fault: faultOf(t("library.readFailed")) });
+      return;
+    }
+    close();
+    useProjects.getState().set({ page: false });
+    setSection("create");
+  };
   const again = async (id: string) => {
     if (id !== recallScope.id) return;
     const request = ++recallRequest.current;
@@ -521,15 +547,19 @@ export default function LibraryScreen() {
         <div className="lb-search-results">
           {!viewing && <LibraryTrashNotice store={useLibraryTrash} beforeAction={() => input.current?.focus()} />}
           {!viewing && readFeedback}
-          {mode === "folders" && (
-            <LibraryFolders blurMature={preferences.blurMature} thumbWidth={thumbWidth} onOpenWork={(id, folderWorks, button) => {
+          {mode === "folders" && !queryIssue && <>
+            <SearchFeedback store={useLibrarySearch} projectName={projectName} modelName={modelName}
+              hiddenCount={works.length - visibleWorks.length} />
+            {blankLibrary && <p className="cr-note">{t("library.folders.empty")}</p>}
+            <LibraryFolders works={visibleWorks} blurMature={preferences.blurMature} thumbWidth={thumbWidth} onOpenWork={(id, folderWorks, button) => {
               openRequest.current += 1;
               opener.current = button;
               restoreFocus.current = true;
               setAskFault(null);
               setViewing({ id, works: folderWorks });
             }} />
-          )}
+            <SearchMore store={useLibrarySearch} command={{ id: "library.search.more", group: t("rail.library") }} />
+          </>}
           {mode === "prompts" && groupQuery && !("issue" in groupQuery) && (
             <LibraryPromptGroups query={groupQuery} onSelect={(prompt) => {
               changeExactPrompt(prompt);
@@ -577,6 +607,7 @@ export default function LibraryScreen() {
               retry: t("create.search.retry"),
               loadMore: t("library.duplicates.more"),
               thumbnail: (index, count) => t("library.duplicates.thumbnail", { index, count }),
+              keep: t("library.duplicates.keep"),
               copies: (count) => t("library.duplicates.copies", { count }),
               deleteExtras: (count) => t("library.duplicates.deleteExtras", { count }),
               deleteAllExtras: (count) => t("library.duplicates.deleteAllExtras", { count }),
@@ -593,16 +624,18 @@ export default function LibraryScreen() {
                 {!queryIssue && <div className="lb-results-controls">
                   <label className="lb-inline-field">
                     <span>{t("library.sort.label")}</span>
-                    <select value={searchState.sort} onChange={(event) => {
+                    <select value={semanticOrder ? "semantic" : searchState.sort} onChange={(event) => {
                       const sort = event.currentTarget.value;
                       const { state } = useLibrarySearch.getState();
-                      if (sort === state.sort) return;
-                      if (isSortedOrder(sort) || sort === "recent") applySearchState({ ...state, sort, randomSeed: undefined });
+                      if (!semanticOrder && sort === state.sort) return;
+                      const ordered = semanticOrder ? { ...state, semantic: undefined } : state;
+                      if (isSortedOrder(sort) || sort === "recent") applySearchState({ ...ordered, sort, randomSeed: undefined });
                       if (sort === "random") {
                         const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
-                        applySearchState({ ...state, sort, randomSeed });
+                        applySearchState({ ...ordered, sort, randomSeed });
                       }
                     }}>
+                      {semanticOrder && <option value="semantic">{t("library.semantic.toggle")}</option>}
                       <option value="recent">{t("library.sort.recent")}</option>
                       <option value="detector_level">{t("library.sort.detector_level")}</option>
                       <option value="quality">{t("library.sort.quality")}</option>
@@ -612,8 +645,16 @@ export default function LibraryScreen() {
                       <option value="random">{t("library.sort.random")}</option>
                     </select>
                   </label>
-                  <details className="lb-gallery-settings lb-popover">
-                    <summary>{t("library.gallery.settings")}</summary>
+                  <details className="lb-gallery-settings lb-popover" onBlur={(event) => {
+                    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+                  }} onKeyDown={(event) => {
+                    if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.open) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.currentTarget.open = false;
+                    event.currentTarget.querySelector("summary")?.focus();
+                  }}>
+                    <summary>{t("library.gallery.settings")}<ChevronDown size={14} aria-hidden="true" /></summary>
                     <div className="lb-gallery-fields lb-popover-panel">
                       <label>
                         {t("library.gallery.size")}
@@ -663,7 +704,7 @@ export default function LibraryScreen() {
                 titleOf={(work) => work.prompt || searchOperationLabel(t, work.operation)}
                 pickLabel={(title) => t("library.pick", { title })} locale={i18n.language}
                 scoreField={scoreField}
-                groupByDate={searchState.sort === "recent"}
+                groupByDate={!semanticOrder && searchState.sort === "recent"}
                 onFirstUp={() => input.current?.focus()} />}
               {blankLibrary && !askFault && (
                 <div className="lb-empty">
@@ -738,6 +779,7 @@ export default function LibraryScreen() {
               beforeAction={() => document.activeElement?.closest<HTMLElement>('[role="dialog"]')?.focus()} />
           </div>}
           steps={{
+            edit: (id) => void editWork(id),
             replayUpscale: repeatSavedUpscale,
             repeat: async (work, part) => {
               const reason = await repeatSettings(work, part);

@@ -146,11 +146,14 @@ pub(super) fn tools() -> &'static [Tool] {
             Tool {
                 name: "works_similar",
                 description: "Works closest to this one by the detector vector (cosine similarity); detection data only, no moderation. Answers {works:[{id, score}]}.",
-                schema: || object(json!({ "id": { "type": "string", "description": "work id" }, "limit": { "type": "integer", "description": "1..200, default 20" } }), &["id"]),
+                schema: || object(json!({ "id": { "type": "string", "description": "work id" }, "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "1..200, default 20" } }), &["id"]),
                 call: |args| {
                     let id = text(args, "id")?;
-                    let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(20);
-                    get(format!("/works/{}/similar?limit={limit}", id))
+                    let limit = match args.get("limit") {
+                        Some(value) => value.as_u64().filter(|n| (1..=200).contains(n)).ok_or("limit: expected 1..200")?,
+                        None => 20,
+                    };
+                    get(format!("/works/{}/similar?limit={limit}", segment(&id)))
                 },
             },
             Tool {
@@ -163,12 +166,15 @@ pub(super) fn tools() -> &'static [Tool] {
                 name: "library_detect",
                 description: "Queue library works for detection: by default every work without a detector report; with all=true every work in the library, to rescan after updating models or preset. The worker pool runs several works in parallel. Detection data only, no moderation. Answers {queued, total, skipped, remaining, workers}.",
                 schema: || object(json!({ "all": { "type": "boolean", "description": "rescan every work in the library, not only works without a report" } }), &[]),
-                call: |args| post("/library/detect".into(), json!({ "all": args.get("all").and_then(Value::as_bool).unwrap_or(false) })),
+                call: |args| {
+                    let all = args.get("all").map(|value| value.as_bool().ok_or("all: expected boolean")).transpose()?.unwrap_or(false);
+                    post("/library/detect".into(), json!({ "all": all }))
+                },
             },
             Tool {
                 name: "detector_settings_set",
                 description: "Change library image detector settings: enabled=true|false, site, preset (primary preset id), extra_presets (additional preset ids scanned alongside the primary one, each with its own label_sets and checks), tag_threshold_scale=0.05..1, checks={levels,categories,tags,signals,embedding,boxes,quality}, limits={max_tags,max_boxes}.",
-                schema: || object(json!({ "enabled": { "type": "boolean" }, "preset": { "type": "string" }, "extra_presets": { "type": ["array", "null"], "description": "additional preset ids scanned alongside the primary preset; null clears" }, "tag_threshold_scale": { "type": "number" }, "checks": { "type": "object" }, "limits": { "type": ["object", "null"], "description": "max_tags and max_boxes, 0..1000; null clears the override" } }), &[]),
+                schema: || object(json!({ "enabled": { "type": ["boolean", "null"] }, "site": { "type": ["string", "null"] }, "preset": { "type": "string" }, "extra_presets": { "type": ["array", "null"], "description": "additional preset ids scanned alongside the primary preset; null clears" }, "tag_threshold_scale": { "type": "number" }, "checks": { "type": "object" }, "limits": { "type": ["object", "null"], "description": "max_tags and max_boxes, 0..1000; null clears the override" } }), &[]),
                 call: |args| post("/detector/settings".into(), args.clone()),
             },
             Tool {
@@ -368,9 +374,9 @@ pub(super) fn tools() -> &'static [Tool] {
                 description: "Download a TinyASR voice pack (pack from voice_status, default the selected one) and Silero VAD from Hugging Face into models/voice, with size and SHA-256 checked and a pause kept for resume. Answers installing; refused with offline, disk_space or voice_download_busy.",
                 schema: || object(json!({ "pack": { "type": "string", "description": "voice pack id from voice_status (for example en-ru-uk)" } }), &[]),
                 call: |args| {
-                    let body = match args.get("pack").and_then(Value::as_str) {
-                        Some(pack) if !pack.trim().is_empty() => json!({ "pack": pack }),
-                        _ => json!({}),
+                    let body = match args.get("pack") {
+                        Some(_) => json!({ "pack": text(args, "pack")? }),
+                        None => json!({}),
                     };
                     post("/voice/install".into(), body)
                 },
@@ -464,9 +470,11 @@ pub(crate) fn annotations(name: &str) -> Value {
         "grid_image",
         "input_image",
         "vision_status",
+        "vision_preview",
         "document_media",
         "work_image",
         "work_prompt_groups_similar",
+        "works_similar",
         "works_duplicates_list",
         "job_preview",
         "studio_wait",
@@ -497,7 +505,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "prompt_random",
     ];
     // writes over what was stored, so the earlier content is gone: a client asks first
-    const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop", "jobs_clear", "pipeline_update", "plugin_uninstall"];
+    const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop", "jobs_clear", "voice_remove", "detector_preset_create", "detector_presets_rollback", "pipeline_update", "plugin_uninstall"];
     let changes = CHANGES.iter().any(|verb| name.split('_').any(|word| word == *verb));
     let read_only =
         READ_NAMES.contains(&name) || !changes && READS.iter().any(|part| name.ends_with(part) || name.contains(&format!("{part}_")));

@@ -548,7 +548,7 @@ it("accepts a distinct series between groups and locks only until the new POST r
   expect(main().getAttribute("aria-disabled")).toBe("true");
   expect(main().querySelector(".cr-send.lucide-loader-2, .cr-send.lucide-loader-circle")).not.toBeNull();
   expect(main().textContent).toBe("");
-  expect(element(".cr-send-receipt").textContent).toBe("");
+  expect(element(".cr-send-receipt").textContent).toBe(en.batching.sending);
   act(() => main().click());
   expect(post).toHaveBeenCalledTimes(1);
   const editor = prompt();

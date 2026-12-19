@@ -6,6 +6,12 @@ use super::{get, nothing, send, Tool};
 pub(super) fn tools() -> Vec<Tool> {
     vec![
         Tool {
+            name: "cloud_estimates",
+            description: "Read local cloud catalog estimates for one text-to-image output at default settings. Decimal microUSD strings or null for unknown prices. No provider requests or consent.",
+            schema: nothing,
+            call: |_| get("/cloud/estimates".into()),
+        },
+        Tool {
             name: "cloud_policy_get",
             description: "Read this profile's execution policy for Create, Edit and Upscale. An unset policy defaults to local for every stage.",
             schema: nothing,

@@ -188,6 +188,17 @@ describe("works search state", () => {
     expect(Object.fromEntries(request(3).url.searchParams)).toEqual({ limit: "60", q: "cat", facets: "1" });
   });
 
+  it("clears every detector filter, including level zero, without losing search mode and order", () => {
+    fetchMock.mockImplementation(() => Promise.resolve(page([], null, facets(0))));
+    const store = createWorksSearch({ alwaysOpen: false });
+    store.getState().openSearch();
+    const keep = { ...DEFAULTS, words: "shore", semantic: true, sort: "random" as const, randomSeed: 10 };
+    store.getState().applyState({ ...keep, detectorLevel: 0, detectorCategory: "blood", artifact: "noisy", minQuality: 20 });
+    store.getState().resetFilters();
+    expect(store.getState().chipOrder).toEqual([]);
+    expect(store.getState().state).toEqual(keep);
+  });
+
   it("invalidates requests in the typing gap and again on project changes", async () => {
     const onPage = vi.fn();
     const store = createWorksSearch({ alwaysOpen: true, onPage });

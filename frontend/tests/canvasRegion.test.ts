@@ -16,7 +16,7 @@ import {
 import RegionTools from "../src/components/canvas/region/RegionTools";
 import {
   band, boxBetween, DEFAULT_AREA, defaultOperation, deferDiscard, DISCARD_MS, exactInsertion, frameBounds,
-  captureRegionSource, initialState, insertResult, moveFrameEdge, operationReason, prepareRun, registeredMask, rememberRun, smartPrompt, stageJob, useRegion, visionRequests,
+  captureRegionSource, initialState, insertResult, moveFrameEdge, operationReason, prepareRun, regionMethod, registeredMask, rememberRun, smartPrompt, stageJob, useRegion, visionRequests, hoverRequests, maskAlpha, maskCoverage, summarizeMask,
   type Staged,
 } from "../src/components/canvas/region/regionState";
 
@@ -337,10 +337,14 @@ describe("canvas region request", () => {
       mount.querySelector<HTMLDetailsElement>(".region-panel")!.open = true;
       await act(async () => primary().click());
       expect(state().preparing).toBe(true);
+      expect(primary().getAttribute("aria-busy")).toBe("true");
+      expect(primary().disabled).toBe(true);
+      await act(async () => { primary().click(); keyboard(words(), "Enter", true); });
       expect(posts()).toEqual([]);
       await act(async () => releaseSave());
       await vi.waitFor(() => expect(state()).toMatchObject({ preparing: false, waiting: null, error: null }));
       expect(tab()).toMatchObject({ saved: editedGeneration, generation: editedGeneration });
+      expect(primary().getAttribute("aria-busy")).toBe("false");
       const firstRequest = await expectEdit("updated first prompt", firstMask, true);
       expect(state().staged).toContainEqual(expect.objectContaining({ id: "edit-result-1", status: "accepted" }));
 
@@ -838,6 +842,107 @@ describe("Smart Select", () => {
     }
   });
 
+  it("counts four-connected components and bounds for every 3 × 3 mask", () => {
+    for (let bits = 0; bits < 512; bits++) {
+      const mask = Uint8Array.from({ length: 9 }, (_, i) => (bits >> i) & 1);
+      const indices = [...mask.keys()].filter(i => mask[i]);
+      const pending = new Set(indices);
+      let areas = 0;
+      const visit = (i: number) => {
+        if (!pending.delete(i)) return;
+        if (i % 3 > 0) visit(i - 1);
+        if (i % 3 < 2) visit(i + 1);
+        visit(i - 3); visit(i + 3);
+      };
+      for (const i of pending) { areas++; visit(i); }
+      const xs = indices.map(i => i % 3);
+      const ys = indices.map(i => Math.floor(i / 3));
+      const x = Math.min(...xs), y = Math.min(...ys);
+      expect(summarizeMask(mask, { width: 3, height: 3 })).toEqual(bits ? {
+        areas, bounds: { x, y, width: Math.max(...xs) - x + 1, height: Math.max(...ys) - y + 1 },
+      } : null);
+    }
+  });
+
+  it("keeps at most one hover in flight, one pending, and suppresses superseded results", async () => {
+    const queue = hoverRequests();
+    const show = vi.fn();
+    const fail = vi.fn();
+    let finish!: (mask: Blob | null) => void;
+    const initial = queue.run(() => new Promise(resolve => { finish = resolve; }), show, fail);
+    const pick = vi.fn(async () => mask);
+    void queue.run(pick, show, fail);
+    void queue.run(pick, show, fail);
+    expect(pick).not.toHaveBeenCalled();
+    finish(null);
+    await initial;
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledExactlyOnceWith(mask);
+    const pending = queue.run(pick, show, fail);
+    queue.cancel();
+    await pending;
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(fail).not.toHaveBeenCalled();
+  });
+
+  it("drops stale hover responses immediately, coalesces one pixel and aborts on exit", async () => {
+    vi.useFakeTimers();
+    try {
+      const queue = hoverRequests();
+      const show = vi.fn();
+      const fail = vi.fn();
+      const first = { x: 1, y: 0 };
+      const second = { x: 2, y: 0 };
+      let resolve!: (value: Blob | null) => void;
+      const pending = vi.fn((signal: AbortSignal) => new Promise<Blob | null>(done => {
+        signal.throwIfAborted();
+        resolve = done;
+      }));
+      const next = vi.fn(async () => mask);
+      queue.schedule(first, pending, show, fail);
+      await vi.advanceTimersByTimeAsync(70);
+      queue.schedule({ ...first }, pending, show, fail);
+      await vi.advanceTimersByTimeAsync(30);
+      expect(pending).toHaveBeenCalledTimes(1);
+      queue.schedule(second, next, show, fail);
+      expect(show).toHaveBeenLastCalledWith(null);
+      resolve(mask);
+      await vi.advanceTimersByTimeAsync(99);
+      expect(show).not.toHaveBeenCalledWith(mask);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(show).toHaveBeenLastCalledWith(mask);
+      queue.schedule(second, next, show, fail);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(next).toHaveBeenCalledTimes(1);
+      queue.schedule(first, pending, show, fail);
+      expect(show).toHaveBeenLastCalledWith(null);
+      await vi.advanceTimersByTimeAsync(100);
+      queue.cancel();
+      expect(pending.mock.calls[1][0].aborted).toBe(true);
+      resolve(mask);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(show).toHaveBeenLastCalledWith(null);
+      expect(fail).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shares a single decode and paints a translucent interior with a solid edge", async () => {
+    drawing();
+    const sample = raster([255, 0, 255, 0, 0, 0]);
+    const decoded = maskCoverage(sample, size);
+    expect(maskCoverage(sample, size)).toBe(decoded);
+    expect(Array.from(await decoded)).toEqual([255, 0, 255, 0, 0, 0]);
+    const cover = new Uint8Array(49).fill(255);
+    const rgba = new Uint8ClampedArray(49 * 4);
+    cover[0] = 0;
+    maskAlpha(cover, 7, rgba);
+    expect(rgba[3]).toBe(0);
+    expect(rgba[7]).toBe(255);
+    expect(rgba[24 * 4 + 3]).toBe(100);
+  });
+
   it("blocks Run during a committed ask, clears only the current miss, and previews without counting areas", async () => {
     drawing();
     const fetch = serve();
@@ -847,7 +952,8 @@ describe("Smart Select", () => {
     const miss = { ...size, union_input_id: null, masks: [] };
     const union = raster([255, 0, 255, 0, 0, 0]);
     vi.spyOn(art, "models").mockResolvedValue([model]);
-    vi.spyOn(vision, "status").mockResolvedValue({ backend: "fixture", points: true, text: false, background: false, depth: false });
+    vi.spyOn(vision, "status").mockResolvedValue({ backend: "fixture", points: true, preview: true, text: false, background: false, depth: false });
+    const preview = vi.spyOn(vision, "preview").mockResolvedValue(union);
     vi.spyOn(vision, "input").mockResolvedValue(union);
     const select = vi.spyOn(vision, "select").mockResolvedValue(result);
     vi.spyOn(documentApi, "media").mockResolvedValue(full);
@@ -915,12 +1021,18 @@ describe("Smart Select", () => {
       });
       vi.useRealTimers();
       expect(viewport.querySelector(".region-ghost .region-ants")).not.toBeNull();
+      await act(async () => { pointer("pointermove", 0); });
+      expect(viewport.querySelector(".region-ghost")).toBeNull();
+      await act(async () => { pointer("pointerleave", 0); });
+      expect(preview).toHaveBeenCalledTimes(1);
+      expect(select).not.toHaveBeenCalled();
+      expect(vision.input).not.toHaveBeenCalled();
       expect(areaQueue).not.toHaveBeenCalled();
       expect(selection()).toBeNull();
 
       await act(async () => clickCanvas(0));
       expect(selection()).toMatchObject({ mask: union, areas: 2 });
-      expect(areaQueue).toHaveBeenCalledOnce();
+      expect(areaQueue).not.toHaveBeenCalled();
       expect(viewport.querySelectorAll(".region-instance")).toHaveLength(2);
       expect(primary().disabled).toBe(false);
 
@@ -938,7 +1050,7 @@ describe("Smart Select", () => {
       expect(viewport.querySelector(".region-selection, .region-instance")).toBeNull();
       expect(primary().disabled).toBe(true);
       await act(async () => { attemptRun(); clickCanvas(2, true); });
-      expect(select).toHaveBeenCalledTimes(3);
+      expect(select).toHaveBeenCalledTimes(2);
       expect(fetch.mock.calls.filter(([, request]) => request?.method === "POST")).toEqual([]);
 
       await act(async () => clickCanvas(0));
@@ -1219,10 +1331,25 @@ describe("staged region work", () => {
 });
 
 describe("region operations on plain refine models", () => {
+  it("requires a real reference channel and prefers native editing to a guided crop", () => {
+    const caps = { ...model.caps, mask: "none" as const, refine: false, edit_by_words: false, create: true, references: 1 };
+    expect(regionMethod(caps)).toBe("reference_only");
+    expect(operationReason("replace", { ...model, caps }, "green leaf", false, null)).toBeNull();
+    expect(operationReason("extend", { ...model, caps }, "", true, bounds)).toBe("unsupported");
+    expect(regionMethod({ ...caps, create: false })).toBeNull();
+    expect(regionMethod({ ...caps, references: 0 })).toBeNull();
+    expect(regionMethod({ ...caps, refine: true })).toBe("img2img");
+    expect(regionMethod({ ...caps, edit_by_words: true, refine: true })).toBe("marked_reference");
+    expect(regionMethod({ ...caps, mask: "native" })).toBe("native_mask");
+  });
+
   it("allows inpainting with any model that can refine and keeps extend native-only", () => {
     const plain = { ...model, caps: { ...model.caps, mask: "none" as const, refine: true } };
     const bare = { ...model, caps: { ...model.caps, mask: "none" as const, refine: false } };
     expect(operationReason("fill", plain, "", false, null)).toBeNull();
+    expect(operationReason("remove", plain, "", false, null, false)).toBe("noRemoval");
+    expect(operationReason("remove", plain, "", false, null, true)).toBeNull();
+    expect(operationReason("remove", bare, "", false, null, true)).toBe("unsupported");
     expect(operationReason("add", plain, "a cat", false, null)).toBeNull();
     expect(operationReason("add", plain, "", false, null)).toBe("needPrompt");
     expect(operationReason("extend", plain, "", true, bounds)).toBe("unsupported");

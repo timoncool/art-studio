@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkSdcppCatalogue, isActiveSdcppRelease } from './check-sdcpp-lock-manifest.mjs';
@@ -344,7 +344,32 @@ function preserveCoverage(previous, engines, where) {
     }
 }
 
+function validateEditor(pack) {
+    object(pack, 'minipaint');
+    requireValue(Object.keys(pack).every(key => ['version', 'commit', 'files'].includes(key))
+        && matches(pack.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
+        && pack.version.split('.').every(part => Number(part) <= 4294967295)
+        && matches(pack.commit, /^[a-f0-9]{40}$/), 'Invalid miniPaint release');
+    const files = list(pack.files, 'minipaint.files');
+    requireValue(files.length <= 512, 'Too many miniPaint files');
+    const names = new Set();
+    for (const item of files) {
+        const { path, bytes, sha256: digest } = object(item, 'minipaint.files[]');
+        requireValue(Object.keys(item).every(key => ['path', 'bytes', 'sha256'].includes(key))
+            && matches(path, /^(?:index\.html|MIT-LICENSE\.txt|dist\/.+\.(?:js|css|wasm|json|txt)|images\/.+\.(?:png|jpeg|jpg|gif|svg|webp))$/)
+            && path.length <= 140 && path.split('/').every(part => /^[a-z0-9_-][a-z0-9_.-]*$/i.test(part)
+                && !part.endsWith('.') && !/^(?:aux|con|nul|prn|com\d|lpt\d)(?:\.|$)/i.test(part))
+            && !names.has(path.toLowerCase()) && Number.isSafeInteger(bytes) && bytes > 0 && bytes <= 67108864
+            && matches(digest, sha256), 'Invalid miniPaint asset');
+        names.add(path.toLowerCase());
+    }
+    for (const path of ['index.html', 'dist/bundle.js', 'MIT-LICENSE.txt']) {
+        requireValue(files.some(file => file.path === path), 'Incomplete miniPaint release');
+    }
+}
+
 function validateCatalogue(catalogue) {
+    if (catalogue.minipaint !== undefined) validateEditor(catalogue.minipaint);
     const { schema_version, product, sequence, published, files, families, sets, engines } = catalogue;
     const date = matches(published, /^\d{4}-\d{2}-\d{2}$/) ? Date.parse(published) : NaN;
     requireValue(schema_version === 1 && product === 'art-studio' && Number.isSafeInteger(sequence) && sequence > 0
@@ -391,6 +416,9 @@ export function buildCatalogue(output, { sourceDirectory = source, baselines = [
     const { files, families, sets } = table(sourceDirectory, 'models.json', ['files', 'families', 'sets']);
     const { engines } = table(sourceDirectory, 'engines.json', ['engines']);
     const catalogue = { schema_version, product, sequence, published, files, families, sets, engines };
+    const editor = join(sourceDirectory, 'minipaint.json');
+    if (existsSync(editor)) catalogue.minipaint = readJson(editor);
+    else if (previous.minipaint) catalogue.minipaint = previous.minipaint;
     validateCatalogue(catalogue);
     preserveCoverage(previous, engines, signed);
     for (const baseline of baselines) preserveCoverage(readBaseline(baseline), engines, baseline);

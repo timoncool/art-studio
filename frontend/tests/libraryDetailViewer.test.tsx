@@ -92,6 +92,61 @@ async function click(button: HTMLButtonElement | null | undefined) {
   await act(async () => button!.click());
 }
 
+it("links only the model fact and replaces unrelated library filters", async () => {
+  // setFilters immediately starts a search; install the art.works fixture first.
+  const { list } = await mount(false);
+  await act(async () => useLibrarySearch.getState().setFilters({ scope: "all", metricTag: "dark" }));
+  expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ metric_tag: "dark" });
+  const links = panel()!.querySelectorAll<HTMLButtonElement>(".lx-fact button");
+  expect(links).toHaveLength(1);
+  expect(links[0].textContent).toBe(b.model);
+  await click(links[0]);
+  expect(viewer()).toBeNull();
+  const filters = useLibrarySearch.getState().state;
+  expect(filters.models).toEqual([b.model]);
+  expect(filters.scope).toBe("all");
+  expect(filters.metricTag).toBeUndefined();
+  const query = list.mock.calls.at(-1)?.[0];
+  expect(query).toMatchObject({ model: [b.model] });
+  expect(query).not.toHaveProperty("metric_tag");
+});
+
+it.each([
+  ["blue sky", "promptTag", "blue sky"],
+  ["snow", "metricTag", "snow"],
+  [en.media.dark, "metricTag", "dark"],
+  ["Color · Golden", "metricTag", "gold"],
+])("navigates from %s and keeps tag origins distinct", async (text, key, value) => {
+  const tagged = {
+    ...b,
+    metrics: {
+      version: 1, brightness: 1, saturation: 1, detail: 1, tags: ["dark"], prompt_tags: ["blue sky"],
+      semantic: { score: 90, model: "clip", tags: ["snow"] },
+    },
+    detectors: {
+      one: { preset_title: "Metals", tags: [{ facet: "material", tag: "gold", score: 1 }] },
+      two: { preset_title: "Colors", tags: [{ facet: "color", tag: "gold", facet_title: "Color", tag_title: "Golden", score: 1 }] },
+    },
+  };
+  const { list } = await mount(false, undefined, [a, tagged, c]);
+  expect(panel()?.querySelector('[aria-label="Metals"] button')?.textContent).toBe("material · gold");
+  expect(panel()?.querySelector('[aria-label="Colors"] button')?.textContent).toBe("Color · Golden");
+  await click(Array.from(panel()!.querySelectorAll<HTMLButtonElement>(".lb-meta-chip")).find(btn => btn.textContent === text));
+  expect(viewer()).toBeNull();
+  expect(useLibrarySearch.getState().state).toMatchObject({ [key]: value });
+  expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ [key === "promptTag" ? "prompt_tag" : "metric_tag"]: value });
+});
+
+it("opens the viewed work on the Create canvas without submitting a generation", async () => {
+  await mount(false);
+  await click(control(en.queue.showCanvas));
+  expect(useStore.getState().section).toBe("create");
+  const { tasks, activeTask, activeUnit } = useCreate.getState();
+  const selected = tasks.find((task) => task.id === activeTask);
+  expect(selected?.units.find((unit) => unit.index === activeUnit)?.work).toBe(b.id);
+  expect(viewer()).toBeNull();
+});
+
 async function choose(id: string) {
   const picker = viewer()?.querySelector<HTMLSelectElement>(".lx-cmp-pick select");
   expect(picker).toBeTruthy();

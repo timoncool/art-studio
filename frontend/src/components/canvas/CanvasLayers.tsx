@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, Redo2, Trash2, Unlock } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { documentApi } from "./canvasApi";
-import { canMoveLayer, layerStack, useCanvas, type CanvasTab, type LayerInsertion } from "./canvasStore";
+import { canDeleteLayer, canMoveLayer, layerStack, useCanvas, type CanvasTab, type LayerInsertion } from "./canvasStore";
 import type { HistoryStep } from "./canvasTypes";
 import { canCheckoutHistory, checkoutHistory, historyRows, historyTarget } from "./historyRows";
 import CanvasAdjustment from "./adjustments/CanvasAdjustment";
@@ -29,9 +29,9 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
   const [dragged, setDragged] = useState<{ id: string; incarnation: CanvasTab["incarnation"] } | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; insertion: LayerInsertion } | null>(null);
   const store = useCanvas.getState();
-  const editingLocked = tab.transitioning || !!tab.pendingStroke;
+  const editingLocked = tab.transitioning || !!tab.pendingStroke || tab.busy || tab.painting;
   const active = tab.layers.find((one) => one.id === tab.activeLayerId);
-  const selectionToSave = editingLocked || tab.busy || tab.painting || active?.kind === "regionInput" || tab.tool === "frame"
+  const selectionToSave = editingLocked || active?.kind === "regionInput" || tab.tool === "frame"
     ? null : tab.selection;
   const run = (edit: () => void) => {
     try { edit(); store.clearNotice(tab.key); }
@@ -112,10 +112,10 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
         <div className="cv-pane-heading">
           <h2>{t("canvas.layers")}</h2>
           <button type="button" className="cr-chip cr-small" {...named(t("canvas.up"))}
-            disabled={!up}
+            disabled={editingLocked || !up}
             onClick={() => { if (active && up) move(active.id, up.id, "before"); }}><ArrowUp size={14} /></button>
           <button type="button" className="cr-chip cr-small" {...named(t("canvas.down"))}
-            disabled={!down}
+            disabled={editingLocked || !down}
             onClick={() => { if (active && down) move(active.id, down.id, "after"); }}><ArrowDown size={14} /></button>
         </div>
         <CanvasAdjustment key={tab.incarnation} tab={tab} />
@@ -186,7 +186,7 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
                     {/^[0-9a-f]{16,}$/i.test(layer.name) ? label : layer.name || label}
                   </button>
                   <button type="button" className="cv-icon cv-layer-delete" {...named(t("canvas.deleteLayer", { name: layer.name }))}
-                    disabled={layer.locked || layer.inheritedLock || editingLocked || tab.layers.length <= 1}
+                    disabled={!canDeleteLayer(tab, layer)}
                     onClick={() => run(() => store.deleteLayer(tab.key, layer.id))}><Trash2 size={14} /></button>
                   {layer.kind === "group" && <button type="button" className="cv-icon" aria-expanded={!collapsed.has(layer.id)}
                     {...named(t(collapsed.has(layer.id) ? "canvas.expandGroup" : "canvas.collapseGroup", { name: layer.name }))}

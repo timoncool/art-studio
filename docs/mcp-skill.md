@@ -183,6 +183,7 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   that hostile code can be contained.
 - Saved scenarios: `pipelines_list`, `pipeline_get`, `pipeline_create` and `pipeline_update`. Updates require the current
   revision. Definitions store steps and pins and have no execution command.
+- `cloud_estimates` reads local default-size text-to-image estimates. Each `amount_microusd` is a decimal integer string per output or null when no price can be verified. It makes no provider request, creates no approval and spends nothing.
 - Profile policy: `cloud_policy_get` and `cloud_policy_set` store the chosen routes for Create, Edit and Upscale.
   Actual cloud dispatch and consent are separate. An unset policy defaults to local for each stage.
 - Models on the sites (Civitai, Hugging Face, CivArchive, ModelScope, OpenModelDB): `catalog_sources` (supported filters and sort
@@ -336,11 +337,19 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 
 - `vision_status` (`GET /vision/status`): reports `backend` (`unavailable`, `fixture`, or `onnx`) and the
   wired `points`, `text`, `background` (fast/precise) and `depth` capabilities without opening a session.
-- `vision_select` (`POST /vision/select`): give `source_work` and `points` (up to 32 `{x,y,label}` points
+  The `device` object distinguishes saved `requested` (auto/cpu/cuda) from `active` (cpu/cuda), with
+  `cuda_available` (startup hardware and library preflight, not a model test) and `restart_required`.
+- `vision_device` (`POST /vision/device`): save `{"device":"auto"}`, `"cpu"` or `"cuda"` for the next startup.
+  Auto prefers CUDA when available. Unavailable explicit CUDA is refused. Returns the same fields as
+  `vision_status`; current sessions and the generator are not modified.
+- `vision_preview` (`POST /vision/preview`): same point and box request as `vision_select`, available when
+  `vision_status.preview` is true. Returns a grayscale PNG of the union at source resolution, or HTTP 204
+  for no selection. The preview does not create any library inputs.
+- `vision_select` (`POST /vision/select`): give `source_work` or `source_input` (edited input takes precedence) and `points` (up to 32 `{x,y,label}` points
   with `positive` or `negative` labels) and/or `box` (`{x,y,width,height}`). A box is half-open, and at least
   one positive point or a box is required. Coordinates are original source pixels; positive points add instances
   in order and negative points exclude them.
-- `vision_text` (`POST /vision/text`): give `source_work` and nonblank `text` (up to 512 UTF-8 bytes).
+- `vision_text` (`POST /vision/text`): give `source_work` or `source_input` (edited input takes precedence) and nonblank `text` (up to 512 UTF-8 bytes).
 - `vision_background` (`POST /vision/background`): give `source_work` and `mode` (`fast`, `precise`, or
   `text`). Omit `create_work` or set it to `false` to get masks: fast and precise invert the foreground;
   text selects the named objects as background. Give `text` only in text mode, where it is required.

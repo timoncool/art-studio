@@ -46,13 +46,14 @@ export type AddonProps = {
   slots: { rail: HTMLElement; options: HTMLElement; viewport: HTMLElement; properties: HTMLElement; results: HTMLElement };
 };
 
-export type VisionStatus = { backend: "fixture" | "onnx" | "unavailable"; points: boolean; text: boolean; background: boolean; depth: boolean };
+export type VisionStatus = { backend: "fixture" | "onnx" | "unavailable"; points: boolean; preview?: boolean; text: boolean; background: boolean; depth: boolean };
 export type VisionPoint = Point & { label: "positive" | "negative" };
 export type VisionAsk = { source_work: string; source_input?: string; points?: VisionPoint[]; box?: Bounds };
 export type VisionResult = Size & { masks: { input_id: string; bounds: Bounds }[]; union_input_id: string | null };
 type DepthResult = Size & { input_id: string; cached: boolean };
 export type VisionPort = {
   status(signal: AbortSignal): Promise<VisionStatus>;
+  preview?(ask: VisionAsk, signal: AbortSignal): Promise<Blob | null>;
   select(ask: VisionAsk, signal: AbortSignal): Promise<VisionResult>;
   text(ask: { source_work: string; source_input?: string; text: string }, signal: AbortSignal): Promise<VisionResult>;
   depth(ask: { source_work: string; pid: string }, signal: AbortSignal): Promise<DepthResult>;
@@ -134,6 +135,17 @@ export const vision: VisionPort = {
       throw new ApiError("result_invalid", "");
     }
     return status;
+  },
+  async preview(ask, signal) {
+    const response = await fetch(BASE + "/vision/preview", {
+      method: "POST", signal, body: JSON.stringify(ask),
+      headers: { "Content-Type": "application/json", "x-art-window": WINDOW_ID },
+    });
+    if (!response.ok) return coded<never>(response);
+    if (response.status === 204) return null;
+    const blob = await response.blob();
+    if (!blob.size || blob.type !== "image/png") throw new ApiError("result_invalid", "");
+    return blob;
   },
   select: (ask, signal) => json("/vision/select", signal, ask),
   text: (ask, signal) => json("/vision/text", signal, ask),
@@ -261,7 +273,9 @@ export function png(ctx: CanvasRenderingContext2D): Promise<Blob> {
 }
 
 export function coverage({ data, width, height }: ImageData): Uint8Array {
-  return Uint8Array.from({ length: width * height }, (_, i) => Math.round(data[i * 4] * data[i * 4 + 3] / 255));
+  const out = new Uint8Array(width * height);
+  for (let i = 0, at = 0; i < out.length; i++, at += 4) out[i] = Math.round(data[at] * data[at + 3] / 255);
+  return out;
 }
 
 export async function maskPng(size: Size, mask: Uint8Array): Promise<Blob> {

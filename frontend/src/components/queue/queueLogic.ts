@@ -86,7 +86,7 @@ export function countsOf(rows: QueueRow[]): Counts {
   const of = (...states: RowState[]) => rows.filter((row) => states.includes(row.state)).length;
   return {
     running: of("running"), waiting: of("waiting"), interrupted: of("interrupted", "broken"), removed: of("removed"),
-    finished: of("done", "failed", "cancelled"), errors: of("failed", "cancelled", "interrupted", "broken"),
+    finished: of("done"), errors: of("failed", "cancelled", "interrupted", "broken"),
     clearable: rows.filter((row) => !["running", "waiting", "removed"].includes(row.state)).length,
   };
 }

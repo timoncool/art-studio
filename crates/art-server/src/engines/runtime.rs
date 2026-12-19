@@ -459,6 +459,9 @@ impl Engine for Isolated {
         // Match Order's wire representation without cloning source images.
         let mut slot = self.worker.lock().unwrap();
         // A standalone upscale needs no loaded model, yet it still runs in the engine process.
+        if r.operation != Operation::Upscale && self.state.lock().unwrap().is_none() {
+            return Err(EngineError::NotLoaded);
+        }
         let temporary = slot.is_none();
         if temporary {
             *slot = Some(Worker::start(&self.root).map_err(failed)?);
@@ -506,6 +509,24 @@ impl Engine for Isolated {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_unloaded_render_cannot_spawn_a_temporary_worker() {
+        struct Quiet;
+        impl Sink for Quiet {
+            fn progress(&mut self, _: Progress) {}
+            fn preview(&mut self, _: &Pixels) {}
+        }
+        let engine = Isolated {
+            local: Arc::new(art_engine_mock::MockEngine::new(std::time::Duration::ZERO)),
+            root: PathBuf::new(),
+            worker: Mutex::new(None),
+            state: Mutex::new(None),
+        };
+        let request = Request::new("qwen", Operation::Refine, "preview", 512, 512, 8, 1);
+        assert!(matches!(engine.run(&request, &CancelFlag::new(), &mut Quiet), Err(EngineError::NotLoaded)));
+        assert!(engine.worker.lock().unwrap().is_none());
+    }
+
     #[test]
     fn binary_request_and_raw_rgba_are_lossless() {
         let mut request = Request::new(

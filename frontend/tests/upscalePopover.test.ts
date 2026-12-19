@@ -337,6 +337,23 @@ describe("the advanced Upscale dialog", () => {
     expect(form().textContent).toContain("101 × 51 → 404 × 204");
   });
 
+  it("distinguishes a failed asset scan from an empty list and lets the user retry", async () => {
+    vi.spyOn(art, "work").mockResolvedValue(work("selected"));
+    vi.spyOn(art, "assets").mockRejectedValueOnce(new Error("offline")).mockResolvedValue([]);
+    await mount({ onSubmit: vi.fn(), onClose: vi.fn() });
+    const mode = form().querySelector<HTMLSelectElement>("select")!;
+    act(() => {
+      mode.value = "upscaler";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(form().textContent).toContain("upscale.assetsFailed");
+    expect(form().textContent).not.toContain("upscale.noUpscalers");
+    const retry = Array.from(form().querySelectorAll("button")).find((button) => button.textContent === "create.prompt.retry");
+    await act(async () => retry!.click());
+    expect(form().textContent).toContain("upscale.noUpscalers");
+    expect(enqueue().disabled).toBe(true);
+  });
+
   it("loads installed upscalers and queues an upscaler asset with tile controls", async () => {
     vi.spyOn(art, "work").mockResolvedValue(work("selected"));
     const upscalerAsset = (id: string, name: string, sub_kind: string | null): Asset => ({
@@ -344,6 +361,7 @@ describe("the advanced Upscale dialog", () => {
       file: `models/upscaler/other/${name}.pth`, triggers: [], description: null, cover: false, examples: [], problems: [],
     });
     const assets = vi.spyOn(art, "assets").mockResolvedValue([
+      { ...upscalerAsset("unsupported", "Other", null), file: "models/test.ONNX" },
       upscalerAsset("asset-one", "4x UltraSharp", "ESRGAN"), upscalerAsset("asset-two", "MoSR 2x", null),
     ]);
     const onSubmit = vi.fn<Props["onSubmit"]>().mockResolvedValue(true);

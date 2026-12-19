@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import "../create/launch-feedback.css";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, Box, Images, Pin, Sparkles, TriangleAlert, Workflow, X, type LucideIcon } from "lucide-react";
 import { named } from "../../lib/a11y";
@@ -82,6 +83,7 @@ function HomeStart() {
   const launchButton = useRef<HTMLButtonElement>(null);
   const [shaking, setShaking] = useState(false);
   const [starting, setStarting] = useState(false);
+  const posting = useRef(false);
   const started = useRef<string | null>(null);
   const [runMode, setRunMode] = useState<string | undefined>(undefined);
   const [modeError, setModeError] = useState<string | null>(null);
@@ -111,7 +113,8 @@ function HomeStart() {
   // the press of Home: a new project named after the prompt, the picture queued in it, then the Create screen
   const go = async (ahead = false) => {
     if (launch.stops.length) return launch.go({ ahead });
-    if (starting || submitting) return;
+    if (posting.current || useCreate.getState().submitting || useCreate.getState().preparingCanvas) return;
+    posting.current = true;
     setStarting(true);
     try {
       // a press the service refused left its new project open: the next press goes on in it
@@ -123,6 +126,7 @@ function HomeStart() {
       started.current = null;
       setSection("create");
     } finally {
+      posting.current = false;
       setStarting(false);
     }
   };
@@ -131,7 +135,7 @@ function HomeStart() {
     const ahead = pressed(event, "create-first");
     if (ahead || pressed(event, "prompt-create") || pressed(event, "create-go")) {
       event.preventDefault();
-      void go(ahead);
+      if (!event.repeat) void go(ahead);
       return;
     }
     const older = pressed(event, "create-feed-prompt-older");
@@ -180,10 +184,13 @@ function HomeStart() {
             <ReferenceButton />
             <VoiceMicButton onText={(spoken) => set({ prompt: prompt.trim() ? `${prompt.trim()} ${spoken}` : spoken })} />
             <span className="cr-grow" />
-            <button ref={launchButton} type="button" className={`cr-main${launch.stops.length ? " off" : ""}`} disabled={starting || submitting} aria-label={launch.name}
-              aria-expanded={launch.stops.length ? launch.listOpen : undefined} onClick={(event) => void go(event.shiftKey)}>
+            <span className="cr-send-anchor inline-flex">
+            <button ref={launchButton} type="button" className={`cr-main${launch.stops.length ? " off" : ""}`} disabled={starting || submitting} aria-busy={starting || submitting} aria-label={launch.name}
+              aria-expanded={launch.stops.length ? launch.listOpen : undefined} onClick={(event) => { if (event.detail <= 1) void go(event.shiftKey); }}>
               <span>{launch.label}</span>
             </button>
+            <span role="status" className="cr-send-receipt">{starting || submitting ? t("batching.sending") : ""}</span>
+            </span>
           </div>
           <RouteLine model={model} busy={busy} />
         </div>

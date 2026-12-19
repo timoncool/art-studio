@@ -70,7 +70,7 @@ export function isCurrentContext(tab: CanvasTab) {
   return active?.key === tab.key && active.incarnation === tab.incarnation
     && active.generation === tab.generation && active.doc === tab.doc
     && active.selection === tab.selection && active.previews === tab.previews
-    && !active.previews.size && !active.transitioning && !active.painting && !active.pendingStroke;
+    && !active.previews.size && !active.busy && !active.transitioning && !active.painting && !active.pendingStroke;
 }
 
 export async function launchCanvasContext(tab: CanvasTab, model: ModelCard, options: RegionOptions, controller: AbortController, onAccepted?: () => void) {

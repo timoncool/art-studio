@@ -385,8 +385,8 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
         )}
         <button type="button" className="qu-btn" disabled={counts.waiting === 0} onClick={() => void useQueue.getState().save()}><Save size={14} />{t("queue.save")}</button>
         <button type="button" className="qu-btn" disabled={counts.finished === 0} onClick={() => void useQueue.getState().clearFinished()}><Eraser size={14} />{t("queue.clearFinished")}</button>
-        <button type="button" className="qu-btn" disabled={counts.errors === 0} onClick={() => void useQueue.getState().clearErrors()}><CircleX size={14} />{t("queue.clearErrors")}</button>
-        <button type="button" className="qu-btn" disabled={counts.clearable === 0} onClick={() => void useQueue.getState().clearAll()}><Trash2 size={14} />{t("queue.clearAll")}</button>
+        <button type="button" className="qu-btn" disabled={counts.errors === 0} onClick={() => useQueue.getState().ask({ kind: "clearErrors" })}><CircleX size={14} />{t("queue.clearErrors")}</button>
+        <button type="button" className="qu-btn" disabled={counts.clearable === 0} onClick={() => useQueue.getState().ask({ kind: "clearAll" })}><Trash2 size={14} />{t("queue.clearAll")}</button>
       </header>
       {paused && <p className="qu-note">{t("queue.pausedWhy")}</p>}
       {info && (

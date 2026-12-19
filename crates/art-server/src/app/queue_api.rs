@@ -86,13 +86,23 @@ pub(super) async fn queue_cancel(State(st): State<AppState>) -> Response {
 }
 
 pub(super) async fn history_clear(State(st): State<AppState>, Json(body): Json<Value>) -> Response {
-    let what = body.get("what").and_then(Value::as_str).unwrap_or("finished");
+    if body.as_object().is_some_and(|fields| fields.keys().any(|key| key != "what")) {
+        return refuse(StatusCode::BAD_REQUEST, "bad_request",
+            t!("engine-bad-request", field = "what".to_string(), detail = "done, finished, errors or all".to_string()));
+    }
+    let what = match body.get("what") {
+        None if body.is_object() => "finished",
+        Some(Value::String(value)) => value.as_str(),
+        _ => return refuse(StatusCode::BAD_REQUEST, "bad_request",
+            t!("engine-bad-request", field = "what".to_string(), detail = "done, finished, errors or all".to_string())),
+    };
     let cleared = match what {
+        "done" => create::clear_history_done(&deps(&st)).await,
         "finished" => create::clear_history(&deps(&st)).await,
         "errors" => create::clear_history_errors(&deps(&st)).await,
         "all" => create::clear_history_all(&deps(&st)).await,
         _ => return refuse(StatusCode::BAD_REQUEST, "bad_request",
-            t!("engine-bad-request", field = "what".to_string(), detail = "finished, errors or all".to_string())),
+            t!("engine-bad-request", field = "what".to_string(), detail = "done, finished, errors or all".to_string())),
     };
     Json(cleared).into_response()
 }

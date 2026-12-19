@@ -8,6 +8,7 @@ pub(crate) mod benchmark;
 pub(crate) mod builds;
 mod calibration;
 mod cloud_entry;
+pub(crate) use cloud_entry::cloud_estimates;
 // The placement waits for a card per load in the engine contract: a process computes on the one card
 // `CUDA_VISIBLE_DEVICES` leaves it, so nothing routes a task to another card yet.
 #[cfg_attr(not(test), allow(dead_code))]

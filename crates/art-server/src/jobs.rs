@@ -1592,21 +1592,24 @@ impl JobQueue {
 
     /// Drops the finished jobs from the history; what they made stays in the library.
     pub async fn clear_finished(&self) -> Vec<String> {
-        let mut g = self.inner.lock().await;
-        let gone: Vec<String> = g.jobs.iter().filter(|(_, j)| j.status.terminal()).map(|(id, _)| id.clone()).collect();
-        for id in &gone {
-            g.jobs.remove(id);
-        }
-        drop(g);
-        changed("cleared", &gone);
-        gone
+        self.clear_matching(|job| job.status.terminal()).await
+    }
+
+    pub(crate) async fn clear_done(&self, tasks: &HashSet<String>) -> Vec<String> {
+        self.clear_matching(|job| {
+            matches!(job.status, JobStatus::Done) && job.task.as_ref().is_none_or(|id| tasks.contains(id))
+        }).await
     }
 
     /// Drops failed and cancelled jobs from the history; done jobs stay.
     pub async fn clear_errors(&self) -> Vec<String> {
+        self.clear_matching(|job| matches!(job.status, JobStatus::Error | JobStatus::Cancelled)).await
+    }
+
+    async fn clear_matching(&self, eligible: impl Fn(&Job) -> bool) -> Vec<String> {
         let mut g = self.inner.lock().await;
         let gone: Vec<String> = g.jobs.iter()
-            .filter(|(_, j)| matches!(j.status, JobStatus::Error | JobStatus::Cancelled))
+            .filter(|(_, job)| eligible(job))
             .map(|(id, _)| id.clone()).collect();
         for id in &gone {
             g.jobs.remove(id);

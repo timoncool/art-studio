@@ -11,9 +11,8 @@ export function libraryQuery(state: SearchState, projectId: string | null) {
   const parsed = parseLibraryDateQueryWithSourceMap(state.words, now);
   if ("error" in parsed) return { issue: { reason: parsed.error, span: { start: parsed.start, end: parsed.end } } };
   const query = worksQuery({ ...state, words: parsed.q }, projectId, { now });
-  if (/[,|()"]/u.test(parsed.q)) query.syntax = "expression";
+  if (!query.semantic && /[,|()"]/u.test(parsed.q)) query.syntax = "expression";
   if (state.promptExact !== undefined) query.prompt_exact = state.promptExact;
-  if (state.semantic && parsed.q.trim()) query.semantic = 1;
   if (state.color) {
     query.color = state.color.hex;
     query.color_distance = state.color.distance;
@@ -48,7 +47,7 @@ export const useLibrarySearch = createWorksSearch({
   alwaysOpen: true,
   buildQuery: (state, projectId) => {
     const query = libraryQuery(state, projectId);
-    if ("issue" in query || state.sort === "recent") return query;
+    if ("issue" in query || query.semantic || state.sort === "recent") return query;
     if (isSortedOrder(state.sort)) return { ...query, sort: state.sort };
     return { ...query, sort: "random", random_seed: state.randomSeed };
   },

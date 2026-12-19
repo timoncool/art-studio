@@ -212,6 +212,33 @@ fn every_route_is_a_tool() {
 }
 
 #[test]
+fn optional_arguments_do_not_turn_invalid_input_into_a_different_operation() {
+    let prepare = |name: &str, args: Value| {
+        let tool = tools().iter().find(|tool| tool.name == name).unwrap();
+        (tool.call)(&args)
+    };
+    for args in [json!(null), json!({"what": null}), json!({"what": []}), json!({"what": "unknown"}), json!({"wht": "errors"})] {
+        assert!(prepare("jobs_clear", args).is_err());
+    }
+    for args in [json!({}), json!({"what": "done"}), json!({"what": "finished"}), json!({"what": "errors"}), json!({"what": "all"})] {
+        let call = prepare("jobs_clear", args.clone()).unwrap();
+        assert_eq!(call.path, "/jobs/clear");
+        assert!(matches!(call.payload, Payload::Json(body) if body == args));
+    }
+    assert!(prepare("voice_install", json!({"pack": " "})).is_err());
+    assert!(prepare("voice_install", json!({})).is_ok());
+    assert!(prepare("library_detect", json!({"all": "false"})).is_err());
+    assert!(prepare("library_detect", json!({})).is_ok());
+    assert_eq!(prepare("works_similar", json!({"id": "a/b"})).unwrap().path, "/works/a%2Fb/similar?limit=20");
+    assert!(prepare("works_similar", json!({"id":"w", "limit":201})).is_err());
+    assert_eq!(annotations("works_similar")["readOnlyHint"], true);
+    for name in ["voice_remove", "detector_preset_create", "detector_presets_rollback", "jobs_clear"] {
+        assert_eq!(annotations(name)["destructiveHint"], true);
+        assert_eq!(annotations(name)["readOnlyHint"], false);
+    }
+}
+
+#[test]
 fn every_journaled_tool_exists_and_changes_something() {
     let names: Vec<&str> = tools().iter().map(|tool| tool.name).collect();
     for (tool, verb, kind) in JOURNAL {
@@ -640,6 +667,13 @@ async fn neighboring_mcp_discovers_image_forms_and_refuses_edit_without_a_source
     let tool = |name: &str| listed.iter().find(|tool| tool["name"] == name).unwrap();
     assert_eq!(tool("models_list")["inputSchema"], tool("image_models")["inputSchema"]);
     assert_eq!(tool("models_list")["annotations"]["readOnlyHint"], true);
+
+    for name in ["vision_select", "vision_text"] {
+        let schema = &tool(name)["inputSchema"];
+        assert_eq!(schema["properties"]["source_input"]["type"], "string");
+        assert_eq!(schema["anyOf"], json!([{ "required": ["source_work"] }, { "required": ["source_input"] }]));
+    }
+    assert_eq!(tool("vision_text")["inputSchema"]["required"], json!(["text"]));
 
     let create = &tool("image_create")["inputSchema"];
     assert_eq!(create["required"], json!(["model"]));

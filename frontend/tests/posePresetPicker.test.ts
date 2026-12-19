@@ -1,6 +1,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PoseReference } from "../src/components/pose/PoseReference";
 import PosePresetPicker from "../src/components/pose/PosePresetPicker";
 import { poseApi, type PoseScene } from "../src/components/pose/poseApi";
 import { BASE, WINDOW_ID } from "../src/lib/api";
@@ -66,7 +67,7 @@ describe("pose picker wire contract", () => {
 describe("pose preset picker", () => {
   let host: HTMLDivElement;
   let root: Root;
-  const onPick = vi.fn<(scene: PoseScene) => void>();
+  const onPick = vi.fn<(scene: PoseScene, bitmap: Blob) => void>();
   const radio = (index: number) => host.querySelectorAll<HTMLButtonElement>('[role="radio"]')[index];
   const trigger = () => host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
   const button = (label: string) => [...host.querySelectorAll("button")].find(element => element.textContent === label)!;
@@ -89,6 +90,35 @@ describe("pose preset picker", () => {
     host.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("passes the confirmed PNG to the references workflow without a second render and invalidates it after an edit", async () => {
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pose");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const fetch = vi.fn().mockResolvedValueOnce(json(presets)).mockResolvedValueOnce(json(standing))
+      .mockResolvedValueOnce(png()).mockResolvedValueOnce(png());
+    vi.stubGlobal("fetch", fetch);
+    const add = vi.fn<(files: Blob[]) => Promise<void>>().mockResolvedValue(undefined);
+    await act(async () => root.render(createElement(PoseReference, { add, disabled: false })));
+    await click(trigger());
+    await click(radio(0));
+    await markImageLoaded();
+    await click(button("Use pose"));
+    await act(async () => { await new Promise((done) => setTimeout(done, 10)); });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(createUrl.mock.calls[1][0]).toBe(createUrl.mock.calls[0][0]);
+    await click(button("Add as reference"));
+    expect(add).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ name: "pose.png", type: "image/png", size: PNG.length })]);
+    const x = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(x, "0.45");
+      x.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button("Add as reference").disabled).toBe(true);
+    await act(async () => { await new Promise((done) => setTimeout(done, 175)); });
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(JSON.parse(fetch.mock.calls[3][1].body).scene.people[0].joints.nose.x).toBe(0.45);
+    expect(button("Add as reference").disabled).toBe(false);
   });
 
   it("ignores the late first PNG, keeps keyboard focus in the list, and only passes the second scene on confirmation", async () => {
@@ -124,7 +154,7 @@ describe("pose preset picker", () => {
     expect(button("Use pose").disabled).toBe(false);
     expect(onPick).not.toHaveBeenCalled();
     await click(button("Use pose"));
-    expect(onPick).toHaveBeenCalledExactlyOnceWith(walking);
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(walking, expect.objectContaining({ type: "image/png" }));
     expect(revokeUrl).toHaveBeenCalledExactlyOnceWith("blob:walking");
     expect(document.activeElement).toBe(trigger());
   });

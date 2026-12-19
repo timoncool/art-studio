@@ -69,7 +69,7 @@ fn add_detector_tags(reports: &[&serde_json::Value], tags: &mut Vec<String>) {
             for entry in found {
                 if let Some(tag) = entry["tag"].as_str() {
                     let tag = tag.trim().to_lowercase();
-                    if !tag.is_empty() && tag.len() <= 80 && tag.chars().all(|c| c.is_alphanumeric() || " -_".contains(c)) && !tags.contains(&tag) {
+                    if !tag.is_empty() && tag.len() <= 80 && tag.chars().all(|c| c.is_alphanumeric() || " -_.".contains(c)) && !tags.contains(&tag) {
                         tags.push(tag);
                     }
                 }
@@ -141,6 +141,7 @@ pub(super) fn detector_summary(report: &serde_json::Value) -> (Option<i64>, Opti
         if !nsfw.is_object() { return None; }
         let value = |key: &str| nsfw.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0);
         let (light, medium, explicit) = (value("light"), value("medium"), value("explicit"));
+        if value("safe") + light + medium + explicit <= 0.0 { return None; }
         Some(if explicit >= 0.5 { 3 } else if medium + explicit >= 0.5 { 2 } else if light + medium + explicit >= 0.3 { 1 } else { 0 })
     });
     let categories = report.get("categories").and_then(|value| value.as_array()).map(|items| {
@@ -153,6 +154,47 @@ pub(super) fn detector_summary(report: &serde_json::Value) -> (Option<i64>, Opti
     let quality = report.get("quality").and_then(|quality| quality.get("mos")).and_then(|value| value.as_f64())
         .map(|mos| mos.round().clamp(0.0, 100.0) as i64);
     (level, categories, quality)
+}
+
+pub(super) fn index_reports(
+    conn: &Connection,
+    id: &str,
+    metrics: Option<&Metrics>,
+    reports: &[&serde_json::Value],
+) -> Result<bool, LibraryError> {
+    let (level, categories, quality) = detector_summary_over(reports);
+    let mut flags = metrics.map(|m| technical_flags(m.brightness, m.saturation, m.detail)).unwrap_or_default();
+    flags.extend(detector_artifacts_over(reports));
+    normalize_artifacts(&mut flags);
+    let tags = if let Some(metrics) = metrics {
+        metrics.indexed_tags()
+    } else {
+        let mut tags = Vec::new();
+        add_detector_tags(reports, &mut tags);
+        serde_json::json!({"image":tags, "prompt":[]}).to_string()
+    };
+    conn.execute("UPDATE works SET metric_tags = ?1, detector_level = ?2, detector_categories = ?3,
+        quality_score = ?4, artifact_flags = ?5 WHERE id = ?6",
+        rusqlite::params![tags, level, categories, quality, serde_json::json!(flags).to_string(), id]).map_err(index::failed)?;
+    let embedding = reports.iter().find_map(|report| {
+        let values = report.get("embedding")?.as_array()?;
+        if values.is_empty() { return None; }
+        let mut bytes = Vec::with_capacity(values.len() * 4);
+        for value in values {
+            let v = value.as_f64()? as f32;
+            if !v.is_finite() { return None; }
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        Some(bytes)
+    });
+    if let Some(vector) = embedding {
+        conn.execute("INSERT OR REPLACE INTO detector_vectors (work_id, vector) VALUES (?, ?)",
+            rusqlite::params![id, vector]).map_err(index::failed)?;
+        Ok(true)
+    } else {
+        conn.execute("DELETE FROM detector_vectors WHERE work_id = ?", [id]).map_err(index::failed)?;
+        Ok(false)
+    }
 }
 
 impl Library {
@@ -201,6 +243,7 @@ impl Library {
     }
 
     /// Stores a detector report in the companion JSON and refreshes indexed tags.
+    #[cfg(test)]
     pub(crate) fn save_detector(&self, id: &str, report: serde_json::Value) -> Result<(), LibraryError> {
         let preset = report.get("preset").and_then(|value| value.as_str()).unwrap_or("library").to_string();
         self.save_detector_reports(id, vec![(preset, report)])
@@ -235,44 +278,25 @@ impl Library {
         for (preset, report) in &reports { map.insert(preset.clone(), report.clone()); }
         let map_value = serde_json::Value::Object(map);
         let report_refs: Vec<&serde_json::Value> = map_value.as_object().map(|map| map.values().collect()).unwrap_or_default();
-        let (level, categories, quality) = detector_summary_over(&report_refs);
-        let mut artifact_flags = row["metrics"].get("artifacts").and_then(|value| value.as_array())
-            .map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect::<Vec<_>>())
-            .unwrap_or_default();
-        artifact_flags.extend(detector_artifacts_over(&report_refs));
-        normalize_artifacts(&mut artifact_flags);
-        let artifact_json = serde_json::to_string(&artifact_flags).unwrap_or_else(|_| "[]".into());
-        let indexed = if has_metrics {
+        let metrics = if has_metrics {
             let mut metrics: Metrics = serde_json::from_value(row["metrics"].clone()).map_err(|err| io(&path, err))?;
             metrics.detectors = Some(map_value.clone());
             if let Some(primary) = &primary_report { metrics.detector = Some(primary.clone()); }
-            metrics.artifacts = artifact_flags;
+            metrics.artifacts = technical_flags(metrics.brightness, metrics.saturation, metrics.detail);
+            metrics.artifacts.extend(detector_artifacts_over(&report_refs));
+            normalize_artifacts(&mut metrics.artifacts);
             row["metrics"]["detector"] = metrics.detector.clone().unwrap_or(serde_json::Value::Null);
-            row["metrics"]["detectors"] = metrics.detectors.clone().unwrap_or(serde_json::Value::Null);
+            row["metrics"]["detectors"] = map_value.clone();
             row["metrics"]["artifacts"] = serde_json::json!(metrics.artifacts);
-            metrics.indexed_tags()
+            Some(metrics)
         } else {
             row["detectors"] = map_value.clone();
             if let Some(primary) = &primary_report { row["detector"] = primary.clone(); }
-            let mut tags: Vec<String> = Vec::new();
-            add_detector_tags(&report_refs, &mut tags);
-            serde_json::json!({"image":tags, "prompt":[]}).to_string()
+            None
         };
         let bytes = serde_json::to_vec_pretty(&row).map_err(|err| io(&path, err))?;
         let tx = conn.unchecked_transaction().map_err(index::failed)?;
-        tx.execute("UPDATE works SET metric_tags = ?1, detector_level = coalesce(?2, detector_level), detector_categories = coalesce(?3, detector_categories), quality_score = coalesce(?4, quality_score), artifact_flags = ?6 WHERE id = ?5",
-            rusqlite::params![indexed, level, categories, quality, id, artifact_json]).map_err(index::failed)?;
-        let embedding: Option<Vec<u8>> = report_refs.iter().find_map(|report| {
-            let values = report.get("embedding").and_then(|value| value.as_array())?;
-            if values.is_empty() { return None; }
-            let mut bytes = Vec::with_capacity(values.len() * 4);
-            for value in values { bytes.extend_from_slice(&(value.as_f64().unwrap_or(0.0) as f32).to_le_bytes()); }
-            Some(bytes)
-        });
-        if let Some(vector) = embedding {
-            tx.execute_batch("CREATE TABLE IF NOT EXISTS detector_vectors (work_id TEXT PRIMARY KEY, vector BLOB NOT NULL);").map_err(index::failed)?;
-            tx.execute("INSERT OR REPLACE INTO detector_vectors (work_id, vector) VALUES (?, ?)", rusqlite::params![id, vector]).map_err(index::failed)?;
-        }
+        index_reports(&tx, id, metrics.as_ref(), &report_refs)?;
         crate::platform::fs::write_atomic(&path, &bytes).map_err(LibraryError::Io)?;
         if let Err(err) = tx.commit() {
             crate::platform::fs::write_atomic(&path, &original).map_err(LibraryError::Io)?;
@@ -287,20 +311,20 @@ impl Library {
         let conn = guard.as_ref().expect("opened above");
         let mut statement = conn.prepare("SELECT id FROM works ORDER BY created_at, id").map_err(index::failed)?;
         let ids: Vec<String> = statement.query_map([], |row| row.get::<_, String>(0)).map_err(index::failed)?
-            .filter_map(Result::ok).collect();
+            .collect::<Result<_, _>>().map_err(index::failed)?;
         Ok(ids)
     }
 
     /// Works whose companion JSON has no detector report at all.
     pub(crate) fn undetected_ids(&self) -> Result<Vec<String>, LibraryError> {
-        let guard = self.index()?;
-        let conn = guard.as_ref().expect("opened above");
-        let mut statement = conn.prepare("SELECT id FROM works ORDER BY created_at, id").map_err(index::failed)?;
-        let ids: Vec<String> = statement.query_map([], |row| row.get::<_, String>(0)).map_err(index::failed)?
-            .filter_map(Result::ok).collect();
         let mut missing = Vec::new();
-        for id in ids {
-            let path = files::sidecar_of(&self.image_of(conn, &id)?);
+        for id in self.all_ids()? {
+            let path = {
+                let guard = self.index()?;
+                let conn = guard.as_ref().expect("opened above");
+                let Some(file) = index::file_of(conn, &id)? else { continue; };
+                files::sidecar_of(&self.works().join(file))
+            };
             let Ok(text) = std::fs::read(&path) else { missing.push(id); continue; };
             let Ok(row) = serde_json::from_slice::<serde_json::Value>(&text) else { missing.push(id); continue; };
             let detected = row.get("metrics").and_then(|m| m.get("detector")).is_some_and(|d| d.is_object())
@@ -314,42 +338,28 @@ impl Library {
 
     /// Fills `detector_vectors` from companion JSON reports saved before the vector table existed.
     pub(crate) fn backfill_detector_vectors(&self) -> Result<usize, LibraryError> {
-        let guard = self.index()?;
-        let conn = guard.as_ref().expect("opened above");
-        conn.execute_batch("CREATE TABLE IF NOT EXISTS detector_vectors (work_id TEXT PRIMARY KEY, vector BLOB NOT NULL);").map_err(index::failed)?;
-        let mut ids = conn.prepare("SELECT id FROM works").map_err(index::failed)?;
-        let works: Vec<String> = ids.query_map([], |row| row.get::<_, String>(0)).map_err(index::failed)?
-            .filter_map(Result::ok).collect();
-        let mut added = 0usize;
-        for id in works {
-            let known: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM detector_vectors WHERE work_id = ?)", [&id], |row| row.get(0)).map_err(index::failed)?;
-            if known { continue; }
-            let Ok(image) = self.image_of(conn, &id) else { continue; };
-            let Ok(bytes) = std::fs::read(files::sidecar_of(&image)) else { continue; };
-            let Ok(row) = serde_json::from_slice::<serde_json::Value>(&bytes) else { continue; };
-            let report = row.get("metrics").and_then(|m| m.get("detector")).filter(|v| v.is_object()).unwrap_or(&row["detector"]);
-            if report.is_object() {
-                let (level, categories, quality) = detector_summary(report);
-                let row_metrics = row.get("metrics").and_then(|m| m.as_object());
-                let mut flags = detector_artifacts(report);
-                if let Some(metrics) = row_metrics {
-                    if let Some(saved) = metrics.get("artifacts").and_then(|v| v.as_array()) {
-                        flags.extend(saved.iter().filter_map(|v| v.as_str()).map(str::to_owned));
-                    }
-                }
-                normalize_artifacts(&mut flags);
-                if level.is_some() || categories.is_some() || quality.is_some() || !flags.is_empty() {
-                    let artifact_json = serde_json::to_string(&flags).unwrap_or_else(|_| "[]".into());
-                    conn.execute("UPDATE works SET detector_level = coalesce(?1, detector_level), detector_categories = coalesce(?2, detector_categories), quality_score = coalesce(?3, quality_score), artifact_flags = ?5 WHERE id = ?4",
-                        rusqlite::params![level, categories, quality, id, artifact_json]).map_err(index::failed)?;
-                }
-            }
-            let Some(values) = report.get("embedding").and_then(|v| v.as_array()) else { continue; };
-            let mut vector = Vec::with_capacity(values.len() * 4);
-            for value in values { vector.extend_from_slice(&(value.as_f64().unwrap_or(0.0) as f32).to_le_bytes()); }
-            if vector.is_empty() { continue; }
-            conn.execute("INSERT OR REPLACE INTO detector_vectors (work_id, vector) VALUES (?, ?)", rusqlite::params![id, vector]).map_err(index::failed)?;
-            added += 1;
+        let ids = {
+            let guard = self.index()?;
+            let conn = guard.as_ref().expect("opened above");
+            let mut statement = conn.prepare("SELECT id FROM works WHERE NOT EXISTS
+                (SELECT 1 FROM detector_vectors WHERE work_id = works.id)").map_err(index::failed)?;
+            let rows = statement.query_map([], |row| row.get::<_, String>(0)).map_err(index::failed)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(index::failed)?
+        };
+        let mut added = 0;
+        for id in ids {
+            let guard = self.index()?;
+            let conn = guard.as_ref().expect("opened above");
+            let Some(file) = index::file_of(conn, &id)? else { continue; };
+            let Ok(work) = files::read_sidecar(&files::sidecar_of(&self.works().join(&file))) else { continue; };
+            if work.id != id || work.file != file { continue; }
+            let single = work.metrics.as_ref().and_then(|m| m.detector.as_ref()).or(work.detector.as_ref());
+            let map = work.metrics.as_ref().and_then(|m| m.detectors.as_ref()).or(work.detectors.as_ref());
+            let reports = detector_reports(single, map);
+            if reports.is_empty() { continue; }
+            let tx = conn.unchecked_transaction().map_err(index::failed)?;
+            if index_reports(&tx, &id, work.metrics.as_ref(), &reports)? { added += 1; }
+            tx.commit().map_err(index::failed)?;
         }
         Ok(added)
     }
@@ -359,7 +369,7 @@ impl Library {
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
         let works = index::semantic_list(conn, query, target, query.limit as usize)?;
-        let facets = with_facets.then(|| index::facets(conn, query)).transpose()?;
+        let facets = with_facets.then(|| index::cached_facets(conn, query, &self.palette_cache)).transpose()?;
         Ok(Page { works, next: None, next_cursor: None, facets })
     }
 
@@ -393,6 +403,19 @@ impl Library {
     }
 
 }
+fn technical_flags(brightness: u8, saturation: u8, detail: u8) -> Vec<String> {
+    let mut artifacts = Vec::new();
+    if brightness >= 205 {
+        artifacts.push("overexposed".into());
+    } else if brightness <= 35 {
+        artifacts.push("underexposed".into());
+    }
+    if saturation >= 130 { artifacts.push("oversaturated".into()); }
+    if detail <= 3 { artifacts.push("blurry".into()); }
+    normalize_artifacts(&mut artifacts);
+    artifacts
+}
+
 pub(super) fn measure(p: &Pixels, prompt: &str) -> Option<Metrics> {
     let c = p.channels as usize;
     if !matches!(c, 1 | 3 | 4) || p.width == 0 || p.height == 0 {
@@ -461,15 +484,7 @@ pub(super) fn measure(p: &Pixels, prompt: &str) -> Option<Metrics> {
         }
         if prompt_tags.len() == 16 { break; }
     }
-    let mut artifacts = Vec::new();
-    if brightness >= 205 {
-        artifacts.push("overexposed".into());
-    } else if brightness <= 35 {
-        artifacts.push("underexposed".into());
-    }
-    if saturation >= 130 { artifacts.push("oversaturated".into()); }
-    if detail <= 3 { artifacts.push("blurry".into()); }
-    normalize_artifacts(&mut artifacts);
+    let artifacts = technical_flags(brightness, saturation, detail);
     Some(Metrics {
         version: 3,
         semantic: None,
@@ -677,6 +692,26 @@ fn review_filters_and_technical_scores_are_independent() {
 }
 
 #[test]
+fn rescanning_without_checks_clears_obsolete_detector_index_fields() {
+    let root = tempfile::tempdir().unwrap();
+    let lib = Library::new(root.path().join("data"));
+    let work = lib.add(super::tests::new_work("rescan", 7)).unwrap();
+    lib.save_detector(&work.id, serde_json::json!({
+        "preset":"library", "nsfw":{"explicit":0.8}, "quality":{"mos":65}, "embedding":[1.0]
+    })).unwrap();
+    lib.save_detector(&work.id, serde_json::json!({
+        "preset":"library", "nsfw":{"safe":0,"light":0,"medium":0,"explicit":0}
+    })).unwrap();
+    let guard = lib.index().unwrap();
+    let clean: bool = guard.as_ref().unwrap().query_row(
+        "SELECT detector_level IS NULL AND quality_score IS NULL AND NOT EXISTS
+        (SELECT 1 FROM detector_vectors WHERE work_id = ?1) FROM works WHERE id = ?1",
+        [&work.id], |row| row.get(0),
+    ).unwrap();
+    assert!(clean);
+}
+
+#[test]
 fn detector_summary_maps_nsfw_levels_and_categories() {
     let report = |light: f64, medium: f64, explicit: f64| serde_json::json!({
         "nsfw": {"safe": 0.1, "light": light, "medium": medium, "explicit": explicit},
@@ -710,7 +745,8 @@ fn detector_reports_of_several_presets_are_kept_and_summarised() {
         "preset_title": "Animals",
         "nsfw": {"safe": 0.0, "light": 0.0, "medium": 0.0, "explicit": 0.8},
         "categories": [{"category": "blood", "score": 1.0, "detected": true}],
-        "tags": [{"facet": "animals", "tag": "sheep", "score": 0.6}],
+        "tags": [{"facet": "animals", "tag": "sheep", "score": 0.6},
+                 {"facet": "animals", "tag": "sheep.black", "score": 0.6}],
         "embedding": [1.0, 0.0],
     }))]).unwrap();
     let shown = lib.get(&work.id).unwrap().work;
@@ -729,8 +765,17 @@ fn detector_reports_of_several_presets_are_kept_and_summarised() {
     };
     assert_eq!(level, 3);
     assert!(categories.contains("blood"), "{categories}");
-    assert!(tags.contains("sheep") && tags.contains("realistic"), "{tags}");
+    assert!(tags.contains("sheep.black") && tags.contains("realistic"), "{tags}");
     assert!(!lib.undetected_ids().unwrap().contains(&work.id));
+    drop(lib);
+    std::fs::remove_file(root.path().join("data/library.db")).unwrap();
+    let rebuilt = Library::new(root.path().join("data"));
+    let page = rebuilt.semantic_search(
+        &Query { detector_category: Some("blood".into()), metric_tag: Some("sheep".into()), limit: 4, ..Default::default() },
+        &[1.0, 0.0], false,
+    ).unwrap();
+    assert_eq!(page.works.len(), 1);
+    assert_eq!(page.works[0].id, work.id);
 }
 
 #[test]

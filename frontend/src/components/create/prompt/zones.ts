@@ -32,7 +32,7 @@ export function parseCaption(raw: string): Caption | null {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const layout = parsed.compositional_deconstruction;
-    if (typeof (parsed.high_level_description ?? "") !== "string" || typeof layout?.background !== "string" ||
+    if ((parsed.high_level_description !== undefined && typeof parsed.high_level_description !== "string") || typeof layout?.background !== "string" ||
         !Array.isArray(layout.elements) || !layout.elements.every((e: ElementSpec) =>
           typeof e?.type === "string" && typeof e.desc === "string" &&
           (e.text === undefined || typeof e.text === "string") &&
@@ -104,6 +104,28 @@ export function captionToText(caption: Caption): string {
 export function validBox(b: Box): boolean {
   return Array.isArray(b) && b.length === 4 && b.every(n => Number.isInteger(n) && n >= 0 && n <= 1000)
     && b[0] < b[2] && b[1] < b[3];
+}
+
+type Bounds = Pick<DOMRect, "width" | "height" | "left" | "top">;
+
+/** Position relative to the stage, not the photo: portrait photos can be narrower than the editor. */
+export function promptPosition(stage: Bounds, image: Bounds, panel: Pick<DOMRect, "width" | "height">, box: Box | null) {
+  const gap = 12;
+  const maxX = stage.width - panel.width - 8;
+  const maxY = stage.height - panel.height - 8;
+  if (!box) return { x: 8, y: 8 };
+  const [t, l, b, r] = box;
+  const top = image.top - stage.top + image.height * t / 1000;
+  const bottom = image.top - stage.top + image.height * b / 1000;
+  const left = image.left - stage.left + image.width * l / 1000;
+  const right = image.left - stage.left + image.width * r / 1000;
+  const x = clamp((left + right - panel.width) / 2, 8, maxX);
+  const y = clamp((top + bottom - panel.height) / 2, 8, maxY);
+  if (right + gap <= maxX) return { x: right + gap, y };
+  if (left - gap - panel.width >= 8) return { x: left - gap - panel.width, y };
+  if (bottom + gap <= maxY) return { x, y: bottom + gap };
+  if (top - gap - panel.height >= 8) return { x, y: top - gap - panel.height };
+  return { x, y: top > stage.height - bottom ? 8 : Math.max(8, maxY) };
 }
 
 export type Point = [number, number];

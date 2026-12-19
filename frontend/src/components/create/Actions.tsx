@@ -45,9 +45,9 @@ function resultStepRefusal(step: ResultStep, model: ModelCard | undefined, loadE
 function StepChoiceMenu({ name, tip, Icon, choices, models, onPick, left }: {
   name: string; tip: string; Icon: LucideIcon; choices: ModelCard[]; models: ModelCard[]; onPick: (id: string) => void; left?: boolean;
 }) {
-  const { open, setOpen, box, trigger } = useMenu();
+  const { open, setOpen, box, trigger, menuProps } = useMenu();
   return (
-    <span className="cr-more" ref={box}>
+    <div className="cr-more" ref={box}>
       <Tip text={tip}>
         <button ref={trigger} type="button" className="cr-act" aria-haspopup="menu" aria-expanded={open}
           aria-label={name} onClick={() => setOpen(!open)}>
@@ -55,7 +55,7 @@ function StepChoiceMenu({ name, tip, Icon, choices, models, onPick, left }: {
         </button>
       </Tip>
       {open && (
-        <div className={`cr-menu${left ? " left" : ""}`} role="menu" aria-label={name}>
+        <div className={`cr-menu${left ? " left" : ""}`} role="menu" aria-label={name} {...menuProps}>
           {choices.map((card) => (
             <button key={card.id} type="button" role="menuitem" onClick={() => { setOpen(false); onPick(card.id); }}>
               {modelLabel(card, models)}
@@ -63,7 +63,7 @@ function StepChoiceMenu({ name, tip, Icon, choices, models, onPick, left }: {
           ))}
         </div>
       )}
-    </span>
+    </div>
   );
 }
 
@@ -96,8 +96,8 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
   const slots = useReferences((s) => s.slots);
   const showResult = work !== null && !mode && activity?.status !== "running";
   const canUseWork = showResult && currentWork === work && !hidden;
-  const extendChoices = canUseWork && model && !modelCan(model, "extend") ? capableModelsFor(models, "extend") : [];
-  const canExtend = modelCan(model, "extend") || extendChoices.length > 0;
+  const extendChoices = canUseWork && !loadError && model && !modelCan(model, "extend") ? capableModelsFor(models, "extend") : [];
+  const canExtend = !loadError && (modelCan(model, "extend") || extendChoices.length > 0);
 
   const choiceTip = (key: "create.launch.problem.cantRefine" | "create.launch.problem.cantExtend", name: string) => {
     const reason = t(key, { name });
@@ -106,10 +106,14 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
   };
 
   const runStep = (step: ResultStep | "extend", modelId?: string) => {
-    if (modelId) useCreate.getState().set({ modelId });
+    const before = useCreate.getState();
+    const current = shownOf(before).unit;
+    if (!work || before.mode || before.loadError || current?.status !== "done" || current.work !== work || useFeed.getState().hidden.includes(work)) return;
+    if (modelId) {
+      if ((step !== "refine" && step !== "extend") || !capableModelsFor(before.models, step).some(card => card.id === modelId)) return;
+      before.set({ modelId });
+    }
     const state = useCreate.getState();
-    const current = shownOf(state).unit;
-    if (!work || state.mode || current?.status !== "done" || current.work !== work || useFeed.getState().hidden.includes(work)) return;
     const currentModel = state.models.find((card) => card.id === state.modelId);
     if (step === "extend") {
       if (modelCan(currentModel, step)) state.setMode(step);
@@ -142,7 +146,7 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
               ? capableModelsFor(models, "refine") : [];
             if (choices.length > 0 && model) {
               return (
-                <StepChoiceMenu key={step} name={name} Icon={Icon} choices={choices} models={models} left
+                <StepChoiceMenu key={`${work}:${step}`} name={name} Icon={Icon} choices={choices} models={models} left
                   tip={choiceTip("create.launch.problem.cantRefine", model.name)} onPick={(id) => runStep(step, id)} />
               );
             }
@@ -156,7 +160,7 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
             );
           })}
           {extendChoices.length > 0 && model ? (
-            <StepChoiceMenu name={t("create.extend")} Icon={Expand} choices={extendChoices} models={models}
+            <StepChoiceMenu key={`${work}:extend`} name={t("create.extend")} Icon={Expand} choices={extendChoices} models={models}
               tip={choiceTip("create.launch.problem.cantExtend", model.name)} onPick={(id) => runStep("extend", id)} />
           ) : (
             <Tip text={canExtend ? null : t("create.modelCant")}>

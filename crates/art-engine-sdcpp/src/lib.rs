@@ -210,6 +210,19 @@ fn bad(field: &str, detail: impl Into<String>) -> EngineError {
     EngineError::BadRequest { field: field.to_string(), detail: detail.into() }
 }
 
+/// Bound the actual native pass, not just the requested size: a 4x network
+/// must materialize a 16x image before returning a 5x request.
+fn upscale_passes(width: u32, height: u32, scale: u32, factor: u32) -> Result<u32, EngineError> {
+    let passes = extras::passes(scale, factor);
+    let native = scale.checked_pow(passes);
+    let width = native.and_then(|n| width.checked_mul(n));
+    let height = native.and_then(|n| height.checked_mul(n));
+    match (width, height) {
+        (Some(w), Some(h)) if w <= 16_384 && h <= 16_384 && u64::from(w) * u64::from(h) <= 64 * 1024 * 1024 => Ok(passes),
+        _ => Err(bad("upscale.factor", "native pass exceeds 16384 px per side or 64 Mi pixels; use smaller tiles")),
+    }
+}
+
 /// The files of a set by the slots of its recipe.
 fn slots(recipe: &Recipe, set: &ModelSet) -> Result<BTreeMap<String, PathBuf>, EngineError> {
     let mut filled = BTreeMap::new();
@@ -800,7 +813,7 @@ impl SdcppEngine {
             return Err(bad("upscale.model", "not an upscaler the engine can build: only ESRGAN (RRDBNet) and MoSR files are"));
         }
         let scale = scale as u32;
-        let steps = extras::passes(scale, asked.factor);
+        let steps = upscale_passes(source.image.width, source.image.height, scale, asked.factor)?;
         let mut telling = Telling { abort: None, batch_size: 1, noisy_preview: false, preview_missing: 0, library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
         telling.tell(Stage::Loading, 0, steps, 0.0);
         let started = Instant::now();
@@ -1329,6 +1342,14 @@ impl Engine for SdcppEngine {
 mod tests {
     use super::*;
     use art_engine_api::{ExactColour, ModelPart};
+
+    #[test]
+    fn an_oversized_intermediate_is_rejected_before_allocating_the_upscaler() {
+        assert_eq!(upscale_passes(512, 512, 4, 16).unwrap(), 2);
+        assert!(upscale_passes(1024, 1024, 4, 5).is_err());
+        assert!(upscale_passes(1, 2048, 4, 2048).is_err());
+        assert!(upscale_passes(16, 16, 2, u32::MAX).is_err());
+    }
 
     #[test]
     fn reference_bytes_count_each_edit_input_and_keep_the_shared_cost() {

@@ -1,26 +1,32 @@
-import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
+import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Brush, Lasso, Move, PaintBucket, Scissors, SquareDashed, Type } from "lucide-react";
+import { Brush, Eraser, Lasso, Move, PaintBucket, Palette, Scissors, SquareDashed, Type } from "lucide-react";
 import {
   Canvas, FabricImage, IText, PencilBrush, Polygon, Rect,
   type FabricObject, type ModifiedEvent, type TPointerEventInfo,
 } from "fabric";
+import { SelectionCorners } from "./SelectionCorners";
+import { recolourPng } from "./recolour";
 import { ArtError } from "../../../lib/art";
 import { canvasError } from "../canvasApi";
 import {
-  centeredView, drawing, encodePng, inBounds, toDocument, toViewport, visibleStageWidth, zoomAt, type CanvasView,
+  centeredView, drawing, encodePng, pixelContext, inBounds, toDocument, toViewport, visibleStageWidth, zoomAt, type CanvasView,
 } from "../canvasPixels";
-import { useCanvas, type CanvasTab } from "../canvasStore";
+import { useCanvas, type CanvasCutout, type CanvasTab, type CompositeResultDraft } from "../canvasStore";
 import type { BrushSettings, CanvasBounds, CanvasSelection, LayerPatch, LayerPlacement, NewCanvasLayer } from "../canvasTypes";
 import type { PixelSample, SurfaceApi } from "../CanvasSurface";
 import { lassoSelection, rectSelection, brushRange, brushValue } from "../tools/toolsInput";
-import { carveLayerPng, cutoutPng } from "../cutout/cutoutPixels";
+import { cutoutBacking, cutoutPng } from "../cutout/cutoutPixels";
+import "../tools/tools.css";
+import { healDetail } from "./healDetail";
 import "./fabric.css";
 
 export type FabricSurfaceHost = {
-  layerPixels(id: string): Promise<Blob>;
-  compositePixels(): Promise<Blob>;
+  setBusy(active: boolean): void;
+  addRecolour(draft: CompositeResultDraft, knockout: Blob): Promise<void>;
+  addCutout(cut: CanvasCutout): Promise<string>;
+  compositePixels(omitTop?: string): Promise<Blob>;
   addLayer(draft: NewCanvasLayer, placement?: LayerPlacement): Promise<string>;
   patchLayer(id: string, patch: LayerPatch): Promise<void>;
   setSelection(value: CanvasSelection | null): void;
@@ -42,17 +48,18 @@ type Drag =
   | { kind: "rect"; start: { x: number; y: number }; shape: Rect }
   | { kind: "lasso"; points: { x: number; y: number }[]; shape: Polygon | null };
 
-type Cutout = { object: FabricImage; layerId: string };
+type Cutout = { object: FabricImage; layerId: string; generation: number };
 
 const TOOLS = [
   { id: "move", Icon: Move },
   { id: "brush", Icon: Brush },
+  { id: "heal", Icon: Eraser },
   { id: "rect", Icon: SquareDashed },
   { id: "lasso", Icon: Lasso },
   { id: "text", Icon: Type },
 ] as const;
 
-const CUTTABLE = new Set(["raster", "edit", "stroke", "region"]);
+
 
 function cssPoint(viewport: HTMLElement, clientX: number, clientY: number) {
   const rect = viewport.getBoundingClientRect();
@@ -67,7 +74,7 @@ function report(key: string, error: unknown) {
 }
 
 function accentOf(viewport: HTMLElement): string {
-  return getComputedStyle(viewport).getPropertyValue("--color-accent").trim() || "#000000";
+  return getComputedStyle(viewport).getPropertyValue("--color-accent").trim();
 }
 
 async function bitmapToCanvas(blob: Blob, width: number, height: number): Promise<HTMLCanvasElement> {
@@ -125,9 +132,11 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
   const sizeRef = useRef({ width: 0, height: 0 });
   const dragRef = useRef<Drag | null>(null);
   const selectionRectRef = useRef<Rect | null>(null);
+  const backgroundStamp = useRef<Pick<CanvasTab, "incarnation" | "generation" | "previews"> | null>(null);
   const backgroundSourceRef = useRef<HTMLCanvasElement | null>(null);
   const backgroundSeq = useRef(0);
   const cutoutRef = useRef<Cutout | null>(null);
+  const [cutoutScale, setCutoutScale] = useState<number | null>(null);
   const textObjects = useRef(new Set<IText>());
   const committingRef = useRef(false);
   const deferBackgroundRef = useRef(false);
@@ -139,9 +148,9 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
   function applyTool(canvas: Canvas) {
     const { tool, settings } = latest.current.tab;
     const brush = brushRef.current;
-    canvas.isDrawingMode = tool === "brush";
+    canvas.isDrawingMode = tool === "brush" || tool === "heal";
     if (brush) {
-      brush.color = settings.foreground;
+      brush.color = tool === "heal" ? accentOf(latest.current.viewport) : settings.foreground;
       brush.width = settings.size;
     }
     canvas.selection = tool === "move";
@@ -150,7 +159,8 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     canvas.upperCanvasEl.dataset.tool = tool;
     if (tool !== "move") {
       if (cutoutRef.current) clearCutout();
-      if (canvas.getActiveObject() && !canvas.isDrawingMode) canvas.discardActiveObject();
+      const active = canvas.getActiveObject();
+      if (active && !(tool === "text" && active instanceof IText && active.isEditing)) canvas.discardActiveObject();
     }
     canvas.requestRenderAll();
   }
@@ -160,7 +170,7 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     if (previous) canvas.remove(previous);
     selectionRectRef.current = null;
     const selection = latest.current.tab.selection;
-    if (selection) {
+    if (selection && latest.current.tab.tool !== "smart") {
       const { bounds } = selection;
       const rect = new Rect({
         left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height, originX: "left", originY: "top",
@@ -177,6 +187,10 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     const canvas = canvasRef.current;
     if (!canvas) return;
     const view = viewRef.current;
+    const frame = container.current?.parentElement;
+    frame?.style.setProperty("--cv-origin-x", view.x + "px");
+    frame?.style.setProperty("--cv-origin-y", view.y + "px");
+    frame?.style.setProperty("--cv-zoom", String(view.scale));
     canvas.setViewportTransform([view.scale, 0, 0, view.scale, view.x, view.y]);
     canvas.requestRenderAll();
     latest.current.onZoom?.(view.scale);
@@ -196,25 +210,33 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     applyView();
   }
 
-  async function refreshBackground() {
+  async function refreshBackground(omitTop?: string) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const seq = ++backgroundSeq.current;
     const { host: current, tab: live } = latest.current;
+    const snapshot = useCanvas.getState().tabs[live.key];
+    if (snapshot?.incarnation !== live.incarnation) return;
     try {
-      const png = await current.compositePixels();
+      const png = await current.compositePixels(omitTop);
       if (seq !== backgroundSeq.current || canvasRef.current !== canvas) return;
       const { width, height } = latest.current.tab.doc;
       if (width !== live.doc.width || height !== live.doc.height) return;
       const source = await bitmapToCanvas(png, width, height);
       if (seq !== backgroundSeq.current || canvasRef.current !== canvas) return;
+      const active = useCanvas.getState().tabs[live.key];
+      if (active?.incarnation !== snapshot.incarnation || active.generation !== snapshot.generation ||
+          active.previews !== snapshot.previews) return;
       backgroundSourceRef.current = source;
+      backgroundStamp.current = omitTop ? null : {
+        incarnation: snapshot.incarnation, generation: snapshot.generation, previews: snapshot.previews,
+      };
       canvas.backgroundImage = new FabricImage(source, {
         left: 0, top: 0, originX: "left", originY: "top", selectable: false, evented: false,
       });
       canvas.requestRenderAll();
     } catch (error) {
-      if (!(error instanceof ArtError && error.code === "canvas_stale_action")) report(live.key, error);
+      if (canvasRef.current === canvas && seq === backgroundSeq.current && !(error instanceof ArtError && error.code === "canvas_stale_action")) report(live.key, error);
     }
   }
 
@@ -222,36 +244,88 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     const cut = cutoutRef.current;
     if (!cut) return;
     cutoutRef.current = null;
+    setCutoutScale(null);
     canvasRef.current?.remove(cut.object);
     canvasRef.current?.discardActiveObject();
     canvasRef.current?.requestRenderAll();
     if (refresh) void refreshBackground();
   }
 
+  async function healStroke(path: FabricObject) {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const { host: owner, tab: live } = latest.current;
+    const snapshot = useCanvas.getState().tabs[live.key];
+    try {
+      if (!snapshot || snapshot.incarnation !== live.incarnation) throw canvasError("canvas_stale_action");
+      const { width, height } = snapshot.doc;
+      const area = documentArea(path, width, height);
+      if (!area) return;
+      if (area.width * area.height > 1024 * 1024) throw canvasError("canvas_mask_bounds", t("canvas.tool.healHint"));
+      const stamp = backgroundStamp.current;
+      if (!stamp || stamp.incarnation !== snapshot.incarnation || stamp.generation !== snapshot.generation ||
+          stamp.previews !== snapshot.previews) throw canvasError("canvas_stale_action");
+      const source = backgroundSourceRef.current;
+      if (!source || source.width !== width || source.height !== height) throw canvasError("canvas_mask_loading");
+      const margin = Math.min(384, Math.max(area.width, area.height) + 26);
+      const x = Math.max(0, area.x - margin);
+      const y = Math.max(0, area.y - margin);
+      const crop = pixelContext(source).getImageData(x, y,
+        Math.min(width, area.x + area.width + margin) - x,
+        Math.min(height, area.y + area.height + margin) - y);
+      path.set({ opacity: 1 });
+      const patch = pixelContext(renderArea(canvas, path, area));
+      const image = patch.getImageData(0, 0, area.width, area.height);
+      const restored = healDetail(crop.data, crop.width, { ...area, x: area.x - x, y: area.y - y }, image.data);
+      if (!restored) throw canvasError("canvas_mask_bounds", t("canvas.tool.healHint"));
+      image.data.set(restored);
+      patch.putImageData(image, 0, 0);
+      const png = await encodePng(patch.canvas);
+      const current = useCanvas.getState().tabs[live.key];
+      if (canvasRef.current !== canvas) return;
+      if (current?.incarnation !== snapshot.incarnation || current.generation !== snapshot.generation ||
+          current.previews !== snapshot.previews) throw canvasError("canvas_stale_action");
+      await owner.addLayer({ kind: "raster", name: t("canvas.tool.heal"), png, x: area.x, y: area.y });
+      if (canvasRef.current === canvas) await refreshBackground();
+    } finally {
+      if (canvasRef.current === canvas) {
+        canvas.remove(path);
+        canvas.requestRenderAll();
+      }
+    }
+  }
+
   async function commitObject(object: FabricObject, draft: { name: string; kind: "stroke" | "text" }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const live = latest.current.tab;
+    const { tab: live, host: hostAtCommit } = latest.current;
     try {
       const area = documentArea(object, live.doc.width, live.doc.height);
       if (!area) { canvas.remove(object); canvas.requestRenderAll(); return; }
       const png = await encodePng(renderArea(canvas, object, area));
-      await latest.current.host.addLayer({ ...draft, png, x: area.x, y: area.y });
+      if (canvasRef.current !== canvas) return;
+      await hostAtCommit.addLayer({ ...draft, png, x: area.x, y: area.y });
+      if (canvasRef.current !== canvas) return;
       await refreshBackground();
       canvas.remove(object);
       canvas.requestRenderAll();
     } catch (error) {
-      report(latest.current.tab.key, error);
+      if (canvasRef.current === canvas) { canvas.remove(object); report(live.key, error); void refreshBackground(); }
     }
   }
 
   function enqueueCommit(task: () => Promise<void>) {
-    const run = async () => {
+    const owner = canvasRef.current;
+    const { host: source, tab: live } = latest.current;
+    source.setBusy(true);
+    const next = commitQueue.current.then(async () => {
+      if (owner !== canvasRef.current) return;
       committingRef.current = true;
       try { await task(); } finally { committingRef.current = false; }
-    };
-    const next = commitQueue.current.then(run, run);
-    commitQueue.current = next.catch(() => undefined);
+    }).catch((error: unknown) => report(live.key, error)).finally(() => {
+      if (commitQueue.current === next) source.setBusy(false);
+    });
+    commitQueue.current = next;
   }
 
   async function scaleCutout(target: FabricObject) {
@@ -261,48 +335,93 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     const live = latest.current.tab;
     try {
       const area = documentArea(target, live.doc.width, live.doc.height);
-      if (!area) return;
+      if (!area) { clearCutout(); return; }
+      const { host: owner } = latest.current;
       const png = await encodePng(renderArea(canvas, target, area));
-      await latest.current.host.patchLayer(cut.layerId, { png, x: area.x, y: area.y });
+      if (canvasRef.current !== canvas) return;
+      await owner.patchLayer(cut.layerId, { png, x: area.x, y: area.y });
+      const updated = useCanvas.getState().tabs[live.key];
+      if (canvasRef.current !== canvas || updated?.incarnation !== live.incarnation) return;
+      if (updated.layers[0]?.id !== cut.layerId) { clearCutout(); return; }
+      cut.generation = updated.generation;
+      if (canvasRef.current === canvas && !cutoutRef.current) await refreshBackground();
     } catch (error) {
-      report(latest.current.tab.key, error);
+      if (canvasRef.current === canvas) { report(live.key, error); clearCutout(); }
     }
   }
 
-  async function runCutout(mode: "cut" | "fill") {
-    if (busyRef.current) return;
-    const live = latest.current.tab;
+  function resizeCutout(percent: number) {
+    const cut = cutoutRef.current;
+    if (!cut || !Number.isFinite(percent) || percent < 1 || percent > 1000) return;
+    const object = cut.object;
+    object.scale(percent / 100);
+    object.setCoords();
+    canvasRef.current?.requestRenderAll();
+    setCutoutScale(percent);
+    enqueueCommit(() => scaleCutout(object));
+  }
+
+  async function recolour(live: CanvasTab, owner: FabricSurfaceHost) {
+    const { selection, incarnation, generation, doc, settings } = live;
+    const canvas = canvasRef.current;
+    if (!selection || !canvas || live.previews.size) throw canvasError("canvas_stale_action");
+    const source = await owner.compositePixels();
+    const { png, knockout } = await recolourPng(source, selection, doc, settings.foreground);
+    if (canvas !== canvasRef.current) return;
+    try {
+      await owner.addRecolour({
+        incarnation, generation, width: doc.width, height: doc.height, selection, png,
+        name: t("canvas.cutout.recolour"), knockoutName: t("canvas.kind.mask"),
+      }, knockout);
+      if (canvas === canvasRef.current && latest.current.tab.selection === selection) owner.setSelection(null);
+    } finally {
+      if (canvas === canvasRef.current) await refreshBackground();
+    }
+  }
+
+  async function runCutout(mode: "cut" | "fill", live: CanvasTab, destination?: CanvasBounds) {
+    if (busyRef.current || live.selection !== latest.current.tab.selection || live.generation !== latest.current.tab.generation) return;
     const selection = live.selection;
     if (!selection) { report(live.key, canvasError("canvas_mask_bounds")); return; }
     busyRef.current = true;
     deferBackgroundRef.current = true;
     try {
-      const composite = await latest.current.host.compositePixels();
-      if (latest.current.tab.selection !== selection) return;
-      const bounds = selection.bounds;
-      const doc = { width: live.doc.width, height: live.doc.height };
-      const png = await cutoutPng(composite, selection.mask, bounds, doc);
-      const id = await latest.current.host.addLayer({
-        name: t("canvas.cutout.layerName"), kind: "raster", png, x: bounds.x, y: bounds.y,
-      });
-      const fill = mode === "fill" ? latest.current.tab.settings.background : null;
-      for (const layer of live.doc.layers) {
-        if (!layer.visible || layer.opacity <= 0 || layer.locked || !CUTTABLE.has(layer.kind)) continue;
-        const source = await latest.current.host.layerPixels(layer.id);
-        const carved = await carveLayerPng(source, selection.mask, doc, { x: layer.x, y: layer.y }, fill);
-        if (carved) await latest.current.host.patchLayer(layer.id, { png: carved });
-      }
-      if (latest.current.tab.selection !== selection) return;
-      latest.current.host.setSelection(null);
-      latest.current.host.setTool("move");
+      const { host: owner } = latest.current;
       const canvas = canvasRef.current;
       if (!canvas) return;
+      const composite = await owner.compositePixels();
+      const bounds = selection.bounds;
+      const fill = mode === "fill";
+      const [originalPng, backing] = await Promise.all([
+        cutoutPng(composite, selection.mask, bounds, live.doc),
+        cutoutBacking(selection.mask, bounds, live.doc, fill ? live.settings.background : null),
+      ]);
+      if (canvasRef.current !== canvas || latest.current.tab.selection !== selection) return;
+      const target = destination ?? bounds;
+      // Keep the original raster for subsequent transforms; only the saved layer is resampled.
+      const source = await bitmapToCanvas(originalPng, bounds.width, bounds.height);
+      let png = originalPng;
+      if (destination) {
+        const scaled = drawing(target.width, target.height);
+        scaled.drawImage(source, 0, 0, target.width, target.height);
+        png = await encodePng(scaled.canvas);
+      }
+      if (canvasRef.current !== canvas || latest.current.tab.selection !== selection) return;
+      const id = await owner.addCutout({ destination, name: t("canvas.cutout.layerName"), generation: live.generation, selection,
+        backingName: fill ? t("canvas.brush.background") : t("canvas.kind.mask"), fill, png, backing });
+      if (canvasRef.current !== canvas || latest.current.tab.selection !== selection) return;
+      owner.setSelection(null);
+      owner.setTool("move");
       if (cutoutRef.current) clearCutout(false);
-      const source = await bitmapToCanvas(png, bounds.width, bounds.height);
+      await refreshBackground(id);
+      const updated = useCanvas.getState().tabs[live.key];
+      if (canvasRef.current !== canvas || updated?.tool !== "move" || updated.layers[0]?.id !== id) return;
       const image = new FabricImage(source, {
-        left: bounds.x, top: bounds.y, originX: "left", originY: "top", selectable: true, evented: true, hasControls: true,
+        scaleX: target.width / bounds.width, scaleY: target.height / bounds.height,
+        left: target.x, top: target.y, originX: "left", originY: "top", selectable: true, evented: true, hasControls: true,
       });
-      cutoutRef.current = { object: image, layerId: id };
+      cutoutRef.current = { object: image, layerId: id, generation: updated.generation };
+      setCutoutScale(Math.round(image.scaleX * 100));
       canvas.add(image);
       canvas.setActiveObject(image);
       canvas.requestRenderAll();
@@ -317,6 +436,11 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
 
   function bindEvents(canvas: Canvas) {
     canvas.on("path:created", ({ path }) => {
+      if (latest.current.tab.tool === "heal") {
+        path.set({ selectable: false, evented: false, opacity: 0.45 });
+        enqueueCommit(() => healStroke(path));
+        return;
+      }
       const opacity = latest.current.tab.settings.opacity;
       path.set({ selectable: false, evented: false, opacity });
       canvas.requestRenderAll();
@@ -375,7 +499,8 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
       if (!drag) return;
       dragRef.current = null;
       const point = { x: opt.scenePoint.x, y: opt.scenePoint.y };
-      const doc = latest.current.tab.doc;
+      const { doc, selection } = latest.current.tab;
+      const hostAtRelease = latest.current.host;
       if (drag.kind === "rect") canvas.remove(drag.shape);
       else if (drag.shape) canvas.remove(drag.shape);
       canvas.requestRenderAll();
@@ -384,9 +509,10 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
           const result = drag.kind === "rect"
             ? await rectSelection(drag.start, point, doc.width, doc.height)
             : await lassoSelection([...drag.points, point], doc.width, doc.height);
-          if (result) latest.current.host.setSelection(result);
+          if (result && canvasRef.current === canvas && latest.current.tab.selection === selection &&
+              latest.current.tab.tool === drag.kind) hostAtRelease.setSelection(result);
         } catch (error) {
-          report(latest.current.tab.key, error);
+          if (canvasRef.current === canvas) report(latest.current.tab.key, error);
         }
       })();
     });
@@ -395,7 +521,8 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
       if (!(event.target instanceof FabricImage)) return;
       const cut = cutoutRef.current;
       if (!cut || cut.object !== event.target) return;
-      void scaleCutout(event.target);
+      setCutoutScale(Math.round(event.target.scaleX * 100));
+      enqueueCommit(() => scaleCutout(event.target));
     });
 
     canvas.on("text:editing:exited", ({ target }) => {
@@ -421,6 +548,7 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
       backgroundSeq.current++;
       const canvas = canvasRef.current;
       if (!canvas) return;
+      latest.current.host.setBusy(false);
       canvasRef.current = null;
       brushRef.current = null;
       dragRef.current = null;
@@ -506,14 +634,17 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     const canvas = canvasRef.current;
     if (!canvas) return;
     drawSelection(canvas);
-  }, [tab.selection, viewport]);
+  }, [tab.selection, tab.tool, viewport]);
 
-  useLayoutEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    if (tab.transitioning || tab.painting || tab.pendingStroke) return;
-    if (committingRef.current || cutoutRef.current || deferBackgroundRef.current) return;
+  const syncDocument = useEffectEvent(() => {
+    if (!canvasRef.current || tab.transitioning || tab.painting || tab.pendingStroke) return;
+    if (committingRef.current || deferBackgroundRef.current) return;
+    if (cutoutRef.current?.generation === tab.generation && !tab.previews.size) return;
+    clearCutout(false);
     void refreshBackground();
+  });
+  useLayoutEffect(() => {
+    syncDocument();
   }, [tab.incarnation, tab.generation, tab.pixelGeneration, tab.previews, tab.transitioning, tab.painting, tab.pendingStroke]);
 
   useImperativeHandle(ref, () => ({
@@ -559,32 +690,65 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
 
   const options = (
     <div className="canvas-manual-options cv-fabric-options" data-canvas-tools-ui data-key-area="canvas">
-      {tab.tool === "brush" && (
+      {(tab.tool === "brush" || tab.tool === "heal" || tab.tool === "text") && (
         <>
-          <label className="cv-fabric-field">{t("canvas.brush.size")}
+          {(tab.tool === "brush" || tab.tool === "heal") && <label className="cv-fabric-field">{t("canvas.brush.size")}
             <input type="number" aria-label={t("canvas.brush.size")} min={brushRange.size.min} max={brushRange.size.max} step={brushRange.size.step}
               value={tab.settings.size}
               onChange={(event) => {
                 const value = brushValue("size", event.currentTarget.valueAsNumber);
                 if (value !== null) host.setBrush({ size: value });
               }} />
-          </label>
-          <label className="cv-fabric-field">{t("canvas.brush.foreground")}
+          </label>}
+          {tab.tool === "heal" ? <span className="cv-fabric-field">{t("canvas.tool.healTip")}</span> : <label className="cv-fabric-field">{t("canvas.brush.foreground")}
             <input type="color" aria-label={t("canvas.brush.foreground")} value={tab.settings.foreground}
-              onChange={(event) => host.setBrush({ foreground: event.currentTarget.value })} />
-          </label>
-          <label className="cv-fabric-field">{t("canvas.brush.background")}
+              onChange={(event) => {
+                const foreground = event.currentTarget.value;
+                host.setBrush({ foreground });
+                const canvas = canvasRef.current;
+                const text = canvas?.getActiveObject();
+                if (text instanceof IText && text.isEditing) {
+                  text.set({ fill: foreground });
+                  canvas?.requestRenderAll();
+                }
+              }} />
+          </label>}
+          {tab.tool === "brush" && <label className="cv-fabric-field">{t("canvas.brush.background")}
             <input type="color" aria-label={t("canvas.brush.background")} value={tab.settings.background}
               onChange={(event) => host.setBrush({ background: event.currentTarget.value })} />
-          </label>
+          </label>}
         </>
       )}
-      <button type="button" className="cr-chip cr-small" disabled={!tab.selection} onClick={() => void runCutout("cut")}>
+      {cutoutScale !== null && tab.tool === "move" && (
+        <label className="cv-fabric-field">{t("canvas.cutout.scale")}
+          <input key={cutoutScale} type="number" className="cr-input" min={1} max={1000} step={1}
+            defaultValue={cutoutScale} disabled={tab.busy}
+            onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+            onBlur={event => {
+              const field = event.currentTarget;
+              if (field.validity.valid && Number.isFinite(field.valueAsNumber) && field.valueAsNumber !== cutoutScale) {
+                resizeCutout(field.valueAsNumber);
+              } else field.value = String(cutoutScale);
+            }} />%
+        </label>
+      )}
+      {tab.selection && <>
+      <div className="cv-fabric-field" role="group" aria-label={t("canvas.cutout.recolour")}>
+        {tab.tool !== "brush" && tab.tool !== "text" &&
+          <input type="color" aria-label={t("canvas.brush.foreground")} value={tab.settings.foreground}
+            onChange={event => host.setBrush({ foreground: event.currentTarget.value })} />}
+        <button type="button" className="cr-chip cr-small" disabled={tab.busy || !!tab.previews.size}
+          title={t("canvas.cutout.recolourHint")} onClick={() => enqueueCommit(() => recolour(tab, host))}>
+          <Palette size={14} aria-hidden />{t("canvas.cutout.recolour")}
+        </button>
+      </div>
+      <button type="button" className="cr-chip cr-small" disabled={tab.busy} onClick={() => enqueueCommit(() => runCutout("cut", tab))}>
         <Scissors size={14} aria-hidden />{t("canvas.cutout.action")}
       </button>
-      <button type="button" className="cr-chip cr-small" disabled={!tab.selection} onClick={() => void runCutout("fill")}>
+      <button type="button" className="cr-chip cr-small" disabled={tab.busy} onClick={() => enqueueCommit(() => runCutout("fill", tab))}>
         <PaintBucket size={14} aria-hidden />{t("canvas.cutout.fillAction")}
       </button>
+      </>}
       {tab.selection && tab.tool !== "brush" && (
         <label className="cv-fabric-field">{t("canvas.brush.background")}
           <input type="color" aria-label={t("canvas.brush.background")} value={tab.settings.background}
@@ -598,6 +762,11 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     <>
       <div className="cv-fabric-root" data-tool={tab.tool}>
         <div ref={container} className="cv-fabric" data-fabric-surface="" />
+        {tab.selection && !tab.busy && !tab.temporaryPan && !tab.previews.size &&
+          ["rect", "lasso", "smart", "move"].includes(tab.tool) && (
+          <SelectionCorners selection={tab.selection} doc={tab.doc}
+            onScale={target => enqueueCommit(() => runCutout("cut", tab, target))} />
+        )}
         {!slots?.rail && rail}
         {!slots?.options && options}
       </div>

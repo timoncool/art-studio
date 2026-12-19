@@ -1,5 +1,10 @@
 .cr-send-anchor { position: relative; }
-.cr-send-anchor .cr-main[aria-busy="true"] { cursor: progress; }
+.cr-send-anchor .cr-main[aria-busy="true"], .cr-neuralize[aria-busy="true"] {
+  cursor: progress;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-accent) 38%, transparent);
+}
+.cr-send-anchor .cr-main[aria-busy="true"] + .cr-send-receipt { color: var(--color-text); }
+.cr-neuralize[aria-disabled="true"] { opacity: 0.72; }
 .cr-send-receipt {
   position: absolute;
   right: 0;

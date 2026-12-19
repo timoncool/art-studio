@@ -21,26 +21,6 @@
   gap: 2px;
 }
 
-.cv-fabric-rail button {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-md);
-  color: var(--color-muted);
-  cursor: pointer;
-}
-
-.cv-fabric-rail button:hover {
-  background: var(--color-surface-2);
-  color: var(--color-text);
-}
-
-.cv-fabric-rail button[aria-pressed="true"] {
-  background: color-mix(in oklab, var(--color-accent) 14%, transparent);
-  color: var(--color-accent);
-}
-
 .cv-fabric-options {
   display: flex;
   flex-wrap: wrap;
@@ -63,5 +43,54 @@
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.cv-selection-grips {
+  position: absolute;
+  translate: var(--cv-origin-x) var(--cv-origin-y);
+  pointer-events: none;
+  z-index: 3;
+}
+.cv-selection-grips[data-dragging="true"] { outline: 1px dashed var(--color-accent); }
+.cv-selection-grips button {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: nwse-resize;
+}
+.cv-selection-grips button::before {
+  content: "";
+  display: block;
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  margin: auto;
+  border: 2px solid var(--color-surface);
+  background: var(--color-accent);
+  border-radius: 2px;
+  outline: 1px solid var(--color-accent);
+}
+.cv-selection-grips button:hover::before, .cv-selection-grips button:focus-visible::before { scale: 1.25; }
+.cv-selection-grips [data-corner^="n"] { top: -12px; }
+.cv-selection-grips [data-corner^="s"] { bottom: -12px; }
+.cv-selection-grips [data-corner$="w"] { left: -12px; }
+.cv-selection-grips [data-corner$="e"] { right: -12px; }
+.cv-selection-grips :is([data-corner="ne"], [data-corner="sw"]) { cursor: nesw-resize; }
+.cv-selection-grips span {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  translate: -50% 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  padding: 3px 7px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }

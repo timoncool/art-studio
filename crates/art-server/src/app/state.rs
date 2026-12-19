@@ -27,6 +27,7 @@ pub struct AppState {
     pub(super) detector_pool: std::sync::Arc<super::detector_api::DetectorPool>,
     pub(super) prompt_group_pages: super::prompt_group_pages::PromptGroupPages,
     pub(crate) vision: std::sync::Arc<crate::vision::Vision>,
+    pub(crate) vision_device: std::sync::Arc<crate::vision::DeviceSettings>,
     /// The latest preview frame of every unit that runs.
     pub(crate) previews: crate::create::Previews,
     /// The tasks of the queue and what became of their pictures: `<root>/data/tasks`.
@@ -157,6 +158,9 @@ impl AppState {
         jobs.set_stall(move || crate::engines::selection::stall_limit(&stall_root));
         let engines = std::sync::Arc::new(crate::engines::Engines::new(&repo_root));
         wire_engines(&engines, &downloads, &repo_root);
+        let vision_device = std::sync::Arc::new(crate::vision::DeviceSettings::load(
+            &repo_root, crate::engines::hw::gpu_report().cuda13_ok,
+        ));
         AppState {
             projects,
             autosaves: super::documents_api::Autosaves::default(),
@@ -164,7 +168,8 @@ impl AppState {
             library,
             detector_pool,
             prompt_group_pages: Default::default(),
-            vision: std::sync::Arc::new(crate::vision::Vision::load(&mroot)),
+            vision: std::sync::Arc::new(crate::vision::Vision::load_configured(&mroot, &vision_device)),
+            vision_device,
             previews: crate::create::Previews::default(),
             tasks,
             catalog,

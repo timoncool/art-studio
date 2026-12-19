@@ -73,6 +73,7 @@
   "batching": {
     "parallel": "Tamanho do lote",
     "advice": "Mantenha o valor 1. Gerar uma imagem por vez costuma ser mais rápido.",
+    "canvasBusy": "Aguarde o término da edição na tela.",
     "sending": "Adicionando à fila…",
     "queued": "Na fila",
     "started": "Iniciado",
@@ -711,7 +712,9 @@
       "interrupted": "{{n}} para continuar"
     },
     "clearErrors": "Limpar erros",
-    "clearAll": "Limpar tudo"
+    "clearAllWarning": "Excluir {{n}} registros do histórico? Não será possível retomar tarefas interrompidas. A biblioteca e a fila ativa serão mantidas.",
+    "clearErrorsWarning": "Excluir os registros com erro, cancelados, interrompidos ou ilegíveis ({{n}})? Não será possível retomar tarefas interrompidas. A biblioteca e a fila ativa serão mantidas.",
+    "clearAll": "Limpar histórico"
   },
   "lora": {
     "summary": "{{number}} · {{list}}",
@@ -830,6 +833,7 @@
     "chooseModel": "Escolher um modelo",
     "upscaler": "Modelo de ampliação",
     "chooseUpscaler": "Escolha um ampliador",
+    "assetsFailed": "Não foi possível carregar os modelos de ampliação instalados.",
     "noUpscalers": "Nenhum ampliador instalado. Encontre um no OpenModelDB e instale-o.",
     "openOpenmodeldb": "OpenModelDB em Modelos",
     "restoreMissingUpscaler": "{{upscaler}} (indisponível)",
@@ -1896,6 +1900,7 @@
       "more": "Mostrar mais",
       "thumbnail": "Imagem {{index}} de {{count}} no grupo",
       "copies": "Cópias: {{count}}",
+      "keep": "Será mantida",
       "deleteExtras": "Excluir cópias extras ({{count}})",
       "deleteAllExtras": "Excluir todas as cópias extras ({{count}})"
     },
@@ -1999,6 +2004,8 @@
       "level": "Classificação",
       "category": "Categoria",
       "tagsCloud": "Etiquetas",
+      "filterModel": "Ver obras deste modelo",
+      "filterAllSets": "Procurar esta etiqueta em todos os conjuntos",
       "filterTag": "Filtrar por etiqueta",
       "artifacts": "Artefatos"
     },
@@ -2326,6 +2333,25 @@
   },
   "settings": {
     "sounds": "Sons de notificação",
+    "vision": {
+      "title": "Dispositivo para seleção inteligente",
+      "active": "Em uso: {{device}}",
+      "unavailable": "CUDA indisponível.",
+      "restart": "Reinicie o estúdio para aplicar a alteração.",
+      "read": "Não foi possível consultar o dispositivo de seleção.",
+      "write": "Não foi possível salvar. Selecione novamente o dispositivo."
+    },
+    "estimate": {
+      "title": "Estimativa de custo na nuvem",
+      "model": "Modelo",
+      "count": "Imagens",
+      "range": "Informe de 1 a 256 imagens.",
+      "unknown": "Sem preço verificado para este modelo.",
+      "hint": "Preços do catálogo local para geração a partir de texto com as configurações padrão. Não há envio nem cobrança.",
+      "missing": "O perfil não tem um catálogo local de modelos na nuvem. Apenas a chave API não fornece os preços.",
+      "empty": "O catálogo não tem modelos de texto para imagem.",
+      "failed": "Não foi possível ler os preços locais."
+    },
     "engineTab": "Motor",
     "redownload": "Baixar de novo",
     "browseFolder": "Importar da pasta",
@@ -2407,6 +2433,9 @@
     "reset": "Redefinir",
     "smart": "Varinha mágica",
     "frame": "Moldura de expansão",
+    "pointBox": "Clique ou retângulo",
+    "addPoint": "Adicionar ponto · Shift",
+    "excludePoint": "Excluir ponto · Alt",
     "smartHint": "Clique em um objeto ou arraste uma moldura. Shift adiciona um ponto; Alt exclui um ponto.",
     "checkingSource": "Comparando a tela com a imagem de origem…",
     "findWords": "Buscar objetos por palavras",
@@ -2431,6 +2460,8 @@
     "resultPreview": "Prévia do resultado",
     "accept": "Aceitar como camada",
     "acceptHidden": "Aceitar como camada oculta",
+    "opacity": "Opacidade",
+    "referenceOnly": "Este modelo não aceita máscaras. Ele recebe o recorte marcado e o estúdio aplica a máscara ao resultado.",
     "chooseWhole": "Usar a imagem inteira",
     "toLibrary": "Abrir na biblioteca",
     "discard": "Descartar",
@@ -2482,7 +2513,7 @@
       "modelUnavailable": "Este modelo não está disponível.",
       "unsupported": "O modelo não oferece suporte à operação.",
       "frameInvalid": "Ajuste a moldura à grade e aos limites de tamanho do modelo.",
-      "noRemoval": "A remoção com verificação não está disponível. Escolha outra operação.",
+      "noRemoval": "Para verificar a remoção do objeto, instale um modelo de seleção por ponto.",
       "needPrompt": "Digite uma instrução para esta operação.",
       "sourceMissing": "Abra um trabalho da biblioteca como origem.",
       "areaLimit": "Reduza a faixa a redesenhar para no máximo 256 pixels.",
@@ -2517,6 +2548,7 @@
     },
     "step": {
       "native_mask": "Máscara nativa",
+      "reference_only": "Uma referência",
       "marked_reference": "Imagem de referência marcada",
       "img2img": "Img2img na seleção"
     },
@@ -2649,6 +2681,7 @@
     "returnToPreview": "Voltar à prévia",
     "filterCompositing": "Altere a opacidade e o modo de mesclagem na camada pai.",
     "title": "Tela",
+    "panelSize": "Restaurar tamanho · Ajustar com as setas",
     "toolOptions": "Configurações da ferramenta",
     "tabs": {
       "label": "Documentos",
@@ -2752,6 +2785,9 @@
       "brush": "Pincel",
       "eraser": "Borracha",
       "eyedropper": "Conta-gotas",
+      "heal": "Remoção pontual",
+      "healTip": "Pinte sobre o detalhe e suas bordas",
+      "healHint": "Use um traço menor e deixe o fundo visível ao redor. Para objetos grandes, escolha Remover.",
       "sampleTransparent": "Este pixel é transparente. Escolha um pixel visível.",
       "sampleRgb": "RGB ({{red}}, {{green}}, {{blue}})",
       "sampleUnavailable": "Não foi possível captar a cor neste ponto. Tente um pixel visível na tela.",
@@ -2773,6 +2809,9 @@
     },
     "untitled": "Tela",
     "cutout": {
+      "dragScale": "Arraste para redimensionar a seleção em uma nova camada. Setas: passos de 10%.",
+      "recolour": "Recolorir",
+      "recolourHint": "Alterar a cor da seleção em uma nova camada, preservando luz, sombras e textura",
       "action": "Recortar para uma camada",
       "fillAction": "Recortar e preencher",
       "layerName": "Recorte",
@@ -4631,6 +4670,8 @@
       "weapons_and_military": "Armas e militar",
       "celebrity": "Celebridades"
     },
+    "settingsFailed": "Verifique as configurações de análise e a predefinição e tente novamente.",
+    "labelsInvalid": "Use IDs exclusivos (A–Z, 0–9, . _ -, até 64 caracteres), textos de 1 a 240 bytes e limites de 0 a 1.",
     "checksTitle": "Verificações",
     "checks": {
       "levels": "Níveis",
@@ -4653,7 +4694,7 @@
     "limits": "Limites",
     "maxTags": "Tags por imagem",
     "maxBoxes": "Caixas por imagem",
-    "limitsHint": "Padrões do preset: 24 e 32.",
+    "limitsHint": "Valores permitidos: de 0 a 1000.",
     "detectMissing": "Detectar obras sem relatório",
     "detectQueued": "Na fila: {{queued}}, restantes: {{remaining}}",
     "rescanAll": "Reescanear todas as obras",
@@ -4670,6 +4711,9 @@
     "removeLabelSet": "Remover conjunto",
     "labelId": "ID da tag",
     "labelPrompt": "Texto para o modelo",
+    "manualAlternatives": "Alternativas: até 8, uma por linha.",
+    "alternativePrompts": "Alternativas: até 8, uma por linha. Alterar o prompt principal apaga as alternativas.",
+    "resetLabels": "Descartar alterações",
     "thresholdShort": "Limite",
     "removeLabel": "Remover tag",
     "addLabel": "Adicionar tag",
@@ -4681,6 +4725,13 @@
   "editor": {
     "title": "Editor de imagem",
     "back": "Voltar ao estúdio",
+    "exportCopy": "Baixar PNG",
+    "unsaved": "Ao sair, as alterações serão perdidas. Cancele e baixe um PNG para guardar uma cópia. Para preservar as camadas use o menu Arquivo do miniPaint.",
+    "discard": "Sair do editor",
+    "exportError": "Não foi possível baixar o PNG: {{detail}}",
+    "updateAvailable": "miniPaint {{version}} está disponível.",
+    "update": "Atualizar editor",
+    "keepVersion": "Usar {{version}}",
     "layerName": "Imagem",
     "problem": "Não foi possível abrir a imagem no editor: {{detail}}",
     "notReady": "O editor não iniciou",

@@ -117,6 +117,9 @@ type State = {
   plan: PlanLine;
   comparisonBasePlan: { key: string; line: PlanLine } | null;
   submitting: boolean;
+  preparingCanvas: boolean;
+  launchReceipt: { task: string | null } | null;
+  acknowledgeLaunch: (task: string | null) => void;
   submitError: string | null;
   /** What the refused press carried beside its words (the code and the LoRA it names); empty when nothing was refused. */
   submitRefusal: Refusal;
@@ -167,7 +170,7 @@ type State = {
   queue: (recipe: Recipe | (() => Promise<Recipe | SavedUpscaleReplay>), expected?: Size, options?: QueueOptions) => Promise<boolean>;
   queueUpscale: (request: UpscaleRequest, expected: Size, project: string | null, ahead: boolean) => Promise<boolean>;
   /** Takes a picture file as the start of a refinement and opens that mode. */
-  startFrom: (file: Blob) => Promise<void>;
+  startFrom: (file: Blob, validate?: () => void) => Promise<void>;
   /** Takes an example's recipe from the Models screen: the prompt and the settings it carries replace the screen's. */
   fill: (example: { modelId: string | null; prompt: string; negative: string; size: Size | null; steps: number | null; seed: number | null }) => void;
   askPlan: (options?: { keepRefusal?: boolean; selection?: boolean }) => Promise<void>;
@@ -363,11 +366,11 @@ export const useCreate = create<State>((set, get) => {
     }
   };
   const submitTask = async (project: string | null, make: () => Promise<TaskView>, source?: string) => {
-    if (get().submitting) return false;
+    if (get().submitting || get().preparingCanvas) return false;
     const { unit: shown } = shownOf(get());
     const revision = selectionRevision;
     const showingGrid = useGrids.getState().shown !== null;
-    set({ submitting: true, submitError: null, submitRefusal: {}, notice: null });
+    set({ submitting: true, launchReceipt: null, submitError: null, submitRefusal: {}, notice: null });
     try {
       const view = await make();
       const followOnStage = revision === selectionRevision && project === currentProjectId() && (source === undefined || shown?.work === source);
@@ -380,6 +383,7 @@ export const useCreate = create<State>((set, get) => {
       });
       if (followOnStage) useGrids.getState().close();
       follow(view);
+      get().acknowledgeLaunch(view.id);
       return true;
     } catch (problem) {
       set({ submitting: false, submitError: message(problem), submitRefusal: problem instanceof ArtError ? problem.refusal : {}, submitRefusalModel: get().modelId });
@@ -484,16 +488,25 @@ export const useCreate = create<State>((set, get) => {
     budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false, loopbackCount: 1,
     setForm: (patch) => { set(patch); touchSections(); },
     tasks: [], activeTask: null, activeUnit: 0, followBatch: null, canvasPinned: false, plan: { state: "idle" }, comparisonBasePlan: null,
+    preparingCanvas: false, launchReceipt: null,
+    acknowledgeLaunch: (task) => {
+      const receipt = { task };
+      set({ launchReceipt: receipt });
+      setTimeout(() => {
+        if (get().launchReceipt === receipt) set({ launchReceipt: null });
+      }, 1800);
+    },
     submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: typeof window !== "undefined" && window.innerWidth >= 1000,
     tasksOpen: savedTasksOpen(), groupByTask: false, mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null, viewingCompare: false,
     variation: "slight", strength: REFINE.initial, start: null, gallerySource: null, held: null, notice: null,
     queue,
     queueUpscale,
-    startFrom: async (file) => {
+    startFrom: async (file, validate) => {
       set({ submitError: null });
       try {
         const kept = await art.addInput(file);
+        validate?.();
         set({ gallerySource: null, start: { input: kept.id, size: { width: kept.width, height: kept.height } }, mode: "refine", modePrompt: "" });
       } catch (problem) {
         set({ submitError: message(problem) });
@@ -568,6 +581,7 @@ export const useCreate = create<State>((set, get) => {
     },
     press: async (options = {}) => {
       const state = get();
+      if (state.preparingCanvas) return false;
       const { task, unit } = shownOf(state);
       const model = modelOf(state);
       const { loopIteration } = options;
@@ -642,11 +656,12 @@ export const useCreate = create<State>((set, get) => {
         const { plan, planKey } = grid;
         // The UI requires preflight; a direct press without a plan is still validated by POST /grids.
         if (planKey === order.key && (plan.state !== "ok" || plan.plan.blocked.some(({ problems }) => problems.some((problem) => problem.blocks)))) return false;
-        set({ submitting: true, submitError: null, submitRefusal: {}, submitRefusalModel: null });
+        set({ submitting: true, launchReceipt: null, submitError: null, submitRefusal: {}, submitRefusalModel: null });
         try {
           const view = await grid.launch(order.base, order.axes, () => gridOrderOf(get())?.key === order.key, currentProjectId() ?? undefined);
           if (!view) return false;
           useGrids.getState().made(view);
+          get().acknowledgeLaunch(null);
           return true;
         } catch (problem) {
           const refusal = i18n.t("grid.problem.refused", { detail: message(problem) });

@@ -9,7 +9,7 @@ import { useSize } from "../form/hooks";
 import { accepts } from "../form/size";
 import { nearestAspect, type Slot } from "../sections/references/logic";
 import { addStoredInput, addWork, replaceStoredInput, replaceWork, urlOf, useReferences } from "../sections/references/store";
-import { adjust, cleanCaption, draw, emptyCaption, parseCaption, point, validBox, type Box, type Caption, type ElementSpec, type Handle, type Point, type StyleDescription } from "./zones";
+import { adjust, cleanCaption, draw, emptyCaption, parseCaption, point, promptPosition, validBox, type Box, type Caption, type ElementSpec, type Handle, type Point, type StyleDescription } from "./zones";
 import { useZonesTrigger, type ZonesWork } from "./zonesStore";
 import "./zones.css";
 
@@ -40,7 +40,7 @@ function OptionalField({ label, value, placeholder, multiline, onChange, onRemov
   );
 }
 
-export default function Zones({ model, value, apply }: { model: ModelCard; value: string; apply: (text: string) => void }) {
+export default function Zones({ model, value, apply, showTrigger = true }: { showTrigger?: boolean; model: ModelCard; value: string; apply: (text: string) => void }) {
   const { t } = useTranslation();
   const ask = useZonesTrigger((state) => state.ask);
   const done = useZonesTrigger((state) => state.done);
@@ -65,9 +65,9 @@ export default function Zones({ model, value, apply }: { model: ModelCard; value
   };
   return (
     <>
-      <button type="button" className="cr-chip iz-launch" title={t("zones.title")} onClick={open}>
+      {showTrigger && <button type="button" className="cr-chip iz-launch" title={t("zones.title")} onClick={open}>
         <Scan size={16} />{t("zones.short")}
-      </button>
+      </button>}
       {session && createPortal(
         <Editor key={session.id} model={model} initial={session.initial} initialWork={session.work} initialSelected={session.focus} finish={finish} />,
         document.body,
@@ -99,6 +99,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
   const [galleryDetail, setGalleryDetail] = useState("");
   const [galleryAsk, setGalleryAsk] = useState(0);
   const [galleryNext, setGalleryNext] = useState<number | null>(null);
+  const galleryLifetime = useRef<AbortSignal | null>(null);
   const [galleryMore, setGalleryMore] = useState(false);
   const [galleryMoreError, setGalleryMoreError] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
@@ -155,14 +156,18 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
     update({ elements: [...elements, { type: "obj", bbox, desc: "" }] });
     focusZone(at);
   };
+  const dismissPanel = () => {
+    setSelected(-1);
+    board.current?.focus({ preventScroll: true });
+  };
   const removeAt = (index: number) => {
     const next = elements.filter((_, at) => at !== index);
     update({ elements: next });
     const at = Math.min(index, Math.max(0, next.length - 1));
     setSelected(next.length ? at : -1);
     requestAnimationFrame(() => {
-      const nodes = board.current?.querySelectorAll<HTMLElement>(".iz-box");
-      if (nodes && nodes.length > 0) nodes[Math.min(index, nodes.length - 1)]?.focus();
+      const target = board.current?.querySelector<HTMLElement>('[data-zone="' + at + '"], [data-unboxed="' + at + '"]');
+      (target ?? modal.current?.querySelector<HTMLElement>(".iz-foot-left button"))?.focus();
     });
   };
 
@@ -177,25 +182,9 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
     const node = pop.current;
     const box = popBox.current;
     if (!boardEl || !node) return;
-    if (!box) {
-      node.style.left = "8px";
-      node.style.top = "8px";
-      node.style.bottom = "auto";
-      return;
-    }
-    const rect = boardEl.getBoundingClientRect();
-    const own = node.getBoundingClientRect();
-    const width = rect.width;
-    const height = rect.height;
-    const [top, left, bottom, right] = box;
-    const center = ((left + right) / 2000) * width;
-    const x = Math.max(8, Math.min(center - own.width / 2, Math.max(8, width - own.width - 8)));
-    const upper = (top / 1000) * height;
-    const lower = (bottom / 1000) * height;
-    let y: number;
-    if (lower + 12 + own.height <= height - 8) y = lower + 12;
-    else if (upper - 12 - own.height >= 8) y = upper - 12 - own.height;
-    else y = Math.max(8, Math.min(lower - own.height - 8, Math.max(8, height - own.height - 8)));
+    const stage = boardEl.parentElement;
+    if (!stage) return;
+    const { x, y } = promptPosition(stage.getBoundingClientRect(), boardEl.getBoundingClientRect(), node.getBoundingClientRect(), box);
     node.style.left = `${x}px`;
     node.style.top = `${y}px`;
     node.style.bottom = "auto";
@@ -206,16 +195,19 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
     placePop();
   });
 
+  const showPanel = !!active;
   useEffect(() => {
     const boardEl = board.current;
     const observer = new ResizeObserver(placePop);
     if (boardEl) observer.observe(boardEl);
+    if (boardEl?.parentElement) observer.observe(boardEl.parentElement);
+    if (pop.current) observer.observe(pop.current);
     window.addEventListener("resize", placePop);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", placePop);
     };
-  }, [placePop]);
+  }, [placePop, gallery, showPanel]);
 
   const fitForm = (size: { width: number; height: number }) => {
     if (size.width <= 0 || size.height <= 0) return;
@@ -225,9 +217,9 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
     });
   };
 
-  const sourceKey = (source: PictureRef) => source.work ?? source.input ?? "";
-  const activeReference = refSlots.find((slot) => slot.enabled);
-  const sameReference = !!activeReference && !!photo && sourceKey(activeReference.source) === sourceKey(photo.source);
+  const matchesPhoto = (slot: Slot) => slot.enabled && photo !== null && slot.source.work === photo.source.work && slot.source.input === photo.source.input;
+  const activeReference = refSlots.find(matchesPhoto) ?? refSlots.find((slot) => slot.enabled);
+  const sameReference = !!activeReference && matchesPhoto(activeReference);
   const referenceNumber = activeReference ? refSlots.indexOf(activeReference) + 1 : refSlots.length + 1;
 
   const style = caption?.style_description;
@@ -293,50 +285,55 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
     setWorks(null);
     setGalleryNext(null);
     setGalleryMoreError(null);
+    setGalleryMore(false);
     setGalleryState("loading");
     setGallery(true);
   };
 
   useEffect(() => {
     if (!gallery) return;
-    let alive = true;
+    const lifetime = new AbortController();
+    galleryLifetime.current = lifetime.signal;
     const timer = window.setTimeout(() => {
       setGalleryState("loading");
       setWorks(null);
       setGalleryNext(null);
       setGalleryMoreError(null);
       art.works({ limit: 48, q: query.trim() || undefined }).then((page) => {
-        if (!alive) return;
+        if (lifetime.signal.aborted) return;
         setWorks(page.works);
         setGalleryNext(typeof page.next === "number" ? page.next : null);
         setGalleryState("ready");
       }).catch((problem) => {
-        if (!alive) return;
+        if (lifetime.signal.aborted) return;
         setGalleryDetail(problem instanceof Error ? problem.message : String(problem));
         setGalleryState("failed");
       });
     }, query.trim() ? 240 : 0);
     return () => {
-      alive = false;
+      lifetime.abort();
       window.clearTimeout(timer);
     };
   }, [gallery, query, galleryAsk]);
 
   const loadMore = async () => {
-    if (galleryNext === null || galleryMore) return;
+    const lifetime = galleryLifetime.current;
+    if (!lifetime || lifetime.aborted || galleryNext === null || galleryMore) return;
     setGalleryMore(true);
     setGalleryMoreError(null);
     try {
       const page = await art.works({ limit: 48, q: query.trim() || undefined, before: galleryNext });
+      if (lifetime.aborted) return;
       setWorks((old) => {
         const seen = new Set((old ?? []).map((work) => work.id));
         return [...(old ?? []), ...page.works.filter((work) => !seen.has(work.id))];
       });
       setGalleryNext(typeof page.next === "number" ? page.next : null);
     } catch (problem) {
+      if (lifetime.aborted) return;
       setGalleryMoreError(problem instanceof Error ? problem.message : String(problem));
     } finally {
-      setGalleryMore(false);
+      if (!lifetime.aborted) setGalleryMore(false);
     }
   };
 
@@ -376,18 +373,21 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
     if (rect[2] - rect[0] >= 5 && rect[3] - rect[1] >= 5) add(rect);
   };
   const cancelDrag = () => {
+    const current = drag.current;
+    if (!current) return;
     drag.current = null;
+    if (current.original) change({ bbox: current.original }, current.index);
     setGhost(undefined);
   };
 
   const onZoneKey = (event: ReactKeyboardEvent<HTMLDivElement>, index: number) => {
-    if (event.target !== event.currentTarget) return;
+    if (busy || event.target !== event.currentTarget) return;
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       removeAt(index);
       return;
     }
-    if (event.key === "Enter") {
+    if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       focusZone(index);
       return;
@@ -428,9 +428,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
     setError(null);
     setBusy("save");
     try {
-      fitForm({ width: photo.width, height: photo.height });
-      const key = (source: PictureRef) => source.work ?? source.input ?? "";
-      if (model.caps.references > 0 && !useReferences.getState().slots.some((slot) => slot.enabled && key(slot.source) === key(photo.source))) {
+      if (model.caps.references > 0 && !useReferences.getState().slots.some(matchesPhoto)) {
         const slot = await attachReference(photo);
         if (!slot) {
           setError(t("zones.refFailed"));
@@ -438,6 +436,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
           return;
         }
       }
+      if (!sameReference || initialWork) fitForm(photo);
       close(captionText());
     } catch (problem) {
       setError(t("zones.uploadFailed", { detail: problem instanceof Error ? problem.message : String(problem) }));
@@ -452,10 +451,12 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
     <dialog
       ref={modal}
       className="iz"
+      aria-modal="true"
       aria-label={t("zones.title")}
       onCancel={(event) => {
         event.preventDefault();
         if (gallery) setGallery(false);
+        else if (active) dismissPanel();
         else close();
       }}
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
@@ -467,17 +468,25 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
       }}
       onKeyDownCapture={(event) => {
         if (event.key !== "Escape") return;
+        if (drag.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          cancelDrag();
+          return;
+        }
         const target = event.target as HTMLElement;
         if (target.closest(".iz-coords input")) return;
         if (target.closest(".iz-pop input, .iz-pop textarea, .iz-scene input, .iz-scene textarea")) {
           event.preventDefault();
           event.stopPropagation();
-          target.blur();
+          if (target.closest(".iz-pop")) dismissPanel();
+          else target.blur();
           return;
         }
         event.preventDefault();
         event.stopPropagation();
         if (gallery) setGallery(false);
+        else if (active) dismissPanel();
         else close();
       }}
     >
@@ -522,7 +531,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
         <p className="iz-warn" role="note"><Info size={15} /><span>{t("zones.replaceRef", { n: referenceNumber })}</span></p>
       )}
       {sceneOpen && caption && !gallery && (
-        <div className="iz-scene" role="group" aria-label={t("zones.sceneButton")}>
+        <div className="iz-scene" inert={busy === "save"} role="group" aria-label={t("zones.sceneButton")}>
           <label className="iz-field">
             <span>{t("zones.scene")}</span>
             <textarea
@@ -572,7 +581,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
         </div>
       )}
 
-      <div className="iz-main">
+      <div className="iz-main" aria-busy={busy !== null}>
         {gallery ? (
           <div className="iz-gallery">
             <div className="iz-gallery-head">
@@ -582,7 +591,11 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
                 <input
                   autoFocus
                   value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setGalleryMore(false);
+                    setGalleryState("loading");
+                  }}
                   placeholder={t("zones.gallerySearch")}
                   aria-label={t("zones.gallerySearch")}
                 />
@@ -634,15 +647,12 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
         ) : invalid ? (
           <div className="iz-invalid">
             <p role="alert">{t("zones.invalid")}</p>
-            <div className="iz-invalid-actions">
-              <button type="button" className="cr-chip" onClick={() => close()}>{t("zones.cancel")}</button>
-              <button type="button" className="iz-apply" onClick={reset}>{t("zones.reset")}</button>
-            </div>
           </div>
         ) : caption && layout ? (
           <div className="iz-stage">
             <div
               ref={board}
+              tabIndex={-1}
               className="iz-board"
               style={{ aspectRatio: ratio, width: `min(100cqw, ${ratio * 100}cqh)` }}
               role="group"
@@ -670,6 +680,8 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
                   style={place(element.bbox)}
                   tabIndex={0}
                   role="button"
+                  aria-pressed={selected === index}
+                  onClick={(event) => { if (event.detail === 0) focusZone(index); }}
                   aria-label={`${t("zones.zone")} ${index + 1}: ${element.text || element.desc || t("zones.zone")}`}
                   onFocus={() => setSelected(index)}
                   onKeyDown={(event) => onZoneKey(event, index)}
@@ -684,79 +696,10 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
               {elements.some((element) => !element.bbox) && (
                 <div className="iz-unboxed" onPointerDown={(event) => event.stopPropagation()}>
                   {elements.map((element, index) => !element.bbox && (
-                    <button key={index} type="button" className="cr-chip cr-small" aria-pressed={selected === index} onClick={() => setSelected(index)}>
+                    <button key={index} data-unboxed={index} type="button" className="cr-chip cr-small" aria-pressed={selected === index} onClick={() => setSelected(index)}>
                       {index + 1} · {element.text || element.desc || t("zones.zone")}
                     </button>
                   ))}
-                </div>
-              )}
-              {active && (
-                <div ref={pop} className="iz-pop" style={{ left: 8, top: 8 }} role="group" aria-label={`${t("zones.zone")} ${selected + 1}`} onPointerDown={(event) => event.stopPropagation()}>
-                  <div className="iz-pop-head">
-                    <div className="cr-seg" role="group" aria-label={t("zones.type")}>
-                      {(["obj", "text"] as const).map((type) => (
-                        <button
-                          key={type}
-                          type="button"
-                          className={active.type === type ? "on" : ""}
-                          aria-pressed={active.type === type}
-                          onClick={() => change({ type, text: type === "text" ? active.text ?? "" : undefined })}
-                        >
-                          {t(type === "text" ? "zones.text" : "zones.obj")}
-                        </button>
-                      ))}
-                    </div>
-                    <button type="button" className="cr-icon cr-small-icon iz-del" aria-label={t("zones.remove")} title={t("zones.remove")} onClick={() => removeAt(selected)}>
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                  {active.type === "text" && (
-                    <label className="iz-field">
-                      <span>{t("zones.lettering")}</span>
-                      <input value={active.text ?? ""} onChange={(event) => change({ text: event.target.value })} placeholder={t("zones.letteringHint")} />
-                    </label>
-                  )}
-                  <label className="iz-field">
-                    <span>{t("zones.desc")}</span>
-                    <textarea
-                      ref={field}
-                      rows={2}
-                      value={active.desc}
-                      placeholder={t("zones.example")}
-                      onChange={(event) => change({ desc: event.target.value })}
-                      onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); field.current?.blur(); } }}
-                    />
-                  </label>
-                  <div className="iz-exact">
-                    {active.bbox ? (
-                      <button type="button" className="iz-link" aria-expanded={exact} onClick={() => setExact((value) => !value)}>
-                        <ChevronDown size={14} style={{ transform: exact ? "rotate(180deg)" : undefined }} />{t("zones.exact")}
-                      </button>
-                    ) : (
-                      <button type="button" className="cr-chip cr-small" onClick={() => change({ bbox: NEW_BOX })}>{t("zones.addBox")}</button>
-                    )}
-                    {exact && active.bbox && (
-                      <div className="iz-coords">
-                        {(["top", "left", "bottom", "right"] as const).map((side, index) => (
-                          <label key={side}>
-                            {t(`zones.${side}`)}
-                            <input
-                              type="number"
-                              min={0}
-                              max={1000}
-                              key={`${selected}:${index}:${active.bbox![index]}`}
-                              defaultValue={active.bbox![index]}
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") event.currentTarget.blur();
-                                if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); event.currentTarget.value = String(active.bbox![index]); event.currentTarget.blur(); }
-                              }}
-                              onBlur={(event) => { if (!onCoord(index, event.target.valueAsNumber)) event.target.value = String(active.bbox![index]); }}
-                            />
-                          </label>
-                        ))}
-                      </div>
-                    )}
-                  </div>
                 </div>
               )}
               {photo && !elements.length && <div className="iz-tip" aria-hidden="true">{t("zones.hintWithPhoto")}</div>}
@@ -771,12 +714,84 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
               )}
               {busy && <div className="iz-busy" role="status"><Loader2 size={18} className="animate-spin" />{t(busy === "save" ? "zones.applying" : "zones.uploading")}</div>}
             </div>
+            {active && (
+              <div ref={pop} inert={busy === "save"} className="iz-pop" style={{ left: 8, top: 8 }} role="group" aria-label={`${t("zones.zone")} ${selected + 1}`}>
+                <div className="iz-pop-head">
+                  <div className="cr-seg" role="group" aria-label={t("zones.type")}>
+                    {(["obj", "text"] as const).map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        className={active.type === type ? "on" : ""}
+                        aria-pressed={active.type === type}
+                        onClick={() => change({ type, text: type === "text" ? active.text ?? "" : undefined })}
+                      >
+                        {t(type === "text" ? "zones.text" : "zones.obj")}
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" className="cr-icon cr-small-icon iz-del" aria-label={t("zones.remove")} title={t("zones.remove")} onClick={() => removeAt(selected)}>
+                    <Trash2 size={15} />
+                  </button>
+                  <button type="button" className="cr-icon cr-small-icon" aria-label={t("zones.close")} title={t("zones.close")} onClick={dismissPanel}>
+                    <X size={16} />
+                  </button>
+                </div>
+                {active.type === "text" && (
+                  <label className="iz-field">
+                    <span>{t("zones.lettering")}</span>
+                    <input value={active.text ?? ""} onChange={(event) => change({ text: event.target.value })} placeholder={t("zones.letteringHint")} />
+                  </label>
+                )}
+                <label className="iz-field">
+                  <span>{t("zones.desc")}</span>
+                  <textarea
+                    ref={field}
+                    rows={2}
+                    value={active.desc}
+                    placeholder={t("zones.example")}
+                    onChange={(event) => change({ desc: event.target.value })}
+                    onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); event.stopPropagation(); dismissPanel(); } }}
+                  />
+                </label>
+                <div className="iz-exact">
+                  {active.bbox ? (
+                    <button type="button" className="iz-link" aria-expanded={exact} onClick={() => setExact((value) => !value)}>
+                      <ChevronDown size={14} style={{ transform: exact ? "rotate(180deg)" : undefined }} />{t("zones.exact")}
+                    </button>
+                  ) : (
+                    <button type="button" className="cr-chip cr-small" onClick={() => change({ bbox: NEW_BOX })}>{t("zones.addBox")}</button>
+                  )}
+                  {exact && active.bbox && (
+                    <div className="iz-coords">
+                      {(["top", "left", "bottom", "right"] as const).map((side, index) => (
+                        <label key={side}>
+                          {t(`zones.${side}`)}
+                          <input
+                            type="number"
+                            min={0}
+                            max={1000}
+                            key={`${selected}:${index}:${active.bbox![index]}`}
+                            defaultValue={active.bbox![index]}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter") event.currentTarget.blur();
+                              if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); event.currentTarget.value = String(active.bbox![index]); event.currentTarget.blur(); }
+                            }}
+                            onBlur={(event) => { if (!onCoord(index, event.target.valueAsNumber)) event.target.value = String(active.bbox![index]); }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         ) : null}
       </div>
 
       {!gallery && <footer className="iz-foot">
-        <div className="iz-foot-left">
+        <div className="iz-foot-left" inert={busy === "save"}>
           {caption && (
             <button type="button" className="cr-chip cr-small" onClick={() => { add(NEW_BOX); setSceneOpen(false); }}>
               <Plus size={15} />{t("zones.addZone")}

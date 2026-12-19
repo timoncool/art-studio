@@ -69,6 +69,7 @@ pub(crate) struct Library {
     index: Mutex<Option<Connection>>,
     thumb_lock: Mutex<()>,
     preview_cache: Mutex<thumb_cache::Recent>,
+    palette_cache: index::PaletteCache,
     on_measured: std::sync::OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
     on_added: std::sync::OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
 }
@@ -155,7 +156,7 @@ fn io(path: &Path, error: impl std::fmt::Display) -> LibraryError {
 impl Library {
     /// The library of a data folder (`<root>/data`). Nothing is opened until the first use.
     pub(crate) fn new(data: PathBuf) -> Self {
-        Library { data, index: Mutex::new(None), thumb_lock: Mutex::new(()), preview_cache: Mutex::default(), on_measured: Default::default(), on_added: Default::default() }
+        Library { data, index: Mutex::new(None), thumb_lock: Mutex::new(()), preview_cache: Mutex::default(), palette_cache: Default::default(), on_measured: Default::default(), on_added: Default::default() }
     }
 
     fn works(&self) -> PathBuf {
@@ -382,7 +383,7 @@ impl Library {
                 }
             };
             if with_facets {
-                page.facets = Some(index::facets(conn, query)?);
+                page.facets = Some(index::cached_facets(conn, query, &self.palette_cache)?);
             }
             Ok(page)
         })
@@ -427,7 +428,7 @@ impl Library {
     ) -> Result<Result<Page, ColorIndexing>, DatePagingError> {
         self.with_work_colors(query, with_facets, false, |conn| {
             let (works, next_cursor) = index::list_sorted(conn, query, order, cursor, false)?;
-            let facets = with_facets.then(|| index::facets(conn, query)).transpose()?;
+            let facets = with_facets.then(|| index::cached_facets(conn, query, &self.palette_cache)).transpose()?;
             Ok(Page { works, next: None, next_cursor: Some(next_cursor), facets })
         })
     }
@@ -452,7 +453,7 @@ impl Library {
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
         let (works, next_cursor) = index::list_sorted(conn, query, order, cursor, date_cursor_only)?;
-        let facets = index::facets(conn, query)?;
+        let facets = index::cached_facets(conn, query, &self.palette_cache)?;
         Ok(Page { works, next: None, next_cursor: Some(next_cursor), facets: Some(facets) })
     }
 

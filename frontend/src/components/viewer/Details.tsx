@@ -3,11 +3,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Check, Copy, RefreshCw } from "lucide-react";
+import { BASE, WINDOW_ID } from "../../lib/api";
 import { art } from "../../lib/art";
 import { factRows, type FactKey, type FactRow, type LightboxItem } from "./lightboxLogic";
 import type { WorkState } from "./useWork";
 import WorkParent from "./WorkParent";
-import { filterByDetector, showInLibrary } from "../library/libraryNav";
+import { showMatchingWorks, showInLibrary } from "../library/libraryNav";
 import { appliedRows, pngText, reasonOf, ViewerError, type AppliedKey, type AppliedRow } from "./viewerLogic";
 
 const FACT_LABELS = {
@@ -56,27 +57,46 @@ type SimilarItem = { id: string; score: number };
 
 function WorkSimilar({ id }: { id: string }) {
   const { t, i18n } = useTranslation();
-  const [items, setItems] = useState<SimilarItem[]>([]);
+  const [items, setItems] = useState<SimilarItem[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    let alive = true;
-    fetch(`/works/${encodeURIComponent(id)}/similar?limit=8`)
-      .then(async (answer) => {
-        if (!answer.ok) return [];
-        const data = await answer.json() as { works?: SimilarItem[] };
-        return Array.isArray(data.works) ? data.works : [];
-      })
-      .then((list) => { if (alive) setItems(list); })
-      .catch(() => { if (alive) setItems([]); });
-    return () => { alive = false; };
-  }, [id]);
-  if (items.length === 0) return null;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function read() {
+      const response = await fetch(`${BASE}/works/${encodeURIComponent(id)}/similar?limit=8`, { headers: { "x-art-window": WINDOW_ID }, signal });
+      if (response.status === 404) return [];
+      if (!response.ok) throw new Error(String(response.status));
+      const data = await response.json() as { works: SimilarItem[] };
+      if (!Array.isArray(data.works)) throw new Error("invalid_similar_results");
+      return data.works;
+    }
+    void read().then((list) => {
+      if (!signal.aborted) setItems(list);
+    }, (error: unknown) => {
+      if (signal.aborted) return;
+      console.warn("[viewer] similar works", error);
+      setFailed(true);
+    });
+    return () => controller.abort();
+  }, [id, attempt]);
+  if (failed) return <section className="lx-section">
+    <span className="lx-label">{t("viewer.similar.title")}</span>
+    <p className="cr-note warn" role="alert">{t("create.search.indexFailed")}</p>
+    <button type="button" className="cr-chip cr-small" onClick={() => {
+      setFailed(false);
+      setAttempt((value) => value + 1);
+    }}>{t("create.search.retry")}</button>
+  </section>;
+  if (!items?.length) return null;
   const percent = new Intl.NumberFormat(i18n.language, { style: "percent", maximumFractionDigits: 0 });
   return (
     <section className="lx-section">
       <span className="lx-label">{t("viewer.similar.title")}</span>
       <div className="lx-similar">
-        {items.map((item) => (
+        {items.map((item, index) => (
           <button key={item.id} type="button" className="lx-similar-item" title={t("viewer.similar.open")}
+            aria-label={`${t("viewer.similar.open")} · ${index + 1} · ${percent.format(item.score)}`}
             onClick={() => showInLibrary(item.id)}>
             <img src={art.thumbUrl(item.id, 192)} alt="" loading="lazy" />
             <span>{percent.format(item.score)}</span>
@@ -147,7 +167,8 @@ function FileSettings({ id }: { id: string }) {
   );
 }
 
-function Facts({ rows, label }: { rows: { key: string; value: string; mono: boolean; name: string }[]; label?: string }) {
+function Facts({ rows, label, onModel }: { onModel?: () => void; rows: { key: string; value: string; mono: boolean; name: string }[]; label?: string }) {
+  const { t } = useTranslation();
   if (rows.length === 0) return null;
   return (
     <section className="lx-section">
@@ -156,7 +177,11 @@ function Facts({ rows, label }: { rows: { key: string; value: string; mono: bool
         {rows.map((row) => (
           <div key={row.key} className="lx-fact">
             <dt>{row.name}</dt>
-            <dd className={row.mono ? "mono" : undefined}>{row.value}</dd>
+            <dd className={row.mono ? "mono" : undefined}>
+              {row.key === "model" && onModel
+                ? <button type="button" className="lx-link lx-model-link" title={t("library.detector.filterModel")} onClick={onModel}>{row.value}</button>
+                : row.value}
+            </dd>
           </div>
         ))}
       </dl>
@@ -171,14 +196,28 @@ export type DetailsProps = {
   /** The place of the picture among the variants of its batch, 1-based. */
   variant: { n: number; total: number } | null;
   actions?: (item: LightboxItem) => ReactNode;
+  onClose?: () => void;
   dockHandle?: {
     onDock: (side: "left" | "right") => void;
     onDrop: (startX: number, endX: number) => void;
   };
 };
 
-export default function Details({ item, compared, info, variant, actions, dockHandle }: DetailsProps) {
+export default function Details({ item, compared, info, variant, actions, onClose, dockHandle }: DetailsProps) {
   const { t, i18n } = useTranslation();
+  function navigateBy(patch: Parameters<typeof showMatchingWorks>[0]) {
+    onClose?.();
+    showMatchingWorks(patch);
+  }
+  function modelLink(work: LightboxItem, model = work.model) {
+    if (work.remote || !model) return undefined;
+    return () => navigateBy({ models: [model] });
+  }
+  function tagLink(tag: string, label = tag, prompt = false) {
+    return <button key={tag} type="button" className="cr-chip cr-small lb-meta-chip"
+      title={t("library.detector.filterTag")}
+      onClick={() => navigateBy(prompt ? { promptTag: tag } : { metricTag: tag })}>{label}</button>;
+  }
   const drag = useRef<{ id: number; startX: number } | null>(null);
   const readError = item.remote ? null : info.error;
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
@@ -233,12 +272,12 @@ export default function Details({ item, compared, info, variant, actions, dockHa
       {info.work?.id === item.id && info.work?.metrics && <p className="lx-note">
         {info.work.metrics.score !== undefined && <span>{t("libraryReview.score")}: {info.work.metrics.score}/100 · </span>}
         {t("media.detail")}: {info.work.metrics.detail}/100
-        {info.work.metrics.prompt_tags?.length ? <span> · {t("libraryReview.prompt")}: {info.work.metrics.prompt_tags.join(", ")}</span> : null}
-        {info.work.metrics.tags.map(tag => <span key={tag}> · {t(("media." + tag) as "media.dark")}</span>)}
+        {info.work.metrics.prompt_tags?.length ? <span className="lx-tag-row">{t("libraryReview.prompt")}: {info.work.metrics.prompt_tags.map(tag => tagLink(tag, tag, true))}</span> : null}
+        {info.work.metrics.tags.length > 0 && <span className="lx-tag-row">{info.work.metrics.tags.map(tag => tagLink(tag, t(("media." + tag) as "media.dark")))}</span>}
       </p>}
       {info.work?.id === item.id && info.work.metrics?.semantic && <p className="lx-note">
         {t("semanticReview.score")}: {info.work.metrics.semantic.score.toLocaleString(i18n.language)}/100 · {info.work.metrics.semantic.model}
-        {info.work.metrics.semantic.tags.length > 0 && <span className="block">{t("semanticReview.tags")}: {info.work.metrics.semantic.tags.join(", ")}</span>}
+        {info.work.metrics.semantic.tags.length > 0 && <span className="lx-tag-row">{t("semanticReview.tags")}: {info.work.metrics.semantic.tags.map(tag => tagLink(tag))}</span>}
       </p>}
       {info.work?.id === item.id && (() => {
         const map = info.work.detectors ?? info.work.metrics?.detectors;
@@ -254,19 +293,20 @@ export default function Details({ item, compared, info, variant, actions, dockHa
             const tags = det.tags ?? [];
             const cats = (det.categories ?? []).filter(c => c.detected).map(c => c.category);
             const level = rating === "explicit" ? 3 : rating === "mature" ? 2 : rating === "sensitive" ? 1 : 0;
-            return <div key={id} className="lb-detector-preset">
-              <span className="block font-medium">{det.preset_title ?? det.preset ?? id}</span>
+            const source = det.preset_title?.trim() || det.preset || id;
+            return <div key={id} role="group" aria-label={source} className="lb-detector-preset">
+              <span className="block font-medium" title={id}>{source}</span>
               {rating && <button type="button" className="cr-chip cr-small lb-meta-chip"
-                onClick={() => filterByDetector({ detectorLevel: level as 0 | 1 | 2 | 3 })}>
+                onClick={() => navigateBy({ detectorLevel: level as 0 | 1 | 2 | 3 })}>
                 {t("detector.rating")}: {t(("detector." + rating) as "detector.safe")}
               </button>}
               {tags.map(x => <button key={id + "/" + x.facet + "/" + x.tag} type="button" className="cr-chip cr-small lb-meta-chip"
-                title={t("library.detector.filterTag")}
-                onClick={() => filterByDetector({ metricTag: x.tag })}>
-                {x.facet}/{x.tag}
+                title={`${source} · ${x.facet}/${x.tag} · ${t("library.detector.filterAllSets")}`}
+                onClick={() => navigateBy({ metricTag: x.tag.trim().toLowerCase() })}>
+                {x.facet_title?.trim() || x.facet} · {x.tag_title?.trim() || x.tag}
               </button>)}
               {cats.map(c => <button key={id + "/" + c} type="button" className="cr-chip cr-small lb-meta-chip"
-                onClick={() => filterByDetector({ detectorCategory: c })}>
+                onClick={() => navigateBy({ detectorCategory: c })}>
                 {t((`detector.categoryNames.${c}`) as "detector.safe")}
               </button>)}
               {(det.boxes?.length ?? 0) > 0 && <span className="block">{t("detector.boxes")}: {det.boxes!.map(b => b.label).join(", ")}</span>}
@@ -278,8 +318,8 @@ export default function Details({ item, compared, info, variant, actions, dockHa
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}
       {compared && (
         <>
-          <Facts label={t("viewer.compare.currentFacts" as ParseKeys)} rows={comparisonRows(item)} />
-          <Facts label={t("viewer.compare.otherFacts" as ParseKeys)} rows={comparisonRows(compared)} />
+          <Facts label={t("viewer.compare.currentFacts" as ParseKeys)} onModel={modelLink(item)} rows={comparisonRows(item)} />
+          <Facts label={t("viewer.compare.otherFacts" as ParseKeys)} onModel={modelLink(compared)} rows={comparisonRows(compared)} />
         </>
       )}
       {prompt && (
@@ -305,7 +345,7 @@ export default function Details({ item, compared, info, variant, actions, dockHa
           <button type="button" className="lx-link" onClick={info.reload}><RefreshCw size={14} />{t("viewer.info.retry")}</button>
         </div>
       )}
-      {info.work && <Facts label={t("viewer.applied.identity")} rows={applied.filter((row) => IDENTITY.includes(row.key)).map(named)} />}
+      {info.work && <Facts onModel={modelLink(item, item.model ?? info.work.recipe.model)} label={t("viewer.applied.identity")} rows={applied.filter((row) => IDENTITY.includes(row.key)).map(named)} />}
       {info.work && <Facts label={t("viewer.applied.title")} rows={applied.filter((row) => !IDENTITY.includes(row.key)).map(named)} />}
       {!item.remote && <WorkSimilar id={item.id} />}
       {parent && parent.work !== item.id && <WorkParent parent={parent} />}

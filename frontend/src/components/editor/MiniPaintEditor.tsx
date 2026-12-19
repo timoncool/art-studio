@@ -1,40 +1,47 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { art } from "../../lib/art";
-import { BASE, getCoded, sendCoded } from "../../lib/api";
+import { getCoded, sendCoded } from "../../lib/api";
 import { errorText } from "../../lib/errorText";
 import { useEscapeLayer } from "../../lib/escape";
 import { THEME_EVENT } from "../../lib/theme";
 import { useEditor } from "./editorStore";
+import { useModalTab } from "../../lib/modalTab";
+import ConfirmDialog from "../ConfirmDialog";
 import "./editor.css";
 
 const LANGUAGES = new Set(["ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "lt", "nl", "pt", "ru", "tr", "uk", "zh"]);
 
 /** What the service says about the editor it holds on disk. */
-type EditorStatus = { installed: boolean; version?: string; bytes?: number; missing?: string[] };
+type EditorStatus = { installed: boolean; version?: string; update?: string; bytes?: number; missing?: string[] };
 
 type Phase =
   | { kind: "checking" }
   | { kind: "missing" }
+  | { kind: "offer"; version: string; update: string }
   | { kind: "installing" }
-  | { kind: "ready" }
+  | { kind: "ready"; version?: string }
   | { kind: "error"; detail: string; again: "status" | "install" };
 
-let pendingInstall: Promise<void> | null = null;
+let pendingInstall: Promise<string | undefined> | null = null;
 
 /** One download at a time: a second click, a reopened window or another picture waits on the same request. */
-function installEditor(): Promise<void> {
+function installEditor(): Promise<string | undefined> {
   pendingInstall ??= sendCoded<EditorStatus>("POST", "/editor/install")
     .then((answer) => {
       if (answer?.installed !== true) throw new Error("editor_install_incomplete");
+      return answer.version;
     })
     .finally(() => { pendingInstall = null; });
   return pendingInstall;
 }
 
 type MiniPaintWindow = Window & {
+  State?: { action_history: unknown[]; action_history_index: number };
+  AppConfig?: { WIDTH: number; HEIGHT: number };
   Layers?: {
+    convert_layers_to_canvas: (context: CanvasRenderingContext2D) => void;
     insert: (layer: Record<string, unknown>) => Promise<unknown>;
   };
 };
@@ -51,6 +58,7 @@ function studioThemeStyle(): string {
   const bg = v("--color-bg"), surface = v("--color-surface"), surface2 = v("--color-surface-2"), overlay = v("--color-overlay");
   const border = v("--color-border"), text = v("--color-text"), muted = v("--color-muted");
   const accent = v("--color-accent"), accentFill = v("--color-accent-fill"), accent2 = v("--color-accent-2");
+  const radius = getComputedStyle(document.querySelector(".ed-back") ?? document.documentElement).borderRadius;
   const vars = (dark: boolean) => `
     --background: ${bg};
     --text-color: ${text};
@@ -63,8 +71,8 @@ function studioThemeStyle(): string {
     --button-background-color: ${surface2};
     --button-background-color-hover: ${overlay};
     --button-background-color-active: ${accentFill};
-    --button-text-color-active: #ffffff;
-    --button-shadow-color: ${dark ? "rgba(0, 0, 0, 0.35)" : "rgba(15, 23, 42, 0.12)"};
+    --button-text-color-active: ${v("--color-on-accent")};
+    --button-shadow-color: ${v("--scrim")};
     --button-toggle-background-color: ${overlay};
     --button-toggle-background-color-hover: ${overlay};
     --input-background-color: ${bg};
@@ -79,12 +87,12 @@ function studioThemeStyle(): string {
     --menu-icons-filter-active: ${dark ? "none" : "invert(1)"};
     --background-color-active: ${accentFill};
     --background-color-hover: ${overlay};
-    --text-color-active: #ffffff;
+    --text-color-active: ${v("--color-on-accent")};
     --border-color: ${border};
     --scrollbar-track-color: ${surface};
     --scrollbar-thumb-color: ${border};
-    --button-border-radius: 8px;
-    --input-border-radius: 8px;
+    --button-border-radius: ${radius};
+    --input-border-radius: ${radius};
   `;
   return `body.theme-dark { ${vars(true)} } body.theme-light { ${vars(false)} }`;
 }
@@ -126,9 +134,47 @@ async function insertPicture(win: MiniPaintWindow, work: string, name: string): 
   });
 }
 
+function lastEdit(win: MiniPaintWindow | null) {
+  const state = win?.State;
+  return state && state.action_history_index > 0 ? state.action_history[state.action_history_index - 1] : null;
+}
+
+async function downloadCopy(win: MiniPaintWindow, work: string) {
+  const canvas = win.document.createElement("canvas");
+  const config = win.AppConfig;
+  if (!config?.WIDTH || !config.HEIGHT || !win.Layers) throw new Error("editor_not_ready");
+  canvas.width = config.WIDTH;
+  canvas.height = config.HEIGHT;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("canvas_unavailable");
+  win.Layers.convert_layers_to_canvas(context);
+  const png = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("png_encode_failed")), "image/png");
+  });
+  const url = URL.createObjectURL(png);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = work + "-edit.png";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 /** The full miniPaint editor over the studio window, with a way back. */
 export default function MiniPaintEditor() {
   const work = useEditor((s) => s.work);
+  return work ? <EditorSession key={work} work={work} /> : null;
+}
+
+function EditorSession({ work }: { work: string }) {
+  const modal = useRef<HTMLDivElement>(null);
+  useModalTab(modal);
+  const [modified, setModified] = useState(false);
+  const [inserted, setInserted] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const baseline = useRef<unknown>(null);
   const close = useEditor((s) => s.close);
   const { t, i18n } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -139,15 +185,38 @@ export default function MiniPaintEditor() {
   const [check, setCheck] = useState(0);
   const [readyWork, setReadyWork] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ work: string; detail: string } | null>(null);
-  const lang = (i18n.resolvedLanguage ?? i18n.language ?? "en").slice(0, 2).toLowerCase();
-  const src = `${BASE}/editor/files/index.html?lang=${LANGUAGES.has(lang) ? lang : "en"}`;
+  // An iframe navigation destroys the document, so keep its language fixed during an edit.
+  const [lang] = useState(() => (i18n.resolvedLanguage ?? i18n.language ?? "en").slice(0, 2).toLowerCase());
+  const [layerName] = useState(() => t("editor.layerName"));
+  const [notReady] = useState(() => t("editor.notReady"));
   const phase: Phase = settled && settled.work === work && settled.check === check ? settled.phase : { kind: "checking" };
   const ready = phase.kind === "ready";
+  const folder = ready && phase.version ? "@" + encodeURIComponent(phase.version) + "/" : "";
+  const src = `/editor/files/${folder}index.html?lang=${LANGUAGES.has(lang) ? lang : "en"}`;
   const busy = phase.kind === "installing";
   const loaded = !!work && readyWork === work;
   const problem = failure?.work === work ? failure.detail : null;
 
-  useEscapeLayer(close, !!work);
+  const requestClose = useCallback(() => {
+    if (saving) return;
+    if (inserted && lastEdit(frame.current?.contentWindow ?? null) !== baseline.current) setModified(true);
+    else close();
+  }, [close, inserted, saving]);
+  useEscapeLayer(requestClose, !modified, true, modal);
+
+  const saveCopy = async () => {
+    const win = frame.current?.contentWindow;
+    if (!win || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await downloadCopy(win, work);
+    } catch (error) {
+      setSaveError(errorText(error));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     const id = ++attempt.current;
@@ -156,8 +225,7 @@ export default function MiniPaintEditor() {
     void (async () => {
       if (pendingInstall) {
         try {
-          await pendingInstall;
-          put({ kind: "ready" });
+          put({ kind: "ready", version: await pendingInstall });
         } catch (error) {
           put({ kind: "error", detail: errorText(error), again: "install" });
         }
@@ -166,7 +234,9 @@ export default function MiniPaintEditor() {
       try {
         const status = await getCoded<EditorStatus>("/editor/status");
         if (typeof status?.installed !== "boolean") throw new Error("editor_status_invalid");
-        put(status.installed ? { kind: "ready" } : { kind: "missing" });
+        if (status.installed && status.update && status.version) {
+          put({ kind: "offer", version: status.version, update: status.update });
+        } else put(status.installed ? { kind: "ready", version: status.version } : { kind: "missing" });
       } catch (error) {
         put({ kind: "error", detail: errorText(error), again: "status" });
       }
@@ -179,8 +249,7 @@ export default function MiniPaintEditor() {
     const put = (next: Phase) => { if (attempt.current === id) setSettled({ work, check, phase: next }); };
     put({ kind: "installing" });
     try {
-      await installEditor();
-      put({ kind: "ready" });
+      put({ kind: "ready", version: await installEditor() });
     } catch (error) {
       put({ kind: "error", detail: errorText(error), again: "install" });
     }
@@ -190,7 +259,7 @@ export default function MiniPaintEditor() {
     if (work) back.current?.focus();
   }, [work]);
 
-  const card = phase.kind === "missing" || phase.kind === "error" ? phase.kind : null;
+  const card = phase.kind === "missing" || phase.kind === "offer" || phase.kind === "error" ? phase.kind : null;
   useEffect(() => {
     if (card) main.current?.focus();
   }, [card]);
@@ -200,37 +269,59 @@ export default function MiniPaintEditor() {
     let cancelled = false;
     const win = frame.current?.contentWindow as MiniPaintWindow | null;
     if (!win) return;
+    const onTheme = () => paintTheme(win);
+    const scheme = window.matchMedia?.("(prefers-color-scheme: light)");
     const prepare = async () => {
-      for (let i = 0; i < 100 && !win.Layers && !cancelled; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
-      if (cancelled || !win.Layers) {
-        if (!cancelled) setFailure({ work, detail: t("editor.notReady") });
-        return;
-      }
-      paintTheme(win);
       try {
-        await insertPicture(win, work, t("editor.layerName"));
+        for (let i = 0; i < 100 && !cancelled && !win.Layers; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+        if (cancelled) return;
+        if (!win.Layers) {
+          setFailure({ work, detail: notReady });
+          return;
+        }
+        paintTheme(win);
+        window.addEventListener(THEME_EVENT, onTheme);
+        scheme?.addEventListener?.("change", onTheme);
+        await insertPicture(win, work, layerName);
+        if (cancelled) return;
+        baseline.current = lastEdit(win);
+        setInserted(true);
       } catch (error) {
-        if (!cancelled) setFailure({ work, detail: error instanceof Error ? error.message : String(error) });
+        if (!cancelled) setFailure({ work, detail: errorText(error) });
       }
     };
     void prepare();
-    const onTheme = () => paintTheme(win);
-    window.addEventListener(THEME_EVENT, onTheme);
-    return () => { cancelled = true; window.removeEventListener(THEME_EVENT, onTheme); };
-  }, [work, ready, loaded, t]);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(THEME_EVENT, onTheme);
+      scheme?.removeEventListener?.("change", onTheme);
+    };
+  }, [work, ready, loaded, layerName, notReady]);
 
-  if (!work) return null;
   return (
-    <div className="ed-overlay" role="dialog" aria-modal="true" aria-label={t("editor.title")}>
+    <div ref={modal} className="ed-overlay" role="dialog" aria-modal="true" aria-label={t("editor.title")}>
       <header className="ed-head">
-        <button type="button" ref={back} className="cr-chip ed-back" onClick={close}>
+        <button type="button" ref={back} className="cr-chip ed-back" disabled={saving} onClick={requestClose}>
           <ArrowLeft size={15} aria-hidden />{t("editor.back")}
         </button>
         <span className="ed-title">{t("editor.title")}</span>
-        {problem && <span className="ed-problem" role="alert">{t("editor.problem", { detail: problem })}</span>}
+        {inserted && <button type="button" className="ed-main ed-save" disabled={saving} onClick={() => void saveCopy()}>
+          {saving && <Loader2 size={14} className="ed-spin" aria-hidden />}{t("editor.exportCopy")}
+        </button>}
       </header>
+      {modified && <ConfirmDialog danger title={t("editor.back")} message={t("editor.unsaved")}
+        confirmLabel={t("editor.discard")} onConfirm={close} onCancel={() => setModified(false)} />}
+      {saveError && <div className="ed-problem" role="alert">{t("editor.exportError", { detail: saveError })}</div>}
+      {problem && <div className="ed-problem" role="alert">
+        {t("editor.problem", { detail: problem })}
+        <button type="button" className="ed-main" onClick={() => {
+          setFailure(null);
+          setReadyWork(null);
+          void install();
+        }}>{t("editor.tryAgain")}</button>
+      </div>}
       {ready ? (
-        <iframe key={work} ref={frame} className="ed-frame" title={t("editor.title")} src={src} onLoad={() => { setReadyWork(work); setFailure(null); }} />
+        <iframe key={work} tabIndex={0} ref={frame} hidden={!!problem} inert={!inserted} className="ed-frame" title={t("editor.title")} src={src} onErrorCapture={() => setFailure({ work, detail: notReady })} onLoad={() => { setReadyWork(work); setFailure(null); }} />
       ) : (
         <div className="ed-body">
           {phase.kind === "checking" ? (
@@ -239,6 +330,8 @@ export default function MiniPaintEditor() {
             <div className="ed-card anim-pop">
               {phase.kind === "error" ? (
                 <p className="ed-error" role="alert">{t("editor.installError", { detail: phase.detail })}</p>
+              ) : phase.kind === "offer" ? (
+                <p>{t("editor.updateAvailable", { version: phase.update })}</p>
               ) : busy ? (
                 <p className="ed-row" role="status"><Loader2 size={16} className="ed-spin" aria-hidden />{t("editor.installing")}</p>
               ) : (
@@ -252,9 +345,13 @@ export default function MiniPaintEditor() {
                   disabled={busy}
                   onClick={() => (phase.kind === "error" && phase.again === "status" ? setCheck((n) => n + 1) : void install())}
                 >
-                  {phase.kind === "error" ? t("editor.tryAgain") : t("editor.install")}
+                  {phase.kind === "error" ? t("editor.tryAgain") : phase.kind === "offer" ? t("editor.update") : t("editor.install")}
                 </button>
-                <button type="button" className="cr-chip ed-back" onClick={close}>{t("editor.back")}</button>
+                {phase.kind === "offer" && <button type="button" className="cr-chip ed-back"
+                  onClick={() => setSettled({ work, check, phase: { kind: "ready", version: phase.version } })}>
+                  {t("editor.keepVersion", { version: phase.version })}
+                </button>}
+                <button type="button" className="cr-chip ed-back" disabled={saving} onClick={requestClose}>{t("editor.back")}</button>
               </div>
             </div>
           )}

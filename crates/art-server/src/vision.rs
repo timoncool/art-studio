@@ -1,6 +1,8 @@
 //! Offline vision and the reusable resources belonging to one app state.
 
 mod cache;
+mod device;
+pub(crate) use device::{DeviceRequest, DeviceSettings};
 pub(crate) mod edge;
 #[cfg(any(test, debug_assertions))]
 mod fixture;
@@ -89,8 +91,17 @@ impl Vision {
         )
     }
 
-    pub(crate) fn load(models_root: &Path) -> Self {
-        let edge = edge::vetted(models_root);
+    #[cfg(test)]
+    pub(crate) fn load_on(models_root: &Path, cuda: bool) -> Self {
+        Self::load_plan(models_root, Arc::new(session::SessionPlan::new(cuda, false)))
+    }
+
+    pub(crate) fn load_configured(models_root: &Path, device: &DeviceSettings) -> Self {
+        Self::load_plan(models_root, device.plan.clone())
+    }
+
+    fn load_plan(models_root: &Path, plan: Arc<session::SessionPlan>) -> Self {
+        let edge = edge::vetted_on(models_root, plan.uses_cuda());
         let sam3 = sam3::vetted(models_root);
         if edge.is_none() && sam3.is_none() {
             return Self::new(None);
@@ -104,7 +115,7 @@ impl Vision {
             capabilities.text |= granted.text;
             capabilities.background |= granted.background;
             capabilities.depth |= granted.depth;
-            let bound = approved.bind();
+            let bound = approved.bind_plan(plan.clone());
             if granted.text && backend.is_some() {
                 text_backend = Some(bound);
             } else if backend.is_none() {
@@ -150,6 +161,15 @@ impl Vision {
             depth_cache: DepthCache::default(),
             admission: Arc::new(Semaphore::new(2)),
         }
+    }
+
+    pub(crate) fn supports_points(&self) -> bool {
+        self.status.capabilities.points
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture() -> Self {
+        Self::configured(None, true)
     }
 
     pub(crate) fn status(&self) -> &Status {

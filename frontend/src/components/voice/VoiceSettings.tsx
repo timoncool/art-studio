@@ -33,15 +33,18 @@ export default function VoiceSettings() {
     } catch (e) {
       useVoiceStore.getState().setError(e);
     } finally {
+      await refresh();
       setBusy(false);
-      void refresh();
     }
   };
 
   if (!status) {
     return (
       <div className="mono text-[11px] text-[var(--color-muted)]">
-        {error ? voiceProblemText(t, error) : "…"}
+        {error ? <div role="alert" className="flex flex-wrap items-center gap-2">
+          {voiceProblemText(t, error)}
+          <button type="button" className="cr-chip" disabled={busy} onClick={() => { clearError(); void refresh(); }}>{t("voice.retry")}</button>
+        </div> : <Loader2 role="status" aria-label={t("voice.settings.packLabel")} size={16} className="motion-safe:animate-spin" />}
       </div>
     );
   }
@@ -49,8 +52,7 @@ export default function VoiceSettings() {
   const current = selectedPack(status);
   const download = status.download;
   const installed = installedPacks(status);
-  const activeDownload = download && !download.error ? download : null;
-  const failedDownload = download && download.error ? download : null;
+  const locked = busy || status.installing || status.recording;
 
   return (
     <div className="max-w-2xl space-y-4">
@@ -63,9 +65,9 @@ export default function VoiceSettings() {
           <select
             id={selectId}
             value={status.selected_pack}
-            disabled={busy || Boolean(activeDownload)}
+            disabled={locked}
             onChange={(e) => void run(() => voiceApi.select(e.target.value))}
-            className="min-w-48 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] focus:border-[var(--color-accent)] focus:outline-none disabled:opacity-50"
+            className="min-w-0 max-w-full basis-48 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] focus:border-[var(--color-accent)] focus:outline-none disabled:opacity-50"
           >
             {status.packs.map((pack) => (
               <option key={pack.id} value={pack.id}>
@@ -95,36 +97,24 @@ export default function VoiceSettings() {
                   <Check size={12} aria-hidden="true" />{t("voice.installed")}
                 </span>
               ) : (
-                <button type="button" disabled={busy || Boolean(activeDownload)} onClick={() => void run(() => voiceApi.install(current.id))}
+                <button type="button" disabled={locked} onClick={() => void run(() => voiceApi.install(current.id))}
                   className="inline-flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2.5 py-1 text-[12px] text-[var(--color-accent-2)] hover:border-[var(--color-accent)] disabled:opacity-40">
                   <Download size={12} aria-hidden="true" />{t("voice.settings.install")}
-                </button>
-              )}
-              {current.installed && (
-                <button type="button" disabled={busy || status.installing} onClick={() => setRemoving(current.id)}
-                  className="inline-flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:border-[var(--color-bad)] hover:text-[var(--color-bad)] disabled:opacity-40"
-                  aria-label={t("voice.settings.remove")}>
-                  <Trash2 size={12} aria-hidden="true" />
                 </button>
               )}
             </div>
           </div>
         )}
 
-        {activeDownload && (
+        {download && (
           <VoiceDownloadProgress
-            download={activeDownload}
+            download={download}
+            busy={busy}
             onPause={() => void run(() => voiceApi.pause())}
-            onResume={() => void run(() => voiceApi.install(activeDownload.pack))}
+            onResume={() => void run(() => voiceApi.install(download.pack))}
           />
         )}
-        {failedDownload && (
-          <VoiceDownloadProgress
-            download={failedDownload}
-            onResume={() => void run(() => voiceApi.install(failedDownload.pack))}
-          />
-        )}
-        {status.installing && !activeDownload && !failedDownload && (
+        {status.installing && !download && (
           <div className="flex items-center gap-2 text-[11px] text-[var(--color-muted)]">
             <Loader2 size={12} className="animate-spin" aria-hidden="true" />{t("voice.installing", { pct: status.install_pct })}
           </div>
@@ -144,7 +134,7 @@ export default function VoiceSettings() {
                   <div className="text-[12px] font-medium">{packLabel(pack.id)} <span className="mono text-[10px] text-[var(--color-muted)]">({pack.id})</span></div>
                   <div className="mono text-[10px] text-[var(--color-muted)] break-words">{fmtBytes(pack.installed_bytes)} · {pack.file}</div>
                 </div>
-                <button type="button" disabled={busy || status.installing} onClick={() => setRemoving(pack.id)}
+                <button type="button" disabled={locked} onClick={() => setRemoving(pack.id)}
                   className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11px] text-[var(--color-muted)] hover:border-[var(--color-bad)] hover:text-[var(--color-bad)] disabled:opacity-40">
                   <Trash2 size={12} aria-hidden="true" />{t("voice.settings.remove")}
                 </button>

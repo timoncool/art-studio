@@ -28,6 +28,10 @@ export default function CanvasText({ host, slots }: CanvasAddonProps) {
   const opened = draft !== null;
   useLayoutEffect(() => { latest.current = host; });
 
+  useLayoutEffect(() => {
+    if (opened && host.tool === "text") area.current?.focus({ preventScroll: true });
+  }, [opened, host.tool]);
+
   const update = useCallback((next: TextDraft | null) => {
     current.current = next;
     setDraft(next);
@@ -76,29 +80,42 @@ export default function CanvasText({ host, slots }: CanvasAddonProps) {
 
   useEffect(() => {
     if (!draft || !draft.text.trim()) return;
+    const { setBusy: markBusy } = latest.current;
+    markBusy(true);
+    let cancelled = false;
     const timer = setTimeout(() => {
       queue.current = queue.current.then(async () => {
         const next = current.current;
         const active = session.current;
-        if (!next || !active || !next.text.trim()) return;
+        if (cancelled || !next || !active || !next.text.trim()) {
+          if (!cancelled) markBusy(false);
+          return;
+        }
         setBusy(true);
         setProblem(null);
         try {
           const snapshot = await stageText(active, next);
+          if (cancelled || active !== session.current) return;
           const key = active.tab.key;
           const before = new Set(useCanvas.getState().tabs[key].layers.map((layer) => layer.id));
           await applyText(active, snapshot);
+          if (active !== session.current) return;
           const live = useCanvas.getState().tabs[key];
           const id = active.layerId ?? live.layers.find((layer) => !before.has(layer.id))?.id ?? null;
           session.current = id ? startTextSession(live, id) : null;
         } catch (error) {
           if (!active.signal.aborted) setProblem(error);
         } finally {
+          if (!cancelled) markBusy(false);
           setBusy(false);
         }
       });
     }, DEBOUNCE_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      markBusy(false);
+    };
   }, [draft]);
 
   useLayoutEffect(() => {
@@ -200,6 +217,15 @@ export default function CanvasText({ host, slots }: CanvasAddonProps) {
           if (next) update({ ...next, text: event.currentTarget.value });
         }} />
       <button type="button" className="cv-text-handle" aria-label={t("canvas.text.scale")}
+        onKeyDown={(event) => {
+          const delta = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+          if (!delta) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const resized = scaledTextStyle({ boxWidth: draft.boxWidth, size: draft.style.size },
+            draft.boxWidth + delta * (event.shiftKey ? 10 : 1));
+          update({ ...draft, boxWidth: resized.boxWidth, style: { ...draft.style, size: resized.size } });
+        }}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           event.currentTarget.setPointerCapture(event.pointerId);

@@ -73,6 +73,7 @@
   "batching": {
     "parallel": "批次大小",
     "advice": "建议保持为 1。逐张生成通常比同时生成多张图片更快。",
+    "canvasBusy": "请等待画布编辑完成。",
     "sending": "正在加入队列…",
     "queued": "已加入队列",
     "started": "已启动",
@@ -707,7 +708,9 @@
       "interrupted": "待继续 {{n}}"
     },
     "clearErrors": "清除错误",
-    "clearAll": "清除全部"
+    "clearAllWarning": "要删除 {{n}} 条历史记录吗？ 中断的任务将无法继续。作品库和当前队列不受影响。",
+    "clearErrorsWarning": "要删除失败、已取消、已中断或无法读取的记录（{{n}} 条）吗？ 中断的任务将无法继续。作品库和当前队列不受影响。",
+    "clearAll": "清除历史记录"
   },
   "lora": {
     "summary": "{{number}} · {{list}}",
@@ -826,6 +829,7 @@
     "chooseModel": "选择模型",
     "upscaler": "超分模型",
     "chooseUpscaler": "选择超分模型",
+    "assetsFailed": "无法加载已安装的放大模型。",
     "noUpscalers": "尚未安装超分模型。请在 OpenModelDB 中查找并安装。",
     "openOpenmodeldb": "在模型中打开 OpenModelDB",
     "restoreMissingUpscaler": "{{upscaler}}（不可用）",
@@ -1868,6 +1872,7 @@
       "more": "显示更多",
       "thumbnail": "组内第 {{index}} 张图片，共 {{count}} 张",
       "copies": "副本：{{count}}",
+      "keep": "将保留",
       "deleteExtras": "删除多余项（{{count}}）",
       "deleteAllExtras": "删除全部多余项（{{count}}）"
     },
@@ -1969,6 +1974,8 @@
       "level": "分级",
       "category": "类别",
       "tagsCloud": "标签",
+      "filterModel": "查看此模型的作品",
+      "filterAllSets": "在所有标签集中查找此标签",
       "filterTag": "按标签筛选",
       "artifacts": "伪影"
     },
@@ -2292,6 +2299,25 @@
   },
   "settings": {
     "sounds": "通知音效",
+    "vision": {
+      "title": "智能选择设备",
+      "active": "当前设备：{{device}}",
+      "unavailable": "CUDA 不可用。",
+      "restart": "重启工作室以应用更改。",
+      "read": "无法读取选择工具的设备。",
+      "write": "无法保存设置，请重新选择设备。"
+    },
+    "estimate": {
+      "title": "云端生成费用估算",
+      "model": "模型",
+      "count": "图片数",
+      "range": "请输入 1 至 256 张图片。",
+      "unknown": "此模型没有经验证的价格。",
+      "hint": "按本地目录中默认设置下的文生图价格估算。不会发送请求或扣款。",
+      "missing": "当前配置没有本地云模型目录。仅有 API 密钥无法获取价格。",
+      "empty": "目录中没有文生图模型。",
+      "failed": "无法读取本地价格。"
+    },
     "engineTab": "引擎",
     "redownload": "重新下载",
     "browseFolder": "从文件夹导入",
@@ -2373,6 +2399,9 @@
     "reset": "重置",
     "smart": "魔棒",
     "frame": "扩图边框",
+    "pointBox": "点击或框选",
+    "addPoint": "添加点 · Shift",
+    "excludePoint": "排除点 · Alt",
     "smartHint": "点击物体或拖出选框。按 Shift 添加点，按 Alt 排除点。",
     "checkingSource": "正在对照源图检查画布…",
     "findWords": "按文字查找物体",
@@ -2397,6 +2426,8 @@
     "resultPreview": "结果预览",
     "accept": "接受为图层",
     "acceptHidden": "接受为隐藏图层",
+    "opacity": "不透明度",
+    "referenceOnly": "此模型不支持蒙版。模型接收标记过的裁剪区域，工作室将蒙版应用于结果。",
     "chooseWhole": "使用整张图像",
     "toLibrary": "在图库中打开",
     "discard": "丢弃",
@@ -2446,7 +2477,7 @@
       "modelUnavailable": "此模型不可用。",
       "unsupported": "此模型不支持该操作。",
       "frameInvalid": "请按模型的尺寸步长和限制设置边框。",
-      "noRemoval": "无法执行带验证的移除。请选择其他操作。",
+      "noRemoval": "请安装点选模型，以验证对象是否已移除。",
       "needPrompt": "请为此操作输入提示词。",
       "sourceMissing": "请打开图库中的作品作为源图。",
       "areaLimit": "请将重绘带缩小到 256 像素以内。",
@@ -2481,6 +2512,7 @@
     },
     "step": {
       "native_mask": "原生蒙版",
+      "reference_only": "单张参考图",
       "marked_reference": "带标记的参考图",
       "img2img": "基于选区的图生图"
     },
@@ -2613,6 +2645,7 @@
     "returnToPreview": "返回预览",
     "filterCompositing": "请在父图层上调整不透明度和混合模式。",
     "title": "画布",
+    "panelSize": "重置大小 · 使用方向键调整大小",
     "toolOptions": "工具设置",
     "tabs": {
       "label": "文档",
@@ -2716,6 +2749,9 @@
       "brush": "画笔",
       "eraser": "橡皮擦",
       "eyedropper": "吸管",
+      "heal": "局部消除",
+      "healTip": "涂抹细节及其边缘",
+      "healHint": "请缩小笔触并在周围保留可见的背景。对于大物体，请选择移除。",
       "sampleTransparent": "此像素是透明的。请选择可见的像素。",
       "sampleRgb": "RGB（{{red}}，{{green}}，{{blue}}）",
       "sampleUnavailable": "无法在此处取色。请尝试选择画布上可见的像素。",
@@ -2737,6 +2773,9 @@
     },
     "untitled": "画布",
     "cutout": {
+      "dragScale": "拖动以在新图层上调整选区大小。方向键：每次调整 10%。",
+      "recolour": "重新着色",
+      "recolourHint": "在新图层上为选区着色，保留光影与纹理",
       "action": "抠出为图层",
       "fillAction": "剪切并填充",
       "layerName": "抠图",
@@ -4555,6 +4594,8 @@
       "weapons_and_military": "武器与军事",
       "celebrity": "名人"
     },
+    "settingsFailed": "请检查分析设置和所选预设，然后重试。",
+    "labelsInvalid": "请使用唯一 ID（字母、数字、. _ -，最多 64 个字符）、1–240 字节的提示词和 0–1 之间的阈值。",
     "checksTitle": "检查项",
     "checks": {
       "levels": "分级等级",
@@ -4577,7 +4618,7 @@
     "limits": "限制",
     "maxTags": "每张图片的标签数",
     "maxBoxes": "每张图片的框数",
-    "limitsHint": "预设默认值为 24 和 32。",
+    "limitsHint": "允许范围：0–1000。",
     "detectMissing": "检测尚无报告的画作",
     "detectQueued": "已排队：{{queued}}，剩余：{{remaining}}",
     "rescanAll": "重新扫描所有画作",
@@ -4594,6 +4635,9 @@
     "removeLabelSet": "删除标签组",
     "labelId": "标签 ID",
     "labelPrompt": "模型文本描述",
+    "manualAlternatives": "备选提示词：每行一条，最多 8 条。",
+    "alternativePrompts": "备选提示词：每行一条，最多 8 条。修改主提示词会清空备选项。",
+    "resetLabels": "放弃更改",
     "thresholdShort": "阈值",
     "removeLabel": "删除标签",
     "addLabel": "添加标签",
@@ -4605,6 +4649,13 @@
   "editor": {
     "title": "编辑器",
     "back": "返回工作室",
+    "exportCopy": "下载 PNG",
+    "unsaved": "退出编辑器后更改将丢失。请取消退出并下载 PNG 副本。如需保留图层，请使用 miniPaint 的文件菜单。",
+    "discard": "退出编辑器",
+    "exportError": "无法下载 PNG：{{detail}}",
+    "updateAvailable": "miniPaint {{version}} 已可用。",
+    "update": "更新编辑器",
+    "keepVersion": "使用 {{version}}",
     "layerName": "图片",
     "problem": "无法在编辑器中打开图片：{{detail}}",
     "notReady": "编辑器未启动",

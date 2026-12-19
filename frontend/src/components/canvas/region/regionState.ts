@@ -7,7 +7,7 @@ import type { CanvasHost } from "../canvasTypes";
 import type { GeneratedSource } from "../generatedLayer";
 import { layerCoverage } from "./layerCoverage";
 import {
-  coverage, maskPng, outcome, pixels, png, regionApi, requireSize, surface,
+  coverage, maskPng, outcome, pixels, regionApi, requireSize, surface,
   type Area, type Bounds, type CompositeStamp, type ExtendRun, type Host, type LaunchReceipt, type Operation, type Point, type Progress,
   type RegionRun, type Review, type Run, type Ticket, type VisionAsk, type VisionPoint,
   type VisionPort, type VisionResult,
@@ -114,7 +114,15 @@ export function resizeFor(size: Size, frame: Bounds): ExtendRun["resize"] {
 }
 
 export type Reason = "chooseModel" | "modelUnavailable" | "unsupported" | "frameInvalid" | "noRemoval" | "needPrompt" | "sourceMissing" | "areaLimit" | "needSelection";
-export function operationReason(operation: Operation, model: ModelCard | undefined, prompt: string, outside: boolean, frame: Bounds | null): Reason | null {
+export function regionMethod(caps: ModelCard["caps"]) {
+  if (caps.mask === "native") return "native_mask";
+  if (caps.edit_by_words && caps.references >= 1) return "marked_reference";
+  if (caps.refine) return "img2img";
+  if (caps.create && caps.references >= 1) return "reference_only";
+  return null;
+}
+
+export function operationReason(operation: Operation, model: ModelCard | undefined, prompt: string, outside: boolean, frame: Bounds | null, points = false): Reason | null {
   if (!model) return "chooseModel";
   if (model.unavailable) return "modelUnavailable";
   const native = model.caps.mask === "native";
@@ -122,38 +130,57 @@ export function operationReason(operation: Operation, model: ModelCard | undefin
     if (!native || operation !== "extend") return "unsupported";
     return frame && frameFits(frame, model) ? null : "frameInvalid";
   }
-  if (operation === "remove") return "noRemoval";
-  if (!(native || model.caps.refine || (model.caps.edit_by_words && model.caps.references >= 1))) return "unsupported";
+  if (operation === "extend" || !regionMethod(model.caps)) return "unsupported";
+  if (operation === "remove" && !points) return "noRemoval";
   if (["add", "replace", "edit"].includes(operation) && !prompt.trim()) return "needPrompt";
   return null;
 }
 
 export function summarizeMask(mask: Uint8Array, size: Size): { bounds: Bounds; areas: number } | null {
   const { width, height } = size;
-  const seen = new Uint8Array(mask.length);
-  const queue = new Uint32Array(mask.length);
-  let left = width, top = height, right = -1, bottom = -1, areas = 0;
-  for (let i = 0; i < mask.length; i++) {
-    if (!mask[i] || seen[i]) continue;
-    areas++;
-    let tail = 1;
-    queue[0] = i;
-    seen[i] = 1;
-    const visit = (next: number) => {
-      if (mask[next] && !seen[next]) {
-        seen[next] = 1;
-        queue[tail++] = next;
-      }
-    };
-    for (let head = 0; head < tail; head++) {
-      const index = queue[head], x = index % width, y = Math.floor(index / width);
-      left = Math.min(left, x); right = Math.max(right, x);
-      top = Math.min(top, y); bottom = Math.max(bottom, y);
-      if (x > 0) visit(index - 1);
-      if (x + 1 < width) visit(index + 1);
-      if (y > 0) visit(index - width);
-      if (y + 1 < height) visit(index + width);
+  // Four-connected labelling with only the current frontier retained. A full-image
+  // flood queue alone used 64 MiB at 4096², even for an almost empty selection.
+  const row = new Uint32Array(width);
+  const parent = new Uint32Array(width + 2);
+  const dense = new Uint32Array(width + 2);
+  const root = (label: number) => {
+    while (parent[label] !== label) {
+      parent[label] = parent[parent[label]];
+      label = parent[label];
     }
+    return label;
+  };
+  let left = width, top = height, right = -1, bottom = -1, areas = 0, next = 0;
+  for (let y = 0; y < height; y++) {
+    let previous = 0;
+    for (let x = 0; x < width; x++) {
+      if (!mask[y * width + x]) {
+        row[x] = previous = 0;
+        continue;
+      }
+      const above = root(row[x]);
+      if (!previous && !above) {
+        previous = ++next;
+        parent[previous] = previous;
+        areas++;
+      } else if (!previous) previous = above;
+      else if (above && previous !== above) {
+        parent[above] = previous;
+        areas--;
+      }
+      row[x] = previous;
+      left = Math.min(left, x); right = Math.max(right, x);
+      top = Math.min(top, y); bottom = y;
+    }
+    dense.fill(0, 0, next + 1);
+    next = 0;
+    for (let x = 0; x < width; x++) {
+      if (!row[x]) continue;
+      const label = root(row[x]);
+      if (!dense[label]) dense[label] = ++next;
+      row[x] = dense[label];
+    }
+    for (let id = 1; id <= next; id++) parent[id] = id;
   }
   return areas ? { bounds: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }, areas } : null;
 }
@@ -213,7 +240,7 @@ export async function registeredMask(port: VisionPort, answer: VisionResult, siz
   const mask = await visionMask(port, answer, size, signal);
   if (mask === null) return null;
   signal.throwIfAborted();
-  const pixelsOfMask = coverage(await pixels(mask, size));
+  const pixelsOfMask = await maskCoverage(mask, size);
   signal.throwIfAborted();
   const summary = summarizeMask(pixelsOfMask, size);
   if (!summary) throw new ApiError("region_empty_selection", "");
@@ -224,48 +251,99 @@ export async function registeredMask(port: VisionPort, answer: VisionResult, siz
   return { selection: { mask, bounds: { x, y, width, height }, areas: summary.areas }, instances: boxes.length, boxes };
 }
 
-export async function outline(size: Size, mask: Blob): Promise<Blob> {
-  const { data } = await pixels(mask, size);
-  const covered = (i: number) => Math.round(data[4 * i] * data[4 * i + 3] / 255) > 0;
-  const ctx = surface(size);
-  const { width, height } = size;
-  const length = width * height;
-  const edge = ctx.createImageData(width, height);
-  for (let i = 0; i < length; i++) {
-    if (!covered(i)) continue;
-    const x = i % width;
-    if (x === 0 || x === width - 1 || i < width || i >= length - width ||
-        !covered(i - 1) || !covered(i + 1) || !covered(i - width) || !covered(i + width)) {
-      edge.data[4 * i + 3] = 255;
-    }
-  }
-  ctx.putImageData(edge, 0, 0);
-  return png(ctx);
+const decodedMasks = new WeakMap<Blob, Size & { data: Promise<Uint8Array> }>();
+
+export function maskCoverage(mask: Blob, size: Size) {
+  const cached = decodedMasks.get(mask);
+  if (cached && cached.width === size.width && cached.height === size.height) return cached.data;
+  const data = pixels(mask, size).then(coverage);
+  decodedMasks.set(mask, { width: size.width, height: size.height, data });
+  void data.catch(() => { if (decodedMasks.get(mask)?.data === data) decodedMasks.delete(mask); });
+  return data;
 }
 
-export async function maskLayers(size: Size, mask: Blob): Promise<{ fill: Blob; edge: Blob }> {
-  const cover = coverage(await pixels(mask, size));
-  const { width, height } = size;
-  const fillCtx = surface(size);
-  const edgeCtx = surface(size);
-  const fill = fillCtx.createImageData(width, height);
-  const edge = edgeCtx.createImageData(width, height);
-  for (let i = 0; i < cover.length; i++) {
-    if (cover[i] === 0) continue;
-    fill.data[4 * i + 3] = 255;
-    const x = i % width;
-    const away = (dx: number, dy: number) => {
-      const nx = x + dx, ny = Math.floor(i / width) + dy;
-      return nx >= 0 && nx < width && ny >= 0 && ny < height && cover[ny * width + nx] > 0;
-    };
-    if (!away(-1, 0) || !away(1, 0) || !away(0, -1) || !away(0, 1) || !away(-2, 0) || !away(2, 0) || !away(0, -2) || !away(0, 2)) {
-      edge.data[4 * i + 3] = 255;
+/** One active decoder, one replaceable pending position. Invalidation does not free the server's inference slot. */
+export function hoverRequests() {
+  type Request = { ask: (signal: AbortSignal) => Promise<Blob | null>; show: (image: Blob | null) => void; fail: (error: unknown) => void };
+  let current: Request | null = null;
+  let active: AbortController | null = null;
+  let target: Point | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  async function drain() {
+    if (active) return;
+    try {
+      while (current) {
+        const item: Request = current;
+        try {
+          active = new AbortController();
+          const image = await item.ask(active.signal);
+          if (current === item) item.show(image);
+        } catch (error) {
+          if (current === item) {
+            target = null;
+            item.fail(error);
+          }
+        } finally {
+          if (current === item) current = null;
+        }
+      }
+    } finally {
+      active = null;
     }
   }
-  fillCtx.putImageData(fill, 0, 0);
-  edgeCtx.putImageData(edge, 0, 0);
-  const [fillPng, edgePng] = await Promise.all([png(fillCtx), png(edgeCtx)]);
-  return { fill: fillPng, edge: edgePng };
+  function supersede() {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    current = null;
+    target = null;
+  }
+  function run(ask: Request["ask"], show: Request["show"], fail: Request["fail"]) {
+    current = { ask, show, fail };
+    return drain();
+  }
+  return {
+    cancel() {
+      supersede();
+      active?.abort();
+    },
+    run,
+    schedule(at: Point, ask: Request["ask"], show: Request["show"], fail: Request["fail"]) {
+      if (target?.x === at.x && target.y === at.y) return;
+      // Suppress stale paint immediately, but let one in-flight inference drain while moving.
+      supersede();
+      target = at;
+      show(null);
+      timer = setTimeout(() => {
+        timer = null;
+        void run(ask, show, fail);
+      }, 100);
+    },
+  };
+}
+
+export function maskAlpha(cover: Uint8Array, width: number, data: Uint8ClampedArray) {
+  const end = cover.length - width * 2;
+  for (let i = 0; i < cover.length; i++) {
+    if (!cover[i]) continue;
+    const x = i % width;
+    const edge = x < 2 || x >= width - 2 || i < width * 2 || i >= end ||
+      !cover[i - 1] || !cover[i + 1] || !cover[i - width] || !cover[i + width] ||
+      !cover[i - 2] || !cover[i + 2] || !cover[i - width * 2] || !cover[i + width * 2];
+    data[4 * i + 3] = edge ? 255 : 100;
+  }
+}
+
+const verifiedAlpha = new WeakMap<Host["doc"], Uint8Array | null>();
+
+/** Canvas documents are immutable; an edit gets a new document identity. */
+export async function hasVisiblePixels(host: Host, layerId: string, selection: Blob) {
+  const { doc } = host;
+  const alpha = verifiedAlpha.get(doc);
+  const mask = await maskCoverage(selection, doc);
+  if (alpha === null) return mask.some(Boolean);
+  if (alpha) return mask.some((value, i) => !!value && !!alpha[i]);
+  const layer = await pixels(await host.layerPixels(layerId), doc);
+  return mask.some((value, i) => !!value && !!layer.data[4 * i + 3]);
 }
 
 export async function verifySource(host: Host, signal: AbortSignal): Promise<string> {
@@ -282,7 +360,15 @@ export async function verifySource(host: Host, signal: AbortSignal): Promise<str
   ]);
   const [source, local] = await Promise.all([pixels(library, doc), pixels(layer, doc)]);
   signal.throwIfAborted();
-  if (!source.data.every((value, i) => local.data[i] === value)) throw new ApiError("source_changed", "");
+  let alpha: Uint8Array | null = null;
+  for (let i = 0; i < source.data.length; i++) {
+    if (source.data[i] !== local.data[i]) throw new ApiError("source_changed", "");
+    if ((i & 3) === 3 && !source.data[i]) {
+      alpha ??= new Uint8Array(doc.width * doc.height).fill(255);
+      alpha[i >> 2] = 0;
+    }
+  }
+  verifiedAlpha.set(doc, alpha);
   return doc.sourceWork;
 }
 
@@ -435,13 +521,30 @@ export async function prepareRun(
   const source = host.captureComposite ? await captureRegionSource(host, signal) : { source_work: await verifySource(host, signal) };
   signal.throwIfAborted();
   const mask = readLayerMask ? await readLayerMask()
-    : selection ? coverage(await pixels(selection.mask, size)) : new Uint8Array(size.width * size.height).fill(255);
+    : selection ? await maskCoverage(selection.mask, size) : new Uint8Array(size.width * size.height).fill(255);
   signal.throwIfAborted();
   const summary = summarizeMask(mask, size);
   if (!summary) throw new ApiError("region_empty_selection", "");
   const each_area = area.each_area && summary.areas >= 2;
   if (each_area && summary.areas > 8) throw new ApiError("area_limits", "");
-  const point = operation === "remove" ? mask.findIndex((pixel) => pixel > 0) : -1;
+  let point = -1;
+  if (operation === "remove") {
+    const { x, y, width, height } = summary.bounds;
+    const cx = x + (width - 1) / 2;
+    const cy = y + (height - 1) / 2;
+    let best = Infinity;
+    for (let row = y; row < y + height; row++) {
+      for (let col = x; col < x + width; col++) {
+        const index = row * size.width + col;
+        if (!mask[index]) continue;
+        const distance = (row - cy) ** 2 + (col - cx) ** 2;
+        if (distance < best) {
+          best = distance;
+          point = index;
+        }
+      }
+    }
+  }
   const encoded = await maskPng(size, mask);
   signal.throwIfAborted();
   return {

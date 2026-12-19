@@ -9,7 +9,8 @@ use std::{
 use super::{Embedding, VisionError};
 
 const MAX_ENTRIES: usize = 8;
-const MAX_ENCODING_BYTES: usize = 64 * 1024 * 1024;
+// Retain both SAM 3 (111.375 MiB) and EdgeTAM (16 MiB) for the active picture.
+pub(super) const MAX_ENCODING_BYTES: usize = 128 * 1024 * 1024;
 const MAX_DEPTH_BYTES: usize = 40 * 1024 * 1024;
 type Key = blake3::Hash;
 type Encoded = Result<Arc<Embedding>, VisionError>;
@@ -33,20 +34,50 @@ impl Flight {
 struct EncodingTable {
     recent: VecDeque<(Key, Arc<Embedding>)>,
     active: HashMap<Key, Arc<Flight>>,
+    aliases: VecDeque<(Key, Key)>,
     bytes: usize,
 }
 
 #[derive(Default)]
 pub(super) struct Encodings(Mutex<EncodingTable>);
 
+impl EncodingTable {
+    fn touch(&mut self, key: Key) -> Result<Option<Arc<Embedding>>, VisionError> {
+        let Some(position) = self.recent.iter().position(|(cached, _)| *cached == key) else { return Ok(None) };
+        let entry = self.recent.remove(position).ok_or_else(|| VisionError::failed("encoding cache"))?;
+        let encoding = entry.1.clone();
+        self.recent.push_back(entry);
+        Ok(Some(encoding))
+    }
+}
+
 impl Encodings {
+    // Alias encoded-file fingerprints to canonical pixel keys, never keeping an extra embedding alive.
+    pub(super) fn by_file(&self, file: Key) -> Result<Option<Arc<Embedding>>, VisionError> {
+        let mut table = self.0.lock().map_err(|_| VisionError::failed("encoding cache"))?;
+        let Some(position) = table.aliases.iter().position(|(cached, _)| *cached == file) else { return Ok(None) };
+        let alias = table.aliases.remove(position).ok_or_else(|| VisionError::failed("encoding cache"))?;
+        let found = table.touch(alias.1)?;
+        if found.is_some() {
+            table.aliases.push_back(alias);
+        }
+        Ok(found)
+    }
+
+    pub(super) fn remember_file(&self, file: Key, pixels: Key) -> Result<(), VisionError> {
+        let mut table = self.0.lock().map_err(|_| VisionError::failed("encoding cache"))?;
+        table.aliases.retain(|(cached, _)| *cached != file);
+        table.aliases.push_back((file, pixels));
+        if table.aliases.len() > MAX_ENTRIES {
+            table.aliases.pop_front();
+        }
+        Ok(())
+    }
+
     pub(super) fn get(&self, key: Key, encode: impl FnOnce() -> Result<Embedding, VisionError>) -> Encoded {
         let flight = {
             let mut table = self.0.lock().map_err(|_| VisionError::failed("encoding cache"))?;
-            if let Some(position) = table.recent.iter().position(|(cached, _)| *cached == key) {
-                let entry = table.recent.remove(position).ok_or_else(|| VisionError::failed("encoding cache"))?;
-                let encoding = entry.1.clone();
-                table.recent.push_back(entry);
+            if let Some(encoding) = table.touch(key)? {
                 return Ok(encoding);
             }
             if let Some(flight) = table.active.get(&key).cloned() {
@@ -193,6 +224,34 @@ fn validate_depth_png(bytes: &[u8], size: (u32, u32)) -> Result<(), VisionError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_aliases_follow_pixel_cache_eviction_and_backend_identity() {
+        let cache = Encodings::default();
+        let source = blake3::hash(b"encoded image with revision");
+        let pixels = key(blake3::hash(b"pixels"), "edge");
+        let file = key(source, "edge");
+        let create = || Ok(Embedding {
+            source_size: (1, 1), width: 1, height: 1, values: Box::new([0.5]),
+        });
+        let encoded = cache.get(pixels, create).unwrap();
+        cache.remember_file(file, pixels).unwrap();
+        assert!(Arc::ptr_eq(&encoded, &cache.by_file(file).unwrap().unwrap()));
+        assert!(cache.by_file(key(source, "sam3")).unwrap().is_none());
+        assert!(cache.by_file(key(blake3::hash(b"changed image"), "edge")).unwrap().is_none());
+        for index in 0..MAX_ENTRIES {
+            cache.get(blake3::hash(&index.to_le_bytes()), create).unwrap();
+        }
+        assert!(cache.by_file(file).unwrap().is_none());
+        assert_eq!(Arc::strong_count(&encoded), 1);
+    }
+
+    #[test]
+    fn alternating_text_and_click_selection_fits_the_encoding_cache() {
+        use super::super::{edge, sam3};
+        let required = (sam3::EMBEDDING_LEN + edge::EMBEDDING_LEN) * size_of::<f32>();
+        assert!(required <= MAX_ENCODING_BYTES);
+    }
 
     #[test]
     fn depth_cache_uses_the_resolved_project_path_for_its_active_lock() {

@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use super::{get, given, id_only, nothing, object, post, segment, text, Tool};
+use super::{get, id_only, nothing, object, post, segment, text, Tool};
 
 fn place() -> Value {
     json!({
@@ -62,16 +62,21 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "jobs_clear",
-            description: "Empty the history of the queue. what=finished (default) removes the finished jobs and tasks whose units are all done, failed or cancelled; what=errors removes failed, cancelled, interrupted and unreadable tasks plus failed jobs; what=all removes every task that is not running or waiting plus all terminal jobs. Waiting and running tasks stay and works stay in the library.",
+            description: "Empty the history of the queue. what=done clears only successful tasks and their successful jobs plus standalone successes; what=finished (default) removes the finished jobs and tasks whose units are all done, failed or cancelled; what=errors removes failed, cancelled, interrupted and unreadable tasks plus failed jobs; what=all removes every task that is not running or waiting plus all terminal jobs. Waiting and running tasks stay and works stay in the library.",
             schema: || object(json!({
-                "what": { "type": "string", "enum": ["finished", "errors", "all"], "description": "finished (default), errors or all" },
+                "what": { "type": "string", "enum": ["done", "finished", "errors", "all"], "description": "done, finished (default), errors or all" },
             }), &[]),
             call: |args| {
-                let mut body = json!({});
-                if let Some(what) = given(args, "what") {
-                    body["what"] = json!(what);
+                let fields = args.as_object().ok_or("jobs_clear: expected an object")?;
+                if fields.keys().any(|key| key != "what") {
+                    return Err("jobs_clear: expected only what".into());
                 }
-                post("/jobs/clear".into(), body)
+                if let Some(value) = fields.get("what") {
+                    if !matches!(value.as_str(), Some("done" | "finished" | "errors" | "all")) {
+                        return Err("what: expected done, finished, errors or all".into());
+                    }
+                }
+                post("/jobs/clear".into(), args.clone())
             },
         },
         Tool {

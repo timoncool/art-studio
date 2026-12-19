@@ -18,7 +18,9 @@ export default function LibrarySearchHelp() {
   ];
 
   return (
-    <div className="lb-search-help" onKeyDown={(event) => {
+    <div className="lb-search-help" onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }} onKeyDown={(event) => {
       if (!open || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
@@ -31,7 +33,7 @@ export default function LibrarySearchHelp() {
       >
         <CircleHelp size={16} aria-hidden="true" />
       </button>
-      <div id={panelId} className="lb-search-help-panel" role="region" aria-labelledby={triggerId} tabIndex={-1} hidden={!open}>
+      <div id={panelId} className="lb-search-help-panel" role="region" aria-labelledby={triggerId} tabIndex={0} hidden={!open}>
         <ul>
           {examples.map(({ key, words, hint }) => (
             <li key={key} className="min-w-0">

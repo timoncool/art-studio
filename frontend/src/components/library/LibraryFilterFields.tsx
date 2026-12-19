@@ -55,7 +55,10 @@ export default function LibraryFilterFields({ visible }: { visible: boolean }) {
       <input type="search" maxLength={80} className="lb-filter-input" key={searchState.promptTag ?? ""}
         defaultValue={searchState.promptTag} aria-label={t("libraryReview.prompt")}
         onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-        onBlur={(event) => applySearchState({ ...searchState, promptTag: event.currentTarget.value.trim() || undefined })} />
+        onBlur={(event) => {
+          const promptTag = event.currentTarget.value.trim() || undefined;
+          if (promptTag !== searchState.promptTag) applySearchState({ ...searchState, promptTag });
+        }} />
     </fieldset>
     <fieldset className="grid min-w-0 gap-2">
       <legend className="cr-kick">{t("library.detector.level")}</legend>

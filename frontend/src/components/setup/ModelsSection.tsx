@@ -12,6 +12,7 @@ import RemoveComponent from "../RemoveComponent";
 import ModelsFolder from "../ModelsFolder";
 import DownloadConfirm from "../DownloadConfirm";
 import Hint from "../Hint";
+import VisionDevice from "./VisionDevice";
 import { takenFromLabel } from "../../lib/programs";
 
 // Models and components in settings: the list from /setup/status with download / resume buttons and progress.
@@ -117,6 +118,7 @@ export default function ModelsSection() {
           </div>
         </div>
       )}
+      <VisionDevice />
       <div className="space-y-1.5">{status.components.map(rowView)}</div>
     </div>
   );

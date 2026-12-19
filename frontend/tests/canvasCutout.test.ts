@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resizedSelection } from "../src/components/canvas/fabric/resizedSelection";
+import { tintPixels } from "../src/components/canvas/fabric/recolour";
 import { scaleFromCorner, sameBounds, MIN_TRANSFORM_SIDE } from "../src/components/canvas/cutout/cutoutLogic";
-import { carveLayerPng, cutoutPng, resamplePng } from "../src/components/canvas/cutout/cutoutPixels";
+import { cutoutBacking, cutoutPng, resamplePng } from "../src/components/canvas/cutout/cutoutPixels";
 
 type Raster = { width: number; height: number; rgba: number[] };
 const raster = (width: number, height: number, fill: (x: number, y: number) => number[]) =>
@@ -19,6 +21,7 @@ function mockCanvas() {
         const data = new Uint8ClampedArray(this.width * this.height * 4);
         for (let y = 0; y < height; y++) {
           for (let x = 0; x < width; x++) {
+            if (x + dx < 0 || y + dy < 0 || x + dx >= this.width || y + dy >= this.height) continue;
             const from = (Math.min(image.height - 1, Math.floor(y * image.height / height)) * image.width
               + Math.min(image.width - 1, Math.floor(x * image.width / width))) * 4;
             data.set(image.rgba.slice(from, from + 4), ((y + dy) * this.width + x + dx) * 4);
@@ -57,6 +60,37 @@ function mockCanvas() {
 }
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe("selection corners", () => {
+  const box = { x: 10, y: 5, width: 20, height: 10 };
+  const doc = { width: 40, height: 20 };
+  it("anchors the fixed corner, preserves the ratio and limits expansion at the document edges", () => {
+    expect(resizedSelection(box, doc, "se", 50, 25)).toEqual({ x: 10, y: 5, width: 30, height: 15 });
+    expect(resizedSelection(box, doc, "nw", -50, -25)).toEqual({ x: 0, y: 0, width: 30, height: 15 });
+    expect(resizedSelection(box, doc, "ne", -10, 5)).toEqual({ x: 10, y: 10, width: 10, height: 5 });
+    expect(resizedSelection(box, doc, "sw", 10, -5)).toEqual({ x: 20, y: 5, width: 10, height: 5 });
+  });
+});
+
+describe("selection color", () => {
+  it("preserves luminance, alpha and texture inside the mask and never touches the backdrop outside", () => {
+    const pixels = Uint8ClampedArray.from([64, 64, 64, 180, 160, 160, 160, 255, 32, 32, 32, 255, 255, 0, 0, 0]);
+    const knockout = tintPixels(pixels, Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 255, 255, 0, 255, 0]),
+      { x: 1, y: 1, width: 4, height: 1 }, 6, "#ff0000");
+    for (const [at, light] of [[0, 64], [4, 160]]) {
+      expect(pixels[at]).toBeGreaterThan(pixels[at + 1]);
+      expect(Math.abs(.3 * pixels[at] + .59 * pixels[at + 1] + .11 * pixels[at + 2] - light)).toBeLessThan(1);
+    }
+    expect([pixels[3], pixels[7], pixels[11], pixels[15]]).toEqual([180, 255, 0, 0]);
+    expect([knockout[3], knockout[7], knockout[11], knockout[15]]).toEqual([255, 255, 0, 0]);
+  });
+
+  it("blends soft edges proportionally", () => {
+    const pixels = Uint8ClampedArray.from([255, 0, 0, 255]);
+    tintPixels(pixels, Uint8Array.from([128]), { x: 0, y: 0, width: 1, height: 1 }, 1, "#888888");
+    expect(Array.from(pixels)).toEqual([165, 38, 38, 255]);
+  });
+});
 
 describe("cutout transform", () => {
   const start = { x: 10, y: 20, width: 40, height: 20 };
@@ -116,30 +150,16 @@ describe("cutout pixels", () => {
     await expect(resamplePng(picture, 0, 4)).rejects.toThrow();
   });
 
-  it("cuts a transparent hole in a layer or fills the selection with colour", async () => {
+  it("creates a cropped knockout or fill, preserving soft and transparent mask edges", async () => {
     mockCanvas();
-    const layer = raster(2, 2, () => [10, 20, 30, 200]);
-    const mask = raster(4, 4, (x, y) => {
-      const inside = x === 1 && y === 1;
-      return [inside ? 255 : 0, inside ? 255 : 0, inside ? 255 : 0, 255];
-    });
+    const mask = raster(4, 4, (x, y) => [x === 1 ? 255 : 128, 0, 0, y === 1 ? 255 : 0]);
     const doc = { width: 4, height: 4 };
-    const hole = await read((await carveLayerPng(layer, mask, doc, { x: 1, y: 1 }, null))!);
-    expect(Array.from(hole.rgba.slice(0, 4))).toEqual([10, 20, 30, 0]);
-    expect(Array.from(hole.rgba.slice(4))).toEqual([10, 20, 30, 200, 10, 20, 30, 200, 10, 20, 30, 200]);
-    const filled = await read((await carveLayerPng(layer, mask, doc, { x: 1, y: 1 }, "#ff8000"))!);
-    expect(Array.from(filled.rgba.slice(0, 4))).toEqual([255, 128, 0, 255]);
-    expect(Array.from(filled.rgba.slice(4, 8))).toEqual([10, 20, 30, 200]);
-  });
-
-  it("skips a layer that shares no pixels with the selection and refuses an unknown fill colour", async () => {
-    mockCanvas();
-    const layer = raster(2, 2, () => [10, 20, 30, 200]);
-    const mask = raster(4, 4, (x, y) => {
-      const inside = x === 3 && y === 3;
-      return [inside ? 255 : 0, inside ? 255 : 0, inside ? 255 : 0, 255];
-    });
-    expect(await carveLayerPng(layer, mask, { width: 4, height: 4 }, { x: 0, y: 0 }, null)).toBeNull();
-    await expect(carveLayerPng(layer, mask, { width: 4, height: 4 }, { x: 3, y: 3 }, "not-a-colour")).rejects.toThrow();
+    const bounds = { x: 1, y: 1, width: 2, height: 2 };
+    const hole = await read(await cutoutBacking(mask, bounds, doc, null));
+    expect(hole.rgba).toEqual([0, 0, 0, 255, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const filled = await read(await cutoutBacking(mask, bounds, doc, "#ff8000"));
+    expect(filled.rgba.slice(0, 8)).toEqual([255, 128, 0, 255, 255, 128, 0, 128]);
+    await expect(cutoutBacking(mask, bounds, doc, "invalid")).rejects.toThrow();
+    await expect(cutoutBacking(mask, bounds, { width: 2, height: 2 }, null)).rejects.toThrow();
   });
 });

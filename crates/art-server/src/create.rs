@@ -27,7 +27,7 @@ pub(crate) use preview::Slot;
 pub(crate) use recipe::{new_seed, prepare_canvas_request, seed_of, LoraRef, Recipe};
 use recipe::{prepare, LoraNote, Op, Prepared};
 pub(crate) use tasks::{
-    clear_all as clear_history_all, clear_errors as clear_history_errors, clear_finished as clear_history,
+    clear_all as clear_history_all, clear_done as clear_history_done, clear_errors as clear_history_errors, clear_finished as clear_history,
     discard as discard_task, duplicate as duplicate_task, list as list_tasks, move_task, remove_task, repeat as repeat_task,
     restore_task, load_queue, save_queue, resume as resume_task, retry as retry_task, stop as stop_task, view_of as task_view, TaskError, Tasks,
 };
@@ -195,6 +195,7 @@ impl Localize for CreateError {
 /// What the units of a task need besides their recipe.
 #[derive(Clone)]
 pub(crate) struct Deps {
+    pub(crate) vision: Arc<crate::vision::Vision>,
     pub(crate) jobs: JobQueue,
     pub(crate) engines: Arc<Engines>,
     pub(crate) library: Arc<Library>,
@@ -832,7 +833,7 @@ mod tests {
         let library = Arc::new(Library::new(root.join("data")));
         let (tasks, _) = Tasks::open(&root.join("data"), &library);
         tasks.attach(&jobs);
-        Deps { jobs, engines: Arc::new(Engines::bare()), library, assets: Arc::new(Assets::new(root)), previews: Previews::default(), tasks, prompts: Arc::new(Prompts::new(root.join("data"))) }
+        Deps { vision: std::sync::Arc::new(crate::vision::Vision::new(None)), jobs, engines: Arc::new(Engines::bare()), library, assets: Arc::new(Assets::new(root)), previews: Previews::default(), tasks, prompts: Arc::new(Prompts::new(root.join("data"))) }
     }
 
     async fn submit(deps: &Deps, asked: Recipe) -> Result<Task, CreateError> {
@@ -2185,7 +2186,7 @@ mod tests {
         let jobs = JobQueue::new();
         let (tasks, _) = Tasks::open(&root.path().join("data"), &library);
         tasks.attach(&jobs);
-        let blind = Deps { jobs, engines: Arc::new(Engines::bare()), library, assets: Arc::new(Assets::new(root.path())), previews: Previews::default(), tasks, prompts: Arc::new(Prompts::new(root.path().join("data"))) };
+        let blind = Deps { vision: std::sync::Arc::new(crate::vision::Vision::new(None)), jobs, engines: Arc::new(Engines::bare()), library, assets: Arc::new(Assets::new(root.path())), previews: Previews::default(), tasks, prompts: Arc::new(Prompts::new(root.path().join("data"))) };
         assert_eq!(task_view(&blind, &task.id).await.unwrap()["counts"]["interrupted"], 2);
         assert_eq!(resume_task(&blind, &task.id).await.unwrap_err().code(), "library_index");
         assert!(blind.jobs.list(None).await.is_empty());

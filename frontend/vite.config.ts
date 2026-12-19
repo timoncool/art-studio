@@ -13,6 +13,8 @@ export default defineConfig({
   base: "./", // portable: assets load from any path (FastAPI-served / file://)
   server: {
     port: 5173,
+    // The embedded editor exposes its layer API only to a same-origin parent.
+    proxy: { "/editor/files/": { target: process.env.VITE_API || "http://127.0.0.1:8798", changeOrigin: true } },
     fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL("../CHANGELOG.md", import.meta.url))] },
   },
   define: { __APP_VERSION__: JSON.stringify(appVersion) },

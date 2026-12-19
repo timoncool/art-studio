@@ -34,6 +34,8 @@ pub(crate) struct Doc {
     /// The builds of each engine the program has an adapter for, by the engine's id.
     #[serde(default)]
     pub(crate) engines: BTreeMap<String, Engine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) minipaint: Option<crate::editor::Release>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -491,6 +493,9 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Refused> {
     let doc: Doc = serde_json::from_value(version).map_err(|error| Refused::new("bad_document", error.to_string()))?;
     if doc.product != PRODUCT {
         return Err(Refused::new("other_product", format!("the document is for {}, not {PRODUCT}", doc.product)));
+    }
+    if let Some(editor) = &doc.minipaint {
+        editor.validate().map_err(|why| Refused::new("bad_document", format!("minipaint: {why}")))?;
     }
     if doc.revision == 0 {
         return Err(Refused::new("bad_document", "sequence 0"));

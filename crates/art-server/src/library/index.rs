@@ -473,7 +473,8 @@ pub(super) fn open(data: &Path, works: &Path) -> Result<Connection, LibraryError
         }
     }
     conn.pragma_update(None, "journal_mode", "WAL").map_err(failed)?;
-    conn.execute_batch("CREATE TABLE IF NOT EXISTS trashed_works (
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS detector_vectors (work_id TEXT PRIMARY KEY, vector BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS trashed_works (
         id TEXT PRIMARY KEY, file TEXT NOT NULL, favorite INTEGER NOT NULL, disliked INTEGER NOT NULL, kept INTEGER NOT NULL
     )").map_err(failed)?;
     if existed {
@@ -553,6 +554,12 @@ fn upsert_row(transaction: &Connection, work: &Work, exact_pixel_digest: Option<
         |row| row.get(0),
     )
     .map_err(failed)?;
+    let single = work.metrics.as_ref().and_then(|m| m.detector.as_ref()).or(work.detector.as_ref());
+    let map = work.metrics.as_ref().and_then(|m| m.detectors.as_ref()).or(work.detectors.as_ref());
+    let reports = super::metrics::detector_reports(single, map);
+    if !reports.is_empty() {
+        super::metrics::index_reports(transaction, &work.id, work.metrics.as_ref(), &reports)?;
+    }
     transaction.execute("INSERT OR REPLACE INTO works_text (rowid, prompt, negative) VALUES (?1, ?2, ?3)", params![n, work.prompt, negative]).map_err(failed)?;
     Ok(())
 }
@@ -1494,7 +1501,12 @@ fn counts<T: FromSql>(conn: &Connection, query: &Query, facet: Facet) -> Result<
     rows.collect::<Result<_, _>>().map_err(failed)
 }
 
-pub(crate) fn facets(conn: &Connection, query: &Query) -> Result<Facets, LibraryError> {
+#[cfg(test)]
+fn facets(conn: &Connection, query: &Query) -> Result<Facets, LibraryError> {
+    cached_facets(conn, query, &Default::default())
+}
+
+pub(super) fn cached_facets(conn: &Connection, query: &Query, cache: &PaletteCache) -> Result<Facets, LibraryError> {
     let (base_conditions, base_values) = conditions(query, None, None)?;
     let total = conn
         .prepare_cached(&format!("SELECT COUNT(*) FROM works{base_conditions}"))
@@ -1549,7 +1561,7 @@ pub(crate) fn facets(conn: &Connection, query: &Query) -> Result<Facets, Library
         detector_categories: category_rows,
         metric_tags: tag_rows,
         artifacts: artifact_rows,
-        palette: popular_palette(conn, query)?,
+        palette: popular_palette(conn, query, cache)?,
     })
 }
 
@@ -1583,13 +1595,38 @@ struct PaletteCenter {
     count: u64,
 }
 
+// One entry per open library. SQLite tracks local writes and external commits separately.
+#[derive(Default)]
+pub(super) struct PaletteCache(std::sync::Mutex<Option<PaletteSnapshot>>);
+
+struct PaletteSnapshot {
+    version: (u64, i64),
+    predicate: String,
+    bindings: Vec<Value>,
+    colors: Vec<PaletteColor>,
+}
+
 /// Popular colors of the works under the current filters, ignoring the color filter itself. Each picture's five
 /// stored palette colors are weighted by rank, similar colors are merged by OKLab distance, and the result keeps
 /// at most 16 colors ordered by how many pictures contain them.
-fn popular_palette(conn: &Connection, query: &Query) -> Result<Vec<PaletteColor>, LibraryError> {
+fn popular_palette(conn: &Connection, query: &Query, cache: &PaletteCache) -> Result<Vec<PaletteColor>, LibraryError> {
     let mut base = query.clone();
     base.color = None;
     let (where_clause, values) = conditions(&base, None, None)?;
+    let external: i64 = conn.query_row("PRAGMA main.data_version", [], |row| row.get(0)).map_err(failed)?;
+    let version = (conn.total_changes(), external);
+    let mut snapshot = cache.0.lock().unwrap_or_else(|err| err.into_inner());
+    if let Some(hit) = snapshot.as_ref() {
+        if hit.version == version && hit.predicate == where_clause && hit.bindings == values {
+            return Ok(hit.colors.clone());
+        }
+    }
+    let colors = compute_palette(conn, &where_clause, &values)?;
+    *snapshot = Some(PaletteSnapshot { version, predicate: where_clause, bindings: values, colors: colors.clone() });
+    Ok(colors)
+}
+
+fn compute_palette(conn: &Connection, where_clause: &str, values: &[Value]) -> Result<Vec<PaletteColor>, LibraryError> {
     let filter = if where_clause.is_empty() { " WHERE color_palette IS NOT NULL".to_string() }
         else { format!("{where_clause} AND color_palette IS NOT NULL") };
     let mut statement = conn.prepare_cached(&format!("SELECT color_palette FROM works{filter}")).map_err(failed)?;
@@ -1635,7 +1672,7 @@ fn popular_palette(conn: &Connection, query: &Query) -> Result<Vec<PaletteColor>
         }
     }
     for colors in &works {
-        let mut seen = vec![false; centers.len()];
+        let mut seen = [false; PALETTE_LIMIT];
         for color in colors {
             let lab = rgb_to_oklab(*color);
             let Some((index, _)) = centers.iter().enumerate().map(|(index, center)| (index, lab_distance_sq(lab, center.lab)))
@@ -1691,9 +1728,11 @@ pub(super) fn exact_duplicate_groups(
     // A works row is unique by ID. Count only eligible rows inside each project and digest.
     let mut statement = conn.prepare_cached(&format!(
         "WITH filtered AS (
-            SELECT id, project, purpose, exact_pixel_digest FROM works{conditions}
+            SELECT id, project, purpose, exact_pixel_digest, favorite, kept, disliked FROM works{conditions}
          )
-         SELECT project, exact_pixel_digest, json_group_array(id ORDER BY id COLLATE BINARY)
+         SELECT project, exact_pixel_digest,
+                json_group_array(id ORDER BY favorite DESC, kept DESC, disliked ASC, id COLLATE BINARY),
+                count(*) FILTER (WHERE favorite OR kept)
          FROM filtered
          WHERE purpose IS NULL AND exact_pixel_digest IS NOT NULL {seek}
          GROUP BY project COLLATE BINARY, exact_pixel_digest COLLATE BINARY
@@ -1708,8 +1747,11 @@ pub(super) fn exact_duplicate_groups(
             return Ok(ExactDuplicateGroupsPage { groups, has_more: true });
         }
         let ids: String = row.get(2).map_err(failed)?;
-        let work_ids = serde_json::from_str(&ids).map_err(|error| LibraryError::Index(error.to_string()))?;
+        let work_ids: Vec<String> = serde_json::from_str(&ids).map_err(|error| LibraryError::Index(error.to_string()))?;
+        let protected_count: usize = row.get(3).map_err(failed)?;
+        let protected_ids = work_ids.iter().take(protected_count).cloned().collect();
         groups.push(ExactDuplicateGroup {
+            protected_ids,
             project: row.get(0).map_err(failed)?,
             digest: row.get(1).map_err(failed)?,
             work_ids,
@@ -1820,7 +1862,7 @@ pub(super) fn semantic_list(conn: &Connection, query: &Query, target: &[f32], li
     }
     let (conditions, values) = conditions(query, None, None)?;
     let mut statement = conn.prepare(&format!(
-        "SELECT w.n, v.vector FROM works w JOIN detector_vectors v ON v.work_id = w.id{conditions}"
+        "SELECT works.n, v.vector FROM works JOIN detector_vectors v ON v.work_id = works.id{conditions}"
     )).map_err(failed)?;
     let mut ranked: Vec<(i64, f32)> = Vec::new();
     let rows = statement.query_map(params_from_iter(values), |row| {
@@ -2653,6 +2695,21 @@ mod tests {
         assert_eq!(palette[0].count, 2);
         assert_eq!(palette[1].hex, "#0000ff");
         assert_eq!(palette[1].count, 2);
+
+        let cache = PaletteCache::default();
+        let base = Query { limit: 12, ..Default::default() };
+        let first = popular_palette(&conn, &base, &cache).unwrap();
+        let data = cache.0.lock().unwrap().as_ref().unwrap().colors.as_ptr();
+        let same = popular_palette(&conn, &query, &cache).unwrap();
+        assert_eq!(same[0].count, first[0].count);
+        assert_eq!(data, cache.0.lock().unwrap().as_ref().unwrap().colors.as_ptr());
+        let other = Query { prompt_exact: Some("unrelated".into()), ..base.clone() };
+        assert!(popular_palette(&conn, &other, &cache).unwrap().is_empty());
+        assert_eq!(popular_palette(&conn, &base, &cache).unwrap().len(), 2);
+        conn.execute("DELETE FROM works WHERE id = 'b'", []).unwrap();
+        let changed = popular_palette(&conn, &base, &cache).unwrap();
+        assert_eq!(changed[0].hex, "#0000ff");
+        assert_eq!(changed[1].count, 1);
     }
 
     fn assert_fast_search(size: u32) {

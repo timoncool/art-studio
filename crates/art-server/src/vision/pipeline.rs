@@ -30,6 +30,33 @@ pub(crate) struct Depth {
 }
 
 impl Vision {
+    // A candidate is not a library work. Never persist its embedding or intermediate masks.
+    pub(crate) fn point_mask(&self, pixels: &Pixels, (x, y): (u32, u32)) -> Result<Vec<u8>, VisionError> {
+        let _permit = self.admission.try_acquire().map_err(|_| VisionError::busy())?;
+        let backend = self.backend(self.supports_points())?;
+        let points = [Point { x, y, label: PointLabel::Positive }];
+        let size = (pixels.width, pixels.height);
+        validate_geometry(size, &points, None)?;
+        if pixels.channels != 4 || pixel_count(size.0, size.1).and_then(|n| n.checked_mul(4)) != Some(pixels.data.len()) {
+            return Err(VisionError::invalid("expected RGBA candidate"));
+        }
+        let source = Source::from_rgba_bytes(size, &pixels.data);
+        let embedding = self.encode(backend, &source)?;
+        let scores = backend.select(&embedding, &points, None)?;
+        if scores.len() > MAX_MASKS {
+            return Err(VisionError::failed("mask count"));
+        }
+        let mut mask = vec![0; size.0 as usize * size.1 as usize];
+        for MaskScores(mut grid) in scores {
+            for (pixel, covered) in mask.iter_mut().zip(registered_mask(&mut grid, size)?) {
+                if covered {
+                    *pixel = 255;
+                }
+            }
+        }
+        Ok(mask)
+    }
+
     pub(crate) fn select(&self, library: &Library, id: &str, points: &[Point], area: Option<BoxPrompt>) -> Result<Selection, VisionError> {
         self.select_image(library, SourceRef::Work(id), points, area)
     }
@@ -39,14 +66,28 @@ impl Vision {
     }
 
     fn select_image(&self, library: &Library, origin: SourceRef, points: &[Point], area: Option<BoxPrompt>) -> Result<Selection, VisionError> {
+        let (size, masks) = self.point_scores(library, origin, points, area)?;
+        store_masks(library, size, masks, false)
+    }
+
+    pub(crate) fn preview(
+        &self, library: &Library, work: &str, input: Option<&str>, points: &[Point], area: Option<BoxPrompt>,
+    ) -> Result<Option<Vec<u8>>, VisionError> {
+        let origin = input.map_or(SourceRef::Work(work), SourceRef::Input);
+        let (size, masks) = self.point_scores(library, origin, points, area)?;
+        let rendered = render_masks(size, masks, false, false)?;
+        Ok(rendered.union)
+    }
+
+    fn point_scores(
+        &self, library: &Library, origin: SourceRef, points: &[Point], area: Option<BoxPrompt>,
+    ) -> Result<((u32, u32), Vec<MaskScores>), VisionError> {
         if points.len() > MAX_POINTS || area.is_none() && !points.iter().any(|point| point.label == PointLabel::Positive) {
             return Err(VisionError::invalid("points / box"));
         }
         let backend = self.backend(self.status.capabilities.points)?;
-        let source = origin.read(library)?;
-        validate_geometry(source.size(), points, area)?;
-        let embedding = self.encode(backend, &source)?;
-        store_masks(library, source.size(), backend.select(&embedding, points, area)?, false)
+        let embedding = self.file_encoding(backend, library, origin, |size| validate_geometry(size, points, area))?;
+        Ok((embedding.source_size, backend.select(&embedding, points, area)?))
     }
 
     pub(crate) fn text(&self, library: &Library, id: &str, text: &str) -> Result<Selection, VisionError> {
@@ -60,9 +101,8 @@ impl Vision {
     fn text_image(&self, library: &Library, origin: SourceRef, text: &str) -> Result<Selection, VisionError> {
         let text = validate_text(text)?;
         let backend = self.text_backend()?;
-        let source = origin.read(library)?;
-        let embedding = self.encode(backend, &source)?;
-        store_masks(library, source.size(), backend.text(&embedding, text)?, false)
+        let embedding = self.file_encoding(backend, library, origin, |_| Ok(()))?;
+        store_masks(library, embedding.source_size, backend.text(&embedding, text)?, false)
     }
 
     pub(crate) fn background(&self, library: &Library, id: &str, mode: BackgroundMode, text: Option<&str>) -> Result<Selection, VisionError> {
@@ -144,6 +184,38 @@ impl Vision {
         Ok(Depth { input_id: input.id, width: size.0, height: size.1, cached })
     }
 
+    fn file_encoding(
+        &self, backend: &dyn VisionBackend, library: &Library, origin: SourceRef,
+        validate: impl FnOnce((u32, u32)) -> Result<(), VisionError>,
+    ) -> Result<Arc<Embedding>, VisionError> {
+        // Resolve through the library on every request so a cached mask never revives a deleted work.
+        let path = match origin {
+            SourceRef::Work(id) => library.image(id)?,
+            SourceRef::Input(id) => library.input(id)?,
+        };
+        let file = || -> Result<blake3::Hash, VisionError> {
+            let mut digest = blake3::Hasher::new();
+            digest.update(path.as_os_str().as_encoded_bytes());
+            digest.update(&[0]);
+            let input = std::fs::File::open(&path).map_err(|_| VisionError::failed("vision source"))?;
+            digest.update_reader(input).map_err(|_| VisionError::failed("vision source"))?;
+            Ok(cache::key(digest.finalize(), backend.identity()))
+        };
+        let fingerprint = file()?;
+        if let Some(embedding) = self.encodings.by_file(fingerprint)? {
+            validate(embedding.source_size)?;
+            return Ok(embedding);
+        }
+        let source = Source::from_image(decode_picture(&path)?);
+        validate(source.size())?;
+        if file()? != fingerprint {
+            return Err(VisionError::failed("vision source changed"));
+        }
+        let embedding = self.encode(backend, &source)?;
+        self.encodings.remember_file(fingerprint, cache::key(source.hash, backend.identity()))?;
+        Ok(embedding)
+    }
+
     fn encode(&self, backend: &dyn VisionBackend, source: &Source) -> Result<Arc<Embedding>, VisionError> {
         self.encodings.get(cache::key(source.hash, backend.identity()), || {
             let embedding = backend.encode(&source.pixels)?;
@@ -161,15 +233,6 @@ enum SourceRef<'a> {
     Input(&'a str),
 }
 
-impl SourceRef<'_> {
-    fn read(&self, library: &Library) -> Result<Source, VisionError> {
-        match self {
-            Self::Work(id) => Source::read(library, id),
-            Self::Input(id) => Source::read_input(library, id),
-        }
-    }
-}
-
 struct Source {
     pixels: Pixels,
     hash: blake3::Hash,
@@ -178,11 +241,6 @@ struct Source {
 impl Source {
     fn read(library: &Library, id: &str) -> Result<Self, VisionError> {
         Ok(Self::from_image(read_image(library, id)?))
-    }
-
-    fn read_input(library: &Library, id: &str) -> Result<Self, VisionError> {
-        let path = library.input(id)?;
-        Ok(Self::from_image(decode_picture(&path)?))
     }
 
     fn from_image(image: DynamicImage) -> Self {
@@ -195,13 +253,17 @@ impl Source {
     }
 
     fn from_rgba(rgba: &RgbaImage) -> Self {
+        Self::from_rgba_bytes(rgba.dimensions(), rgba.as_raw())
+    }
+
+    fn from_rgba_bytes(size: (u32, u32), rgba: &[u8]) -> Self {
         let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
-        for pixel in rgba.pixels() {
-            let [red, green, blue, alpha] = pixel.0;
-            let alpha = u16::from(alpha);
+        for pixel in rgba.chunks_exact(4) {
+            let [red, green, blue] = [pixel[0], pixel[1], pixel[2]];
+            let alpha = u16::from(pixel[3]);
             rgb.extend([red, green, blue].map(|channel| ((u16::from(channel) * alpha + 127) / 255) as u8));
         }
-        Self::from_rgb_data(rgba.width(), rgba.height(), rgb)
+        Self::from_rgb_data(size.0, size.1, rgb)
     }
 
     fn from_rgb_data(width: u32, height: u32, data: Vec<u8>) -> Self {
@@ -281,6 +343,26 @@ fn validate_grid(width: u32, height: u32, values: &[f32]) -> Result<(), VisionEr
 }
 
 pub(super) fn store_masks(library: &Library, size: (u32, u32), scores: Vec<MaskScores>, invert: bool) -> Result<Selection, VisionError> {
+    let RenderedMasks { rendered, union } = render_masks(size, scores, invert, true)?;
+    let store = |bytes: &[u8]| {
+        library.add_input(bytes).map(|input| input.id).map_err(|_| VisionError::failed("mask input storage"))
+    };
+    let masks: Vec<Instance> = rendered.into_iter().map(|(bytes, bounds)| {
+        Ok(Instance { input_id: store(&bytes)?, bounds })
+    }).collect::<Result<_, VisionError>>()?;
+    let union_input_id = match masks.as_slice() {
+        [only] => Some(only.input_id.clone()),
+        _ => union.as_deref().map(store).transpose()?,
+    };
+    Ok(Selection { width: size.0, height: size.1, masks, union_input_id })
+}
+
+struct RenderedMasks {
+    rendered: Vec<(Vec<u8>, BoxPrompt)>,
+    union: Option<Vec<u8>>,
+}
+
+fn render_masks(size: (u32, u32), scores: Vec<MaskScores>, invert: bool, instances: bool) -> Result<RenderedMasks, VisionError> {
     if scores.len() > MAX_MASKS {
         return Err(VisionError::failed("mask count"));
     }
@@ -309,7 +391,9 @@ pub(super) fn store_masks(library: &Library, size: (u32, u32), scores: Vec<MaskS
             continue;
         }
         let bounds = BoxPrompt { x: left, y: top, width: right - left, height: bottom - top };
-        rendered.push((png(&mask, size, png::BitDepth::Eight)?, bounds));
+        if instances {
+            rendered.push((png(&mask, size, png::BitDepth::Eight)?, bounds));
+        }
         if let Some(union) = &mut union {
             for (pixel, instance) in union.iter_mut().zip(mask) {
                 *pixel |= instance;
@@ -318,15 +402,12 @@ pub(super) fn store_masks(library: &Library, size: (u32, u32), scores: Vec<MaskS
             union = Some(mask);
         }
     }
-    let union = union.map(|mask| png(&mask, size, png::BitDepth::Eight)).transpose()?;
-    let store = |bytes: &[u8]| {
-        library.add_input(bytes).map(|input| input.id).map_err(|_| VisionError::failed("mask input storage"))
+    let union = if rendered.len() == 1 {
+        None
+    } else {
+        union.map(|mask| png(&mask, size, png::BitDepth::Eight)).transpose()?
     };
-    let masks = rendered.into_iter().map(|(bytes, bounds)| {
-        Ok(Instance { input_id: store(&bytes)?, bounds })
-    }).collect::<Result<_, VisionError>>()?;
-    let union_input_id = union.as_deref().map(store).transpose()?;
-    Ok(Selection { width: size.0, height: size.1, masks, union_input_id })
+    Ok(RenderedMasks { rendered, union })
 }
 
 fn registered_mask(grid: &mut Grid, size: (u32, u32)) -> Result<impl Iterator<Item = bool> + '_, VisionError> {

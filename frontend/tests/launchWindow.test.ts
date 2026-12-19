@@ -150,6 +150,25 @@ describe("the main button", () => {
     click(main, { shiftKey: true });
     expect(presses).toEqual([{ ahead: false }, { ahead: true }]);
   });
+  it("blocks rapid duplicate clicks and keyboard submission while an edited composite is being prepared", () => {
+    const formula = { id: "formula", text: "2 pictures" };
+    show(createElement(MainButton, { launch, formula }));
+    const main = host.querySelector<HTMLButtonElement>(".cr-main")!;
+    click(main, { detail: 1 });
+    click(main, { detail: 2 });
+    expect(presses).toHaveLength(1);
+    act(() => useCreate.setState({ preparingCanvas: true }));
+    try {
+      click(main);
+      expect(presses).toHaveLength(1);
+      expect(main.getAttribute("aria-busy")).toBe("true");
+      expect(host.querySelector(".cr-send-receipt")?.textContent).toBe(i18n.t("batching.sending"));
+    } finally {
+      act(() => useCreate.setState({ preparingCanvas: false }));
+    }
+    click(main);
+    expect(presses).toHaveLength(2);
+  });
   it("keeps keyboard focus and a stable accessible name while acknowledging a launch", () => {
     const formula = { id: "formula", text: "2 pictures" };
     show(createElement(MainButton, { launch, formula }));
@@ -234,6 +253,28 @@ describe("the fix 'Create at W × H' of a refused plan", () => {
     expect(useCreate.getState().exactSize).toEqual({ width: 768, height: 768 });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ width: 768, height: 768 });
+  });
+  it("does not overwrite a later selection when the canvas upload is stale", async () => {
+    const add = vi.spyOn(art, "addInput").mockResolvedValue({ id: "old", width: 1024, height: 1024 } as Awaited<ReturnType<typeof art.addInput>>);
+    try {
+      await useCreate.getState().startFrom(new Blob(), () => { throw new Error("stale selection"); });
+      expect(useCreate.getState()).toMatchObject({ mode: null, start: null, submitError: "stale selection" });
+    } finally {
+      add.mockRestore();
+      useCreate.setState({ submitError: null });
+    }
+  });
+  it("shows receipts for direct queue submissions and keeps the newest receipt until its own timeout", async () => {
+    vi.useFakeTimers();
+    show(createElement(Probe));
+    await act(async () => { await useCreate.getState().queue({ model: "m1", prompt: "a lake" }); });
+    expect(launch.receipt).toEqual({ task: "t9" });
+    act(() => { vi.advanceTimersByTime(1000); });
+    act(() => useCreate.getState().acknowledgeLaunch("second"));
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(launch.receipt).toEqual({ task: "second" });
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(launch.receipt).toBeNull();
   });
   it("acknowledges the accepted task briefly, not until generation ends", async () => {
     vi.useFakeTimers();

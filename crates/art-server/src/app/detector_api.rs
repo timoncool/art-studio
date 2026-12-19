@@ -82,7 +82,25 @@ fn preset_entries(st: &crate::AppState, active: &str) -> Vec<Value> {
 }
 
 /// GET /detector/status - model files, labels version and installed presets for settings.
-pub(super) async fn status(State(st): State<crate::AppState>) -> Json<Value> {
+pub(super) async fn status(
+    State(st): State<crate::AppState>,
+    UrlQuery(params): UrlQuery<HashMap<String, String>>,
+) -> Response {
+    if params.get("scan").is_some_and(|value| value == "true") {
+        return Json(json!({"scan": st.detector_pool.status()})).into_response();
+    }
+    match tokio::task::spawn_blocking(move || full_status(&st)).await {
+        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Err(detail)) => settings_error(detail),
+        Err(error) => settings_error(error.to_string()),
+    }
+}
+
+fn settings_error(detail: String) -> Response {
+    (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"detector_settings_failed", "detail":detail}))).into_response()
+}
+
+fn full_status(st: &crate::AppState) -> Result<Value, String> {
     let models = st.models_root.join("detector");
     let file = |name: &str| match std::fs::metadata(models.join(name)) {
         Ok(meta) => json!({"present": true, "bytes": meta.len()}),
@@ -91,9 +109,14 @@ pub(super) async fn status(State(st): State<crate::AppState>) -> Json<Value> {
     let labels_version = std::fs::read_to_string(models.join("labels.json")).ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|value| value.get("version").and_then(Value::as_str).map(str::to_owned));
-    let config = read_config(&st.models_root.join("detector.json"));
+    let config = config_at(&st.models_root.join("detector.json"))?;
     let active = config.get("preset").and_then(Value::as_str).unwrap_or("library");
-    Json(json!({
+    let effective = primary_preset(&config, &presets_dir(st));
+    Ok(json!({
+        "effective_checks": effective.as_ref().ok().map(|preset| &preset.checks),
+        "effective_tag_threshold_scale": effective.as_ref().ok().map(|preset| preset.tag_threshold_scale),
+        "effective_limits": effective.as_ref().ok().map(|preset| &preset.limits),
+        "preset_error": effective.as_ref().err(),
         "enabled": config["enabled"] == true,
         "active_preset": active,
         "models": {
@@ -211,6 +234,7 @@ fn apply_preset_patch(base: &art_engine_detector::Preset, body: &Value) -> Resul
 /// copies a preset into a user preset (`user-...json`) and answers `{preset}`; with update=true and an
 /// existing user id it saves the patched fields in place, keeping the previous file for rollback.
 pub(super) async fn presets_create(State(st): State<crate::AppState>, Json(body): Json<Value>) -> Response {
+    let _write = st.detector_pool.writes.lock().unwrap_or_else(|error| error.into_inner());
     let dir = presets_dir(&st);
     let update = body.get("update").and_then(Value::as_bool).unwrap_or(false);
     let explicit = match body.get("id") {
@@ -260,6 +284,7 @@ pub(super) async fn presets_create(State(st): State<crate::AppState>, Json(body)
 
 /// POST /detector/presets/rollback — restores the previous signed presets and previous user preset versions.
 pub(super) async fn presets_rollback(State(st): State<crate::AppState>) -> Response {
+    let _write = st.detector_pool.writes.lock().unwrap_or_else(|error| error.into_inner());
     let store = art_engine_detector::PresetStore::new(presets_dir(&st));
     match store.rollback_pack() {
         Ok(restored) => Json(json!({"restored": restored, "rollback_available": store.has_previous()})).into_response(),
@@ -267,14 +292,39 @@ pub(super) async fn presets_rollback(State(st): State<crate::AppState>) -> Respo
     }
 }
 
-pub(super) async fn settings_get(State(st): State<crate::AppState>) -> Json<Value> {
-    Json(read_config(&st.models_root.join("detector.json")))
+pub(super) async fn settings_get(State(st): State<crate::AppState>) -> Response {
+    match config_at(&st.models_root.join("detector.json")) {
+        Ok(value) => Json(value).into_response(),
+        Err(detail) => settings_error(detail),
+    }
 }
 
 pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch): Json<Value>) -> Response {
+    let _write = st.detector_pool.writes.lock().unwrap_or_else(|error| error.into_inner());
     let path = st.models_root.join("detector.json");
-    let mut current = read_config(&path);
-    for key in ["enabled", "site", "preset_file", "tag_threshold_scale"] {
+    let invalid = |detail: &str| {
+        (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_settings_invalid", "detail":detail}))).into_response()
+    };
+    let Some(fields) = patch.as_object() else { return invalid("expected settings object"); };
+    for (key, value) in fields {
+        match key.as_str() {
+            "enabled" if value.is_boolean() || value.is_null() => {}
+            "site" if value.is_string() || value.is_null() => {}
+            "preset" if value.is_string() => {}
+            "checks" if value.as_object().is_some_and(|checks| checks.iter().all(|(check, flag)| {
+                matches!(check.as_str(), "levels" | "categories" | "tags" | "signals" | "embedding" | "boxes" | "quality")
+                    && flag.is_boolean()
+            })) => {}
+            "tag_threshold_scale" | "extra_presets" | "limits" => {}
+            _ => return invalid(&format!("invalid detector setting: {key}")),
+        }
+    }
+    let mut current = match config_at(&path) {
+        Ok(value) => value,
+        Err(detail) => return (StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error":"detector_settings_failed", "detail":detail}))).into_response(),
+    };
+    for key in ["enabled", "site", "tag_threshold_scale"] {
         if let Some(value) = patch.get(key) {
             if key == "tag_threshold_scale" && !value.is_null()
                 && !(value.as_f64().is_some_and(|scale| scale > 0.0 && scale <= 1.0))
@@ -347,17 +397,27 @@ pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch):
     Json(current).into_response()
 }
 
+fn config_at(path: &Path) -> Result<Value, String> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(json!({"enabled": false})),
+        Err(err) => return Err(err.to_string()),
+    };
+    let config: Value = serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
+    if !config.is_object() { return Err("invalid detector settings".into()); }
+    Ok(config)
+}
+
 fn read_config(path: &Path) -> Value {
-    std::fs::read_to_string(path).ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .unwrap_or_else(|| json!({"enabled": false}))
+    config_at(path).unwrap_or_else(|error| {
+        tracing::warn!(%error, "[detector] cannot read settings");
+        json!({"enabled": false, "error":"detector_settings_failed", "detail":error})
+    })
 }
 
 /// Queues one work for the detector worker. 409 when the detector is off, 503 when the queue is full.
 pub(super) async fn work_detect(State(st): State<crate::AppState>, AxPath(id): AxPath<String>) -> Response {
-    if !detector_enabled(&st) {
-        return (StatusCode::CONFLICT, Json(json!({"error":"detector_disabled","detail":"enable the detector in Settings"}))).into_response();
-    }
+    if let Err(response) = require_detector(&st) { return response; }
     if st.library.get(&id).is_err() {
         return (StatusCode::NOT_FOUND, Json(json!({"error":"work_not_found","detail":id}))).into_response();
     }
@@ -368,9 +428,7 @@ pub(super) async fn work_detect(State(st): State<crate::AppState>, AxPath(id): A
 /// Queues library works for detection. Body `{"all": true}` rescans every work; otherwise only works without a report.
 /// Answers `{queued, total, skipped, remaining, workers}`; the worker pool processes the queue in parallel.
 pub(super) async fn library_detect(State(st): State<crate::AppState>, Json(body): Json<Value>) -> Response {
-    if !detector_enabled(&st) {
-        return (StatusCode::CONFLICT, Json(json!({"error":"detector_disabled","detail":"enable the detector in Settings"}))).into_response();
-    }
+    if let Err(response) = require_detector(&st) { return response; }
     let rescan_all = body.get("all").and_then(Value::as_bool).unwrap_or(false);
     let library = st.library.clone();
     let ids = match tokio::task::spawn_blocking(move || if rescan_all { library.all_ids() } else { library.undetected_ids() }).await {
@@ -383,14 +441,19 @@ pub(super) async fn library_detect(State(st): State<crate::AppState>, Json(body)
     Json(json!({"queued": queued, "total": total, "skipped": skipped, "remaining": 0, "workers": st.detector_pool.workers()})).into_response()
 }
 
-fn detector_enabled(st: &crate::AppState) -> bool {
-    enabled_presets(&st.models_root.join("detector.json"), &presets_dir(st)).is_some()
+fn require_detector(st: &crate::AppState) -> Result<(), Response> {
+    match enabled_presets(&st.models_root.join("detector.json"), &presets_dir(st)) {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err((StatusCode::CONFLICT, Json(json!({"error":"detector_disabled","detail":"enable the detector in Settings"}))).into_response()),
+        Err(detail) => Err(settings_error(detail)),
+    }
 }
 
 /// Queue and status of the library detector worker pool.
 #[derive(Default)]
 struct PoolState {
     queue: VecDeque<String>,
+    stopping: bool,
     pending: HashSet<String>,
     active: usize,
     done: usize,
@@ -403,12 +466,21 @@ type PoolShared = Arc<(Mutex<PoolState>, Condvar)>;
 /// detector sessions, so independent works are inferred concurrently on the CPU.
 pub(super) struct DetectorPool {
     shared: PoolShared,
+    writes: Mutex<()>,
     workers: usize,
+}
+
+impl Drop for DetectorPool {
+    fn drop(&mut self) {
+        let (lock, wake) = &*self.shared;
+        lock.lock().unwrap_or_else(|error| error.into_inner()).stopping = true;
+        wake.notify_all();
+    }
 }
 
 impl DetectorPool {
     fn new(workers: usize) -> Self {
-        Self { shared: Arc::new((Mutex::new(PoolState::default()), Condvar::new())), workers }
+        Self { writes: Mutex::new(()), shared: Arc::new((Mutex::new(PoolState::default()), Condvar::new())), workers }
     }
 
     fn workers(&self) -> usize { self.workers }
@@ -479,9 +551,25 @@ fn detector_workers() -> usize {
     worker_count_for(physical, available)
 }
 
+/// Snapshot display names with the hit. A later preset rename must not change an old report.
+fn annotate_label_hits(report: &mut Value, preset: &art_engine_detector::Preset) {
+    let Some(hits) = report.get_mut("tags").and_then(Value::as_array_mut) else { return; };
+    for hit in hits {
+        let Some(set) = preset.label_sets.iter().find(|set| hit["facet"].as_str() == Some(set.id.as_str())) else { continue; };
+        let Some(label) = set.labels.iter().find(|label| hit["tag"].as_str() == Some(label.id.as_str())) else { continue; };
+        if let Some(title) = &set.title { hit["facet_title"] = json!(title); }
+        if let Some(title) = &label.title { hit["tag_title"] = json!(title); }
+    }
+}
+
 /// Runs one work through its worker's own detector. Returns whether the work ended with a saved report.
-fn detect_one(library: &Library, models: &Path, config: &Path, presets_dir: &Path, detector: &mut Option<art_engine_detector::Detector>, id: &str) -> bool {
-    let Some(presets) = enabled_presets(config, presets_dir) else { return true; };
+fn detect_one(
+    library: &Library,
+    models: &Path,
+    presets: &[art_engine_detector::Preset],
+    detector: &mut Option<art_engine_detector::Detector>,
+    id: &str,
+) -> bool {
     if detector.is_none() {
         match art_engine_detector::Detector::open(models) {
             Ok(opened) => *detector = Some(opened),
@@ -495,12 +583,13 @@ fn detect_one(library: &Library, models: &Path, config: &Path, presets_dir: &Pat
     let result = (|| -> Result<Vec<(String, serde_json::Value)>, String> {
         let png = library.preview_bytes(id, 512).map_err(|error| error.detail().to_owned())?;
         let img = image::load_from_memory(&png).map_err(|error| error.to_string())?.to_rgb8();
-        let detections = engine.detect_with_presets(img.as_raw(), img.width(), img.height(), &presets).map_err(|error| format!("{error:?}"))?;
+        let detections = engine.detect_with_presets(img.as_raw(), img.width(), img.height(), presets).map_err(|error| format!("{error:?}"))?;
         let mut reports = Vec::with_capacity(detections.len());
         for (preset, detection) in presets.iter().zip(detections) {
             let mut report = serde_json::to_value(&detection).map_err(|error| error.to_string())?;
             report["preset"] = json!(preset.id);
             report["preset_title"] = json!(preset.title);
+            annotate_label_hits(&mut report, preset);
             report["box_space"] = json!({"width": img.width(), "height": img.height()});
             reports.push((preset.id.clone(), report));
         }
@@ -531,6 +620,7 @@ fn detector_worker(library: Arc<Library>, models: PathBuf, config: PathBuf, pres
             let (lock, wake) = &*shared;
             let mut state = lock.lock().unwrap_or_else(|error| error.into_inner());
             loop {
+                if state.stopping { return; }
                 if let Some(id) = state.queue.pop_front() {
                     state.active += 1;
                     break id;
@@ -538,11 +628,25 @@ fn detector_worker(library: Arc<Library>, models: PathBuf, config: PathBuf, pres
                 state = wake.wait(state).unwrap_or_else(|error| error.into_inner());
             }
         };
-        let ok = detect_one(&library, &models, &config, &presets, &mut detector, &id);
+        let outcome = match enabled_presets(&config, &presets) {
+            Ok(Some(active)) => Some(detect_one(&library, &models, &active, &mut detector, &id)),
+            Ok(None) => {
+                detector = None;
+                None
+            }
+            Err(error) => {
+                tracing::warn!(work = id, %error, "[detector] invalid configuration");
+                Some(false)
+            }
+        };
         let mut state = shared.0.lock().unwrap_or_else(|error| error.into_inner());
         state.active = state.active.saturating_sub(1);
         state.pending.remove(&id);
-        if ok { state.done += 1; } else { state.failed += 1; }
+        match outcome {
+            Some(true) => state.done += 1,
+            Some(false) => state.failed += 1,
+            None => {}
+        }
     }
 }
 
@@ -552,8 +656,9 @@ pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) -> Arc<
     let presets = models_root.join("presets");
     let workers = detector_workers();
     let pool = Arc::new(DetectorPool::new(workers));
-    let added = pool.clone();
+    let added = Arc::downgrade(&pool);
     library.watch_added(move |id| {
+        let Some(added) = added.upgrade() else { return; };
         let _ = added.enqueue([id.to_string()], true);
     });
     let backfill_library = library.clone();
@@ -562,7 +667,7 @@ pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) -> Arc<
     let backfill_presets = presets.clone();
     let pool_for_start = pool.clone();
     let _ = std::thread::Builder::new().name("library-detector".into()).spawn(move || {
-        if enabled_presets(&backfill_config, &backfill_presets).is_some() {
+        if matches!(enabled_presets(&backfill_config, &backfill_presets), Ok(Some(_))) {
             match backfill_library.backfill_detector_vectors() {
                 Ok(count) if count > 0 => tracing::info!(count, "[detector] vectors restored from reports"),
                 Ok(_) => {}
@@ -601,14 +706,17 @@ fn load_preset_for(presets_dir: &Path, id: &str) -> Result<art_engine_detector::
         return store.load_custom(id);
     }
     match store.load(id) {
-        Ok(preset) => Ok(preset),
-        Err(error) => match store.rollback_pack() {
-            Ok(restored) => {
-                tracing::warn!(preset = id, %error, restored, "[detector] signed preset is invalid, rolled back to the previous version");
-                store.load(id)
-            }
-            Err(_) => Err(error),
-        },
+        Ok(mut preset) => {
+            preset.id = id.to_owned();
+            Ok(preset)
+        }
+        Err(error) if error == "preset not found" => Err(error),
+        Err(error) => {
+            let mut preset = store.load_previous(id).map_err(|_| error.clone())?;
+            tracing::warn!(preset = id, %error, "[detector] using previous verified signed preset");
+            preset.id = id.to_owned();
+            Ok(preset)
+        }
     }
 }
 
@@ -635,45 +743,32 @@ fn apply_config_overrides(mut preset: art_engine_detector::Preset, value: &Value
     preset
 }
 
-/// Reads `models/detector.json`: `{"enabled": true, "site": "sfw", ...}`; absent or
-/// `enabled != true` disables detection. The primary preset takes the settings overrides; every
-/// preset in `extra_presets` runs alongside it with its own JSON fields (label sets, limits and checks).
-fn enabled_presets(path: &Path, presets_dir: &Path) -> Option<Vec<art_engine_detector::Preset>> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    if value["enabled"].as_bool() != Some(true) {
-        return None;
-    }
+fn primary_preset(value: &Value, presets_dir: &Path) -> Result<art_engine_detector::Preset, String> {
     let primary = if let Some(id) = value["preset"].as_str().filter(|id| *id != "library") {
-        match load_preset_for(presets_dir, id) {
-            Ok(preset) => preset,
-            Err(error) => {
-                tracing::warn!(preset = id, %error, "[detector] preset is invalid, using the built-in preset");
-                art_engine_detector::Preset::builtin_library()
-            }
-        }
-    } else if let Some(preset_file) = value["preset_file"].as_str() {
-        match std::fs::read_to_string(preset_file).ok().and_then(|text| art_engine_detector::Preset::parse(&text).ok()) {
-            Some(preset) => preset,
-            None => {
-                tracing::warn!(preset_file, "[detector] preset file is invalid, using the built-in preset");
-                art_engine_detector::Preset::builtin_library()
-            }
-        }
+        load_preset_for(presets_dir, id)?
+    } else if let Some(file) = value["preset_file"].as_str() {
+        let text = std::fs::read_to_string(file).map_err(|err| err.to_string())?;
+        art_engine_detector::Preset::parse(&text)?
     } else {
         art_engine_detector::Preset::builtin_library()
     };
-    let mut presets = vec![apply_config_overrides(primary, &value)];
-    if let Some(extras) = value.get("extra_presets").and_then(serde_json::Value::as_array) {
-        for id in extras.iter().filter_map(serde_json::Value::as_str) {
-            if presets.iter().any(|existing| existing.id == id) { continue; }
-            match load_preset_for(presets_dir, id) {
-                Ok(preset) => presets.push(preset),
-                Err(error) => tracing::warn!(preset = id, %error, "[detector] extra preset is invalid, skipped"),
-            }
+    Ok(apply_config_overrides(primary, value))
+}
+
+/// Only the primary preset takes the settings overrides. Invalid presets fail the scan;
+/// a different vocabulary must never be silently substituted into a saved work.
+fn enabled_presets(path: &Path, presets_dir: &Path) -> Result<Option<Vec<art_engine_detector::Preset>>, String> {
+    let value = config_at(path)?;
+    if value["enabled"] != true {
+        return Ok(None);
+    }
+    let mut presets = vec![primary_preset(&value, presets_dir)?];
+    for id in extra_ids(&value) {
+        if !presets.iter().any(|preset| preset.id == id) {
+            presets.push(load_preset_for(presets_dir, &id)?);
         }
     }
-    Some(presets)
+    Ok(Some(presets))
 }
 
 #[cfg(test)]
@@ -682,6 +777,22 @@ mod tests {
     use axum::body::Body;
     use axum::http::{header, Method, Request};
     use tower::ServiceExt;
+
+    #[test]
+    fn custom_tag_titles_are_scoped_to_their_set_and_preserve_the_index_key() {
+        let mut preset = art_engine_detector::Preset::builtin_library();
+        preset.label_sets = serde_json::from_value(json!([
+            {"id":"material", "title":"Material", "labels":[{"id":"gold","title":"Metal","prompt":"a metal"}]},
+            {"id":"color", "title":"Color", "labels":[{"id":"gold","title":"Golden","prompt":"yellow"}]}
+        ])).unwrap();
+        let mut report = json!({"tags":[{"facet":"material","tag":"gold"},{"facet":"color","tag":"gold"},{"facet":"other","tag":"gold"}]});
+        annotate_label_hits(&mut report, &preset);
+        assert_eq!(report["tags"][0]["tag_title"], "Metal");
+        assert_eq!(report["tags"][1]["facet_title"], "Color");
+        assert_eq!(report["tags"][1]["tag_title"], "Golden");
+        assert_eq!(report["tags"][1]["tag"], "gold");
+        assert_eq!(report["tags"][2], json!({"facet":"other","tag":"gold"}));
+    }
 
     #[tokio::test]
     async fn preset_routes_create_select_validate_and_roll_back() {
@@ -726,6 +837,11 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         let (_, detector_status) = call(Method::GET, "/detector/status", None).await;
         assert_eq!(detector_status["active_preset"], id);
+        assert!(detector_status["effective_checks"]["levels"].is_boolean());
+        let (status, scan) = call(Method::GET, "/detector/status?scan=true", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(scan["scan"]["done"].is_number());
+        assert!(scan.get("presets").is_none());
         assert_eq!(detector_status["presets"][0]["id"], "library");
 
         assert_eq!(call(Method::POST, "/detector/presets", Some(json!({ "title": "Bad", "tag_threshold_scale": 2 }))).await.0, StatusCode::BAD_REQUEST);
@@ -756,6 +872,10 @@ mod tests {
         let (_, detector_status) = call(Method::GET, "/detector/status", None).await;
         assert_eq!(detector_status["extra_presets"][0], labeled_id);
         assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "extra_presets": ["missing-preset"] }))).await.0, StatusCode::BAD_REQUEST);
+        for bad in [json!({"enabled":"yes"}), json!({"checks":{"levels":1}}),
+                    json!({"checks":{"unknown":true}}), json!({"preset_file":"outside.json"})] {
+            assert_eq!(call(Method::POST, "/detector/settings", Some(bad)).await.0, StatusCode::BAD_REQUEST);
+        }
         let config_path = presets.parent().unwrap().join("detector.json");
         let settings: Value = serde_json::from_str(&std::fs::read_to_string(&config_path).unwrap()).unwrap();
         assert_eq!(settings["extra_presets"][0], labeled_id);
@@ -763,8 +883,11 @@ mod tests {
         assert_eq!(call(Method::POST, "/library/detect", Some(json!({"all": true}))).await.0, StatusCode::CONFLICT);
         assert_eq!(call(Method::POST, "/works/missing/detect", Some(json!({}))).await.0, StatusCode::CONFLICT);
         assert_eq!(call(Method::POST, "/detector/presets/rollback", Some(json!({}))).await.0, StatusCode::CONFLICT);
+        std::fs::write(&config_path, "[broken").unwrap();
+        assert_eq!(call(Method::POST, "/detector/settings", Some(json!({"enabled":true}))).await.0, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(std::fs::read_to_string(&config_path).unwrap(), "[broken");
         std::fs::write(&config_path, serde_json::to_string(&json!({"enabled": true, "preset": "library", "extra_presets": [labeled_id]})).unwrap()).unwrap();
-        let loaded = enabled_presets(&config_path, &presets).unwrap();
+        let loaded = enabled_presets(&config_path, &presets).unwrap().unwrap();
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded[1].id, labeled_id);
         assert_eq!(loaded[1].label_sets[0].labels[0].prompt, "a photo of a sheep");
@@ -772,11 +895,22 @@ mod tests {
         std::fs::create_dir_all(&presets).unwrap();
         std::fs::write(presets.join("index.json"), "new pack").unwrap();
         std::fs::write(presets.join("index.json.previous"), "old pack").unwrap();
+        assert!(load_preset_for(&presets, "unknown").is_err());
+        assert_eq!(std::fs::read_to_string(presets.join("index.json")).unwrap(), "new pack");
+        assert!(presets.join("index.json.previous").exists());
         let (status, rolled) = call(Method::POST, "/detector/presets/rollback", Some(json!({}))).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(rolled["restored"], 1);
         assert_eq!(std::fs::read_to_string(presets.join("index.json")).unwrap(), "old pack");
         assert!(!presets.join("index.json.previous").exists());
+    }
+
+    #[test]
+    fn dropping_pool_signals_workers_to_release_library_and_sessions() {
+        let pool = DetectorPool::new(1);
+        let shared = pool.shared.clone();
+        drop(pool);
+        assert!(shared.0.lock().unwrap().stopping);
     }
 
     #[test]

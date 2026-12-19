@@ -87,6 +87,16 @@ async fn run<Request: Send + 'static, Answer: Serialize + Send + 'static>(
     body: Result<Json<Request>, JsonRejection>,
     work: impl FnOnce(AppState, Request) -> Result<Answer, Fail> + Send + 'static,
 ) -> Response {
+    run_response(state, body, move |state, request| {
+        work(state, request).map(|answer| Json(answer).into_response())
+    }).await
+}
+
+async fn run_response<Request: Send + 'static>(
+    state: AppState,
+    body: Result<Json<Request>, JsonRejection>,
+    work: impl FnOnce(AppState, Request) -> Result<Response, Fail> + Send + 'static,
+) -> Response {
     let request = match body {
         Ok(Json(request)) => request,
         Err(error) if error.status() == StatusCode::PAYLOAD_TOO_LARGE => {
@@ -102,14 +112,53 @@ async fn run<Request: Send + 'static, Answer: Serialize + Send + 'static>(
         work(state, request)
     }));
     match work.await {
-        Ok(Ok(answer)) => Json(answer).into_response(),
+        Ok(Ok(response)) => response,
         Ok(Err(error)) => error.into_response(),
         Err(_) => failed(VisionError::failed("vision worker")),
     }
 }
 
 pub(super) async fn status(State(state): State<AppState>) -> Response {
-    Json(state.vision.status()).into_response()
+    match state.vision_device.status() {
+        Ok(device) => device_status(&state, device),
+        Err(error) => failed(error),
+    }
+}
+
+fn device_status(state: &AppState, device: impl Serialize) -> Response {
+    let mut body = json!(state.vision.status());
+    body["device"] = json!(device);
+    body["preview"] = body["points"].clone();
+    Json(body).into_response()
+}
+
+pub(super) async fn device(
+    State(state): State<AppState>,
+    body: Result<Json<crate::vision::DeviceRequest>, JsonRejection>,
+) -> Response {
+    let request = match body {
+        Ok(Json(request)) => request,
+        Err(error) => return failed(VisionError::invalid(error.body_text())),
+    };
+    let settings = state.vision_device.clone();
+    match tokio::task::spawn_blocking(carry(move || settings.save(request))).await {
+        Ok(Ok(device)) => device_status(&state, device),
+        Ok(Err(error)) => failed(error),
+        Err(_) => failed(VisionError::failed("device settings task")),
+    }
+}
+
+pub(super) async fn preview(State(state): State<AppState>, body: Result<Json<Select>, JsonRejection>) -> Response {
+    use axum::http::header;
+    run_response(state, body, |state, request| {
+        let mask = state.vision.preview(
+            &state.library, &request.source_work, request.source_input.as_deref(), &request.points, request.area,
+        ).map_err(|error| Fail::of(failed(error)))?;
+        Ok(match mask {
+            Some(bytes) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+            None => StatusCode::NO_CONTENT.into_response(),
+        })
+    }).await
 }
 
 pub(super) async fn select(State(state): State<AppState>, body: Result<Json<Select>, JsonRejection>) -> Response {

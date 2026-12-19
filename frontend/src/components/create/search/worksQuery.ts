@@ -2,7 +2,7 @@ import type { WorkFacet, WorksFacets, WorksQuery } from "../../../lib/art";
 
 export const metricPresets = ["dark", "bright", "monochrome", "colorful"] as const;
 export function validMetricTag(tag: unknown): tag is string {
-  return typeof tag === "string" && tag === tag.trim() && /^[\p{L}\p{N} _-]+$/u.test(tag)
+  return typeof tag === "string" && tag === tag.trim() && /^[\p{L}\p{N} _.-]+$/u.test(tag)
     && new TextEncoder().encode(tag).length <= 80;
 }
 

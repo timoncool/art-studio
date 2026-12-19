@@ -199,9 +199,17 @@ async fn the_queue_is_paused_ordered_stopped_and_cleared_through_its_routes() {
     until_task(&app, a_id, "done").await;
     until_task(&app, repeated["id"].as_str().unwrap(), "done").await;
     until_task(&app, changed["id"].as_str().unwrap(), "done").await;
+    for invalid in [json!({"what": null}), json!({"what": 1}), json!([])] {
+        assert_eq!(call(&app, "POST", "/jobs/clear", Some(invalid)).await.0, StatusCode::BAD_REQUEST);
+    }
+    let (status, successes) = call(&app, "POST", "/jobs/clear", Some(json!({"what": "done"}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(successes, json!({"tasks": 3, "jobs": 5}));
+    let (_, kept) = call(&app, "GET", &format!("/tasks/{b_id}"), None).await;
+    assert_eq!(kept["status"], "cancelled");
     let (status, cleared) = call(&app, "POST", "/jobs/clear", Some(json!({}))).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(cleared["tasks"].as_u64().unwrap() >= 3 && cleared["jobs"].as_u64().unwrap() >= 5, "{cleared}");
+    assert_eq!(cleared, json!({"tasks": 1, "jobs": 1}));
     let (_, listed) = call(&app, "GET", "/tasks", None).await;
     assert!(listed["tasks"].as_array().unwrap().is_empty());
     let (status, bad) = call(&app, "POST", "/jobs/clear", Some(json!({ "what": "bogus" }))).await;

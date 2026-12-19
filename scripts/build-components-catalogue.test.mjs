@@ -540,3 +540,20 @@ test('a single catalogue draft delivers a new engine, recipe, category, preset a
     assert.deepEqual(draft.files.at(-1), file);
     assert.deepEqual(draft.sets.at(-1), models.sets.at(-1));
 });
+
+test('adds a pinned miniPaint release only from the separate optional source table', t => {
+    const work = workDirectory(t);
+    copyFileSync(actualModels, join(work, 'models.json'));
+    copyFileSync(actualEngines, join(work, 'engines.json'));
+    const asset = path => ({ path, bytes: 25, sha256: 'd'.repeat(64) });
+    const pack = { version: '4.20.0', commit: 'e'.repeat(40),
+        files: ['index.html', 'dist/bundle.js', 'MIT-LICENSE.txt'].map(asset) };
+    const table = join(work, 'minipaint.json');
+    writeFileSync(table, JSON.stringify(pack));
+    buildCatalogue(join(work, 'output.json'), { sourceDirectory: work });
+    assert.deepEqual(JSON.parse(readFileSync(join(work, 'output.json'))).minipaint, pack);
+    for (const path of ['dist/../a.js', 'dist/a.exe', 'dist/BUNDLE.js', 'images/NUL.svg']) {
+        writeFileSync(table, JSON.stringify({ ...pack, files: [...pack.files, asset(path)] }));
+        assert.throws(() => buildCatalogue(join(work, 'bad.json'), { sourceDirectory: work }), /miniPaint asset/);
+    }
+});

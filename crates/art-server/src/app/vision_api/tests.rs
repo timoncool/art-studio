@@ -47,7 +47,20 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
     let router = build_router(state);
     let (status, body) = request(&router, Method::GET, "/vision/status", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!({"backend":"fixture","points":true,"text":true,"background":true,"depth":true}));
+    let device = &body["device"];
+    assert_eq!(body, json!({"backend":"fixture","points":true,"text":true,"background":true,"depth":true,"preview":true,"device":device}));
+    assert_eq!(device["requested"], "auto");
+    assert_eq!(device["restart_required"], false);
+    assert!(device["cuda_available"].is_boolean());
+    let (status, saved) = request(&router, Method::POST, "/vision/device", json!({"device":"cpu"})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved["device"]["requested"], "cpu");
+    assert_eq!(saved["device"]["active"], device["active"]);
+    assert_eq!(saved["device"]["restart_required"], device["active"] == "cuda");
+    let (status, _) = request(&router, Method::POST, "/vision/device", json!({"device":"unknown"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, current) = request(&router, Method::GET, "/vision/status", Value::Null).await;
+    assert_eq!(current, saved);
 
     let (status, project) = request(&router, Method::POST, "/projects", json!({"name":"Vision fixture"})).await;
     assert_eq!(status, StatusCode::OK, "{project}");
@@ -71,6 +84,32 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
     let input = uploaded["id"].as_str().expect("input id");
     assert_eq!((uploaded["width"].as_u64(), uploaded["height"].as_u64()), (Some(4), Some(2)));
     let point = json!({"x":1,"y":0,"label":"positive"});
+    let input_count = || std::fs::read_dir(root.path().join("data/inputs")).unwrap().count();
+    let before_preview = input_count();
+    let preview = Request::builder()
+        .method(Method::POST)
+        .uri("/vision/preview")
+        .header(header::HOST, "127.0.0.1:8798")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({"source_work":source,"source_input":input,"points":[point]}).to_string()))
+        .unwrap();
+    let preview = router.clone().oneshot(preview).await.unwrap();
+    assert_eq!(preview.status(), StatusCode::OK);
+    assert_eq!(preview.headers()[header::CONTENT_TYPE], "image/png");
+    let preview = to_bytes(preview.into_body(), usize::MAX).await.unwrap();
+    let mask = image::load_from_memory(&preview).unwrap().into_luma8();
+    assert_eq!(mask.dimensions(), (4, 2));
+    assert_eq!(mask.as_raw(), &[0, 255, 0, 0, 0, 0, 0, 0]);
+    let empty_preview = Request::builder()
+        .method(Method::POST)
+        .uri("/vision/preview")
+        .header(header::HOST, "127.0.0.1:8798")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({"source_input":input,"points":[positive]}).to_string()))
+        .unwrap();
+    let empty = router.clone().oneshot(empty_preview).await.unwrap();
+    assert_eq!(empty.status(), StatusCode::NO_CONTENT);
+    assert_eq!(input_count(), before_preview);
     let (status, by_input) = request(&router, Method::POST, "/vision/select", json!({"source_work":"","source_input":input,"points":[point]})).await;
     assert_eq!(status, StatusCode::OK, "{by_input}");
     assert_eq!(by_input["width"], 4);
@@ -151,7 +190,7 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
     })).await;
     assert_eq!(status, StatusCode::OK);
     let tools = listed["result"]["tools"].as_array().unwrap();
-    for (name, read_only) in [("vision_status", true), ("vision_select", false), ("vision_text", false), ("vision_background", false), ("vision_depth", false)] {
+    for (name, read_only) in [("vision_status", true), ("vision_device", false), ("vision_preview", true), ("vision_select", false), ("vision_text", false), ("vision_background", false), ("vision_depth", false)] {
         let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
         assert_eq!(tool["annotations"]["readOnlyHint"], read_only);
         if matches!(name, "vision_text" | "vision_background") {

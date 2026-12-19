@@ -120,7 +120,7 @@ export type CapableStep = "refine" | "extend";
 export function capableModelsFor(models: ModelCard[], step: CapableStep): ModelCard[] {
   return models.filter((card) => {
     if (card.place !== "local" || card.unavailable || card.caps.required_reference) return false;
-    if (step === "refine") return card.caps.refine && (card.caps.max_refine_strength ?? 1) > 0;
+    if (step === "refine") return card.caps.refine && !card.caps.required_mask && (card.caps.max_refine_strength ?? 1) > 0;
     return modelCan(card, "extend");
   });
 }

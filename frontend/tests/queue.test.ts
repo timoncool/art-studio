@@ -76,6 +76,14 @@ describe("the rows of the queue", () => {
 });
 
 describe("the counter", () => {
+  it("only enables unconfirmed clearing for fully successful tasks", () => {
+    const rows = rowsOf([
+      task("fail", "failed", [unit(0, "done"), unit(1, "error")]),
+      task("cancel", "cancelled", [unit(0, "cancelled")]),
+    ]);
+    expect(countsOf(rows)).toMatchObject({ finished: 0, errors: 2, clearable: 2 });
+  });
+
   it("counts the tasks made and waiting, and the ones that need a decision apart", () => {
     const counts = countsOf(rowsOf([
       task("r", "running", [unit(0, "running")]), waiting("a", [1]), waiting("b", [2]),
@@ -883,8 +891,23 @@ describe("the orders of the window", () => {
         useQueue.setState({ panelOpen: false, editingDuplicate: null, duplicateDrafts: new Map() });
         useStore.setState({ section: "queue" });
       };
-      return { act, fetch, lookup, row, button, opener, form, field, edit, confirm, show, clearFinished, dispose };
+      return { host, act, fetch, lookup, row, button, opener, form, field, edit, confirm, show, clearFinished, dispose };
     }
+
+    it.each([["Clear history", "clearAll"], ["Clear errors", "clearErrors"]] as const)(
+      "asks before %s can erase resumable work", async (label, kind) => {
+        const ui = await mount([task("paused", "interrupted", [unit(0, "interrupted")])]);
+        try {
+          const action = [...ui.host.querySelectorAll<HTMLButtonElement>(".qu-head button")].find(b => b.textContent === label)!;
+          await ui.act(async () => action.click());
+          expect(useQueue.getState().confirm).toEqual({ kind });
+          expect(ui.fetch).not.toHaveBeenCalled();
+        } finally {
+          useQueue.getState().ask(null);
+          ui.dispose();
+        }
+      },
+    );
 
     const cases = (["done", "failed"] as const).flatMap((status) => [
       { status, operation: "fill" as const, boundary: undefined },
@@ -1163,7 +1186,7 @@ describe("the orders of the window", () => {
         expect(ui.fetch.mock.calls[1][0]).toMatch(/\/tasks\/copy%2Funseen$/);
         expect(ui.fetch.mock.calls[1][1]?.method ?? "GET").toBe("GET");
         expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(true);
-        if (removeSource) await ui.clearFinished([other]);
+        if (removeSource) await ui.show([other]);
         expect(useQueue.getState().duplicateDrafts.has(fill.id)).toBe(!removeSource);
 
         ui.act(() => ui.opener(other.id).click());

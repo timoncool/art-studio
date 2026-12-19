@@ -37,3 +37,9 @@
 .cv-transform-handle.ne { inset-block-start: -7px; inset-inline-end: -7px; cursor: nesw-resize; }
 .cv-transform-handle.sw { inset-block-end: -7px; inset-inline-start: -7px; cursor: nesw-resize; }
 .cv-transform-handle.se { inset-block-end: -7px; inset-inline-end: -7px; cursor: nwse-resize; }
+
+.cv-transform-handle::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}

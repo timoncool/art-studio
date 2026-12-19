@@ -16,7 +16,7 @@ import { isAdvancedUpscaleRecipe, restoreUpscaleRecipe } from "../upscale/upscal
 import { endedBetween, livingUndo, paceWorks, placeFor, problemOf, rowsOf, startOfDay, statusesOf, UNDO_MS, type Live, type Paces, type QueueProblem, type QueueRow, type Slot, type Undo } from "./queueLogic";
 
 /** What waits for the person's yes; a stop is asked about only when it cancels pictures that wait, since a cancelled task cannot be put back. */
-export type Confirm = { kind: "discard"; id: string } | { kind: "stopAll" } | { kind: "stop"; id: string; when: "now" | "after_current" };
+export type Confirm = { kind: "discard"; id: string } | { kind: "stopAll" } | { kind: "clearAll" } | { kind: "clearErrors" } | { kind: "stop"; id: string; when: "now" | "after_current" };
 
 const FORM_FAILS = { model: "queue.noModel", source: "queue.noSource", mode: "queue.noMode", operation: "queue.noForm" } as const;
 

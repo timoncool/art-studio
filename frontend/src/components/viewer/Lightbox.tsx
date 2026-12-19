@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutE
 import { createPortal } from "react-dom";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Columns2, Copy, Expand, Film, Maximize, Maximize2, Minimize, PanelRight, Pause, Play, Repeat2, Sparkles, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns2, Copy, Expand, Film, Maximize, Maximize2, Minimize, PanelRight, Pause, Play, Repeat2, Pencil, Sparkles, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from "react-zoom-pan-pinch";
 import { art, type Work } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
@@ -41,8 +41,8 @@ const PAGE_PIXELS = 800;
 
 type PictureBoxes = { boxes?: { label: string; score: number; x: number; y: number; w: number; h: number }[]; space?: { width: number; height: number } };
 
-function Picture({ item, setScale, ref, detector, editing = false }: {
-  item: LightboxItem; setScale: Dispatch<SetStateAction<PictureScale>>; ref: Ref<PictureApi>; detector?: PictureBoxes; editing?: boolean;
+function Picture({ item, setScale, ref, detector }: {
+  item: LightboxItem; setScale: Dispatch<SetStateAction<PictureScale>>; ref: Ref<PictureApi>; detector?: PictureBoxes;
 }) {
   const { t } = useTranslation();
   const area = useRef<HTMLDivElement>(null);
@@ -123,7 +123,6 @@ function Picture({ item, setScale, ref, detector, editing = false }: {
     const el = area.current;
     if (!el) return;
     const onWheel = (event: WheelEvent) => {
-      if (editing) return;
       const v = view();
       if (!v) return;
       event.preventDefault();
@@ -176,7 +175,6 @@ function Picture({ item, setScale, ref, detector, editing = false }: {
       ref={area}
       className={`lx-area${zoomed ? " zoomed" : ""}`}
       onDoubleClick={(event) => {
-        if (editing) return;
         const rect = event.currentTarget.getBoundingClientRect();
         toggle(event.clientX - rect.left, event.clientY - rect.top);
       }}
@@ -193,7 +191,7 @@ function Picture({ item, setScale, ref, detector, editing = false }: {
           centerZoomedOut
           wheel={{ disabled: true }}
           doubleClick={{ disabled: true }}
-          panning={{ disabled: !zoomed || editing, velocityDisabled: true }}
+          panning={{ disabled: !zoomed, velocityDisabled: true }}
           velocityAnimation={{ disabled: true }}
           zoomAnimation={{ size: 0 }}
           autoAlignment={{ animationTime: 0 }}
@@ -235,7 +233,8 @@ function Picture({ item, setScale, ref, detector, editing = false }: {
   );
 }
 
-function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current: string; onPick: (id: string) => void }) {  const { t } = useTranslation();
+function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current: string; onPick: (id: string) => void }) {
+  const { t } = useTranslation();
   const on = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     on.current?.scrollIntoView({ inline: "center", block: "nearest" });
@@ -268,6 +267,7 @@ function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current:
 /** The next steps a place offers on a picture; a step the place cannot run is absent and shows its reason. */
 export type ViewerSteps = {
   /** Runs the step; the key of the reason when it cannot, with the viewer left open. */
+  edit?: (id: string) => void;
   upscale?: (item: LightboxItem) => ParseKeys | null;
   /** The reason the step cannot run on this picture now, null when it can; the button and the command show it. */
   upscaleWhy?: (item: LightboxItem) => ParseKeys | null;
@@ -616,6 +616,10 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           )}
           {local && (
             <div className="lx-steps" role="toolbar" aria-label={t("viewer.steps.title")}>
+              {steps?.edit && <button type="button" className="lx-step" aria-label={t("queue.showCanvas")}
+                title={t("queue.showCanvas")} onClick={() => steps.edit?.(item.id)}>
+                <Pencil size={16} aria-hidden="true" /><span>{t("queue.showCanvas")}</span>
+              </button>}
               {steps && <>
                 <button type="button" className="lx-step" aria-label={t("create.upscale")} aria-disabled={!steps.upscale || !!upscaleWhy} title={upscaleWhy ? t(upscaleWhy) : steps.upscale ? withKey(t("create.upscale"), "viewer-upscale") : t("viewer.steps.openInCreate")} onClick={upscale}><Maximize2 size={16} /><span>{t("create.upscale")}</span></button>
                 <button type="button" className="lx-step" aria-label={t("viewer.steps.asReference")} aria-disabled="true" title={t("viewer.steps.referenceSoon")} onClick={refuse(t("viewer.steps.referenceSoon"))}><ImageIcon size={16} /><span>{t("viewer.steps.asReference")}</span></button>
@@ -641,7 +645,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
             </div>
           )}
           {(steps?.replayUpscale || announcement) && <p className={announcement ? "lx-say" : "sr-only"} role="status">{announcement}</p>}
-          {<div className="lx-toolbar">
+          <div className="lx-toolbar">
             {!item.remote && <LocalEscapeScope.Provider value={root}>
               <WorkCopy key={`copy-${item.id}`} id={item.id} />
               <WorkDownload key={item.id} id={item.id} task={item.group} />
@@ -662,13 +666,13 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
             <button ref={parametersButton} type="button" className="lx-btn" title={withKey(t("viewer.parameters"), "viewer-panel")} aria-label={t("viewer.parameters")} aria-pressed={panel} onClick={() => setPanel(!panel)}><PanelRight size={18} /></button>
             <button type="button" className="lx-btn" title={withKey(full ? t("viewer.exitFullscreen") : t("viewer.fullscreen"), "fullscreen")} aria-label={full ? t("viewer.exitFullscreen") : t("viewer.fullscreen")} aria-pressed={full} onClick={toggleFull}>{full ? <Minimize size={18} /> : <Maximize size={18} />}</button>
             <button type="button" className="lx-btn" title={t("a11y.close")} aria-label={t("a11y.close")} onClick={onClose}><X size={18} /></button>
-          </div>}
+          </div>
           {prev !== null && <button type="button" className="lx-nav lx-prev" title={withKey(t("viewer.previous"), "viewer-prev")} aria-label={t("viewer.previous")} onClick={() => go(prev)}><ChevronLeft size={26} /></button>}
           {next !== null && <button type="button" className="lx-nav lx-next" title={withKey(t("viewer.next"), "viewer-next")} aria-label={t("viewer.next")} onClick={() => go(next)}><ChevronRight size={26} /></button>}
         </div>
         {strip && items.length > 1 && <Filmstrip items={items} current={item.id} onPick={selectFrame} />}
       </div>
-      {panel && <Details key={item.id} item={item} compared={compared} info={info} variant={variant} actions={actions}
+      {panel && <Details onClose={onClose} key={item.id} item={item} compared={compared} info={info} variant={variant} actions={actions}
         dockHandle={narrow ? undefined : {
           onDock: setDock,
           onDrop: (startX, endX) => {

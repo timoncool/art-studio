@@ -58,7 +58,9 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const [height, setHeight] = useState(savedScale?.kind === "size" ? String(savedScale.height) : "");
   const [selectedModel, setSelectedModel] = useState(saved?.model ?? initialModel ?? "");
   const [upscaler, setUpscaler] = useState(saved?.upscaler ?? "");
-  const [upscalers, setUpscalers] = useState<Asset[]>([]);
+  const [assets, setAssets] = useState<Asset[] | null>();
+  const [assetAttempt, setAssetAttempt] = useState(0);
+  const upscalers = assets ?? [];
   const [strength, setStrength] = useState(saved?.strength ?? 0.35);
   const [prompt, setPrompt] = useState("");
   const [tile, setTile] = useState(String(saved?.tile ?? 512));
@@ -67,9 +69,9 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
 
   useEffect(() => {
     let current = true;
-    void art.assets({ kind: "upscaler" }).then((list) => { if (current) setUpscalers(list); }, () => { if (current) setUpscalers([]); });
+    void art.assets({ kind: "upscaler" }).then((list) => { if (current) setAssets(list.filter((asset) => !/\.onnx$/i.test(asset.file))); }, () => { if (current) setAssets(null); });
     return () => { current = false; };
-  }, []);
+  }, [assetAttempt]);
 
   useEffect(() => {
     let current = true;
@@ -117,7 +119,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const exceedsCurrentStrength = matchingRestore && (mode === "detail" || mode === "huge") && card && strength > maxStrength;
   const missingSavedModel = Boolean(matchingRestore && (mode === "detail" || mode === "huge") && selectedModel && !card);
   const chosenUpscaler = upscalers.find(({ id }) => id === upscaler);
-  const missingSavedUpscaler = Boolean(matchingRestore && mode === "upscaler" && upscaler && !chosenUpscaler);
+  const missingSavedUpscaler = Boolean(assets && matchingRestore && mode === "upscaler" && upscaler && !chosenUpscaler);
   const draftScale: UpscaleDraft["scale"] | undefined =
     scale === "source_size" ? (sourceSize && { kind: "source_size", width: sourceSize.width, height: sourceSize.height })
       : scale === "width" ? { kind: "width", width: numberOf(width) }
@@ -262,7 +264,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
               <div className="upscale-pair">
                 <label>
                   {t("upscale.upscaler")}
-                  <select className="cr-input" value={chosenUpscaler?.id ?? (missingSavedUpscaler ? upscaler : "")}
+                  <select className="cr-input" disabled={!upscalers.length} value={chosenUpscaler?.id ?? (missingSavedUpscaler ? upscaler : "")}
                     onChange={(event) => setUpscaler(event.target.value)}>
                     <option value="">{t("upscale.chooseUpscaler")}</option>
                     {missingSavedUpscaler && <option value={upscaler} disabled>{t("upscale.restoreMissingUpscaler", { upscaler })}</option>}
@@ -270,7 +272,15 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
                   </select>
                 </label>
                 <div className="upscale-ahead">
-                  {upscalers.length === 0 && <span className="upscale-note">{t("upscale.noUpscalers")}</span>}
+                  {assets === undefined && <span role="status" className="upscale-note">{t("upscale.loading")}</span>}
+                  {assets === null && <>
+                    <span role="alert">{t("upscale.assetsFailed")}</span>
+                    <button type="button" className="cr-chip" onClick={() => {
+                      setAssets(undefined);
+                      setAssetAttempt((n) => n + 1);
+                    }}>{t("create.prompt.retry")}</button>
+                  </>}
+                  {assets?.length === 0 && <span className="upscale-note">{t("upscale.noUpscalers")}</span>}
                   <button type="button" className="cr-chip" onClick={openCatalogue}>{t("upscale.openOpenmodeldb")}</button>
                 </div>
               </div>
@@ -310,7 +320,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
             )}
           </div>
         )}
-        {plan && "error" in plan && !mismatchedReference &&
+        {plan && "error" in plan && !mismatchedReference && !(plan.error === "upscaler" && !assets) &&
           <p role="status" className="upscale-feedback">{t(`upscale.error.${plan.error}`)}</p>}
         {exceedsCurrentStrength && <p role="status" className="upscale-feedback">
           {t("upscale.restoreStrength", { limit: format.format(maxStrength) })}

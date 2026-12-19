@@ -46,7 +46,16 @@ pub fn ensure_library_path(repo_root: &Path) {
 /// Puts the folders of downloaded programs and libraries into the process PATH, so they are found without a
 /// restart after a download. Called once at start; a folder already there is not added again.
 pub fn augment_path_for_tools(repo_root: &Path) {
-    let dirs = vec![models_root(repo_root).join("cuda-runtime")];
+    let models = models_root(repo_root);
+    let mut dirs = vec![models.join("cuda-runtime")];
+    if cfg!(windows) {
+        dirs.insert(0, models.join("cuda13-runtime"));
+        if let Some(runtime) = std::env::var_os("ORT_DYLIB_PATH").map(PathBuf::from) {
+            if let Some(lib) = runtime.parent().filter(|lib| lib.join("onnxruntime_providers_cuda.dll").is_file()) {
+                dirs.insert(0, lib.to_path_buf());
+            }
+        }
+    }
     let sep = if cfg!(windows) { ";" } else { ":" };
     let cur = std::env::var("PATH").unwrap_or_default();
     let mut prefix = String::new();

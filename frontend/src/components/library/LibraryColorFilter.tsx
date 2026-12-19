@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SearchState } from "../create/search/worksQuery";
 import { useLibrarySearch } from "./librarySearch";
@@ -36,25 +37,47 @@ function matchesTheme(hex: string, theme: Theme): boolean {
 export function LibraryColorFilter({ value, onChange, inline = false }: {
   value: Color; onChange: (value: Color) => void; inline?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const palette = useLibrarySearch((state) => state.facets?.palette) ?? EMPTY_PALETTE;
-  const [hex, setHex] = useState(value?.hex ?? palette[0]?.hex ?? "#8070cc");
+  const [draft, setDraft] = useState<string | null>(null);
+  const hex = draft ?? value?.hex ?? palette[0]?.hex ?? "";
   const [distance, setDistance] = useState(value?.distance ?? 48);
   const [theme, setTheme] = useState<Theme>("all");
   const external = value ? `${value.hex}:${value.distance}` : "";
   const [synced, setSynced] = useState(external);
   if (external !== synced) {
     setSynced(external);
-    if (value) { setHex(value.hex); setDistance(value.distance); }
+    setDraft(null);
+    setDistance(value?.distance ?? 48);
   }
   const valid = /^#[0-9a-f]{6}$/i.test(hex);
-  const shown = palette.filter((swatch) => matchesTheme(swatch.hex, theme));
+  const shown = useMemo(() => palette.filter((swatch) => matchesTheme(swatch.hex, theme)), [palette, theme]);
   const commit = (nextHex: string, nextDistance = distance) => {
-    if (/^#[0-9a-f]{6}$/i.test(nextHex)) onChange({ hex: nextHex.toLowerCase(), distance: nextDistance });
+    if (!/^#[0-9a-f]{6}$/i.test(nextHex)) return;
+    const normalized = nextHex.toLowerCase();
+    if (normalized === value?.hex.toLowerCase() && nextDistance === value.distance) return;
+    onChange({ hex: normalized, distance: nextDistance });
   };
-  return <details className={inline ? "lb-filter-color" : "lb-popover"}>
+  const swatches = (
+    <div className="lb-color-swatches" role="group" aria-label={t("library.color.palette")}>
+      {shown.map((swatch) => {
+        const selected = value?.hex.toLowerCase() === swatch.hex.toLowerCase();
+        return <button key={swatch.hex} type="button" className="lb-color-swatch"
+          style={{ backgroundColor: swatch.hex }} aria-pressed={selected}
+          aria-label={t("library.color.swatch", { hex: swatch.hex, count: swatch.count })}
+          title={`${swatch.hex} · ${swatch.count.toLocaleString(i18n.language)}`}
+          onClick={() => {
+            setDraft(null);
+            if (selected) onChange(undefined);
+            else commit(swatch.hex);
+          }} />;
+      })}
+    </div>
+  );
+  const controls = <details className={inline ? "lb-filter-color" : "lb-popover"}
+    onToggle={(event) => { if (inline && !event.currentTarget.open) setTheme("all"); }}>
     <summary>{value && <span className="inline-block size-3 rounded-full" style={{ backgroundColor: value.hex }} />}
-      {value?.hex ?? t("studioTools.color")}</summary>
+      {value?.hex ?? t("studioTools.color")}<ChevronDown size={14} aria-hidden="true" /></summary>
     <div className={inline ? "lb-gallery-fields" : "lb-gallery-fields lb-popover-panel"}>
       {palette.length > 0 ? <>
         <div className="lb-color-themes" role="group" aria-label={t("library.color.themes")}>
@@ -63,33 +86,31 @@ export function LibraryColorFilter({ value, onChange, inline = false }: {
             {t(`library.color.${entry}`)}
           </button>)}
         </div>
-        <div className="lb-color-swatches" role="group" aria-label={t("library.color.palette")}>
-          {shown.map((swatch) => <button key={swatch.hex} type="button" className="lb-color-swatch"
-            style={{ backgroundColor: swatch.hex }}
-            aria-pressed={value?.hex.toLowerCase() === swatch.hex.toLowerCase()}
-            aria-label={t("library.color.swatch", { hex: swatch.hex, count: swatch.count })}
-            title={`${swatch.hex} · ${swatch.count}`}
-            onClick={() => {
-              setHex(swatch.hex);
-              onChange({ hex: swatch.hex.toLowerCase(), distance });
-            }} />)}
-        </div>
+        {!inline && swatches}
         {shown.length === 0 && <p className="cr-note">{t("library.color.none")}</p>}
       </> : <p className="cr-note">{t("library.color.empty")}</p>}
       <label>{t("studioTools.hex")}
-        <input className="cr-input" value={hex} maxLength={7} aria-invalid={!valid}
-          style={{ minHeight: 36 }} onChange={(event) => setHex(event.currentTarget.value)}
+        <input className="cr-input" value={hex} maxLength={7} aria-invalid={draft !== null && !valid}
+          style={{ minHeight: 36 }} onChange={(event) => setDraft(event.currentTarget.value)}
           onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-          onBlur={() => commit(hex)} />
+          onBlur={() => { if (draft !== null) commit(hex); }} />
       </label>
       <label>{t("studioTools.distance")} · {distance}
-        <input type="range" min={0} max={100} value={distance}
+        <input type="range" disabled={!valid} min={0} max={100} value={distance}
           onChange={(event) => setDistance(event.currentTarget.valueAsNumber)}
           onPointerUp={(event) => commit(hex, event.currentTarget.valueAsNumber)}
-          onKeyUp={(event) => commit(hex, event.currentTarget.valueAsNumber)}
-          onBlur={(event) => commit(hex, event.currentTarget.valueAsNumber)} />
+          onKeyUp={(event) => {
+            if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(event.key)) {
+              commit(hex, event.currentTarget.valueAsNumber);
+            }
+          }} />
       </label>
       {value && <button type="button" className="cr-chip" onClick={() => onChange(undefined)}>{t("studioTools.clear")}</button>}
     </div>
   </details>;
+  if (!inline) return controls;
+  return <div className="lb-color-quick">
+    {controls}
+    {palette.length > 0 && swatches}
+  </div>;
 }

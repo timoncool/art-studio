@@ -70,8 +70,10 @@ pub struct Detection {
     pub labels_version: String,
     pub dim: usize,
     pub embedding: Vec<f32>,
-    pub nsfw: NsfwLevels,
-    pub signals: Signals,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nsfw: Option<NsfwLevels>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signals: Option<Signals>,
     pub categories: Vec<CategoryScore>,
     pub tags: Vec<TagHit>,
     pub boxes: Vec<BoxHit>,
@@ -187,6 +189,11 @@ pub(crate) fn open_session(bytes: &[u8]) -> Result<Session, DetectorError> {
         .map_err(|_| DetectorError::Failed("onnx graph".into()))
 }
 
+fn needs_image_embedding(preset: &Preset) -> bool {
+    let checks = &preset.checks;
+    checks.embedding || checks.signals || checks.categories || checks.tags || !preset.label_sets.is_empty()
+}
+
 impl Detector {
     /// Opens the models and labels from `dir`: `mobileclip2_s2_vision.onnx`,
     /// `freepik_nsfw_int8.onnx`, `labels.json`.
@@ -240,22 +247,22 @@ impl Detector {
     pub fn detect_with_presets(&self, rgb: &[u8], width: u32, height: u32, presets: &[Preset]) -> Result<Vec<Detection>, DetectorError> {
         let image = image::RgbImage::from_raw(width, height, rgb.to_vec())
             .ok_or_else(|| DetectorError::Failed("image layout".into()))?;
-        let embedding = self.encode(&image)?;
+        let embedding = if presets.iter().any(needs_image_embedding) {
+            self.encode(&image)?
+        } else {
+            Vec::new()
+        };
         let probs = if presets.iter().any(|preset| preset.checks.levels) { Some(self.freepik(&image)?) } else { None };
         let boxes = if presets.iter().any(|preset| preset.checks.boxes) { Some(self.boxes(&image)?) } else { None };
         let quality = if presets.iter().any(|preset| preset.checks.quality) { self.quality(&image)? } else { None };
         let mut out = Vec::with_capacity(presets.len());
         for preset in presets {
-            let selected = probs.unwrap_or([0.0; 4]);
-            let signals = if preset.checks.signals { self.labels.signals(&embedding) } else {
-                Signals {
-                    child: f32::NEG_INFINITY,
-                    person_animal: f32::NEG_INFINITY,
-                    zoo: f32::NEG_INFINITY,
-                    levels: LevelSignals { nsfw: 0.0, nudity: 0.0, explicit: 0.0 },
-                }
-            };
+            let nsfw = probs.filter(|_| preset.checks.levels).map(|[safe, light, medium, explicit]| {
+                NsfwLevels { safe, light, medium, explicit }
+            });
+            let signals = preset.checks.signals.then(|| self.labels.signals(&embedding));
             let categories = if preset.checks.categories { self.labels.categories(&embedding) } else { Vec::new() };
+            // The tags flag governs the built-in vocabulary, not custom label sets.
             let mut tags = if preset.label_sets.is_empty() {
                 Vec::new()
             } else {
@@ -265,14 +272,14 @@ impl Detector {
                 tags.extend(self.labels.tags(&embedding, preset.site.as_deref(), preset.tag_threshold_scale));
             }
             tags.truncate(preset.limits.max_tags);
-            let mut chosen_boxes = boxes.clone().unwrap_or_default();
-            chosen_boxes.truncate(preset.limits.max_boxes);
+            let chosen_boxes = boxes.as_deref().filter(|_| preset.checks.boxes)
+                .unwrap_or_default().iter().take(preset.limits.max_boxes).cloned().collect();
             out.push(Detection {
                 model_version: "2026.11.1".into(),
                 labels_version: self.labels.version.clone(),
                 dim: self.labels.dim,
                 embedding: if preset.checks.embedding { embedding.clone() } else { Vec::new() },
-                nsfw: NsfwLevels { safe: selected[0], light: selected[1], medium: selected[2], explicit: selected[3] },
+                nsfw,
                 signals,
                 categories,
                 tags,
@@ -455,6 +462,18 @@ fn to_chw(rgb: &[u8], size: u32, mean: f32, std: f32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quality_and_box_only_skip_s2_but_custom_labels_need_it() {
+        let mut preset = Preset::builtin_library();
+        preset.checks.tags = false;
+        preset.checks.signals = false;
+        preset.checks.categories = false;
+        preset.checks.embedding = false;
+        assert!(!needs_image_embedding(&preset));
+        preset.label_sets = builtin("builtin-style").unwrap().label_sets;
+        assert!(needs_image_embedding(&preset));
+    }
 
     #[test]
     fn chw_normalization_matches_package() {

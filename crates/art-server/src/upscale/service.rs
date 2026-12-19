@@ -233,10 +233,7 @@ impl RequestKind {
                 ))
             }
         }
-        if matches!(asked.mode, Mode::Huge) && (asked.tile.is_none() || asked.overlap.is_none()) {
-            return Err(invalid("work_id: exact saved tile and overlap"));
-        }
-        if matches!(asked.mode, Mode::Upscaler) && asked.tile.is_some() != asked.overlap.is_some() {
+        if matches!(asked.mode, Mode::Huge | Mode::Upscaler) && (asked.tile.is_none() || asked.overlap.is_none()) {
             return Err(invalid("work_id: exact saved tile and overlap"));
         }
         if let Some(recipe) = &record.tile_recipe {
@@ -1041,7 +1038,10 @@ fn add_timings(total: &mut Timings, pass: Timings) {
 
 fn resize_rgba(source: RgbaImage, size: Size) -> RgbaImage {
     let filter = imageops::FilterType::Lanczos3;
-    if source.dimensions() == size || source.pixels().all(|pixel| pixel[3] == 255) {
+    if source.dimensions() == size {
+        return source;
+    }
+    if source.pixels().all(|pixel| pixel[3] == 255) {
         return imageops::resize(&source, size.0, size.1, filter);
     }
     let premultiplied = image::ImageBuffer::from_fn(source.width(), source.height(), |x, y| {
@@ -1124,6 +1124,9 @@ fn upscaler_asset(deps: &Deps, asked: &Enlargement) -> Result<(Asset, PathBuf), 
         return Err(invalid(format!("upscaler_asset: {} is not an installed upscaler", asset.id)).into());
     }
     let path = deps.assets.file(&asset);
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("onnx")) {
+        return Err(UpscaleError::new("upscale_method_unavailable", format!("upscaler_asset: {} (ONNX)", asset.id)).into());
+    }
     Ok((asset, path))
 }
 
@@ -1154,6 +1157,23 @@ fn refine_source(canvas: &RgbaImage, crop: Tile, native: Size) -> Pixels {
         image::Rgb([pixel[0], pixel[1], pixel[2]])
     });
     Pixels { width: native.0, height: native.1, channels: 3, data: pixels.into_raw() }
+}
+
+/// Keep the output sampling grid anchored to the full picture. A source
+/// crop rounds outwards, so its extra edge pixels must be trimmed, not
+/// squeezed back into the tile (which moves details inside overlaps).
+fn fit_upscale_tile(image: RgbaImage, tile: Tile, crop: Tile, source: Size, target: Size) -> RgbaImage {
+    let project = |p: u32, from: u32, to: u32| ((u64::from(p) * u64::from(to) + u64::from(from / 2)) / u64::from(from)) as u32;
+    let left = project(crop.x, source.0, target.0);
+    let top = project(crop.y, source.1, target.1);
+    let width = project(crop.x + crop.w, source.0, target.0) - left;
+    let height = project(crop.y + crop.h, source.1, target.1) - top;
+    let scaled = resize_rgba(image, (width, height));
+    if (width, height) == (tile.w, tile.h) {
+        scaled
+    } else {
+        imageops::crop_imm(&scaled, tile.x - left, tile.y - top, tile.w, tile.h).to_image()
+    }
 }
 
 fn enlarge_upscaler(
@@ -1228,14 +1248,18 @@ fn enlarge_upscaler(
                 format!("upscaler returned {}x{} {} channels, expected {}x{} RGB", ow, oh, output.image.channels, crop.width() * factor, crop.height() * factor),
             ).into());
         }
-        let alpha = imageops::resize(&crop, ow, oh, imageops::FilterType::Lanczos3);
+        let alpha = crop.pixels().any(|pixel| pixel[3] != 255).then(|| {
+            let channel = image::GrayImage::from_fn(crop.width(), crop.height(), |x, y| image::Luma([crop.get_pixel(x, y)[3]]));
+            imageops::resize(&channel, ow, oh, imageops::FilterType::Lanczos3).into_raw()
+        });
         let mut rgba = Vec::with_capacity(ow as usize * oh as usize * 4);
-        for (index, pixel) in alpha.pixels().enumerate() {
-            rgba.extend_from_slice(&output.image.data[index * 3..index * 3 + 3]);
-            rgba.push(pixel[3]);
+        for (index, pixel) in output.image.data.chunks_exact(3).enumerate() {
+            rgba.extend_from_slice(pixel);
+            rgba.push(alpha.as_ref().map_or(255, |values| values[index]));
         }
         let bigger = RgbaImage::from_raw(ow, oh, rgba).ok_or_else(|| failed("upscaler"))?;
-        let sized = resize_rgba(bigger, (tile.w, tile.h));
+        let bounds = Tile { x: sx0, y: sy0, w: sx1 - sx0, h: sy1 - sy0 };
+        let sized = fit_upscale_tile(bigger, *tile, bounds, (sw, sh), size);
         outputs.push((*tile, Pixels { width: tile.w, height: tile.h, channels: 4, data: sized.into_raw() }));
         add_timings(&mut timings, output.timings);
         let pass = Origin {
