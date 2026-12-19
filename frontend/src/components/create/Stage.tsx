@@ -1,7 +1,7 @@
 import BatchPreview from "./BatchPreview";
 import { thumbLayout } from "./thumbLayout";
 import LiveFrame from "./LiveFrame";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { api, SELECTION_CHANGED } from "../../lib/api";
 import { useTranslation } from "react-i18next";
 import { Maximize, Star, ArchiveX, Undo2, Download, Check, Image as ImageIcon, ImagePlus, TriangleAlert } from "lucide-react";
@@ -435,7 +435,7 @@ function Thumbs({ task, active, ratio }: { task: TaskView; active: number | null
   );
 }
 
-export default function Stage({ task, unit }: { task: TaskView | null; unit: UnitView | null }) {
+export default function Stage({ task, unit, overlay }: { task: TaskView | null; unit: UnitView | null; overlay?: ReactNode }) {
   const start = startOnStage(useCreate((s) => (s.mode === "refine" ? s.start : null)), unit);
   const replacement = useCreate((s) => replacementOf(s, unit));
   const thumbTask = replacement?.operation === "create" && replacement.units.length > 1 ? replacement : task;
@@ -453,6 +453,7 @@ export default function Stage({ task, unit }: { task: TaskView | null; unit: Uni
       <div className="cr-stage" style={room}>
         <Hero task={task} unit={unit} previous={previous} />
         {thumbs && <Thumbs key={thumbTask.id} task={thumbTask} ratio={ratio} active={thumbTask.id === task?.id ? unit?.index ?? 0 : null} />}
+        {overlay}
       </div>
     </>
   );

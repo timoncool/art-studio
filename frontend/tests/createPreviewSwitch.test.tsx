@@ -70,25 +70,28 @@ function pressKey(target: Element, init?: KeyboardEventInit) {
   return event.defaultPrevented;
 }
 
-const canvas = () => host.querySelector<HTMLElement>("[data-test-canvas]")!;
-const result = () => host.querySelector(".cr-picture-open img");
+/** The editor docked beside the picture; it is gone whenever the picture is shown on its own. */
+const canvas = () => host.querySelector<HTMLElement>("[data-test-canvas]");
+const picture = () => host.querySelector(".cr-picture-open img");
+const stage = () => host.querySelector(".cr-stage .cr-hero");
+const panel = () => host.querySelector(".cr-edit");
 
-it("previews the selected result and restores the same mounted Canvas on a second Z", () => {
-  const mounted = canvas();
+it("edits on the picture of the stage and puts the editor away to look at the result", () => {
+  const mounted = canvas()!;
   mounted.focus();
-  expect(result()).toBeNull();
+  expect(panel()).not.toBeNull();
+  expect(stage()).not.toBeNull();
+  expect(picture()?.getAttribute("src")).toBe(art.fileUrl(work));
   expect(pressKey(mounted)).toBe(true);
-  expect(canvas()).toBe(mounted);
-  expect(mounted.closest("[hidden]")).not.toBeNull();
-  expect(result()?.getAttribute("src")).toBe(art.fileUrl(work));
-  expect(host.querySelector(".cr-actions")).not.toBeNull();
+  expect(canvas()).toBeNull();
+  expect(panel()).toBeNull();
+  expect(stage()).not.toBeNull();
+  expect(picture()?.getAttribute("src")).toBe(art.fileUrl(work));
   expect(pressKey(document.body, { repeat: true })).toBe(false);
-  expect(result()).not.toBeNull();
+  expect(canvas()).toBeNull();
   expect(pressKey(document.body)).toBe(true);
-  expect(canvas()).toBe(mounted);
-  expect(mounted.closest("[hidden]")).toBeNull();
-  expect(result()).toBeNull();
-  expect(host.querySelector(".cr-actions")).toBeNull();
+  expect(canvas()).not.toBeNull();
+  expect(panel()).not.toBeNull();
   expect(useCanvas.getState().active).toBe(documentKey);
   expect(useCreate.getState()).toMatchObject({ activeTask: task.id, activeUnit: 0 });
 });
@@ -98,62 +101,56 @@ it("leaves Z to a focused text field and does not consume it without a completed
   input.focus();
   expect(document.activeElement).toBe(input);
   expect(pressKey(input)).toBe(false);
-  expect(canvas().closest("[hidden]")).toBeNull();
-  expect(result()).toBeNull();
+  expect(canvas()).not.toBeNull();
 
   act(() => useCreate.setState({ tasks: [{ ...task, units: [{ ...task.units[0], status: "queued", work: null }] }] }));
-  canvas().focus();
-  expect(pressKey(canvas())).toBe(false);
-  expect(canvas().closest("[hidden]")).toBeNull();
-  expect(result()).toBeNull();
+  canvas()!.focus();
+  expect(pressKey(canvas()!)).toBe(false);
+  expect(canvas()).not.toBeNull();
 });
 
 it("resets the preview when the open document or displayed result changes", () => {
-  expect(pressKey(canvas())).toBe(true);
+  expect(pressKey(canvas()!)).toBe(true);
+  expect(canvas()).toBeNull();
   act(() => useCanvas.setState((state) => ({
     tabs: { [documentKey]: { ...state.tabs[documentKey], incarnation: "new-document-instance" } },
   })));
-  expect(result()).toBeNull();
-  expect(canvas().closest("[hidden]")).toBeNull();
+  expect(canvas()).not.toBeNull();
 
-  expect(pressKey(canvas())).toBe(true);
+  expect(pressKey(canvas()!)).toBe(true);
+  expect(canvas()).toBeNull();
   act(() => useCreate.setState({ tasks: [{ ...task, units: [{ ...task.units[0], work: "different-work" }] }] }));
-  expect(result()).toBeNull();
-  expect(canvas().closest("[hidden]")).toBeNull();
-  expect(pressKey(canvas())).toBe(true);
-  expect(result()?.getAttribute("src")).toBe(art.fileUrl("different-work"));
+  expect(canvas()).not.toBeNull();
+  expect(pressKey(canvas()!)).toBe(true);
+  expect(canvas()).toBeNull();
+  expect(picture()?.getAttribute("src")).toBe(art.fileUrl("different-work"));
 });
 
-it("shows the result for a stale Canvas ID unless a document is opening", () => {
-  const mounted = canvas();
+it("shows the picture for a stale document key unless a document is opening", () => {
   act(() => useCanvas.setState({ active: "missing-document", opening: true }));
-  expect(result()).toBeNull();
+  expect(canvas()).toBeNull();
   expect(pressKey(document.body)).toBe(false);
 
   act(() => useCanvas.setState({ opening: false }));
-  expect(result()?.getAttribute("src")).toBe(art.fileUrl(work));
+  expect(picture()?.getAttribute("src")).toBe(art.fileUrl(work));
   expect(pressKey(document.body)).toBe(false);
-  expect(canvas()).toBe(mounted);
+  expect(canvas()).toBeNull();
 });
 
 it("uses the remapped combo and leaves it alone while a menu or dialog is open", () => {
   act(() => restoreKeyOverrides({ "canvas-preview": ["Shift+Y"] }));
   const remapped = { key: "Y", code: "KeyY", shiftKey: true };
-  const mounted = canvas();
-  expect(pressKey(mounted)).toBe(false);
+  expect(pressKey(canvas()!, remapped)).toBe(true);
+  expect(canvas()).toBeNull();
 
   const overlay = host.appendChild(document.createElement("div"));
   overlay.setAttribute("role", "menu");
-  expect(pressKey(mounted, remapped)).toBe(false);
+  expect(pressKey(document.body, remapped)).toBe(false);
   overlay.setAttribute("role", "dialog");
   overlay.setAttribute("aria-modal", "true");
-  expect(pressKey(mounted, remapped)).toBe(false);
+  expect(pressKey(document.body, remapped)).toBe(false);
   overlay.remove();
 
-  expect(result()).toBeNull();
-  expect(pressKey(mounted, remapped)).toBe(true);
-  expect(result()?.getAttribute("src")).toBe(art.fileUrl(work));
   expect(pressKey(document.body, remapped)).toBe(true);
-  expect(result()).toBeNull();
-  expect(canvas()).toBe(mounted);
+  expect(canvas()).not.toBeNull();
 });

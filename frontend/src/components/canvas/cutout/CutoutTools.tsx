@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { Scissors, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -11,7 +11,12 @@ import { cutoutPng, resamplePng } from "./cutoutPixels";
 import "./cutout.css";
 
 const CORNERS: readonly Corner[] = ["nw", "ne", "sw", "se"];
-type Target = { id: string; png: Blob; url: string; start: CanvasBounds; current: CanvasBounds };
+/** `id: null` is a selection that is not a layer yet: the corner drag cuts it out and scales it in one step. */
+type Target = { id: string | null; png: Blob; url: string; start: CanvasBounds; current: CanvasBounds };
+type Drag = {
+  pointer: number; corner: Corner; base: CanvasBounds; id: string | null;
+  png: Promise<Blob> | null; latest: CanvasBounds | null;
+};
 
 export default function CutoutTools({ host, slots }: CanvasAddonProps) {
   const { t } = useTranslation();
@@ -20,10 +25,13 @@ export default function CutoutTools({ host, slots }: CanvasAddonProps) {
   const [target, setTarget] = useState<Target | null>(null);
   const [hidden, setHidden] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ pointer: number; corner: Corner } | null>(null);
+  const drag = useRef<Drag | null>(null);
   const latest = useRef(host);
-  const shown = useRef(target);
-  useLayoutEffect(() => { latest.current = host; shown.current = target; });
+  const shown = useRef<Target | null>(target);
+  const bounds = target?.current ?? host.selection?.bounds ?? null;
+  const hasBounds = bounds !== null;
+  const shownBounds = useRef(bounds);
+  useLayoutEffect(() => { latest.current = host; shown.current = target; shownBounds.current = bounds; });
   useEffect(() => () => { if (target) URL.revokeObjectURL(target.url); }, [target]);
   useEffect(() => {
     host.setBusy(busy);
@@ -37,13 +45,13 @@ export default function CutoutTools({ host, slots }: CanvasAddonProps) {
 
   useLayoutEffect(() => {
     const element = box.current;
-    if (!element || !target) return;
+    if (!element) return;
     let animation = 0;
     const tick = () => {
-      const current = shown.current;
+      const current = shownBounds.current;
       if (!current) return;
-      const start = latest.current.toViewport(current.current);
-      const end = latest.current.toViewport({ x: current.current.x + current.current.width, y: current.current.y + current.current.height });
+      const start = latest.current.toViewport(current);
+      const end = latest.current.toViewport({ x: current.x + current.width, y: current.y + current.height });
       element.style.transform = `translate(${start.x}px, ${start.y}px)`;
       element.style.width = `${end.x - start.x}px`;
       element.style.height = `${end.y - start.y}px`;
@@ -51,7 +59,7 @@ export default function CutoutTools({ host, slots }: CanvasAddonProps) {
     };
     tick();
     return () => cancelAnimationFrame(animation);
-  }, [target]);
+  }, [hasBounds]);
 
   const perform = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -66,15 +74,21 @@ export default function CutoutTools({ host, slots }: CanvasAddonProps) {
     }
   };
 
-  const cutout = () => void perform(async () => {
+  const cutFromSelection = async (base: CanvasBounds) => {
     const { selection, doc, captureComposite } = latest.current;
     if (!selection || !captureComposite) throw canvasError("canvas_mask_bounds");
     const capture = await captureComposite();
-    const { bounds } = selection;
-    const png = await cutoutPng(capture.png, selection.mask, bounds, { width: doc.width, height: doc.height });
+    const png = await cutoutPng(capture.png, selection.mask, base, { width: doc.width, height: doc.height });
     capture.checkCurrent();
-    const id = await latest.current.addLayer({ name: t("canvas.cutout.layerName"), kind: "raster", png, x: bounds.x, y: bounds.y });
-    setTarget({ id, png, url: URL.createObjectURL(png), start: bounds, current: bounds });
+    return png;
+  };
+
+  const cutout = () => void perform(async () => {
+    const base = latest.current.selection?.bounds;
+    if (!base) throw canvasError("canvas_mask_bounds");
+    const png = await cutFromSelection(base);
+    const id = await latest.current.addLayer({ name: t("canvas.cutout.layerName"), kind: "raster", png, x: base.x, y: base.y });
+    setTarget({ id, png, url: URL.createObjectURL(png), start: base, current: base });
     latest.current.setSelection(null);
   });
 
@@ -93,26 +107,61 @@ export default function CutoutTools({ host, slots }: CanvasAddonProps) {
     }
   });
 
+  const point = (event: { clientX: number; clientY: number }): Point => latest.current.toDocument(event.clientX, event.clientY);
   const release = () => {
     drag.current = null;
     const id = hidden;
     setHidden(null);
     if (id) latest.current.setLayerPreview(id, null);
   };
-  const commit = (next: CanvasBounds) => void perform(async () => {
-    const current = shown.current;
-    if (!current) return;
-    if (sameBounds(next, current.start)) { setTarget(null); return; }
-    const png = await resamplePng(current.png, next.width, next.height);
-    await latest.current.patchLayer(current.id, { png, x: next.x, y: next.y });
-    setTarget({ id: current.id, png, url: URL.createObjectURL(png), start: next, current: next });
-  });
-  const begin = async (id: string, size: { width: number; height: number }) => {
-    const blank = drawing(size.width, size.height);
-    latest.current.setLayerPreview(id, await encodePng(blank.canvas));
-    setHidden(id);
+
+  const beginDrag = (event: ReactPointerEvent<HTMLButtonElement>, corner: Corner) => {
+    if (event.button !== 0 || busy || !bounds) return;
+    const base = target ? target.start : bounds;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const started: Drag = { pointer: event.pointerId, corner, base, id: target?.id ?? null, png: target ? Promise.resolve(target.png) : null, latest: null };
+    drag.current = started;
+    if (target) {
+      const blank = drawing(base.width, base.height);
+      void encodePng(blank.canvas).then((png) => {
+        if (drag.current === started && started.id) {
+          latest.current.setLayerPreview(started.id, png);
+          setHidden(started.id);
+        }
+      });
+      return;
+    }
+    started.png = cutFromSelection(base).then((png) => {
+      if (drag.current === started) setTarget({ id: null, png, url: URL.createObjectURL(png), start: base, current: started.latest ?? base });
+      return png;
+    });
   };
-  const point = (event: { clientX: number; clientY: number }): Point => latest.current.toDocument(event.clientX, event.clientY);
+  const moveDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const started = drag.current;
+    if (!started || started.pointer !== event.pointerId) return;
+    started.latest = scaleFromCorner(started.base, started.corner, point(event));
+    const next = started.latest;
+    setTarget((previous) => previous && previous.start === started.base ? { ...previous, current: next } : previous);
+  };
+  const endDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const started = drag.current;
+    if (!started || started.pointer !== event.pointerId) return;
+    const next = scaleFromCorner(started.base, started.corner, point(event));
+    release();
+    void perform(async () => {
+      if (!started.png) return;
+      const source = await started.png;
+      const png = sameBounds(next, started.base) ? source : await resamplePng(source, next.width, next.height);
+      if (started.id === null) {
+        const id = await latest.current.addLayer({ name: t("canvas.cutout.layerName"), kind: "raster", png, x: next.x, y: next.y });
+        setTarget({ id, png, url: URL.createObjectURL(png), start: next, current: next });
+        latest.current.setSelection(null);
+        return;
+      }
+      await latest.current.patchLayer(started.id, { png, x: next.x, y: next.y });
+      setTarget({ id: started.id, png, url: URL.createObjectURL(png), start: next, current: next });
+    });
+  };
 
   return <>
     {createPortal(<div className="cv-cutout-options" data-canvas-tools-ui data-key-area="canvas">
@@ -125,29 +174,13 @@ export default function CutoutTools({ host, slots }: CanvasAddonProps) {
         detail: problem instanceof Error ? problem.message : String(problem),
       })}</span>}
     </div>, slots.options)}
-    {target && createPortal(<div ref={box} className="cv-transform" role="group" aria-label={t("canvas.cutout.transform")}>
-      <img src={target.url} alt="" draggable={false} />
+    {bounds && createPortal(<div ref={box} className="cv-transform" role="group" aria-label={t("canvas.cutout.transform")}>
+      {target && <img src={target.url} alt="" draggable={false} />}
       {CORNERS.map((corner) => <button key={corner} type="button" className={`cv-transform-handle ${corner}`} data-canvas-tools-ui
         aria-label={t("canvas.cutout.scale")} disabled={busy}
-        onPointerDown={(event) => {
-          if (event.button !== 0 || busy) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { pointer: event.pointerId, corner };
-          void begin(target.id, { width: target.start.width, height: target.start.height });
-        }}
-        onPointerMove={(event) => {
-          const current = drag.current;
-          if (!current || current.pointer !== event.pointerId) return;
-          const next = scaleFromCorner(target.start, current.corner, point(event));
-          setTarget((previous) => previous ? { ...previous, current: next } : previous);
-        }}
-        onPointerUp={(event) => {
-          const current = drag.current;
-          if (!current || current.pointer !== event.pointerId) return;
-          const next = scaleFromCorner(target.start, current.corner, point(event));
-          release();
-          commit(next);
-        }}
+        onPointerDown={(event) => beginDrag(event, corner)}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
         onLostPointerCapture={() => { if (drag.current) release(); }} />)}
     </div>, slots.viewport)}
   </>;

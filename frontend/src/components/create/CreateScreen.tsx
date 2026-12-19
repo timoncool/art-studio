@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PanelRightOpen } from "lucide-react";
 import type { WorkSummary } from "../../lib/art";
@@ -14,6 +14,7 @@ import { useGrid } from "./sections/grid/store";
 import FieldMenu from "./sections/grid/FieldMenu";
 import { useStore } from "../../store";
 import CanvasSession from "../canvas/CanvasSession";
+import { useCanvasAnchors } from "../canvas/canvasAnchors";
 import { canOpenCanvas } from "../canvas/canvasApi";
 import { openCanvasWork, useCanvas } from "../canvas/canvasStore";
 import Lightbox from "../viewer/Lightbox";
@@ -51,6 +52,36 @@ const modelsInstalled = () => {
   void useFamilies.getState().load();
   void useCreate.getState().load();
 };
+
+/** The box of the picture on the stage, where the editing surface sits: it follows the picture, it does not replace it. */
+function StageSurface({ bind }: { bind: (element: HTMLElement | null) => void }) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const attach = useCallback((element: HTMLDivElement | null) => {
+    box.current = element;
+    bind(element);
+  }, [bind]);
+  useLayoutEffect(() => {
+    const element = box.current;
+    const stage = element?.parentElement;
+    if (!element || !stage) return;
+    const hero = stage.querySelector<HTMLElement>(".cr-hero");
+    const target = hero ?? stage;
+    const place = () => {
+      const outer = stage.getBoundingClientRect();
+      const inner = target.getBoundingClientRect();
+      element.style.left = `${inner.left - outer.left}px`;
+      element.style.top = `${inner.top - outer.top}px`;
+      element.style.width = `${inner.width}px`;
+      element.style.height = `${inner.height}px`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(stage);
+    if (hero) observer.observe(hero);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={attach} className="cr-edit-surface" />;
+}
 
 const MODE_KEYS = { upscale: "create.keys.upscale", extend: "create.keys.extend", vary: "create.launch.keys.vary", refine: "create.launch.keys.refine" } as const;
 
@@ -186,8 +217,9 @@ export default function CreateScreen() {
   const [preview, setPreview] = useState<string | null>(null);
   if (preview !== null && preview !== previewKey) setPreview(null);
   const showResult = preview !== null && preview === previewKey;
-  const showCanvas = (canvasTab || canvasOpening) && !showResult;
-  const gridOnStage = !showCanvas && gridShown !== null;
+  const editing = !!canvasTab && !showResult && gridShown === null;
+  const gridOnStage = !editing && gridShown !== null;
+  const { anchors, viewportRef, railRef, optionsRef, panelRef, resultsRef } = useCanvasAnchors();
   useLayoutEffect(() => {
     const column = center.current;
     if (!column) return;
@@ -244,6 +276,14 @@ export default function CreateScreen() {
             </button>
           </span>
       <Panel model={model} open={panelOpen} install={install} />
+      {editing && (
+        <aside className="cr-edit" aria-label={t("canvas.title")}>
+          <div className="cr-edit-tools" ref={railRef} />
+          <div className="cr-edit-options" ref={optionsRef} />
+          <div className="cr-edit-panel" ref={panelRef} />
+          <div className="cr-edit-results" ref={resultsRef} />
+        </aside>
+      )}
       <section ref={center} className="cr-center" onDragOver={(event) => {
         if (canDropWork && !event.defaultPrevented && event.dataTransfer.types.includes(WORK_DRAG)) {
           event.preventDefault();
@@ -257,17 +297,15 @@ export default function CreateScreen() {
         <LayoutTabs />
         {loadError && <div className="cr-failure">{loadError}</div>}
         <BatchBar tasks={tasks} order={feedOrder} found={found} />
-        <div hidden={showResult} style={{ display: showResult ? "none" : "contents" }}>
-          <CanvasSession mode="embedded" onExit={() => useCanvas.getState().deactivate()} />
-        </div>
-        {!showCanvas && (gridShown ? <GridStage id={gridShown} /> : (
+        {gridShown ? <GridStage id={gridShown} /> : (
           <>
             <div className="cr-stage-actions">
               <Actions task={task} unit={unit} />
             </div>
-            <Stage task={task} unit={unit} />
+            <Stage task={task} unit={unit} overlay={editing ? <StageSurface bind={viewportRef} /> : null} />
           </>
-        ))}
+        )}
+        {editing && anchors && <CanvasSession anchors={anchors} onDone={() => useCanvas.getState().deactivate()} />}
         <InstallTrouble />
         <Composer model={model} task={task} busy={busy} />
       </section>

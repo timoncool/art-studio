@@ -11,6 +11,7 @@ import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import { openCanvasWork, useCanvasAvailability } from "../canvas/canvasStore";
 import CanvasSession from "../canvas/CanvasSession";
+import { useCanvasAnchors } from "../canvas/canvasAnchors";
 import { currentProjectId, currentProjectVersion } from "../projects/current";
 import { useProjects } from "../projects/projectStore";
 import Compare, { type CompareOption } from "./Compare";
@@ -42,7 +43,9 @@ const PAGE_PIXELS = 800;
 
 type PictureBoxes = { boxes?: { label: string; score: number; x: number; y: number; w: number; h: number }[]; space?: { width: number; height: number } };
 
-function Picture({ item, setScale, ref, detector }: { item: LightboxItem; setScale: Dispatch<SetStateAction<PictureScale>>; ref: Ref<PictureApi>; detector?: PictureBoxes }) {
+function Picture({ item, setScale, ref, detector, editing = false }: {
+  item: LightboxItem; setScale: Dispatch<SetStateAction<PictureScale>>; ref: Ref<PictureApi>; detector?: PictureBoxes; editing?: boolean;
+}) {
   const { t } = useTranslation();
   const area = useRef<HTMLDivElement>(null);
   const zoom = useRef<ReactZoomPanPinchContentRef>(null);
@@ -122,6 +125,7 @@ function Picture({ item, setScale, ref, detector }: { item: LightboxItem; setSca
     const el = area.current;
     if (!el) return;
     const onWheel = (event: WheelEvent) => {
+      if (editing) return;
       const v = view();
       if (!v) return;
       event.preventDefault();
@@ -174,6 +178,7 @@ function Picture({ item, setScale, ref, detector }: { item: LightboxItem; setSca
       ref={area}
       className={`lx-area${zoomed ? " zoomed" : ""}`}
       onDoubleClick={(event) => {
+        if (editing) return;
         const rect = event.currentTarget.getBoundingClientRect();
         toggle(event.clientX - rect.left, event.clientY - rect.top);
       }}
@@ -190,7 +195,7 @@ function Picture({ item, setScale, ref, detector }: { item: LightboxItem; setSca
           centerZoomedOut
           wheel={{ disabled: true }}
           doubleClick={{ disabled: true }}
-          panning={{ disabled: !zoomed, velocityDisabled: true }}
+          panning={{ disabled: !zoomed || editing, velocityDisabled: true }}
           velocityAnimation={{ disabled: true }}
           zoomAnimation={{ size: 0 }}
           autoAlignment={{ animationTime: 0 }}
@@ -232,8 +237,37 @@ function Picture({ item, setScale, ref, detector }: { item: LightboxItem; setSca
   );
 }
 
-function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current: string; onPick: (id: string) => void }) {
-  const { t } = useTranslation();
+/** The box of the picture in the viewer, where the editing surface sits: it follows the picture, it does not replace it. */
+function ViewerSurface({ bind }: { bind: (element: HTMLElement | null) => void }) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const attach = useCallback((element: HTMLDivElement | null) => {
+    box.current = element;
+    bind(element);
+  }, [bind]);
+  useLayoutEffect(() => {
+    const element = box.current;
+    const view = element?.parentElement;
+    if (!element || !view) return;
+    const image = view.querySelector<HTMLElement>(".lx-area img") ?? view.querySelector<HTMLElement>(".lx-area");
+    if (!image) return;
+    const place = () => {
+      const outer = view.getBoundingClientRect();
+      const inner = image.getBoundingClientRect();
+      element.style.left = `${inner.left - outer.left}px`;
+      element.style.top = `${inner.top - outer.top}px`;
+      element.style.width = `${inner.width}px`;
+      element.style.height = `${inner.height}px`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(view);
+    observer.observe(image);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={attach} className="lx-edit-surface" />;
+}
+
+function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current: string; onPick: (id: string) => void }) {  const { t } = useTranslation();
   const on = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     on.current?.scrollIntoView({ inline: "center", block: "nearest" });
@@ -306,6 +340,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   if (control && (!local || control.workId !== currentId || control.projectVersion !== projectVersion)) setControl(null);
   const canEdit = useCanvasAvailability(local);
   const [editing, setEditing] = useState(false);
+  const { anchors, viewportRef, railRef, optionsRef, panelRef, resultsRef } = useCanvasAnchors();
   if (editing && !canEdit) setEditing(false);
   const missing = item === undefined;
   const root = useRef<HTMLDivElement>(null);
@@ -517,6 +552,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const editCanvas = () => {
     if (!item || !local) return;
     if (!canEdit) { setSay(t("canvas.unavailable")); return; }
+    if (editing) { setEditing(false); return; }
     openCanvasWork(item.id);
     setSay(null);
     setEditing(true);
@@ -618,7 +654,20 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
         <div className="lx-stage">
           {editing ? (
             <div className="lx-edit">
-              <CanvasSession mode="embedded" owner="viewer" onExit={() => setEditing(false)} />
+              <aside className="lx-edit-side" aria-label={t("canvas.title")}>
+                <div className="lx-edit-tools" ref={railRef} />
+                <div className="lx-edit-options" ref={optionsRef} />
+                <div className="lx-edit-panel" ref={panelRef} />
+                <div className="lx-edit-results" ref={resultsRef} />
+              </aside>
+              <div className="lx-edit-view">
+                <Picture key={item.id} item={item} setScale={setScale} ref={picture} editing
+                  detector={info.work?.id === item.id ? (() => {
+                    const report = info.work.detector ?? info.work.metrics?.detector;
+                    return report ? { boxes: report.boxes, space: report.box_space } : undefined;
+                  })() : undefined} />
+                <ViewerSurface bind={viewportRef} />
+              </div>
             </div>
           ) : (
             <Picture key={item.id} item={item} setScale={setScale} ref={picture}
@@ -627,13 +676,14 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
                 return report ? { boxes: report.boxes, space: report.box_space } : undefined;
               })() : undefined} />
           )}
+          {editing && anchors && <CanvasSession anchors={anchors} owner="viewer" onDone={() => setEditing(false)} />}
           {!editing && compare && <Compare base={item} other={other} options={options} onOther={setChosen} mode={mode} onMode={setMode} onClose={() => setCompare(false)} />}
           {holding && (
             <div className="lx-original">
               {parentId ? <img src={art.fileUrl(parentId)} alt={t("viewer.original")} draggable={false} onError={() => setSay(t("viewer.originalFailed"))} /> : <p className="lx-cmp-empty">{t("viewer.noOriginal")}</p>}
             </div>
           )}
-          {local && (
+          {local && !editing && (
             <div className="lx-steps" role="toolbar" aria-label={t("viewer.steps.title")}>
               <button type="button" className="lx-step" aria-label={t("viewer.steps.editCanvas")} aria-disabled={!canEdit}
                 title={canEdit ? withKey(t("viewer.steps.editCanvas"), "viewer-to-canvas") : t("canvas.unavailable")}
@@ -663,7 +713,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
             </div>
           )}
           {(steps?.replayUpscale || announcement) && <p className={announcement ? "lx-say" : "sr-only"} role="status">{announcement}</p>}
-          <div className="lx-toolbar">
+          {!editing && <div className="lx-toolbar">
             {!item.remote && <LocalEscapeScope.Provider value={root}>
               <WorkDownload key={item.id} id={item.id} task={item.group} />
             </LocalEscapeScope.Provider>}
@@ -683,7 +733,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
             <button ref={parametersButton} type="button" className="lx-btn" title={withKey(t("viewer.parameters"), "viewer-panel")} aria-label={t("viewer.parameters")} aria-pressed={panel} onClick={() => setPanel(!panel)}><PanelRight size={18} /></button>
             <button type="button" className="lx-btn" title={withKey(full ? t("viewer.exitFullscreen") : t("viewer.fullscreen"), "fullscreen")} aria-label={full ? t("viewer.exitFullscreen") : t("viewer.fullscreen")} aria-pressed={full} onClick={toggleFull}>{full ? <Minimize size={18} /> : <Maximize size={18} />}</button>
             <button type="button" className="lx-btn" title={t("a11y.close")} aria-label={t("a11y.close")} onClick={onClose}><X size={18} /></button>
-          </div>
+          </div>}
           {prev !== null && !editing && <button type="button" className="lx-nav lx-prev" title={withKey(t("viewer.previous"), "viewer-prev")} aria-label={t("viewer.previous")} onClick={() => go(prev)}><ChevronLeft size={26} /></button>}
           {next !== null && !editing && <button type="button" className="lx-nav lx-next" title={withKey(t("viewer.next"), "viewer-next")} aria-label={t("viewer.next")} onClick={() => go(next)}><ChevronRight size={26} /></button>}
         </div>

@@ -1,7 +1,7 @@
 import type { WorkSummary } from "../../lib/art";
 import { openGalleryWork } from "./openGalleryWork";
 import { showInLibrary } from "../library/libraryNav";
-import { canvasOpenAvailable, openCanvasWork } from "../canvas/canvasStore";
+import { canvasOpenAvailable, openCanvasWork, useCanvas } from "../canvas/canvasStore";
 import { useCreate } from "./createStore";
 import { capableModelsFor } from "./createLogic";
 import { menuFor, shownWork, type MenuItemId } from "./feedLogic";
@@ -90,7 +90,13 @@ export function runMenuItem(item: MenuItemId, work: string, gallery?: WorkSummar
       if (unit) useCreate.setState({ exactSize: { width: unit.size.width, height: unit.size.height } });
       break;
     }
-    case "edit": openCanvasWork(work); break;
+    case "edit": {
+      const canvas = useCanvas.getState();
+      const open = canvas.active ? canvas.tabs[canvas.active] : undefined;
+      if (open?.doc.sourceWork === work) canvas.deactivate();
+      else openCanvasWork(work);
+      break;
+    }
     case "zones": void openZonesForWork(work); break;
     case "newProject": case "control": case "template": case "compare": break;
   }

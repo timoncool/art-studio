@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Download, FolderOpen, Loader2, PanelRight, Scan, Undo2, X } from "lucide-react";
 import { named } from "../../lib/a11y";
@@ -15,6 +16,7 @@ import { canvasError } from "./canvasApi";
 import { compositeOps, drawing, encodePng, isAttachedFilter } from "./canvasPixels";
 import { isCanvasConflict, useCanvas, useCanvasAvailability, type CanvasTab } from "./canvasStore";
 import { useCanvasHost } from "./canvasSessionHost";
+import type { CanvasAnchors } from "./canvasAnchors";
 import { canCheckoutHistory, checkoutHistory, historyTarget } from "./historyRows";
 import type { CanvasAddonProps, CanvasHost, CompositeSourceHead } from "./canvasTypes";
 import { pngSha256 } from "./generatedLayer";
@@ -172,9 +174,9 @@ function Addon({ Component, base, slots, tab, setBusy }: {
   return <Component host={{ ...base, ...methods, setBusy }} slots={slots} />;
 }
 
-function CanvasEditor({ tab, tools, panelId, surface, editor, workspace }: {
+function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors }: {
   tab: CanvasTab; tools: ReadonlySet<string>; panelId: string; surface: RefObject<SurfaceApi | null>;
-  editor: RefObject<HTMLDivElement | null>; workspace: RefObject<HTMLElement | null>;
+  editor: RefObject<HTMLDivElement | null>; workspace: RefObject<HTMLElement | null>; anchors?: CanvasAnchors;
 }) {
   const { t, i18n } = useTranslation();
   const { overrides } = useKeymap();
@@ -284,82 +286,104 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace }: {
   }).format(zoom);
   const complete = rail && options && viewport && properties && results && finishing
     ? { rail, options, viewport, properties, results, finishing, inspector } : null;
+  const parts = {
+    options: (
+      <div className={anchors ? "cv-options cv-options-docked" : "cv-options"} data-key-area="canvas">
+        {active && (
+          <div className="cv-property-fields flex flex-wrap items-center" key={active.id}>
+            <label>{t("canvas.name")}
+              <input key={active.name} className="cr-input" defaultValue={active.name} disabled={active.locked || active.inheritedLock || editingLocked}
+                onBlur={(event) => {
+                  const name = event.currentTarget.value.trim();
+                  if (name && name !== active.name) patch(active.id, { name });
+                  else event.currentTarget.value = active.name;
+                }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+            </label>
+            {isAttachedFilter(active) ? <small>{t("canvas.filterCompositing")}</small> : <>
+              <label>{t("canvas.opacity")}
+                <input key={active.opacity} className="cr-input" type="number" min={0} max={100} step={1} defaultValue={Math.round(100 * active.opacity)}
+                  disabled={active.locked || active.inheritedLock || !!active.compositeParentId || editingLocked} onBlur={(event) => {
+                    const field = event.currentTarget;
+                    const value = field.valueAsNumber;
+                    if (field.validity.valid && Number.isFinite(value) && value !== Math.round(active.opacity * 100)) patch(active.id, { opacity: value / 100 });
+                    else field.value = String(Math.round(active.opacity * 100));
+                  }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+              </label>
+              <label>{t("canvas.blend")}
+                <select className="cr-input" value={active.node.op}
+                  disabled={active.locked || active.inheritedLock || !!active.compositeParentId || active.meta.compositeResult === true || editingLocked}
+                  onChange={(event) => patch(active.id, { op: event.target.value })}>
+                  {!compositeOps.has(active.node.op) && <option value={active.node.op}>{active.node.op}</option>}
+                  {[...compositeOps].map(([op, name]) => <option key={op} value={op}>{t(`canvas.blends.${name}`)}</option>)}
+                </select>
+              </label>
+            </>}
+          </div>
+        )}
+        <button type="button" className="cr-chip cr-small" aria-label={t("canvas.undo")} title={withKey(t("canvas.undo"), "undo", overrides)}
+          disabled={!canCheckoutHistory(tab) || !historyTarget(tab, "undo")}
+          onClick={() => checkoutHistory(tab, { direction: "undo" })}><Undo2 size={14} /></button>
+        <div className="cv-addon-options" ref={slotRef} data-canvas-slot="options" />
+        <button type="button" className="cr-chip cr-small" {...named(withKey(t("keys.action.canvas-fit"), "canvas-fit", overrides))}
+          onClick={() => surface.current?.fit()}><Scan size={14} /></button>
+        <button type="button" className="cr-chip cr-small" title={withKey(t("keys.action.canvas-actual"), "canvas-actual", overrides)} onClick={() => surface.current?.actual()}>
+          {zoomLabel}
+        </button>
+        <div ref={slotRef} data-canvas-slot="finishing" />
+        {!anchors && <button type="button" className="cr-chip cr-small cv-panel-toggle" {...named(t("canvas.inspector"))} aria-expanded={panel}
+          onClick={() => setPanel(!panel)}><PanelRight size={14} /></button>}
+      </div>
+    ),
+    rail: <div className={anchors ? "cv-rail cv-rail-docked" : "cv-rail"} data-key-area="canvas" ref={slotRef} data-canvas-slot="rail" />,
+    viewport: (
+      <div className={anchors ? "cv-viewport cv-viewport-docked" : "cv-viewport"} data-key-area="canvas" ref={slotRef} data-canvas-slot="viewport" tabIndex={0} aria-label={t("canvas.title")}
+        onPointerDown={(event) => {
+          if (event.target === event.currentTarget || event.target instanceof HTMLCanvasElement) event.currentTarget.focus({ preventScroll: true });
+        }}>
+        {viewport && (anchors || inspector) && <CanvasSurface tab={tab} viewport={viewport} inspector={inspector} onZoom={setZoom} ref={surface} />}
+      </div>
+    ),
+    results: <div className={anchors ? "cv-results cv-results-docked" : "cv-results"} data-key-area="canvas" ref={slotRef} data-canvas-slot="results" />,
+    layers: <CanvasLayers tab={tab} properties={slotRef} />,
+  };
+  const host = complete && addons.map(([path, Component]) => (
+    <Addon key={path} Component={Component} tab={tab} slots={complete} setBusy={busy.get(path)!} base={{
+      ...methods, doc: addonView.doc, viewport: complete.viewport, selection: tab.selection,
+      tool: tab.tool, settings: tab.settings, activeLayerId: tab.activeLayerId, temporaryPan: tab.temporaryPan, tools,
+    }} />
+  ));
+  if (anchors) {
+    return <>
+      {createPortal(parts.options, anchors.options)}
+      {createPortal(parts.rail, anchors.rail)}
+      {createPortal(parts.viewport, anchors.viewport)}
+      {createPortal(parts.results, anchors.results)}
+      {createPortal(parts.layers, anchors.panel)}
+      {host}
+    </>;
+  }
   return (
     <div ref={editor} id={panelId} className="cv-editor" role="tabpanel" aria-label={tab.doc.name} data-inspector={panel}>
       <div className="cv-view">
-        <div className="cv-options">
-          {active && (
-            <div className="cv-property-fields flex flex-wrap items-center" key={active.id}>
-              <label>{t("canvas.name")}
-                <input key={active.name} className="cr-input" defaultValue={active.name} disabled={active.locked || active.inheritedLock || editingLocked}
-                  onBlur={(event) => {
-                    const name = event.currentTarget.value.trim();
-                    if (name && name !== active.name) patch(active.id, { name });
-                    else event.currentTarget.value = active.name;
-                  }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-              </label>
-              {isAttachedFilter(active) ? <small>{t("canvas.filterCompositing")}</small> : <>
-                <label>{t("canvas.opacity")}
-                  <input key={active.opacity} className="cr-input" type="number" min={0} max={100} step={1} defaultValue={Math.round(100 * active.opacity)}
-                    disabled={active.locked || active.inheritedLock || !!active.compositeParentId || editingLocked} onBlur={(event) => {
-                      const field = event.currentTarget;
-                      const value = field.valueAsNumber;
-                      if (field.validity.valid && Number.isFinite(value) && value !== Math.round(active.opacity * 100)) patch(active.id, { opacity: value / 100 });
-                      else field.value = String(Math.round(active.opacity * 100));
-                    }} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-                </label>
-                <label>{t("canvas.blend")}
-                  <select className="cr-input" value={active.node.op}
-                    disabled={active.locked || active.inheritedLock || !!active.compositeParentId || active.meta.compositeResult === true || editingLocked}
-                    onChange={(event) => patch(active.id, { op: event.target.value })}>
-                    {!compositeOps.has(active.node.op) && <option value={active.node.op}>{active.node.op}</option>}
-                    {[...compositeOps].map(([op, name]) => <option key={op} value={op}>{t(`canvas.blends.${name}`)}</option>)}
-                  </select>
-                </label>
-              </>}
-            </div>
-          )}
-          <button type="button" className="cr-chip cr-small" aria-label={t("canvas.undo")} title={withKey(t("canvas.undo"), "undo", overrides)}
-            disabled={!canCheckoutHistory(tab) || !historyTarget(tab, "undo")}
-            onClick={() => checkoutHistory(tab, { direction: "undo" })}><Undo2 size={14} /></button>
-          <div className="cv-addon-options" ref={slotRef} data-canvas-slot="options" />
-          <button type="button" className="cr-chip cr-small" {...named(withKey(t("keys.action.canvas-fit"), "canvas-fit", overrides))}
-            onClick={() => surface.current?.fit()}><Scan size={14} /></button>
-          <button type="button" className="cr-chip cr-small" title={withKey(t("keys.action.canvas-actual"), "canvas-actual", overrides)} onClick={() => surface.current?.actual()}>
-            {zoomLabel}
-          </button>
-          <div ref={slotRef} data-canvas-slot="finishing" />
-          <button type="button" className="cr-chip cr-small cv-panel-toggle" {...named(t("canvas.inspector"))} aria-expanded={panel}
-            onClick={() => setPanel(!panel)}><PanelRight size={14} /></button>
-        </div>
+        {parts.options}
         <div className="cv-stage">
-          <div className="cv-rail" ref={slotRef} data-canvas-slot="rail" />
-          <div className="cv-viewport" ref={slotRef} data-canvas-slot="viewport" tabIndex={0} aria-label={t("canvas.title")}
-            onPointerDown={(event) => {
-              if (event.target === event.currentTarget || event.target instanceof HTMLCanvasElement) event.currentTarget.focus({ preventScroll: true });
-            }}>
-            {viewport && inspector && <CanvasSurface tab={tab} viewport={viewport} inspector={inspector} onZoom={setZoom} ref={surface} />}
-          </div>
+          {parts.rail}
+          {parts.viewport}
         </div>
-        <div className="cv-results" ref={slotRef} data-canvas-slot="results" />
+        {parts.results}
       </div>
-      <CanvasLayers tab={tab} properties={slotRef} />
-      {complete && addons.map(([path, Component]) => (
-        <Addon key={path} Component={Component} tab={tab} slots={complete} setBusy={busy.get(path)!} base={{
-          ...methods, doc: addonView.doc, viewport: complete.viewport, selection: tab.selection,
-          tool: tab.tool, settings: tab.settings, activeLayerId: tab.activeLayerId, temporaryPan: tab.temporaryPan, tools,
-        }} />
-      ))}
+      {parts.layers}
+      {host}
     </div>
   );
 }
 
 /**
- * The editor of the active document. `tabs` keeps the document strip of the standalone workspace;
- * `embedded` is the editor inside the place that shows the picture, with one way out and no strip.
+ * The editor of the active document. Without `anchors` it is the standalone workspace with its document strip;
+ * with them it fills the boxes of the place that shows the picture and draws no screen of its own.
  */
-export default function CanvasSession({ mode = "tabs", owner = "stage", onExit }: {
-  mode?: "tabs" | "embedded"; owner?: "stage" | "viewer"; onExit?: () => void;
+export default function CanvasSession({ anchors, owner = "stage", onDone }: {
+  anchors?: CanvasAnchors; owner?: "stage" | "viewer"; onDone?: () => void;
 }) {
   const { t } = useTranslation();
   const state = useCanvas();
@@ -399,7 +423,7 @@ export default function CanvasSession({ mode = "tabs", owner = "stage", onExit }
     button?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
   const preserveCheckoutFocus = (target: EventTarget | null, fromKeyboard = false) => {
-    if (!tab || tab.transitioning || !(target instanceof Element)) return;
+    if (anchors || !tab || tab.transitioning || !(target instanceof Element)) return;
     const button = target.closest("button");
     if (!button || button.ownerDocument.activeElement !== button || button.closest(".cv-workspace") !== workspace.current ||
         !(editor.current?.contains(button) || (fromKeyboard && button.hasAttribute("data-checkout-disables")))) return;
@@ -410,39 +434,50 @@ export default function CanvasSession({ mode = "tabs", owner = "stage", onExit }
       workspace.current?.focus({ preventScroll: true });
     }
   };
-  const keys = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.defaultPrevented || event.nativeEvent.isComposing || typingIn(event.target) || event.target instanceof HTMLSelectElement || isPaletteOpen() || isRecording()) return;
-    if (!tab) return;
+  const keys = (event: KeyboardEvent, inWorkspace: (target: Element) => boolean): boolean => {
+    if (event.defaultPrevented || event.isComposing || typingIn(event.target) || event.target instanceof HTMLSelectElement || isPaletteOpen() || isRecording()) return false;
+    if (!tab) return false;
     const direction = pressed(event, "undo") ? "undo" : pressed(event, "redo") ? "redo" : null;
     if (direction) {
-      const { target, currentTarget } = event;
-      if (modalOpen() || !(target instanceof Element) || target.closest(".cv-workspace") !== currentTarget ||
-          !target.closest("[data-key-area]")?.matches('[data-key-area="canvas"]')) return;
+      const target = event.target;
+      if (modalOpen() || !(target instanceof Element) || !inWorkspace(target) ||
+          !target.closest("[data-key-area]")?.matches('[data-key-area="canvas"]')) return false;
       // Canvas owns this chord even when its history cannot move.
       event.stopPropagation();
       if (!event.repeat && checkoutHistory(tab, { direction })) {
         event.preventDefault();
         preserveCheckoutFocus(target, true);
       }
-      return;
+      return true;
     }
     const fit = pressed(event, "canvas-fit");
     if (fit || pressed(event, "canvas-actual")) {
       event.stopPropagation();
-      if (event.repeat) return;
+      if (event.repeat) return true;
       event.preventDefault();
       if (fit) surface.current?.fit(); else surface.current?.actual();
-      return;
+      return true;
     }
-    if (event.repeat || mode !== "tabs") return;
+    if (event.repeat || anchors) return false;
     const forward = pressed(event, "canvas-tab-next");
-    if (!forward && !pressed(event, "canvas-tab-prev")) return;
-    if (state.order.length < 2) return;
+    if (!forward && !pressed(event, "canvas-tab-prev")) return false;
+    if (state.order.length < 2) return false;
     event.preventDefault();
     event.stopPropagation();
     const index = state.order.indexOf(tab.key);
     pickTab(state.order[(index + (forward ? 1 : -1) + state.order.length) % state.order.length]);
+    return true;
   };
+  useEffect(() => {
+    if (!anchors) return;
+    const docked = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.closest('[data-key-area="canvas"]')) return;
+      if (keys(event, () => true)) event.stopImmediatePropagation();
+    };
+    document.addEventListener("keydown", docked, true);
+    return () => document.removeEventListener("keydown", docked, true);
+  });
   const showExport = tab && tab.key === exportFor;
   const confirming = confirmation && tab?.incarnation === confirmation.incarnation ? confirmation.action : null;
   const tabOccupied = tab && (tab.saving || tab.transitioning || tab.painting || tab.busy);
@@ -464,49 +499,92 @@ export default function CanvasSession({ mode = "tabs", owner = "stage", onExit }
     }} />
   ) : null;
   if (owner !== "viewer" && viewerOwns) return null;
+  if (anchors) {
+    const status = <>
+      {onDone && <button type="button" className="cr-chip cr-small cv-done" onClick={onDone}>{t("canvas.done")}</button>}
+      {state.opening && <p className="cv-status" role="status">{t("canvas.opening")}</p>}
+      {discoveryFailure && <div className="cv-status" role="alert"><CanvasProblem problem={discoveryFailure} />
+        <button type="button" className="cr-chip cr-small" disabled={state.discovering} onClick={() => {
+          void state.discover().catch(() => useCanvas.getState().discoveryProblem);
+        }}>{t("projects.save.retry")}</button></div>}
+      {state.openProblem && <div className="cv-status" role="alert"><CanvasProblem problem={state.openProblem} />
+        <button type="button" className="cr-chip cr-small" onClick={() => {
+          void state.discover().then(() => state.retryOpen(), () => state.retryOpen());
+        }}>{t("projects.save.retry")}</button></div>}
+      {tab && saveProblem && <div className="cv-status" role="alert">
+        {(tab.generation !== tab.saved || tab.pendingStroke) && <strong>{t("canvas.unsaved")}</strong>}
+        <CanvasProblem problem={saveProblem} />
+        {!confirming && <>
+          {!tab.strokeProblem && isCanvasConflict(tab) ? <button type="button" className="cr-chip cr-small" disabled={!!tabOccupied}
+            onClick={() => setConfirmation({ incarnation: tab.incarnation, action: "reload" })}>{t("canvas.reloadSaved")}</button>
+            : <button type="button" className="cr-chip cr-small" disabled={!!tabOccupied} onClick={() => void state.flush(tab.key, true)}>{t("projects.save.retry")}</button>}
+          <button type="button" className="cr-chip cr-small" disabled={!!tabOccupied}
+            onClick={() => setConfirmation({ incarnation: tab.incarnation, action: "discard" })}>{t("canvas.discardClose")}</button>
+        </>}
+      </div>}
+      {tab && saveProblem && confirming && <div className="cv-status" role="group" aria-label={t(confirming === "reload" ? "canvas.reloadConfirm" : "canvas.discardConfirm")}>
+        <span>{t(confirming === "reload" ? "canvas.reloadConfirm" : "canvas.discardConfirm")}</span>
+        <button type="button" className="cr-chip cr-small" disabled={!!tabOccupied} onClick={() => {
+          setConfirmation(null);
+          const finish = confirming === "reload" ? state.reloadConflict(tab.key) : state.close(tab.key, true);
+          void finish.catch((error: unknown) => state.report(tab.key, error));
+        }}>{t(confirming === "reload" ? "canvas.reloadSaved" : "canvas.discardClose")}</button>
+        <button type="button" className="cv-icon" {...named(t("canvas.dismiss"))} onClick={() => setConfirmation(null)}><X size={13} /></button>
+      </div>}
+      {tab?.notice && <div className="cv-status" role={tab.notice.code === "canvas_mask_loading" ? "status" : "alert"}>
+        <CanvasProblem problem={tab.notice} />
+        <button ref={noticeDismiss} type="button" className="cv-icon" {...named(t("canvas.dismiss"))}
+          onClick={() => state.clearNotice(tab.key)}><X size={13} /></button>
+      </div>}
+    </>;
+    return <>
+      {fileInput}
+      {createPortal(<div className="cv-dock-status" data-key-area="canvas">{status}</div>, anchors.panel)}
+      {state.tools && tab && <CanvasEditor key={tab.incarnation} tab={tab} tools={state.tools} surface={surface}
+        editor={editor} workspace={workspace} panelId={`${id}-panel`} anchors={anchors} />}
+    </>;
+  }
   if (!tab && !state.order.length && !state.opening && !state.openProblem && !discoveryFailure) return fileInput;
   return (
     <section ref={workspace} tabIndex={tab ? -1 : undefined} className={tab || state.opening ? "cv-workspace" : "cv-entry"}
-      data-key-area="canvas" aria-label={t("canvas.title")} onKeyDown={keys} onClick={(event) => preserveCheckoutFocus(event.target)}>
+      data-key-area="canvas" aria-label={t("canvas.title")}
+      onKeyDown={(event) => { keys(event.nativeEvent, (target) => target.closest(".cv-workspace") === event.currentTarget); }}
+      onClick={(event) => preserveCheckoutFocus(event.target)}>
       {fileInput}
       <div className="cv-tabs-bar">
-        {mode === "tabs" ? <>
-          {state.order.length > 0 && <button type="button" className="cr-chip cr-small" aria-pressed={!tab && !state.opening}
-            onClick={() => { setConfirmation(null); state.deactivate(); }}>{t("canvas.returnToPreview")}</button>}
-          {state.order.length > 0 && <div className="cv-tabs" role="tablist" aria-label={t("canvas.tabs.label")}>
-            {state.order.map((key, index) => {
-              const item = state.tabs[key];
-              const tabTitle = displayCanvasName(item.doc.name, item.doc.sourceWork, tasks, t("canvas.untitled"));
-              return (
-                <div key={key} className="cv-tab-item" data-current={key === state.active} role="presentation">
-                  <button type="button" role="tab" id={`${id}-tab-${index}`} aria-controls={key === state.active ? `${id}-panel` : undefined}
-                    aria-selected={key === state.active} className="cv-tab" onClick={() => pickTab(key)}>
-                    <span>{tabTitle}</span>
-                    {(item.busy || item.saving) && <Loader2 size={13} className="cv-spinner" role="img" aria-label={t("canvas.working")} />}
-                    {(item.generation !== item.saved || item.pendingStroke) && <span className="cv-dirty" role="img" aria-label={t("canvas.unsaved")} />}
-                  </button>
-                  <button type="button" className="cv-icon" disabled={item.busy || item.painting || item.transitioning}
-                    data-checkout-disables={key === state.active ? "" : undefined}
-                    {...named(t("canvas.tabs.close", { name: tabTitle }))} onClick={() => {
-                      void state.close(key).then(() => {
-                        const live = useCanvas.getState();
-                        const blocked = live.tabs[key];
-                        if (!live.opening && live.active === state.active && (blocked?.problem || blocked?.strokeProblem)) pickTab(key);
-                      });
-                    }}><X size={13} /></button>
-                </div>
-              );
-            })}
-          </div>}
-          {ready && (
-            <Tip text={t("canvas.tabs.openOraHint")}>
-              <button type="button" className="cr-chip cr-small" onClick={() => input.current?.click()}>
-                <FolderOpen size={14} />{t("canvas.tabs.openOra")}
-              </button>
-            </Tip>
-          )}
-        </> : onExit && (
-          <button type="button" className="cr-chip cr-small" data-checkout-disables="" onClick={onExit}>{t("canvas.closeEditor")}</button>
+        {state.order.length > 0 && <button type="button" className="cr-chip cr-small" aria-pressed={!tab && !state.opening}
+          onClick={() => { setConfirmation(null); state.deactivate(); }}>{t("canvas.returnToPreview")}</button>}
+        {state.order.length > 0 && <div className="cv-tabs" role="tablist" aria-label={t("canvas.tabs.label")}>
+          {state.order.map((key, index) => {
+            const item = state.tabs[key];
+            const tabTitle = displayCanvasName(item.doc.name, item.doc.sourceWork, tasks, t("canvas.untitled"));
+            return (
+              <div key={key} className="cv-tab-item" data-current={key === state.active} role="presentation">
+                <button type="button" role="tab" id={`${id}-tab-${index}`} aria-controls={key === state.active ? `${id}-panel` : undefined}
+                  aria-selected={key === state.active} className="cv-tab" onClick={() => pickTab(key)}>
+                  <span>{tabTitle}</span>
+                  {(item.busy || item.saving) && <Loader2 size={13} className="cv-spinner" role="img" aria-label={t("canvas.working")} />}
+                  {(item.generation !== item.saved || item.pendingStroke) && <span className="cv-dirty" role="img" aria-label={t("canvas.unsaved")} />}
+                </button>
+                <button type="button" className="cv-icon" disabled={item.busy || item.painting || item.transitioning}
+                  data-checkout-disables={key === state.active ? "" : undefined}
+                  {...named(t("canvas.tabs.close", { name: tabTitle }))} onClick={() => {
+                    void state.close(key).then(() => {
+                      const live = useCanvas.getState();
+                      const blocked = live.tabs[key];
+                      if (!live.opening && live.active === state.active && (blocked?.problem || blocked?.strokeProblem)) pickTab(key);
+                    });
+                  }}><X size={13} /></button>
+              </div>
+            );
+          })}
+        </div>}
+        {ready && (
+          <Tip text={t("canvas.tabs.openOraHint")}>
+            <button type="button" className="cr-chip cr-small" onClick={() => input.current?.click()}>
+              <FolderOpen size={14} />{t("canvas.tabs.openOra")}
+            </button>
+          </Tip>
         )}
         {tab && state.tools?.has("document_export") && (
           <Tip text={t("canvas.tabs.openOraHint")}>

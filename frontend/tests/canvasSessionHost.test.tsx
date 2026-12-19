@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CanvasSession from "../src/components/canvas/CanvasSession";
 import { documentApi, documentTools } from "../src/components/canvas/canvasApi";
 import { createCanvasStore, useCanvas } from "../src/components/canvas/canvasStore";
+import { useCanvasAnchors, type CanvasAnchors } from "../src/components/canvas/canvasAnchors";
 import { useCanvasHost } from "../src/components/canvas/canvasSessionHost";
 import type { StoredDocument } from "../src/components/canvas/canvasTypes";
 import { vision } from "../src/components/canvas/region/regionApi";
@@ -27,6 +28,21 @@ function mount() {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   return { container, root };
+}
+
+/** The place that shows the picture: five boxes, nothing of the editor's own. */
+function Place({ owner, onDone }: { owner?: "stage" | "viewer"; onDone?: () => void }) {
+  const { anchors, viewportRef, railRef, optionsRef, panelRef, resultsRef } = useCanvasAnchors();
+  return (
+    <div className="place">
+      <div className="place-rail" ref={railRef} />
+      <div className="place-options" ref={optionsRef} />
+      <div className="place-panel" ref={panelRef} />
+      <div className="place-results" ref={resultsRef} />
+      <div className="place-viewport" ref={viewportRef} />
+      {anchors && <CanvasSession anchors={anchors as CanvasAnchors} owner={owner} onDone={onDone} />}
+    </div>
+  );
 }
 
 beforeEach(async () => {
@@ -64,22 +80,25 @@ afterEach(() => {
 });
 
 describe("canvas session in the place that shows the picture", () => {
-  it("keeps the document strip only in the standalone workspace", async () => {
+  it("fills the boxes of the place and draws no editor screen of its own", async () => {
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: {} } } });
-    const tabs = mount();
-    const embedded = mount();
+    const place = mount();
+    const workspace = mount();
     try {
-      await act(async () => tabs.root.render(createElement(I18nextProvider, { i18n }, createElement(CanvasSession))));
-      expect(tabs.container.querySelector('[role="tablist"]')).not.toBeNull();
-      await act(async () => embedded.root.render(createElement(I18nextProvider, { i18n },
-        createElement(CanvasSession, { mode: "embedded", onExit: () => undefined }))));
-      expect(embedded.container.querySelector('[role="tablist"]')).toBeNull();
-      expect(embedded.container.querySelector(".cv-editor")).not.toBeNull();
-      expect([...embedded.container.querySelectorAll(".cv-tabs-bar button")].map((button) => button.textContent))
-        .toContain("canvas.closeEditor");
+      await act(async () => place.root.render(createElement(I18nextProvider, { i18n }, createElement(Place, { onDone: () => undefined }))));
+      expect(place.container.querySelector('[role="tablist"]')).toBeNull();
+      expect(place.container.querySelector(".cv-workspace")).toBeNull();
+      expect(place.container.querySelector(".cv-tabs-bar")).toBeNull();
+      expect(place.container.querySelector(".place-viewport .cv-viewport")).not.toBeNull();
+      expect(place.container.querySelector(".place-rail .cv-rail")).not.toBeNull();
+      expect(place.container.querySelector(".place-panel .cv-inspector")).not.toBeNull();
+      expect(place.container.querySelector(".place-options .cv-options")).not.toBeNull();
+      expect(place.container.querySelector(".place-panel .cv-done")?.textContent).toBe("canvas.done");
+      await act(async () => workspace.root.render(createElement(I18nextProvider, { i18n }, createElement(CanvasSession))));
+      expect(workspace.container.querySelector('[role="tablist"]')).not.toBeNull();
     } finally {
-      await act(async () => { tabs.root.unmount(); embedded.root.unmount(); });
+      await act(async () => { place.root.unmount(); workspace.root.unmount(); });
     }
   });
 
@@ -89,18 +108,36 @@ describe("canvas session in the place that shows the picture", () => {
     const stage = mount();
     const viewer = mount();
     try {
-      await act(async () => stage.root.render(createElement(I18nextProvider, { i18n }, createElement(CanvasSession, { mode: "embedded" }))));
-      expect(stage.container.querySelector(".cv-editor")).not.toBeNull();
-      await act(async () => viewer.root.render(createElement(I18nextProvider, { i18n },
-        createElement(CanvasSession, { mode: "embedded", owner: "viewer" }))));
+      await act(async () => stage.root.render(createElement(I18nextProvider, { i18n }, createElement(Place))));
+      expect(stage.container.querySelector(".cv-viewport")).not.toBeNull();
+      await act(async () => viewer.root.render(createElement(I18nextProvider, { i18n }, createElement(Place, { owner: "viewer" }))));
       expect(useCanvasHost.getState().viewer).toBe(true);
-      expect(stage.container.querySelector(".cv-editor")).toBeNull();
-      expect(viewer.container.querySelector(".cv-editor")).not.toBeNull();
+      expect(stage.container.querySelector(".cv-viewport")).toBeNull();
+      expect(viewer.container.querySelector(".cv-viewport")).not.toBeNull();
       await act(async () => viewer.root.unmount());
       expect(useCanvasHost.getState().viewer).toBe(false);
-      expect(stage.container.querySelector(".cv-editor")).not.toBeNull();
+      expect(stage.container.querySelector(".cv-viewport")).not.toBeNull();
     } finally {
       await act(async () => { stage.root.unmount(); viewer.root.unmount(); });
+    }
+  });
+
+  it("keeps the keys of the document inside the boxes of the place", async () => {
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: {} } } });
+    const place = mount();
+    try {
+      await act(async () => place.root.render(createElement(I18nextProvider, { i18n }, createElement(Place))));
+      const viewport = place.container.querySelector<HTMLElement>(".place-viewport .cv-viewport")!;
+      const outside = place.container.querySelector<HTMLElement>(".place-panel")!;
+      const undo = new KeyboardEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true, bubbles: true, cancelable: true });
+      act(() => { viewport.dispatchEvent(undo); });
+      expect(undo.defaultPrevented).toBe(false);
+      const fit = new KeyboardEvent("keydown", { key: "0", code: "Digit0", ctrlKey: true, bubbles: true, cancelable: true });
+      act(() => { outside.dispatchEvent(fit); });
+      expect(fit.defaultPrevented).toBe(false);
+    } finally {
+      await act(async () => place.root.unmount());
     }
   });
 });
