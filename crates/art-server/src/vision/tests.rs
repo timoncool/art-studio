@@ -2,7 +2,7 @@ use std::sync::{atomic::{AtomicUsize, Ordering::Relaxed}, Barrier};
 
 use crate::library::{tests::new_work, Library};
 
-use super::{fixture::FixtureBackend, pipeline::{depth_png, store_masks, validate_geometry}, *};
+use super::{edge::{assemble_embedding, build_inputs, pixels_input, select_masks, vetted}, fixture::FixtureBackend, pipeline::{depth_png, store_masks, validate_geometry}, *};
 
 fn sample(library: &Library, variant: u8) -> String {
     let mut work = new_work("components", 0);
@@ -305,9 +305,11 @@ fn no_live_graphs_does_not_implicitly_enable_the_fixture() {
             "test:missing-graph:cpu"
         }
         fn encode(&self, pixels: &Pixels) -> Result<Embedding, VisionError> {
-            let (shape, values) = (self.0)("encoder", vec![
-                TensorInput { name: "input", shape: vec![1], values: vec![0.0] },
-            ], "output")?;
+            let mut outputs = (self.0)("encoder", vec![
+                TensorInput { name: "input", shape: vec![1], values: vec![0.0].into() },
+            ], &["output"])?;
+            assert_eq!(outputs.len(), 1);
+            let (shape, values) = outputs.remove(0);
             assert_eq!(shape, [1]);
             Ok(Embedding { source_size: (pixels.width, pixels.height), width: 1, height: 1, values: values.into_boxed_slice() })
         }
@@ -331,6 +333,7 @@ fn no_live_graphs_does_not_implicitly_enable_the_fixture() {
             path: root.path().join("missing.onnx"),
             byte_len: 5,
             sha256: <sha2::Sha256 as sha2::Digest>::digest(b"graph").into(),
+            data: Vec::new(),
         }],
         capabilities: Capabilities { text: true, ..Capabilities::default() },
         adapter: |run| Box::new(DriverProbe(run)),
@@ -493,4 +496,274 @@ fn depth_cache_never_publishes_to_a_sibling_entry_target() {
     assert_eq!(fs::read(&sibling).unwrap(), b"unchanged");
     assert_eq!(fs::read_link(&path).unwrap(), std::path::Path::new("keep.png"));
     assert_eq!(fs::read_dir(directory).unwrap().count(), 2);
+}
+
+#[test]
+fn edgetam_vetted_requires_installed_graphs_and_exposes_points_only() {
+    let empty = tempfile::tempdir().unwrap();
+    let approved = vetted(&empty.path().join("models"));
+    assert!(approved.is_none());
+    let unavailable = Vision::configured(approved, false);
+    assert_eq!(unavailable.status().backend, EngineMode::Unavailable);
+    assert_eq!(
+        serde_json::to_value(unavailable.status()).unwrap(),
+        serde_json::json!({"backend":"unavailable","points":false,"text":false,"background":false,"depth":false}),
+    );
+
+    let root = tempfile::tempdir().unwrap();
+    let directory = root.path().join("models").join("aux").join("vision").join("EdgeTAM-ONNX");
+    std::fs::create_dir_all(&directory).unwrap();
+    for (name, bytes) in [
+        ("onnx_vision_encoder_int8.onnx", b"vision graph".as_slice()),
+        ("onnx_prompt_encoder_mask_decoder_int8.onnx", b"prompt graph".as_slice()),
+        ("vision_encoder_int8.onnx_data", b"vision data".as_slice()),
+        ("prompt_encoder_mask_decoder_int8.onnx_data", b"prompt data".as_slice()),
+    ] {
+        std::fs::write(directory.join(name), bytes).unwrap();
+    }
+    let approved = vetted(&root.path().join("models")).expect("all four files present");
+    assert!(approved.capabilities.points);
+    assert!(!approved.capabilities.text && !approved.capabilities.background && !approved.capabilities.depth);
+    let vision = Vision::configured(Some(approved), false);
+    assert_eq!(vision.status().backend, EngineMode::Onnx);
+    assert_eq!(
+        serde_json::to_value(vision.status()).unwrap(),
+        serde_json::json!({"backend":"onnx","points":true,"text":false,"background":false,"depth":false}),
+    );
+}
+
+#[test]
+fn edgetam_rejects_tampered_graphs_without_loading_them() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::new(root.path().join("data"));
+    let source = sample(&library, 64);
+    let directory = root.path().join("models").join("aux").join("vision").join("EdgeTAM-ONNX");
+    std::fs::create_dir_all(&directory).unwrap();
+    for name in [
+        "onnx_vision_encoder_int8.onnx",
+        "onnx_prompt_encoder_mask_decoder_int8.onnx",
+        "vision_encoder_int8.onnx_data",
+        "prompt_encoder_mask_decoder_int8.onnx_data",
+    ] {
+        std::fs::write(directory.join(name), b"tampered").unwrap();
+    }
+    let approved = vetted(&root.path().join("models")).expect("all four files present");
+    let vision = Vision::configured(Some(approved), false);
+    let point = Point { x: 1, y: 1, label: PointLabel::Positive };
+    let error = vision.select(&library, &source, &[point], None).unwrap_err();
+    assert_eq!(error.code, "vision_failed");
+    assert_eq!(error.detail, "graph length");
+}
+
+#[test]
+fn edgetam_preprocess_normalizes_resized_rgb_planes() {
+    let plane = 1024 * 1024;
+    let black = Pixels { width: 2, height: 2, channels: 3, data: vec![0; 2 * 2 * 3] };
+    let values = pixels_input(&black).unwrap();
+    assert_eq!(values.len(), 3 * plane);
+    let expected = [(-0.485_f32) / 0.229, (-0.456_f32) / 0.224, (-0.406_f32) / 0.225];
+    for (channel, expected) in expected.into_iter().enumerate() {
+        for index in [0, plane / 2, plane - 1] {
+            assert!((values[channel * plane + index] - expected).abs() < 1e-5, "{channel} {index}");
+        }
+    }
+    let white = Pixels { width: 4, height: 4, channels: 3, data: vec![255; 4 * 4 * 3] };
+    let values = pixels_input(&white).unwrap();
+    let expected = [(1.0_f32 - 0.485) / 0.229, (1.0 - 0.456) / 0.224, (1.0 - 0.406) / 0.225];
+    for (channel, expected) in expected.into_iter().enumerate() {
+        assert!((values[channel * plane] - expected).abs() < 1e-5);
+    }
+    let invalid = Pixels { width: 2, height: 2, channels: 4, data: vec![0; 2 * 2 * 4] };
+    assert_eq!(pixels_input(&invalid).unwrap_err().code, "vision_failed");
+}
+
+#[test]
+fn edgetam_embedding_layout_concatenates_the_three_maps() {
+    let outputs: Vec<TensorOutput> = vec![
+        (vec![1, 32, 256, 256], vec![1.0_f32; 32 * 256 * 256]),
+        (vec![1, 64, 128, 128], vec![2.0_f32; 64 * 128 * 128]),
+        (vec![1, 256, 64, 64], vec![3.0_f32; 256 * 64 * 64]),
+    ];
+    let embedding = assemble_embedding(outputs, (640, 480)).unwrap();
+    assert_eq!(embedding.source_size, (640, 480));
+    assert_eq!((embedding.width, embedding.height), (4096, 1024));
+    assert_eq!(embedding.values.len(), 4096 * 1024);
+    assert_eq!(embedding.values.len(), 32 * 256 * 256 + 64 * 128 * 128 + 256 * 64 * 64);
+    assert_eq!(embedding.values[0], 1.0);
+    assert_eq!(embedding.values[32 * 256 * 256], 2.0);
+    assert_eq!(embedding.values[32 * 256 * 256 + 64 * 128 * 128], 3.0);
+    assert_eq!(*embedding.values.last().unwrap(), 3.0);
+    let wrong = vec![
+        (vec![0, 32, 256, 256], vec![0.0_f32; 32 * 256 * 256]),
+        (vec![1, 64, 128, 128], vec![0.0_f32; 64 * 128 * 128]),
+        (vec![1, 256, 64, 64], vec![0.0_f32; 256 * 64 * 64]),
+    ];
+    assert_eq!(assemble_embedding(wrong, (1, 1)).err().unwrap().detail, "embedding shape");
+    assert_eq!(assemble_embedding(Vec::new(), (1, 1)).err().unwrap().detail, "embedding outputs");
+}
+
+#[test]
+fn edgetam_prompt_tensors_scale_points_and_boxes() {
+    let mut values = vec![0.0_f32; 4096 * 1024];
+    values[0] = 1.0;
+    values[32 * 256 * 256] = 2.0;
+    values[32 * 256 * 256 + 64 * 128 * 128] = 3.0;
+    let embedding = Embedding { source_size: (2048, 1024), width: 4096, height: 1024, values: values.into_boxed_slice() };
+    let points = [
+        Point { x: 1024, y: 512, label: PointLabel::Positive },
+        Point { x: 0, y: 0, label: PointLabel::Negative },
+    ];
+    let inputs = build_inputs(&embedding, &points, None).unwrap();
+    assert_eq!(inputs.iter().map(|input| input.name).collect::<Vec<_>>(), [
+        "input_points", "input_labels", "input_boxes",
+        "image_embeddings.0", "image_embeddings.1", "image_embeddings.2",
+    ]);
+    assert_eq!(inputs[0].shape, [1, 1, 2, 2]);
+    let TensorValues::F32(coordinates) = &inputs[0].values else { panic!("points f32") };
+    assert_eq!(coordinates.as_slice(), [512.0_f32, 512.0, 0.0, 0.0].as_slice());
+    assert_eq!(inputs[1].shape, [1, 1, 2]);
+    let TensorValues::I64(labels) = &inputs[1].values else { panic!("labels i64") };
+    assert_eq!(labels.as_slice(), [1_i64, 0].as_slice());
+    assert_eq!(inputs[2].shape, [1, 0, 4]);
+    let TensorValues::F32(boxes) = &inputs[2].values else { panic!("boxes f32") };
+    assert!(boxes.is_empty());
+    assert_eq!(inputs[3].shape, [1, 32, 256, 256]);
+    assert_eq!(inputs[4].shape, [1, 64, 128, 128]);
+    assert_eq!(inputs[5].shape, [1, 256, 64, 64]);
+    for (input, expected) in inputs[3..].iter().zip([1.0_f32, 2.0, 3.0]) {
+        let TensorValues::F32(values) = &input.values else { panic!("embedding f32") };
+        assert_eq!(values.len(), input.shape.iter().product::<usize>());
+        assert_eq!(values[0], expected);
+    }
+
+    let area = BoxPrompt { x: 512, y: 256, width: 1024, height: 512 };
+    let inputs = build_inputs(&embedding, &[], Some(area)).unwrap();
+    assert_eq!(inputs[0].shape, [1, 1, 0, 2]);
+    assert_eq!(inputs[1].shape, [1, 1, 0]);
+    assert_eq!(inputs[2].shape, [1, 1, 4]);
+    let TensorValues::F32(boxes) = &inputs[2].values else { panic!("boxes f32") };
+    assert_eq!(boxes.as_slice(), [256.0_f32, 256.0, 768.0, 768.0].as_slice());
+    assert_eq!(build_inputs(&embedding, &[], None).err().unwrap().code, "vision_invalid");
+    let flat = BoxPrompt { x: 0, y: 0, width: 0, height: 1 };
+    assert_eq!(build_inputs(&embedding, &[], Some(flat)).err().unwrap().code, "vision_invalid");
+}
+
+#[test]
+fn edgetam_selection_picks_the_best_candidate_and_applies_sigmoid() {
+    let iou_shape = [1, 2, 3];
+    let iou_scores = [0.1_f32, 0.9, 0.5, 0.7, 0.2, 0.3];
+    let mask_shape = [1, 2, 3, 256, 256];
+    let mask = 256 * 256;
+    let mut logits = vec![100.0_f32; 2 * 3 * mask];
+    for value in &mut logits[(0 * 3 + 1) * mask..(0 * 3 + 2) * mask] {
+        *value = 2.0;
+    }
+    for value in &mut logits[(1 * 3 + 0) * mask..(1 * 3 + 1) * mask] {
+        *value = -2.0;
+    }
+    let masks = select_masks(&iou_shape, &iou_scores, &mask_shape, &logits).unwrap();
+    assert_eq!(masks.len(), 2);
+    let sigmoid = |value: f32| 1.0 / (1.0 + (-value).exp());
+    for (mask, expected) in masks.iter().zip([sigmoid(2.0), sigmoid(-2.0)]) {
+        assert_eq!((mask.0.width, mask.0.height), (256, 256));
+        assert_eq!(mask.0.values.len(), 256 * 256);
+        assert!(mask.0.values.iter().all(|&value| (value - expected).abs() < 1e-6));
+    }
+    let mut bad_iou = iou_scores;
+    bad_iou[1] = f32::NAN;
+    assert_eq!(select_masks(&iou_shape, &bad_iou, &mask_shape, &logits).err().unwrap().detail, "iou scores");
+    let mut bad_logits = logits.clone();
+    bad_logits[(0 * 3 + 1) * mask] = f32::INFINITY;
+    assert_eq!(select_masks(&iou_shape, &iou_scores, &mask_shape, &bad_logits).err().unwrap().detail, "mask logits");
+    assert_eq!(select_masks(&iou_shape, &iou_scores, &[1, 2, 3, 128, 256], &logits).err().unwrap().detail, "mask shape");
+}
+
+#[test]
+#[ignore = "needs EdgeTAM graphs via ART_VISION_TEST_MODELS and ORT_DYLIB_PATH"]
+fn the_live_edgetam_backend_selects_an_object() {
+    use std::path::PathBuf;
+
+    let models = std::env::var_os("ART_VISION_TEST_MODELS").map(PathBuf::from).expect("ART_VISION_TEST_MODELS");
+    let approved = vetted(&models).expect("EdgeTAM graphs");
+    let backend = approved.bind();
+    assert_eq!(backend.identity(), "edgetam-int8-1024");
+
+    let mut data = vec![240_u8; 256 * 256 * 3];
+    for y in 72..184 {
+        for x in 80..176 {
+            let offset = (y * 256 + x) * 3;
+            data[offset..offset + 3].copy_from_slice(&[32, 48, 192]);
+        }
+    }
+    let pixels = Pixels { width: 256, height: 256, channels: 3, data };
+    let embedding = backend.encode(&pixels).unwrap();
+    assert_eq!(embedding.source_size, (256, 256));
+    assert_eq!((embedding.width, embedding.height), (4096, 1024));
+    assert_eq!(embedding.values.len(), 4096 * 1024);
+
+    let point = Point { x: 128, y: 128, label: PointLabel::Positive };
+    let masks = backend.select(&embedding, &[point], None).unwrap();
+    assert_eq!(masks.len(), 1);
+    let grid = &masks[0].0;
+    assert_eq!((grid.width, grid.height), (256, 256));
+    assert!(grid.values.iter().all(|value| value.is_finite() && (0.0..=1.0).contains(value)));
+    let covered = grid.values.iter().filter(|&&value| value >= 0.5).count();
+    println!("[OK] live EdgeTAM point mask: grid {}x{}, covered {covered} cells, bounds {:?}", grid.width, grid.height, mask_bounds(grid, (256, 256)));
+    assert!(covered > 1000, "the clicked rectangle must be selected, covered {covered}");
+
+    let boxed = backend.select(&embedding, &[], Some(BoxPrompt { x: 64, y: 64, width: 128, height: 128 })).unwrap();
+    assert_eq!(boxed.len(), 1);
+    let covered = boxed[0].0.values.iter().filter(|&&value| value >= 0.5).count();
+    println!("[OK] live EdgeTAM box mask: grid 256x256, covered {covered} cells, bounds {:?}", mask_bounds(&boxed[0].0, (256, 256)));
+    assert!(covered > 1000, "the boxed rectangle must be selected, covered {covered}");
+
+    assert_eq!(backend.text(&embedding, "cat").err().unwrap().code, "vision_unavailable");
+    assert_eq!(backend.foreground(&pixels, BackgroundMode::Fast).err().unwrap().code, "vision_unavailable");
+    assert_eq!(backend.depth(&pixels).err().unwrap().code, "vision_unavailable");
+
+    if let Some(path) = std::env::var_os("ART_VISION_TEST_IMAGE") {
+        let path = PathBuf::from(path);
+        let image = if matches!(path.extension().and_then(|value| value.to_str()), Some("jph" | "jxl")) {
+            crate::library::open_picture(&path).expect("picture decode")
+        } else {
+            image::open(&path).expect("image open")
+        };
+        let rgb = image.to_rgb8();
+        let (width, height) = (rgb.width(), rgb.height());
+        let pixels = Pixels { width, height, channels: 3, data: rgb.into_raw() };
+        let embedding = backend.encode(&pixels).unwrap();
+        let center = Point { x: width / 2, y: height / 2, label: PointLabel::Positive };
+        let masks = backend.select(&embedding, &[center], None).unwrap();
+        let grid = &masks[0].0;
+        let covered = grid.values.iter().filter(|&&value| value >= 0.5).count();
+        println!("[OK] live EdgeTAM image {width}x{height} point ({}, {}): covered {covered} cells, bounds {:?}", center.x, center.y, mask_bounds(grid, (width, height)));
+    }
+}
+
+fn mask_bounds(grid: &Grid, source: (u32, u32)) -> Option<BoxPrompt> {
+    let mut left = grid.width;
+    let mut top = grid.height;
+    let mut right = 0;
+    let mut bottom = 0;
+    for (index, &value) in grid.values.iter().enumerate() {
+        if value < 0.5 {
+            continue;
+        }
+        let x = index as u32 % grid.width;
+        let y = index as u32 / grid.width;
+        left = left.min(x);
+        top = top.min(y);
+        right = right.max(x + 1);
+        bottom = bottom.max(y + 1);
+    }
+    (right > 0).then(|| {
+        let scale_x = |value: u32| value * source.0 / grid.width;
+        let scale_y = |value: u32| value * source.1 / grid.height;
+        BoxPrompt {
+            x: scale_x(left),
+            y: scale_y(top),
+            width: scale_x(right).saturating_sub(scale_x(left)),
+            height: scale_y(bottom).saturating_sub(scale_y(top)),
+        }
+    })
 }

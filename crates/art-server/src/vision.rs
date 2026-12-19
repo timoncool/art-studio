@@ -1,6 +1,7 @@
 //! Offline vision and the reusable resources belonging to one app state.
 
 mod cache;
+pub(crate) mod edge;
 #[cfg(any(test, debug_assertions))]
 mod fixture;
 mod pipeline;
@@ -18,23 +19,48 @@ use crate::{app::Localize, library::LibraryError};
 
 use self::cache::{DepthCache, Encodings};
 
-// Callers must not approve ONNX graphs that reference external tensor data.
+// External tensor data of an approved graph lives beside it, listed in `data` with exact length and SHA-256.
+#[derive(Clone, Eq, PartialEq)]
+pub(crate) struct DataFile {
+    pub(crate) name: &'static str,
+    pub(crate) byte_len: u64,
+    pub(crate) sha256: [u8; 32],
+}
+
 pub(crate) struct Graph {
     pub(crate) role: &'static str,
     pub(crate) revision: &'static str,
     pub(crate) path: PathBuf,
     pub(crate) byte_len: u64,
     pub(crate) sha256: [u8; 32],
+    pub(crate) data: Vec<DataFile>,
+}
+
+pub(crate) enum TensorValues {
+    F32(Vec<f32>),
+    I64(Vec<i64>),
+}
+
+impl From<Vec<f32>> for TensorValues {
+    fn from(values: Vec<f32>) -> Self {
+        Self::F32(values)
+    }
+}
+
+impl From<Vec<i64>> for TensorValues {
+    fn from(values: Vec<i64>) -> Self {
+        Self::I64(values)
+    }
 }
 
 pub(crate) struct TensorInput {
     pub(crate) name: &'static str,
     pub(crate) shape: Vec<usize>,
-    pub(crate) values: Vec<f32>,
+    pub(crate) values: TensorValues,
 }
 
 pub(crate) type TensorOutput = (Vec<usize>, Vec<f32>);
-pub(crate) type RunGraph = dyn Fn(&str, Vec<TensorInput>, &str) -> Result<TensorOutput, VisionError> + Send + Sync;
+pub(crate) type RunGraph = dyn Fn(&str, Vec<TensorInput>, &[&str]) -> Result<Vec<TensorOutput>, VisionError> + Send + Sync;
 
 pub(crate) struct VettedGraphs {
     pub(crate) capabilities: Capabilities,

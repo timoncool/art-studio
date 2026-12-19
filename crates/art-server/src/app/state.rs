@@ -164,7 +164,7 @@ impl AppState {
             library,
             detector_pool,
             prompt_group_pages: Default::default(),
-            vision: std::sync::Arc::new(crate::vision::Vision::new(None)),
+            vision: std::sync::Arc::new(crate::vision::Vision::new(crate::vision::edge::vetted(&mroot))),
             previews: crate::create::Previews::default(),
             tasks,
             catalog,
