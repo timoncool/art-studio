@@ -38,6 +38,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Local SDCPP builds.** Recognize the VAE cancellation fix in e018b8b without losing joint batches or access to compatible Ideogram recipes.
 
 - **Ideogram 4.0:** Report known 880×1184 safety notices as failed generations instead of adding them to the library.
+- **Ideogram 4.0 at 1024×1024:** Report the same safety-filter notice when the model renders it at 1024×1024 instead of saving it as a finished picture.
 - **Creation:** The reference count reflects the layer switch without losing individual settings. The floating gallery follows its measured width.
 - **Library:** Long grids render nearby rows rather than every loaded image. Hover previews close when their tile leaves the grid.
 - **Studio connection:** Brief delays and waking the computer no longer count as repeated failures. Reconnect without reloading an open workspace.
