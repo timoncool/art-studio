@@ -39,7 +39,9 @@ const DETAILS_OVERLAY = "(max-width: 1099px)";
 const LINE_PIXELS = 33;
 const PAGE_PIXELS = 800;
 
-function Picture({ item, setScale, ref }: { item: LightboxItem; setScale: Dispatch<SetStateAction<PictureScale>>; ref: Ref<PictureApi> }) {
+type PictureBoxes = { boxes?: { label: string; score: number; x: number; y: number; w: number; h: number }[]; space?: { width: number; height: number } };
+
+function Picture({ item, setScale, ref, detector }: { item: LightboxItem; setScale: Dispatch<SetStateAction<PictureScale>>; ref: Ref<PictureApi>; detector?: PictureBoxes }) {
   const { t } = useTranslation();
   const area = useRef<HTMLDivElement>(null);
   const zoom = useRef<ReactZoomPanPinchContentRef>(null);
@@ -205,6 +207,20 @@ function Picture({ item, setScale, ref }: { item: LightboxItem; setScale: Dispat
               onLoad={(event) => arrived(event.currentTarget)}
               onError={() => setFailed(true)}
             />
+            {detector?.boxes && detector.boxes.length > 0 && detector.space && detector.space.width > 0 && detector.space.height > 0 && (
+              <div className="lx-boxes" aria-hidden="true">
+                {detector.boxes.map((box, index) => (
+                  <div key={index} className="lx-box" style={{
+                    left: `${(box.x / detector.space!.width) * 100}%`,
+                    top: `${(box.y / detector.space!.height) * 100}%`,
+                    width: `${(box.w / detector.space!.width) * 100}%`,
+                    height: `${(box.h / detector.space!.height) * 100}%`,
+                  }}>
+                    <span>{box.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </TransformComponent>
         </TransformWrapper>
       ) : (
@@ -594,7 +610,11 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
       <div className="lx-column">
         {feedback}
         <div className="lx-stage">
-          <Picture key={item.id} item={item} setScale={setScale} ref={picture} />
+          <Picture key={item.id} item={item} setScale={setScale} ref={picture}
+            detector={info.work?.id === item.id ? (() => {
+              const report = info.work.detector ?? info.work.metrics?.detector;
+              return report ? { boxes: report.boxes, space: report.box_space } : undefined;
+            })() : undefined} />
           {compare && <Compare base={item} other={other} options={options} onOther={setChosen} mode={mode} onMode={setMode} onClose={() => setCompare(false)} />}
           {holding && (
             <div className="lx-original">

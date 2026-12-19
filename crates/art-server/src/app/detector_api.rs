@@ -155,6 +155,7 @@ pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) {
                 let detection = engine.detect_with_preset(img.as_raw(), img.width(), img.height(), &preset).map_err(|e| format!("{e:?}"))?;
                 let mut report = serde_json::to_value(&detection).map_err(|e| e.to_string())?;
                 report["preset"] = serde_json::json!(preset.id);
+                report["box_space"] = serde_json::json!({"width": img.width(), "height": img.height()});
                 Ok(report)
             })();
             match result {

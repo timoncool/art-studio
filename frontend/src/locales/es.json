@@ -4523,7 +4523,7 @@
       "categories": "Categorías",
       "tags": "Etiquetas",
       "signals": "Señales",
-      "embedding": "Vector",
+      "embedding": "Vector visual",
       "boxes": "Cajas"
     },
     "threshold": "Umbral de etiquetas",
