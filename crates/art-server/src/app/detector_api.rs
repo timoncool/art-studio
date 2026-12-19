@@ -95,7 +95,7 @@ pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch):
         if let Some(Value::Object(map)) = entry { for (k, v) in checks { map.insert(k.clone(), v.clone()); } }
     }
     if let Some(id) = patch.get("preset").and_then(Value::as_str) {
-        if id != "library" && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-') {
+        if id != "library" && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')) {
             current["preset"] = json!(id);
             current.as_object_mut().map(|o| o.remove("preset_file"));
         } else {
