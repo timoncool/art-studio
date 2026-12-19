@@ -142,3 +142,31 @@ fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
     std::fs::rename(tmp, path).map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+mod store_tests {
+    use super::*;
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn install_verifies_hash_and_rolls_back_previous_preset() {
+        let dir = std::env::temp_dir().join(format!("art_detector_presets_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = PresetStore::new(&dir);
+        let v1 = br#"{"id":"rich","title":"Rich","tag_threshold_scale":0.5}"#;
+        let v2 = br#"{"id":"rich","title":"Rich","tag_threshold_scale":0.25}"#;
+        let sha1 = hex::encode(Sha256::digest(v1));
+        let sha2 = hex::encode(Sha256::digest(v2));
+        assert!(store.install("rich.json", v1, "00").is_err(), "wrong hash must be refused");
+        store.install("rich.json", v1, &sha1).unwrap();
+        store.install("rich.json", v2, &sha2).unwrap();
+        let index = |sha: &str| std::fs::write(dir.join("index.json"), format!(r#"{{"presets":[{{"id":"rich","file":"rich.json","sha256":"{sha}"}}]}}"#)).unwrap();
+        index(&sha2);
+        assert_eq!(store.load("rich").unwrap().tag_threshold_scale, 0.25);
+        store.rollback("rich.json").unwrap();
+        index(&sha1);
+        assert_eq!(store.load("rich").unwrap().tag_threshold_scale, 0.5);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
