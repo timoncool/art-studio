@@ -103,7 +103,7 @@ async function readPage(query: WorksQuery, polled: boolean): Promise<Pick<WorksP
     const field = `works.${index}`;
     if (!isRecord(work)) invalidPage(field);
     const { n } = work;
-    if (typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0 || (!random && n >= previous)) {
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0 || (!random && !query.semantic && n >= previous)) {
       throw new ArtError("works_invalid_cursor", `${field}.n`, {});
     }
     for (const key of ["id", "prompt", "operation", "model"] as const) {

@@ -60,6 +60,245 @@ async fn queue_enlargement(deps: &Deps, asked: Value) -> Result<String, Failure>
     enqueue(deps.clone(), RequestKind::Enlarge(serde_json::from_value(asked).unwrap()), None).await
 }
 
+const UPSCALER_ENGINE: &str = art_engine_sdcpp::ENGINE_ID;
+
+struct UpscalerFixture {
+    mock: MockEngine,
+    requests: Mutex<Vec<Request>>,
+}
+
+impl Engine for UpscalerFixture {
+    fn describe(&self) -> EngineManifest {
+        let mut manifest = self.mock.describe();
+        manifest.id = art_engine_sdcpp::ENGINE_ID.into();
+        manifest.version = "fixture-build".into();
+        manifest.families[0].caps.upscale = true;
+        manifest
+    }
+
+    fn probe(&self, path: &std::path::Path) -> Result<ModelFile, EngineError> { self.mock.probe(path) }
+
+    fn plan(&self, _: &ModelSet, request: &Request, _: &MemoryBudget) -> Result<Plan, EngineError> {
+        art_engine_api::validate(&self.describe().families[0], request)?;
+        Ok(Plan { fit: Fit::Fits, vram_bytes: 0, ram_bytes: 0, seconds: None, strategy: "synthetic".into() })
+    }
+
+    fn load(&self, _: &ModelSet, _: &MemoryBudget) -> Result<(), EngineError> { Ok(()) }
+    fn unload(&self) {}
+    fn loaded(&self) -> Option<Loaded> { None }
+
+    fn run(&self, request: &Request, _: &CancelFlag, _: &mut dyn Sink) -> Result<Output, EngineError> {
+        self.requests.lock().unwrap().push(request.clone());
+        let factor = request.upscale.as_ref().ok_or_else(|| EngineError::BadRequest { field: "upscale".into(), detail: "missing".into() })?.factor;
+        let source = &request.source.as_ref().ok_or_else(|| EngineError::BadRequest { field: "source".into(), detail: "missing".into() })?.image;
+        let (width, height) = (source.width * factor, source.height * factor);
+        let data = vec![77u8; width as usize * height as usize * 3];
+        Ok(Output {
+            image: Pixels::new(width, height, 3, data).unwrap(), seed: request.seed, timings: Timings::default(),
+            peak_vram_bytes: None, peak_source: None, settings: Default::default(),
+        })
+    }
+}
+
+fn upscaler_deps(root: &std::path::Path) -> (Deps, Arc<UpscalerFixture>) {
+    let mut deps = deps(root);
+    let fixture = Arc::new(UpscalerFixture { mock: MockEngine::new(std::time::Duration::ZERO), requests: Mutex::new(Vec::new()) });
+    deps.engines = Arc::new(Engines::bare().with_replaced(crate::engines::Entry {
+        id: art_engine_sdcpp::ENGINE_ID.into(), engine: fixture.clone(), own_sets: Vec::new(),
+    }));
+    (deps, fixture)
+}
+
+#[tokio::test]
+async fn upscaler_mode_runs_the_engine_upscaler_with_the_installed_asset_and_keeps_alpha() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, fixture) = upscaler_deps(root.path());
+    let dir = root.path().join("models/upscaler/other");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Test.pth"), b"fake upscaler weights").unwrap();
+    let _ = deps.assets.scan().unwrap();
+    let assets = deps.assets.list(&crate::assets::Filter { kind: Some(Kind::Upscaler), ..Default::default() }).unwrap();
+    let asset = assets.first().expect("installed upscaler asset").id.clone();
+    let source = picture(&deps, Pixels::filled(8, 4, 4, 42), None);
+    let mut asked = enlargement(&source, "upscaler", json!({ "kind": "factor", "factor": 2 }));
+    asked["upscaler_asset"] = json!(asset);
+    let job = queue_enlargement(&deps, asked).await.unwrap();
+    let end = deps.jobs.wait(&job, 10).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    assert_eq!(end["result"]["mode"], "upscaler");
+    assert_eq!((end["result"]["width"].as_u64().unwrap(), end["result"]["height"].as_u64().unwrap()), (16, 8));
+    let id = end["result"]["work_id"].as_str().unwrap();
+    let saved = deps.library.get(id).unwrap().work;
+    assert_eq!(saved.origin.engine, UPSCALER_ENGINE);
+    assert_eq!(saved.origin.model, asset);
+    assert_eq!(saved.recipe["upscaler_asset"], asset);
+    let output = pixels(&deps, id);
+    assert_eq!((output.width, output.height), (16, 8));
+    assert!(output.data.as_chunks::<4>().0.iter().all(|pixel| pixel[0] == 77 && pixel[3] == 42), "upscaled RGB with the source alpha");
+    let requests = fixture.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].operation, Operation::Upscale);
+    assert_eq!(requests[0].upscale.as_ref().unwrap().factor, 2);
+}
+
+#[tokio::test]
+async fn upscaler_mode_refuses_unknown_and_non_upscaler_assets_before_queuing() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, fixture) = upscaler_deps(root.path());
+    let lora = root.path().join("models/lora/other/paint.safetensors");
+    std::fs::create_dir_all(lora.parent().unwrap()).unwrap();
+    std::fs::write(&lora, crate::assets::tests::tiny_safetensors(json!({ "made_for": "test" }))).unwrap();
+    deps.assets.scan().unwrap();
+    let assets = deps.assets.scan().unwrap().assets;
+    let lora_id = assets.iter().find(|asset| asset.file.ends_with("paint.safetensors")).unwrap().id.clone();
+    let source = picture(&deps, Pixels::filled(8, 4, 4, 42), None);
+    for (patch, expected) in [
+        (json!({}), "upscaler_asset"),
+        (json!({ "upscaler_asset": "" }), "upscaler_asset"),
+        (json!({ "upscaler_asset": "00000000000000000000000000000000" }), "upscaler_asset"),
+        (json!({ "upscaler_asset": lora_id }), "not an installed upscaler"),
+    ] {
+        let mut asked = enlargement(&source, "upscaler", json!({ "kind": "factor", "factor": 2 }));
+        for (key, value) in patch.as_object().unwrap() {
+            asked[key] = value.clone();
+        }
+        let error = queue_enlargement(&deps, asked).await.unwrap_err();
+        assert_eq!(error.code, "upscale_request_invalid", "{expected}: {error:?}");
+        assert!(error.detail.contains(expected), "{expected}: {error:?}");
+    }
+    let mut wrong_mode = enlargement(&source, "fast", json!({ "kind": "factor", "factor": 2 }));
+    wrong_mode["upscaler_asset"] = json!(lora_id);
+    let error = queue_enlargement(&deps, wrong_mode).await.unwrap_err();
+    assert_eq!(error.code, "upscale_request_invalid");
+    assert!(error.detail.contains("upscaler_asset"), "{error:?}");
+    let mut options = enlargement(&source, "upscaler", json!({ "kind": "factor", "factor": 2 }));
+    options["upscaler_asset"] = json!(lora_id);
+    options["options"] = json!({ "model": "mock", "strength": 0.5 });
+    let error = queue_enlargement(&deps, options).await.unwrap_err();
+    assert_eq!(error.code, "upscale_request_invalid");
+    assert!(error.detail.contains("options"), "{error:?}");
+    assert!(fixture.requests.lock().unwrap().is_empty());
+    assert_eq!(works_count(&deps), 1);
+}
+
+#[tokio::test]
+async fn upscaler_mode_tiles_overlaps_and_keeps_alpha_at_the_exact_target_size() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, fixture) = upscaler_deps(root.path());
+    let dir = root.path().join("models/upscaler/other");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Tile.pth"), b"fake upscaler weights").unwrap();
+    deps.assets.scan().unwrap();
+    let asset = deps.assets.list(&crate::assets::Filter { kind: Some(Kind::Upscaler), ..Default::default() }).unwrap()[0].id.clone();
+    let source_image = RgbaImage::from_fn(100, 60, |x, _| image::Rgba([10, 20, 30, if x < 50 { 220 } else { 40 }]));
+    let expected_alpha = |x: u32| if x < 50 { 220 } else { 40 };
+    let source = picture(&deps, Pixels { width: 100, height: 60, channels: 4, data: source_image.into_raw() }, None);
+    let mut asked = enlargement(&source, "upscaler", json!({ "kind": "factor", "factor": 2 }));
+    asked["upscaler_asset"] = json!(asset);
+    asked["tile"] = json!(64);
+    asked["overlap"] = json!(16);
+    let job = queue_enlargement(&deps, asked).await.unwrap();
+    let end = deps.jobs.wait(&job, 10).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    assert_eq!(end["result"]["mode"], "upscaler");
+    let id = end["result"]["work_id"].as_str().unwrap();
+    let saved = deps.library.get(id).unwrap().work;
+    assert_eq!((saved.width, saved.height), (200, 120));
+    assert_eq!(saved.recipe["tile"], 64);
+    assert_eq!(saved.recipe["overlap"], 16);
+    assert_eq!(saved.recipe["upscaler_asset"], asset);
+    assert_eq!(saved.recipe["upscaler"]["asset"], asset);
+    assert_eq!(saved.recipe["upscaler"]["engine"], UPSCALER_ENGINE);
+    let tiles: Vec<_> = crate::upscale::tiles::plan((200, 120), 64, 16);
+    assert_eq!(tiles.len(), 12);
+    assert_eq!(saved.recipe["passes"].as_array().unwrap().len(), tiles.len());
+    assert_eq!(saved.recipe["passes"][0]["origin"]["model"], asset);
+    assert_eq!(saved.recipe["passes"][0]["origin"]["engine"], UPSCALER_ENGINE);
+    let output = pixels(&deps, id);
+    assert_eq!((output.width, output.height, output.channels), (200, 120, 4));
+    for pixel in output.data.as_chunks::<4>().0 {
+        assert!(pixel[0].abs_diff(77) <= 1 && pixel[1].abs_diff(77) <= 1 && pixel[2].abs_diff(77) <= 1, "{pixel:?}");
+    }
+    assert!(output.pixel(0, 0)[3].abs_diff(expected_alpha(0)) <= 1, "{:?}", output.pixel(0, 0));
+    assert!(output.pixel(199, 0)[3].abs_diff(expected_alpha(199)) <= 1, "{:?}", output.pixel(199, 0));
+    assert!(output.pixel(0, 119)[3].abs_diff(expected_alpha(0)) <= 1, "{:?}", output.pixel(0, 119));
+    let requests = fixture.requests.lock().unwrap();
+    assert_eq!(requests.len(), tiles.len());
+    for request in requests.iter() {
+        assert_eq!(request.operation, Operation::Upscale);
+        assert_eq!(request.upscale.as_ref().unwrap().factor, 2);
+        assert_eq!(request.upscale.as_ref().unwrap().model.as_deref(), Some(dir.join("Tile.pth").as_path()));
+        assert_eq!(request.source.as_ref().unwrap().image.channels, 3);
+    }
+}
+
+#[tokio::test]
+async fn upscaler_mode_replays_the_saved_work_and_refuses_broken_receipts() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, fixture) = upscaler_deps(root.path());
+    let dir = root.path().join("models/upscaler/other");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Replay.pth"), b"fake upscaler weights").unwrap();
+    deps.assets.scan().unwrap();
+    let asset = deps.assets.list(&crate::assets::Filter { kind: Some(Kind::Upscaler), ..Default::default() }).unwrap()[0].id.clone();
+    let source = picture(&deps, Pixels::filled(16, 8, 4, 91), None);
+    let mut asked = enlargement(&source, "upscaler", json!({ "kind": "width", "width": 37 }));
+    asked["upscaler_asset"] = json!(asset);
+    asked["tile"] = json!(48);
+    asked["overlap"] = json!(8);
+    let job = queue_enlargement(&deps, asked).await.unwrap();
+    let end = deps.jobs.wait(&job, 10).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    let saved_id = end["result"]["work_id"].as_str().unwrap();
+    let saved = deps.library.get(saved_id).unwrap().work;
+    assert_eq!((saved.width, saved.height), (37, 19));
+    let output = pixels(&deps, saved_id);
+    assert_eq!((output.width, output.height), (37, 19));
+    assert!(output.data.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 91));
+
+    let replay = RequestKind::replay_saved(&saved, None).unwrap();
+    let job = enqueue(deps.clone(), replay, None).await.unwrap();
+    let end = deps.jobs.wait(&job, 10).await.unwrap();
+    assert_eq!(end["status"], "done", "{end}");
+    let replayed_id = end["result"]["work_id"].as_str().unwrap();
+    let replayed = deps.library.get(replayed_id).unwrap().work;
+    assert_eq!(replayed.recipe["upscaler_asset"], asset);
+    assert_eq!(replayed.recipe["tile"], 48);
+    assert_eq!(replayed.recipe["overlap"], 8);
+    assert_eq!(replayed.recipe["mode"], "upscaler");
+    assert_eq!((replayed.width, replayed.height), (saved.width, saved.height));
+    assert_eq!(pixels(&deps, replayed_id), output);
+    assert_eq!(fixture.requests.lock().unwrap().len(), 2);
+
+    let add_saved = |recipe: Value| {
+        let mut entry = library::tests::new_work("saved upscaler", 4);
+        entry.recipe = recipe;
+        entry.operation = "upscale".into();
+        entry.parent = Some(Parent { work: source.clone(), relation: "upscale".into() });
+        let id = deps.library.add(entry).unwrap().id;
+        deps.library.get(&id).unwrap().work
+    };
+    let mut with_options = saved.recipe.clone();
+    with_options["options"] = json!({ "model": "mock", "strength": 0.5, "seed": 1, "steps": 1 });
+    let error = RequestKind::replay_saved(&add_saved(with_options), None).err().unwrap();
+    assert_eq!(error.code, "upscale_request_invalid", "{error:?}");
+    let mut without_asset = saved.recipe.clone();
+    without_asset.as_object_mut().unwrap().remove("upscaler_asset");
+    let error = RequestKind::replay_saved(&add_saved(without_asset), None).err().unwrap();
+    assert_eq!(error.code, "upscale_request_invalid", "{error:?}");
+    let mut half_tile = saved.recipe.clone();
+    half_tile.as_object_mut().unwrap().remove("overlap");
+    let error = RequestKind::replay_saved(&add_saved(half_tile), None).err().unwrap();
+    assert_eq!(error.code, "upscale_request_invalid", "{error:?}");
+    let mut unknown_asset = saved.recipe.clone();
+    unknown_asset["upscaler_asset"] = json!("00000000000000000000000000000000");
+    let broken = add_saved(unknown_asset);
+    let replay = RequestKind::replay_saved(&broken, None).unwrap();
+    let error = enqueue(deps.clone(), replay, None).await.unwrap_err();
+    assert_eq!(error.code, "upscale_request_invalid", "{error:?}");
+    assert!(error.detail.contains("upscaler_asset"), "{error:?}");
+}
+
 #[tokio::test]
 async fn fast_uses_exact_dimensions_and_requires_no_engine() {
     let root = tempfile::tempdir().unwrap();

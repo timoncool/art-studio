@@ -1,6 +1,6 @@
 import { lazy, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Boxes, Cloud, Cpu, Gauge, Globe, Info, Keyboard, Languages, Plug, X, type LucideIcon, BarChart3 } from "lucide-react";
+import { BarChart3, Boxes, Cloud, Cpu, Gauge, Globe, Info, Keyboard, Languages, Mic, Plug, X, type LucideIcon } from "lucide-react";
 import { parseSettingsTarget, SECTION_LABEL, type SettingsSection } from "../../lib/settingsNav";
 import { LocalEscapeScope, useEscapeLayer } from "../../lib/escape";
 import { useSettingsAboveViewer } from "../../lib/modal";
@@ -15,6 +15,7 @@ const KeysSection = lazy(() => import("./KeysSection"));
 import AboutSection from "./AboutSection";
 import LazyPart from "../LazyPart";
 import PrivacySection from "./PrivacySection";
+import VoiceSettings from "../voice/VoiceSettings";
 
 // Sections whose content the settings window receives from its caller: those components live next to their own state (models, cloud, network). agent appears when its panel is passed.
 export type SettingsPanes = { models: ReactNode; cloud: ReactNode; network: ReactNode; agent?: ReactNode };
@@ -25,6 +26,7 @@ const SECTIONS: { id: SettingsSection; icon: LucideIcon }[] = [
   { id: "network", icon: Globe },
   { id: "engines", icon: Cpu },
   { id: "interface", icon: Languages },
+  { id: "voice", icon: Mic },
   { id: "keys", icon: Keyboard },
   { id: "agent", icon: Plug },
   { id: "privacy", icon: BarChart3 },
@@ -134,6 +136,7 @@ export default function SettingsModal({ target, request, panes, managePartFocus 
               {section === "network" && panes.network}
               {section === "engines" && <EnginesSection />}
               {section === "interface" && <InterfaceSection />}
+              {section === "voice" && <VoiceSettings />}
               {section === "keys" && <LazyPart><KeysSection /></LazyPart>}
               {section === "agent" && panes.agent}
               {section === "privacy" && <PrivacySection />}

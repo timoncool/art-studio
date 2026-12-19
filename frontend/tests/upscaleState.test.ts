@@ -99,3 +99,67 @@ describe("planUpscale", () => {
     expect(planUpscale(maximumArea, { ...huge, tile: 2048, overlap: 1536 })).toEqual({ error: "tiles" });
   });
 });
+
+describe("upscaler mode", () => {
+  const asset = "0123456789abcdef0123456789abcdef";
+  const upscaler: UpscaleDraft = { ...draft, mode: "upscaler", upscaler: asset, tile: 512, overlap: 64 };
+
+  it("requires an installed upscaler asset and sends tiles without generation options", () => {
+    expect(planUpscale(source, upscaler)).toEqual({
+      request: {
+        kind: "image_upscale", source_work: source.id, mode: "upscaler", scale: draft.scale,
+        upscaler_asset: asset, tile: 512, overlap: 64,
+      },
+      size: { width: 152, height: 77 },
+    });
+    for (const value of ["", "   ", undefined]) {
+      expect(planUpscale(source, { ...upscaler, upscaler: value })).toEqual({ error: "upscaler" });
+    }
+    expect(planUpscale(source, { ...upscaler, model: "", strength: NaN })).toMatchObject({
+      request: { mode: "upscaler", upscaler_asset: asset },
+    });
+    const maximumArea = { ...source, width: 4096, height: 4096 };
+    const scaled = { ...upscaler, scale: { kind: "factor", factor: 2 } as const };
+    for (const [tile, overlap] of [[512, 512], [512, 1], [2049, 0], [32.5, 1], [32, 32], [32, -1], [32, 1]]) {
+      expect(planUpscale(maximumArea, { ...scaled, tile, overlap })).toEqual({ error: "tiles" });
+    }
+    expect(planUpscale(maximumArea, { ...scaled, tile: 2048, overlap: 0 })).toMatchObject({ size: { width: 8192, height: 8192 } });
+  });
+
+  it("restores a saved upscaler recipe and round-trips it with the asset, tile and overlap", () => {
+    const request = {
+      kind: "image_upscale", source_work: source.id, mode: "upscaler", scale: { kind: "factor", factor: 2 },
+      upscaler_asset: asset, tile: 256, overlap: 32,
+    };
+    const restore = restoreUpscaleRecipe(request);
+    expect(restore).toEqual({
+      workId: source.id, partial: false,
+      draft: { mode: "upscaler", scale: request.scale, model: "", upscaler: asset, strength: 0.35, tile: 256, overlap: 32 },
+    });
+    expect(planUpscale(source, restore!.draft)).toEqual({ request, size: { width: 202, height: 102 } });
+
+    const defaults = restoreUpscaleRecipe({ ...request, tile: undefined, overlap: undefined });
+    expect(defaults?.draft).toMatchObject({ mode: "upscaler", upscaler: asset, tile: 512, overlap: 64 });
+    expect(restoreUpscaleRecipe({ ...request, unsupported: true })?.partial).toBe(true);
+
+    for (const bad of [
+      { ...request, upscaler_asset: "  " },
+      { ...request, upscaler_asset: undefined },
+      { ...request, options: { model: "model-a", strength: 0.5 } },
+      { ...request, tile: 64, overlap: 64 },
+      { ...request, tile: 64, overlap: undefined },
+      { ...request, tile: undefined, overlap: 1 },
+      { ...request, tile: 2049 },
+      { ...request, mode: "huge", tile: 64, overlap: 0 },
+    ]) {
+      expect(restoreUpscaleRecipe(bad)).toBeNull();
+    }
+    expect(restoreUpscaleRecipe({
+      kind: "image_upscale", source_work: source.id, mode: "fast", scale: { kind: "factor", factor: 2 }, upscaler_asset: asset,
+    })).toBeNull();
+    expect(restoreUpscaleRecipe({
+      kind: "image_upscale", source_work: source.id, mode: "detail", scale: { kind: "factor", factor: 2 },
+      options: { model: "model-a", strength: 0.5 }, upscaler_asset: asset,
+    })).toBeNull();
+  });
+});

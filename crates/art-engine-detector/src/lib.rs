@@ -11,6 +11,9 @@ use serde::Serialize;
 
 mod labels;
 mod presets;
+mod text;
+
+pub use text::TextEncoder;
 pub use labels::{CategoryScore, Labels, LevelSignals, Signals, TagHit};
 pub use presets::{Checks, Limits, Preset, PresetStore};
 
@@ -81,7 +84,7 @@ pub struct Detector {
     lumina: Option<Mutex<Session>>,
 }
 
-fn open_session(bytes: &[u8]) -> Result<Session, DetectorError> {
+pub(crate) fn open_session(bytes: &[u8]) -> Result<Session, DetectorError> {
     dub_core::runtime::ensure_ort_dylib();
     let environment = dub_core::runtime::ort_env().map_err(|_| DetectorError::Failed("onnxruntime".into()))?;
     Session::builder(&environment)

@@ -1,0 +1,62 @@
+.cv-text-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-block: 4px;
+}
+
+.cv-text-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cv-text-options label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cv-text-options input[type="number"] {
+  inline-size: 5em;
+}
+
+.cv-text-box {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  pointer-events: none;
+}
+
+.cv-text-input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 1px dashed var(--color-accent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  resize: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  pointer-events: auto;
+}
+
+.cv-text-handle {
+  position: absolute;
+  inset-block-end: -7px;
+  inset-inline-end: -7px;
+  inline-size: 14px;
+  block-size: 14px;
+  padding: 0;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  cursor: nwse-resize;
+  pointer-events: auto;
+  touch-action: none;
+}

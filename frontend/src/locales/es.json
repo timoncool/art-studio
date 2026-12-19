@@ -815,7 +815,8 @@
     "mode": {
       "fast": "Rápido",
       "detail": "Con detalle",
-      "huge": "Por mosaicos"
+      "huge": "Por mosaicos",
+      "upscaler": "Modelo de escalado"
     },
     "scaleLabel": "Escala",
     "scaleMode": {
@@ -827,6 +828,11 @@
     "height": "Altura, px",
     "model": "Modelo de refinado",
     "chooseModel": "Elegir un modelo",
+    "upscaler": "Modelo de escalado",
+    "chooseUpscaler": "Elige un escalador",
+    "noUpscalers": "No hay escaladores instalados. Busca uno en OpenModelDB e instálalo.",
+    "openOpenmodeldb": "OpenModelDB en Modelos",
+    "restoreMissingUpscaler": "{{upscaler}} (no disponible)",
     "strength": "Intensidad del refinado",
     "tile": "Mosaico, px",
     "overlap": "Solapamiento, px",
@@ -840,7 +846,8 @@
       "size": "Elige un tamaño mayor dentro de los límites admitidos.",
       "model": "Elige un modelo de refinado disponible.",
       "strength": "Introduce una intensidad mayor que 0 y como máximo 1.",
-      "tiles": "Comprueba el tamaño y el solapamiento de los mosaicos."
+      "tiles": "Comprueba el tamaño y el solapamiento de los mosaicos.",
+      "upscaler": "Elige un modelo de escalado instalado."
     },
     "ahead": "Poner al principio de la cola",
     "enqueue": "Añadir a la cola",
@@ -1971,11 +1978,26 @@
     "made": "Creada",
     "again": "Usar su descripción",
     "delete": "Mover a la papelera",
+    "artifacts": {
+      "overexposed": "Sobreexpuesto",
+      "underexposed": "Subexpuesto",
+      "oversaturated": "Sobresaturado",
+      "blurry": "Borroso",
+      "noisy": "Ruidoso",
+      "artifacts": "Artefactos",
+      "low_contrast": "Bajo contraste",
+      "weird": "Distorsionado"
+    },
+    "semantic": {
+      "toggle": "Búsqueda semántica",
+      "hint": "Ordenar las obras por significado y no por las palabras exactas del prompt (codificador de texto MobileCLIP2)"
+    },
     "detector": {
       "level": "Clasificación",
       "category": "Categoría",
       "tagsCloud": "Etiquetas",
-      "filterTag": "Filtrar por etiqueta"
+      "filterTag": "Filtrar por etiqueta",
+      "artifacts": "Artefactos"
     },
     "folders": {
       "tab": "Carpetas",
@@ -2193,6 +2215,8 @@
       "networkHint": "Proxy para descargar modelos y para la nube",
       "interface": "Idioma y aspecto",
       "interfaceHint": "Idioma, tema, color de acento, escala, modo de ayuda y sonidos",
+      "voice": "Entrada por voz",
+      "voiceHint": "Paquetes de reconocimiento de voz para dictar prompts",
       "keys": "Teclas",
       "keysHint": "Cambiar, buscar y restablecer los atajos",
       "agent": "Agente (MCP)",
@@ -2490,7 +2514,8 @@
     },
     "step": {
       "native_mask": "Máscara nativa",
-      "marked_reference": "Referencia marcada"
+      "marked_reference": "Referencia marcada",
+      "img2img": "Img2img sobre la selección"
     },
     "check": {
       "seamless": "Continuidad del borde",
@@ -2593,7 +2618,8 @@
       "result": "Resultado con texto",
       "accept": "Aceptar como capa",
       "failed": "No se pudo completar la operación de texto ({{code}}).",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "scale": "Tamaño del texto"
     },
     "adjustment": {
       "add": "Añadir ajuste",
@@ -2725,7 +2751,8 @@
       "sampleRgb": "RGB ({{red}}, {{green}}, {{blue}})",
       "sampleUnavailable": "No se pudo tomar el color aquí. Prueba con un píxel visible del lienzo.",
       "selectionFailed": "No se pudo crear la selección. Intenta seleccionar de nuevo.",
-      "selectionSizeMismatch": "La máscara de selección mide {{actualWidth, number}} × {{actualHeight, number}}, pero el lienzo mide {{expectedWidth, number}} × {{expectedHeight, number}}. Quita la selección y vuelve a seleccionar el área."
+      "selectionSizeMismatch": "La máscara de selección mide {{actualWidth, number}} × {{actualHeight, number}}, pero el lienzo mide {{expectedWidth, number}} × {{expectedHeight, number}}. Quita la selección y vuelve a seleccionar el área.",
+      "text": "Texto"
     },
     "brush": {
       "size": "Tamaño (px)",
@@ -2739,7 +2766,15 @@
       "unsupported": "No se puede pintar en «{{name}}». Elige una capa de imagen visible.",
       "chooseLayer": "Elige una capa de imagen para usar el borrador."
     },
-    "untitled": "Lienzo"
+    "untitled": "Lienzo",
+    "closeEditor": "Cerrar el editor",
+    "cutout": {
+      "action": "Recortar a una capa",
+      "layerName": "Recorte",
+      "toImg2Img": "Enviar a img2img",
+      "transform": "Tamaño del recorte",
+      "scale": "Escala"
+    }
   },
   "hotkeys": {
     "title": "Atajos de teclado",
@@ -4519,16 +4554,54 @@
   },
   "voice": {
     "dictate": "Voz",
-    "dictateHint": "Dicta un prompt con tu micrófono (Parakeet v3 local)",
+    "dictateHint": "Dicta un prompt con tu micrófono (TinyASR local)",
     "stop": "Detener grabación",
     "stopHint": "Detener y transcribir al prompt",
     "cancel": "Cancelar grabación",
     "transcribing": "Transcribiendo...",
     "noMic": "No se detectó micrófono",
-    "installTitle": "Dictado de prompts por voz",
-    "installBody": "Descarga reconocimiento de voz local (Parakeet v3 + transcribe.cpp, {{size}}). Compartido con Speech Studio y Dub Studio.",
-    "installAction": "Descargar reconocimiento de voz",
-    "installing": "Descargando ({{pct}}%)..."
+    "installTitle": "Paquete de entrada por voz",
+    "installAction": "Descargar paquete de voz",
+    "installing": "Descargando ({{pct}}%)...",
+    "confirmBody": "Descarga de Hugging Face el paquete de voz TinyASR {{pack}} ({{size}}) y Silero VAD. Espacio libre en disco: {{free}}. Los archivos se guardan en {{path}}.",
+    "noSpace": "No hay espacio suficiente en el disco para esta descarga.",
+    "freeUnknown": "desconocido",
+    "downloadedLine": "Descargado: {{pack}} ({{size}}) en {{path}}",
+    "openSettings": "Ajustes de voz",
+    "close": "Cerrar",
+    "retry": "Reintentar",
+    "failed": "Error de descarga",
+    "installed": "Instalado",
+    "settings": {
+      "intro": "El dictado de prompts funciona en este equipo con TinyASR. Elige el paquete para tus idiomas; los paquetes instalados se quedan en la carpeta de modelos hasta que los quites.",
+      "packLabel": "Paquete de voz",
+      "installedStatus": "{{size}} en disco · {{path}}",
+      "missingStatus": "No instalado · {{size}} por descargar (incluye Silero VAD)",
+      "freeSpace": "Espacio libre en disco: {{free}}",
+      "install": "Descargar paquete",
+      "remove": "Quitar",
+      "removeTitle": "¿Quitar {{pack}}?",
+      "removeBody": "Los archivos del paquete van a la papelera del sistema. Puedes descargarlo de nuevo cuando quieras.",
+      "installedTitle": "Paquetes instalados ({{count}})",
+      "installedEmpty": "Aún no hay paquetes de voz instalados. Elige uno arriba y descárgalo; el botón del micrófono ofrece la misma descarga.",
+      "modelsDir": "Archivos de voz: {{path}}"
+    },
+    "errors": {
+      "no_mic": "No se detectó micrófono",
+      "asr_not_installed": "El paquete de voz aún no está instalado.",
+      "offline": "El modo sin conexión está activado; desactívalo en Ajustes de red para descargar.",
+      "disk_space": "No hay suficiente espacio libre para el paquete de voz.",
+      "voice_download_busy": "Ya se está descargando otro paquete de voz.",
+      "unknown_pack": "Paquete de voz desconocido.",
+      "voice_install_failed": "No se pudo iniciar la descarga del paquete de voz.",
+      "voice_start_failed": "No se pudo iniciar la grabación del micrófono.",
+      "voice_transcribe_failed": "Falló el reconocimiento de voz.",
+      "voice_read_failed": "No se pudo leer la grabación.",
+      "record_silent": "No se detectó voz en la grabación.",
+      "not_recording": "No hay grabación en curso.",
+      "voice_join": "El servicio de voz está ocupado; inténtalo de nuevo.",
+      "voice_status_serialize": "No se pudo leer el estado de la entrada por voz."
+    }
   },
   "detector": {
     "title": "Detección de imagen",

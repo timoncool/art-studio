@@ -401,7 +401,7 @@ async fn catalog_tools_share_the_five_sources_and_the_file_boundaries() {
         assert_eq!(page["items"][0]["id"], "16x-ESRGAN");
         let (status, entry) = send("catalog_entry", json!({ "source": "openmodeldb", "id": "16x-ESRGAN" })).await;
         assert_eq!(status, StatusCode::OK, "{entry}");
-        assert_eq!(entry["versions"][0]["files"][0]["compat"]["state"], "installs_wont_run");
+        assert_eq!(entry["versions"][0]["files"][0]["compat"]["state"], "works");
         let ask = json!({ "source": "openmodeldb", "entry": "16x-ESRGAN", "version": "16x-ESRGAN", "name": "16x-ESRGAN.pth", "accept_unverified": true });
         let (status, peek) = send("catalog_peek", ask.clone()).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{peek}");

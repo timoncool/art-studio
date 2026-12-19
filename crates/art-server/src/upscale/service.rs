@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     app::{self, Localize},
-    assets::{AssetError, Assets},
+    assets::{Asset, AssetError, Assets},
     catalog::Kind,
     create::{self, CreateError, Deps},
     jobs::{self, JobKind, JobMeta, ProgressFn},
@@ -38,12 +38,13 @@ const ACCEPTED_LAYOUTS: &str = "tensor.layout: v5 [1, N, 5 + C]; v8 (v8/v11) [1,
 
 type Size = (u32, u32);
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Mode {
     Fast,
     Detail,
     Huge,
+    Upscaler,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -64,6 +65,8 @@ pub(crate) struct Enlargement {
     mode: Mode,
     scale: ScaleSpec,
     options: Option<RegionOptions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    upscaler_asset: Option<String>,
     tile: Option<u32>,
     overlap: Option<u32>,
 }
@@ -219,17 +222,21 @@ impl RequestKind {
         if !matches_parent || asked.source_work == work.id {
             return Err(invalid("work_id: saved upscale source lineage"));
         }
-        match (asked.mode, &asked.options) {
-            (Mode::Fast, None) => {}
-            (Mode::Detail | Mode::Huge, Some(options))
+        match (asked.mode, &asked.options, &asked.upscaler_asset) {
+            (Mode::Fast, None, None) => {}
+            (Mode::Detail | Mode::Huge, Some(options), None)
                 if options.seed.is_some() && options.steps.is_some_and(|steps| steps > 0) => {}
+            (Mode::Upscaler, None, Some(asset)) if !asset.trim().is_empty() => {}
             _ => {
                 return Err(invalid(
-                    "work_id: exact saved options.seed and options.steps",
+                    "work_id: exact saved options.seed and options.steps or upscaler_asset",
                 ))
             }
         }
         if matches!(asked.mode, Mode::Huge) && (asked.tile.is_none() || asked.overlap.is_none()) {
+            return Err(invalid("work_id: exact saved tile and overlap"));
+        }
+        if matches!(asked.mode, Mode::Upscaler) && asked.tile.is_some() != asked.overlap.is_some() {
             return Err(invalid("work_id: exact saved tile and overlap"));
         }
         if let Some(recipe) = &record.tile_recipe {
@@ -380,25 +387,41 @@ impl Enlargement {
             mode: Mode,
             scale: ScaleSpec,
             options: Option<RegionOptions>,
+            upscaler_asset: Option<String>,
             tile: Option<u32>,
             overlap: Option<u32>,
             #[serde(default, deserialize_with = "TileRecipe::deserialize_submission")]
             tile_recipe: Option<TileRecipe>,
         }
 
-        let SubmittedEnlargement { source_work, pid, mode, scale, options, tile, overlap, tile_recipe } =
+        let SubmittedEnlargement { source_work, pid, mode, scale, options, upscaler_asset, tile, overlap, tile_recipe } =
             SubmittedEnlargement::deserialize(deserializer)?;
-        let asked = Self { source_work, pid, mode, scale, options, tile, overlap };
+        let asked = Self { source_work, pid, mode, scale, options, upscaler_asset, tile, overlap };
         Ok(RecordedEnlargement { asked, tile_recipe }.into_request())
     }
 
     fn tiles(&self, size: Size) -> Result<Option<Tiled>, UpscaleError> {
-        match (self.mode, &self.options) {
-            (Mode::Fast, Some(_)) => return Err(invalid("mode: fast; options")),
-            (Mode::Detail | Mode::Huge, None) => return Err(invalid("mode: detail | huge; options.model, options.strength")),
-            _ => {}
+        if self.mode == Mode::Upscaler {
+            if self.options.is_some() {
+                return Err(invalid("mode: upscaler; options"));
+            }
+            if self.upscaler_asset.as_deref().is_none_or(|asset| asset.trim().is_empty()) {
+                return Err(invalid("mode: upscaler; upscaler_asset"));
+            }
+            if self.tile.is_some() != self.overlap.is_some() {
+                return Err(invalid("tile, overlap: both or neither"));
+            }
+        } else {
+            if self.upscaler_asset.is_some() {
+                return Err(invalid("upscaler_asset: mode upscaler"));
+            }
+            match (self.mode, &self.options) {
+                (Mode::Fast, Some(_)) => return Err(invalid("mode: fast; options")),
+                (Mode::Detail | Mode::Huge, None) => return Err(invalid("mode: detail | huge; options.model, options.strength")),
+                _ => {}
+            }
         }
-        if !matches!(self.mode, Mode::Huge) {
+        if matches!(self.mode, Mode::Fast | Mode::Detail) {
             if self.tile.is_some() || self.overlap.is_some() {
                 return Err(invalid("tile, overlap: huge"));
             }
@@ -696,7 +719,7 @@ impl ZoneReplay {
 }
 
 fn saved_enlargement(recipe: &Value, project: Option<String>) -> Result<RecordedEnlargement, UpscaleError> {
-    let fields = ["source_work", "mode", "scale", "options", "tile", "overlap", "tile_recipe"];
+    let fields = ["source_work", "mode", "scale", "options", "upscaler_asset", "tile", "overlap", "tile_recipe"];
     let mut record: RecordedEnlargement = serde_json::from_value(Value::Object(
         fields.into_iter().filter_map(|key| Some((key.to_string(), recipe.get(key)?.clone()))).collect()
     )).map_err(|_| invalid("recipe: source_work, mode, scale, options, tile_recipe"))?;
@@ -893,12 +916,17 @@ struct StoredUnit {
 async fn enqueue_job(deps: Deps, asked: RequestKind, feed: Option<StoredUnit>) -> Result<String, Failure> {
     let pid = asked.project().map(str::to_owned);
     let library = deps.library.clone();
-    let validate = feed.as_ref().is_some_and(|unit| unit.validate_settings).then(|| deps.clone());
+    let checks = deps.clone();
+    let validate_settings = feed.as_ref().is_some_and(|unit| unit.validate_settings);
     let (source_work, path, size, plan) = tokio::task::spawn_blocking(app::carry(move || {
         let prepared = preflight(&library, asked)?;
-        if let (Some(deps), Planned::Enlarge(asked, size, tiles)) = (validate, &prepared.3) {
-            if let Some(options) = asked.options.as_ref().filter(|_| tiles.as_ref().is_none_or(|tiled| tiled.recipe.is_none())) {
-                check_enlargement(&deps, options, *size, tiles.as_ref())?;
+        if let Planned::Enlarge(asked, size, tiles) = &prepared.3 {
+            if asked.mode == Mode::Upscaler {
+                check_upscaler(&checks, asked)?;
+            } else if validate_settings {
+                if let Some(options) = asked.options.as_ref().filter(|_| tiles.as_ref().is_none_or(|tiled| tiled.recipe.is_none())) {
+                    check_enlargement(&checks, options, *size, tiles.as_ref())?;
+                }
             }
         }
         Ok::<_, Failure>(prepared)
@@ -1086,6 +1114,32 @@ fn refine_request(
     Ok(request)
 }
 
+fn upscaler_asset(deps: &Deps, asked: &Enlargement) -> Result<(Asset, PathBuf), Failure> {
+    let id = asked.upscaler_asset.as_deref().ok_or_else(|| invalid("mode: upscaler; upscaler_asset"))?;
+    let asset = deps.assets.get(id).map_err(|error| match error {
+        AssetError::NotFound(_) => invalid(format!("upscaler_asset: {id}")),
+        _ => failed(format!("upscaler_asset: {id}; {}", error.details())),
+    })?;
+    if asset.kind != Kind::Upscaler {
+        return Err(invalid(format!("upscaler_asset: {} is not an installed upscaler", asset.id)).into());
+    }
+    let path = deps.assets.file(&asset);
+    Ok((asset, path))
+}
+
+fn check_upscaler(deps: &Deps, asked: &Enlargement) -> Result<(), Failure> {
+    if asked.mode == Mode::Upscaler {
+        upscaler_asset(deps, asked)?;
+        let engine = deps.engines.upscaler_engine().ok_or_else(|| {
+            UpscaleError::new("upscale_method_unavailable", "upscale engine")
+        })?;
+        if deps.engines.upscale_family(&engine).is_none() {
+            return Err(UpscaleError::new("upscale_method_unavailable", format!("{engine}: upscale")).into());
+        }
+    }
+    Ok(())
+}
+
 fn check_enlargement(deps: &Deps, options: &RegionOptions, size: Size, tiled: Option<&Tiled>) -> Result<(), Failure> {
     let (model, native_size) = refine_geometry(deps, options, size, tiled)?;
     let steps = options.steps.unwrap_or(model.family.defaults.steps);
@@ -1102,7 +1156,110 @@ fn refine_source(canvas: &RgbaImage, crop: Tile, native: Size) -> Pixels {
     Pixels { width: native.0, height: native.1, channels: 3, data: pixels.into_raw() }
 }
 
+fn enlarge_upscaler(
+    deps: &Deps,
+    source: Pixels,
+    asked: &Enlargement,
+    size: Size,
+    tiled: Option<Tiled>,
+    progress: &ProgressFn,
+) -> Result<Rendered, Failure> {
+    let (asset, model_path) = upscaler_asset(deps, asked)?;
+    let engine = deps.engines.upscaler_engine().ok_or_else(|| {
+        UpscaleError::new("upscale_method_unavailable", "upscale engine")
+    })?;
+    let family = deps.engines.upscale_family(&engine).ok_or_else(|| {
+        UpscaleError::new("upscale_method_unavailable", format!("{engine}: upscale"))
+    })?;
+    let source_image = RgbaImage::from_raw(source.width, source.height, source.data).ok_or_else(|| failed("RGBA"))?;
+    let (sw, sh) = (source.width, source.height);
+    let (tw, th) = size;
+    let rx = f64::from(tw) / f64::from(sw);
+    let ry = f64::from(th) / f64::from(sh);
+    let mut recipe = json!({
+        "kind": "image_upscale", "mode": asked.mode, "scale": asked.scale, "width": tw, "height": th,
+        "upscaler_asset": asked.upscaler_asset,
+        "upscaler": { "asset": asset.id, "file": asset.file, "sha256": asset.sha256, "engine": engine.clone(), "family": family },
+    });
+    let (tiles, overlap) = match tiled {
+        None => (vec![Tile { x: 0, y: 0, w: tw, h: th }], 0),
+        Some(Tiled { tiles, edge, overlap, .. }) => {
+            recipe["tile"] = json!(edge);
+            recipe["overlap"] = json!(overlap);
+            (tiles, overlap)
+        }
+    };
+    let cancel = CancelFlag::new();
+    let told = cancel.clone();
+    jobs::on_cancel(move || told.request(CancelKind::Abandon));
+    let mut outputs = Vec::with_capacity(tiles.len());
+    let mut timings = Timings::default();
+    let mut passes = Vec::with_capacity(tiles.len());
+    let mut origin = None;
+    progress(json!({ "stage": "preparing", "pct": 0 }));
+    for (index, tile) in tiles.iter().enumerate() {
+        check_cancel()?;
+        let sx0 = ((f64::from(tile.x) / rx).floor() as u32).min(sw - 1);
+        let sy0 = ((f64::from(tile.y) / ry).floor() as u32).min(sh - 1);
+        let sx1 = (((f64::from(tile.x + tile.w) / rx).ceil() as u32).max(sx0 + 1)).min(sw);
+        let sy1 = (((f64::from(tile.y + tile.h) / ry).ceil() as u32).max(sy0 + 1)).min(sh);
+        let crop = imageops::crop_imm(&source_image, sx0, sy0, sx1 - sx0, sy1 - sy0).to_image();
+        let fx = (f64::from(tile.w) / f64::from(crop.width())).ceil() as u32;
+        let fy = (f64::from(tile.h) / f64::from(crop.height())).ceil() as u32;
+        let factor = fx.max(fy).max(2);
+        let rgb: Vec<u8> = crop.pixels().flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
+        let image = Pixels::new(crop.width(), crop.height(), 3, rgb).ok_or_else(|| failed("source"))?;
+        let mut request = Request::new(family.clone(), Operation::Upscale, "", crop.width(), crop.height(), 1, 0);
+        request.source = Some(Source { image, strength: 1.0 });
+        request.upscale = Some(art_engine_api::Upscale { factor, model: Some(model_path.clone()) });
+        let mut sink = TileProgress { progress, index, total: tiles.len() };
+        sink.report("waiting_card", 0, 0, 0.0);
+        let (output, engine_version) = deps.engines.upscale(&engine, &family, &request, &cancel, &mut sink, &|| {
+            progress(json!({ "stage": "starting_engine", "tile": index + 1, "tiles": tiles.len() }));
+        }).map_err(CreateError::from)?;
+        check_cancel()?;
+        let (ow, oh) = (output.image.width, output.image.height);
+        if (ow, oh) != (crop.width() * factor, crop.height() * factor)
+            || output.image.channels != 3
+            || output.image.data.len() != ow as usize * oh as usize * 3
+        {
+            return Err(UpscaleError::new(
+                "upscale_request_failed",
+                format!("upscaler returned {}x{} {} channels, expected {}x{} RGB", ow, oh, output.image.channels, crop.width() * factor, crop.height() * factor),
+            ).into());
+        }
+        let alpha = imageops::resize(&crop, ow, oh, imageops::FilterType::Lanczos3);
+        let mut rgba = Vec::with_capacity(ow as usize * oh as usize * 4);
+        for (index, pixel) in alpha.pixels().enumerate() {
+            rgba.extend_from_slice(&output.image.data[index * 3..index * 3 + 3]);
+            rgba.push(pixel[3]);
+        }
+        let bigger = RgbaImage::from_raw(ow, oh, rgba).ok_or_else(|| failed("upscaler"))?;
+        let sized = resize_rgba(bigger, (tile.w, tile.h));
+        outputs.push((*tile, Pixels { width: tile.w, height: tile.h, channels: 4, data: sized.into_raw() }));
+        add_timings(&mut timings, output.timings);
+        let pass = Origin {
+            engine: engine.clone(), engine_version, model: asset.id.clone(), family: family.clone(),
+            place: "local".into(), seed: 0, settings: output.settings,
+        };
+        passes.push(json!({ "x": tile.x, "y": tile.y, "width": tile.w, "height": tile.h, "origin": pass }));
+        origin = Some(pass);
+    }
+    check_cancel()?;
+    let image = if tiles.len() > 1 {
+        assemble(size, &outputs, overlap)?
+    } else {
+        outputs.pop().ok_or_else(|| failed("upscaler"))?.1
+    };
+    recipe["passes"] = json!(passes);
+    let origin = origin.ok_or_else(|| failed("upscaler.origin"))?;
+    Ok(Rendered { image, origin, recipe, timings, prompt: String::new() })
+}
+
 fn enlarge(deps: &Deps, source: Pixels, asked: &Enlargement, size: Size, tiled: Option<Tiled>, progress: &ProgressFn) -> Result<Rendered, Failure> {
+    if asked.mode == Mode::Upscaler {
+        return enlarge_upscaler(deps, source, asked, size, tiled, progress);
+    }
     let resize = || -> Result<RgbaImage, Failure> {
         check_cancel()?;
         let source = RgbaImage::from_raw(source.width, source.height, source.data).ok_or_else(|| failed("RGBA"))?;

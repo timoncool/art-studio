@@ -96,8 +96,7 @@ not the fixture excerpt; `crates/art-server/tests/fixtures/catalog/capture_prove
   link. The SDK warns that the recursive listing can be truncated with no pagination. The catalogue
   refuses listings of 100 entries or more as potentially incomplete, before projecting model files.
 - OpenModelDB's index declares resources with platform, file type, optional size/checksum and
-  mirror URLs. A landing-page mirror is retained as a reference, not an installable file. This is
-  separate from the embedded, offline `upscale_catalogue_list` compatibility fixture.
+  mirror URLs. A landing-page mirror is retained as a reference, not an installable file.
 
 ## Ideas taken, not code
 

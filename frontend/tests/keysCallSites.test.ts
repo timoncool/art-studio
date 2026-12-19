@@ -152,7 +152,7 @@ describe("the Create settings panel and key list", () => {
 
 describe("canvas shortcuts", () => {
   it("updates mounted tooltips and owns history keys across delayed checkouts", async () => {
-    const { default: CanvasWorkspace } = await import("../src/components/canvas/CanvasWorkspace");
+    const { default: CanvasSession } = await import("../src/components/canvas/CanvasSession");
     const { createCanvasStore, useCanvas } = await import("../src/components/canvas/canvasStore");
     const { documentApi, documentTools } = await import("../src/components/canvas/canvasApi");
     const { default: Hotkeys } = await import("../src/components/shell/Hotkeys");
@@ -226,7 +226,7 @@ describe("canvas shortcuts", () => {
     try {
       await store.getState().openProject("project", "document");
       await act(async () => root!.render(createElement(I18nextProvider, { i18n },
-        createElement(CanvasWorkspace), createElement(Hotkeys),
+        createElement(CanvasSession), createElement(Hotkeys),
         createElement("button", { type: "button", "data-key-area": "feed" }))));
       const initialUndo = canvasUndo();
       expect(initialUndo.title).toBe(`${en.canvas.undo} (Ctrl+Z)`);

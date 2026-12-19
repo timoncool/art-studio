@@ -483,7 +483,5 @@ upscale-request-failed = L’agrandissement n’a pas pu aboutir : { $detail }.
 upscale-method-unavailable = Cette méthode d’agrandissement n’est pas disponible pour le modèle demandé : { $detail }.
 upscale-zone-invalid = Les réglages de détection ou de zone ne sont pas valides : { $detail }.
 upscale-zone-review = Les vérifications ont échoué pour une zone. Aucun résultat modifié n’a été enregistré : { $detail }.
-upscale-catalogue-invalid = Impossible de lire la réponse du catalogue OpenModelDB : { $detail }.
-upscale-catalogue-unsupported = Ce service ne peut pas installer ce modèle du catalogue : { $detail }.
 families-role-detector = Détecteur de bibliothèque
 families-purpose-detector = Détection d’images pour la bibliothèque : classements, étiquettes, catégories et vecteurs

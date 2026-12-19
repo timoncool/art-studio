@@ -461,6 +461,11 @@ fn parse_works_query(
     let max_score = score_bound("max_score")?;
     let max_visual_score = score_bound("max_visual_score")?;
     let min_detector_level = level_bound("min_detector_level")?;
+    let artifact = match id("artifact")?.map(|value| value.trim().to_lowercase()) {
+        Some(value) if ["overexposed", "underexposed", "oversaturated", "blurry", "noisy", "artifacts", "low_contrast", "weird"].contains(&value.as_str()) => Some(value),
+        Some(_) => return Err(bad_works_parameter("artifact", "overexposed, underexposed, oversaturated, blurry, noisy, artifacts, low_contrast or weird")),
+        None => None,
+    };
     Ok((library::Query {
         limit: number("limit")?.unwrap_or(60).clamp(1, 200) as u32,
         before: number("before")?,
@@ -476,6 +481,7 @@ fn parse_works_query(
         kept: flag("kept")?,
         metric_tag: id("metric_tag")?.map(|tag|tag.trim().to_lowercase()),
         prompt_tag: id("prompt_tag")?.map(|tag|tag.trim().to_lowercase()),
+        artifact,
         detector_level,
         detector_category,
         min_detector_level,
@@ -540,6 +546,42 @@ fn works_page_query(asked: &[(String, String)]) -> Result<(library::Query, bool,
 const SORT_VALUES: &str = "detail, score, visual_score, detector_level or quality";
 
 pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<Vec<(String, String)>>) -> Response {
+    let semantic = match single_works_parameter(&asked, "semantic") {
+        Ok(value) => value,
+        Err(fail) => return fail.into_response(),
+    };
+    if let Some(flag) = semantic {
+        if flag != "1" {
+            return bad_works_parameter("semantic", "1").into_response();
+        }
+        if matches!(single_works_parameter(&asked, "syntax"), Ok(Some("expression"))) {
+            return bad_works_parameter("semantic", "plain words, without syntax=expression").into_response();
+        }
+        let text = match single_works_parameter(&asked, "q") {
+            Ok(Some(text)) if !text.trim().is_empty() && !text.contains('\0') => text.to_owned(),
+            Ok(_) => return bad_works_parameter("q", "nonblank words for semantic search").into_response(),
+            Err(fail) => return fail.into_response(),
+        };
+        let (mut query, with_facets) = match works_color_query(&asked) {
+            Ok(parsed) => parsed,
+            Err(fail) => return fail.into_response(),
+        };
+        query.text = None;
+        query.expression = None;
+        query.prompt_exact = None;
+        let models_root = state.models_root.clone();
+        let vector = match tokio::task::spawn_blocking(move || super::detector_api::embed_text(&models_root, &text)).await {
+            Ok(Ok(vector)) => vector,
+            Ok(Err(detail)) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"error": "semantic_unavailable", "detail": detail}))).into_response(),
+            Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "semantic_failed", "detail": error.to_string()}))).into_response(),
+        };
+        let library = state.library.clone();
+        return match joined(tokio::task::spawn_blocking(move || library.semantic_search(&query, &vector, with_facets)).await) {
+            Ok(Ok(page)) => Json(page).into_response(),
+            Ok(Err(error)) => lost(error),
+            Err(response) => response,
+        };
+    }
     if asked.iter().any(|(key, value)| key == "sort" && matches!(value.as_str(), "detail" | "score" | "visual_score" | "detector_level" | "quality")) {
         let order = match single_works_parameter(&asked, "sort") {
             Ok(Some("detail")) => library::SortOrder::Detail,

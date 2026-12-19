@@ -16,6 +16,8 @@ pub(crate) struct Metrics {
     semantic: Option<Semantic>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) detector: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) artifacts: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -32,6 +34,10 @@ impl Metrics {
 
     pub(super) fn visual_score(&self) -> Option<u8> {
         self.semantic.as_ref().map(|s| s.score).filter(|&s| s <= 100)
+    }
+
+    pub(super) fn artifact_flags(&self) -> Option<String> {
+        (!self.artifacts.is_empty()).then(|| serde_json::to_string(&self.artifacts).unwrap_or_else(|_| "[]".into()))
     }
 
     pub(super) fn indexed_tags(&self) -> String {
@@ -51,6 +57,38 @@ impl Metrics {
         }
         serde_json::json!({"image":tags, "prompt":self.prompt_tags}).to_string()
     }
+}
+
+const ARTIFACT_ORDER: [&str; 8] = ["overexposed", "underexposed", "oversaturated", "blurry", "noisy", "artifacts", "low_contrast", "weird"];
+
+fn normalize_artifacts(flags: &mut Vec<String>) {
+    flags.retain(|flag| ARTIFACT_ORDER.contains(&flag.as_str()));
+    flags.sort_by_key(|flag| ARTIFACT_ORDER.iter().position(|known| known == flag).unwrap_or(usize::MAX));
+    flags.dedup();
+}
+
+/// Visual defects from Lumina v2 (`defects`: blur, noise, artifacts, exposure, contrast, color;
+/// `attrs`: brightness, colorfulness, contrast, noisiness, sharpness) and the MOS score.
+pub(super) fn detector_artifacts(report: &serde_json::Value) -> Vec<String> {
+    let Some(quality) = report.get("quality").filter(|value| value.is_object()) else { return Vec::new(); };
+    let defect = |index: usize| quality.get("defects").and_then(|v| v.get(index)).and_then(|v| v.as_f64());
+    let attr = |index: usize| quality.get("attrs").and_then(|v| v.get(index)).and_then(|v| v.as_f64());
+    let mut flags = Vec::new();
+    if defect(0).is_some_and(|v| v >= 0.55) || attr(4).is_some_and(|v| v <= 30.0) { flags.push("blurry".into()); }
+    if defect(1).is_some_and(|v| v >= 0.45) { flags.push("noisy".into()); }
+    if defect(2).is_some_and(|v| v >= 0.45) { flags.push("artifacts".into()); }
+    let exposure = defect(3).is_some_and(|v| v >= 0.55);
+    let brightness = attr(0);
+    if brightness.is_some_and(|v| v >= 65.0) || (exposure && brightness.is_none_or(|v| v >= 45.0)) {
+        flags.push("overexposed".into());
+    } else if brightness.is_some_and(|v| v <= 20.0) || exposure {
+        flags.push("underexposed".into());
+    }
+    if defect(4).is_some_and(|v| v >= 0.55) { flags.push("low_contrast".into()); }
+    if quality.get("mos").and_then(|v| v.as_f64()).is_some_and(|mos| mos <= 35.0) { flags.push("weird".into()); }
+    if attr(1).is_some_and(|v| v >= 62.0) { flags.push("oversaturated".into()); }
+    normalize_artifacts(&mut flags);
+    flags
 }
 
 /// Rating bucket (0 safe, 1 sensitive, 2 mature, 3 explicit), JSON list of detected categories and
@@ -130,17 +168,24 @@ impl Library {
             return Err(LibraryError::Io("missing work for detector".into()));
         }
         let (level, categories, quality) = detector_summary(&report);
+        let detected_artifacts = detector_artifacts(&report);
         let embedding: Option<Vec<u8>> = report.get("embedding").and_then(|value| value.as_array()).map(|values| {
             let mut bytes = Vec::with_capacity(values.len() * 4);
             for value in values { bytes.extend_from_slice(&(value.as_f64().unwrap_or(0.0) as f32).to_le_bytes()); }
             bytes
         });
+        let artifact_json;
         let indexed = if row["metrics"].is_object() {
             let mut metrics: Metrics = serde_json::from_value(row["metrics"].clone()).map_err(|err| io(&path, err))?;
+            metrics.artifacts.extend(detected_artifacts);
+            normalize_artifacts(&mut metrics.artifacts);
+            artifact_json = serde_json::to_string(&metrics.artifacts).unwrap_or_else(|_| "[]".into());
             metrics.detector = Some(report);
             row["metrics"]["detector"] = metrics.detector.clone().unwrap_or(serde_json::Value::Null);
+            row["metrics"]["artifacts"] = serde_json::json!(metrics.artifacts);
             metrics.indexed_tags()
         } else {
+            artifact_json = serde_json::to_string(&detected_artifacts).unwrap_or_else(|_| "[]".into());
             row["detector"] = report.clone();
             let mut tags: Vec<String> = Vec::new();
             if let Some(found) = report["tags"].as_array() {
@@ -157,8 +202,8 @@ impl Library {
         };
         let bytes = serde_json::to_vec_pretty(&row).map_err(|err| io(&path, err))?;
         let tx = conn.unchecked_transaction().map_err(index::failed)?;
-        tx.execute("UPDATE works SET metric_tags = ?1, detector_level = coalesce(?2, detector_level), detector_categories = coalesce(?3, detector_categories), quality_score = coalesce(?4, quality_score) WHERE id = ?5",
-            rusqlite::params![indexed, level, categories, quality, id]).map_err(index::failed)?;
+        tx.execute("UPDATE works SET metric_tags = ?1, detector_level = coalesce(?2, detector_level), detector_categories = coalesce(?3, detector_categories), quality_score = coalesce(?4, quality_score), artifact_flags = ?6 WHERE id = ?5",
+            rusqlite::params![indexed, level, categories, quality, id, artifact_json]).map_err(index::failed)?;
         if let Some(vector) = embedding {
             tx.execute_batch("CREATE TABLE IF NOT EXISTS detector_vectors (work_id TEXT PRIMARY KEY, vector BLOB NOT NULL);").map_err(index::failed)?;
             tx.execute("INSERT OR REPLACE INTO detector_vectors (work_id, vector) VALUES (?, ?)", rusqlite::params![id, vector]).map_err(index::failed)?;
@@ -189,9 +234,18 @@ impl Library {
             let report = row.get("metrics").and_then(|m| m.get("detector")).filter(|v| v.is_object()).unwrap_or(&row["detector"]);
             if report.is_object() {
                 let (level, categories, quality) = detector_summary(report);
-                if level.is_some() || categories.is_some() || quality.is_some() {
-                    conn.execute("UPDATE works SET detector_level = coalesce(?1, detector_level), detector_categories = coalesce(?2, detector_categories), quality_score = coalesce(?3, quality_score) WHERE id = ?4",
-                        rusqlite::params![level, categories, quality, id]).map_err(index::failed)?;
+                let row_metrics = row.get("metrics").and_then(|m| m.as_object());
+                let mut flags = detector_artifacts(report);
+                if let Some(metrics) = row_metrics {
+                    if let Some(saved) = metrics.get("artifacts").and_then(|v| v.as_array()) {
+                        flags.extend(saved.iter().filter_map(|v| v.as_str()).map(str::to_owned));
+                    }
+                }
+                normalize_artifacts(&mut flags);
+                if level.is_some() || categories.is_some() || quality.is_some() || !flags.is_empty() {
+                    let artifact_json = serde_json::to_string(&flags).unwrap_or_else(|_| "[]".into());
+                    conn.execute("UPDATE works SET detector_level = coalesce(?1, detector_level), detector_categories = coalesce(?2, detector_categories), quality_score = coalesce(?3, quality_score), artifact_flags = ?5 WHERE id = ?4",
+                        rusqlite::params![level, categories, quality, id, artifact_json]).map_err(index::failed)?;
                 }
             }
             let Some(values) = report.get("embedding").and_then(|v| v.as_array()) else { continue; };
@@ -202,6 +256,15 @@ impl Library {
             added += 1;
         }
         Ok(added)
+    }
+
+    /// Works nearest to a free-text detector embedding, filtered by the same query clauses.
+    pub(crate) fn semantic_search(&self, query: &Query, target: &[f32], with_facets: bool) -> Result<Page, LibraryError> {
+        let guard = self.index()?;
+        let conn = guard.as_ref().expect("opened above");
+        let works = index::semantic_list(conn, query, target, query.limit as usize)?;
+        let facets = with_facets.then(|| index::facets(conn, query)).transpose()?;
+        Ok(Page { works, next: None, next_cursor: None, facets })
     }
 
     /// Nearest works by the detector vector stored in the index (cosine, descending).
@@ -302,10 +365,20 @@ pub(super) fn measure(p: &Pixels, prompt: &str) -> Option<Metrics> {
         }
         if prompt_tags.len() == 16 { break; }
     }
+    let mut artifacts = Vec::new();
+    if brightness >= 205 {
+        artifacts.push("overexposed".into());
+    } else if brightness <= 35 {
+        artifacts.push("underexposed".into());
+    }
+    if saturation >= 130 { artifacts.push("oversaturated".into()); }
+    if detail <= 3 { artifacts.push("blurry".into()); }
+    normalize_artifacts(&mut artifacts);
     Some(Metrics {
-        version: 2,
+        version: 3,
         semantic: None,
         detector: None,
+        artifacts,
         score: Some(score),
         prompt_tags,
         detail,

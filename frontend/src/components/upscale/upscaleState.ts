@@ -1,13 +1,14 @@
 export type UpscaleSize = { width: number; height: number };
 
 export type UpscaleDraft = {
-  mode: "fast" | "detail" | "huge";
+  mode: "fast" | "detail" | "huge" | "upscaler";
   scale:
     | { kind: "factor"; factor: 1.5 | 2 | 4 }
     | { kind: "width"; width: number }
     | { kind: "size"; width: number; height: number }
     | { kind: "source_size"; width: number; height: number };
   model: string;
+  upscaler?: string;
   strength: number;
   tile: number;
   overlap: number;
@@ -19,6 +20,7 @@ export type UpscaleRequest = {
   mode: UpscaleDraft["mode"];
   scale: UpscaleDraft["scale"];
   options?: { model: string; strength: number };
+  upscaler_asset?: string;
   tile?: number;
   overlap?: number;
 };
@@ -32,7 +34,7 @@ const MAX_TILE_EDGE = 2048;
 const MAX_U32 = 0xffff_ffff;
 const DEFAULT_TILE = 512;
 const DEFAULT_OVERLAP = 64;
-const SAVED_FIELDS = new Set(["kind", "source_work", "operation", "source", "mode", "scale", "options", "tile", "overlap"]);
+const SAVED_FIELDS = new Set(["kind", "source_work", "operation", "source", "mode", "scale", "options", "upscaler_asset", "tile", "overlap"]);
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -68,9 +70,9 @@ function hasUnrestoredOptions(options: Record<string, unknown>): boolean {
 /** Reads the persisted task fields the dialog can apply. Unsupported options must be disclosed. */
 export function restoreUpscaleRecipe(value: unknown): UpscaleRestore | null {
   if (!isAdvancedUpscaleRecipe(value)) return null;
-  const { source_work: workId, mode, scale: saved, options } = value;
+  const { source_work: workId, mode, scale: saved, options, upscaler_asset: upscalerAsset } = value;
   if (typeof workId !== "string" || !workId || workId !== workId.trim() ||
-    (mode !== "fast" && mode !== "detail" && mode !== "huge")) return null;
+    (mode !== "fast" && mode !== "detail" && mode !== "huge" && mode !== "upscaler")) return null;
   if (value.operation != null && value.operation !== "upscale") return null;
   if (value.source != null && (!record(value.source) || value.source.work !== workId)) return null;
   const scale = savedScale(saved);
@@ -80,20 +82,27 @@ export function restoreUpscaleRecipe(value: unknown): UpscaleRestore | null {
   const overlap = value.overlap ?? DEFAULT_OVERLAP;
   if (mode === "huge") {
     if (typeof tile !== "number" || typeof overlap !== "number" || !validTileGeometry(tile, overlap)) return null;
+  } else if (mode === "upscaler") {
+    if ((value.tile != null) !== (value.overlap != null)) return null;
+    if ((value.tile != null || value.overlap != null) &&
+      (typeof tile !== "number" || typeof overlap !== "number" || !validTileGeometry(tile, overlap))) return null;
   } else if (value.tile != null || value.overlap != null) return null;
+  if (mode === "upscaler") {
+    if (options != null || typeof upscalerAsset !== "string" || !upscalerAsset.trim()) return null;
+  } else if (upscalerAsset != null) return null;
 
   const partial = Object.entries(value).some(([key, saved]) => !SAVED_FIELDS.has(key) && saved != null);
-  const draft: UpscaleDraft = { mode, scale, model: "", strength: 0.35, tile: DEFAULT_TILE, overlap: DEFAULT_OVERLAP };
+  const draft: UpscaleDraft = {
+    mode, scale, model: "", upscaler: "", strength: 0.35,
+    tile: typeof tile === "number" ? tile : DEFAULT_TILE, overlap: typeof overlap === "number" ? overlap : DEFAULT_OVERLAP,
+  };
   if (mode === "fast") return options == null ? { workId, draft, partial } : null;
+  if (mode === "upscaler") return { workId, draft: { ...draft, upscaler: (upscalerAsset ?? "").trim() }, partial };
   if (!record(options) || typeof options.model !== "string" || !options.model.trim() ||
     typeof options.strength !== "number" || !(options.strength > 0 && options.strength <= 1)) return null;
   return {
     workId,
-    draft: {
-      ...draft, model: options.model, strength: options.strength,
-      tile: typeof tile === "number" ? tile : DEFAULT_TILE,
-      overlap: typeof overlap === "number" ? overlap : DEFAULT_OVERLAP,
-    },
+    draft: { ...draft, model: options.model, strength: options.strength },
     partial: partial || hasUnrestoredOptions(options),
   };
 }
@@ -137,7 +146,7 @@ function validTiles(size: UpscaleSize, tile: number, overlap: number): boolean {
   return total <= MAX_TILES && total * tilePixels <= 2 * MAX_PIXELS;
 }
 
-type UpscaleError = "size" | "model" | "strength" | "tiles";
+type UpscaleError = "size" | "model" | "strength" | "tiles" | "upscaler";
 const invalid = (error: UpscaleError): { error: UpscaleError } => ({ error });
 
 export function planUpscale(
@@ -162,6 +171,15 @@ export function planUpscale(
 
   const request: UpscaleRequest = { kind: "image_upscale", source_work: source.id, mode: draft.mode, scale: draft.scale };
   if (draft.mode === "fast") return { request, size };
+  if (draft.mode === "upscaler") {
+    const upscaler = (draft.upscaler ?? "").trim();
+    if (!upscaler) return invalid("upscaler");
+    if (!validTiles(size, draft.tile, draft.overlap)) return invalid("tiles");
+    request.upscaler_asset = upscaler;
+    request.tile = draft.tile;
+    request.overlap = draft.overlap;
+    return { request, size };
+  }
   if (!draft.model.trim()) return invalid("model");
   if (!(draft.strength > 0 && draft.strength <= 1)) return invalid("strength");
   request.options = { model: draft.model, strength: draft.strength };

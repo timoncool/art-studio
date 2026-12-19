@@ -1,18 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, Download, Loader2, Mic, Square, X } from "lucide-react";
-import { codedText } from "../../lib/errorText";
+import { Check, ChevronDown, Download, Loader2, Mic, Square, X } from "lucide-react";
+import { fmtBytes } from "../../lib/format";
 import { useEscapeLayer } from "../../lib/escape";
-import { useVoiceStore, voiceApi } from "../../lib/voiceApi";
+import { openSettings } from "../../lib/settingsNav";
+import { packLabel, selectedPack, voiceProblemText } from "../../lib/voicePacks";
+import { useVoiceStore, voiceApi, VoiceError } from "../../lib/voiceApi";
+import ConfirmDialog from "../ConfirmDialog";
 import { Tip } from "../Hint";
+import VoiceDownloadProgress from "../voice/VoiceDownloadProgress";
 
 const MIC_KEY = "art-studio.voice.device";
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-
-function formatMb(bytes: number): string {
-  const mb = Math.max(1, Math.round(bytes / (1024 * 1024)));
-  return `${mb} MB`;
-}
 
 function loadSavedDevice(): string {
   try {
@@ -22,7 +21,7 @@ function loadSavedDevice(): string {
   }
 }
 
-/** Voice prompt dictation button: records via native cpal microphone and transcribes locally with transcribe.cpp. */
+/** Voice prompt dictation button: records via native cpal microphone and transcribes locally with TinyASR. */
 export default function VoiceMicButton({ onText }: { onText: (text: string) => void }) {
   const { t } = useTranslation();
   const status = useVoiceStore((s) => s.status);
@@ -31,7 +30,8 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
   const refresh = useVoiceStore((s) => s.refresh);
   const setTranscribing = useVoiceStore((s) => s.setTranscribing);
   const setError = useVoiceStore((s) => s.setError);
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [device, setDevice] = useState<string>(loadSavedDevice);
   const rootRef = useRef<HTMLSpanElement | null>(null);
@@ -41,6 +41,8 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
   const installing = status?.installing ?? false;
   const devices = status?.devices ?? [];
   const activeDevice = devices.includes(device) ? device : (devices[0] ?? "");
+
+  useEffect(() => { void refresh(); }, [refresh]);
 
   useEffect(() => {
     if (!recording && !installing) {
@@ -83,7 +85,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
           onText(res.text.trim());
         }
       } catch (e) {
-        setError(codedText(e));
+        setError(e);
       } finally {
         setTranscribing(false);
         void refresh();
@@ -94,11 +96,15 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
     const cur = await refresh();
     if (!cur) return;
     if (!cur.asr_installed) {
-      setSetupOpen(true);
+      if (cur.download && !cur.download.error) {
+        setDownloadOpen(true);
+      } else {
+        setConfirmOpen(true);
+      }
       return;
     }
     if (cur.devices.length === 0) {
-      setError(t("voice.noMic"));
+      setError(new VoiceError("no_mic", ""));
       return;
     }
     const picked = cur.devices.includes(device) ? device : cur.devices[0];
@@ -106,7 +112,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
       await voiceApi.start(picked);
       void refresh();
     } catch (e) {
-      setError(codedText(e));
+      setError(e);
     }
   };
 
@@ -119,14 +125,33 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
     }
   };
 
-  const handleInstall = async () => {
+  const startDownload = async (pack: string) => {
     setError(null);
     try {
-      await voiceApi.install();
-      void refresh();
+      await voiceApi.install(pack);
+      setConfirmOpen(false);
+      setDownloadOpen(true);
+      await refresh();
     } catch (e) {
-      setError(codedText(e));
+      setError(e);
+      setConfirmOpen(false);
     }
+  };
+
+  const pauseDownload = async () => {
+    setError(null);
+    try {
+      await voiceApi.pause();
+    } catch (e) {
+      setError(e);
+    } finally {
+      void refresh();
+    }
+  };
+
+  const closeDownload = () => {
+    setDownloadOpen(false);
+    void refresh();
   };
 
   const openPicker = async () => {
@@ -138,30 +163,31 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
     setPickerOpen(true);
   };
 
-  const showSetup = setupOpen && !(status?.asr_installed && !status.installing);
-
   useEscapeLayer(() => {
-    setSetupOpen(false);
+    setDownloadOpen(false);
     setPickerOpen(false);
-  }, showSetup || pickerOpen);
+  }, downloadOpen || pickerOpen);
 
   useEffect(() => {
-    if (!showSetup && !pickerOpen) return;
+    if (!downloadOpen && !pickerOpen) return;
     const onDown = (e: PointerEvent) => {
       if (rootRef.current && e.target instanceof Node && !rootRef.current.contains(e.target)) {
-        setSetupOpen(false);
+        setDownloadOpen(false);
         setPickerOpen(false);
       }
     };
     window.addEventListener("pointerdown", onDown);
     return () => window.removeEventListener("pointerdown", onDown);
-  }, [showSetup, pickerOpen]);
+  }, [downloadOpen, pickerOpen]);
 
   const levelPct = Math.min(100, Math.round((status?.level ?? 0) * 180));
+  const currentPack = selectedPack(status ?? null);
   const modelSuffix = status?.asr_model
     ? ` (${status.asr_model}${status.shared_from ? ` · ${status.shared_from}` : ""})`
     : "";
   const dictateTip = transcribing ? t("voice.transcribing") : `${t("voice.dictateHint")}${modelSuffix}`;
+  const download = status?.download ?? null;
+  const fits = !status || status.free_bytes == null || status.download_bytes <= status.free_bytes;
 
   return (
     <span ref={rootRef} className="relative inline-flex items-center gap-1">
@@ -289,7 +315,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
         </div>
       )}
 
-      {showSetup && (
+      {downloadOpen && (
         <div
           role="dialog"
           aria-label={t("voice.installTitle")}
@@ -298,7 +324,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
             bottom: "calc(100% + 8px)",
             left: 0,
             zIndex: 40,
-            width: 280,
+            width: 320,
             padding: "10px 12px",
             borderRadius: 10,
             border: "1px solid var(--color-border)",
@@ -311,40 +337,92 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <strong style={{ fontSize: 12 }}>{t("voice.installTitle")}</strong>
-            <button type="button" className="cr-icon" onClick={() => setSetupOpen(false)} aria-label={t("voice.cancel")}>
+            <button type="button" className="cr-icon" onClick={closeDownload} aria-label={t("voice.close")}>
               <X size={14} aria-hidden="true" />
             </button>
           </div>
-          <p style={{ margin: 0, fontSize: 12, color: "var(--color-muted)", lineHeight: 1.4 }}>
-            {t("voice.installBody", { size: formatMb(status?.download_bytes ?? 744 * 1024 * 1024) })}
-          </p>
-          {installing ? (
+          {download ? (
+            <VoiceDownloadProgress
+              download={download}
+              onPause={download.error ? undefined : () => void pauseDownload()}
+              onResume={() => void startDownload(download.pack)}
+            />
+          ) : status?.asr_installed ? (
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+              <Check size={15} aria-hidden="true" style={{ color: "var(--color-good)", flexShrink: 0, marginTop: 1 }} />
+              <div style={{ minWidth: 0, flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={{ fontSize: 12, lineHeight: 1.4 }}>
+                  {t("voice.downloadedLine", {
+                    pack: packLabel(currentPack?.id ?? status.selected_pack),
+                    size: fmtBytes(currentPack?.installed_bytes ?? 0),
+                    path: currentPack?.file ?? status.models_dir,
+                  })}
+                </span>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    type="button"
+                    className="cr-chip"
+                    style={{ justifyContent: "center" }}
+                    onClick={() => { setDownloadOpen(false); openSettings("voice"); }}
+                  >
+                    {t("voice.openSettings")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : installing ? (
             <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
               <Loader2 size={14} className="animate-spin" aria-hidden="true" />
               <span>{t("voice.installing", { pct: status?.install_pct ?? 0 })}</span>
             </div>
           ) : (
-            <button
-              type="button"
-              className="cr-chip"
-              style={{ background: "var(--color-accent-fill)", color: "#fff", borderColor: "transparent", justifyContent: "center" }}
-              onClick={() => void handleInstall()}
-            >
-              <Download size={14} aria-hidden="true" />
-              <span>{t("voice.installAction")}</span>
-            </button>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <p style={{ margin: 0, fontSize: 12, color: "var(--color-muted)", lineHeight: 1.4 }}>
+                {t("voice.confirmBody", {
+                  pack: packLabel(status?.selected_pack ?? ""),
+                  size: fmtBytes(status?.download_bytes ?? 0),
+                  free: status?.free_bytes != null ? fmtBytes(status.free_bytes) : t("voice.freeUnknown"),
+                  path: status?.models_dir ?? "",
+                })}
+              </p>
+              <button
+                type="button"
+                className="cr-chip"
+                style={{ background: "var(--color-accent-fill)", color: "var(--color-on-accent)", borderColor: "transparent", justifyContent: "center" }}
+                onClick={() => void startDownload(status?.selected_pack ?? "")}
+              >
+                <Download size={14} aria-hidden="true" />
+                <span>{t("voice.installAction")}</span>
+              </button>
+            </div>
           )}
-          {(status?.install_error || error) && (
+          {error && !download?.error && (
             <p role="alert" style={{ margin: 0, fontSize: 11, color: "var(--color-bad)" }}>
-              {status?.install_error ?? error}
+              {voiceProblemText(t, error)}
             </p>
           )}
         </div>
       )}
 
-      {!showSetup && error && (
+      {confirmOpen && status && (
+        <ConfirmDialog
+          title={t("voice.installTitle")}
+          message={`${t("voice.confirmBody", {
+            pack: packLabel(status.selected_pack),
+            size: fmtBytes(status.download_bytes),
+            free: status.free_bytes != null ? fmtBytes(status.free_bytes) : t("voice.freeUnknown"),
+            path: status.models_dir,
+          })}${fits ? "" : ` ${t("voice.noSpace")}`}`}
+          confirmLabel={t("voice.installAction")}
+          disabled={!fits}
+          onConfirm={() => startDownload(status.selected_pack)}
+          onCancel={() => setConfirmOpen(false)}
+        />
+      )}
+
+      {!downloadOpen && error && (
         <span role="alert" style={{ fontSize: 11, color: "var(--color-bad)", maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {error}
+          {voiceProblemText(t, error)}
         </span>
       )}
     </span>

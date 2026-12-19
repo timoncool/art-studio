@@ -10,6 +10,7 @@ import { LocalEscapeScope, useEscapeLayer } from "../../lib/escape";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import { openCanvasWork, useCanvasAvailability } from "../canvas/canvasStore";
+import CanvasSession from "../canvas/CanvasSession";
 import { currentProjectId, currentProjectVersion } from "../projects/current";
 import { useProjects } from "../projects/projectStore";
 import Compare, { type CompareOption } from "./Compare";
@@ -304,6 +305,8 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   const [control, setControl] = useState<ControlSource | null>(null);
   if (control && (!local || control.workId !== currentId || control.projectVersion !== projectVersion)) setControl(null);
   const canEdit = useCanvasAvailability(local);
+  const [editing, setEditing] = useState(false);
+  if (editing && !canEdit) setEditing(false);
   const missing = item === undefined;
   const root = useRef<HTMLDivElement>(null);
   const picture = useRef<PictureApi>(null);
@@ -381,7 +384,9 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   }, []);
   useEscapeLayer(() => {
     setPlayingFrom(null);
-    if (document.fullscreenElement === root.current) toggleFull();
+    if (editing) {
+      setEditing(false);
+    } else if (document.fullscreenElement === root.current) toggleFull();
     else if (compare) {
       if (root.current?.querySelector(".lx-stage > .lx-cmp")?.contains(document.activeElement)) {
         compareButton.current?.focus({ preventScroll: true });
@@ -513,7 +518,8 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
     if (!item || !local) return;
     if (!canEdit) { setSay(t("canvas.unavailable")); return; }
     openCanvasWork(item.id);
-    onClose();
+    setSay(null);
+    setEditing(true);
   };
   const upscale = () => {
     if (!item) return;
@@ -544,7 +550,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   useLayoutEffect(() => {
     onKey.current = (event) => {
       const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (control || event.defaultPrevented || typingIn(target) || target instanceof HTMLSelectElement) return;
+      if (control || editing || event.defaultPrevented || typingIn(target) || target instanceof HTMLSelectElement) return;
       const action = keyAction(event);
       if (!action) return;
       if (action === "prev" || action === "next") {
@@ -610,12 +616,18 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
       <div className="lx-column">
         {feedback}
         <div className="lx-stage">
-          <Picture key={item.id} item={item} setScale={setScale} ref={picture}
-            detector={info.work?.id === item.id ? (() => {
-              const report = info.work.detector ?? info.work.metrics?.detector;
-              return report ? { boxes: report.boxes, space: report.box_space } : undefined;
-            })() : undefined} />
-          {compare && <Compare base={item} other={other} options={options} onOther={setChosen} mode={mode} onMode={setMode} onClose={() => setCompare(false)} />}
+          {editing ? (
+            <div className="lx-edit">
+              <CanvasSession mode="embedded" owner="viewer" onExit={() => setEditing(false)} />
+            </div>
+          ) : (
+            <Picture key={item.id} item={item} setScale={setScale} ref={picture}
+              detector={info.work?.id === item.id ? (() => {
+                const report = info.work.detector ?? info.work.metrics?.detector;
+                return report ? { boxes: report.boxes, space: report.box_space } : undefined;
+              })() : undefined} />
+          )}
+          {!editing && compare && <Compare base={item} other={other} options={options} onOther={setChosen} mode={mode} onMode={setMode} onClose={() => setCompare(false)} />}
           {holding && (
             <div className="lx-original">
               {parentId ? <img src={art.fileUrl(parentId)} alt={t("viewer.original")} draggable={false} onError={() => setSay(t("viewer.originalFailed"))} /> : <p className="lx-cmp-empty">{t("viewer.noOriginal")}</p>}
@@ -672,10 +684,10 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
             <button type="button" className="lx-btn" title={withKey(full ? t("viewer.exitFullscreen") : t("viewer.fullscreen"), "fullscreen")} aria-label={full ? t("viewer.exitFullscreen") : t("viewer.fullscreen")} aria-pressed={full} onClick={toggleFull}>{full ? <Minimize size={18} /> : <Maximize size={18} />}</button>
             <button type="button" className="lx-btn" title={t("a11y.close")} aria-label={t("a11y.close")} onClick={onClose}><X size={18} /></button>
           </div>
-          {prev !== null && <button type="button" className="lx-nav lx-prev" title={withKey(t("viewer.previous"), "viewer-prev")} aria-label={t("viewer.previous")} onClick={() => go(prev)}><ChevronLeft size={26} /></button>}
-          {next !== null && <button type="button" className="lx-nav lx-next" title={withKey(t("viewer.next"), "viewer-next")} aria-label={t("viewer.next")} onClick={() => go(next)}><ChevronRight size={26} /></button>}
+          {prev !== null && !editing && <button type="button" className="lx-nav lx-prev" title={withKey(t("viewer.previous"), "viewer-prev")} aria-label={t("viewer.previous")} onClick={() => go(prev)}><ChevronLeft size={26} /></button>}
+          {next !== null && !editing && <button type="button" className="lx-nav lx-next" title={withKey(t("viewer.next"), "viewer-next")} aria-label={t("viewer.next")} onClick={() => go(next)}><ChevronRight size={26} /></button>}
         </div>
-        {strip && items.length > 1 && <Filmstrip items={items} current={item.id} onPick={selectFrame} />}
+        {strip && !editing && items.length > 1 && <Filmstrip items={items} current={item.id} onPick={selectFrame} />}
       </div>
       {panel && <Details key={item.id} item={item} compared={compared} info={info} variant={variant} actions={actions}
         dockHandle={narrow ? undefined : {

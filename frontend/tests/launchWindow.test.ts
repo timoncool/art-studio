@@ -84,6 +84,21 @@ describe("the strength field", () => {
     expect(useCreate.getState().strength).toBe(80);
     useCreate.setState({ models: [], modelId: null, strength: 60 });
   });
+  it("moves the slider by whole percents up to the model's strongest", () => {
+    const held = { id: "m", caps: { max_refine_strength: 0.95 } } as unknown as ModelCard;
+    useCreate.setState({ models: [held], modelId: "m", strength: 60 });
+    show(createElement(StrengthField));
+    const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+    expect(slider.max).toBe("95");
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(slider) as object, "value")?.set;
+    if (!setter) throw new Error("the slider has no value setter");
+    act(() => {
+      setter.call(slider, "95");
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(useCreate.getState().strength).toBe(95);
+    useCreate.setState({ models: [], modelId: null, strength: 60 });
+  });
   it("returns to the kept value when the field is left empty", () => {
     show(createElement(StrengthField));
     type(field(), "");

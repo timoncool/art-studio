@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import CanvasSurface, { type SurfaceApi } from "../src/components/canvas/CanvasSurface";
-import CanvasWorkspace from "../src/components/canvas/CanvasWorkspace";
+import CanvasSession from "../src/components/canvas/CanvasSession";
 import { documentApi, documentTools } from "../src/components/canvas/canvasApi";
 import { brushPressure, centeredView, drawBrush, drawing, encodePng, maskCoverage, renderDocument, toViewport } from "../src/components/canvas/canvasPixels";
 import { createCanvasStore, useCanvas } from "../src/components/canvas/canvasStore";
@@ -257,7 +257,7 @@ async function mountSurface({
     const tab = useCanvas((current) => current.tabs[key]);
     return createElement(CanvasSurface, { tab, viewport: host, ref });
   }
-  await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(workspace ? CanvasWorkspace : Surface))));
+  await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(workspace ? CanvasSession : Surface))));
   const viewport = workspace ? host.querySelector<HTMLElement>(".cv-viewport") : host;
   if (!viewport) throw new Error("Expected a canvas viewport");
   Object.defineProperties(viewport, { clientWidth: { value: viewportWidth }, clientHeight: { value: viewportHeight } });

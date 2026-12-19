@@ -21,7 +21,7 @@ use super::search_expression::MATCH_MEMBERSHIP;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
 
-const SCHEMA: i32 = 14;
+const SCHEMA: i32 = 15;
 const COLOR_BATCH: usize = 32;
 const COLOR_DISCOVERY_BATCH: usize = 128;
 pub(super) const FILE: &str = "library.db";
@@ -324,6 +324,10 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
         let present: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('works') WHERE name='quality_score')", [], |row| row.get(0)).map_err(failed)?;
         if !present { conn.execute_batch("ALTER TABLE works ADD COLUMN quality_score INTEGER;").map_err(failed)?; }
         conn.execute_batch("CREATE INDEX IF NOT EXISTS works_quality_score ON works(coalesce(quality_score,-1) DESC, n DESC);").map_err(failed)?;
+    }
+    if from < 15 {
+        let present: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('works') WHERE name='artifact_flags')", [], |row| row.get(0)).map_err(failed)?;
+        if !present { conn.execute_batch("ALTER TABLE works ADD COLUMN artifact_flags TEXT;").map_err(failed)?; }
         backfill_detector_summary(conn, works)?;
     }
     conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
@@ -332,7 +336,7 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
 
 fn backfill_detector_summary(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
     let mut select = conn.prepare("SELECT id, file FROM works").map_err(failed)?;
-    let mut update = conn.prepare("UPDATE works SET detector_level = coalesce(?1, detector_level), detector_categories = coalesce(?2, detector_categories), quality_score = coalesce(?3, quality_score) WHERE id = ?4").map_err(failed)?;
+    let mut update = conn.prepare("UPDATE works SET detector_level = coalesce(?1, detector_level), detector_categories = coalesce(?2, detector_categories), quality_score = coalesce(?3, quality_score), artifact_flags = coalesce(?5, artifact_flags) WHERE id = ?4").map_err(failed)?;
     let mut rows = select.query([]).map_err(failed)?;
     while let Some(row) = rows.next().map_err(failed)? {
         let id: String = row.get(0).map_err(failed)?;
@@ -344,8 +348,16 @@ fn backfill_detector_summary(conn: &Connection, works: &Path) -> Result<(), Libr
         let report = work.metrics.as_ref().and_then(|m| m.detector.as_ref()).or(work.detector.as_ref());
         if let Some(report) = report {
             let (level, categories, quality) = super::metrics::detector_summary(report);
-            if level.is_some() || categories.is_some() || quality.is_some() {
-                update.execute(params![level, categories, quality, id]).map_err(failed)?;
+            let mut flags = super::metrics::detector_artifacts(report);
+            if let Some(saved) = work.metrics.as_ref().map(|m| &m.artifacts) {
+                flags.extend(saved.iter().cloned());
+            }
+            flags.retain(|flag| [ "overexposed", "underexposed", "oversaturated", "blurry", "noisy", "artifacts", "low_contrast", "weird" ].contains(&flag.as_str()));
+            flags.sort();
+            flags.dedup();
+            if level.is_some() || categories.is_some() || quality.is_some() || !flags.is_empty() {
+                let artifact_json = serde_json::to_string(&flags).ok();
+                update.execute(params![level, categories, quality, id, artifact_json]).map_err(failed)?;
             }
         }
     }
@@ -501,13 +513,14 @@ fn upsert_row(transaction: &Connection, work: &Work, exact_pixel_digest: Option<
     let negative = work.negative_prompt()?;
     let fields = work.recipe_search_fields();
     let palette = image.map(color_palette).transpose()?;
+    let artifact_flags = work.metrics.as_ref().and_then(|m| m.artifact_flags());
     let n: i64 = transaction.query_row(
         "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, parent, task, project, purpose,
-            recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest, color_palette, detail, score, metric_tags, visual_score)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
+            recipe_steps, recipe_sampler, recipe_cfg, exact_pixel_digest, color_palette, detail, score, metric_tags, visual_score, artifact_flags)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23)
          ON CONFLICT(id) DO UPDATE SET created_at = ?2, file = ?3, width = ?4, height = ?5, prompt = ?6, operation = ?7,
             model = ?8, seed = ?9, parent = ?10, task = ?11, project = ?12, purpose = ?13,
-            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16, exact_pixel_digest = ?17, detail = ?19, score = ?20, metric_tags = ?21, visual_score = ?22,
+            recipe_steps = ?14, recipe_sampler = ?15, recipe_cfg = ?16, exact_pixel_digest = ?17, detail = ?19, score = ?20, metric_tags = ?21, visual_score = ?22, artifact_flags = ?23,
             color_palette = CASE WHEN ?18 IS NULL AND file = ?3 AND width = ?4 AND height = ?5 THEN color_palette ELSE ?18 END,
             color_error = CASE WHEN ?18 IS NULL AND file = ?3 AND width = ?4 AND height = ?5 THEN color_error END
          RETURNING n",
@@ -533,6 +546,7 @@ fn upsert_row(transaction: &Connection, work: &Work, exact_pixel_digest: Option<
             work.metrics.as_ref().and_then(|m|m.score),
             work.metrics.as_ref().map(|m| m.indexed_tags()),
             work.metrics.as_ref().and_then(|m| m.visual_score()),
+            artifact_flags,
         ],
         |row| row.get(0),
     )
@@ -676,6 +690,7 @@ pub(crate) struct Query {
     pub(crate) kept: Option<bool>,
     pub(crate) metric_tag: Option<String>,
     pub(crate) prompt_tag: Option<String>,
+    pub(crate) artifact: Option<String>,
     pub(crate) detector_level: Option<u8>,
     pub(crate) detector_category: Option<String>,
     pub(crate) min_detector_level: Option<u8>,
@@ -732,6 +747,7 @@ impl std::fmt::Debug for Query {
         if let Some(kept) = self.kept { query.field("kept", &kept); }
         if let Some(tag) = &self.metric_tag { query.field("metric_tag", tag); }
         if let Some(tag) = &self.prompt_tag { query.field("prompt_tag", tag); }
+        if let Some(artifact) = &self.artifact { query.field("artifact", artifact); }
         if let Some(level) = self.detector_level { query.field("detector_level", &level); }
         if let Some(category) = &self.detector_category { query.field("detector_category", category); }
         if let Some(level) = self.min_detector_level { query.field("min_detector_level", &level); }
@@ -1029,6 +1045,7 @@ pub(crate) struct Facets {
     pub(crate) detector_levels: Vec<Count<i64>>,
     pub(crate) detector_categories: Vec<Count<String>>,
     pub(crate) metric_tags: Vec<Count<String>>,
+    pub(crate) artifacts: Vec<Count<String>>,
     pub(crate) palette: Vec<PaletteColor>,
 }
 
@@ -1054,6 +1071,7 @@ enum Facet {
     DetectorLevel,
     DetectorCategory,
     MetricTag,
+    Artifact,
 }
 
 impl Facet {
@@ -1067,6 +1085,7 @@ impl Facet {
             Self::DetectorLevel => "detector_level",
             Self::DetectorCategory => "detector_categories",
             Self::MetricTag => "metric_tags",
+            Self::Artifact => "artifact_flags",
         }
     }
 }
@@ -1111,6 +1130,7 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
         (None, "EXISTS (SELECT 1 FROM json_each(works.metric_tags, '$.prompt') WHERE value = ?)", query.prompt_tag.clone().map(Value::from)),
         (Some(Facet::DetectorLevel), "detector_level = ?", query.detector_level.map(|level| Value::from(i64::from(level)))),
         (Some(Facet::DetectorCategory), "EXISTS (SELECT 1 FROM json_each(works.detector_categories) WHERE value = ?)", query.detector_category.clone().map(Value::from)),
+        (Some(Facet::Artifact), "EXISTS (SELECT 1 FROM json_each(works.artifact_flags) WHERE value = ?)", query.artifact.clone().map(Value::from)),
         (None, "detector_level IS NOT NULL AND detector_level >= ?", query.min_detector_level.map(|level| Value::from(i64::from(level)))),
         (None, "quality_score IS NOT NULL AND quality_score <= ?", query.max_quality.map(|value| Value::from(i64::from(value)))),
         (None, "quality_score IS NOT NULL AND quality_score >= ?", query.min_quality.map(|value| Value::from(i64::from(value)))),
@@ -1508,6 +1528,14 @@ pub(crate) fn facets(conn: &Connection, query: &Query) -> Result<Facets, Library
         .map_err(failed)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(failed)?;
+    let (artifact_where, artifact_values) = extra(Facet::Artifact, "je.value IS NOT NULL")?;
+    let artifact_rows = conn
+        .prepare_cached(&format!("SELECT je.value, COUNT(*) FROM works, json_each(works.artifact_flags) AS je{artifact_where} GROUP BY je.value ORDER BY COUNT(*) DESC, je.value LIMIT 20"))
+        .map_err(failed)?
+        .query_map(params_from_iter(artifact_values), |row| Ok(Count { value: row.get(0)?, count: row.get(1)? }))
+        .map_err(failed)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(failed)?;
     Ok(Facets {
         total,
         model: counts(conn, query, Facet::Model)?,
@@ -1518,6 +1546,7 @@ pub(crate) fn facets(conn: &Connection, query: &Query) -> Result<Facets, Library
         detector_levels: level_rows,
         detector_categories: category_rows,
         metric_tags: tag_rows,
+        artifacts: artifact_rows,
         palette: popular_palette(conn, query)?,
     })
 }
@@ -1780,6 +1809,35 @@ fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
         detector_categories: row.get::<_, Option<String>>(19)?.and_then(|text| serde_json::from_str(&text).ok()),
         quality_score: row.get::<_, Option<i64>>(20)?.and_then(|score| u8::try_from(score).ok().filter(|score| *score <= 100)),
     })
+}
+
+pub(super) fn semantic_list(conn: &Connection, query: &Query, target: &[f32], limit: usize) -> Result<Vec<Summary>, LibraryError> {
+    let norm = target.iter().map(|value| value * value).sum::<f32>().sqrt();
+    if norm <= 0.0 || !norm.is_finite() || target.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (conditions, values) = conditions(query, None, None)?;
+    let mut statement = conn.prepare(&format!(
+        "SELECT w.n, v.vector FROM works w JOIN detector_vectors v ON v.work_id = w.id{conditions}"
+    )).map_err(failed)?;
+    let mut ranked: Vec<(i64, f32)> = Vec::new();
+    let rows = statement.query_map(params_from_iter(values), |row| {
+        Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
+    }).map_err(failed)?;
+    for row in rows {
+        let (n, blob) = row.map_err(failed)?;
+        let vector: Vec<f32> = blob.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let candidate_len = vector.len();
+        if candidate_len != target.len() { continue; }
+        let other_norm = vector.iter().map(|value| value * value).sum::<f32>().sqrt();
+        if other_norm <= 0.0 { continue; }
+        let dot: f32 = vector.iter().zip(target).map(|(a, b)| a * b).sum();
+        ranked.push((n, dot / (other_norm * norm)));
+    }
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    ranked.truncate(limit);
+    let mut load = conn.prepare_cached(&format!("SELECT {SUMMARY_COLUMNS} FROM works WHERE n = ?")).map_err(failed)?;
+    ranked.into_iter().map(|(n, _)| load.query_row([n], summary)).collect::<Result<Vec<_>, _>>().map_err(failed)
 }
 
 pub(super) fn list_random(
@@ -2568,6 +2626,7 @@ mod tests {
                 "detector_levels": [],
                 "detector_categories": [],
                 "metric_tags": [],
+                "artifacts": [],
                 "palette": [],
             })
         );

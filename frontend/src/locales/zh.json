@@ -811,7 +811,8 @@
     "mode": {
       "fast": "快速",
       "detail": "细节增强",
-      "huge": "分块放大"
+      "huge": "分块放大",
+      "upscaler": "超分模型"
     },
     "scaleLabel": "缩放",
     "scaleMode": {
@@ -823,6 +824,11 @@
     "height": "高度（像素）",
     "model": "细化模型",
     "chooseModel": "选择模型",
+    "upscaler": "超分模型",
+    "chooseUpscaler": "选择超分模型",
+    "noUpscalers": "尚未安装超分模型。请在 OpenModelDB 中查找并安装。",
+    "openOpenmodeldb": "在模型中打开 OpenModelDB",
+    "restoreMissingUpscaler": "{{upscaler}}（不可用）",
     "strength": "细化强度",
     "tile": "分块大小（像素）",
     "overlap": "重叠（像素）",
@@ -836,7 +842,8 @@
       "size": "请选择在支持范围内且大于源图像的尺寸。",
       "model": "请选择可用的细化模型。",
       "strength": "请输入大于 0 且不超过 1 的强度。",
-      "tiles": "请检查分块大小和重叠。"
+      "tiles": "请检查分块大小和重叠。",
+      "upscaler": "请选择一个已安装的超分模型。"
     },
     "ahead": "放到队列首位",
     "enqueue": "加入队列",
@@ -1941,11 +1948,26 @@
     "made": "创建时间",
     "again": "使用它的描述",
     "delete": "移到回收站",
+    "artifacts": {
+      "overexposed": "过曝",
+      "underexposed": "欠曝",
+      "oversaturated": "过饱和",
+      "blurry": "模糊",
+      "noisy": "噪点",
+      "artifacts": "伪影",
+      "low_contrast": "低对比度",
+      "weird": "扭曲"
+    },
+    "semantic": {
+      "toggle": "语义搜索",
+      "hint": "按含义而不是提示词中的精确词语对作品排序（MobileCLIP2 文本编码器）"
+    },
     "detector": {
       "level": "分级",
       "category": "类别",
       "tagsCloud": "标签",
-      "filterTag": "按标签筛选"
+      "filterTag": "按标签筛选",
+      "artifacts": "伪影"
     },
     "folders": {
       "tab": "文件夹",
@@ -2163,6 +2185,8 @@
       "networkHint": "用于下载模型和云端的代理",
       "interface": "语言与外观",
       "interfaceHint": "语言、主题、强调色、缩放、帮助模式与音效",
+      "voice": "语音输入",
+      "voiceHint": "用于提示词听写的语音识别包",
       "keys": "快捷键",
       "keysHint": "修改、查找和重置快捷键",
       "agent": "智能体 (MCP)",
@@ -2454,7 +2478,8 @@
     },
     "step": {
       "native_mask": "原生蒙版",
-      "marked_reference": "带标记的参考图"
+      "marked_reference": "带标记的参考图",
+      "img2img": "基于选区的图生图"
     },
     "check": {
       "seamless": "边缘连续性",
@@ -2557,7 +2582,8 @@
       "result": "文字处理结果",
       "accept": "接受为新图层",
       "failed": "无法完成文字操作（{{code}}）。",
-      "retry": "重试"
+      "retry": "重试",
+      "scale": "文字大小"
     },
     "adjustment": {
       "add": "添加调整",
@@ -2689,7 +2715,8 @@
       "sampleRgb": "RGB（{{red}}，{{green}}，{{blue}}）",
       "sampleUnavailable": "无法在此处取色。请尝试选择画布上可见的像素。",
       "selectionFailed": "无法创建选区。请重新选择。",
-      "selectionSizeMismatch": "选区蒙版的尺寸为 {{actualWidth, number}} × {{actualHeight, number}}，但画布尺寸为 {{expectedWidth, number}} × {{expectedHeight, number}}。请取消选区，再重新选择区域。"
+      "selectionSizeMismatch": "选区蒙版的尺寸为 {{actualWidth, number}} × {{actualHeight, number}}，但画布尺寸为 {{expectedWidth, number}} × {{expectedHeight, number}}。请取消选区，再重新选择区域。",
+      "text": "文字"
     },
     "brush": {
       "size": "大小（像素）",
@@ -2703,7 +2730,15 @@
       "unsupported": "无法在“{{name}}”上绘制。请选择可见的图像图层。",
       "chooseLayer": "请选择图像图层以使用橡皮擦。"
     },
-    "untitled": "画布"
+    "untitled": "画布",
+    "closeEditor": "关闭编辑器",
+    "cutout": {
+      "action": "抠出为图层",
+      "layerName": "抠图",
+      "toImg2Img": "送入 img2img",
+      "transform": "抠图尺寸",
+      "scale": "缩放"
+    }
   },
   "hotkeys": {
     "title": "键盘快捷键",
@@ -4443,16 +4478,54 @@
   },
   "voice": {
     "dictate": "语音",
-    "dictateHint": "使用麦克风口述提示词（本地 Parakeet v3）",
+    "dictateHint": "使用麦克风口述提示词（本地 TinyASR）",
     "stop": "停止录音",
     "stopHint": "停止并转写到提示词",
     "cancel": "取消录音",
     "transcribing": "正在转写...",
     "noMic": "未检测到麦克风",
-    "installTitle": "语音输入提示词",
-    "installBody": "下载本地语音识别模型（Parakeet v3 + transcribe.cpp，{{size}}），与 Speech Studio 和 Dub Studio 共享。",
-    "installAction": "下载语音识别",
-    "installing": "正在下载（{{pct}}%）..."
+    "installTitle": "语音输入包",
+    "installAction": "下载语音包",
+    "installing": "正在下载（{{pct}}%）...",
+    "confirmBody": "将从 Hugging Face 下载 TinyASR 语音包 {{pack}}（{{size}}）和 Silero VAD。磁盘可用空间：{{free}}。文件保存到 {{path}}。",
+    "noSpace": "磁盘空间不足以完成此下载。",
+    "freeUnknown": "未知",
+    "downloadedLine": "已下载：{{pack}}（{{size}}）到 {{path}}",
+    "openSettings": "语音设置",
+    "close": "关闭",
+    "retry": "重试",
+    "failed": "下载失败",
+    "installed": "已安装",
+    "settings": {
+      "intro": "提示词听写在本机通过 TinyASR 完成。请选择适合您语言的包；已安装的包会保存在模型文件夹中，直到您删除。",
+      "packLabel": "语音包",
+      "installedStatus": "磁盘上 {{size}} · {{path}}",
+      "missingStatus": "未安装 · 需下载 {{size}}（含 Silero VAD）",
+      "freeSpace": "磁盘可用空间：{{free}}",
+      "install": "下载包",
+      "remove": "删除",
+      "removeTitle": "删除 {{pack}}？",
+      "removeBody": "包文件将移入系统回收站。您可以随时重新下载。",
+      "installedTitle": "已安装的包（{{count}}）",
+      "installedEmpty": "尚未安装任何语音包。请在上方选择并下载；麦克风按钮也会提示相同的下载。",
+      "modelsDir": "语音文件：{{path}}"
+    },
+    "errors": {
+      "no_mic": "未检测到麦克风",
+      "asr_not_installed": "语音包尚未安装。",
+      "offline": "已开启离线模式；请在网络设置中关闭后再下载。",
+      "disk_space": "磁盘可用空间不足，无法下载语音包。",
+      "voice_download_busy": "另一个语音包正在下载。",
+      "unknown_pack": "未知的语音包。",
+      "voice_install_failed": "无法开始下载语音包。",
+      "voice_start_failed": "无法开始麦克风录音。",
+      "voice_transcribe_failed": "语音识别失败。",
+      "voice_read_failed": "无法读取录音。",
+      "record_silent": "录音中未检测到语音。",
+      "not_recording": "当前没有录音。",
+      "voice_join": "语音服务正忙，请重试。",
+      "voice_status_serialize": "无法读取语音输入状态。"
+    }
   },
   "detector": {
     "title": "图像检测",

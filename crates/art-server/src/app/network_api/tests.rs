@@ -27,6 +27,7 @@ fn the_gate_knows_the_routes_that_open_a_connection() {
     assert!(needs_network(&Method::GET, "/assets/abc/updates"));
     assert!(needs_network(&Method::PUT, "/catalog/keys/civitai"));
     assert!(needs_network(&Method::POST, "/updates/install"));
+    assert!(needs_network(&Method::POST, "/voice/install"));
     assert!(!needs_network(&Method::GET, "/updates"));
     assert!(!needs_network(&Method::GET, "/assets"));
     assert!(!needs_network(&Method::GET, "/catalog/keys"));

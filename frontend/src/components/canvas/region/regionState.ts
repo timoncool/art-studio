@@ -123,7 +123,7 @@ export function operationReason(operation: Operation, model: ModelCard | undefin
     return frame && frameFits(frame, model) ? null : "frameInvalid";
   }
   if (operation === "remove") return "noRemoval";
-  if (!(native || (model.caps.edit_by_words && model.caps.references >= 1))) return "unsupported";
+  if (!(native || model.caps.refine || (model.caps.edit_by_words && model.caps.references >= 1))) return "unsupported";
   if (["add", "replace", "edit"].includes(operation) && !prompt.trim()) return "needPrompt";
   return null;
 }

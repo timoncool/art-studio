@@ -3,7 +3,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import UpscalePopover from "../src/components/upscale/UpscalePopover";
 import { restoreUpscaleRecipe } from "../src/components/upscale/upscaleState";
-import { art, type Work } from "../src/lib/art";
+import { useModels } from "../src/components/models/modelsStore";
+import { art, type Asset, type Work } from "../src/lib/art";
+import { useStore } from "../src/store";
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...await importOriginal<typeof import("react-i18next")>(),
@@ -333,6 +335,131 @@ describe("the advanced Upscale dialog", () => {
       scale.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(form().textContent).toContain("101 × 51 → 404 × 204");
+  });
+
+  it("loads installed upscalers and queues an upscaler asset with tile controls", async () => {
+    vi.spyOn(art, "work").mockResolvedValue(work("selected"));
+    const upscalerAsset = (id: string, name: string, sub_kind: string | null): Asset => ({
+      id, name, kind: "upscaler", sub_kind, family: null, base: null, bytes: 1024, verified: true,
+      file: `models/upscaler/other/${name}.pth`, triggers: [], description: null, cover: false, examples: [], problems: [],
+    });
+    const assets = vi.spyOn(art, "assets").mockResolvedValue([
+      upscalerAsset("asset-one", "4x UltraSharp", "ESRGAN"), upscalerAsset("asset-two", "MoSR 2x", null),
+    ]);
+    const onSubmit = vi.fn<Props["onSubmit"]>().mockResolvedValue(true);
+    const onClose = vi.fn();
+    await mount({ onSubmit, onClose });
+    expect(assets).toHaveBeenCalledExactlyOnceWith({ kind: "upscaler" });
+    const mode = form().querySelector<HTMLSelectElement>("select")!;
+    act(() => {
+      mode.value = "upscaler";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {});
+    const selects = form().querySelectorAll<HTMLSelectElement>("select");
+    expect(selects).toHaveLength(3);
+    const upscaler = selects[2];
+    expect(Array.from(upscaler.options).map((option) => option.value)).toEqual(["", "asset-one", "asset-two"]);
+    expect(Array.from(upscaler.options).map((option) => option.textContent)).toEqual([
+      "upscale.chooseUpscaler", "4x UltraSharp (ESRGAN)", "MoSR 2x",
+    ]);
+    expect(form().querySelector('input[type="range"]')).toBeNull();
+    expect(form().querySelector("textarea")).toBeNull();
+    expect(form().textContent).toContain("upscale.error.upscaler");
+    expect(enqueue().disabled).toBe(true);
+
+    act(() => {
+      upscaler.value = "asset-two";
+      upscaler.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const [tile, overlap] = [...form().querySelectorAll<HTMLInputElement>('input[type="number"]')];
+    expect([tile.value, overlap.value]).toEqual(["512", "64"]);
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => {
+      setValue.call(tile, "256");
+      tile.dispatchEvent(new Event("input", { bubbles: true }));
+      setValue.call(overlap, "32");
+      overlap.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(enqueue().disabled).toBe(false);
+    await act(async () => { submit(); });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
+      kind: "image_upscale", source_work: "selected", mode: "upscaler", scale: { kind: "factor", factor: 2 },
+      upscaler_asset: "asset-two", tile: 256, overlap: 32,
+    }, { width: 202, height: 102 }, false);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("shows the OpenModelDB shortcut when none is installed and blocks a missing restored upscaler", async () => {
+    vi.spyOn(art, "work").mockResolvedValue(work("selected"));
+    vi.spyOn(art, "assets").mockResolvedValue([]);
+    const restore = restoreUpscaleRecipe({
+      kind: "image_upscale", source_work: "selected", mode: "upscaler", scale: { kind: "factor", factor: 2 },
+      upscaler_asset: "removed-asset", tile: 256, overlap: 32,
+    })!;
+    const onSubmit = vi.fn<Props["onSubmit"]>();
+    const onClose = vi.fn();
+    const previousSection = useStore.getState().section;
+    const previousModels = useModels.getState();
+    useModels.setState({
+      tab: "mine",
+      sources: [{
+        id: "openmodeldb", name: "OpenModelDB", needs_key_for: [], key_set: false, key_source: null, environment_variable: "",
+        adult_toggle: false, many_families: false, sorts: ["relevance", "newest"], periods: false, family_filter: false,
+        kind_filter: ["upscaler"],
+      }],
+    });
+    try {
+      await mount({ restore, onSubmit, onClose });
+      await act(async () => {});
+      expect(form().textContent).toContain("upscale.noUpscalers");
+      const upscaler = form().querySelectorAll<HTMLSelectElement>("select")[2];
+      expect(upscaler.value).toBe("removed-asset");
+      expect(upscaler.selectedOptions[0].disabled).toBe(true);
+      expect(upscaler.selectedOptions[0].textContent).toBe("upscale.restoreMissingUpscaler");
+      expect(form().textContent).toContain("upscale.error.upscaler");
+      expect(enqueue().disabled).toBe(true);
+      act(() => { submit(); });
+      expect(onSubmit).not.toHaveBeenCalled();
+
+      const open = [...form().querySelectorAll("button")].find((button) => button.textContent === "upscale.openOpenmodeldb")!;
+      act(() => open.click());
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(useModels.getState().tab).toBe("openmodeldb");
+      expect(useStore.getState().section).toBe("models");
+    } finally {
+      useStore.setState({ section: previousSection });
+      useModels.setState(previousModels, true);
+    }
+  });
+
+  it("restores an installed upscaler asset and queues it with the saved tiles", async () => {
+    vi.spyOn(art, "work").mockResolvedValue(work("selected"));
+    const asset: Asset = {
+      id: "asset-one", name: "4x UltraSharp", kind: "upscaler", sub_kind: "ESRGAN", family: null, base: null,
+      bytes: 1024, verified: true, file: "models/upscaler/other/4x.pth", triggers: [], description: null,
+      cover: false, examples: [], problems: [],
+    };
+    vi.spyOn(art, "assets").mockResolvedValue([asset, { ...asset, id: "asset-two", name: "2x Anime" }]);
+    const restore = restoreUpscaleRecipe({
+      kind: "image_upscale", source_work: "selected", mode: "upscaler", scale: { kind: "factor", factor: 2 },
+      upscaler_asset: "asset-one", tile: 256, overlap: 32,
+    })!;
+    const onSubmit = vi.fn<Props["onSubmit"]>().mockResolvedValue(true);
+    const onClose = vi.fn();
+    await mount({ restore, onSubmit, onClose });
+    await act(async () => {});
+    const [mode, , upscaler] = [...form().querySelectorAll<HTMLSelectElement>("select")];
+    expect([mode.value, upscaler.value]).toEqual(["upscaler", "asset-one"]);
+    const [tile, overlap] = [...form().querySelectorAll<HTMLInputElement>('input[type="number"]')];
+    expect([tile.value, overlap.value]).toEqual(["256", "32"]);
+    expect(enqueue().disabled).toBe(false);
+    await act(async () => { submit(); });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({
+      kind: "image_upscale", source_work: "selected", mode: "upscaler", scale: { kind: "factor", factor: 2 },
+      upscaler_asset: "asset-one", tile: 256, overlap: 32,
+    }, { width: 202, height: 102 }, false);
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("keeps Huge settings and the explicit queue priority after a refusal", async () => {

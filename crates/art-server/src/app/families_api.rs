@@ -22,11 +22,15 @@ use crate::AppState;
 pub(super) struct EngineRuns {
     /// A family an engine offers, with whether it takes LoRAs there.
     families: Vec<(String, bool)>,
+    upscales: bool,
 }
 
 impl EngineRuns {
     pub(super) fn of(engines: &Engines) -> Self {
-        EngineRuns { families: engines.entries().iter().flat_map(|entry| entry.engine.describe().families).map(|family| (family.id, family.caps.lora)).collect() }
+        EngineRuns {
+            families: engines.entries().iter().flat_map(|entry| entry.engine.describe().families).map(|family| (family.id, family.caps.lora)).collect(),
+            upscales: engines.upscaler_engine().is_some(),
+        }
     }
 }
 
@@ -37,6 +41,10 @@ impl Runs for EngineRuns {
 
     fn lora(&self, family: &str) -> bool {
         self.families.iter().any(|(id, lora)| id == family && *lora)
+    }
+
+    fn upscale(&self) -> bool {
+        self.upscales
     }
 }
 

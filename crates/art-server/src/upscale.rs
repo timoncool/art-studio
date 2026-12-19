@@ -2,7 +2,6 @@
 
 #[allow(dead_code)]
 mod calibration;
-mod openmodeldb;
 mod service;
 mod tiles;
 mod yolo;
@@ -11,7 +10,6 @@ mod yolo;
 pub(crate) use calibration::{Calibration, CalibrationCrop, CalibrationRequest};
 #[allow(unused_imports)]
 pub(crate) use service::calibrate;
-pub(crate) use openmodeldb::{CatalogueQuery, catalogue};
 pub(crate) use service::{Enlargement, Failure, RequestKind, UpscaleZones, enqueue, replay};
 pub(crate) use service::{UpscaleRecord, enqueue_recorded};
 
@@ -41,8 +39,6 @@ impl crate::app::Localize for UpscaleError {
             "upscale_method_unavailable" => t!("upscale-method-unavailable", detail = detail),
             "upscale_zone_invalid" | "yolo_unknown_layout" => t!("upscale-zone-invalid", detail = detail),
             "upscale_zone_review" => t!("upscale-zone-review", detail = detail),
-            "upscale_catalogue_invalid" => t!("upscale-catalogue-invalid", detail = detail),
-            "upscale_catalogue_unsupported" => t!("upscale-catalogue-unsupported", detail = detail),
             _ => t!("upscale-request-invalid", detail = detail),
         }
     }

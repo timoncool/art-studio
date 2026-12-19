@@ -124,3 +124,5 @@ body[data-settings-layer] > .lx-overlay { z-index: 67; }
 .lx-boxes { position: absolute; inset: 0; pointer-events: none; }
 .lx-box { position: absolute; box-sizing: border-box; border: 2px solid var(--color-accent); border-radius: 4px; }
 .lx-box span { position: absolute; left: -2px; top: 0; transform: translateY(-100%); padding: 0 4px; border-radius: 4px 4px 0 0; background: var(--color-surface); color: var(--color-text); font-size: 11px; line-height: 1.5; white-space: nowrap; }
+
+.lx-edit { position: absolute; inset: 0; display: flex; padding: 8px; }

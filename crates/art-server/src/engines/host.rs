@@ -1105,6 +1105,61 @@ impl Engines {
         self.entry(engine).map_or(1, |entry| entry.engine.batch_limit(request))
     }
 
+    /// Runs an engine upscaler (an ESRGAN or MoSR file) without loading a diffusion model: one owner of the card
+    /// at a time, every other engine unloaded first. `family` is any family of the engine that offers Upscale.
+    pub(crate) fn upscale(
+        &self,
+        engine: &str,
+        family: &str,
+        request: &Request,
+        cancel: &CancelFlag,
+        sink: &mut dyn Sink,
+        started: &dyn Fn(),
+    ) -> Result<(Output, String), EngineError> {
+        let _run = self.run.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if cancel.requested().is_some() {
+            return Err(EngineError::Cancelled);
+        }
+        let model = Model::new(engine.to_string(), ModelSet { id: format!("upscaler:{family}"), family: family.to_string(), parts: Vec::new() });
+        let checked = self.checked(&model, request)?;
+        let previous = self.held().as_ref().map(|held| held.engine.clone());
+        if let Some(previous) = previous {
+            if let Some(entry) = self.entry(&previous) {
+                entry.engine.unload();
+            }
+            *self.held() = None;
+        }
+        checked.entry.engine.unload();
+        started();
+        if cancel.requested().is_some() {
+            return Err(EngineError::Cancelled);
+        }
+        let output = checked.entry.engine.run(request, cancel, sink)?;
+        let build = checked.entry.engine.run_build(&output).ok_or_else(|| EngineError::Backend {
+            code: "engine_version_missing".into(),
+            detail: format!("{engine} completed an upscale without identifying its loaded build"),
+        })?;
+        Ok((output, build))
+    }
+
+    /// The first registered engine that offers Upscale, for a standalone upscaler request.
+    pub(crate) fn upscaler_engine(&self) -> Option<String> {
+        let usable = |entry: &&Entry| {
+            let manifest = entry.engine.describe();
+            manifest.usable_backend().is_some() && manifest.families.iter().any(|family| family.caps.upscale)
+        };
+        if let Some(preferred) = self.entries.iter().find(|entry| entry.id == art_engine_sdcpp::ENGINE_ID && usable(&entry)) {
+            return Some(preferred.id.clone());
+        }
+        self.entries.iter().find(usable).map(|entry| entry.id.clone())
+    }
+
+    /// A family of the engine that offers Upscale, for a standalone upscaler request.
+    pub(crate) fn upscale_family(&self, engine: &str) -> Option<String> {
+        let entry = self.entry(engine)?;
+        entry.engine.describe().families.iter().find(|family| family.caps.upscale).map(|family| family.id.clone())
+    }
+
     pub(crate) fn run_phased_with_build(&self, model: &Model, request: &Request, cancel: &CancelFlag, sink: &mut dyn Sink, started: &dyn Fn()) -> Result<(Output, String), EngineError> {
         self.run_group_with_build(model, request, &[request.seed], cancel, sink, started)
             .map(|(mut outputs, build)| (outputs.remove(0), build))

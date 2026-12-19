@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import CanvasWorkspace from "../src/components/canvas/CanvasWorkspace";
+import CanvasSession from "../src/components/canvas/CanvasSession";
 import CanvasSurface from "../src/components/canvas/CanvasSurface";
 import { documentApi, documentTools, canvasError } from "../src/components/canvas/canvasApi";
 import { vision } from "../src/components/canvas/region/regionApi";
@@ -740,7 +740,7 @@ describe("revisioned canvas documents", () => {
     };
     try {
       await act(async () => root.render(createElement(I18nextProvider, { i18n },
-        createElement(CanvasWorkspace), createElement(Hotkeys))));
+        createElement(CanvasSession), createElement(Hotkeys))));
       const resultButton = buttons(".cv-layer-name").filter(button => button.textContent === "Region result")[1];
       await activate(resultButton);
       expect(tab().activeLayerId).toBe(result.id);

@@ -620,6 +620,13 @@ fn compatibility_has_three_honest_states() {
     assert_eq!(of("model.ckpt", Kind::Checkpoint, Some("flux3-klein")), (State::NotSupported, "format"));
     assert_eq!(of("model-Q4_K_M.gguf", Kind::Checkpoint, Some("flux3-klein")), (State::InstallsWontRun, "own_files_not_used"));
     assert_eq!(of("4x.pth", Kind::Upscaler, None), (State::InstallsWontRun, "own_files_not_used"));
+    struct Upscaling;
+    impl Runs for Upscaling {
+        fn family(&self, _: &str) -> bool { false }
+        fn lora(&self, _: &str) -> bool { false }
+        fn upscale(&self) -> bool { true }
+    }
+    assert_eq!((of_file(&doc, "4x.pth", Kind::Upscaler, None, &Upscaling).state, of_file(&doc, "4x.pth", Kind::Upscaler, None, &Upscaling).reason), (State::Works, "works"));
     let family = |id: &str| {
         let compat = of_family(doc.family(id).unwrap(), &runs);
         (compat.state, compat.reason)

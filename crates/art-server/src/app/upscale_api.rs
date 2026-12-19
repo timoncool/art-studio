@@ -1,5 +1,5 @@
 use axum::{
-    extract::{rejection::{JsonRejection, QueryRejection}, Query, State},
+    extract::{rejection::JsonRejection, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use super::{create_api, fail::Fail, http::refuse, projects_api, Localize};
 use crate::{
-    upscale::{self, CatalogueQuery, Enlargement, Failure, RequestKind, UpscaleError, UpscaleZones},
+    upscale::{self, Enlargement, Failure, RequestKind, UpscaleError, UpscaleZones},
     AppState,
 };
 
@@ -141,20 +141,6 @@ async fn task_replay_work(state: &AppState, body: Value) -> Response {
     {
         Ok(task) => Json(task).into_response(),
         Err(error) => failed(error),
-    }
-}
-
-pub(super) async fn catalogue(asked: Result<Query<CatalogueQuery>, QueryRejection>) -> Response {
-    let Ok(Query(asked)) = asked else {
-        let error = UpscaleError::new("upscale_request_invalid", "q, compatible_only, limit");
-        return refuse(StatusCode::BAD_REQUEST, error.code, error.localize());
-    };
-    match upscale::catalogue(asked) {
-        Ok(list) => Json(list).into_response(),
-        Err(error) => {
-            let status = if error.code == "upscale_catalogue_invalid" { StatusCode::INTERNAL_SERVER_ERROR } else { StatusCode::BAD_REQUEST };
-            refuse(status, error.code, error.localize())
-        }
     }
 }
 

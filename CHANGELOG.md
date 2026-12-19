@@ -7,6 +7,12 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Semantic search.** Search the Library by the meaning of a phrase with the local text encoder; the toggle sits in the search bar and is saved with saved searches.
+- **Artifact filters.** Filter the Library by overexposure, underexposure, oversaturation, blur, noise, compression artifacts, low contrast and odd colour, with preset chips and saved searches.
+- **Canvas editor in place.** Edit a document where the picture is shown, in the Stage or inside the viewer, without leaving it. Cut the selection out to a new layer and resize it with corner handles, type text directly on the canvas, and send cutouts to img2img.
+- **Upscaler models.** Upscale with an installed ESRGAN or MoSR model from the OpenModelDB catalogue (search, install, tile size and overlap), keeping transparency and the exact target size.
+- **Inpainting on any model.** Models without a native mask inpaint and edit through a tiled img2img pass with the same selection and blending.
+- **Voice recognition packs.** TinyASR packs for Russian and English install on first use with pause and resume, a download progress widget and a pack choice in Settings.
 - **Image detector.** Optional local detection of new pictures: rating level, categories, facet tags, signals, boxes and a 512-number vector in the Library, with model and preset assets updated from the signed component catalogue and switches in Settings. The detector classifies only; it does not hide, block or moderate.
 - **Detector presets.** Copy the active detector preset into your own (`user-*.json`), choose it in Settings, and roll back the signed preset pack or user preset versions to their previous files.
 - **Queue cleanup.** Clear errors and clear all actions sit beside clear finished in the Queue; active tasks and pictures already made stay intact.
@@ -29,6 +35,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Strength control.** The refine strength slider moves in whole percents up to the model's maximum and matches its number field for every step count.
+- **Upscaler files.** Installed OpenModelDB upscaler files are recognised as usable by the standalone upscaler.
 - **Generation statistics.** Confirmed Ideogram 4.0 refusal notices and incomplete batches no longer count as completed work in Hub or contribute timing samples.
 
 - **Installed LoRAs.** The picker recognises optional catalogue adapters by exact file hash and size, and uses their model family and display name when unambiguous.

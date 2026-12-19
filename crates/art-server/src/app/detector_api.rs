@@ -3,7 +3,7 @@
 //! There is no moderation here: only detection signals and labels.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use std::collections::HashMap;
 
@@ -26,7 +26,21 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
     if na > 0.0 && nb > 0.0 { dot / (na.sqrt() * nb.sqrt()) } else { 0.0 }
 }
 
-/// GET /works/{id}/similar — nearest works by the detector vector (cosine).
+/// Free-text detector embedding shared by semantic search; opening the model is lazy and kept for the process.
+pub(super) fn embed_text(models_root: &Path, text: &str) -> Result<Vec<f32>, String> {
+    static ENCODER: OnceLock<Mutex<Option<(PathBuf, art_engine_detector::TextEncoder)>>> = OnceLock::new();
+    let dir = models_root.join("detector");
+    let cell = ENCODER.get_or_init(|| Mutex::new(None));
+    let mut guard = cell.lock().map_err(|_| "text encoder lock".to_string())?;
+    let stale = guard.as_ref().is_none_or(|(opened, _)| opened != &dir);
+    if stale {
+        let encoder = art_engine_detector::TextEncoder::open(&dir).map_err(|error| format!("{error:?}"))?;
+        *guard = Some((dir, encoder));
+    }
+    guard.as_ref().expect("opened above").1.embed(text).map_err(|error| format!("{error:?}"))
+}
+
+/// GET /works/{id}/similar - nearest works by the detector vector (cosine).
 pub(super) async fn similar(State(st): State<crate::AppState>, AxPath(id): AxPath<String>, UrlQuery(params): UrlQuery<HashMap<String, String>>) -> Response {
     let limit = params.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(20).clamp(1, 200);
     let library = st.library.clone();
@@ -99,6 +113,8 @@ pub(super) async fn status(State(st): State<crate::AppState>) -> Json<Value> {
             "freepik_nsfw": file("freepik_nsfw_int8.onnx"),
             "nudenet": file("nudenet_640m.onnx"),
             "lumina": file("lumina_v2.int8.onnx"),
+            "text": file("mobileclip2_s2_text.onnx"),
+            "tokenizer": file("vocab.json"),
         },
         "labels_version": labels_version,
         "presets": preset_entries(&st, active),

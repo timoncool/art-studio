@@ -31,6 +31,10 @@ pub(crate) trait Runs {
     fn family(&self, family: &str) -> bool;
     /// Whether the family takes LoRAs through its engine.
     fn lora(&self, family: &str) -> bool;
+    /// Whether an engine offers the standalone upscaler operation (ESRGAN/MoSR assets).
+    fn upscale(&self) -> bool {
+        false
+    }
 }
 
 fn said(state: State, reason: &'static str, name: &str) -> Compat {
@@ -70,6 +74,9 @@ fn is_multipart(name: &str) -> bool {
 
 /// A kind of file bound to `family` (the program's family, none when it has none), whatever its name.
 pub(crate) fn of_kind(doc: &Doc, kind: Kind, family: Option<&str>, runs: &dyn Runs) -> Compat {
+    if kind == Kind::Upscaler && runs.upscale() {
+        return said(State::Works, "works", "");
+    }
     let weights = matches!(kind, Kind::Checkpoint | Kind::Lora | Kind::Vae);
     match (kind, family.and_then(|id| doc.family(id))) {
         _ if !weights => said(State::InstallsWontRun, "own_files_not_used", ""),

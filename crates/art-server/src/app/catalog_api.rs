@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(file["name"], "16x-ESRGAN.pth");
         assert_eq!(file["bytes"], 67249159);
         assert_eq!(file["sha256"], "8701acac21c4c412a3e05242b389700c1248ff52314380793c045326f4c61dfb");
-        assert_eq!(file["compat"]["state"], "installs_wont_run");
+        assert_eq!((file["compat"]["state"].as_str(), file["compat"]["reason"].as_str()), (Some("works"), Some("works")));
         let landing = &entry["versions"][0]["files"][1];
         assert!(landing["url"].as_str().unwrap().starts_with("https://mega.nz/"));
         assert_eq!(landing["sha256"], file["sha256"]);

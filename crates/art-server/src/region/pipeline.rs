@@ -30,6 +30,7 @@ const MARK: [u8; 3] = [255, 0, 255];
 enum Step {
     NativeMask,
     MarkedReference,
+    Img2Img,
 }
 
 impl Step {
@@ -37,6 +38,7 @@ impl Step {
         match self {
             Self::NativeMask => "native_mask",
             Self::MarkedReference => "marked_reference",
+            Self::Img2Img => "img2img",
         }
     }
 }
@@ -118,12 +120,15 @@ fn supported(
     if caps.edit_by_words && caps.references >= 1 {
         ladder.push(Step::MarkedReference);
     }
+    if ladder.is_empty() && caps.refine && spec.operation != RegionOperation::Extend {
+        ladder.push(Step::Img2Img);
+    }
     // A generic LoRA capability does not identify an operation-specific removal or inpaint setup.
     if ladder.is_empty() || spec.ladder_lora.is_some() {
-        let feature = if spec.ladder_lora.is_some() { "ladder_lora" } else { "mask / edit_by_words + references" };
+        let feature = if spec.ladder_lora.is_some() { "ladder_lora" } else { "mask / edit_by_words + references / refine" };
         return Err(RegionError::new("region_unsupported", format!("{}: {feature}", family.id)));
     }
-    if spec.operation == RegionOperation::Refine {
+    if spec.operation == RegionOperation::Refine || matches!(ladder.as_slice(), [Step::Img2Img]) {
         if let Some(max) = caps.max_refine_strength.filter(|max| options.strength > *max) {
             return Err(CreateError::from(EngineError::OutOfRange {
                 field: "source.strength".into(),
@@ -255,6 +260,7 @@ fn coverage(selection: &Mask, cut: &Cut, expansion: u32, step: Step) -> Result<P
             }).collect()
         }
         Step::MarkedReference => dilated_data(selection, expansion, |nearest| picked[nearest]),
+        Step::Img2Img => picked.to_vec(),
     };
     let (left, top, cut_width, cut_height) = cut.rect;
     let (width, height) = cut.target;
@@ -312,32 +318,38 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
     let (rgba_pixels, _) = cropped.data.as_chunks::<4>();
     let data = rgba_pixels.iter().flat_map(|&[r, g, b, _]| [r, g, b]).collect();
     let canonical = Pixels { width, height, channels: 3, data };
-    let native = matches!(step, Step::NativeMask);
-    let mask = coverage(&patch.selection, cut, spec.settings.expansion, step)?;
-    let (operation, prompt) = if native {
-        (Operation::Fill, options.prompt.clone())
-    } else {
-        let graded = mask.data.iter().any(|&covered| (1..255).contains(&covered));
-        (Operation::Edit, marked_prompt(spec, graded))
+    let (operation, prompt, mask) = match step {
+        Step::NativeMask => {
+            let mask = coverage(&patch.selection, cut, spec.settings.expansion, step)?;
+            (Operation::Fill, options.prompt.clone(), Some(mask))
+        }
+        Step::Img2Img => (Operation::Refine, options.prompt.clone(), None),
+        Step::MarkedReference => {
+            let mask = coverage(&patch.selection, cut, spec.settings.expansion, step)?;
+            let graded = mask.data.iter().any(|&covered| (1..255).contains(&covered));
+            (Operation::Edit, marked_prompt(spec, graded), Some(mask))
+        }
     };
     let mut request = Request::new(
         &model.family.id, operation, prompt, width, height, options.steps.unwrap_or(model.family.defaults.steps), seed,
     );
-    if native {
-        request.mask = Some(EngineMask { image: mask });
-    } else {
-        let mut marked = canonical.clone();
-        let (marked_pixels, _) = marked.data.as_chunks_mut::<3>();
-        for (pixel, covered) in marked_pixels.iter_mut().zip(mask.data) {
-            if covered != 0 {
-                let covered = u32::from(covered);
-                for (channel, mark) in pixel.iter_mut().zip(MARK) {
-                    let mixed = u32::from(*channel) * (255 - covered) + u32::from(mark) * covered;
-                    *channel = ((mixed + 127) / 255) as u8;
+    match (step, mask) {
+        (Step::NativeMask, Some(mask)) => request.mask = Some(EngineMask { image: mask }),
+        (Step::MarkedReference, Some(mask)) => {
+            let mut marked = canonical.clone();
+            let (marked_pixels, _) = marked.data.as_chunks_mut::<3>();
+            for (pixel, covered) in marked_pixels.iter_mut().zip(mask.data) {
+                if covered != 0 {
+                    let covered = u32::from(covered);
+                    for (channel, mark) in pixel.iter_mut().zip(MARK) {
+                        let mixed = u32::from(*channel) * (255 - covered) + u32::from(mark) * covered;
+                        *channel = ((mixed + 127) / 255) as u8;
+                    }
                 }
             }
+            request.references.push(Reference { image: marked, weight: 1.0 });
         }
-        request.references.push(Reference { image: marked, weight: 1.0 });
+        _ => {}
     }
     request.source = Some(Source { image: canonical, strength: options.strength });
     request.negative = options.negative.clone();

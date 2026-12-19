@@ -123,14 +123,6 @@ async fn http_and_mcp_enlarge_library_work_and_serve_the_fixture() {
     assert_ne!(state.library.pixels(detail_id).unwrap(), state.library.pixels(fast_id).unwrap());
     assert_eq!(library::read_pixels(&state.library.image(&source).unwrap(), 4).unwrap(), source_image);
 
-    let (status, catalogue) = request(&router, Method::GET, "/upscale/catalogue?q=ULTRASHARP", None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(catalogue["source"], "openmodeldb");
-    assert_eq!(catalogue["mode"], "fixture");
-    assert_eq!(catalogue["items"][0]["name"], "4x UltraSharp");
-    assert_eq!(catalogue["items"][0]["compatible"], false);
-    assert_eq!(call(&router, "upscale_catalogue_list", json!({"compatible_only": true})).await["items"], json!([]));
-
     let zones = json!({
         "source_work": source, "pid": project,
         "tensor": {
@@ -382,7 +374,10 @@ async fn http_and_mcp_start_individual_tile_recipes() {
     assert_eq!(status, StatusCode::OK, "{catalogue}");
     let tool = catalogue["result"]["tools"].as_array().unwrap().iter()
         .find(|tool| tool["name"] == "image_upscale").unwrap();
-    let schema = &tool["inputSchema"]["properties"]["tile_recipe"];
+    let properties = &tool["inputSchema"]["properties"];
+    assert_eq!(properties["mode"]["enum"], json!(["fast", "upscaler", "detail", "huge"]));
+    assert_eq!(properties["upscaler_asset"]["type"], "string");
+    let schema = &properties["tile_recipe"];
     assert_eq!(schema["properties"]["tile"]["const"], 1024);
     assert_eq!(schema["properties"]["tiles"]["items"]["properties"]["region_prompt"]["type"], "string");
     assert_eq!(schema["additionalProperties"], false);

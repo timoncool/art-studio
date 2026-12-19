@@ -41,7 +41,7 @@ export function quickCleanupOf(state: SearchState): QuickCleanupId | null {
 }
 
 function isPlain(state: SearchState): boolean {
-  return !state.words.trim() && state.promptExact === undefined && state.color === undefined
+  return !state.words.trim() && !state.semantic && state.promptExact === undefined && state.color === undefined
     && state.models.length === 0 && state.operations.length === 0 && state.when === "all"
-    && !state.metricTag && !state.promptTag && state.detectorLevel === undefined && !state.detectorCategory;
+    && !state.metricTag && !state.promptTag && !state.artifact && state.detectorLevel === undefined && !state.detectorCategory;
 }

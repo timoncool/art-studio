@@ -14,6 +14,7 @@ import CanvasSurface, { type SurfaceApi } from "./CanvasSurface";
 import { canvasError } from "./canvasApi";
 import { compositeOps, drawing, encodePng, isAttachedFilter } from "./canvasPixels";
 import { isCanvasConflict, useCanvas, useCanvasAvailability, type CanvasTab } from "./canvasStore";
+import { useCanvasHost } from "./canvasSessionHost";
 import { canCheckoutHistory, checkoutHistory, historyTarget } from "./historyRows";
 import type { CanvasAddonProps, CanvasHost, CompositeSourceHead } from "./canvasTypes";
 import { pngSha256 } from "./generatedLayer";
@@ -32,7 +33,8 @@ function displayCanvasName(name: string, sourceWork: string | null, tasks: TaskV
 }
 
 const addons = Object.entries(import.meta.glob<ComponentType<CanvasAddonProps>>(
-  ["./tools/ToolsRail.tsx", "./region/RegionTools.tsx", "./adjust/AdjustTools.tsx", "../upscale/CanvasDetail.tsx"],
+  ["./tools/ToolsRail.tsx", "./region/RegionTools.tsx", "./cutout/CutoutTools.tsx", "./text/CanvasText.tsx",
+    "./adjust/AdjustTools.tsx", "../upscale/CanvasDetail.tsx"],
   { eager: true, import: "default" },
 ));
 
@@ -352,7 +354,13 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace }: {
   );
 }
 
-export default function CanvasWorkspace() {
+/**
+ * The editor of the active document. `tabs` keeps the document strip of the standalone workspace;
+ * `embedded` is the editor inside the place that shows the picture, with one way out and no strip.
+ */
+export default function CanvasSession({ mode = "tabs", owner = "stage", onExit }: {
+  mode?: "tabs" | "embedded"; owner?: "stage" | "viewer"; onExit?: () => void;
+}) {
   const { t } = useTranslation();
   const state = useCanvas();
   const id = useId();
@@ -362,6 +370,13 @@ export default function CanvasWorkspace() {
   const editor = useRef<HTMLDivElement>(null);
   const tab = state.active ? state.tabs[state.active] : null;
   const incarnation = tab?.incarnation;
+  const viewerOwns = useCanvasHost((host) => host.viewer);
+  const setViewer = useCanvasHost((host) => host.setViewer);
+  useEffect(() => {
+    if (owner !== "viewer") return;
+    setViewer(true);
+    return () => setViewer(false);
+  }, [owner, setViewer]);
   const noticeDismiss = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
     return () => {
@@ -419,7 +434,7 @@ export default function CanvasWorkspace() {
       if (fit) surface.current?.fit(); else surface.current?.actual();
       return;
     }
-    if (event.repeat) return;
+    if (event.repeat || mode !== "tabs") return;
     const forward = pressed(event, "canvas-tab-next");
     if (!forward && !pressed(event, "canvas-tab-prev")) return;
     if (state.order.length < 2) return;
@@ -448,45 +463,50 @@ export default function CanvasWorkspace() {
       if (file) void state.openOra(file, currentProjectId(), file.name);
     }} />
   ) : null;
+  if (owner !== "viewer" && viewerOwns) return null;
   if (!tab && !state.order.length && !state.opening && !state.openProblem && !discoveryFailure) return fileInput;
   return (
     <section ref={workspace} tabIndex={tab ? -1 : undefined} className={tab || state.opening ? "cv-workspace" : "cv-entry"}
       data-key-area="canvas" aria-label={t("canvas.title")} onKeyDown={keys} onClick={(event) => preserveCheckoutFocus(event.target)}>
       {fileInput}
       <div className="cv-tabs-bar">
-        {state.order.length > 0 && <button type="button" className="cr-chip cr-small" aria-pressed={!tab && !state.opening}
-          onClick={() => { setConfirmation(null); state.deactivate(); }}>{t("canvas.returnToPreview")}</button>}
-        {state.order.length > 0 && <div className="cv-tabs" role="tablist" aria-label={t("canvas.tabs.label")}>
-          {state.order.map((key, index) => {
-            const item = state.tabs[key];
-            const tabTitle = displayCanvasName(item.doc.name, item.doc.sourceWork, tasks, t("canvas.untitled"));
-            return (
-              <div key={key} className="cv-tab-item" data-current={key === state.active} role="presentation">
-                <button type="button" role="tab" id={`${id}-tab-${index}`} aria-controls={key === state.active ? `${id}-panel` : undefined}
-                  aria-selected={key === state.active} className="cv-tab" onClick={() => pickTab(key)}>
-                  <span>{tabTitle}</span>
-                  {(item.busy || item.saving) && <Loader2 size={13} className="cv-spinner" role="img" aria-label={t("canvas.working")} />}
-                  {(item.generation !== item.saved || item.pendingStroke) && <span className="cv-dirty" role="img" aria-label={t("canvas.unsaved")} />}
-                </button>
-                <button type="button" className="cv-icon" disabled={item.busy || item.painting || item.transitioning}
-                  data-checkout-disables={key === state.active ? "" : undefined}
-                  {...named(t("canvas.tabs.close", { name: tabTitle }))} onClick={() => {
-                    void state.close(key).then(() => {
-                      const live = useCanvas.getState();
-                      const blocked = live.tabs[key];
-                      if (!live.opening && live.active === state.active && (blocked?.problem || blocked?.strokeProblem)) pickTab(key);
-                    });
-                  }}><X size={13} /></button>
-              </div>
-            );
-          })}
-        </div>}
-        {ready && (
-          <Tip text={t("canvas.tabs.openOraHint")}>
-            <button type="button" className="cr-chip cr-small" onClick={() => input.current?.click()}>
-              <FolderOpen size={14} />{t("canvas.tabs.openOra")}
-            </button>
-          </Tip>
+        {mode === "tabs" ? <>
+          {state.order.length > 0 && <button type="button" className="cr-chip cr-small" aria-pressed={!tab && !state.opening}
+            onClick={() => { setConfirmation(null); state.deactivate(); }}>{t("canvas.returnToPreview")}</button>}
+          {state.order.length > 0 && <div className="cv-tabs" role="tablist" aria-label={t("canvas.tabs.label")}>
+            {state.order.map((key, index) => {
+              const item = state.tabs[key];
+              const tabTitle = displayCanvasName(item.doc.name, item.doc.sourceWork, tasks, t("canvas.untitled"));
+              return (
+                <div key={key} className="cv-tab-item" data-current={key === state.active} role="presentation">
+                  <button type="button" role="tab" id={`${id}-tab-${index}`} aria-controls={key === state.active ? `${id}-panel` : undefined}
+                    aria-selected={key === state.active} className="cv-tab" onClick={() => pickTab(key)}>
+                    <span>{tabTitle}</span>
+                    {(item.busy || item.saving) && <Loader2 size={13} className="cv-spinner" role="img" aria-label={t("canvas.working")} />}
+                    {(item.generation !== item.saved || item.pendingStroke) && <span className="cv-dirty" role="img" aria-label={t("canvas.unsaved")} />}
+                  </button>
+                  <button type="button" className="cv-icon" disabled={item.busy || item.painting || item.transitioning}
+                    data-checkout-disables={key === state.active ? "" : undefined}
+                    {...named(t("canvas.tabs.close", { name: tabTitle }))} onClick={() => {
+                      void state.close(key).then(() => {
+                        const live = useCanvas.getState();
+                        const blocked = live.tabs[key];
+                        if (!live.opening && live.active === state.active && (blocked?.problem || blocked?.strokeProblem)) pickTab(key);
+                      });
+                    }}><X size={13} /></button>
+                </div>
+              );
+            })}
+          </div>}
+          {ready && (
+            <Tip text={t("canvas.tabs.openOraHint")}>
+              <button type="button" className="cr-chip cr-small" onClick={() => input.current?.click()}>
+                <FolderOpen size={14} />{t("canvas.tabs.openOra")}
+              </button>
+            </Tip>
+          )}
+        </> : onExit && (
+          <button type="button" className="cr-chip cr-small" data-checkout-disables="" onClick={onExit}>{t("canvas.closeEditor")}</button>
         )}
         {tab && state.tools?.has("document_export") && (
           <Tip text={t("canvas.tabs.openOraHint")}>

@@ -87,7 +87,7 @@ function button(name: string, scope: ParentNode = host) {
 
 const dialog = () => host.querySelector<HTMLFormElement>('[role="dialog"]');
 
-function switchMode(method: HTMLSelectElement, mode: "fast" | "detail") {
+function switchMode(method: HTMLSelectElement, mode: "fast" | "detail" | "upscaler") {
   act(() => {
     method.focus();
     method.value = mode;
@@ -146,6 +146,46 @@ it.each(["fast", "detail"] as const)("keeps the panel compact and confirms only 
     ...(confirmMode === "detail" ? { options: { model: model.id, strength: 0.35, prompt: draft } } : {}),
   }, { ahead: false, project });
   expect(create).not.toHaveBeenCalled();
+  expect(dialog()).toBeNull();
+});
+
+it("queues an installed upscaler model with its asset and tile defaults", async () => {
+  vi.spyOn(art, "work").mockResolvedValue(source);
+  vi.spyOn(art, "assets").mockResolvedValue([{
+    id: "asset-up", name: "4x UltraSharp", kind: "upscaler", sub_kind: "ESRGAN", family: null, base: null,
+    bytes: 1024, verified: true, file: "models/upscaler/other/4x.pth", triggers: [], description: null,
+    cover: false, examples: [], problems: [],
+  }]);
+  const queue = vi.spyOn(art, "createUpscale").mockResolvedValue({
+    id: "upscale-task", units: [{ job_id: "upscale-job", index: 0, seed: 7 }],
+  });
+  await act(async () => button(en.create.upscale).click());
+  const panel = dialog()!;
+  switchMode(panel.querySelector("select")!, "upscaler");
+  await act(async () => {});
+  const selects = panel.querySelectorAll("select");
+  expect(selects).toHaveLength(3);
+  const upscaler = selects[2];
+  expect(Array.from(upscaler.options).map((option) => option.value)).toEqual(["", "asset-up"]);
+  expect(Array.from(panel.querySelectorAll('[role="status"]'), (line) => line.textContent))
+    .toEqual(["Source 512 × 384 → output 1,024 × 768 px", "0.786432 MP", en.upscale.error.upscaler]);
+  expect(panel.querySelector("textarea")).toBeNull();
+  expect(panel.querySelector('input[type="range"]')).toBeNull();
+  expect(Array.from(panel.querySelectorAll<HTMLInputElement>('input[type="number"]'), (input) => input.value)).toEqual(["512", "64"]);
+  expect(button(en.upscale.enqueue, panel).disabled).toBe(true);
+  await act(async () => {
+    upscaler.focus();
+    upscaler.value = "asset-up";
+    upscaler.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(Array.from(panel.querySelectorAll('[role="status"]'), (line) => line.textContent))
+    .toEqual(["Source 512 × 384 → output 1,024 × 768 px", "0.786432 MP"]);
+  expect(button(en.upscale.enqueue, panel).disabled).toBe(false);
+  await act(async () => button(en.upscale.enqueue, panel).click());
+  expect(queue).toHaveBeenCalledExactlyOnceWith({
+    kind: "image_upscale", source_work: source.id, mode: "upscaler", scale: { kind: "factor", factor: 2 },
+    upscaler_asset: "asset-up", tile: 512, overlap: 64,
+  }, { ahead: false, project });
   expect(dialog()).toBeNull();
 });
 

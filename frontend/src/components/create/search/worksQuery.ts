@@ -6,11 +6,19 @@ export function validMetricTag(tag: unknown): tag is string {
     && new TextEncoder().encode(tag).length <= 80;
 }
 
+export const artifactPresets = ["overexposed", "underexposed", "oversaturated", "blurry", "noisy", "artifacts", "low_contrast", "weird"] as const;
+export type ArtifactFlag = (typeof artifactPresets)[number];
+export function validArtifact(value: unknown): value is ArtifactFlag {
+  return typeof value === "string" && (artifactPresets as readonly string[]).includes(value);
+}
+
 export type SearchState = {
   words: string;
+  semantic?: boolean;
   review?: "kept" | "pending";
   metricTag?: string;
   promptTag?: string;
+  artifact?: ArtifactFlag;
   detectorLevel?: 0 | 1 | 2 | 3;
   detectorCategory?: string;
   minDetectorLevel?: 0 | 1 | 2 | 3;
@@ -43,17 +51,18 @@ export const WORKS_PAGE_SIZE = 60;
 export type SearchFilters = Omit<SearchState, "words" | "sort" | "randomSeed">;
 export type SearchChip = {
   id: string;
-  kind: "rating" | "review" | "metricTag" | "promptTag" | "detectorLevel" | "detectorCategory" | "minDetectorLevel" | "maxQuality" | "minQuality" | "maxScore" | "maxVisualScore" | "model" | "operation" | "when" | "project";
+  kind: "rating" | "review" | "metricTag" | "promptTag" | "artifact" | "detectorLevel" | "detectorCategory" | "minDetectorLevel" | "maxQuality" | "minQuality" | "maxScore" | "maxVisualScore" | "model" | "operation" | "when" | "project";
   value: string;
   remove: Partial<SearchFilters>;
 };
 
-export function chipsOf({ rating, review, metricTag, promptTag, detectorLevel, detectorCategory, minDetectorLevel, maxQuality, minQuality, maxScore, maxVisualScore, models, operations, when, scope }: SearchState): SearchChip[] {
+export function chipsOf({ rating, review, metricTag, promptTag, artifact, detectorLevel, detectorCategory, minDetectorLevel, maxQuality, minQuality, maxScore, maxVisualScore, models, operations, when, scope }: SearchState): SearchChip[] {
   const chips: SearchChip[] = [];
   if (rating !== DEFAULTS.rating) chips.push({ id: `rating:${rating}`, kind: "rating", value: rating, remove: { rating: DEFAULTS.rating } });
   if (rating === "any" && review) chips.push({ id: "review:" + review, kind: "review", value: review, remove: { review: undefined } });
   if (metricTag) chips.push({ id: "metricTag:" + metricTag, kind: "metricTag", value: metricTag, remove: { metricTag: undefined } });
   if (promptTag) chips.push({ id: "promptTag:" + promptTag, kind: "promptTag", value: promptTag, remove: { promptTag: undefined } });
+  if (artifact) chips.push({ id: "artifact:" + artifact, kind: "artifact", value: artifact, remove: { artifact: undefined } });
   if (detectorLevel !== undefined) chips.push({ id: `detectorLevel:${detectorLevel}`, kind: "detectorLevel", value: String(detectorLevel), remove: { detectorLevel: undefined } });
   if (detectorCategory) chips.push({ id: "detectorCategory:" + detectorCategory, kind: "detectorCategory", value: detectorCategory, remove: { detectorCategory: undefined } });
   if (minDetectorLevel !== undefined) chips.push({ id: `minDetectorLevel:${minDetectorLevel}`, kind: "minDetectorLevel", value: String(minDetectorLevel), remove: { minDetectorLevel: undefined } });
@@ -78,7 +87,7 @@ export function isSortedOrder(sort: string): sort is "detail" | "score" | "visua
 
 export const filterCount = (state: SearchState): number => chipsOf(state).length;
 export const isFiltered = (state: SearchState): boolean =>
-  !!state.review || !!state.metricTag || !!state.promptTag || state.color !== undefined || state.promptExact !== undefined || state.words.trim() !== "" || filterCount(state) > 0;
+  !!state.review || !!state.metricTag || !!state.promptTag || !!state.artifact || state.color !== undefined || state.promptExact !== undefined || state.words.trim() !== "" || filterCount(state) > 0;
 
 const DAYS_AGO = { today: 0, week: 6, month: 29 };
 
@@ -90,11 +99,13 @@ export function worksQuery(
   const query: WorksQuery = { limit };
   const words = state.words.trim();
   if (words) query.q = words;
+  if (state.semantic && words) query.semantic = 1;
   if (state.scope === "project" && projectId !== null) query.project = projectId;
   if (state.models.length) query.model = state.models;
   if (state.operations.length) query.operation = state.operations;
   if (state.metricTag) query.metric_tag = state.metricTag;
   if (state.promptTag) query.prompt_tag = state.promptTag;
+  if (state.artifact) query.artifact = state.artifact;
   if (state.detectorLevel !== undefined) query.detector_level = state.detectorLevel;
   if (state.detectorCategory) query.detector_category = state.detectorCategory;
   if (state.minDetectorLevel !== undefined) query.min_detector_level = state.minDetectorLevel;

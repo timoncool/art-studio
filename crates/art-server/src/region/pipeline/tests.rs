@@ -20,6 +20,7 @@ struct LadderEngine {
     mock: MockEngine,
     native: bool,
     reference: bool,
+    refine: bool,
     fault: AtomicBool,
     wrong_size: AtomicBool,
     max_pixels: AtomicU64,
@@ -39,6 +40,7 @@ impl Engine for LadderEngine {
         family.caps.mask = if self.native { MaskSupport::Native } else { MaskSupport::None };
         family.caps.edit_by_words = self.reference;
         family.caps.references = u8::from(self.reference);
+        family.caps.refine = self.refine;
         manifest
     }
 
@@ -87,6 +89,15 @@ impl Engine for LadderEngine {
                     assert_eq!(*pixel, *note, "unmarked reference is a copy of the source");
                 }
             }
+        } else if request.operation == Operation::Refine {
+            assert!(request.mask.is_none());
+            assert!(request.references.is_empty());
+            let (picture_pixels, _) = picture.data.as_chunks_mut::<3>();
+            for (index, pixel) in picture_pixels.iter_mut().enumerate() {
+                let x = index as u32 % picture.width;
+                let y = index as u32 / picture.width;
+                pixel.fill(64 + ((x * 37 + y * 17) % 11) as u8);
+            }
         } else {
             let mask = &request.mask.as_ref().unwrap().image;
             assert_eq!((mask.width, mask.height, mask.channels), (picture.width, picture.height, 1));
@@ -113,10 +124,14 @@ impl Engine for LadderEngine {
 }
 
 fn deps(root: &Path, native: bool, reference: bool) -> (Deps, Arc<LadderEngine>) {
+    deps_with(root, native, reference, false)
+}
+
+fn deps_with(root: &Path, native: bool, reference: bool, refine: bool) -> (Deps, Arc<LadderEngine>) {
     let mock = MockEngine::new(Duration::ZERO);
     let max_pixels = AtomicU64::new(mock.describe().families[0].size.max_pixels);
     let engine = Arc::new(LadderEngine {
-        mock, native, reference, max_pixels,
+        mock, native, reference, refine, max_pixels,
         fault: AtomicBool::new(false), calls: Mutex::new(Vec::new()),
         wrong_size: AtomicBool::new(false), requests: Mutex::new(Vec::new()),
     });
@@ -543,6 +558,30 @@ async fn marked_reference_keeps_thin_graded_strokes_and_their_expansion_when_red
     assert_eq!(marked.pixel(49, 50), [112, 48, 112]);
     assert_eq!(marked.pixel(59, 50), [160, 32, 160]);
     assert_eq!(marked.pixel(48, 50), [64; 3]);
+}
+
+#[tokio::test]
+async fn a_plain_refine_model_inpaints_by_crop_img2img_and_keeps_outside_bit_for_bit() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, engine) = deps_with(root.path(), false, false, true);
+    let (source, selection) = scene();
+    let mut fill = spec(RegionOperation::Fill, 0);
+    fill.options.strength = 0.65;
+    fill.options.prompt = "a red flower".into();
+    let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
+    assert!(run.accepted, "{:?}", run.attempts);
+    assert_eq!(run.attempts[0].step, "img2img");
+    let requests = engine.requests.lock().unwrap();
+    let [request] = requests.as_slice() else { panic!("expected one img2img request") };
+    assert_eq!(request.operation, Operation::Refine);
+    assert!(request.mask.is_none());
+    assert!(request.references.is_empty());
+    assert_eq!(request.prompt, "a red flower");
+    assert!((request.source.as_ref().unwrap().strength - 0.65).abs() < 1e-6);
+    assert_eq!(*engine.calls.lock().unwrap(), [Operation::Refine]);
+    assert_ne!(run.image.pixel(POINT.0, POINT.1), source.pixel(POINT.0, POINT.1));
+    let redraw = area(&selection, &(&fill.settings).into());
+    assert!(untouched_outside(&source, &run.image, &redraw).unwrap().passed);
 }
 
 #[tokio::test]

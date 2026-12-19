@@ -483,7 +483,5 @@ upscale-request-failed = The upscale could not finish: { $detail }.
 upscale-method-unavailable = This upscale method is not available for the requested model: { $detail }.
 upscale-zone-invalid = The detection or zone settings are invalid: { $detail }.
 upscale-zone-review = A zone did not pass its checks; no edited result was saved: { $detail }.
-upscale-catalogue-invalid = The OpenModelDB catalogue response could not be read: { $detail }.
-upscale-catalogue-unsupported = This catalogue model cannot be installed by this service: { $detail }.
 families-role-detector = Library detector
 families-purpose-detector = Image detection for the library: ratings, tags, categories and vectors

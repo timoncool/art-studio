@@ -1345,6 +1345,33 @@
       "bytes": 2201,
       "sha256": "f23812eb38b05d539af11870189e05d6e282434db402e0cb95b4d77bc0f63441",
       "dest": "models/detector/lumina_v2.json"
+    },
+    {
+      "id": "detector-mobileclip2-s2-text",
+      "name": "MobileCLIP2-S2 text encoder",
+      "role": "detector",
+      "url": "https://huggingface.co/ipsilondev/mobileclip2-s2-onnx/resolve/1692320739e73440d13e6057a99904176c9d41b0/text_model.onnx",
+      "bytes": 254053669,
+      "sha256": "622f10372bca71b5017f2efc5f8c2886610a2592b636de8984d717f03213f031",
+      "dest": "models/detector/mobileclip2_s2_text.onnx"
+    },
+    {
+      "id": "detector-mobileclip2-vocab",
+      "name": "MobileCLIP2 tokenizer vocabulary",
+      "role": "detector",
+      "url": "https://huggingface.co/ipsilondev/mobileclip2-s2-onnx/resolve/1692320739e73440d13e6057a99904176c9d41b0/vocab.json",
+      "bytes": 862328,
+      "sha256": "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363",
+      "dest": "models/detector/vocab.json"
+    },
+    {
+      "id": "detector-mobileclip2-merges",
+      "name": "MobileCLIP2 tokenizer merges",
+      "role": "detector",
+      "url": "https://huggingface.co/ipsilondev/mobileclip2-s2-onnx/resolve/1692320739e73440d13e6057a99904176c9d41b0/merges.txt",
+      "bytes": 524657,
+      "sha256": "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85",
+      "dest": "models/detector/merges.txt"
     }
   ],
   "sets": [

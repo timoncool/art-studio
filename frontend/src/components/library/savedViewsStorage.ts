@@ -1,4 +1,4 @@
-import { isSortedOrder, WORKS_PAGE_SIZE, validMetricTag, type SearchState } from "../create/search/worksQuery";
+import { isSortedOrder, WORKS_PAGE_SIZE, validArtifact, validMetricTag, type SearchState } from "../create/search/worksQuery";
 
 export const SAVED_VIEWS_KEY = "art-studio:librarySavedViews";
 export const SAVED_VIEW_NAME_LIMIT = 80;
@@ -82,6 +82,14 @@ function savedSearch(value: unknown): SearchState | null {
   if (value.detectorCategory !== undefined) {
     if (typeof value.detectorCategory !== "string" || !/^[a-z0-9_]{1,64}$/u.test(value.detectorCategory)) return null;
     filters.detectorCategory = value.detectorCategory;
+  }
+  if (value.semantic !== undefined) {
+    if (typeof value.semantic !== "boolean") return null;
+    if (value.semantic) filters.semantic = true;
+  }
+  if (value.artifact !== undefined) {
+    if (!validArtifact(value.artifact)) return null;
+    filters.artifact = value.artifact;
   }
   if (typeof sort === "string" && isSortedOrder(sort) && randomSeed === undefined) return { ...filters, sort };
   if (sort === "random") {

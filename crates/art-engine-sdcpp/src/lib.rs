@@ -1001,6 +1001,14 @@ impl Engine for SdcppEngine {
         let batch_size = seeds.len() as u32;
         let known = self.known(&request.family)?;
         validate(&known.family, request)?;
+        if request.operation == Operation::Upscale {
+            if batch_size > 1 { return Err(batch::unsupported(request)); }
+            if cancel.abandoned() {
+                return Err(EngineError::Cancelled);
+            }
+            let library = self.library()?;
+            return Self::upscale(&library, request, cancel, sink).map(|output| vec![output]);
+        }
         let mut held = locked(&self.model);
         let model = held.as_mut().ok_or(EngineError::NotLoaded)?;
         if model.set.family != known.family.id {
@@ -1015,10 +1023,6 @@ impl Engine for SdcppEngine {
             return Err(batch::unsupported(request));
         }
         self.check_recipe_release(&request.family, &library.commit())?;
-        if request.operation == Operation::Upscale {
-            if batch_size > 1 { return Err(batch::unsupported(request)); }
-            return Self::upscale(&library, request, cancel, sink).map(|output| vec![output]);
-        }
         self.ensure_context(model, &known, mode)?;
         if cancel.abandoned() {
             return Err(EngineError::Cancelled);

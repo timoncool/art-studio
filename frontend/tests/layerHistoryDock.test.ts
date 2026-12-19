@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, it, vi } from "vitest";
-import CanvasWorkspace from "../src/components/canvas/CanvasWorkspace";
+import CanvasSession from "../src/components/canvas/CanvasSession";
 import { canvasError, documentApi, documentTools } from "../src/components/canvas/canvasApi";
 import { useCanvas } from "../src/components/canvas/canvasStore";
 import type { Descriptor, HistoryStep } from "../src/components/canvas/canvasTypes";
@@ -84,7 +84,7 @@ async function mount(edit: { name?: string; opacity?: number } = {}) {
   };
   await previous.openProject(pid, id);
   const key = useCanvas.getState().active!;
-  await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(CanvasWorkspace))));
+  await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(CanvasSession))));
 
   const select = <T extends HTMLElement>(selector: string) => container.querySelector<T>(selector)!;
   const button = (label: string) => [...container.querySelectorAll("button")].find(

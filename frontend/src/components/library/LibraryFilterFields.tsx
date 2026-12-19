@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { metricPresets, validMetricTag } from "../create/search/worksQuery";
+import { artifactPresets, metricPresets, validArtifact, validMetricTag } from "../create/search/worksQuery";
 import { useLibrarySearch } from "./librarySearch";
 
 const DETECTOR_CATEGORIES = ["human_waste", "blood", "religious_hate", "copyrights", "weapons_and_military", "celebrity"] as const;
@@ -80,6 +80,18 @@ export default function LibraryFilterFields({ visible }: { visible: boolean }) {
         onChange={(event) => applySearchState({ ...searchState, detectorCategory: event.currentTarget.value || undefined })}>
         <option value="">{t("libraryReview.all")}</option>
         {DETECTOR_CATEGORIES.map((category) => <option key={category} value={category}>{t((`detector.categoryNames.${category}`) as "detector.safe")}</option>)}
+      </select>
+    </fieldset>
+    <fieldset className="grid min-w-0 gap-2">
+      <legend className="cr-kick">{t("library.detector.artifacts")}</legend>
+      <select className="lb-filter-input" aria-label={t("library.detector.artifacts")}
+        value={searchState.artifact ?? ""}
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          applySearchState({ ...searchState, artifact: validArtifact(value) ? value : undefined });
+        }}>
+        <option value="">{t("libraryReview.all")}</option>
+        {artifactPresets.map((flag) => <option key={flag} value={flag}>{t((`library.artifacts.${flag}`) as "library.artifacts.overexposed")}</option>)}
       </select>
     </fieldset>
   </>;

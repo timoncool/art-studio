@@ -220,7 +220,6 @@ dependencies = [
  "cpal",
  "dub-core",
  "dub-llm",
- "dub-tcpp",
  "flate2",
  "fluent-templates",
  "futures-util",
@@ -250,6 +249,7 @@ dependencies = [
  "sysinfo",
  "tar",
  "tempfile",
+ "tinyasr",
  "tokio",
  "tower",
  "tower-http 0.7.1",
@@ -962,14 +962,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
-]
-
-[[package]]
-name = "dub-tcpp"
-version = "2.0.0"
-source = "git+https://github.com/timoncool/dub-studio?rev=e7fa4cc914e621869400a0975776b0aec0e94112#e7fa4cc914e621869400a0975776b0aec0e94112"
-dependencies = [
- "libloading 0.9.1",
 ]
 
 [[package]]
@@ -4085,6 +4077,11 @@ checksum = "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070"
 dependencies = [
  "cfg-if",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
+source = "git+https://github.com/dkaraush/tinyasr?rev=fcb04d3b46fde69a6f73461a75567f94d613f0f9#fcb04d3b46fde69a6f73461a75567f94d613f0f9"
 
 [[package]]
 name = "tinystr"

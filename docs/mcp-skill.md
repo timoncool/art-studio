@@ -288,6 +288,12 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   record could not be read: `status: broken`, code `task_record_broken`, every other order on it is refused).
 - Components: `models_status`, `models_download`, `models_cancel_download`, `models_remove`, `models_import`,
   `models_import_pick`, `models_folder_open`.
+- Voice input (Settings > Voice input): `voice_status` (microphone devices, recording state, selected TinyASR
+  pack, installed packs with sizes and paths, free space and the running download), `voice_install` (download the
+  selected or named TinyASR pack and Silero VAD into `models/voice`, with size and SHA-256 checked; a paused
+  download resumes with the same pack), `voice_pause`, `voice_select` (saved in `models/active.json` as
+  `voice_pack`), `voice_remove` (moves an installed pack to the recycle bin). Microphone recording itself
+  (`/voice/start`, `/voice/stop`, `/voice/cancel`) is person-only through the studio window.
 - Settings: `settings_get`, `settings_set`, `engine_presets_get`, `engine_preset_apply`.
 - Network: `proxy_settings_get`, `proxy_settings_set`, `proxy_test`; `network_status` (the mode without the
   network, the speed limit of downloads, and the report of every file the program needs that is not on the disk).
@@ -384,10 +390,14 @@ omit `mode` or set it to `reference`.
 
 Use `image_upscale` to save an enlarged derivative, for example
 `{"source_work":"<work id>","mode":"fast","scale":{"kind":"factor","factor":2}}`.
-Fast uses Lanczos3. Omit `options` in Fast mode. Detail runs one Refine at the enlarged size. Huge runs Refine
-in tiles and blends their overlaps (`tile: 512`, `overlap: 64` by default). Both require `options` with a
-model and strength, for example `{"model":"<installed model>","strength":0.3,"seed":42}`. Only Huge takes
-tile controls.
+Fast uses Lanczos3. Omit `options` in Fast mode. Upscaler runs an installed ESRGAN/MoSR upscaler asset
+(`upscaler_asset`: an asset id from `assets_list` with `kind: "upscaler"`; installed from
+`catalog_search` with `source=openmodeldb` and `catalog_install`), in tiles with overlapping seams
+(`tile: 512`, `overlap: 64` by default), keeping the source alpha and the exact target size; it takes no
+`options` and no refinement model. Detail runs one Refine at the enlarged size. Huge runs Refine
+in tiles and blends their overlaps (`tile: 512`, `overlap: 64` by default). Detail and Huge require `options`
+with a model and strength, for example `{"model":"<installed model>","strength":0.3,"seed":42}`. Only Huge
+takes `tile_recipe`.
 
 For individual Huge tiles, pass `tile_recipe` with `version: 1`, `tile: 1024` and all tile rectangles in plan
 order. Each tile's `source_crop` names the same source work and rectangle in enlarged canvas pixels. Its
@@ -431,11 +441,10 @@ Detections are processed in descending score order (tensor order breaks ties); a
 already stitched pixels. The first failed quality check reports the zone and saves nothing. Zero matching
 zones is a successful job with `zones: 0` and `work_id: null`. Submission returns a `job_id` for `studio_wait`.
 
-Use `upscale_catalogue_list`, for example `{"q":"UltraSharp","limit":10}`, to search the offline
-OpenModelDB fixture (`mode: "fixture"`). The catalogue preserves document links when present and reports
-compatibility only for verified architecture and format pairs. No current adapter verifies import support:
-`compatible_only: true` returns an empty `items` list. Results without that filter include an unsupported
-reason.
+Upscaler models come from the live OpenModelDB catalogue: search with `catalog_search` (`source: "openmodeldb"`,
+`kind: "upscaler"`), open a model with `catalog_entry`, then `catalog_install` its `pth`, `pt`, `safetensors`
+or `onnx` file. Installed files are assets of `kind: "upscaler"` under `models/upscaler/`; pass the asset id as
+`upscaler_asset` to `image_upscale` in `upscaler` mode.
 
 Use `region_edit` to redraw a selection on a library work without changing the source or the pixels outside the
 redraw area. Give it a white-coverage mask of the same size from `input_add`, for example:

@@ -48,25 +48,6 @@ export function refineMax(model: ModelCard | undefined): number {
 /** The strength a refinement of `model` runs at, in percent: what the person set, stopped at the model's strongest (the control shows the same). */
 export const heldStrength = (strength: number, model: ModelCard | undefined): number => Math.min(strength, refineMax(model));
 
-export function refineStrengthPositions(steps: number, max: number): number[] {
-  const longest = Math.max(steps, 1000);
-  const positions: number[] = [];
-  for (let scheduled = longest; scheduled > steps; scheduled--) {
-    const percent = (steps * 100) / scheduled;
-    if (percent < REFINE.min) continue;
-    if (percent > max) break;
-    // Schedule::from_source divides in f32 before taking ceil.
-    const ratio = Math.fround(Math.fround(steps) / Math.fround(percent / 100));
-    if (Math.min(longest, Math.ceil(ratio)) === scheduled) positions.push(percent);
-  }
-  return positions;
-}
-
-export function nearestRefineStrength(positions: number[], percent: number): number | undefined {
-  return positions.reduce<number | undefined>((nearest, position) =>
-    nearest === undefined || Math.abs(position - percent) < Math.abs(nearest - percent) ? position : nearest, undefined);
-}
-
 /** The strength a control may hold: whole percents from the least to `max`. */
 export const keptStrength = (value: number, max: number = REFINE.max): number => Math.min(max, Math.max(REFINE.min, Math.round(value)));
 

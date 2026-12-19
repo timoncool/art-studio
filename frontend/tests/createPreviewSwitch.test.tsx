@@ -12,7 +12,7 @@ import { art } from "../src/lib/art";
 import { currentOverrides, restoreKeyOverrides } from "../src/lib/keyStore";
 import en from "../src/locales/en.json";
 
-vi.mock("../src/components/canvas/CanvasWorkspace", () => ({
+vi.mock("../src/components/canvas/CanvasSession", () => ({
   default: () => <div data-key-area="canvas" data-test-canvas tabIndex={0} />,
 }));
 vi.mock("../src/components/create/Lineage", () => ({ default: () => null }));

@@ -83,6 +83,16 @@ describe("works queries and facets", () => {
     expect(worksQuery({ ...DEFAULTS, rating: "disliked" }, null)).toEqual({ limit: 60, disliked: true });
   });
 
+  it("sends semantic search and artifact filters and clears them as chips", () => {
+    expect(worksQuery({ ...DEFAULTS, words: "cat", semantic: true, artifact: "blurry" }, null))
+      .toEqual({ limit: 60, q: "cat", semantic: 1, artifact: "blurry" });
+    expect(worksQuery({ ...DEFAULTS, semantic: true }, null)).toEqual({ limit: 60 });
+    expect(chipsOf({ ...DEFAULTS, artifact: "overexposed" })).toEqual([
+      { id: "artifact:overexposed", kind: "artifact", value: "overexposed", remove: { artifact: undefined } },
+    ]);
+    expect(isFiltered({ ...DEFAULTS, artifact: "noisy" })).toBe(true);
+  });
+
   it("counts only active filters and keeps chip removals specific", () => {
     expect(isFiltered({ ...DEFAULTS, words: " \t " })).toBe(false);
     expect(isFiltered({ ...DEFAULTS, words: " cat " })).toBe(true);

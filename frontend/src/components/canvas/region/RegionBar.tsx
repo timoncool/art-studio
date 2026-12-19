@@ -15,7 +15,8 @@ export default function RegionBar({ host, anchor, draft, change, operation, reas
   const box = useRef<HTMLDivElement>(null);
   const grip = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ pointer: number; start: Point; offset: Point } | null>(null);
-  const max = operation === "refine" ? model?.caps.max_refine_strength ?? 1 : 1;
+  const refineBacked = operation === "refine" || (operation !== "extend" && model !== undefined && model.caps.mask !== "native");
+  const max = refineBacked ? model?.caps.max_refine_strength ?? 1 : 1;
   const strength = Math.min(draft.strength, max);
   const number = new Intl.NumberFormat(i18n.resolvedLanguage, { style: "percent" });
   useLayoutEffect(() => {

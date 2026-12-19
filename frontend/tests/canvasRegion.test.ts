@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/lib/api";
 import { art, type ModelCard, type Size } from "../src/lib/art";
-import CanvasWorkspace from "../src/components/canvas/CanvasWorkspace";
+import CanvasSession from "../src/components/canvas/CanvasSession";
 import { documentApi, documentTools } from "../src/components/canvas/canvasApi";
 import { createCanvasStore, useCanvas } from "../src/components/canvas/canvasStore";
 import type { CanvasNode, LayerTag, MediaRef, StoredDocument } from "../src/components/canvas/canvasTypes";
@@ -16,7 +16,7 @@ import {
 import RegionTools from "../src/components/canvas/region/RegionTools";
 import {
   band, boxBetween, DEFAULT_AREA, defaultOperation, deferDiscard, DISCARD_MS, exactInsertion, frameBounds,
-  captureRegionSource, initialState, insertResult, moveFrameEdge, prepareRun, registeredMask, rememberRun, smartPrompt, stageJob, useRegion, visionRequests,
+  captureRegionSource, initialState, insertResult, moveFrameEdge, operationReason, prepareRun, registeredMask, rememberRun, smartPrompt, stageJob, useRegion, visionRequests,
   type Staged,
 } from "../src/components/canvas/region/regionState";
 
@@ -200,7 +200,7 @@ describe("canvas region request", () => {
     })]);
   });
 
-  it("uses the displayed region input, repeats its snapshot, and accepts an independent frame through CanvasWorkspace", { timeout: 15_000 }, async () => {
+  it("uses the displayed region input, repeats its snapshot, and accepts an independent frame through CanvasSession", { timeout: 15_000 }, async () => {
     const { strokeRect } = drawing();
     vi.stubGlobal("crypto", webcrypto);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -316,7 +316,7 @@ describe("canvas region request", () => {
       useRegion.getState().patch(key, {
         draft: { ...initialState.draft, model: model.id, words: "general prompt", operation: "edit", area: { ...DEFAULT_AREA, each_area: true } },
       });
-      await act(async () => root.render(createElement(CanvasWorkspace)));
+      await act(async () => root.render(createElement(CanvasSession)));
       expect(stack("raster")).toEqual(["A", "C"]);
       expect(stack("mask")).toEqual(["mask"]);
       expect(stack("regionInput")).toEqual(["first", "second", "empty", "stale"]);
@@ -873,7 +873,7 @@ describe("Smart Select", () => {
       useRegion.getState().patch(JSON.stringify(["project", "tab", "source"]), {
         draft: { ...initialState.draft, model: model.id, words: "blue" },
       });
-      await act(async () => root.render(createElement(CanvasWorkspace)));
+      await act(async () => root.render(createElement(CanvasSession)));
       const viewport = mount.querySelector<HTMLDivElement>(".cv-viewport")!;
       const primary = () => mount.querySelector<HTMLButtonElement>(".region-primary")!;
       const selection = () => useCanvas.getState().tabs[tab].selection;
@@ -1159,5 +1159,18 @@ describe("staged region work", () => {
     expect(done).not.toHaveBeenCalled();
     expect(failed).toHaveBeenCalledExactlyOnceWith(new Error("trash offline"));
     expect(() => deferDiscard("source", "source", done, failed)).toThrow(ApiError);
+  });
+});
+
+describe("region operations on plain refine models", () => {
+  it("allows inpainting with any model that can refine and keeps extend native-only", () => {
+    const plain = { ...model, caps: { ...model.caps, mask: "none" as const, refine: true } };
+    const bare = { ...model, caps: { ...model.caps, mask: "none" as const, refine: false } };
+    expect(operationReason("fill", plain, "", false, null)).toBeNull();
+    expect(operationReason("add", plain, "a cat", false, null)).toBeNull();
+    expect(operationReason("add", plain, "", false, null)).toBe("needPrompt");
+    expect(operationReason("extend", plain, "", true, bounds)).toBe("unsupported");
+    expect(operationReason("refine", plain, "", false, null)).toBeNull();
+    expect(operationReason("fill", bare, "", false, null)).toBe("unsupported");
   });
 });

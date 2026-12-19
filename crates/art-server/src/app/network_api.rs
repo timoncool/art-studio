@@ -25,6 +25,7 @@ const NETWORK_ROUTES: &[(&str, &str)] = &[
     ("POST", "/updates/check"),
     ("POST", "/updates/install"),
     ("POST", "/engines/components/update"),
+    ("POST", "/voice/install"),
 ];
 
 fn matches_pattern(pattern: &str, path: &str) -> bool {

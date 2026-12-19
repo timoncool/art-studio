@@ -813,7 +813,8 @@
     "mode": {
       "fast": "Fast",
       "detail": "Detail",
-      "huge": "Tiled"
+      "huge": "Tiled",
+      "upscaler": "Upscaler model"
     },
     "scaleLabel": "Scale",
     "scaleMode": {
@@ -825,6 +826,11 @@
     "height": "Height, px",
     "model": "Refinement model",
     "chooseModel": "Choose a model",
+    "upscaler": "Upscaler model",
+    "chooseUpscaler": "Choose an upscaler",
+    "noUpscalers": "No upscaler is installed. Find one on OpenModelDB and install it.",
+    "openOpenmodeldb": "OpenModelDB in Models",
+    "restoreMissingUpscaler": "{{upscaler}} (unavailable)",
     "strength": "Refinement strength",
     "tile": "Tile, px",
     "overlap": "Overlap, px",
@@ -838,7 +844,8 @@
       "size": "Choose a larger size within the supported limits.",
       "model": "Choose an available refinement model.",
       "strength": "Enter a strength greater than 0 and at most 1.",
-      "tiles": "Check the tile size and overlap."
+      "tiles": "Check the tile size and overlap.",
+      "upscaler": "Choose an installed upscaler model."
     },
     "ahead": "Put first in queue",
     "enqueue": "Queue upscale",
@@ -1956,11 +1963,26 @@
     "made": "Made",
     "again": "Use its prompt",
     "delete": "Move to the trash",
+    "artifacts": {
+      "overexposed": "Overexposed",
+      "underexposed": "Underexposed",
+      "oversaturated": "Oversaturated",
+      "blurry": "Blurry",
+      "noisy": "Noisy",
+      "artifacts": "Artifacts",
+      "low_contrast": "Low contrast",
+      "weird": "Distorted"
+    },
+    "semantic": {
+      "toggle": "Semantic search",
+      "hint": "Rank works by meaning rather than exact prompt words (MobileCLIP2 text encoder)"
+    },
     "detector": {
       "level": "Rating",
       "category": "Category",
       "tagsCloud": "Tags",
-      "filterTag": "Filter by tag"
+      "filterTag": "Filter by tag",
+      "artifacts": "Artifacts"
     },
     "folders": {
       "tab": "Folders",
@@ -2178,6 +2200,8 @@
       "networkHint": "Proxy for model downloads and the cloud",
       "interface": "Language and look",
       "interfaceHint": "Language, theme, accent colour, scale, help mode and sounds",
+      "voice": "Voice input",
+      "voiceHint": "Speech recognition packs for prompt dictation",
       "keys": "Keys",
       "keysHint": "Change, search and reset the shortcuts",
       "agent": "Agent (MCP)",
@@ -2472,7 +2496,8 @@
     },
     "step": {
       "native_mask": "Native mask",
-      "marked_reference": "Marked reference"
+      "marked_reference": "Marked reference",
+      "img2img": "Img2img over selection"
     },
     "check": {
       "seamless": "Edge continuity",
@@ -2575,7 +2600,8 @@
       "result": "Text refinement",
       "accept": "Accept as layer",
       "failed": "Could not complete the text operation ({{code}}).",
-      "retry": "Retry"
+      "retry": "Retry",
+      "scale": "Text size"
     },
     "adjustment": {
       "add": "Add adjustment",
@@ -2707,7 +2733,8 @@
       "sampleRgb": "RGB({{red}}, {{green}}, {{blue}})",
       "sampleUnavailable": "No color could be sampled here. Try a visible pixel on the canvas.",
       "selectionFailed": "The selection could not be created. Try selecting again.",
-      "selectionSizeMismatch": "The selection mask is {{actualWidth, number}} × {{actualHeight, number}}, but the canvas is {{expectedWidth, number}} × {{expectedHeight, number}}. Clear the selection and select the area again."
+      "selectionSizeMismatch": "The selection mask is {{actualWidth, number}} × {{actualHeight, number}}, but the canvas is {{expectedWidth, number}} × {{expectedHeight, number}}. Clear the selection and select the area again.",
+      "text": "Text"
     },
     "brush": {
       "size": "Size (px)",
@@ -2721,7 +2748,15 @@
       "unsupported": "“{{name}}” can’t be painted on. Choose a visible image layer.",
       "chooseLayer": "Choose an image layer to use the eraser."
     },
-    "untitled": "Canvas"
+    "untitled": "Canvas",
+    "closeEditor": "Close editor",
+    "cutout": {
+      "action": "Cut out to layer",
+      "layerName": "Cutout",
+      "toImg2Img": "To img2img",
+      "transform": "Cutout size",
+      "scale": "Scale"
+    }
   },
   "hotkeys": {
     "title": "Keyboard shortcuts",
@@ -4481,16 +4516,54 @@
   },
   "voice": {
     "dictate": "Voice",
-    "dictateHint": "Dictate a prompt with your microphone (local Parakeet v3)",
+    "dictateHint": "Dictate a prompt with your microphone (local TinyASR)",
     "stop": "Stop recording",
     "stopHint": "Stop and transcribe into the prompt",
     "cancel": "Cancel recording",
     "transcribing": "Transcribing...",
     "noMic": "No microphone detected",
-    "installTitle": "Voice prompt dictation",
-    "installBody": "Downloads local speech recognition (Parakeet v3 + transcribe.cpp, {{size}}). Shared with Speech Studio and Dub Studio.",
-    "installAction": "Download voice recognition",
-    "installing": "Downloading ({{pct}}%)..."
+    "installTitle": "Voice input pack",
+    "installAction": "Download voice pack",
+    "installing": "Downloading ({{pct}}%)...",
+    "confirmBody": "Downloads the TinyASR voice pack {{pack}} ({{size}}) and Silero VAD from Hugging Face. Free disk space: {{free}}. Files are saved to {{path}}.",
+    "noSpace": "Not enough disk space for this download.",
+    "freeUnknown": "unknown",
+    "downloadedLine": "Downloaded: {{pack}} ({{size}}) to {{path}}",
+    "openSettings": "Voice settings",
+    "close": "Close",
+    "retry": "Retry",
+    "failed": "Download failed",
+    "installed": "Installed",
+    "settings": {
+      "intro": "Prompt dictation runs on this computer with TinyASR. Pick the pack for your languages; installed packs stay in the models folder until you remove them.",
+      "packLabel": "Voice pack",
+      "installedStatus": "{{size}} on disk · {{path}}",
+      "missingStatus": "Not installed · {{size}} to download (Silero VAD included)",
+      "freeSpace": "Free disk space: {{free}}",
+      "install": "Download pack",
+      "remove": "Remove",
+      "removeTitle": "Remove {{pack}}?",
+      "removeBody": "The pack files go to the system recycle bin. You can download the pack again at any time.",
+      "installedTitle": "Installed packs ({{count}})",
+      "installedEmpty": "No voice packs are installed yet. Pick a pack above and download it; the microphone button offers the same download.",
+      "modelsDir": "Voice files: {{path}}"
+    },
+    "errors": {
+      "no_mic": "No microphone detected",
+      "asr_not_installed": "The voice pack is not installed yet.",
+      "offline": "Offline mode is on; turn it off in Network settings to download.",
+      "disk_space": "Not enough free disk space for the voice pack.",
+      "voice_download_busy": "Another voice pack download is running.",
+      "unknown_pack": "Unknown voice pack.",
+      "voice_install_failed": "The voice pack download could not start.",
+      "voice_start_failed": "Could not start microphone recording.",
+      "voice_transcribe_failed": "Speech recognition failed.",
+      "voice_read_failed": "Could not read the recording.",
+      "record_silent": "No speech detected in the recording.",
+      "not_recording": "Nothing is recording.",
+      "voice_join": "Voice service is busy; try again.",
+      "voice_status_serialize": "Could not read voice status."
+    }
   },
   "detector": {
     "title": "Image detection",

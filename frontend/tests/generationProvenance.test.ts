@@ -2,7 +2,7 @@ import { createHash, webcrypto } from "node:crypto";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import CanvasWorkspace from "../src/components/canvas/CanvasWorkspace";
+import CanvasSession from "../src/components/canvas/CanvasSession";
 import { canvasError, documentApi, documentTools } from "../src/components/canvas/canvasApi";
 import { useCanvas } from "../src/components/canvas/canvasStore";
 import type { CanvasAddonProps, CanvasNode, HashRef, MediaRef, StoredDocument } from "../src/components/canvas/canvasTypes";
@@ -116,7 +116,7 @@ async function editor() {
   await act(async () => {
     useCanvas.setState({ tools: new Set(documentTools) });
     await useCanvas.getState().openProject("project", "doc");
-    root.render(createElement(CanvasWorkspace));
+    root.render(createElement(CanvasSession));
   });
   return { save, read: () => stored, hash };
 }

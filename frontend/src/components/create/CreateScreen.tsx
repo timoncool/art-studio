@@ -13,7 +13,7 @@ import GridStage from "./grid/GridStage";
 import { useGrid } from "./sections/grid/store";
 import FieldMenu from "./sections/grid/FieldMenu";
 import { useStore } from "../../store";
-import CanvasWorkspace from "../canvas/CanvasWorkspace";
+import CanvasSession from "../canvas/CanvasSession";
 import { canOpenCanvas } from "../canvas/canvasApi";
 import { openCanvasWork, useCanvas } from "../canvas/canvasStore";
 import Lightbox from "../viewer/Lightbox";
@@ -258,7 +258,7 @@ export default function CreateScreen() {
         {loadError && <div className="cr-failure">{loadError}</div>}
         <BatchBar tasks={tasks} order={feedOrder} found={found} />
         <div hidden={showResult} style={{ display: showResult ? "none" : "contents" }}>
-          <CanvasWorkspace />
+          <CanvasSession mode="embedded" onExit={() => useCanvas.getState().deactivate()} />
         </div>
         {!showCanvas && (gridShown ? <GridStage id={gridShown} /> : (
           <>

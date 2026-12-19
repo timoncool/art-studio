@@ -445,6 +445,11 @@ export default function LibraryScreen() {
           <LibrarySearchHelp />
         </div>
         <div className="lb-toolbar-actions">
+          <button type="button" className="cr-chip lb-filter-trigger aria-pressed:border-[var(--color-accent)]!"
+            aria-pressed={searchState.semantic === true} title={t("library.semantic.hint")}
+            onClick={() => applySearchState({ ...searchState, semantic: searchState.semantic ? undefined : true })}>
+            <Sparkles size={16} aria-hidden="true" />{t("library.semantic.toggle")}
+          </button>
           <button type="button" ref={filterTrigger} className="cr-chip lb-filter-trigger"
             aria-controls={filterId} aria-expanded={wide ? desktopFiltersOpen : undefined} aria-haspopup={wide ? undefined : "dialog"}
             onClick={() => {

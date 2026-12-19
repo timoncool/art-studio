@@ -305,6 +305,8 @@ pub(super) fn works_list_tool() -> Tool {
             "kept": { "type": "boolean", "description": "explicit keep mark; false for unkept" },
             "metric_tag": { "type": "string", "description": "exact measured image tag (dark, bright, monochrome, colorful), local semantic review tag or detector tag" },
             "prompt_tag": { "type": "string", "description": "exact phrase tag extracted from the prompt" },
+            "artifact": { "type": "string", "enum": ["overexposed","underexposed","oversaturated","blurry","noisy","artifacts","low_contrast","weird"], "description": "works flagged with this detected visual artifact" },
+            "semantic": { "type": "boolean", "description": "rank by MobileCLIP2-S2 semantic similarity to q (text words) instead of prompt keyword matching" },
             "detector_level": { "type": "integer", "minimum": 0, "maximum": 3, "description": "exact image rating bucket: 0 safe, 1 sensitive, 2 mature, 3 explicit" },
             "detector_category": { "type": "string", "description": "exact detector category id" },
             "min_detector_level": { "type": "integer", "minimum": 0, "maximum": 3, "description": "image rating bucket at or above this level" },
@@ -323,7 +325,7 @@ pub(super) fn works_list_tool() -> Tool {
             "min_width": { "type": "integer", "minimum": 0, "description": "minimum image width in pixels" },
             "min_height": { "type": "integer", "minimum": 0, "description": "minimum image height in pixels" },
             "parent": { "type": "string", "description": "only direct children of this work id" },
-            "facets": { "type": "boolean", "description": "include the total and counts by model, operation, project, favorite, disliked, detector_levels, detector_categories and metric_tags" },
+            "facets": { "type": "boolean", "description": "include the total and counts by model, operation, project, favorite, disliked, detector_levels, detector_categories, metric_tags and artifacts" },
         }), &[]),
         call: |args| {
             let mut pairs = works_list_query_pairs(args)?;
@@ -331,11 +333,15 @@ pub(super) fn works_list_tool() -> Tool {
             if let Some(value) = args.get("kept") {
                 pairs.push(("kept", Some(if value.as_bool().ok_or("kept: expected boolean")? { "1" } else { "0" }.to_owned())));
             }
-            for name in ["sort", "cursor", "metric_tag", "prompt_tag"] {
+            for name in ["sort", "cursor", "metric_tag", "prompt_tag", "artifact"] {
                 if args.get(name).is_some_and(|value| !value.is_string()) {
                     return Err(format!("{name}: expected text"));
                 }
                 pairs.push((name, given(args, name)));
+            }
+            if let Some(value) = args.get("semantic") {
+                let on = value.as_bool().ok_or("semantic: expected boolean")?;
+                if on { pairs.push(("semantic", Some("1".into()))); }
             }
             if args.get("random_seed").is_some_and(|value| value.as_u64().and_then(|seed| u32::try_from(seed).ok()).is_none()) {
                 return Err("random_seed: expected an unsigned 32-bit integer".into());
@@ -381,7 +387,7 @@ pub(super) fn works_list_query_pairs(args: &Value) -> Result<Vec<(&'static str, 
     if args.get("seed").is_some_and(|value| !value.is_string() && value.as_u64().is_none()) {
         return Err("seed: expected an unsigned integer or decimal text".into());
     }
-    for name in ["size", "steps", "sampler", "prompt_exact"] {
+    for name in ["size", "steps", "sampler", "prompt_exact", "artifact"] {
         if args.get(name).is_some_and(|value| !value.is_string()) {
             return Err(format!("{name}: expected text"));
         }
@@ -389,7 +395,7 @@ pub(super) fn works_list_query_pairs(args: &Value) -> Result<Vec<(&'static str, 
     if args.get("cfg").is_some_and(|value| !value.is_string() && !value.is_number()) {
         return Err("cfg: expected a finite nonnegative decimal number or text".into());
     }
-    let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "detector_level", "detector_category", "min_detector_level", "max_quality", "min_quality", "max_score", "max_visual_score"]
+    let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "artifact", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "detector_level", "detector_category", "min_detector_level", "max_quality", "min_quality", "max_score", "max_visual_score"]
         .into_iter()
         .map(|name| (name, given(args, name)))
         .collect();
@@ -530,7 +536,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "image_upscale",
-            description: "Enlarge a library work without changing it. Fast uses Lanczos3 without a model; Detail runs one Refine at the target size; Huge runs overlapping Refine tiles (512 pixels, 64 pixels overlap by default). Detail and Huge require model options. In Huge mode, tile_recipe uses a 1024-pixel grid and replaces options.model, options.prompt, options.strength and options.loras with settings from each tile. Returns a job_id.",
+            description: "Enlarge a library work without changing it. Fast uses Lanczos3 without a model; Upscaler runs an installed ESRGAN/MoSR upscaler asset (asset id from assets_list with kind upscaler, no generation model or options) in overlapping tiles (512 pixels, 64 pixels overlap by default) and keeps the source alpha; Detail runs one Refine at the target size; Huge runs overlapping Refine tiles (512 pixels, 64 pixels overlap by default). Detail and Huge require model options. In Huge mode, tile_recipe uses a 1024-pixel grid and replaces options.model, options.prompt, options.strength and options.loras with settings from each tile. Returns a job_id.",
             schema: || {
                 let side = json!({ "type": "integer", "minimum": 1 });
                 let coordinate = json!({ "type": "integer", "minimum": 0 });
@@ -568,7 +574,8 @@ pub(super) fn tools() -> Vec<Tool> {
                 });
                 object(json!({
                     "source_work": { "type": "string" }, "pid": pid(),
-                    "mode": { "type": "string", "enum": ["fast", "detail", "huge"] },
+                    "mode": { "type": "string", "enum": ["fast", "upscaler", "detail", "huge"] },
+                    "upscaler_asset": { "type": "string", "description": "Upscaler mode only: asset id from assets_list with kind upscaler (installed ESRGAN/MoSR file)." },
                     "scale": { "type": "object", "oneOf": [
                         { "required": ["kind", "factor"], "additionalProperties": false, "properties": {
                             "kind": { "const": "factor" }, "factor": { "type": "number", "enum": [1.5, 2, 4] }
@@ -612,20 +619,6 @@ pub(super) fn tools() -> Vec<Tool> {
                 "margin": { "type": "integer", "minimum": 0, "maximum": 256, "default": 16 }
             }), &["source_work", "tensor", "zones"]),
             call: |args| post("/upscale/zones".into(), body_without(args, &[])),
-        },
-        Tool {
-            name: "upscale_catalogue_list",
-            description: "Search the offline OpenModelDB fixture, not the live service. No adapter can install its models; compatible_only returns an empty list.",
-            schema: || object(json!({
-                "q": { "type": "string" }, "compatible_only": { "type": "boolean" },
-                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 30 }
-            }), &[]),
-            call: |args| {
-                let compatible = args.get("compatible_only").and_then(Value::as_bool).map(|value| value.to_string());
-                get(format!("/upscale/catalogue{}", query(&[
-                    ("q", given(args, "q")), ("compatible_only", compatible), ("limit", given(args, "limit")),
-                ])))
-            },
         },
         REGION_EDIT,
         Tool {

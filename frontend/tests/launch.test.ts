@@ -7,7 +7,7 @@ import Composer from "../src/components/create/Composer";
 import { mainLabel } from "../src/components/create/createLogic";
 import { useCreate, type PlanLine, type TaskView, type UnitView } from "../src/components/create/createStore";
 import {
-  blocking, buttonMenu, clock, exactRecipe, headerStatus, heldStrength, keptStrength, refineMax, launchProblems, leftOf, nearestRefineStrength, outcomeOf, paceAfter, progressLine, refineRecipe, refineStrengthPositions,
+  blocking, buttonMenu, clock, exactRecipe, headerStatus, heldStrength, keptStrength, refineMax, launchProblems, leftOf, outcomeOf, paceAfter, progressLine, refineRecipe,
   remaining, repeatedSettings, requiredAction, routeOf, span, stageKey, startOnStage, typedStrength, withNewSeeds, wordsStops, type Fixes, type LaunchState,
 } from "../src/components/create/launch";
 import { fourVariants, repeatExactly } from "../src/components/create/launchActions";
@@ -400,25 +400,6 @@ describe("the strength being typed", () => {
     expect(typedStrength("80", 80)).toBe(80);
     expect(heldStrength(95, card("e", {}, { max_refine_strength: 0.7 }))).toBe(70);
     expect(heldStrength(40, card("f", {}, { max_refine_strength: 0.7 }))).toBe(40);
-  });
-});
-
-describe("the refinement strength slider", () => {
-  it("snaps to a whole-schedule fraction, not past a cap between fractions", () => {
-    const positions = refineStrengthPositions(4, 90);
-    expect(positions.at(-1)).toBe(80);
-    expect(nearestRefineStrength(positions, 72)).toBe(400 / 6);
-    expect(nearestRefineStrength(positions, 95)).toBe(80);
-    expect(nearestRefineStrength(refineStrengthPositions(1000, 95), 95)).toBeUndefined();
-  });
-
-  it("respects the schedule limit and excludes fractions that ceil to a different schedule in f32", () => {
-    expect(refineStrengthPositions(60, 95)[0]).toBe(6);
-    const positions = refineStrengthPositions(4, 80);
-    expect(positions[0]).toBe(5);
-    expect(positions).toContain(400 / 64);
-    expect(positions).not.toContain(400 / 61);
-    expect(positions.at(-1)).toBe(80);
   });
 });
 
@@ -860,7 +841,7 @@ describe("the press", () => {
     await useCreate.getState().press();
     expect(bodies[0].body).toEqual({ model: "m1", operation: "refine", prompt: "at dusk", seed_mode: "random", count: 2, source: { work: "w1", strength: 0.45 } });
   });
-  it("sends exact slider fractions, steps from a saved f32 strength, and keeps a 64-step schedule on repeat", async () => {
+  it("moves the slider by whole percents up to the model cap and repeats a recalled f32 strength", async () => {
     const before = useCreate.getState();
     const capped = card("capped", {}, { max_refine_strength: 0.9 });
     const reactGlobals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
@@ -888,9 +869,6 @@ describe("the press", () => {
       act(() => root.render(createElement(StrengthField)));
       const range = host.querySelector<HTMLInputElement>('input[type="range"]')!;
       const number = host.querySelector<HTMLInputElement>('input[type="number"]')!;
-      const key = (key: string) => act(() => {
-        range.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-      });
       expect(useCreate.getState().strength).toBe(93);
       input(number, "4");
       act(() => useCreate.setState({ modelId: capped.id, steps: "5" }));
@@ -900,35 +878,30 @@ describe("the press", () => {
 
       input(range, "89");
       input(range, "90");
-      expect((await send()).source?.strength).toBe(0.8);
+      expect(useCreate.getState().strength).toBe(90);
+      expect(range.value).toBe("90");
+      const selected = await send();
+      expect(selected).toMatchObject({ operation: "refine", steps: 4, source: { work: "w1", strength: 0.9 } });
       input(number, "90");
       expect(useCreate.getState().strength).toBe(90);
       expect((await send()).source?.strength).toBe(0.9);
-      key("End");
-      expect((await send()).source?.strength).toBe(0.8);
-
-      key("ArrowDown");
-      expect(number.value).toBe("66.67");
-      expect(host.querySelector(".cr-strength-value")?.textContent).toBe((66.67).toLocaleString(i18n.resolvedLanguage));
-      expect(number.validity.valid).toBe(true);
-      const selected = await send();
-      expect(selected).toMatchObject({ operation: "refine", steps: 4, source: { work: "w1", strength: (400 / 6) / 100 } });
 
       const saved = { ...selected, source: { work: "w1", strength: 0.6666667 } };
       act(() => { expect(useCreate.getState().recallRecipe(saved)).toBeNull(); });
       expect(useCreate.getState()).toMatchObject({ mode: "refine", strength: 0.6666667 * 100 });
-      key("ArrowDown");
-      expect(useCreate.getState().strength).toBe(400 / 7);
-      expect((await send()).source?.strength).toBe((400 / 7) / 100);
-
-      input(range, "6.25");
-      const recipe = await send();
-      expect(recipe).toMatchObject({ operation: "refine", steps: 4, source: { work: "w1", strength: 0.0625 } });
-      act(() => { expect(useCreate.getState().recallRecipe(recipe)).toBeNull(); });
-      expect(useCreate.getState()).toMatchObject({ mode: "refine", strength: 6.25 });
+      expect(number.value).toBe("66.67");
+      expect(host.querySelector(".cr-strength-value")?.textContent).toBe((66.67).toLocaleString(i18n.resolvedLanguage));
+      expect(number.validity.valid).toBe(true);
       const repeated = await send();
-      expect(repeated).toMatchObject({ steps: 4, source: { work: "w1", strength: 0.0625 } });
-      expect(Math.ceil(Math.fround(repeated.steps! / Math.fround(repeated.source!.strength!)))).toBe(64);
+      expect(repeated).toMatchObject({ steps: 4, source: { work: "w1", strength: 0.6666667 } });
+
+      act(() => useCreate.setState({ modelId: m1.id, strength: 5 }));
+      const low = await send();
+      expect(low).toMatchObject({ operation: "refine", steps: 4, source: { work: "w1", strength: 0.05 } });
+      act(() => { expect(useCreate.getState().recallRecipe(low)).toBeNull(); });
+      expect(useCreate.getState()).toMatchObject({ mode: "refine", strength: 5 });
+      const repeatedLow = await send();
+      expect(Math.ceil(Math.fround(repeatedLow.steps! / Math.fround(repeatedLow.source!.strength!)))).toBe(80);
     } finally {
       act(() => root.unmount());
       host.remove();

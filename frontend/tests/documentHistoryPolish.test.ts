@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import CanvasWorkspace from "../src/components/canvas/CanvasWorkspace";
+import CanvasSession from "../src/components/canvas/CanvasSession";
 import { canvasError, documentApi, documentTools } from "../src/components/canvas/canvasApi";
 import { createCanvasStore, useCanvas, type CanvasTab } from "../src/components/canvas/canvasStore";
 import type { Descriptor, HistoryStep, StoredDocument } from "../src/components/canvas/canvasTypes";
@@ -110,7 +110,7 @@ async function mount(last = 64) {
     useCanvas.setState(previous, true);
     container.remove();
   };
-  await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(CanvasWorkspace))));
+  await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(CanvasSession))));
   const select = <T extends Element>(selector: string) => container.querySelector<T>(selector)!;
   const history = 'section[aria-label="History"]';
   const rows = () => [...container.querySelectorAll<HTMLElement>(`${history} > ul > li`)];

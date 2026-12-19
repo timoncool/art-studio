@@ -148,6 +148,8 @@ export type WorksQuery = {
   limit?: number; before?: number; task?: string; project?: string; q?: string; model?: string[];
   operation?: string[]; favorite?: boolean; disliked?: boolean; kept?: boolean; metric_tag?: string; prompt_tag?: string;
   detector_level?: number; detector_category?: string; min_detector_level?: number; since?: number; until?: number; facets?: true;
+  semantic?: 1;
+  artifact?: string;
   max_quality?: number; min_quality?: number; max_score?: number; max_visual_score?: number;
   syntax?: "expression";
   color?: string;
@@ -168,6 +170,7 @@ export type WorksFacets = {
   detector_levels?: WorkFacet<number>[];
   detector_categories?: WorkFacet<string>[];
   metric_tags?: WorkFacet<string>[];
+  artifacts?: WorkFacet<string>[];
   palette?: { hex: string; count: number }[];
 };
 export type IndexedWork = WorkSummary & { n: number };

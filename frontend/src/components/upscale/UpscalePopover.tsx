@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { art, type Work } from "../../lib/art";
+import { art, type Asset, type Work } from "../../lib/art";
+import { useStore } from "../../store";
+import { useModels } from "../models/modelsStore";
 import { useEscapeLayer } from "../../lib/escape";
 import { askToNotify } from "../create/useLaunch";
 import { planUpscale, type UpscaleDraft, type UpscaleRequest, type UpscaleRestore, type UpscaleSize } from "./upscaleState";
@@ -19,7 +21,7 @@ type Props = {
 
 type SourceRead = { id: string; attempt: number; source: Work | null };
 type Submission = { id: string; status: "submitting" | "refused" };
-const MODES = ["fast", "detail", "huge"] as const;
+const MODES = ["fast", "upscaler", "detail", "huge"] as const;
 const FACTORS = { "1.5": 1.5, "2": 2, "4": 4 } as const;
 const PIXELS_PER_MEGAPIXEL = 1_000_000;
 const LARGE_OUTPUT_PIXELS = 50_000_000;
@@ -55,11 +57,19 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const [width, setWidth] = useState(savedScale && savedScale.kind !== "factor" ? String(savedScale.width) : "");
   const [height, setHeight] = useState(savedScale?.kind === "size" ? String(savedScale.height) : "");
   const [selectedModel, setSelectedModel] = useState(saved?.model ?? initialModel ?? "");
+  const [upscaler, setUpscaler] = useState(saved?.upscaler ?? "");
+  const [upscalers, setUpscalers] = useState<Asset[]>([]);
   const [strength, setStrength] = useState(saved?.strength ?? 0.35);
   const [prompt, setPrompt] = useState("");
   const [tile, setTile] = useState(String(saved?.tile ?? 512));
   const [overlap, setOverlap] = useState(String(saved?.overlap ?? 64));
   const [ahead, setAhead] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    void art.assets({ kind: "upscaler" }).then((list) => { if (current) setUpscalers(list); }, () => { if (current) setUpscalers([]); });
+    return () => { current = false; };
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -104,15 +114,17 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const card = models.find(({ id }) => id === selectedModel);
   const maxStrength = card?.maxStrength ?? 1;
   const selectedStrength = matchingRestore ? strength : Math.min(strength, maxStrength);
-  const exceedsCurrentStrength = matchingRestore && mode !== "fast" && card && strength > maxStrength;
-  const missingSavedModel = Boolean(matchingRestore && selectedModel && !card);
+  const exceedsCurrentStrength = matchingRestore && (mode === "detail" || mode === "huge") && card && strength > maxStrength;
+  const missingSavedModel = Boolean(matchingRestore && (mode === "detail" || mode === "huge") && selectedModel && !card);
+  const chosenUpscaler = upscalers.find(({ id }) => id === upscaler);
+  const missingSavedUpscaler = Boolean(matchingRestore && mode === "upscaler" && upscaler && !chosenUpscaler);
   const draftScale: UpscaleDraft["scale"] | undefined =
     scale === "source_size" ? (sourceSize && { kind: "source_size", width: sourceSize.width, height: sourceSize.height })
       : scale === "width" ? { kind: "width", width: numberOf(width) }
       : scale === "size" ? { kind: "size", width: numberOf(width), height: numberOf(height) }
       : { kind: "factor", factor: FACTORS[scale] };
   const draft: UpscaleDraft | null = draftScale ? {
-    mode, model: card?.id ?? "", strength: selectedStrength, tile: numberOf(tile), overlap: numberOf(overlap),
+    mode, model: card?.id ?? "", upscaler: chosenUpscaler?.id ?? "", strength: selectedStrength, tile: numberOf(tile), overlap: numberOf(overlap),
     scale: draftScale,
   } : null;
   const plan = source && draft && (scale !== "source_size" || reference) ? planUpscale(source, draft, reference) : null;
@@ -127,6 +139,11 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const cannotSubmit = pending || mismatchedRestore || !plan || "error" in plan || Boolean(exceedsCurrentStrength);
   const close = () => { if (!ticket.current) onClose(); };
   useEscapeLayer(close);
+  const openCatalogue = () => {
+    onClose();
+    useModels.getState().setTab("openmodeldb");
+    useStore.getState().setSection("models");
+  };
 
   function keepFocus(event: KeyboardEvent<HTMLFormElement>) {
     if (event.key !== "Tab") return;
@@ -223,7 +240,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
                 {scale === "size" && <label>{t("upscale.height")}<input className="cr-input" type="number" min={1} value={height} onChange={(event) => setHeight(event.target.value)} /></label>}
               </div>
             )}
-            {mode !== "fast" && (
+            {(mode === "detail" || mode === "huge") && (
               <div className="upscale-pair">
                 <label>
                   {t("upscale.model")}
@@ -241,13 +258,30 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
                 </label>
               </div>
             )}
+            {mode === "upscaler" && (
+              <div className="upscale-pair">
+                <label>
+                  {t("upscale.upscaler")}
+                  <select className="cr-input" value={chosenUpscaler?.id ?? (missingSavedUpscaler ? upscaler : "")}
+                    onChange={(event) => setUpscaler(event.target.value)}>
+                    <option value="">{t("upscale.chooseUpscaler")}</option>
+                    {missingSavedUpscaler && <option value={upscaler} disabled>{t("upscale.restoreMissingUpscaler", { upscaler })}</option>}
+                    {upscalers.map((one) => <option key={one.id} value={one.id}>{one.sub_kind ? one.name + " (" + one.sub_kind + ")" : one.name}</option>)}
+                  </select>
+                </label>
+                <div className="upscale-ahead">
+                  {upscalers.length === 0 && <span className="upscale-note">{t("upscale.noUpscalers")}</span>}
+                  <button type="button" className="cr-chip" onClick={openCatalogue}>{t("upscale.openOpenmodeldb")}</button>
+                </div>
+              </div>
+            )}
             {mode === "detail" && (
               <label>
                 {t("create.prompt.group")}
                 <textarea className="cr-input" rows={2} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
               </label>
             )}
-            {mode === "huge" && (
+            {(mode === "huge" || mode === "upscaler") && (
               <div className="upscale-pair">
                 <label>{t("upscale.tile")}<input className="cr-input" type="number" min={1} max={2048} value={tile} onChange={(event) => setTile(event.target.value)} /></label>
                 <label>{t("upscale.overlap")}<input className="cr-input" type="number" min={0} value={overlap} onChange={(event) => setOverlap(event.target.value)} /></label>

@@ -345,15 +345,39 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "voice_status",
-                description: "Voice prompt dictation status: available microphone devices, active recording state, and whether local Parakeet v3 ASR (transcribe.cpp) is installed.",
+                description: "Voice prompt dictation status: microphone devices, active recording state, the selected TinyASR pack, every pack with its size and installed state, the models folder, free disk space and the running download (pack, phase, bytes, speed, paused, error).",
                 schema: nothing,
                 call: |_| get("/voice/status".into()),
             },
             Tool {
                 name: "voice_install",
-                description: "Download transcribe.cpp (CPU) and Parakeet TDT v3 (GGUF Q8_0) into the shared models directory for local voice prompt dictation.",
+                description: "Download a TinyASR voice pack (pack from voice_status, default the selected one) and Silero VAD from Hugging Face into models/voice, with size and SHA-256 checked and a pause kept for resume. Answers installing; refused with offline, disk_space or voice_download_busy.",
+                schema: || object(json!({ "pack": { "type": "string", "description": "voice pack id from voice_status (for example en-ru-uk)" } }), &[]),
+                call: |args| {
+                    let body = match args.get("pack").and_then(Value::as_str) {
+                        Some(pack) if !pack.trim().is_empty() => json!({ "pack": pack }),
+                        _ => json!({}),
+                    };
+                    post("/voice/install".into(), body)
+                },
+            },
+            Tool {
+                name: "voice_pause",
+                description: "Pause the running TinyASR voice pack download; what came is kept and voice_install with the same pack resumes it.",
                 schema: nothing,
-                call: |_| post("/voice/install".into(), json!({})),
+                call: |_| post("/voice/pause".into(), json!({})),
+            },
+            Tool {
+                name: "voice_select",
+                description: "Choose the TinyASR voice pack for prompt dictation (id from voice_status); saved in models/active.json as voice_pack.",
+                schema: || id_only("pack", "voice pack id from voice_status"),
+                call: |args| post("/voice/select".into(), json!({ "pack": text(args, "pack")? })),
+            },
+            Tool {
+                name: "voice_remove",
+                description: "Move an installed TinyASR voice pack to the system recycle bin; Silero VAD goes too when no pack is left. Refused with voice_download_busy while a download runs.",
+                schema: || id_only("pack", "voice pack id from voice_status"),
+                call: |args| post("/voice/remove".into(), json!({ "pack": text(args, "pack")? })),
             },
         ]);
         all
@@ -470,7 +494,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         || OVERWRITES.contains(&name);
     // what reaches the internet: OpenRouter and every download
     let open_world = name.starts_with("openrouter_") && !matches!(name, "openrouter_status" | "openrouter_delete_key")
-        || matches!(name, "models_download" | "proxy_test" | "catalog_search" | "catalog_entry" | "catalog_key_set" | "catalog_peek" | "catalog_install" | "families_install" | "families_refresh" | "asset_updates" | "first_run_download" | "first_run_download_set");
+        || matches!(name, "models_download" | "proxy_test" | "catalog_search" | "catalog_entry" | "catalog_key_set" | "catalog_peek" | "catalog_install" | "families_install" | "families_refresh" | "asset_updates" | "first_run_download" | "first_run_download_set" | "voice_install");
     let title = name.replace('_', " ");
     let idempotent = read_only || name.ends_with("_set") || name.contains("_select");
     json!({ "title": title, "readOnlyHint": read_only, "destructiveHint": destructive, "idempotentHint": idempotent, "openWorldHint": open_world })

@@ -744,7 +744,8 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   };
   const run = () => {
     if (smartWorking.current || smartPending || reason || coveragePending || !model) return;
-    const strength = operation === "refine" ? Math.min(draft.strength, model.caps.max_refine_strength ?? 1) : draft.strength;
+    const refineBacked = operation === "refine" || (operation !== "extend" && model.caps.mask !== "native");
+    const strength = refineBacked ? Math.min(draft.strength, model.caps.max_refine_strength ?? 1) : draft.strength;
     if (outside && frame) {
       void launch(async (signal) => {
         const run = await prepareRun({ ...host, selection: null }, "extend", { model: model.id, prompt: words, strength },

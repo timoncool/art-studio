@@ -3,7 +3,7 @@ export const OPEN_SETTINGS_EVENT = "art:open-settings";
 export const OPEN_HELP_EVENT = "art:open-help";
 export const OPEN_KEYS_EVENT = "art:open-keys";
 
-export const SETTINGS_SECTIONS = ["models", "cloud", "network", "engines", "interface", "keys", "agent", "privacy", "quality", "about"] as const;
+export const SETTINGS_SECTIONS = ["models", "cloud", "network", "engines", "interface", "voice", "keys", "agent", "privacy", "quality", "about"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** The name and the hint of every section, as keys of the window's texts. */
@@ -13,6 +13,7 @@ export const SECTION_LABEL = {
   network: ["prefs.sections.network", "prefs.sections.networkHint"],
   engines: ["shell.sections.engines", "shell.sections.enginesHint"],
   interface: ["prefs.sections.interface", "prefs.sections.interfaceHint"],
+  voice: ["prefs.sections.voice", "prefs.sections.voiceHint"],
   keys: ["prefs.sections.keys", "prefs.sections.keysHint"],
   agent: ["prefs.sections.agent", "prefs.sections.agentHint"],
   privacy: ["prefs.sections.privacy", "prefs.sections.privacyHint"],

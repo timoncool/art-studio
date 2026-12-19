@@ -280,7 +280,7 @@ impl PinFixture {
     }
 
     fn install(&self, update: bool) -> Result<Value, (&'static str, String)> {
-        let runs = super::EngineRuns { families: Vec::new() };
+        let runs = super::EngineRuns { families: Vec::new(), upscales: false };
         let body = json!({ "family": "flux3-klein", "quant": "Q4_K_M", "only": [PIN], "update": update });
         super::install_now(&self.doc, self.root.path(), &self.root.path().join("models"), &self.downloads, &runs, 24 << 30, &body, self.context.clone())
             .map_err(|failure| match failure {
