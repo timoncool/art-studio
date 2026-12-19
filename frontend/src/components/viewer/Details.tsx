@@ -287,7 +287,7 @@ export default function Details({ item, compared, info, variant, actions, dockHa
       )}
       {info.work && <Facts label={t("viewer.applied.identity")} rows={applied.filter((row) => IDENTITY.includes(row.key)).map(named)} />}
       {info.work && <Facts label={t("viewer.applied.title")} rows={applied.filter((row) => !IDENTITY.includes(row.key)).map(named)} />}
-      {!item.remote && <WorkSimilar key={item.id} id={item.id} />}
+      {!item.remote && <WorkSimilar id={item.id} />}
       {parent && parent.work !== item.id && <WorkParent parent={parent} />}
       {info.work && <FileSettings key={item.id} id={item.id} />}
       {extra && <div className="lx-actions">{extra}</div>}
