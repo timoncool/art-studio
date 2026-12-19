@@ -357,7 +357,7 @@ function validateCatalogue(catalogue) {
         requireValue(matches(file.id, id) && string(file.name) && roles.includes(file.role), `File ${file.id}: invalid id, name or role`);
         unique(ids, file.id, 'file id');
         optionalFields(file, { quant: nullable(string) }, file.id);
-        download(file, file.id, destinations, addresses, /^models\/(?:image|lora|vae|upscaler|embedding|aux|detector|presets)\/.+\.(?:gguf|safetensors|onnx|json)$/);
+        download(file, file.id, destinations, addresses, /^models\/(?:image|lora|vae|upscaler|embedding|aux|detector|presets)\/.+\.(?:gguf|safetensors|onnx|json|txt)$/);
         if (Object.hasOwn(file, 'replaces')) {
             for (const earlier of list(file.replaces, `${file.id}.replaces`)) content(object(earlier, 'replaced file'), file.id);
         }
