@@ -66,6 +66,7 @@ impl Localize for art_engine_api::EngineError {
             },
             EngineError::LoraNotMatching { path, family, .. } => t!("create-lora-not-matching", name = file_name_of(path), family = family.clone()),
             EngineError::LoraNotApplied { path } => t!("create-lora-not-applied", name = file_name_of(path)),
+            EngineError::Backend { code, .. } if code == "safety_filter_blocked" => t!("engine-safety-filter-blocked"),
             EngineError::Backend { code, detail } if code == "device_lost" => t!("engine-device-lost", detail = detail.clone()),
             EngineError::Backend { code, detail } if code == "hires_not_applied" => t!("engine-hires-not-applied", detail = detail.clone()),
             EngineError::Backend { code, detail } if code == "upscale_unchanged" => t!("engine-upscale-unchanged", detail = detail.clone()),

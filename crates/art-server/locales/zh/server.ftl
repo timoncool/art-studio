@@ -143,6 +143,7 @@ engine-part-candidate-invalid = 此组件不再适用于该槽位。请选择可
 engine-failed = 引擎出错停止：{ $detail }
 engine-device-lost = 显卡不再响应；在几乎占满的显卡上，这表示驱动放弃了一次显存请求。请在内存设置中为显卡留出更多空闲显存，然后重新生成图片。{ $detail }
 engine-hires-not-applied = 没有进行放大尺寸的第二遍，图片会保持小尺寸：{ $detail }。请不用第二遍或换一个缩放比例重新生成。
+engine-safety-filter-blocked = Ideogram 4.0 返回了安全过滤器拦截提示，而非图片。请在重新生成前检查提示词。
 engine-upscale-unchanged = 放大器返回了未放大的图片：{ $detail }。该文件可能不是引擎能使用的放大器，请换一个。
 create-unknown-model = 没有模型 { $model }。
 create-bad-count = 一个任务可生成 1 到 { $max } 张图片。

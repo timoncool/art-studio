@@ -21,6 +21,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Ideogram 4.0:** Report known 880×1184 safety notices as failed generations instead of adding them to the library.
 - **Creation:** The reference count reflects the layer switch without losing individual settings. The floating gallery follows its measured width.
 - **Library:** Long grids render nearby rows rather than every loaded image. Hover previews close when their tile leaves the grid.
 - **Studio connection:** Brief delays and waking the computer no longer count as repeated failures. Reconnect without reloading an open workspace.

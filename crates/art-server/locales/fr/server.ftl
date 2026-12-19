@@ -152,6 +152,7 @@ engine-part-candidate-invalid = Ce composant n’est plus disponible pour cet em
 engine-failed = Le moteur s'est arrêté sur une erreur : { $detail }
 engine-device-lost = La carte graphique a cessé de répondre ; sur une carte presque pleine, cela veut dire que le pilote a abandonné une demande de mémoire. Laissez plus de mémoire de la carte libre dans les réglages de mémoire et refaites l'image. { $detail }
 engine-hires-not-applied = La seconde passe à une taille plus grande n'a pas eu lieu et l'image serait restée petite : { $detail }. Faites l'image sans seconde passe ou avec une autre échelle.
+engine-safety-filter-blocked = Ideogram 4.0 a renvoyé un avis de blocage du filtre de sécurité à la place de l’image. Vérifiez la description avant de relancer la génération.
 engine-upscale-unchanged = L'agrandisseur a rendu l'image sans l'agrandir : { $detail }. Le fichier n'est peut-être pas un agrandisseur utilisable par le moteur ; choisissez-en un autre.
 create-unknown-model = Le modèle { $model } n'existe pas.
 create-bad-count = Une tâche crée de 1 à { $max } images.

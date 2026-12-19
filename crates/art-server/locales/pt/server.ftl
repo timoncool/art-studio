@@ -152,6 +152,7 @@ engine-part-candidate-invalid = Esta parte não está mais disponível para o sl
 engine-failed = O motor parou com um erro: { $detail }
 engine-device-lost = A placa de vídeo parou de responder; numa placa quase cheia isso significa que o driver desistiu de um pedido de memória. Deixe mais memória da placa livre nas configurações de memória e crie a imagem de novo. { $detail }
 engine-hires-not-applied = A segunda passada em tamanho maior não aconteceu e a imagem teria ficado pequena: { $detail }. Crie a imagem sem a segunda passada ou com outra escala.
+engine-safety-filter-blocked = O Ideogram 4.0 retornou um aviso de bloqueio do filtro de segurança em vez de uma imagem. Confira a descrição antes de gerar novamente.
 engine-upscale-unchanged = O ampliador devolveu a imagem sem ampliá-la: { $detail }. O arquivo pode não ser um ampliador que o motor consiga usar; escolha outro.
 create-unknown-model = Não existe o modelo { $model }.
 create-bad-count = Uma tarefa cria de 1 a { $max } imagens.

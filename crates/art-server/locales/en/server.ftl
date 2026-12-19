@@ -152,6 +152,7 @@ engine-part-candidate-invalid = This part is no longer available for the slot. C
 engine-failed = The engine stopped with an error: { $detail }
 engine-device-lost = The graphics card stopped answering, which on a card that is nearly full means the driver gave up on a memory request. Leave more of the card's memory free in the memory settings and make the picture again. { $detail }
 engine-hires-not-applied = The second pass at a larger size did not happen and the picture would have stayed small: { $detail }. Make the picture without the second pass or with another scale.
+engine-safety-filter-blocked = Ideogram 4.0 returned a safety filter notice instead of a picture. Review the prompt before starting a new generation.
 engine-upscale-unchanged = The upscaler returned the picture without enlarging it: { $detail }. The file may not be an upscaler the engine can use; choose another one.
 create-unknown-model = There is no model { $model }.
 create-bad-count = One task makes from 1 to { $max } pictures.

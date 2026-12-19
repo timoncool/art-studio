@@ -3,6 +3,7 @@
 //! on the model's engine through the one owner of the card and ends as a work of the library.
 
 mod auto_batch;
+mod ideogram;
 
 // A process-relative clock shared by task submission, saving and deferred publication.
 fn event_ms() -> u64 {
@@ -92,6 +93,7 @@ impl CreateError {
             CreateError::LoraNotApplied { .. } => "lora_not_applied",
             CreateError::EmbeddingNotInstalled(_) => "embedding_not_installed",
             CreateError::Engine(EngineError::Backend { code, .. }) if code == jobs::ENGINE_PROCESS_EXITED => jobs::ENGINE_PROCESS_EXITED,
+            CreateError::Engine(EngineError::Backend { code, .. }) if code == "safety_filter_blocked" => "safety_filter_blocked",
             CreateError::Engine(error) => error.code(),
             CreateError::Library(error) => error.code(),
             CreateError::Assets(error) => error.code(),
@@ -573,24 +575,27 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             return Err(error.localize());
         }
     };
+    let refusal = outputs.iter().position(|output| ideogram::blocked(&request.family, &output.image));
     let mut extend_alpha = extend_alpha;
     saving(json!({ "stage": "saving", "pct": 100, "preview": slot.latest_number() }));
     // Joint output timings describe the entire engine pass, not each returned image.
     let output = &outputs[0];
-    crate::app::note_timing(json!({
-        "kind": recipe.operation.name(),
-        "engine": prepared.model.model.engine,
-        "model": recipe.model,
-        "width": output.image.width,
-        "height": output.image.height,
-        "steps": request.steps,
-        "load_ms": output.timings.load_ms,
-        "steps_ms": output.timings.steps_ms,
-        "decode_ms": output.timings.decode_ms,
-        "peak_vram_bytes": output.peak_vram_bytes,
-        "peak_source": output.peak_source,
-        "at": crate::platform::time::unix_seconds(),
-    }));
+    if refusal.is_none() {
+        crate::app::note_timing(json!({
+            "kind": recipe.operation.name(),
+            "engine": prepared.model.model.engine,
+            "model": recipe.model,
+            "width": output.image.width,
+            "height": output.image.height,
+            "steps": request.steps,
+            "load_ms": output.timings.load_ms,
+            "steps_ms": output.timings.steps_ms,
+            "decode_ms": output.timings.decode_ms,
+            "peak_vram_bytes": output.peak_vram_bytes,
+            "peak_source": output.peak_source,
+            "at": crate::platform::time::unix_seconds(),
+        }));
+    }
     if prepared.model.place == Place::Local {
         crate::app::hub_unit_done(&crate::app::HubUnitWork {
             kind: kind_of(recipe.operation).as_str(),
@@ -613,6 +618,13 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         // Keep each committed prefix member, but don't write another large raster after Abandon.
         if seeds.len() > 1 && cancel.abandoned() {
             return Err(jobs::CANCELLED.to_string());
+        }
+        // Keep the committed prefix aligned with its seeds for resuming this unit.
+        if refusal == Some(position) {
+            return Err(failed(CreateError::Engine(EngineError::Backend {
+                code: "safety_filter_blocked".into(),
+                detail: format!("Ideogram 4.0: Image blocked by safety filter (seed {})", output.seed),
+            })));
         }
         let member = position + offset;
         if let Some(alpha) = extend_alpha.take() {
@@ -2591,6 +2603,30 @@ mod tests {
             env!("CARGO_PKG_VERSION"),
         );
         assert_eq!(shared_text(&asked, "Test, engine"), expected);
+    }
+
+    #[tokio::test]
+    async fn ideogram_structured_caption_survives_queue_and_recipe() {
+        let root = tempfile::tempdir().unwrap();
+        let deps = deps(root.path());
+        let caption = r##"{"high_level_description":"bird # blue // sky","compositional_deconstruction":{"background":"mist","elements":[{"type":"obj","desc":"{a|b} __missing__"}]}}"##;
+        let asked = recipe(json!({ "model": "mock", "prompt": caption, "width": 64, "height": 64, "steps": 2, "seed": 7, "count": 2 }));
+        let task = submit(&deps, asked).await.unwrap();
+        let works = made_works(&deps, &task).await;
+        assert_eq!(works.len(), 2);
+        for work in works {
+            assert_eq!(work.prompt, caption);
+            assert_eq!(work.recipe["prompt"], caption);
+        }
+    }
+
+    #[test]
+    fn ideogram_refusal_keeps_its_job_code() {
+        let error = CreateError::Engine(EngineError::Backend {
+            code: "safety_filter_blocked".into(),
+            detail: "Image blocked by safety filter".into(),
+        });
+        assert_eq!(error.details()["code"], "safety_filter_blocked");
     }
 
     fn animals(deps: &Deps) {

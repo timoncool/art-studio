@@ -152,6 +152,7 @@ engine-part-candidate-invalid = Esta pieza ya no está disponible para la ranura
 engine-failed = El motor se detuvo con un error: { $detail }
 engine-device-lost = La tarjeta gráfica dejó de responder; en una tarjeta casi llena significa que el controlador rechazó una petición de memoria. Deje más memoria de la tarjeta libre en los ajustes de memoria y cree la imagen de nuevo. { $detail }
 engine-hires-not-applied = La segunda pasada a mayor tamaño no se hizo y la imagen habría quedado pequeña: { $detail }. Cree la imagen sin la segunda pasada o con otra escala.
+engine-safety-filter-blocked = Ideogram 4.0 devolvió un aviso del filtro de seguridad en lugar de una imagen. Revise la descripción antes de volver a generar.
 engine-upscale-unchanged = El ampliador devolvió la imagen sin ampliarla: { $detail }. Puede que el archivo no sea un ampliador que el motor pueda usar; elija otro.
 create-unknown-model = No existe el modelo { $model }.
 create-bad-count = Una tarea crea de 1 a { $max } imágenes.
