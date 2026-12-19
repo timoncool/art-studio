@@ -1667,6 +1667,7 @@
         "similar": "Crear una parecida",
         "prompt": "Prompt y ajustes al formulario",
         "open": "Abrir",
+        "copy": "Copiar imagen",
         "download": "Descargar",
         "remove": "Mover a la papelera"
       },
@@ -1682,6 +1683,8 @@
       "sourceUnread": "El origen aún no está cargado: pulsa para leerlo",
       "readFailed": "No se pudo leer la imagen. Comprueba que el servicio del estudio está en marcha y vuelve a intentarlo.",
       "downloadFailed": "No se pudo guardar la imagen. Comprueba que el servicio del estudio está en marcha y vuelve a intentarlo.",
+      "copied": "Copiada al portapapeles",
+      "copyFailed": "No se pudo copiar la imagen. Comprueba que el servicio del estudio esté activo e inténtalo de nuevo.",
       "deleteFailed_one": "{{count}} imagen no se movió a la papelera. Vuelve a intentarlo.",
       "deleteFailed_many": "{{count}} de imágenes no se movieron a la papelera. Vuelve a intentarlo.",
       "deleteFailed_other": "{{count}} imágenes no se movieron a la papelera. Vuelve a intentarlo.",
@@ -2050,6 +2053,7 @@
     "previous": "Imagen anterior",
     "next": "Imagen siguiente",
     "download": "Descargar la imagen",
+    "copyImage": "Copiar imagen",
     "includeParameters": "Incluir los parámetros de generación",
     "fileFormat": "Formato de archivo",
     "losslessWebp": "WebP sin pérdida",
@@ -2666,6 +2670,7 @@
     "dismiss": "Cerrar aviso",
     "inspector": "Inspector del lienzo",
     "layers": "Capas",
+    "deleteLayer": "Eliminar capa",
     "properties": "Propiedades",
     "history": "Historial",
     "up": "Subir capa",
@@ -2769,10 +2774,16 @@
     "untitled": "Lienzo",
     "cutout": {
       "action": "Recortar a una capa",
+      "fillAction": "Recortar y rellenar",
       "layerName": "Recorte",
       "toImg2Img": "Enviar a img2img",
       "transform": "Tamaño del recorte",
       "scale": "Escala"
+    },
+    "neuralize": {
+      "action": "Refinar con IA",
+      "hint": "img2img con el prompt",
+      "tip": "Enviar el lienzo editado a img2img: usa el prompt y la fuerza del formulario"
     },
     "done": "Listo"
   },

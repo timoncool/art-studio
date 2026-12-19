@@ -956,6 +956,62 @@ describe("Smart Select", () => {
     }
   });
 
+  it("selects on an edited canvas by sending the composite as source_input for clicks and words", async () => {
+    drawing();
+    const fetch = serve();
+    vi.spyOn(art, "models").mockResolvedValue([model]);
+    vi.spyOn(vision, "status").mockResolvedValue({ backend: "fixture", points: true, text: true, background: false, depth: false });
+    const text = vi.spyOn(vision, "text").mockResolvedValue({ ...size, masks: [], union_input_id: null });
+    const select = vi.spyOn(vision, "select").mockResolvedValue({ ...size, masks: [], union_input_id: null });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const composite = raster([1, 2, 3, 4, 5, 6]);
+    const stamp = { ...size, incarnation: "tab-incarnation", generation: 4 };
+    const edited = host({
+      selection: null, tool: "smart", toViewport: (point) => point, toDocument: (x, y) => ({ x, y }),
+      captureComposite: vi.fn(async () => ({ png: composite, stamp })),
+      doc: {
+        ...size, pid: "project", id: "tab", name: "picture", sourceWork: "source", frame: null,
+        layers: [sourceLayer, { ...sourceLayer, id: "ink", name: "ink" }],
+      },
+    });
+    Object.assign(edited.viewport, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn(), hasPointerCapture: () => false });
+    const mount = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(mount.appendChild(document.createElement("div")));
+    edited.viewport.setAttribute("data-key-area", "canvas");
+    mount.appendChild(edited.viewport);
+    const slots = {
+      viewport: edited.viewport.appendChild(document.createElement("div")),
+      rail: mount.appendChild(document.createElement("div")),
+      options: mount.appendChild(document.createElement("div")),
+      properties: mount.appendChild(document.createElement("div")),
+      results: mount.appendChild(document.createElement("div")),
+    };
+    try {
+      await act(async () => { root.render(createElement(RegionTools, { host: edited, slots })); });
+      await vi.waitFor(() => expect(slots.options.textContent).not.toContain(i18n.t("canvasRegion.checkingSource")));
+      expect(fetch.mock.calls.some(([url, init]) => String(url).endsWith("/inputs") && init?.method === "POST")).toBe(true);
+      expect(await (fetch.mock.calls.find(([url]) => String(url).endsWith("/inputs"))![1]!.body as Blob).text()).toBe(await composite.text());
+      await act(async () => {
+        edited.viewport.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, button: 0, clientX: 1, clientY: 0, bubbles: true }));
+        edited.viewport.dispatchEvent(new PointerEvent("pointerup", { pointerId: 1, button: 0, clientX: 1, clientY: 0, bubbles: true }));
+      });
+      expect(select).toHaveBeenCalledWith(
+        { source_work: "source", source_input: "mask-id", points: [{ x: 1, y: 0, label: "positive" }] },
+        expect.any(AbortSignal),
+      );
+      const words = slots.options.querySelector("input")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(words, "boat");
+        words.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => { slots.options.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+      expect(text).toHaveBeenCalledWith({ source_work: "source", source_input: "mask-id", text: "boat" }, expect.any(AbortSignal));
+    } finally {
+      await act(async () => { root.unmount(); });
+      mount.remove();
+    }
+  });
+
   it("replaces clicks, accumulates positive and negative points, and sends a dragged box as its own ask", () => {
     const first = smartPrompt("source", null, { x: 0, y: 1 }, false, false);
     const added = smartPrompt("source", first, { x: 1, y: 1 }, true, false);

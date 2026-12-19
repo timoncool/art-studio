@@ -1667,6 +1667,7 @@
         "similar": "Criar uma parecida",
         "prompt": "Prompt e ajustes para o formulário",
         "open": "Abrir",
+        "copy": "Copiar imagem",
         "download": "Baixar",
         "remove": "Mover para a lixeira do sistema"
       },
@@ -1682,6 +1683,8 @@
       "sourceUnread": "A origem ainda não foi carregada: clique para lê-la",
       "readFailed": "Não foi possível ler a imagem. Verifique se o serviço do estúdio está em execução e tente de novo.",
       "downloadFailed": "Não foi possível salvar a imagem. Verifique se o serviço do estúdio está em execução e tente de novo.",
+      "copied": "Imagem copiada para a área de transferência",
+      "copyFailed": "Não foi possível copiar a imagem. Verifique se o serviço do estúdio está em execução e tente novamente.",
       "deleteFailed_one": "{{count}} imagem não foi movida para a lixeira. Tente de novo.",
       "deleteFailed_many": "{{count}} de imagens não foram movidas para a lixeira. Tente de novo.",
       "deleteFailed_other": "{{count}} imagens não foram movidas para a lixeira. Tente de novo.",
@@ -2050,6 +2053,7 @@
     "previous": "Imagem anterior",
     "next": "Próxima imagem",
     "download": "Baixar a imagem",
+    "copyImage": "Copiar imagem",
     "includeParameters": "Incluir parâmetros de geração",
     "fileFormat": "Formato do arquivo",
     "losslessWebp": "WebP sem perdas",
@@ -2666,6 +2670,7 @@
     "dismiss": "Fechar aviso",
     "inspector": "Inspetor da tela",
     "layers": "Camadas",
+    "deleteLayer": "Excluir camada",
     "properties": "Propriedades",
     "history": "Histórico",
     "up": "Subir camada",
@@ -2769,10 +2774,16 @@
     "untitled": "Tela",
     "cutout": {
       "action": "Recortar para uma camada",
+      "fillAction": "Recortar e preencher",
       "layerName": "Recorte",
       "toImg2Img": "Enviar para img2img",
       "transform": "Tamanho do recorte",
       "scale": "Escala"
+    },
+    "neuralize": {
+      "action": "Refinar com IA",
+      "hint": "img2img com o prompt",
+      "tip": "Enviar a tela editada para img2img: usa o prompt e a força do formulário"
     },
     "done": "Concluído"
   },

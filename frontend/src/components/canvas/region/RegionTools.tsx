@@ -20,8 +20,8 @@ import {
   type AddonProps, type Bounds, type Point, type Run, type Selection, type VisionAsk, type VisionPort, type VisionStatus,
 } from "./regionApi";
 import {
-  activeLayerMaskSource, band, boxBetween, captureRegionSource, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameFits, frameForAspect, frameSides, fullBounds,
-  initialState, insertResult, MAX_BAND, MAX_FRAME_PIXELS, MAX_FRAME_SIDE, moveFrameEdge, operationReason, outline, prepareRun, registeredMask,
+  activeLayerMaskSource, maskLayers, band, boxBetween, captureRegionSource, defaultOperation, deferDiscard, exactInsertion, frameBounds, frameFits, frameForAspect, frameSides, fullBounds,
+  initialState, insertResult, MAX_BAND, MAX_FRAME_PIXELS, MAX_FRAME_SIDE, moveFrameEdge, operationReason, prepareRun, registeredMask,
   layerMaskName, rememberRun, requireSourceStamp, sides, smartPrompt, stageJob, summarizeMask, useRegion, verifySource, visionMask, visionRequests, watchLayerMask,
   type Draft, type LayerMaskSource, type RegionHost as Host, type RepeatableRun, type Staged,
 } from "./regionState";
@@ -52,27 +52,34 @@ function Projected({ host, bounds, children, className, label }: {
 
 function MaskOutline({ host, mask, preview }: { host: Host; mask: Blob; preview: boolean }) {
   const { t } = useTranslation();
-  const [image, setImage] = useState<{ mask: Blob; url: string } | null>(null);
+  const [image, setImage] = useState<{ mask: Blob; fill: string; edge: string } | null>(null);
   const [fault, setFault] = useState<{ mask: Blob; error: unknown } | null>(null);
   const { width, height } = host.doc;
   useEffect(() => {
     let cancelled = false;
-    let url: string | null = null;
-    void outline({ width, height }, mask).then((blob) => {
+    const urls: string[] = [];
+    void maskLayers({ width, height }, mask).then(({ fill, edge }) => {
       if (cancelled) return;
-      url = URL.createObjectURL(blob);
-      setImage({ mask, url });
+      const fillUrl = URL.createObjectURL(fill);
+      const edgeUrl = URL.createObjectURL(edge);
+      urls.push(fillUrl, edgeUrl);
+      setImage({ mask, fill: fillUrl, edge: edgeUrl });
     }, (error: unknown) => { if (!cancelled) setFault({ mask, error }); });
     return () => {
       cancelled = true;
-      if (url) URL.revokeObjectURL(url);
+      urls.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [width, height, mask]);
   return <>
     {fault?.mask === mask && <div className="region-outline-error" role="alert">{regionError(fault.error)}</div>}
     <Projected host={host} bounds={fullBounds(host.doc)} className={preview ? "region-ghost" : "region-selection"}
       label={t(preview ? "canvasRegion.hoverOutline" : "canvasRegion.selectionOutline")}>
-      {image?.mask === mask && <div className="region-ants" aria-hidden style={{ maskImage: `url("${image.url}")` }} />}
+      {image?.mask === mask && <>
+        <div className="region-ants region-fill" aria-hidden
+          style={{ maskImage: `url("${image.fill}")`, WebkitMaskImage: `url("${image.fill}")` }} />
+        <div className="region-ants region-edge" aria-hidden
+          style={{ maskImage: `url("${image.edge}")`, WebkitMaskImage: `url("${image.edge}")` }} />
+      </>}
     </Projected>
   </>;
 }
@@ -94,7 +101,7 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
   const [words, setWords] = useState("");
   const [none, setNone] = useState(false);
   const [checking, setChecking] = useState(true);
-  const [verified, setVerified] = useState<Host["doc"] | null>(null);
+  const [prepared, setPrepared] = useState<{ doc: Host["doc"]; input: string | null } | null>(null);
   const [low, setLow] = useState(0);
   const [high, setHigh] = useState(65535);
   const prompts = useRef<VisionAsk | null>(null);
@@ -103,7 +110,8 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
   const reporter = useRef(report);
   const [commit] = useState(visionRequests);
   const [hover] = useState(visionRequests);
-  const usable = verified === doc;
+  const usable = prepared?.doc === doc;
+  const input = usable ? prepared?.input ?? null : null;
   const validDepth = Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high <= 65535 && low <= high;
   useLayoutEffect(() => { reporter.current = report; }, [report]);
   const cancelRequests = useCallback(() => {
@@ -133,10 +141,33 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
   }, [cancelRequests, doc]);
   useEffect(() => {
     const controller = new AbortController();
-    void verifySource(live.current, controller.signal).then(() => {
-      if (!controller.signal.aborted) { setVerified(doc); setChecking(false); }
+    const { signal } = controller;
+    const prepare = async (): Promise<string | null> => {
+      const capture = live.current.captureComposite;
+      if (!capture) {
+        await verifySource(live.current, signal);
+        return null;
+      }
+      try {
+        await verifySource(live.current, signal);
+        return null;
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== "source_changed") throw error;
+      }
+      const { png, checkCurrent } = await capture();
+      signal.throwIfAborted();
+      if (!png.size || png.type !== "image/png") throw new ApiError("result_invalid", "");
+      const uploaded = await art.addInput(png);
+      signal.throwIfAborted();
+      checkCurrent?.();
+      requireSize(uploaded, doc);
+      if (typeof uploaded.id !== "string" || !uploaded.id.trim()) throw new ApiError("result_invalid", "");
+      return uploaded.id;
+    };
+    void prepare().then((sourceInput) => {
+      if (!signal.aborted) { setPrepared({ doc, input: sourceInput }); setChecking(false); }
     }, (error: unknown) => {
-      if (!controller.signal.aborted) { reporter.current(error); setChecking(false); }
+      if (!signal.aborted) { reporter.current(error); setChecking(false); }
     });
     return () => controller.abort();
   }, [live, doc]);
@@ -209,7 +240,7 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
       hoverTimer.current = setTimeout(() => {
         hoverTimer.current = null;
         const ask = smartPrompt(source, null, at, false, false);
-        const pick = async (signal: AbortSignal) => visionMask(port, await port.select(ask, signal), doc, signal);
+        const pick = async (signal: AbortSignal) => visionMask(port, await port.select(input ? { ...ask, source_input: input } : ask, signal), doc, signal);
         void hover.run(pick, setGhost, reporter.current);
       }, 140);
     };
@@ -223,7 +254,7 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
         if (live.current.selection?.mask !== owned.current?.mask) prompts.current = null;
         const ask = smartPrompt(source, prompts.current, at, shift, alt, bounds);
         prompts.current = ask;
-        actions.current.run(async (signal) => registeredMask(port, await port.select(ask, signal), doc, signal));
+        actions.current.run(async (signal) => registeredMask(port, await port.select(input ? { ...ask, source_input: input } : ask, signal), doc, signal));
       } catch (error) {
         reporter.current(error);
       }
@@ -246,7 +277,7 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
       viewport.removeEventListener("pointerleave", clearHover);
       if (gesture && viewport.hasPointerCapture(gesture.id)) viewport.releasePointerCapture(gesture.id);
     };
-  }, [doc, hover, live, port, source, status.points, usable, viewport, working]);
+  }, [doc, hover, input, live, port, source, status.points, usable, viewport, working]);
 
   const selected = host.selection?.mask === match?.selection.mask ? match : null;
   const count = new Intl.NumberFormat(i18n.resolvedLanguage);
@@ -258,7 +289,7 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
         event.preventDefault();
         if (!usable || !source || !words.trim()) return;
         prompts.current = null;
-        run(async (signal) => registeredMask(port, await port.text({ source_work: source, text: words.trim() }, signal), doc, signal));
+        run(async (signal) => registeredMask(port, await port.text({ source_work: source, ...(input ? { source_input: input } : {}), text: words.trim() }, signal), doc, signal));
       }}>
         <input value={words} aria-label={t("canvasRegion.findWords")} placeholder={t("canvasRegion.findWords")}
           onChange={(event) => setWords(event.currentTarget.value)} />

@@ -117,6 +117,7 @@ struct RecState {
     stop_tx: Sender<()>,
     path: PathBuf,
     since: Instant,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 fn recorder() -> &'static Mutex<Option<RecState>> {
@@ -276,7 +277,7 @@ pub fn start(path: &Path, device: Option<String>) -> Result<(), String> {
         let out_spec = hound::WavSpec { channels: 1, sample_rate: spec.sample_rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
         let mut writer = hound::WavWriter::create(&thread_path, out_spec).map_err(|e| format!("wav create: {e}"))?;
         let ch = (spec.channels as usize).max(1);
-        std::thread::spawn(move || {
+        let thread = std::thread::spawn(move || {
             let mono: Vec<i16> = samples
                 .chunks(ch)
                 .map(|c| (c.iter().map(|&s| s as i32).sum::<i32>() / c.len() as i32) as i16)
@@ -289,12 +290,12 @@ pub fn start(path: &Path, device: Option<String>) -> Result<(), String> {
             let _ = stop_rx.recv();
             let _ = writer.finalize();
         });
-        *guard = Some(RecState { stop_tx, path: path_buf, since: Instant::now() });
+        *guard = Some(RecState { stop_tx, path: path_buf, since: Instant::now(), thread: Some(thread) });
         return Ok(());
     }
 
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
-    std::thread::spawn(move || {
+    let thread = std::thread::spawn(move || {
         use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
         let host = cpal::default_host();
         let wanted = device;
@@ -416,7 +417,7 @@ pub fn start(path: &Path, device: Option<String>) -> Result<(), String> {
 
     match ready_rx.recv_timeout(Duration::from_secs(5)) {
         Ok(Ok(())) => {
-            *guard = Some(RecState { stop_tx, path: path_buf, since: Instant::now() });
+            *guard = Some(RecState { stop_tx, path: path_buf, since: Instant::now(), thread: Some(thread) });
             Ok(())
         }
         Ok(Err(e)) => Err(e),
@@ -432,11 +433,16 @@ pub fn stop() -> Result<(PathBuf, f64), String> {
     let elapsed = st.since.elapsed().as_secs_f64();
     let _ = st.stop_tx.send(());
     peak_cell().store(0, Ordering::Relaxed);
-    for _ in 0..25 {
-        if std::fs::metadata(&st.path).map(|m| m.len() > 44).unwrap_or(false) {
-            break;
+    if let Some(thread) = st.thread {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !thread.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
         }
-        std::thread::sleep(Duration::from_millis(20));
+        if thread.is_finished() {
+            let _ = thread.join();
+        } else {
+            tracing::warn!("voice recorder thread did not finish within 3 s");
+        }
     }
     Ok((st.path, (elapsed * 10.0).round() / 10.0))
 }
@@ -1045,6 +1051,26 @@ mod tests {
         assert_eq!(join_words(&words), "Hello, world!");
         assert_eq!(join_words(&[word("  ", false)]), "");
         assert_eq!(join_words(&[]), "");
+    }
+
+    #[test]
+    fn stop_waits_for_the_recording_to_be_finalized_before_the_peak_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("tone.wav");
+        let spec = hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut writer = hound::WavWriter::create(&source, spec).unwrap();
+        for index in 0..1600 { writer.write_sample(((index as f32 * 0.1).sin() * 12_000.0) as i16).unwrap(); }
+        writer.finalize().unwrap();
+        let destination = dir.path().join("out.wav");
+        std::env::set_var("ART_STUDIO_MIC_FILE", &source);
+        start(&destination, None).unwrap();
+        std::env::remove_var("ART_STUDIO_MIC_FILE");
+        let (path, _) = stop().unwrap();
+        assert_eq!(path, destination);
+        assert!(wav_peak(&path).unwrap() > SILENT_PEAK);
+        let reader = hound::WavReader::open(&path).unwrap();
+        assert_eq!(reader.spec().channels, 1);
+        assert_eq!(reader.into_samples::<i16>().count(), 1600);
     }
 
     #[test]

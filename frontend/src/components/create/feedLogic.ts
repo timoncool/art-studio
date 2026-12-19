@@ -191,7 +191,7 @@ export function marksToFlip(works: string[], marks: Record<string, Marks>, kind:
 export type MenuGroupId = "continue" | "use" | "repeat" | "other";
 export type MenuItemId =
   | "editor" | "newProject" | "upscale" | "extend" | "reference" | "zones" | "control" | "template" | "similar" | "prompt" | "promptOnly" | "seed" | "size"
-  | "compare" | "gallery" | "open" | "download" | "remove";
+  | "compare" | "gallery" | "open" | "copy" | "download" | "remove";
 export type MenuItem = { id: MenuItemId } & Availability;
 export type MenuGroup = { id: MenuGroupId; items: MenuItem[] };
 
@@ -217,7 +217,7 @@ export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; refere
         item("promptOnly", facts.fromWords ? null : "create.feed.notFromWords"), item("seed"), item("size", facts.sizeKnown ? null : "create.feed.sizeUnknown"),
       ],
     },
-    { id: "other", items: [item("compare", "create.soon"), item("gallery"), item("open"), item("download"), item("remove")] },
+    { id: "other", items: [item("compare", "create.soon"), item("gallery"), item("open"), item("copy"), item("download"), item("remove")] },
   ];
 }
 

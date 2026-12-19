@@ -212,7 +212,7 @@ describe("menuFor", () => {
     expect(items.prompt.reason).toBe("create.feed.notFromWords");
     expect(items.promptOnly.reason).toBe("create.feed.notFromWords");
     expect(items.size.reason).toBe("create.feed.sizeUnknown");
-    expect(items.similar.enabled && items.seed.enabled && items.open.enabled && items.download.enabled && items.remove.enabled).toBe(true);
+    expect(items.similar.enabled && items.seed.enabled && items.open.enabled && items.copy.enabled && items.download.enabled && items.remove.enabled).toBe(true);
   });
   it("carries every item of the row: new project, template and compare are present and dimmed, the gallery works", () => {
     const items = all({ canUpscale: true, canExtend: true, referencesReady: true, fromWords: true, sizeKnown: true });

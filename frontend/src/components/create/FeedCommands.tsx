@@ -81,6 +81,7 @@ export default function FeedCommands({ tasks, unit, order: feedOrder, found }: {
     picture("zones", t("create.feed.menu.zones")),
     picture("open", t("create.feed.menu.open")),
     picture("gallery", t("create.feed.menu.gallery")),
+    picture("copy", t("create.feed.menu.copy")),
     picture("download", t("create.feed.menu.download")),
     picture("remove", t("create.feed.menu.remove")),
   ]);

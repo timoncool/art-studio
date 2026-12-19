@@ -1649,6 +1649,7 @@
         "similar": "生成相似图",
         "prompt": "提示词和设置回到表单",
         "open": "打开",
+        "copy": "复制图片",
         "download": "下载",
         "remove": "移到回收站"
       },
@@ -1664,6 +1665,8 @@
       "sourceUnread": "来源尚未加载：点击读取",
       "readFailed": "无法读取这张图片。请确认工作室服务正在运行，然后重试。",
       "downloadFailed": "无法保存这张图片。请确认工作室服务正在运行，然后重试。",
+      "copied": "已复制到剪贴板",
+      "copyFailed": "无法复制图片。请检查工作室服务是否正在运行，然后重试。",
       "deleteFailed_other": "{{count}} 张图片未能移到回收站。请重试。",
       "undoTooLate_other": "{{count}} 张图片已在移往回收站的途中，撤销来不及了。",
       "sizeUnknown": "这张图片的尺寸未知",
@@ -2020,6 +2023,7 @@
     "previous": "上一张图片",
     "next": "下一张图片",
     "download": "下载图片",
+    "copyImage": "复制图片",
     "includeParameters": "包含生成参数",
     "fileFormat": "文件格式",
     "losslessWebp": "无损 WebP",
@@ -2630,6 +2634,7 @@
     "dismiss": "关闭消息",
     "inspector": "画布检查器",
     "layers": "图层",
+    "deleteLayer": "删除图层",
     "properties": "属性",
     "history": "历史记录",
     "up": "上移图层",
@@ -2733,10 +2738,16 @@
     "untitled": "画布",
     "cutout": {
       "action": "抠出为图层",
+      "fillAction": "剪切并填充",
       "layerName": "抠图",
       "toImg2Img": "送入 img2img",
       "transform": "抠图尺寸",
       "scale": "缩放"
+    },
+    "neuralize": {
+      "action": "用 AI 精修",
+      "hint": "按提示词 img2img",
+      "tip": "将已编辑的画布发送到 img2img：使用表单中的提示词和强度"
     },
     "done": "完成"
   },

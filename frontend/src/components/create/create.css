@@ -1001,7 +1001,8 @@
 .cr-hud-resize:hover, .cr-hud-resize:active { opacity: 1; }
 .cr-hud-body { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .cr-hud-tools .cr-hud-body { overflow: visible; padding: 4px; align-items: center; }
-.cr-hud-options .cr-hud-body > div { padding: 10px; }
+.cr-hud-options .cr-hud-body { overflow-x: hidden; overflow-y: auto; }
+.cr-hud-options .cr-hud-body > div { padding: 12px; min-width: 0; }
 .cr-hud-rail { display: flex; justify-content: center; }
 .cr-hud-tools .cv-rail-docked { flex-direction: column; align-items: center; gap: 3px; }
 .cr-hud-tools .cv-rail-docked .canvas-manual-rail { flex-direction: column; width: auto; padding: 0; gap: 3px; }
@@ -1012,3 +1013,14 @@
 .cr-hud-layers .cr-hud-body > div { flex: 1 1 auto; min-height: 0; }
 .cr-hud-results { position: absolute; z-index: 4; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 4px 8px; border-radius: 12px; background: color-mix(in oklab, var(--color-surface) 90%, transparent); backdrop-filter: blur(16px); }
 .cr-hud-results:empty { display: none; }
+.cr-mic-live { display: inline-flex; align-items: center; gap: 2px; }
+.cr-mic-stop { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 11px; border-radius: 999px; border: 1px solid color-mix(in oklab, var(--color-bad) 42%, var(--color-border)); background: color-mix(in oklab, var(--color-bad) 10%, var(--color-surface)); color: var(--color-text); font-size: 12.5px; font-variant-numeric: tabular-nums; cursor: pointer; transition: background var(--fast) var(--out), border-color var(--fast) var(--out), transform 80ms var(--out); }
+.cr-mic-stop:hover { background: color-mix(in oklab, var(--color-bad) 16%, var(--color-surface)); }
+.cr-mic-stop:active { transform: scale(0.97); }
+.cr-mic-stop:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.cr-mic-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-bad); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-bad) 22%, transparent); animation: cr-mic-pulse 1.4s ease-in-out infinite; }
+.cr-mic-bars { display: inline-flex; align-items: center; gap: 2px; height: 16px; }
+.cr-mic-bars i { width: 2.5px; height: 14px; border-radius: 2px; background: var(--color-bad); transform-origin: center; transition: transform 90ms linear; }
+.cr-mic-inline { font-size: 12px; color: var(--color-muted); }
+@keyframes cr-mic-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .cr-mic-dot { animation: none; } .cr-mic-bars i { transition: none; } }

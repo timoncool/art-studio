@@ -28,17 +28,8 @@ export default function RegionBar({ host, anchor, draft, change, operation, reas
       const size = viewport.getBoundingClientRect();
       const height = row.offsetHeight;
       const width = row.offsetWidth;
-      let x = (size.width - width) / 2;
-      let y = size.height - height - 12;
-      if (anchor) {
-        const top = host.toViewport(anchor);
-        const bottom = host.toViewport({ x: anchor.x, y: anchor.y + anchor.height });
-        x = top.x;
-        y = bottom.y + 12;
-        if (y + height > size.height) y = top.y - height - 12;
-        x += draft.offset.x;
-        y += draft.offset.y;
-      }
+      const x = (size.width - width) / 2 + draft.offset.x;
+      const y = size.height - height - 12 + draft.offset.y;
       const left = Math.max(0, Math.min(x, size.width - width));
       const top = Math.max(0, Math.min(y, size.height - height));
       row.style.transform = `translate(${left}px, ${top}px)`;
@@ -46,7 +37,7 @@ export default function RegionBar({ host, anchor, draft, change, operation, reas
     };
     tick();
     return () => cancelAnimationFrame(animation);
-  }, [host, anchor, draft.offset]);
+  }, [host, draft.offset]);
   useLayoutEffect(() => {
     if (!draft.collapsed) return;
     if (box.current?.contains(document.activeElement)) grip.current?.focus();
@@ -54,7 +45,7 @@ export default function RegionBar({ host, anchor, draft, change, operation, reas
 
   return (
     <div ref={box} className="region-bar" data-region-ui data-key-area="canvas" role="group" aria-label={t("canvasRegion.bar")}>
-      {anchor && <button
+      <button
         type="button" className="region-icon region-grip" aria-label={t("canvasRegion.drag")} title={t("canvasRegion.drag")}
         onPointerDown={(event) => {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -73,7 +64,7 @@ export default function RegionBar({ host, anchor, draft, change, operation, reas
           event.preventDefault();
           change({ offset: { x: draft.offset.x + delta[0], y: draft.offset.y + delta[1] } });
         }}
-      ><GripHorizontal size={16} aria-hidden /></button>}
+      ><GripHorizontal size={16} aria-hidden /></button>
       <button ref={grip} type="button" className="region-icon" aria-expanded={!draft.collapsed}
         aria-label={t(draft.collapsed ? "canvasRegion.expand" : "canvasRegion.collapse")}
         onClick={() => change({ collapsed: !draft.collapsed })}>
@@ -97,8 +88,8 @@ export default function RegionBar({ host, anchor, draft, change, operation, reas
           onChange={(event) => change({ operation: event.currentTarget.value as Operation })}>
           {operations.map((candidate) => {
             const problem = operationReason(candidate, model, draft.words, outside, anchor);
-            return <option key={candidate} value={candidate} disabled={problem !== null && candidate !== operation}>
-              {t(`canvasRegion.verb.${candidate}`)}{problem && ` — ${t(`canvasRegion.reason.${problem}`)}`}
+            return <option key={candidate} value={candidate} disabled={problem !== null && candidate !== operation} title={problem ? t(`canvasRegion.reason.${problem}`) : undefined}>
+              {t(`canvasRegion.verb.${candidate}`)}
             </option>;
           })}
         </select>

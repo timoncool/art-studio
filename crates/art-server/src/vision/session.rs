@@ -81,7 +81,7 @@ impl<T> Sessions<T> {
     }
 }
 
-fn verified_bytes(graph: &Graph) -> Result<Vec<u8>, VisionError> {
+pub(super) fn verified_bytes(graph: &Graph) -> Result<Vec<u8>, VisionError> {
     let file = File::open(&graph.path).map_err(|error| match error.kind() {
         ErrorKind::NotFound => VisionError::unavailable(),
         _ => VisionError::failed("graph file"),

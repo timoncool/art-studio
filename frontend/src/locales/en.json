@@ -1658,6 +1658,7 @@
         "similar": "Create similar",
         "prompt": "Prompt and settings to the form",
         "open": "Open",
+        "copy": "Copy image",
         "download": "Download",
         "remove": "Move to the trash"
       },
@@ -1673,6 +1674,8 @@
       "sourceUnread": "The source is not loaded yet: click to read it",
       "readFailed": "The picture could not be read. Check that the studio service is running and try again.",
       "downloadFailed": "The picture could not be saved. Check that the studio service is running and try again.",
+      "copied": "Copied to the clipboard",
+      "copyFailed": "The picture could not be copied. Check that the studio service is running and try again.",
       "deleteFailed_one": "{{count}} picture was not moved to the trash. Try again.",
       "deleteFailed_other": "{{count}} pictures were not moved to the trash. Try again.",
       "undoTooLate_one": "{{count}} picture was already on its way to the trash: Undo came too late for it.",
@@ -2035,6 +2038,7 @@
     "previous": "Previous picture",
     "next": "Next picture",
     "download": "Download the picture",
+    "copyImage": "Copy image",
     "includeParameters": "Include generation parameters",
     "fileFormat": "File format",
     "losslessWebp": "Lossless WebP",
@@ -2648,6 +2652,7 @@
     "dismiss": "Dismiss",
     "inspector": "Canvas inspector",
     "layers": "Layers",
+    "deleteLayer": "Delete layer",
     "properties": "Properties",
     "history": "History",
     "up": "Move layer up",
@@ -2751,10 +2756,16 @@
     "untitled": "Canvas",
     "cutout": {
       "action": "Cut out to layer",
+      "fillAction": "Cut and fill",
       "layerName": "Cutout",
       "toImg2Img": "To img2img",
       "transform": "Cutout size",
       "scale": "Scale"
+    },
+    "neuralize": {
+      "action": "Refine with AI",
+      "hint": "img2img with the prompt",
+      "tip": "Send the edited canvas to img2img: uses the form's prompt and strength"
     },
     "done": "Done"
   },

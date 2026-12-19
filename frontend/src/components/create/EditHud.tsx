@@ -2,7 +2,7 @@ import interact from "interactjs";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GripHorizontal } from "lucide-react";
 
-type HudBox = { x: number; y: number; w: number; h: number };
+type HudBox = { x: number; y: number; w: number; h: number; auto?: boolean };
 
 const SNAP = 8;
 
@@ -44,20 +44,45 @@ function loadBox(key: string): HudBox | null {
 }
 
 /** A floating panel of the in-place editor: drag it by the grip, resize it from the corner. */
-export default function EditHud({ id, label, className, minW = 46, minH = 80, place, children }: {
-  id: string; label: string; className: string; minW?: number; minH?: number;
+export default function EditHud({ id, label, className, minW = 46, minH = 80, autoHeight = false, place, children }: {
+  id: string; label: string; className: string; minW?: number; minH?: number; autoHeight?: boolean;
   place: (stage: DOMRect | null) => HudBox; children?: ReactNode;
 }) {
-  const key = `art:hud2:${id}`;
+  const key = `art:hud3:${id}`;
   const element = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState<HudBox>(() => loadBox(key)
-    ?? place(document.querySelector(".cr-stage")?.getBoundingClientRect() ?? null));
+  const [box, setBox] = useState<HudBox>(() => {
+    const stored = loadBox(key);
+    const base = stored ?? place(document.querySelector(".cr-stage")?.getBoundingClientRect() ?? null);
+    const maxW = Math.max(minW, window.innerWidth - 8);
+    const maxH = Math.max(minH, window.innerHeight - 8);
+    const w = Math.min(Math.max(base.w, minW), maxW);
+    const h = Math.min(Math.max(base.h, minH), maxH);
+    return {
+      x: Math.max(4, Math.min(base.x, window.innerWidth - w - 4)),
+      y: Math.max(4, Math.min(base.y, window.innerHeight - h - 4)),
+      w, h, auto: stored?.auto ?? autoHeight,
+    };
+  });
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ dx: number; dy: number } | null>(null);
 
   useEffect(() => {
     try { localStorage.setItem(key, JSON.stringify(box)); } catch { /* session only */ }
   }, [key, box]);
+
+  useEffect(() => {
+    const fit = () => setBox((previous) => {
+      const maxW = Math.max(minW, window.innerWidth - 8);
+      const maxH = Math.max(minH, window.innerHeight - 8);
+      const w = Math.min(Math.max(previous.w, minW), maxW);
+      const h = Math.min(Math.max(previous.h, minH), maxH);
+      const x = Math.max(4, Math.min(previous.x, window.innerWidth - w - 4));
+      const y = Math.max(4, Math.min(previous.y, window.innerHeight - h - 4));
+      return x === previous.x && y === previous.y && w === previous.w && h === previous.h ? previous : { x, y, w, h };
+    });
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [minW, minH]);
 
   useEffect(() => {
     if (!dragging) return;
@@ -88,6 +113,9 @@ export default function EditHud({ id, label, className, minW = 46, minH = 80, pl
       edges: { right: ".cr-hud-resize", bottom: ".cr-hud-resize" },
       modifiers: [interact.modifiers.restrictSize({ min: { width: minW, height: minH } })],
       listeners: {
+        start() {
+          setBox((previous) => (previous.auto ? { ...previous, auto: false } : previous));
+        },
         move(event) {
           const target = event.target as HTMLElement;
           target.style.width = `${Math.round(event.rect.width)}px`;
@@ -108,7 +136,7 @@ export default function EditHud({ id, label, className, minW = 46, minH = 80, pl
 
   return (
     <div ref={element} className={`cr-hud ${className}`} role="group" aria-label={label}
-      style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
+      style={{ left: box.x, top: box.y, width: box.w, height: box.auto ? undefined : box.h }}>
       <div className="cr-hud-grip" role="separator" tabIndex={0} aria-label={label} onPointerDown={(event) => {
         if (event.button !== 0 || (event.target as Element).closest("button,input,select,textarea")) return;
         drag.current = { dx: event.clientX - box.x, dy: event.clientY - box.y };

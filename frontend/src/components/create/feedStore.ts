@@ -1,4 +1,5 @@
 import { defaultWorkFormat, exportUrl } from "../../lib/workExport";
+import { copyWorkImage } from "../../lib/workCopy";
 import { create } from "zustand";
 import { art, ArtError, nextWorkMarkGeneration, type Recipe, type Work, type WorkSummary } from "../../lib/art";
 import { useCreate, type TaskView } from "./createStore";
@@ -28,7 +29,7 @@ const savedDensity = (): Density => {
   }
 };
 
-export type Notice = { words: Words; detail: string | null };
+export type Notice = { words: Words; detail: string | null; ok?: boolean };
 const detailOf = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 const failed = (words: Words, problem: unknown): Notice => ({ words, detail: detailOf(problem) });
 
@@ -62,6 +63,7 @@ type FeedState = {
   markWorks: (works: string[], kind: "favorite" | "disliked") => Promise<void>;
   takeAsReference: (works: string[]) => void;
   saveWorks: (works: string[]) => Promise<void>;
+  copyWork: (work: string) => Promise<void>;
   repeatStep: (work: string) => Promise<void>;
   similar: (work: string) => Promise<void>;
   /** Puts the picture on screen; a picture the feed has not loaded is read first. Null when it could not be read. */
@@ -223,6 +225,14 @@ export const useFeed = create<FeedState>((set, get) => {
           fail({ key: "create.feed.downloadFailed" }, problem);
           return;
         }
+      }
+    },
+    copyWork: async (work) => {
+      try {
+        await copyWorkImage(work);
+        set({ notice: { words: { key: "create.feed.copied" }, detail: null, ok: true } });
+      } catch (problem) {
+        fail({ key: "create.feed.copyFailed" }, problem);
       }
     },
     repeatStep: (work) => queueFrom(work, repeatRecipe),

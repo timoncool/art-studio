@@ -53,6 +53,37 @@ async fn assembled_router_serves_fixture_and_mcp_without_a_listener() {
     assert_eq!(status, StatusCode::OK, "{project}");
     let pid = project["id"].as_str().expect("project id");
     let positive = json!({"x":0,"y":0,"label":"positive"});
+    let mut composite = image::RgbImage::from_pixel(4, 2, image::Rgb([0, 0, 0]));
+    composite.put_pixel(1, 0, image::Rgb([255, 0, 0]));
+    composite.put_pixel(3, 0, image::Rgb([0, 255, 0]));
+    let mut picture = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(composite).write_to(&mut picture, image::ImageFormat::Png).unwrap();
+    let upload = Request::builder()
+        .method(Method::POST)
+        .uri("/inputs")
+        .header(header::HOST, "127.0.0.1:8798")
+        .header(header::CONTENT_TYPE, "image/png")
+        .body(Body::from(picture.into_inner()))
+        .unwrap();
+    let response = router.clone().oneshot(upload).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let uploaded: Value = serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
+    let input = uploaded["id"].as_str().expect("input id");
+    assert_eq!((uploaded["width"].as_u64(), uploaded["height"].as_u64()), (Some(4), Some(2)));
+    let point = json!({"x":1,"y":0,"label":"positive"});
+    let (status, by_input) = request(&router, Method::POST, "/vision/select", json!({"source_work":"","source_input":input,"points":[point]})).await;
+    assert_eq!(status, StatusCode::OK, "{by_input}");
+    assert_eq!(by_input["width"], 4);
+    assert_eq!(by_input["height"], 2);
+    assert_eq!(by_input["masks"][0]["bounds"], json!({"x":1,"y":0,"width":1,"height":1}));
+    let (status, text_by_input) = request(&router, Method::POST, "/vision/text", json!({"source_input":input,"text":"cat"})).await;
+    assert_eq!(status, StatusCode::OK, "{text_by_input}");
+    assert_eq!(text_by_input["width"], 4);
+    assert_eq!(text_by_input["height"], 2);
+    assert_eq!(text_by_input["masks"].as_array().unwrap().len(), 2);
+    let (status, missing_input) = request(&router, Method::POST, "/vision/select", json!({"source_input":"missing","points":[point]})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{missing_input}");
+    assert_eq!(missing_input["error"], "work_not_found");
     let (status, selected) = request(&router, Method::POST, "/vision/select", json!({"source_work":source,"points":[positive]})).await;
     assert_eq!(status, StatusCode::OK, "{selected}");
     assert_eq!(selected["masks"][0]["bounds"], json!({"x":0,"y":0,"width":1,"height":1}));

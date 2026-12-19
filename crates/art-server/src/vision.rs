@@ -5,11 +5,12 @@ pub(crate) mod edge;
 #[cfg(any(test, debug_assertions))]
 mod fixture;
 mod pipeline;
+mod sam3;
 mod session;
 #[cfg(test)]
 mod tests;
 
-use std::{borrow::Cow, path::PathBuf, sync::Arc};
+use std::{borrow::Cow, path::{Path, PathBuf}, sync::Arc};
 
 use art_engine_api::Pixels;
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,7 @@ pub(crate) struct DataFile {
     pub(crate) sha256: [u8; 32],
 }
 
+#[derive(Clone)]
 pub(crate) struct Graph {
     pub(crate) role: &'static str,
     pub(crate) revision: &'static str,
@@ -62,14 +64,17 @@ pub(crate) struct TensorInput {
 pub(crate) type TensorOutput = (Vec<usize>, Vec<f32>);
 pub(crate) type RunGraph = dyn Fn(&str, Vec<TensorInput>, &[&str]) -> Result<Vec<TensorOutput>, VisionError> + Send + Sync;
 
+pub(crate) type GraphAdapter = Box<dyn FnOnce(Box<RunGraph>) -> Box<dyn VisionBackend> + Send>;
+
 pub(crate) struct VettedGraphs {
     pub(crate) capabilities: Capabilities,
     pub(crate) graphs: Vec<Graph>,
-    pub(crate) adapter: fn(Box<RunGraph>) -> Box<dyn VisionBackend>,
+    pub(crate) adapter: GraphAdapter,
 }
 
 pub(crate) struct Vision {
     backend: Option<Box<dyn VisionBackend>>,
+    text_backend: Option<Box<dyn VisionBackend>>,
     status: Status,
     encodings: Encodings,
     depth_cache: DepthCache,
@@ -82,6 +87,33 @@ impl Vision {
             approved,
             cfg!(any(test, debug_assertions)) && std::env::var_os("ART_STUDIO_MOCK_ENGINE").is_some_and(|value| value == "1"),
         )
+    }
+
+    pub(crate) fn load(models_root: &Path) -> Self {
+        let edge = edge::vetted(models_root);
+        let sam3 = sam3::vetted(models_root);
+        if edge.is_none() && sam3.is_none() {
+            return Self::new(None);
+        }
+        let mut capabilities = Capabilities::default();
+        let mut backend = None;
+        let mut text_backend = None;
+        for approved in [edge, sam3].into_iter().flatten() {
+            let granted = approved.capabilities;
+            capabilities.points |= granted.points;
+            capabilities.text |= granted.text;
+            capabilities.background |= granted.background;
+            capabilities.depth |= granted.depth;
+            let bound = approved.bind();
+            if granted.text && backend.is_some() {
+                text_backend = Some(bound);
+            } else if backend.is_none() {
+                backend = Some(bound);
+            } else {
+                return Self::with_backend(None, EngineMode::Unavailable, Capabilities::default());
+            }
+        }
+        Self::with_backends(backend, text_backend, EngineMode::Onnx, capabilities)
     }
 
     fn configured(approved: Option<VettedGraphs>, mock: bool) -> Self {
@@ -101,8 +133,18 @@ impl Vision {
     }
 
     fn with_backend(backend: Option<Box<dyn VisionBackend>>, mode: EngineMode, capabilities: Capabilities) -> Self {
+        Self::with_backends(backend, None, mode, capabilities)
+    }
+
+    fn with_backends(
+        backend: Option<Box<dyn VisionBackend>>,
+        text_backend: Option<Box<dyn VisionBackend>>,
+        mode: EngineMode,
+        capabilities: Capabilities,
+    ) -> Self {
         Self {
             backend,
+            text_backend,
             status: Status { backend: mode, capabilities },
             encodings: Encodings::default(),
             depth_cache: DepthCache::default(),
@@ -116,6 +158,11 @@ impl Vision {
 
     fn backend(&self, supported: bool) -> Result<&dyn VisionBackend, VisionError> {
         self.backend.as_deref().filter(|_| supported).ok_or_else(VisionError::unavailable)
+    }
+
+    fn text_backend(&self) -> Result<&dyn VisionBackend, VisionError> {
+        self.text_backend.as_deref().or(self.backend.as_deref()).filter(|_| self.status.capabilities.text)
+            .ok_or_else(VisionError::unavailable)
     }
 }
 

@@ -375,8 +375,24 @@
 .cv-options-docked .canvas-manual-colors { display: flex; align-items: center; gap: 6px; padding-top: 2px; }
 .cv-options-docked .canvas-manual-status { font-size: 11px; line-height: 1.35; }
 .cv-options-docked .canvas-manual-status:empty { display: none; }
+.cv-options-docked .region-options { display: grid; gap: 10px; min-width: 0; }
+.cv-options-docked .region-options > * { min-width: 0; }
+.cv-options-docked .region-options > span { font-size: 12.5px; line-height: 1.45; color: var(--color-muted); overflow-wrap: anywhere; }
+.cv-options-docked .region-options > span[role="status"] { justify-self: start; padding: 2px 9px; border-radius: 999px; font-size: 12px; color: var(--color-accent); background: color-mix(in oklab, var(--color-accent) 12%, transparent); }
+.cv-options-docked .region-options form { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.cv-options-docked .region-options form input { flex: 1 1 9rem; width: 100%; min-width: 0; min-height: 32px; padding: 0 10px; border-radius: 10px; background: var(--color-surface); }
+.cv-options-docked .region-options form button { flex: 1 1 auto; justify-content: center; min-height: 32px; padding: 0 12px; border-radius: 10px; white-space: nowrap; color: var(--color-accent); border-color: color-mix(in oklab, var(--color-accent) 45%, var(--color-border)); background: color-mix(in oklab, var(--color-accent) 10%, var(--color-surface)); }
+.cv-options-docked .region-options form button:disabled { color: var(--color-muted); border-color: var(--color-border); background: var(--color-surface); }
+.cv-options-docked .region-options label { flex-wrap: wrap; min-width: 0; }
+.cv-options-docked .region-options input[type="number"] { width: 5.2em; min-width: 4em; min-height: 30px; }
+.cv-options-docked .cv-fabric-options .cr-chip { flex: 1 1 auto; justify-content: center; min-height: 34px; border-radius: 10px; background: var(--color-surface); }
 .cv-options-docked .cv-cutout-options { display: flex; flex-wrap: nowrap; gap: 6px; }
 .cv-options-docked .cv-cutout-options .cr-chip { flex: 1 1 0; justify-content: center; min-height: 30px; }
+.cr-hud-options .cv-options-docked { gap: 10px; }
+.cr-hud-options .cv-options-docked .cv-addon-options { gap: 10px; }
+.cr-hud-options .cv-options-docked .cv-options-row { margin-block-start: 2px; padding-top: 10px; gap: 6px; }
+.cr-hud-options .cv-options-docked .cv-options-row .cr-chip { min-height: 30px; height: 30px; padding: 0 10px; border-color: transparent; border-radius: 9px; background: transparent; }
+.cr-hud-options .cv-options-docked .cv-options-row .cr-chip:hover:not(:disabled) { background: var(--color-surface-2); }
 .cr-hud-layers .cv-inspector { display: flex; border: 0; background: transparent; }
 .cr-hud-layers .cv-pane { border-bottom: 1px solid var(--color-border); padding-bottom: 6px; }
 .cr-hud-layers .cv-pane:last-child { border-bottom: 0; }

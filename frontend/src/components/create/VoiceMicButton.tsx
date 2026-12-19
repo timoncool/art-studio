@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, Download, Loader2, Mic, Square, X } from "lucide-react";
+import { Check, ChevronDown, Download, Loader2, Mic, X } from "lucide-react";
 import { fmtBytes } from "../../lib/format";
 import { useEscapeLayer } from "../../lib/escape";
 import { openSettings } from "../../lib/settingsNav";
@@ -192,38 +192,21 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
   return (
     <span ref={rootRef} className="relative inline-flex items-center gap-1">
       {recording ? (
-        <>
+        <span className="cr-mic-live" role="group" aria-label={t("voice.stopHint")}>
           <Tip text={t("voice.stopHint")}>
             <button
               type="button"
-              className="cr-chip"
-              style={{ borderColor: "var(--color-bad)", color: "var(--color-bad)" }}
+              className="cr-mic-stop"
               onClick={() => void handleClick()}
               aria-label={t("voice.stop")}
             >
-              <Square size={14} aria-hidden="true" />
-              <span className="mono tabnum">{clock(status?.seconds ?? 0)}</span>
-              <span
-                aria-hidden="true"
-                style={{
-                  width: 24,
-                  height: 6,
-                  borderRadius: 99,
-                  background: "var(--color-surface-2)",
-                  overflow: "hidden",
-                  display: "inline-block",
-                }}
-              >
-                <span
-                  style={{
-                    display: "block",
-                    height: "100%",
-                    width: `${levelPct}%`,
-                    background: "var(--color-bad)",
-                    transition: "width 100ms linear",
-                  }}
-                />
+              <span className="cr-mic-dot" aria-hidden="true" />
+              <span className="cr-mic-bars" aria-hidden="true">
+                {[0.5, 0.85, 1, 0.7, 0.45].map((weight, index) => (
+                  <i key={index} style={{ transform: `scaleY(${Math.max(0.18, Math.min(1, levelPct / 100 * weight * 1.5))})` }} />
+                ))}
               </span>
+              <span className="mono tabnum">{clock(status?.seconds ?? 0)}</span>
             </button>
           </Tip>
           <Tip text={t("voice.cancel")}>
@@ -233,22 +216,21 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
               onClick={() => void handleCancel()}
               aria-label={t("voice.cancel")}
             >
-              <X size={14} aria-hidden="true" />
+              <X size={15} aria-hidden="true" />
             </button>
           </Tip>
-        </>
+        </span>
       ) : (
         <>
           <Tip text={dictateTip}>
             <button
               type="button"
-              className="cr-chip gh"
+              className="cr-icon"
               disabled={transcribing}
               onClick={() => void handleClick()}
               aria-label={t("voice.dictate")}
             >
-              {transcribing ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Mic size={15} aria-hidden="true" />}
-              <span>{transcribing ? t("voice.transcribing") : t("voice.dictate")}</span>
+              {transcribing ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
             </button>
           </Tip>
           {devices.length > 1 && (

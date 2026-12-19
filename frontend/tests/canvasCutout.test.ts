@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { scaleFromCorner, sameBounds, MIN_TRANSFORM_SIDE } from "../src/components/canvas/cutout/cutoutLogic";
-import { cutoutPng, resamplePng } from "../src/components/canvas/cutout/cutoutPixels";
+import { carveLayerPng, cutoutPng, resamplePng } from "../src/components/canvas/cutout/cutoutPixels";
 
 type Raster = { width: number; height: number; rgba: number[] };
 const raster = (width: number, height: number, fill: (x: number, y: number) => number[]) =>
@@ -114,5 +114,32 @@ describe("cutout pixels", () => {
     expect([bigger.width, bigger.height]).toEqual([4, 4]);
     expect(Array.from(bigger.rgba.slice(0, 4))).toEqual([1, 2, 3, 255]);
     await expect(resamplePng(picture, 0, 4)).rejects.toThrow();
+  });
+
+  it("cuts a transparent hole in a layer or fills the selection with colour", async () => {
+    mockCanvas();
+    const layer = raster(2, 2, () => [10, 20, 30, 200]);
+    const mask = raster(4, 4, (x, y) => {
+      const inside = x === 1 && y === 1;
+      return [inside ? 255 : 0, inside ? 255 : 0, inside ? 255 : 0, 255];
+    });
+    const doc = { width: 4, height: 4 };
+    const hole = await read((await carveLayerPng(layer, mask, doc, { x: 1, y: 1 }, null))!);
+    expect(Array.from(hole.rgba.slice(0, 4))).toEqual([10, 20, 30, 0]);
+    expect(Array.from(hole.rgba.slice(4))).toEqual([10, 20, 30, 200, 10, 20, 30, 200, 10, 20, 30, 200]);
+    const filled = await read((await carveLayerPng(layer, mask, doc, { x: 1, y: 1 }, "#ff8000"))!);
+    expect(Array.from(filled.rgba.slice(0, 4))).toEqual([255, 128, 0, 255]);
+    expect(Array.from(filled.rgba.slice(4, 8))).toEqual([10, 20, 30, 200]);
+  });
+
+  it("skips a layer that shares no pixels with the selection and refuses an unknown fill colour", async () => {
+    mockCanvas();
+    const layer = raster(2, 2, () => [10, 20, 30, 200]);
+    const mask = raster(4, 4, (x, y) => {
+      const inside = x === 3 && y === 3;
+      return [inside ? 255 : 0, inside ? 255 : 0, inside ? 255 : 0, 255];
+    });
+    expect(await carveLayerPng(layer, mask, { width: 4, height: 4 }, { x: 0, y: 0 }, null)).toBeNull();
+    await expect(carveLayerPng(layer, mask, { width: 4, height: 4 }, { x: 3, y: 3 }, "not-a-colour")).rejects.toThrow();
   });
 });

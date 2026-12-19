@@ -4,8 +4,8 @@ use image::{imageops::FilterType, RgbImage};
 
 use super::*;
 
-const IDENTITY: &str = "edgetam-int8-1024";
-const REVISION: &str = "edgetam-int8-1024-v1";
+const IDENTITY: &str = "edgetam-fp32v-int8d-1024";
+const REVISION: &str = "edgetam-fp32v-int8d-1024-v2";
 const VISION_ROLE: &str = "edgetam-vision";
 const PROMPT_ROLE: &str = "edgetam-prompt";
 
@@ -31,16 +31,16 @@ const EMBEDDING_WINDOWS: [std::ops::Range<usize>; 3] = [
 const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
 const STD: [f32; 3] = [0.229, 0.224, 0.225];
 
-const VISION_GRAPH: &str = "onnx_vision_encoder_int8.onnx";
-const VISION_DATA: &str = "vision_encoder_int8.onnx_data";
+const VISION_GRAPH: &str = "vision_encoder.onnx";
+const VISION_DATA: &str = "vision_encoder.onnx_data";
 const PROMPT_GRAPH: &str = "onnx_prompt_encoder_mask_decoder_int8.onnx";
 const PROMPT_DATA: &str = "prompt_encoder_mask_decoder_int8.onnx_data";
-const VISION_GRAPH_LEN: u64 = 346_480;
-const VISION_DATA_LEN: u64 = 4_914_560;
+const VISION_GRAPH_LEN: u64 = 192_225;
+const VISION_DATA_LEN: u64 = 19_532_576;
 const PROMPT_GRAPH_LEN: u64 = 289_884;
 const PROMPT_DATA_LEN: u64 = 8_662_016;
-const VISION_GRAPH_SHA256: [u8; 32] = sha256("6fcb9c571a04188a01df15a1be1100c546d143f08294a8e0078e66dd83eaf3cf");
-const VISION_DATA_SHA256: [u8; 32] = sha256("5d108f07dec5e0368f80ed1859f1c7b922bda71a3a0111e4b3de2dcb47584ad1");
+const VISION_GRAPH_SHA256: [u8; 32] = sha256("ed068218eba96760fe02d04ce899c449660ac813a088d80ed7f42c8bb01e7cec");
+const VISION_DATA_SHA256: [u8; 32] = sha256("21e75dba7077dfcb53e8c9a6e99977156f2240ff3f1f9cddc43d66aa1ecb528e");
 const PROMPT_GRAPH_SHA256: [u8; 32] = sha256("c645a65e15e10076078e0b4a26a1e51bf7879f28eacd92bd3af20d49d891ec5a");
 const PROMPT_DATA_SHA256: [u8; 32] = sha256("f10132c5f6fbdf2c4f7e9f0148ce8fde4b7d8887f6f512f58fe0b693a89d985f");
 
@@ -53,7 +53,7 @@ const fn sha256_nibble(byte: u8) -> u8 {
     }
 }
 
-const fn sha256(hex: &str) -> [u8; 32] {
+pub(super) const fn sha256(hex: &str) -> [u8; 32] {
     let bytes = hex.as_bytes();
     assert!(bytes.len() == 64, "SHA-256 hex length");
     let mut digest = [0_u8; 32];
@@ -93,7 +93,7 @@ pub(crate) fn vetted(models_root: &Path) -> Option<VettedGraphs> {
                 data: vec![DataFile { name: PROMPT_DATA, byte_len: PROMPT_DATA_LEN, sha256: PROMPT_DATA_SHA256 }],
             },
         ],
-        adapter: bind,
+        adapter: Box::new(bind),
     })
 }
 

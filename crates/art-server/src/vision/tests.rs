@@ -2,7 +2,7 @@ use std::sync::{atomic::{AtomicUsize, Ordering::Relaxed}, Barrier};
 
 use crate::library::{tests::new_work, Library};
 
-use super::{edge::{assemble_embedding, build_inputs, pixels_input, select_masks, vetted}, fixture::FixtureBackend, pipeline::{depth_png, store_masks, validate_geometry}, *};
+use super::{edge::{assemble_embedding, build_inputs, pixels_input, select_masks, vetted}, fixture::FixtureBackend, pipeline::{depth_png, store_masks, validate_geometry}, sam3, *};
 
 fn sample(library: &Library, variant: u8) -> String {
     let mut work = new_work("components", 0);
@@ -290,7 +290,7 @@ fn no_live_graphs_does_not_implicitly_enable_the_fixture() {
     let empty_live_config = Vision::configured(Some(VettedGraphs {
         graphs: Vec::new(),
         capabilities: Capabilities { text: true, ..Capabilities::default() },
-        adapter: |_| panic!("an empty graph set cannot bind an adapter"),
+        adapter: Box::new(|_run: Box<RunGraph>| -> Box<dyn VisionBackend> { panic!("an empty graph set cannot bind an adapter") }),
     }), true);
     for vision in [&unavailable, &empty_live_config] {
         assert_eq!(vision.status().backend, EngineMode::Unavailable);
@@ -336,7 +336,7 @@ fn no_live_graphs_does_not_implicitly_enable_the_fixture() {
             data: Vec::new(),
         }],
         capabilities: Capabilities { text: true, ..Capabilities::default() },
-        adapter: |run| Box::new(DriverProbe(run)),
+        adapter: Box::new(|run: Box<RunGraph>| -> Box<dyn VisionBackend> { Box::new(DriverProbe(run)) }),
     }), true);
     assert_eq!(live.status().backend, EngineMode::Onnx);
     assert!(live.status().capabilities.text);
@@ -514,9 +514,9 @@ fn edgetam_vetted_requires_installed_graphs_and_exposes_points_only() {
     let directory = root.path().join("models").join("aux").join("vision").join("EdgeTAM-ONNX");
     std::fs::create_dir_all(&directory).unwrap();
     for (name, bytes) in [
-        ("onnx_vision_encoder_int8.onnx", b"vision graph".as_slice()),
+        ("vision_encoder.onnx", b"vision graph".as_slice()),
         ("onnx_prompt_encoder_mask_decoder_int8.onnx", b"prompt graph".as_slice()),
-        ("vision_encoder_int8.onnx_data", b"vision data".as_slice()),
+        ("vision_encoder.onnx_data", b"vision data".as_slice()),
         ("prompt_encoder_mask_decoder_int8.onnx_data", b"prompt data".as_slice()),
     ] {
         std::fs::write(directory.join(name), bytes).unwrap();
@@ -540,9 +540,9 @@ fn edgetam_rejects_tampered_graphs_without_loading_them() {
     let directory = root.path().join("models").join("aux").join("vision").join("EdgeTAM-ONNX");
     std::fs::create_dir_all(&directory).unwrap();
     for name in [
-        "onnx_vision_encoder_int8.onnx",
+        "vision_encoder.onnx",
         "onnx_prompt_encoder_mask_decoder_int8.onnx",
-        "vision_encoder_int8.onnx_data",
+        "vision_encoder.onnx_data",
         "prompt_encoder_mask_decoder_int8.onnx_data",
     ] {
         std::fs::write(directory.join(name), b"tampered").unwrap();
@@ -686,7 +686,7 @@ fn the_live_edgetam_backend_selects_an_object() {
     let models = std::env::var_os("ART_VISION_TEST_MODELS").map(PathBuf::from).expect("ART_VISION_TEST_MODELS");
     let approved = vetted(&models).expect("EdgeTAM graphs");
     let backend = approved.bind();
-    assert_eq!(backend.identity(), "edgetam-int8-1024");
+    assert_eq!(backend.identity(), "edgetam-fp32v-int8d-1024");
 
     let mut data = vec![240_u8; 256 * 256 * 3];
     for y in 72..184 {
@@ -709,13 +709,17 @@ fn the_live_edgetam_backend_selects_an_object() {
     assert!(grid.values.iter().all(|value| value.is_finite() && (0.0..=1.0).contains(value)));
     let covered = grid.values.iter().filter(|&&value| value >= 0.5).count();
     println!("[OK] live EdgeTAM point mask: grid {}x{}, covered {covered} cells, bounds {:?}", grid.width, grid.height, mask_bounds(grid, (256, 256)));
-    assert!(covered > 1000, "the clicked rectangle must be selected, covered {covered}");
+    assert_eq!(mask_bounds(grid, (256, 256)), Some(BoxPrompt { x: 80, y: 72, width: 96, height: 112 }), "the clicked rectangle must be selected, covered {covered}");
+    assert!(covered > 9000, "the clicked rectangle must be selected, covered {covered}");
 
     let boxed = backend.select(&embedding, &[], Some(BoxPrompt { x: 64, y: 64, width: 128, height: 128 })).unwrap();
     assert_eq!(boxed.len(), 1);
     let covered = boxed[0].0.values.iter().filter(|&&value| value >= 0.5).count();
     println!("[OK] live EdgeTAM box mask: grid 256x256, covered {covered} cells, bounds {:?}", mask_bounds(&boxed[0].0, (256, 256)));
-    assert!(covered > 1000, "the boxed rectangle must be selected, covered {covered}");
+    let selected = mask_bounds(&boxed[0].0, (256, 256)).expect("boxed rectangle bounds");
+    let near = |value: u32, expected: u32| (i64::from(value) - i64::from(expected)).abs() <= 8;
+    assert!(covered > 9000 && selected.y == 72 && selected.height == 112 && near(selected.x, 80) && near(selected.width, 96),
+        "the boxed rectangle must be selected, covered {covered}, bounds {selected:?}");
 
     assert_eq!(backend.text(&embedding, "cat").err().unwrap().code, "vision_unavailable");
     assert_eq!(backend.foreground(&pixels, BackgroundMode::Fast).err().unwrap().code, "vision_unavailable");
@@ -738,6 +742,287 @@ fn the_live_edgetam_backend_selects_an_object() {
         let covered = grid.values.iter().filter(|&&value| value >= 0.5).count();
         println!("[OK] live EdgeTAM image {width}x{height} point ({}, {}): covered {covered} cells, bounds {:?}", center.x, center.y, mask_bounds(grid, (width, height)));
     }
+}
+
+
+#[test]
+fn sam3_vetted_requires_installed_graphs_and_exposes_text_only() {
+    let empty = tempfile::tempdir().unwrap();
+    assert!(sam3::vetted(&empty.path().join("models")).is_none());
+    let root = tempfile::tempdir().unwrap();
+    let models = root.path().join("models");
+    let directory = models.join("aux").join("vision").join("KitsuMate-sam3-onnx");
+    std::fs::create_dir_all(&directory).unwrap();
+    for name in ["onnx_vision_encoder_q4.onnx", "onnx_text_encoder_q4.onnx", "onnx_decoder_q4.onnx", "tokenizer.json"] {
+        std::fs::write(directory.join(name), b"graph").unwrap();
+    }
+    let approved = sam3::vetted(&models).expect("all four files present");
+    assert!(approved.capabilities.text);
+    assert!(!approved.capabilities.points && !approved.capabilities.background && !approved.capabilities.depth);
+    let vision = Vision::configured(Some(approved), false);
+    assert_eq!(vision.status().backend, EngineMode::Onnx);
+    assert_eq!(
+        serde_json::to_value(vision.status()).unwrap(),
+        serde_json::json!({"backend":"onnx","points":false,"text":true,"background":false,"depth":false}),
+    );
+
+    let edge = models.join("aux").join("vision").join("EdgeTAM-ONNX");
+    std::fs::create_dir_all(&edge).unwrap();
+    for (name, bytes) in [
+        ("vision_encoder.onnx", b"vision graph".as_slice()),
+        ("onnx_prompt_encoder_mask_decoder_int8.onnx", b"prompt graph".as_slice()),
+        ("vision_encoder.onnx_data", b"vision data".as_slice()),
+        ("prompt_encoder_mask_decoder_int8.onnx_data", b"prompt data".as_slice()),
+    ] {
+        std::fs::write(edge.join(name), bytes).unwrap();
+    }
+    let combined = Vision::load(&models);
+    assert_eq!(combined.status().backend, EngineMode::Onnx);
+    assert_eq!(
+        serde_json::to_value(combined.status()).unwrap(),
+        serde_json::json!({"backend":"onnx","points":true,"text":true,"background":false,"depth":false}),
+    );
+}
+
+#[test]
+fn sam3_rejects_tampered_graphs_without_loading_them() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::new(root.path().join("data"));
+    let source = sample(&library, 64);
+    let models = root.path().join("models");
+    let directory = models.join("aux").join("vision").join("KitsuMate-sam3-onnx");
+    std::fs::create_dir_all(&directory).unwrap();
+    for name in ["onnx_vision_encoder_q4.onnx", "onnx_text_encoder_q4.onnx", "onnx_decoder_q4.onnx", "tokenizer.json"] {
+        std::fs::write(directory.join(name), b"tampered").unwrap();
+    }
+    let approved = sam3::vetted(&models).expect("all four files present");
+    let vision = Vision::configured(Some(approved), false);
+    let error = vision.text(&library, &source, "cat").unwrap_err();
+    assert_eq!(error.code, "vision_failed");
+    assert_eq!(error.detail, "graph length");
+}
+
+#[test]
+fn sam3_preprocess_normalizes_resized_rgb_planes() {
+    let plane = sam3::IMAGE_SIZE as usize * sam3::IMAGE_SIZE as usize;
+    let black = Pixels { width: 2, height: 2, channels: 3, data: vec![0; 2 * 2 * 3] };
+    let values = sam3::pixels_input(&black).unwrap();
+    assert_eq!(values.len(), 3 * plane);
+    for channel in 0..3 {
+        for index in [0, plane / 2, plane - 1] {
+            assert!((values[channel * plane + index] + 1.0).abs() < 1e-6, "{channel} {index}");
+        }
+    }
+    let white = Pixels { width: 4, height: 4, channels: 3, data: vec![255; 4 * 4 * 3] };
+    let values = sam3::pixels_input(&white).unwrap();
+    for channel in 0..3 {
+        assert!((values[channel * plane] - 1.0).abs() < 1e-6);
+    }
+    let invalid = Pixels { width: 2, height: 2, channels: 4, data: vec![0; 2 * 2 * 4] };
+    assert_eq!(sam3::pixels_input(&invalid).unwrap_err().code, "vision_failed");
+}
+
+#[test]
+fn sam3_embedding_layout_concatenates_the_four_maps() {
+    let fpn0 = 256 * 288 * 288;
+    let fpn1 = 256 * 144 * 144;
+    let fpn2 = 256 * 72 * 72;
+    let outputs: Vec<TensorOutput> = vec![
+        (vec![1, 256, 288, 288], vec![1.0_f32; fpn0]),
+        (vec![1, 256, 144, 144], vec![2.0_f32; fpn1]),
+        (vec![1, 256, 72, 72], vec![3.0_f32; fpn2]),
+        (vec![1, 256, 72, 72], vec![4.0_f32; fpn2]),
+    ];
+    let embedding = sam3::assemble_embedding(outputs, (640, 480)).unwrap();
+    assert_eq!(embedding.source_size, (640, 480));
+    assert_eq!((embedding.width, embedding.height), (sam3::EMBEDDING_WIDTH, sam3::EMBEDDING_HEIGHT));
+    assert_eq!(embedding.values.len(), sam3::EMBEDDING_LEN);
+    assert_eq!(embedding.values[0], 1.0);
+    assert_eq!(embedding.values[fpn0], 2.0);
+    assert_eq!(embedding.values[fpn0 + fpn1], 3.0);
+    assert_eq!(embedding.values[fpn0 + fpn1 + fpn2], 4.0);
+    assert_eq!(*embedding.values.last().unwrap(), 4.0);
+    let wrong = vec![
+        (vec![0, 256, 288, 288], vec![0.0_f32; fpn0]),
+        (vec![1, 256, 144, 144], vec![0.0_f32; fpn1]),
+        (vec![1, 256, 72, 72], vec![0.0_f32; fpn2]),
+        (vec![1, 256, 72, 72], vec![0.0_f32; fpn2]),
+    ];
+    assert_eq!(sam3::assemble_embedding(wrong, (1, 1)).err().unwrap().detail, "embedding shape");
+    assert_eq!(sam3::assemble_embedding(Vec::new(), (1, 1)).err().unwrap().detail, "embedding outputs");
+}
+
+#[test]
+fn sam3_decoder_filters_queries_by_score_and_applies_sigmoid() {
+    let queries = 200;
+    let side = sam3::MASK_SIDE;
+    let pixels = side * side;
+    let mut scores = vec![0.4_f32; queries];
+    scores[0] = 0.9;
+    scores[5] = 0.75;
+    let mut logits = vec![-100.0_f32; queries * pixels];
+    logits[0] = 2.0;
+    logits[5 * pixels] = -2.0;
+    let outputs = vec![(vec![1, queries], scores.clone()), (vec![1, queries, side, side], logits.clone())];
+    let masks = sam3::decoder_masks(outputs).unwrap();
+    assert_eq!(masks.len(), 2);
+    for (mask, expected) in masks.iter().zip([2.0_f32, -2.0]) {
+        let sigmoid = 1.0 / (1.0 + (-expected).exp());
+        assert_eq!((mask.0.width as usize, mask.0.height as usize), (side, side));
+        assert_eq!(mask.0.values.len(), pixels);
+        assert!((mask.0.values[0] - sigmoid).abs() < 1e-6);
+    }
+    let mut bad_scores = scores.clone();
+    bad_scores[1] = f32::NAN;
+    assert_eq!(
+        sam3::decoder_masks(vec![(vec![1, queries], bad_scores), (vec![1, queries, side, side], logits.clone())]).err().unwrap().detail,
+        "text scores",
+    );
+    let mut bad_logits = logits;
+    bad_logits[0] = f32::INFINITY;
+    assert_eq!(
+        sam3::decoder_masks(vec![(vec![1, queries], scores), (vec![1, queries, side, side], bad_logits)]).err().unwrap().detail,
+        "mask logits",
+    );
+    assert_eq!(
+        sam3::decoder_masks(vec![(vec![1, queries], vec![0.0; queries]), (vec![1, queries, 128, side], vec![0.0; queries * 128 * side])])
+            .err().unwrap().detail,
+        "mask shape",
+    );
+}
+
+#[test]
+fn sam3_tokenizer_matches_clip_bpe_behavior() {
+    let raw = r#"{"added_tokens":[{"id":49406,"content":"<|startoftext|>","special":true},{"id":49407,"content":"<|endoftext|>","special":true}],"model":{"type":"BPE","unk_token":"<|endoftext|>","end_of_word_suffix":"</w>","fuse_unk":false,"vocab":{"<|startoftext|>":49406,"<|endoftext|>":49407,"c":0,"a":1,"t":2,"ca":3,"t</w>":4,"cat</w>":5,"!</w>":7},"merges":[["c","a"],["ca","t</w>"]]}}"#;
+    let tokenizer = sam3::Tokenizer::parse(raw).unwrap();
+    let (ids, mask) = tokenizer.encode("CAT");
+    assert_eq!(&ids[..4], &[49406, 5, 49407, 49407]);
+    assert_eq!(&mask[..4], &[1, 1, 1, 0]);
+    assert_eq!(ids.len(), sam3::TEXT_LEN);
+    assert_eq!(mask.len(), sam3::TEXT_LEN);
+    let (ids, mask) = tokenizer.encode("cat!");
+    assert_eq!(&ids[..4], &[49406, 5, 7, 49407]);
+    assert_eq!(&mask[..5], &[1, 1, 1, 1, 0]);
+    let many = vec!["cat"; 40].join(" ");
+    let (ids, mask) = tokenizer.encode(&many);
+    assert_eq!(ids.len(), sam3::TEXT_LEN);
+    assert!(ids[1..31].iter().all(|&id| id == 5));
+    assert_eq!((ids[0], ids[31]), (49406, 49407));
+    assert!(mask.iter().all(|&flag| flag == 1));
+    let (ids, _) = tokenizer.encode("<|endoftext|>");
+    assert_eq!(&ids[..3], &[49406, 49407, 49407]);
+    assert_eq!(sam3::byte_to_unicode(32), 'Ġ');
+    assert_eq!(sam3::byte_to_unicode(10), 'Ċ');
+    assert_eq!(sam3::byte_to_unicode(173), 'Ń');
+    assert_eq!(sam3::byte_to_unicode(b'a'), 'a');
+    assert!(sam3::Tokenizer::parse("{}").is_err());
+}
+
+#[test]
+fn select_and_text_accept_input_pictures_without_a_work() {
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::new(root.path().join("data"));
+    let mut picture = image::RgbImage::from_pixel(4, 2, image::Rgb([0, 0, 0]));
+    picture.put_pixel(1, 0, image::Rgb([255, 0, 0]));
+    picture.put_pixel(3, 0, image::Rgb([0, 255, 0]));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(picture).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    let input = library.add_input(bytes.get_ref()).unwrap();
+    let vision = Vision::configured(None, true);
+    let selected = vision.select_input(&library, &input.id, &[Point { x: 1, y: 0, label: PointLabel::Positive }], None).unwrap();
+    assert_eq!((selected.width, selected.height), (4, 2));
+    assert_eq!(selected.masks.len(), 1);
+    assert_eq!(selected.masks[0].bounds, BoxPrompt { x: 1, y: 0, width: 1, height: 1 });
+    let text = vision.text_input(&library, &input.id, "cat").unwrap();
+    assert_eq!((text.width, text.height), (4, 2));
+    assert_eq!(text.masks.len(), 2);
+    let union = mask(&library, text.union_input_id.as_ref().unwrap());
+    assert_eq!([0, 1, 2, 3].map(|x| union.get_pixel(x, 0).0[0]), [0, 255, 0, 255]);
+    let missing = vision.select_input(&library, "missing", &[Point { x: 0, y: 0, label: PointLabel::Positive }], None).unwrap_err();
+    assert_eq!(missing.code, "work_not_found");
+    let work = sample(&library, 64);
+    assert_eq!(vision.text(&library, &work, "cat").unwrap().masks.len(), 3);
+}
+
+#[test]
+#[ignore = "needs SAM 3 graphs via ART_VISION_TEST_MODELS and ORT_DYLIB_PATH"]
+fn the_live_sam3_backend_selects_an_object_by_text() {
+    use std::path::PathBuf;
+
+    let models = std::env::var_os("ART_VISION_TEST_MODELS").map(PathBuf::from).expect("ART_VISION_TEST_MODELS");
+    let approved = sam3::vetted(&models).expect("SAM 3 graphs");
+    let backend = approved.bind();
+    assert_eq!(backend.identity(), "sam3-kitsumate-q4-1008");
+
+    let (pixels, image_given) = if let Some(path) = std::env::var_os("ART_VISION_TEST_IMAGE") {
+        let path = PathBuf::from(path);
+        let image = if matches!(path.extension().and_then(|value| value.to_str()), Some("jph" | "jxl")) {
+            crate::library::open_picture(&path).expect("picture decode")
+        } else {
+            image::open(&path).expect("image open")
+        };
+        let image = image.to_rgb8();
+        let (width, height) = (image.width(), image.height());
+        (Pixels { width, height, channels: 3, data: image.into_raw() }, true)
+    } else {
+        let mut data = vec![240_u8; 256 * 256 * 3];
+        for y in 72..184 {
+            for x in 80..176 {
+                let offset = (y * 256 + x) * 3;
+                data[offset..offset + 3].copy_from_slice(&[32, 48, 192]);
+            }
+        }
+        (Pixels { width: 256, height: 256, channels: 3, data }, false)
+    };
+    let embedding = backend.encode(&pixels).unwrap();
+    assert_eq!(embedding.source_size, (pixels.width, pixels.height));
+    assert_eq!((embedding.width, embedding.height), (sam3::EMBEDDING_WIDTH, sam3::EMBEDDING_HEIGHT));
+    assert_eq!(embedding.values.len(), sam3::EMBEDDING_LEN);
+
+    let text = std::env::var("ART_VISION_TEST_TEXT").unwrap_or_else(|_| "cat".into());
+    let masks = backend.text(&embedding, &text).unwrap();
+    println!("[OK] live SAM 3 text {text:?}: {} masks", masks.len());
+    for (index, mask) in masks.iter().enumerate() {
+        let grid = &mask.0;
+        assert_eq!((grid.width as usize, grid.height as usize), (sam3::MASK_SIDE, sam3::MASK_SIDE));
+        assert!(grid.values.iter().all(|value| value.is_finite() && (0.0..=1.0).contains(value)));
+        let covered = grid.values.iter().filter(|&&value| value >= 0.5).count();
+        println!(
+            "[OK] live SAM 3 mask {index}: covered {covered} cells, bounds {:?}",
+            mask_bounds(grid, (pixels.width, pixels.height)),
+        );
+    }
+    if image_given {
+        assert!(!masks.is_empty(), "the named object must be found in the test image");
+    }
+    let vision = Vision::load(&models);
+    assert_eq!(vision.status().backend, EngineMode::Onnx);
+    assert!(vision.status().capabilities.text);
+    let edge_installed = edge::vetted(&models).is_some();
+    assert_eq!(vision.status().capabilities.points, edge_installed);
+    let root = tempfile::tempdir().unwrap();
+    let library = Library::new(root.path().join("data"));
+    let mut work = new_work("live sam3", 0);
+    work.image = pixels.clone();
+    let work_id = library.add(work).unwrap().id;
+    let selection = vision.text(&library, &work_id, &text).unwrap();
+    assert_eq!((selection.width, selection.height), (pixels.width, pixels.height));
+    assert_eq!(selection.masks.len(), masks.len());
+    for instance in &selection.masks {
+        assert!(instance.bounds.width > 0 && instance.bounds.height > 0);
+        let stored = image::open(library.input(&instance.input_id).unwrap()).unwrap().into_luma8();
+        assert_eq!((stored.width(), stored.height()), (pixels.width, pixels.height));
+    }
+    if edge_installed {
+        let center = Point { x: pixels.width / 2, y: pixels.height / 2, label: PointLabel::Positive };
+        let points = vision.select(&library, &work_id, &[center], None).unwrap();
+        assert_eq!((points.width, points.height), (pixels.width, pixels.height));
+        println!("[OK] live combined vision points: {} masks", points.masks.len());
+    }
+    let point = Point { x: 0, y: 0, label: PointLabel::Positive };
+    assert_eq!(backend.select(&embedding, &[point], None).err().unwrap().code, "vision_unavailable");
+    assert_eq!(backend.foreground(&pixels, BackgroundMode::Fast).err().unwrap().code, "vision_unavailable");
+    assert_eq!(backend.depth(&pixels).err().unwrap().code, "vision_unavailable");
 }
 
 fn mask_bounds(grid: &Grid, source: (u32, u32)) -> Option<BoxPrompt> {

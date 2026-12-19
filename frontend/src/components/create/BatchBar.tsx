@@ -60,7 +60,7 @@ export default function BatchBar({ tasks, order: feedOrder, found }: {
         </div>
       )}
       {notice && (
-        <div className="cr-batch bad" role="alert">
+        <div className={notice.ok ? "cr-batch" : "cr-batch bad"} role={notice.ok ? "status" : "alert"}>
           <span>{t(notice.words.key, notice.words.values ?? {})}{notice.detail ? ` (${notice.detail})` : ""}</span>
           <button type="button" className="cr-icon" title={t("create.feed.dismiss")} aria-label={t("create.feed.dismiss")} onClick={dismissNotice}><X size={16} /></button>
         </div>

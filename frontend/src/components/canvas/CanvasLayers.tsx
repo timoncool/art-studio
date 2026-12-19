@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, Redo2, Unlock } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, Redo2, Trash2, Unlock } from "lucide-react";
 import { named } from "../../lib/a11y";
 import { documentApi } from "./canvasApi";
 import { canMoveLayer, layerStack, useCanvas, type CanvasTab, type LayerInsertion } from "./canvasStore";
@@ -185,6 +185,9 @@ export default function CanvasLayers({ tab, properties }: { tab: CanvasTab; prop
                     {layer.kind === "filter" && <span aria-hidden="true">↳ </span>}
                     {/^[0-9a-f]{16,}$/i.test(layer.name) ? label : layer.name || label}
                   </button>
+                  <button type="button" className="cv-icon cv-layer-delete" {...named(t("canvas.deleteLayer", { name: layer.name }))}
+                    disabled={layer.locked || layer.inheritedLock || editingLocked || tab.layers.length <= 1}
+                    onClick={() => run(() => store.deleteLayer(tab.key, layer.id))}><Trash2 size={14} /></button>
                   {layer.kind === "group" && <button type="button" className="cv-icon" aria-expanded={!collapsed.has(layer.id)}
                     {...named(t(collapsed.has(layer.id) ? "canvas.expandGroup" : "canvas.collapseGroup", { name: layer.name }))}
                     onClick={() => setCollapsed((previous) => {

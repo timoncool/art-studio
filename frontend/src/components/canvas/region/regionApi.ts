@@ -48,13 +48,13 @@ export type AddonProps = {
 
 export type VisionStatus = { backend: "fixture" | "onnx" | "unavailable"; points: boolean; text: boolean; background: boolean; depth: boolean };
 export type VisionPoint = Point & { label: "positive" | "negative" };
-export type VisionAsk = { source_work: string; points?: VisionPoint[]; box?: Bounds };
+export type VisionAsk = { source_work: string; source_input?: string; points?: VisionPoint[]; box?: Bounds };
 export type VisionResult = Size & { masks: { input_id: string; bounds: Bounds }[]; union_input_id: string | null };
 type DepthResult = Size & { input_id: string; cached: boolean };
 export type VisionPort = {
   status(signal: AbortSignal): Promise<VisionStatus>;
   select(ask: VisionAsk, signal: AbortSignal): Promise<VisionResult>;
-  text(ask: { source_work: string; text: string }, signal: AbortSignal): Promise<VisionResult>;
+  text(ask: { source_work: string; source_input?: string; text: string }, signal: AbortSignal): Promise<VisionResult>;
   depth(ask: { source_work: string; pid: string }, signal: AbortSignal): Promise<DepthResult>;
   input(id: string, signal: AbortSignal): Promise<Blob>;
 };

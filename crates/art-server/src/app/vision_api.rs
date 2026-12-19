@@ -17,7 +17,10 @@ use crate::{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Select {
+    #[serde(default)]
     source_work: String,
+    #[serde(default)]
+    source_input: Option<String>,
     #[serde(default)]
     points: Vec<Point>,
     #[serde(rename = "box", default, deserialize_with = "optional")]
@@ -27,7 +30,10 @@ pub(super) struct Select {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Text {
+    #[serde(default)]
     source_work: String,
+    #[serde(default)]
+    source_input: Option<String>,
     text: String,
 }
 
@@ -108,15 +114,21 @@ pub(super) async fn status(State(state): State<AppState>) -> Response {
 
 pub(super) async fn select(State(state): State<AppState>, body: Result<Json<Select>, JsonRejection>) -> Response {
     run(state, body, |state, request| {
-        state.vision.select(&state.library, &request.source_work, &request.points, request.area)
-            .map_err(|error| Fail::of(failed(error)))
+        let selection = match &request.source_input {
+            Some(input) => state.vision.select_input(&state.library, input, &request.points, request.area),
+            None => state.vision.select(&state.library, &request.source_work, &request.points, request.area),
+        };
+        selection.map_err(|error| Fail::of(failed(error)))
     }).await
 }
 
 pub(super) async fn text(State(state): State<AppState>, body: Result<Json<Text>, JsonRejection>) -> Response {
     run(state, body, |state, request| {
-        state.vision.text(&state.library, &request.source_work, &request.text)
-            .map_err(|error| Fail::of(failed(error)))
+        let selection = match &request.source_input {
+            Some(input) => state.vision.text_input(&state.library, input, &request.text),
+            None => state.vision.text(&state.library, &request.source_work, &request.text),
+        };
+        selection.map_err(|error| Fail::of(failed(error)))
     }).await
 }
 

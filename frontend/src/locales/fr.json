@@ -1667,6 +1667,7 @@
         "similar": "Créer une image proche",
         "prompt": "Description et réglages vers le formulaire",
         "open": "Ouvrir",
+        "copy": "Copier l'image",
         "download": "Télécharger",
         "remove": "Déplacer vers la corbeille du système"
       },
@@ -1682,6 +1683,8 @@
       "sourceUnread": "La source n'est pas encore chargée : cliquez pour la lire",
       "readFailed": "L'image n'a pas pu être lue. Vérifiez que le service du studio fonctionne, puis réessayez.",
       "downloadFailed": "L'image n'a pas pu être enregistrée. Vérifiez que le service du studio fonctionne, puis réessayez.",
+      "copied": "Image copiée dans le presse-papiers",
+      "copyFailed": "Impossible de copier l'image. Vérifiez que le service du studio est lancé et réessayez.",
       "deleteFailed_one": "{{count}} image n'a pas été mise à la corbeille. Réessayez.",
       "deleteFailed_many": "{{count}} d'images n'ont pas été mises à la corbeille. Réessayez.",
       "deleteFailed_other": "{{count}} images n'ont pas été mises à la corbeille. Réessayez.",
@@ -2050,6 +2053,7 @@
     "previous": "Image précédente",
     "next": "Image suivante",
     "download": "Télécharger l'image",
+    "copyImage": "Copier l'image",
     "includeParameters": "Inclure les paramètres de génération",
     "fileFormat": "Format du fichier",
     "losslessWebp": "WebP sans perte",
@@ -2666,6 +2670,7 @@
     "dismiss": "Fermer le message",
     "inspector": "Inspecteur du canevas",
     "layers": "Calques",
+    "deleteLayer": "Supprimer le calque",
     "properties": "Propriétés",
     "history": "Historique",
     "up": "Monter le calque",
@@ -2769,10 +2774,16 @@
     "untitled": "Canevas",
     "cutout": {
       "action": "Découper dans un calque",
+      "fillAction": "Découper et remplir",
       "layerName": "Découpe",
       "toImg2Img": "Envoyer vers img2img",
       "transform": "Taille de la découpe",
       "scale": "Échelle"
+    },
+    "neuralize": {
+      "action": "Retoucher par IA",
+      "hint": "img2img avec le prompt",
+      "tip": "Envoyer le canevas modifié dans img2img : utilise le prompt et la force du formulaire"
     },
     "done": "Terminé"
   },

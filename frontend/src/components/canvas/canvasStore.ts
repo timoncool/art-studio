@@ -65,6 +65,7 @@ type State = {
   patchLayer(key: string, id: string, patch: EditPatch): number;
   moveLayer(key: string, id: string, target: string, insertion?: LayerInsertion): void;
   ungroupLayer(key: string, id: string): void;
+  deleteLayer(key: string, id: string): void;
   flush(key: string, retry?: boolean): Promise<boolean>;
   checkout(key: string, step: string): Promise<void>;
   undoEdit(key: string, generation: number): Promise<void>;
@@ -861,6 +862,32 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
           if (selected === id) selected = children[0].id;
         });
         applyEdit(tab, { ...tab.descriptor, stack }, { ...tab.tags, layers }, selected, false);
+      },
+      deleteLayer: (key, id) => {
+        const tab = writable(key);
+        const layer = locate(tab, id);
+        if (layer.locked || layer.inheritedLock) throw canvasError("canvas_invalid_layer", id);
+        const position = tab.layers.indexOf(layer);
+        const doomed = new Set<string>([id]);
+        for (let index = position + 1; index < tab.layers.length && tab.layers[index].depth > layer.depth; index++) {
+          const child = tab.layers[index];
+          if (child.locked || child.inheritedLock) throw canvasError("canvas_invalid_layer", id);
+          doomed.add(child.id);
+        }
+        const remaining = tab.layers.filter((other) => !doomed.has(other.id));
+        if (remaining.length === 0) throw canvasError("canvas_invalid_layer", id);
+        let selected = tab.activeLayerId;
+        if (selected === null || doomed.has(selected)) {
+          const sibling = tab.layers.slice(position + 1).find((other) => !doomed.has(other.id) && other.depth === layer.depth)
+            ?? tab.layers.slice(0, position).reverse().find((other) => !doomed.has(other.id) && other.depth === layer.depth)
+            ?? remaining[0];
+          selected = sibling ? sibling.id : null;
+        }
+        const [stack, layers] = changeSiblings(tab.descriptor, tab.tags, id, (nodes, entries, at) => {
+          nodes.splice(at, 1);
+          entries.splice(at, 1);
+        });
+        applyEdit(tab, { ...tab.descriptor, stack }, { ...tab.tags, layers }, selected, true);
       },
       flush: async (key, retry = false) => {
         for (;;) {

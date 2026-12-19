@@ -67,6 +67,7 @@ export function runMenuItem(item: MenuItemId, work: string, gallery?: WorkSummar
       }
       break;
     }
+    case "copy": void feed.copyWork(work); break;
     case "download": feed.saveWorks([work]); break;
     case "remove": feed.removeWorks([work]); break;
     case "promptOnly": {

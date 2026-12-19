@@ -3,7 +3,7 @@ import { useCreate } from "./createStore";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  ArchiveX, Brush, Check, Star, Undo2, Columns2, Download, Ellipsis, Expand, FilePlus, Hash, ImagePlus, LayoutTemplate, Maximize2, Quote, Ruler, Search, Shuffle, SlidersHorizontal,
+  ArchiveX, Brush, Check, Copy, Star, Undo2, Columns2, Download, Ellipsis, Expand, FilePlus, Hash, ImagePlus, LayoutTemplate, Maximize2, Quote, Ruler, Search, Shuffle, SlidersHorizontal,
   TextCursorInput, Trash2, ZoomIn, Scan, type LucideIcon,
 } from "lucide-react";
 import { isPaletteOpen } from "../../lib/keyStore";
@@ -18,7 +18,7 @@ import { useMenu } from "./useMenu";
 
 const ICONS: Record<MenuItemId, LucideIcon> = {
   editor: Brush, newProject: FilePlus, upscale: Maximize2, extend: Expand, reference: ImagePlus, zones: Scan, control: SlidersHorizontal, template: LayoutTemplate,
-  similar: Shuffle, prompt: TextCursorInput, promptOnly: Quote, seed: Hash, size: Ruler, compare: Columns2, gallery: Search, open: ZoomIn, download: Download, remove: Trash2,
+  similar: Shuffle, prompt: TextCursorInput, promptOnly: Quote, seed: Hash, size: Ruler, compare: Columns2, gallery: Search, open: ZoomIn, copy: Copy, download: Download, remove: Trash2,
 };
 
 const TOOLBAR = new Set<MenuItemId>(["upscale", "extend", "reference", "zones", "compare", "open", "download"]);

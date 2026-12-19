@@ -14,6 +14,7 @@ import { useProjects } from "../projects/projectStore";
 import Compare, { type CompareOption } from "./Compare";
 import Details from "./Details";
 import ViewerControl, { type ControlSource } from "./ViewerControl";
+import WorkCopy from "./WorkCopy";
 import WorkDownload from "./WorkDownload";
 import { nextSlideId, SLIDE_INTERVAL_MS } from "./slideshow";
 import { useWork } from "./useWork";
@@ -642,6 +643,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           {(steps?.replayUpscale || announcement) && <p className={announcement ? "lx-say" : "sr-only"} role="status">{announcement}</p>}
           {<div className="lx-toolbar">
             {!item.remote && <LocalEscapeScope.Provider value={root}>
+              <WorkCopy key={`copy-${item.id}`} id={item.id} />
               <WorkDownload key={item.id} id={item.id} task={item.group} />
             </LocalEscapeScope.Provider>}
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomOut"), "viewer-zoom-out")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>

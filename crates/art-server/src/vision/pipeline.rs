@@ -31,20 +31,36 @@ pub(crate) struct Depth {
 
 impl Vision {
     pub(crate) fn select(&self, library: &Library, id: &str, points: &[Point], area: Option<BoxPrompt>) -> Result<Selection, VisionError> {
+        self.select_image(library, SourceRef::Work(id), points, area)
+    }
+
+    pub(crate) fn select_input(&self, library: &Library, input: &str, points: &[Point], area: Option<BoxPrompt>) -> Result<Selection, VisionError> {
+        self.select_image(library, SourceRef::Input(input), points, area)
+    }
+
+    fn select_image(&self, library: &Library, origin: SourceRef, points: &[Point], area: Option<BoxPrompt>) -> Result<Selection, VisionError> {
         if points.len() > MAX_POINTS || area.is_none() && !points.iter().any(|point| point.label == PointLabel::Positive) {
             return Err(VisionError::invalid("points / box"));
         }
         let backend = self.backend(self.status.capabilities.points)?;
-        let source = Source::read(library, id)?;
+        let source = origin.read(library)?;
         validate_geometry(source.size(), points, area)?;
         let embedding = self.encode(backend, &source)?;
         store_masks(library, source.size(), backend.select(&embedding, points, area)?, false)
     }
 
     pub(crate) fn text(&self, library: &Library, id: &str, text: &str) -> Result<Selection, VisionError> {
+        self.text_image(library, SourceRef::Work(id), text)
+    }
+
+    pub(crate) fn text_input(&self, library: &Library, input: &str, text: &str) -> Result<Selection, VisionError> {
+        self.text_image(library, SourceRef::Input(input), text)
+    }
+
+    fn text_image(&self, library: &Library, origin: SourceRef, text: &str) -> Result<Selection, VisionError> {
         let text = validate_text(text)?;
-        let backend = self.backend(self.status.capabilities.text)?;
-        let source = Source::read(library, id)?;
+        let backend = self.text_backend()?;
+        let source = origin.read(library)?;
         let embedding = self.encode(backend, &source)?;
         store_masks(library, source.size(), backend.text(&embedding, text)?, false)
     }
@@ -64,7 +80,7 @@ impl Vision {
 
     pub(crate) fn cutout(&self, library: &Library, id: &str, text: &str) -> Result<Work, VisionError> {
         let text = validate_text(text)?;
-        let backend = self.backend(self.status.capabilities.text)?;
+        let backend = self.text_backend()?;
         let original = library.get(id)?.work;
         let mut rgba = read_image(library, id)?.into_rgba8();
         let source = Source::from_rgba(&rgba);
@@ -134,9 +150,23 @@ impl Vision {
             if embedding.source_size != source.size() {
                 return Err(VisionError::failed("encoding source geometry"));
             }
-            validate_grid(embedding.width, embedding.height, &embedding.values)?;
+            validate_embedding(embedding.width, embedding.height, &embedding.values)?;
             Ok(embedding)
         })
+    }
+}
+
+enum SourceRef<'a> {
+    Work(&'a str),
+    Input(&'a str),
+}
+
+impl SourceRef<'_> {
+    fn read(&self, library: &Library) -> Result<Source, VisionError> {
+        match self {
+            Self::Work(id) => Source::read(library, id),
+            Self::Input(id) => Source::read_input(library, id),
+        }
     }
 }
 
@@ -147,14 +177,21 @@ struct Source {
 
 impl Source {
     fn read(library: &Library, id: &str) -> Result<Self, VisionError> {
-        let image = read_image(library, id)?;
-        let source = if image.color().has_alpha() {
+        Ok(Self::from_image(read_image(library, id)?))
+    }
+
+    fn read_input(library: &Library, id: &str) -> Result<Self, VisionError> {
+        let path = library.input(id)?;
+        Ok(Self::from_image(decode_picture(&path)?))
+    }
+
+    fn from_image(image: DynamicImage) -> Self {
+        if image.color().has_alpha() {
             Self::from_rgba(&image.into_rgba8())
         } else {
             let rgb = image.into_rgb8();
             Self::from_rgb_data(rgb.width(), rgb.height(), rgb.into_raw())
-        };
-        Ok(source)
+        }
     }
 
     fn from_rgba(rgba: &RgbaImage) -> Self {
@@ -180,10 +217,16 @@ impl Source {
 
 fn read_image(library: &Library, id: &str) -> Result<DynamicImage, VisionError> {
     let path = library.image(id)?;
-    if matches!(path.extension().and_then(|s|s.to_str()),Some("jph"|"jxl")){
-        let (w,h)=crate::library::dimensions(&path).map_err(|_|VisionError::failed("source_work"))?;
-        if pixel_count(w,h).is_none(){return Err(VisionError::invalid("source_work (4096 × 4096 max)"))}
-        return crate::library::open_picture(path).map_err(|_|VisionError::failed("source_work"))
+    decode_picture(&path)
+}
+
+fn decode_picture(path: &Path) -> Result<DynamicImage, VisionError> {
+    if matches!(path.extension().and_then(|s| s.to_str()), Some("jph" | "jxl")) {
+        let (width, height) = crate::library::dimensions(path).map_err(|_| VisionError::failed("source_work"))?;
+        if pixel_count(width, height).is_none() {
+            return Err(VisionError::invalid("source_work (4096 × 4096 max)"));
+        }
+        return crate::library::open_picture(path).map_err(|_| VisionError::failed("source_work"));
     }
     let reader = ImageReader::open(path).map_err(|_| VisionError::failed("source_work"))?;
     let decoder = reader.into_decoder().map_err(|_| VisionError::failed("source_work"))?;
@@ -220,6 +263,14 @@ fn validate_text(text: &str) -> Result<&str, VisionError> {
         return Err(VisionError::invalid(t!("vision-text-nul")));
     }
     Ok(text)
+}
+
+fn validate_embedding(width: u32, height: u32, values: &[f32]) -> Result<(), VisionError> {
+    let expected = usize::try_from(width).ok().and_then(|width| usize::try_from(height).ok().and_then(|height| width.checked_mul(height)));
+    if width == 0 || height == 0 || expected != Some(values.len()) || values.iter().any(|value| !value.is_finite()) {
+        return Err(VisionError::failed("output grid"));
+    }
+    Ok(())
 }
 
 fn validate_grid(width: u32, height: u32, values: &[f32]) -> Result<(), VisionError> {

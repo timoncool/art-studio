@@ -1,7 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Brush, Lasso, Move, Scissors, SquareDashed, Type } from "lucide-react";
+import { Brush, Lasso, Move, PaintBucket, Scissors, SquareDashed, Type } from "lucide-react";
 import {
   Canvas, FabricImage, IText, PencilBrush, Polygon, Rect,
   type FabricObject, type ModifiedEvent, type TPointerEventInfo,
@@ -15,7 +15,7 @@ import { useCanvas, type CanvasTab } from "../canvasStore";
 import type { BrushSettings, CanvasBounds, CanvasSelection, LayerPatch, LayerPlacement, NewCanvasLayer } from "../canvasTypes";
 import type { PixelSample, SurfaceApi } from "../CanvasSurface";
 import { lassoSelection, rectSelection, brushRange, brushValue } from "../tools/toolsInput";
-import { cutoutPng } from "../cutout/cutoutPixels";
+import { carveLayerPng, cutoutPng } from "../cutout/cutoutPixels";
 import "./fabric.css";
 
 export type FabricSurfaceHost = {
@@ -51,6 +51,8 @@ const TOOLS = [
   { id: "lasso", Icon: Lasso },
   { id: "text", Icon: Type },
 ] as const;
+
+const CUTTABLE = new Set(["raster", "edit", "stroke", "region"]);
 
 function cssPoint(viewport: HTMLElement, clientX: number, clientY: number) {
   const rect = viewport.getBoundingClientRect();
@@ -267,7 +269,7 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     }
   }
 
-  async function runCutout() {
+  async function runCutout(mode: "cut" | "fill") {
     if (busyRef.current) return;
     const live = latest.current.tab;
     const selection = live.selection;
@@ -278,10 +280,19 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
       const composite = await latest.current.host.compositePixels();
       if (latest.current.tab.selection !== selection) return;
       const bounds = selection.bounds;
-      const png = await cutoutPng(composite, selection.mask, bounds, { width: live.doc.width, height: live.doc.height });
+      const doc = { width: live.doc.width, height: live.doc.height };
+      const png = await cutoutPng(composite, selection.mask, bounds, doc);
       const id = await latest.current.host.addLayer({
         name: t("canvas.cutout.layerName"), kind: "raster", png, x: bounds.x, y: bounds.y,
       });
+      const fill = mode === "fill" ? latest.current.tab.settings.background : null;
+      for (const layer of live.doc.layers) {
+        if (!layer.visible || layer.opacity <= 0 || layer.locked || !CUTTABLE.has(layer.kind)) continue;
+        const source = await latest.current.host.layerPixels(layer.id);
+        const carved = await carveLayerPng(source, selection.mask, doc, { x: layer.x, y: layer.y }, fill);
+        if (carved) await latest.current.host.patchLayer(layer.id, { png: carved });
+      }
+      if (latest.current.tab.selection !== selection) return;
       latest.current.host.setSelection(null);
       latest.current.host.setTool("move");
       const canvas = canvasRef.current;
@@ -562,11 +573,24 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
             <input type="color" aria-label={t("canvas.brush.foreground")} value={tab.settings.foreground}
               onChange={(event) => host.setBrush({ foreground: event.currentTarget.value })} />
           </label>
+          <label className="cv-fabric-field">{t("canvas.brush.background")}
+            <input type="color" aria-label={t("canvas.brush.background")} value={tab.settings.background}
+              onChange={(event) => host.setBrush({ background: event.currentTarget.value })} />
+          </label>
         </>
       )}
-      <button type="button" className="cr-chip cr-small" disabled={!tab.selection} onClick={() => void runCutout()}>
+      <button type="button" className="cr-chip cr-small" disabled={!tab.selection} onClick={() => void runCutout("cut")}>
         <Scissors size={14} aria-hidden />{t("canvas.cutout.action")}
       </button>
+      <button type="button" className="cr-chip cr-small" disabled={!tab.selection} onClick={() => void runCutout("fill")}>
+        <PaintBucket size={14} aria-hidden />{t("canvas.cutout.fillAction")}
+      </button>
+      {tab.selection && tab.tool !== "brush" && (
+        <label className="cv-fabric-field">{t("canvas.brush.background")}
+          <input type="color" aria-label={t("canvas.brush.background")} value={tab.settings.background}
+            onChange={(event) => host.setBrush({ background: event.currentTarget.value })} />
+        </label>
+      )}
     </div>
   );
 

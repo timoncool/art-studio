@@ -132,15 +132,21 @@
   inset: 0;
   mask-size: 100% 100%;
   mask-repeat: no-repeat;
-  background: repeating-linear-gradient(135deg, var(--color-text) 0 4px, var(--color-overlay) 4px 8px);
-  background-size: 11.314px 11.314px;
-  filter: drop-shadow(0 0 1px var(--color-overlay));
-  animation: region-march 0.8s linear infinite;
+  -webkit-mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
 }
-.region-ghost .region-ants {
-  opacity: 0.65;
+.region-fill {
+  background: color-mix(in oklab, var(--color-accent) 42%, transparent);
+}
+.region-edge {
   background: var(--color-accent);
-  animation: none;
+  filter: drop-shadow(0 0 2px color-mix(in oklab, var(--color-accent) 70%, transparent));
+}
+.region-ghost .region-fill {
+  opacity: 0.5;
+}
+.region-ghost .region-edge {
+  opacity: 0.75;
 }
 
 .region-outline-error {

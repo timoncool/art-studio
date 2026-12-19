@@ -243,6 +243,31 @@ export async function outline(size: Size, mask: Blob): Promise<Blob> {
   return png(ctx);
 }
 
+export async function maskLayers(size: Size, mask: Blob): Promise<{ fill: Blob; edge: Blob }> {
+  const cover = coverage(await pixels(mask, size));
+  const { width, height } = size;
+  const fillCtx = surface(size);
+  const edgeCtx = surface(size);
+  const fill = fillCtx.createImageData(width, height);
+  const edge = edgeCtx.createImageData(width, height);
+  for (let i = 0; i < cover.length; i++) {
+    if (cover[i] === 0) continue;
+    fill.data[4 * i + 3] = 255;
+    const x = i % width;
+    const away = (dx: number, dy: number) => {
+      const nx = x + dx, ny = Math.floor(i / width) + dy;
+      return nx >= 0 && nx < width && ny >= 0 && ny < height && cover[ny * width + nx] > 0;
+    };
+    if (!away(-1, 0) || !away(1, 0) || !away(0, -1) || !away(0, 1) || !away(-2, 0) || !away(2, 0) || !away(0, -2) || !away(0, 2)) {
+      edge.data[4 * i + 3] = 255;
+    }
+  }
+  fillCtx.putImageData(fill, 0, 0);
+  edgeCtx.putImageData(edge, 0, 0);
+  const [fillPng, edgePng] = await Promise.all([png(fillCtx), png(edgeCtx)]);
+  return { fill: fillPng, edge: edgePng };
+}
+
 export async function verifySource(host: Host, signal: AbortSignal): Promise<string> {
   const { doc } = host;
   if (!doc.sourceWork) throw new ApiError("source_missing", "");
