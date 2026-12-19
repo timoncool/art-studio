@@ -55,6 +55,30 @@ function SemanticReview({ metrics, disabled }: { metrics: boolean; disabled: boo
   </>;
 }
 
+function DetectorSettings() {
+  const { t } = useTranslation();
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const load = () => fetch("/detector/settings").then(r => r.json()).then(v => { setEnabled(v.enabled === true); setFailed(false); }).catch(() => setFailed(true));
+  useEffect(() => { void load(); }, []);
+  const toggle = async () => {
+    if (enabled === null || saving) return;
+    setSaving(true); setFailed(false);
+    try {
+      const r = await fetch("/detector/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: !enabled }) });
+      if (!r.ok) throw new Error("failed");
+      const next = await r.json();
+      setEnabled(next.enabled === true);
+    } catch { setFailed(true); } finally { setSaving(false); }
+  };
+  return <>
+    <SettingSwitch icon={ScanEye} label={t("detector.title")} hint={t("detector.hint")} on={enabled === true}
+      busy={saving} disabled={enabled === null || saving} onToggle={() => void toggle()} />
+    {failed && <p role="alert" className="px-3 text-xs">{t("create.prompt.retry")}</p>}
+  </>;
+}
+
 export default function PreviewSettings() {
   const { t } = useTranslation();
   const [settings, setSettings] = useState<EngineSettings>();
@@ -101,6 +125,7 @@ export default function PreviewSettings() {
       on={slot(selection,"image_metrics")==="on"} disabled={busy}
       onToggle={() => void change("image_metrics",slot(selection,"image_metrics")==="on" ? "off" : "on")} />}
     {choices.image_metrics && <SemanticReview metrics={slot(selection, "image_metrics") === "on"} disabled={busy} />}
+    <DetectorSettings />
     <fieldset className="max-w-2xl rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)]/40">
       <legend className="mx-2 px-1 text-[13px] font-medium">{t("prefs.preview.title")}</legend>
       <div className="flex flex-wrap gap-3 px-3 py-2">

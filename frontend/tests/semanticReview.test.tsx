@@ -20,8 +20,14 @@ it("updates only local semantic review, explains unavailable vision and keeps th
   });
   const selection = vi.spyOn(api, "setSelection");
   const status = (on: boolean) => Response.json({ config: { provider: "agent", semantic_review: on }, semantic_review_ready: false });
-  const fetch = vi.fn().mockResolvedValueOnce(status(false)).mockResolvedValueOnce(status(true))
-    .mockResolvedValueOnce(Response.json({ detail: "unavailable" }, { status: 400 }));
+  let statusCalls = 0;
+  let settingsCalls = 0;
+  const fetch = vi.fn((url: string) => {
+    if (url === "/detector/settings") return Promise.resolve(Response.json({ enabled: false }));
+    if (url === "/assistant/status") return Promise.resolve(status(statusCalls++ === 0 ? false : true));
+    if (url === "/assistant/settings") return Promise.resolve(settingsCalls++ === 0 ? status(true) : Response.json({ detail: "unavailable" }, { status: 400 }));
+    return Promise.resolve(Response.json({}));
+  });
   vi.stubGlobal("fetch", fetch);
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -31,7 +37,7 @@ it("updates only local semantic review, explains unavailable vision and keeps th
     expect(fetch.mock.calls[0][0]).toBe("/assistant/status");
     expect(semantic.getAttribute("aria-checked")).toBe("false");
     await act(async () => semantic.click());
-    expect(fetch.mock.calls[1]).toEqual(["/assistant/settings", expect.objectContaining({
+    expect(fetch.mock.calls.find(call => call[0] === "/assistant/settings")).toEqual(["/assistant/settings", expect.objectContaining({
       method: "PUT", body: JSON.stringify({ semantic_review: true }),
     })]);
     expect(semantic.getAttribute("aria-checked")).toBe("true");
@@ -41,7 +47,7 @@ it("updates only local semantic review, explains unavailable vision and keeps th
     await act(async () => semantic.click());
     expect(host.querySelector("[role=alert]")?.textContent).toContain(i18n.t("semanticReview.error"));
     expect(semantic.getAttribute("aria-checked")).toBe("true");
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(4);
   } finally {
     act(() => root.unmount());
     host.remove();

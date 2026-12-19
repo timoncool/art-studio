@@ -4486,6 +4486,7 @@
     "safe": "Sûr",
     "sensitive": "Sensible",
     "mature": "Adulte",
-    "explicit": "Explicite"
+    "explicit": "Explicite",
+    "hint": "Détection automatique des nouvelles images : classement, étiquettes, catégories et vecteur dans la bibliothèque. Elle s'exécute en arrière-plan après la génération."
   }
 }

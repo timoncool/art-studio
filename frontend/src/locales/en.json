@@ -4448,6 +4448,7 @@
     "safe": "Safe",
     "sensitive": "Sensitive",
     "mature": "Mature",
-    "explicit": "Explicit"
+    "explicit": "Explicit",
+    "hint": "Automatic detection of new pictures: rating, tags, categories and vector in the library. It runs in the background after generation and does not delay it."
   }
 }
