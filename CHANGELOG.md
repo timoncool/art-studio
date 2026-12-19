@@ -21,6 +21,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Quick gallery.** Keep the collapse control on the same row as the title in narrow and detached panels.
+
 - **Reference cards.** Keep crop sizes together and let reference roles and actions fit narrow settings panels.
 
 - **Local SDCPP builds.** Recognize the VAE cancellation fix in e018b8b without losing joint batches or access to compatible Ideogram recipes.

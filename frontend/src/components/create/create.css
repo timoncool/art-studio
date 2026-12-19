@@ -913,6 +913,16 @@
 }
 .cr-screen .cr-pin { width:100%; gap:14px; padding:16px; }
 .cr-strip .cr-sh { flex-wrap:wrap; height:auto; gap:2px; }
+.cr-screen.tasks-open .cr-strip:has(.cr-gallery) .cr-sh { container-type: inline-size; flex-wrap: nowrap; }
+.cr-strip:has(.cr-gallery) .cr-sh .cr-kick { min-width: 0; overflow: hidden; white-space: nowrap; }
+@container (width < 232px) {
+  .cr-screen.tasks-open .cr-strip .cr-sh .cr-icon { width: 30px; }
+  .cr-strip .cr-sh .cr-kick { letter-spacing: .06em; gap: 4px; }
+}
+@container (width < 192px) {
+  .cr-strip .cr-sh .cr-kick { letter-spacing: normal; font-size: 10px; }
+  .cr-strip .cr-sh .cr-kick::before { display: none; }
+}
 .cr-gallery { display:flex; flex-direction:column; gap:8px; min-height:0; }
 .cr-density { display:flex; align-items:center; gap:12px; padding:0 6px; font-size:12px; }
 .cr-density input { flex:1; min-width:0; accent-color:var(--color-accent); }
