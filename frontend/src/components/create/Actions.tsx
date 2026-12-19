@@ -27,8 +27,8 @@ const RESULT_STEPS = [
 type ResultStep = (typeof RESULT_STEPS)[number]["step"];
 
 function resultStepRefusal(step: ResultStep, model: ModelCard | undefined, loadError: string | null, slots: Slot[], models: ModelCard[]): Words | null {
-  if (step === "zones") return zonesAvailable(models) ? null : { key: "zones.modelMissing" };
   if (loadError !== null) return { key: "create.unavailable.other" };
+  if (step === "zones") return zonesAvailable(models) ? null : { key: "zones.modelMissing" };
   if (!model) return { key: "create.launch.problem.noModel" };
   if (isNotInstalled(model)) return { key: "create.launch.problem.notInstalled", values: { name: model.name } };
   if (model.unavailable) return { key: unavailableKey(model.unavailable.code) };

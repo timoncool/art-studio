@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import { codedText } from "../../../lib/errorText";
 import { projectsApi, type HistoryItem } from "../../../lib/projectsApi";
 import { currentProjectId } from "../../projects/current";
+import { captionToText, structuredCaption } from "./zones";
 import Popover from "./Popover";
 
 type Scope = "project" | "all";
@@ -79,14 +80,18 @@ export default function HistoryPanel({ anchor, onClose, onUse }: { anchor: RefOb
       )}
       {items && items.length > 0 && (
         <ul className="pf-history-list">
-          {items.map((item) => (
-            <li key={`${item.at}:${item.prompt}`}>
-              <button type="button" onClick={() => { onUse(item.prompt); onClose(); }}>
-                <span>{item.prompt}</span>
-                <small className="mono">{when(item.at)}</small>
-              </button>
-            </li>
-          ))}
+          {items.map((item) => {
+            const structured = structuredCaption(item.prompt);
+            const shown = structured ? captionToText(structured) || item.prompt : item.prompt;
+            return (
+              <li key={`${item.at}:${item.prompt}`}>
+                <button type="button" onClick={() => { onUse(item.prompt); onClose(); }}>
+                  <span>{shown}</span>
+                  <small className="mono">{when(item.at)}</small>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
       <p className="pf-history-keys">{t("create.history.keys", { kept })}</p>

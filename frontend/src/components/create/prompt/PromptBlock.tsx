@@ -22,6 +22,9 @@ import GuidePanel from "./GuidePanel";
 import HistoryPanel from "./HistoryPanel";
 import Popover from "./Popover";
 import Zones from "./IdeogramZones";
+import StructuredPrompt from "./StructuredPrompt";
+import { captionToText, cleanCaption, structuredCaption } from "./zones";
+import { isIdeogramFamily, useZonesTrigger } from "./zonesStore";
 import PromptField, { PromptBudget } from "./PromptField";
 import { usePromptUi } from "./promptUi";
 import { usePromptHistory } from "../../projects/historyStore";
@@ -115,6 +118,8 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
     end: number;
     direction: HTMLTextAreaElement["selectionDirection"];
   } | null>(null);
+  const structured = model && isIdeogramFamily(model.family) ? structuredCaption(value) : null;
+  const structuredActive = structured !== null;
   useLayoutEffect(() => {
     const field = boxRef.current;
     if (!field) return;
@@ -129,18 +134,37 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
       }
       onFieldChange?.(null);
     };
-  }, [boxRef, mode, onFieldChange]);
+  }, [boxRef, mode, onFieldChange, structuredActive]);
   useLayoutEffect(() => () => {
     diceRevision.current += 1;
   }, [value, modelId, mode, boxRef]);
-
   const changePrompt = (text: string) => {
     diceRevision.current += 1;
     onChange(text);
   };
-  const replaceAll = (text: string) => replace(boxRef.current, text, { show: true, undoable: true });
-  const fromCard = (text: string) => void replace(boxRef.current, text, { show: false, undoable: false });
-  const back = () => takeBack(boxRef.current);
+  const replaceAll = (text: string) => {
+    const box = boxRef.current;
+    if (box?.isConnected) return replace(box, text, { show: true, undoable: true });
+    const before = useCreate.getState().prompt;
+    changePrompt(text);
+    const ui = usePromptUi.getState();
+    ui.setEditRefused(false);
+    if (before.trim() !== "" && before !== text) ui.offerUndo(before);
+    return true;
+  };
+  const fromCard = (text: string) => {
+    const box = boxRef.current;
+    if (box?.isConnected) void replace(box, text, { show: false, undoable: false });
+    else changePrompt(text);
+  };
+  const back = () => {
+    const box = boxRef.current;
+    if (box?.isConnected) { takeBack(box); return; }
+    const { undo, dropUndo } = usePromptUi.getState();
+    if (!undo) return;
+    changePrompt(undo.text);
+    dropUndo();
+  };
   const clear = () => {
     setDiceError(null);
     replaceAll("");
@@ -150,7 +174,7 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
     const revision = ++diceRevision.current;
     setDiceError(null);
     const examples = EXAMPLES.map((id) => t(`create.examples.${id}`));
-    const current = () => boxRef.current?.value ?? "";
+    const current = () => boxRef.current?.value ?? useCreate.getState().prompt;
     const words = (problem: unknown) => (problem instanceof EmptyPromptError ? t("create.prompt.diceEmpty") : problem instanceof Error ? problem.message : String(problem));
     try {
       const rolled = await rollWithBundled(serviceSource(art.randomPrompts, i18n.language.split("-")[0], current), bundledSource(examples, current));
@@ -206,12 +230,16 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
 
   const runAiAction = async (kind: "improve" | "describe", imageDataUrl?: string) => {
     if (aiBusy) return;
-    if (kind !== "describe" && !value.trim()) return;
+    const source = kind === "describe" ? value : structured ? (structured.high_level_description?.trim() || captionToText(structured)) : value;
+    if (kind !== "describe" && !source.trim()) return;
     setAiError(null);
     setAiBusy(kind);
     try {
-      const res = await assistantApi.action({ action: kind, text: value, image_data_url: imageDataUrl });
-      if (res.text.trim()) replaceAll(res.text.trim());
+      const res = await assistantApi.action({ action: kind, text: source, image_data_url: imageDataUrl });
+      if (res.text.trim()) {
+        if (kind === "improve" && structured) replaceAll(JSON.stringify(cleanCaption({ ...structured, high_level_description: res.text.trim() })));
+        else replaceAll(res.text.trim());
+      }
     } catch (err) {
       setAiError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -230,7 +258,7 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   if (mode) return <PromptField boxRef={boxRef} value={value} onChange={changePrompt} placeholder={placeholder} wildcards={wildcards.names} />;
   const tools = (
       <div className="pf-bar">
-        {(model?.family === "ideogram4" || model?.family === "ideogram4-6") &&
+        {model && isIdeogramFamily(model.family) &&
           <Zones model={model} value={value} apply={replaceAll} />}
         {toolSlot ? (
           <Tip text={t(view === "text" ? "create.prompt.viewFrame" : "create.prompt.viewText")}>
@@ -328,8 +356,18 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
           <button type="button" className="cr-icon" aria-label={t("create.prompt.dice")} onClick={() => void roll()}><Dices size={16} /></button>
         </Tip>
       </div>
-      {view === "frame" && <FrameCard value={value} onChange={fromCard} />}
-      <PromptField boxRef={boxRef} value={value} onChange={changePrompt} placeholder={placeholder} wildcards={wildcards.names} fault={fault?.field === "prompt" ? fault : null} />
+      {view === "frame" && !structured && <FrameCard value={value} onChange={fromCard} />}
+      {structured && model ? (
+        <StructuredPrompt
+          model={model}
+          caption={structured}
+          onChange={changePrompt}
+          onPlain={() => replaceAll(captionToText(structured))}
+          onEdit={(index) => useZonesTrigger.getState().requestOpen(index)}
+        />
+      ) : (
+        <PromptField boxRef={boxRef} value={value} onChange={changePrompt} placeholder={placeholder} wildcards={wildcards.names} fault={fault?.field === "prompt" ? fault : null} />
+      )}
       {model && <PromptBudget model={model} value={value} />}
       {fault && <FaultNote fault={fault} action={{ label: t(syntaxFix(fault.field).words.key), run: syntaxFix(fault.field).run }} />}
       {failure && <FaultNote fault={failure} what={t("prompts.problem.unchecked", { detail: failure.detail })} why={t("prompts.fix.other")} action={{ label: t("prompts.fix.recheck"), run: () => useVariants.getState().retry() }} />}

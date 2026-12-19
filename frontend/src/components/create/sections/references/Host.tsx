@@ -98,8 +98,8 @@ export default function ReferencesHost({ field, model }: { field: HTMLTextAreaEl
   ]);
 
   useEffect(() => {
-    const composer = field?.closest(".cr-composer");
-    if (!field || !composer) return;
+    const composer = field?.closest(".cr-composer") ?? document.querySelector(".cr-composer");
+    if (!composer) return;
     let pending: AbortController | undefined;
     const onOver = (event: Event) => {
       const data = (event as DragEvent).dataTransfer;

@@ -1,4 +1,5 @@
 import type { ProjectGroup, ProjectSummary } from "../../lib/projectsApi";
+import { captionToText, structuredCaption } from "../create/prompt/zones";
 
 export const GROUPS: ProjectGroup[] = ["pinned", "today", "week", "earlier"];
 
@@ -95,7 +96,9 @@ const NAME_MAX = 60;
 
 /** The name of a project started from a prompt: its first words, cut at a word within the limit; empty for an empty prompt, and the service then numbers the project. */
 export function nameFromPrompt(prompt: string): string {
-  const text = prompt.replace(/\s+/g, " ").trim();
+  const structured = structuredCaption(prompt);
+  const readable = structured ? captionToText(structured) : prompt;
+  const text = readable.replace(/\s+/g, " ").trim();
   if (text.length <= NAME_MAX) return text;
   const cut = text.slice(0, NAME_MAX);
   const space = cut.lastIndexOf(" ");

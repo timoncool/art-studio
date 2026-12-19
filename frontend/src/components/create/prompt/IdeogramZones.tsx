@@ -9,7 +9,7 @@ import { useSize } from "../form/hooks";
 import { accepts } from "../form/size";
 import { nearestAspect, type Slot } from "../sections/references/logic";
 import { addStoredInput, addWork, replaceStoredInput, replaceWork, urlOf, useReferences } from "../sections/references/store";
-import { adjust, draw, parseCaption, point, validBox, type Box, type Caption, type ElementSpec, type Handle, type Point } from "./zones";
+import { adjust, cleanCaption, draw, emptyCaption, parseCaption, point, validBox, type Box, type Caption, type ElementSpec, type Handle, type Point, type StyleDescription } from "./zones";
 import { useZonesTrigger, type ZonesWork } from "./zonesStore";
 import "./zones.css";
 
@@ -23,17 +23,41 @@ const place = ([top, left, bottom, right]: Box): CSSProperties => ({
   top: `${top / 10}%`, left: `${left / 10}%`, height: `${(bottom - top) / 10}%`, width: `${(right - left) / 10}%`,
 });
 
+function OptionalField({ label, value, placeholder, multiline, onChange, onRemove }: {
+  label: string; value: string; placeholder?: string; multiline?: boolean; onChange: (value: string) => void; onRemove: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="iz-field iz-opt">
+      <span>{label}</span>
+      <div className="iz-opt-row">
+        {multiline
+          ? <textarea rows={1} value={value} placeholder={placeholder} aria-label={label} onChange={(event) => onChange(event.target.value)} />
+          : <input value={value} placeholder={placeholder} aria-label={label} onChange={(event) => onChange(event.target.value)} />}
+        <button type="button" className="cr-icon cr-small-icon" aria-label={t("zones.removeField")} title={t("zones.removeField")} onClick={onRemove}><X size={14} /></button>
+      </div>
+    </div>
+  );
+}
+
 export default function Zones({ model, value, apply }: { model: ModelCard; value: string; apply: (text: string) => void }) {
   const { t } = useTranslation();
   const ask = useZonesTrigger((state) => state.ask);
   const done = useZonesTrigger((state) => state.done);
-  const [session, setSession] = useState<{ id: number; initial: string; work: ZonesWork | null } | null>(null);
+  const openAsk = useZonesTrigger((state) => state.open);
+  const doneOpen = useZonesTrigger((state) => state.doneOpen);
+  const [session, setSession] = useState<{ id: number; initial: string; work: ZonesWork | null; focus?: number } | null>(null);
   const serial = useRef(0);
   useEffect(() => {
     if (!ask) return;
     setSession({ id: ++serial.current, initial: useCreate.getState().prompt, work: ask.work });
     done(ask.id);
   }, [ask, done]);
+  useEffect(() => {
+    if (!openAsk) return;
+    setSession({ id: ++serial.current, initial: useCreate.getState().prompt, work: null, focus: openAsk.focus });
+    doneOpen(openAsk.id);
+  }, [openAsk, doneOpen]);
   const open = () => setSession({ id: ++serial.current, initial: value, work: null });
   const finish = (text?: string) => {
     setSession(null);
@@ -45,14 +69,14 @@ export default function Zones({ model, value, apply }: { model: ModelCard; value
         <Scan size={16} />{t("zones.short")}
       </button>
       {session && createPortal(
-        <Editor key={session.id} model={model} initial={session.initial} initialWork={session.work} finish={finish} />,
+        <Editor key={session.id} model={model} initial={session.initial} initialWork={session.work} initialSelected={session.focus} finish={finish} />,
         document.body,
       )}
     </>
   );
 }
 
-function Editor({ model, initial, initialWork, finish }: { model: ModelCard; initial: string; initialWork: ZonesWork | null; finish: (text?: string) => void }) {
+function Editor({ model, initial, initialWork, initialSelected, finish }: { model: ModelCard; initial: string; initialWork: ZonesWork | null; initialSelected?: number; finish: (text?: string) => void }) {
   const { t } = useTranslation();
   const modal = useRef<HTMLDialogElement>(null);
   const board = useRef<HTMLDivElement>(null);
@@ -61,7 +85,7 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
   const finished = useRef(false);
   const [original] = useState(() => parseCaption(initial));
   const [caption, setCaption] = useState<Caption | null>(original);
-  const [selected, setSelected] = useState(-1);
+  const [selected, setSelected] = useState(initialSelected ?? -1);
   const [ghost, setGhost] = useState<Box>();
   const [exact, setExact] = useState(false);
   const [sceneOpen, setSceneOpen] = useState(false);
@@ -74,6 +98,9 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
   const [galleryState, setGalleryState] = useState<"loading" | "ready" | "failed">("ready");
   const [galleryDetail, setGalleryDetail] = useState("");
   const [galleryAsk, setGalleryAsk] = useState(0);
+  const [galleryNext, setGalleryNext] = useState<number | null>(null);
+  const [galleryMore, setGalleryMore] = useState(false);
+  const [galleryMoreError, setGalleryMoreError] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
   const pop = useRef<HTMLDivElement>(null);
   const popBox = useRef<Box | null>(null);
@@ -83,7 +110,7 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
     if (initialWork) return { source: { work: initialWork.id }, width: initialWork.width, height: initialWork.height };
     if (model.caps.references <= 0) return null;
     const slot = useReferences.getState().slots.find((one) => one.enabled);
-    return slot ? { source: slot.source, width: slot.width, height: slot.height } : null;
+    return slot && slot.width > 0 && slot.height > 0 ? { source: slot.source, width: slot.width, height: slot.height } : null;
   });
 
   useLayoutEffect(() => {
@@ -110,7 +137,7 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
   };
 
   const reset = () => {
-    setCaption({ high_level_description: "", compositional_deconstruction: { background: "", elements: [] } });
+    setCaption(emptyCaption());
     setError(null);
   };
 
@@ -131,7 +158,12 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
   const removeAt = (index: number) => {
     const next = elements.filter((_, at) => at !== index);
     update({ elements: next });
-    setSelected((now) => Math.min(now > index ? now - 1 : now, Math.max(0, next.length - 1)));
+    const at = Math.min(index, Math.max(0, next.length - 1));
+    setSelected(next.length ? at : -1);
+    requestAnimationFrame(() => {
+      const nodes = board.current?.querySelectorAll<HTMLElement>(".iz-box");
+      if (nodes && nodes.length > 0) nodes[Math.min(index, nodes.length - 1)]?.focus();
+    });
   };
 
   useEffect(() => {
@@ -186,11 +218,42 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
   }, [placePop]);
 
   const fitForm = (size: { width: number; height: number }) => {
+    if (size.width <= 0 || size.height <= 0) return;
     useCreate.getState().setForm({
       aspect: nearestAspect(size.width / size.height),
       exactSize: accepts(model.size, size) ? size : null,
     });
   };
+
+  const sourceKey = (source: PictureRef) => source.work ?? source.input ?? "";
+  const activeReference = refSlots.find((slot) => slot.enabled);
+  const sameReference = !!activeReference && !!photo && sourceKey(activeReference.source) === sourceKey(photo.source);
+  const referenceNumber = activeReference ? refSlots.indexOf(activeReference) + 1 : refSlots.length + 1;
+
+  const style = caption?.style_description;
+  const setStyle = (patch: Partial<StyleDescription>) => {
+    if (!caption) return;
+    setCaption({ ...caption, style_description: { ...(caption.style_description ?? {}), ...patch } });
+  };
+  const removeStyle = (key: keyof StyleDescription) => {
+    if (!caption) return;
+    const next = { ...(caption.style_description ?? {}) };
+    delete next[key];
+    if (Object.keys(next).length === 0) {
+      const { style_description: _removed, ...rest } = caption;
+      void _removed;
+      setCaption(rest as Caption);
+    } else setCaption({ ...caption, style_description: next });
+  };
+  const optional = [
+    { id: "aesthetics", label: t("zones.optAesthetics"), present: style?.aesthetics !== undefined, add: () => setStyle({ aesthetics: "" }) },
+    { id: "lighting", label: t("zones.optLighting"), present: style?.lighting !== undefined, add: () => setStyle({ lighting: "" }) },
+    { id: "photo", label: t("zones.optPhoto"), present: style?.photo !== undefined, add: () => setStyle({ photo: "" }) },
+    { id: "medium", label: t("zones.optMedium"), present: style?.medium !== undefined, add: () => setStyle({ medium: "" }) },
+    { id: "palette", label: t("zones.optPalette"), present: style?.color_palette !== undefined, add: () => setStyle({ color_palette: ["#FFFFFF"] }) },
+    { id: "canvas", label: t("zones.optCanvas"), present: layout?.canvas !== undefined, add: () => update({ canvas: "" }) },
+    { id: "layout", label: t("zones.optLayout"), present: layout?.layout !== undefined, add: () => update({ layout: "" }) },
+  ];
 
   const attachReference = async (currentPhoto: Photo): Promise<Slot | null> => {
     const project = currentProjectVersion();
@@ -228,6 +291,8 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
   const openGallery = () => {
     setError(null);
     setWorks(null);
+    setGalleryNext(null);
+    setGalleryMoreError(null);
     setGalleryState("loading");
     setGallery(true);
   };
@@ -237,9 +302,13 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
     let alive = true;
     const timer = window.setTimeout(() => {
       setGalleryState("loading");
+      setWorks(null);
+      setGalleryNext(null);
+      setGalleryMoreError(null);
       art.works({ limit: 48, q: query.trim() || undefined }).then((page) => {
         if (!alive) return;
         setWorks(page.works);
+        setGalleryNext(typeof page.next === "number" ? page.next : null);
         setGalleryState("ready");
       }).catch((problem) => {
         if (!alive) return;
@@ -252,6 +321,24 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
       window.clearTimeout(timer);
     };
   }, [gallery, query, galleryAsk]);
+
+  const loadMore = async () => {
+    if (galleryNext === null || galleryMore) return;
+    setGalleryMore(true);
+    setGalleryMoreError(null);
+    try {
+      const page = await art.works({ limit: 48, q: query.trim() || undefined, before: galleryNext });
+      setWorks((old) => {
+        const seen = new Set((old ?? []).map((work) => work.id));
+        return [...(old ?? []), ...page.works.filter((work) => !seen.has(work.id))];
+      });
+      setGalleryNext(typeof page.next === "number" ? page.next : null);
+    } catch (problem) {
+      setGalleryMoreError(problem instanceof Error ? problem.message : String(problem));
+    } finally {
+      setGalleryMore(false);
+    }
+  };
 
   const position = (event: ReactPointerEvent): Point => point(board.current!.getBoundingClientRect(), event.clientX, event.clientY);
   const start = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -325,10 +412,17 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
     return true;
   };
 
+  const captionText = () => {
+    if (!caption) return initial;
+    const built = cleanCaption(caption);
+    const source = original ? cleanCaption(original) : null;
+    return JSON.stringify(built) === JSON.stringify(source) ? initial : JSON.stringify(built);
+  };
+
   const applyCaption = async () => {
     if (!caption || missing !== -1 || busy) return;
     if (!photo) {
-      close(JSON.stringify(caption) === JSON.stringify(original) ? initial : JSON.stringify(caption));
+      close(captionText());
       return;
     }
     setError(null);
@@ -338,9 +432,13 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
       const key = (source: PictureRef) => source.work ?? source.input ?? "";
       if (model.caps.references > 0 && !useReferences.getState().slots.some((slot) => slot.enabled && key(slot.source) === key(photo.source))) {
         const slot = await attachReference(photo);
-        if (!slot) throw new Error(t("zones.refFailed"));
+        if (!slot) {
+          setError(t("zones.refFailed"));
+          setBusy(null);
+          return;
+        }
       }
-      close(JSON.stringify(caption) === JSON.stringify(original) ? initial : JSON.stringify(caption));
+      close(captionText());
     } catch (problem) {
       setError(t("zones.uploadFailed", { detail: problem instanceof Error ? problem.message : String(problem) }));
       setBusy(null);
@@ -370,6 +468,7 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
       onKeyDownCapture={(event) => {
         if (event.key !== "Escape") return;
         const target = event.target as HTMLElement;
+        if (target.closest(".iz-coords input")) return;
         if (target.closest(".iz-pop input, .iz-pop textarea, .iz-scene input, .iz-scene textarea")) {
           event.preventDefault();
           event.stopPropagation();
@@ -382,6 +481,7 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
         else close();
       }}
     >
+      <p id="iz-help" className="iz-sr">{t("zones.help")}</p>
       <header className="iz-head">
         <div className="iz-title">
           <Scan size={18} />
@@ -418,6 +518,9 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
       {photo && model.caps.references <= 0 && (
         <p className="iz-warn" role="note"><Info size={15} /><span>{t("zones.underlayOnly", { name: model.name })}</span></p>
       )}
+      {photo && model.caps.references > 0 && activeReference && !sameReference && (
+        <p className="iz-warn" role="note"><Info size={15} /><span>{t("zones.replaceRef", { n: referenceNumber })}</span></p>
+      )}
       {sceneOpen && caption && !gallery && (
         <div className="iz-scene" role="group" aria-label={t("zones.sceneButton")}>
           <label className="iz-field">
@@ -437,6 +540,35 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
               onChange={(event) => update({ background: event.target.value })}
             />
           </label>
+          {optional.some((item) => !item.present) && (
+            <div className="iz-opt-add">
+              <span>{t("zones.addField")}</span>
+              {optional.filter((item) => !item.present).map((item) => (
+                <button key={item.id} type="button" className="cr-chip cr-small" onClick={item.add}>
+                  <Plus size={13} />{item.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {optional.some((item) => item.present) && (
+            <div className="iz-opt-grid">
+              {style?.aesthetics !== undefined && <OptionalField label={t("zones.optAesthetics")} value={style.aesthetics ?? ""} onChange={(value) => setStyle({ aesthetics: value })} onRemove={() => removeStyle("aesthetics")} />}
+              {style?.lighting !== undefined && <OptionalField label={t("zones.optLighting")} value={style.lighting ?? ""} onChange={(value) => setStyle({ lighting: value })} onRemove={() => removeStyle("lighting")} />}
+              {style?.photo !== undefined && <OptionalField label={t("zones.optPhoto")} value={style.photo ?? ""} onChange={(value) => setStyle({ photo: value })} onRemove={() => removeStyle("photo")} />}
+              {style?.medium !== undefined && <OptionalField label={t("zones.optMedium")} value={style.medium ?? ""} onChange={(value) => setStyle({ medium: value })} onRemove={() => removeStyle("medium")} />}
+              {style?.color_palette !== undefined && (
+                <OptionalField
+                  label={t("zones.optPalette")}
+                  value={style.color_palette.join(", ")}
+                  placeholder={t("zones.paletteHint")}
+                  onChange={(value) => setStyle({ color_palette: value.split(",").map((color) => color.trim()).filter(Boolean) })}
+                  onRemove={() => removeStyle("color_palette")}
+                />
+              )}
+              {layout?.canvas !== undefined && <OptionalField label={t("zones.optCanvas")} value={layout.canvas ?? ""} onChange={(value) => update({ canvas: value })} onRemove={() => update({ canvas: undefined })} multiline />}
+              {layout?.layout !== undefined && <OptionalField label={t("zones.optLayout")} value={layout.layout ?? ""} onChange={(value) => update({ layout: value })} onRemove={() => update({ layout: undefined })} multiline />}
+            </div>
+          )}
         </div>
       )}
 
@@ -466,20 +598,36 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
               )}
               {galleryState === "ready" && !works?.length && <div className="iz-state">{t("zones.galleryEmpty")}</div>}
               {galleryState === "ready" && !!works?.length && (
-                <div className="iz-gallery-grid">
-                  {works.map((work) => (
-                    <button
-                      key={work.id}
-                      type="button"
-                      className="iz-work"
-                      title={work.prompt}
-                      onClick={() => { setGallery(false); chooseWork({ id: work.id, width: work.width, height: work.height }); }}
-                    >
-                      <img src={art.thumbUrl(work.id, 320)} alt="" loading="lazy" draggable={false} />
-                      <span className="mono">{work.width}×{work.height}</span>
-                    </button>
-                  ))}
-                </div>
+                <>
+                  <div className="iz-gallery-grid">
+                    {works.map((work) => (
+                      <button
+                        key={work.id}
+                        type="button"
+                        className="iz-work"
+                        title={work.prompt}
+                        aria-label={work.prompt ? `${work.prompt} — ${work.width}×${work.height}` : `${work.width}×${work.height}`}
+                        onClick={() => { setGallery(false); chooseWork({ id: work.id, width: work.width, height: work.height }); }}
+                      >
+                        <img src={art.thumbUrl(work.id, 320)} alt="" loading="lazy" draggable={false} />
+                        <span className="mono">{work.width}×{work.height}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {galleryMoreError && (
+                    <p className="iz-alert" role="alert">
+                      <span>{t("zones.galleryFailed", { detail: galleryMoreError })}</span>
+                      <button type="button" className="cr-chip cr-small" onClick={() => void loadMore()}>{t("zones.retry")}</button>
+                    </p>
+                  )}
+                  {galleryNext !== null && (
+                    <div className="iz-gallery-more">
+                      <button type="button" className="cr-chip cr-small" disabled={galleryMore} onClick={() => void loadMore()}>
+                        {galleryMore && <Loader2 size={14} className="animate-spin" />}{t("zones.galleryMore")}
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -497,8 +645,9 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
               ref={board}
               className="iz-board"
               style={{ aspectRatio: ratio, width: `min(100cqw, ${ratio * 100}cqh)` }}
-              role="application"
+              role="group"
               aria-label={t("zones.board")}
+              aria-describedby="iz-help"
               onPointerDown={start}
               onPointerMove={(event) => move(event)}
               onPointerUp={(event) => move(event, true)}
@@ -507,7 +656,11 @@ function Editor({ model, initial, initialWork, finish }: { model: ModelCard; ini
             >
               {photoUrl && <img className="iz-photo" src={photoUrl} alt="" draggable={false} />}
               <span className="iz-grid" aria-hidden="true" />
-              {photo && model.caps.references > 0 && <span className="iz-refpill"><ImagePlus size={13} />{t("zones.attachRef")}</span>}
+              {photo && model.caps.references > 0 && (!activeReference || sameReference) && (
+                <span className="iz-refpill">
+                  <ImagePlus size={13} />{sameReference ? t("zones.attachedRef", { n: referenceNumber }) : t("zones.attachRef", { n: referenceNumber })}
+                </span>
+              )}
               {elements.map((element, index) => element.bbox && (
                 <div
                   key={index}

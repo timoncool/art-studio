@@ -24,16 +24,23 @@ export type ZonesWork = { id: string; width: number; height: number };
 
 type TriggerState = {
   ask: { id: number; work: ZonesWork } | null;
+  open: { id: number; focus?: number } | null;
   request: (work: ZonesWork) => void;
   done: (id: number) => void;
+  requestOpen: (focus?: number) => void;
+  doneOpen: (id: number) => void;
 };
 
 let serial = 0;
+let openSerial = 0;
 
 export const useZonesTrigger = create<TriggerState>((set) => ({
   ask: null,
+  open: null,
   request: (work) => set({ ask: { id: ++serial, work } }),
   done: (id) => set((state) => (state.ask?.id === id ? { ask: null } : state)),
+  requestOpen: (focus) => set({ open: { id: ++openSerial, focus } }),
+  doneOpen: (id) => set((state) => (state.open?.id === id ? { open: null } : state)),
 }));
 
 /** Opens the zone editor on a finished work: switches to an installed Ideogram model and seeds the form with the work. */
@@ -57,6 +64,11 @@ export async function openZonesForWork(workId: string): Promise<void> {
     prompt: work.prompt,
     aspect: nearestAspect(size.width / size.height),
     exactSize: accepts(model.size, size) ? size : null,
+    mode: null,
+    modePrompt: "",
+    viewing: null,
+    start: null,
+    gallerySource: null,
   }, true);
   useZonesTrigger.getState().request({ id: work.id, width: size.width, height: size.height });
 }

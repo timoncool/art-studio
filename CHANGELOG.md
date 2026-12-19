@@ -7,7 +7,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
-- **Ideogram zones.** Draw, move and resize regions on a photo or an existing work, write a separate prompt or lettering for each and reopen the layout from the prompt on 4.0 and 4.6. On 4.6 the photo is attached as a reference; on 4.0 it stays a tracing underlay.
+- **Ideogram zones.** Draw, move and resize regions on a photo or an existing work, write a separate prompt or lettering for each and reopen the layout from the prompt on 4.0 and 4.6. On 4.6 the photo is attached as a reference; on 4.0 it stays a tracing underlay. The prompt stays a readable scene description with a zones list, optional style fields and a Configure action instead of raw JSON, and can be converted back to plain text.
 
 - **Generation recovery.** Finish the current image, stop immediately, or reset only the isolated SDCPP runtime if native code stops responding. The window and unrelated queued work stay open.
 - **Creation workspace.** A quick gallery, adjustable panels, stable model covers and inline quality presets keep controls close to the artwork.

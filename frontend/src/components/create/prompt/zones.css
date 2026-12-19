@@ -33,8 +33,16 @@ dialog.iz :focus-visible { outline: 2px solid var(--color-accent); outline-offse
 .iz-alert span, .iz-warn span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .iz-alert .cr-icon { flex: none; width: 24px; height: 24px; }
 
-.iz-scene { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--color-border); background: var(--color-surface); }
+.iz-scene { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--color-border); background: var(--color-surface); max-height: min(44dvh, 360px); overflow-y: auto; }
 .iz-scene .iz-field textarea { min-height: 44px; }
+.iz-opt-add, .iz-opt-grid { grid-column: 1 / -1; }
+.iz-opt-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--color-muted); font-size: 12px; }
+.iz-opt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.iz-opt-row { display: flex; align-items: flex-start; gap: 4px; }
+.iz-opt-row input, .iz-opt-row textarea { flex: 1; min-width: 0; }
+.iz-opt textarea { min-height: 36px; }
+.iz-opt-row .cr-icon { flex: none; width: 28px; height: 28px; margin-top: 2px; }
+.iz-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 .iz-main { flex: 1 1 auto; min-height: 0; display: flex; background: var(--color-bg); overflow: clip; }
 .iz-stage { flex: 1; min-width: 0; min-height: 0; display: grid; place-items: center; padding: 22px; container-type: size; overflow: clip; }
@@ -48,7 +56,7 @@ dialog.iz :focus-visible { outline: 2px solid var(--color-accent); outline-offse
   box-shadow: var(--hero-shadow);
   cursor: crosshair;
 }
-.iz-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; border-radius: 6px; pointer-events: none; }
+.iz-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: 6px; pointer-events: none; }
 .iz-grid {
   position: absolute; inset: 0; border-radius: 6px; pointer-events: none;
   background-image: linear-gradient(to right, var(--color-hairline) 1px, transparent 1px), linear-gradient(to bottom, var(--color-hairline) 1px, transparent 1px);
@@ -140,6 +148,7 @@ dialog.iz .iz-search input:focus-visible { outline: none; }
 .iz-work img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .iz-work span { position: absolute; right: 6px; bottom: 6px; padding: 2px 5px; border-radius: 5px; background: var(--color-overlay); color: var(--color-muted); font-size: 10.5px; }
 .iz-work:hover, .iz-work:focus-visible { border-color: var(--color-accent); }
+.iz-gallery-more { display: flex; justify-content: center; padding-top: 14px; }
 
 .iz-invalid { margin: auto; max-width: 460px; padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; }
 .iz-invalid p { margin: 0; line-height: 1.5; }
