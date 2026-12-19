@@ -485,3 +485,5 @@ upscale-zone-invalid = As configurações de detecção ou de zona são inválid
 upscale-zone-review = Uma zona não passou nas verificações. Nenhum resultado editado foi salvo: { $detail }.
 upscale-catalogue-invalid = Não foi possível ler a resposta do catálogo OpenModelDB: { $detail }.
 upscale-catalogue-unsupported = Este serviço não pode instalar este modelo do catálogo: { $detail }.
+families-role-detector = Detector de biblioteca
+families-purpose-detector = Detecção de imagens para a biblioteca: classificações, etiquetas, categorias e vetores

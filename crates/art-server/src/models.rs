@@ -155,7 +155,7 @@ fn engine_role(role: PartRole) -> Role {
         PartRole::Vae => Role::Vae,
         PartRole::PreviewDecoder => Role::PreviewDecoder,
         PartRole::Lora => Role::Lora,
-        PartRole::Projector | PartRole::Connector | PartRole::Tokenizer => Role::Other,
+        PartRole::Projector | PartRole::Connector | PartRole::Tokenizer | PartRole::Detector => Role::Other,
     }
 }
 
@@ -348,6 +348,7 @@ fn part_role_label(role: PartRole) -> String {
         PartRole::Connector => t!("families-role-connector"),
         PartRole::Tokenizer => t!("families-role-tokenizer"),
         PartRole::Lora => t!("families-role-lora"),
+        PartRole::Detector => t!("families-role-detector"),
     }
 }
 

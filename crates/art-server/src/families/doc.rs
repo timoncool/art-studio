@@ -48,6 +48,7 @@ pub(crate) enum PartRole {
     Connector,
     Tokenizer,
     Lora,
+    Detector,
 }
 
 /// An earlier revision of a file: what an installed copy is recognised as outdated by.

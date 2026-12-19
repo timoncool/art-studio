@@ -14,11 +14,15 @@ pub(crate) fn role(role: PartRole) -> String {
         PartRole::Connector => t!("families-role-connector"),
         PartRole::Tokenizer => t!("families-role-tokenizer"),
         PartRole::Lora => t!("families-role-lora"),
+        PartRole::Detector => t!("families-role-detector"),
     }
 }
 
 /// What a download of the catalogue is for: its role and the models that use it.
 pub(crate) fn purpose(part: PartRole, models: &[&str]) -> String {
+    if part == PartRole::Detector {
+        return t!("families-purpose-detector");
+    }
     t!("families-purpose", role = role(part), models = models.join(", "))
 }
 

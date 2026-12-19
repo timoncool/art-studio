@@ -8,7 +8,7 @@ const signed = fileURLToPath(new URL('../docs/components/1/components.json', imp
 const id = /^[a-z0-9._-]{1,96}$/;
 const revision = /^[a-f0-9]{7,40}$/i;
 const sha256 = /^[a-f0-9]{64}$/;
-const roles = ['diffusion', 'uncond_diffusion', 'text_encoder', 'projector', 'vae', 'preview_decoder', 'connector', 'tokenizer', 'lora'];
+const roles = ['diffusion', 'uncond_diffusion', 'text_encoder', 'projector', 'vae', 'preview_decoder', 'connector', 'tokenizer', 'lora', 'detector'];
 
 function requireValue(condition, message) {
     if (!condition) throw new Error(message);
@@ -357,7 +357,7 @@ function validateCatalogue(catalogue) {
         requireValue(matches(file.id, id) && string(file.name) && roles.includes(file.role), `File ${file.id}: invalid id, name or role`);
         unique(ids, file.id, 'file id');
         optionalFields(file, { quant: nullable(string) }, file.id);
-        download(file, file.id, destinations, addresses, /^models\/(?:image|lora|vae|upscaler|embedding|aux)\/.+\.(?:gguf|safetensors|onnx|json)$/);
+        download(file, file.id, destinations, addresses, /^models\/(?:image|lora|vae|upscaler|embedding|aux|detector|presets)\/.+\.(?:gguf|safetensors|onnx|json)$/);
         if (Object.hasOwn(file, 'replaces')) {
             for (const earlier of list(file.replaces, `${file.id}.replaces`)) content(object(earlier, 'replaced file'), file.id);
         }

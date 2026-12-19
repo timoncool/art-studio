@@ -488,3 +488,5 @@ upscale-zone-invalid = Недопустимые настройки распоз�
 upscale-zone-review = Одна из зон не прошла проверку. Изменённое изображение не сохранено: { $detail }.
 upscale-catalogue-invalid = Не удалось прочитать ответ каталога OpenModelDB: { $detail }.
 upscale-catalogue-unsupported = Сервис не поддерживает установку этой модели из каталога: { $detail }.
+families-role-detector = Детектор библиотеки
+families-purpose-detector = Детекция картинок для библиотеки: рейтинги, теги, категории и векторы
