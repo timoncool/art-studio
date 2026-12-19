@@ -93,15 +93,16 @@ export default function Picker({ quick, inline = false }: { quick: boolean; inli
   // Clear the previous model's refusal at the switch, not after rendering:
   // an option activated in this same turn can already have a new refusal.
   useEffect(() => {
+    const invalidate = () => { request.current++; };
     const stop = useCreate.subscribe((state, before) => {
       if (state.modelId === before.modelId && state.models === before.models) return;
       const next = state.models.find(card => card.id === state.modelId);
       const prior = before.models.find(card => card.id === before.modelId);
       if (next?.id === prior?.id && next?.family === prior?.family && next?.caps.lora === prior?.caps.lora) return;
-      request.current++;
+      invalidate();
       setSaid(null);
     });
-    return () => { stop(); request.current++; };
+    return () => { stop(); invalidate(); };
   }, []);
   const browse = async () => {
     if (!model?.caps.lora) return;

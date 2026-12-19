@@ -60,6 +60,15 @@ export type Launch = {
   go: (options?: { ahead?: boolean }) => void;
 };
 
+/** Ordinary and canvas submissions share one sequence, advanced only by a launch event. */
+function useLaunchAttempt() {
+  const attempt = useRef(0);
+  return () => {
+    const ticket = ++attempt.current;
+    return () => ticket === attempt.current;
+  };
+}
+
 /** The main button's state: what it is called now, what stops it, and the press itself. */
 export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = false }: {
   model: ModelCard | undefined; task: TaskView | null; busy: boolean; focusPrompt: () => void; shake: () => void; canvas?: boolean;
@@ -88,7 +97,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
   const context = canvasContext(!mode && !upscaleRestore && !start && !gridOn && !allVariants ? tab : undefined, model, prompt);
   useSections((s) => s.revision + s.shown);
   const [listOpen, setListOpen] = useState(false);
-  const attempt = useRef(0);
+  const beginAttempt = useLaunchAttempt();
   const [receipt, setReceipt] = useState<Launch["receipt"]>(null);
   useEffect(() => {
     if (!receipt) return;
@@ -98,12 +107,12 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
 
   async function send(options?: { ahead?: boolean }) {
     const before = useCreate.getState();
-    const ticket = ++attempt.current;
+    const isLatest = beginAttempt();
     const grid = !before.mode && useGrid.getState().on;
     setReceipt(null);
     try {
       // press() can report a handled action even when the POST was refused.
-      if (!(await press(options)) || ticket !== attempt.current) return;
+      if (!(await press(options)) || !isLatest()) return;
       const after = useCreate.getState();
       if (after.submitError !== null || after.submitting) return;
       const task = after.tasks[0];
@@ -174,7 +183,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
         const maxStrength = decision.kind === "refine" ? selectedModel.caps.max_refine_strength ?? 1 : 1;
         askToNotify();
         useCreate.setState({ submitting: true, submitError: null });
-        const ticket = ++attempt.current;
+        const isLatest = beginAttempt();
         let accepted = false;
         void launchCanvasContext(tab, selectedModel, {
           model: selectedModel.id, prompt: words, strength: Math.min(state.strength / 100, maxStrength),
@@ -186,7 +195,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
         }).catch((error: unknown) => {
           // A late watch error belongs to the previous job, not a later POST.
           if (accepted) {
-            if (ticket !== attempt.current || useCreate.getState().submitting) {
+            if (!isLatest() || useCreate.getState().submitting) {
               useStore.getState().pushActivity(regionError(error), "error");
             } else {
               setReceipt(null);

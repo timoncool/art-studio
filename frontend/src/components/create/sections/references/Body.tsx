@@ -1,6 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, Copy, Crop, ImagePlus, AtSign, Ratio, X } from "lucide-react";
+import { useSections } from "../../sections";
+import { sectionEnabled } from "../../form/sectionSwitches";
 import { useSize } from "../../form/hooks";
 import { accepts } from "../../form/size";
 import SketchReference from "./SketchReference";
@@ -180,7 +182,8 @@ export default function Body({ model }: { model: ModelCard | undefined }) {
   const [over, setOver] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const why = addVerdict(model, slots);
-  const on = slots.filter((slot) => slot.enabled).length;
+  const active = useSections((state) => sectionEnabled(state.switches, "references", model));
+  const on = active ? slots.filter((slot) => slot.enabled).length : 0;
   return (
     <div
       className={`cr-refs${over ? " over" : ""}`}

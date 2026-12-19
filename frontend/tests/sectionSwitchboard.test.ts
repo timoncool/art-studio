@@ -95,6 +95,15 @@ describe("section rows", () => {
     ] });
     toggleSection("references", model);
     expect(contributed(recipe, model).references).toBeUndefined();
+    render();
+    const refs = fold(en.create.layer.references);
+    if (refs.getAttribute("aria-expanded") !== "true") act(() => refs.click());
+    const count = (on: number) => i18n.t("create.refs.limit.line", { on, limit: 2 });
+    expect(mount.textContent).toContain(count(0));
+    act(() => toggle(en.create.layer.references)!.click());
+    expect(mount.textContent).toContain(count(2));
+    act(() => toggle(en.create.layer.references)!.click());
+    expect(mount.textContent).toContain(count(0));
     render(required);
     expect(toggle(en.create.layer.references)).toBeNull();
     expect(toggle(en.create.layer.parts)).toBeNull();

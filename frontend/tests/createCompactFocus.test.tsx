@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CreateScreen from "../src/components/create/CreateScreen";
-import { thumbLayout } from "../src/components/create/Stage";
+import { thumbLayout } from "../src/components/create/thumbLayout";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
 import { useFeed } from "../src/components/create/feedStore";
 import { useGrids } from "../src/components/create/grid/gridsStore";

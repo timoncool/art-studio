@@ -192,7 +192,17 @@ export default function Strip({
   const chosen = new Set(selection.cells);
   const floatLabel = t(float.floating ? "frame.panel.dock" : "frame.panel.detach");
   const zoom = pageZoom();
-  const floatWidth = (float.floating && strip.current?.offsetWidth) || (density === "compact" ? 288 : 304);
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  useLayoutEffect(() => {
+    const panel = strip.current;
+    if (!float.floating || !tasksOpen || !panel) return;
+    const measure = () => setMeasuredWidth(panel.offsetWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel, { box: "border-box" });
+    return () => observer.disconnect();
+  }, [float.floating, tasksOpen]);
+  const floatWidth = measuredWidth || (density === "compact" ? 288 : 304);
   const left = Math.max(4, Math.min(float.pos.x, window.innerWidth / zoom - floatWidth - 4));
   const top = Math.max(4, Math.min(float.pos.y, window.innerHeight / zoom - 184));
 
