@@ -4,6 +4,7 @@ members = [
     "crates/art-media",
     "crates/art-engine-api",
     "crates/art-engine-cloud",
+    "crates/art-engine-detector",
     "crates/art-engine-mock",
     "crates/art-engine-sdcpp",
     "crates/art-engine-testkit",

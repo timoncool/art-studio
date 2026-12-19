@@ -1,0 +1,14 @@
+[package]
+name = "art-engine-detector"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "In-process image detection engine for Art Studio: MobileCLIP2-S2 vision vector and Freepik NSFW levels, no moderation decisions"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+fast_image_resize = "6"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "tracing", "api-31"] }
+dub-core = { git = "https://github.com/timoncool/dub-studio", rev = "e7fa4cc914e621869400a0975776b0aec0e94112", features = ["ort"] }

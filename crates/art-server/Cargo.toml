@@ -10,6 +10,7 @@ rmp-serde = "1.3"
 art-media = { path = "../art-media" }
 art-engine-api = { path = "../art-engine-api" }
 art-engine-cloud = { path = "../art-engine-cloud" }
+art-engine-detector = { path = "../art-engine-detector" }
 art-engine-mock = { path = "../art-engine-mock" }
 art-engine-sdcpp = { path = "../art-engine-sdcpp" }
 art-trainer = { path = "../art-trainer" }

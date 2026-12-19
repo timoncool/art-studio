@@ -1,0 +1,290 @@
+//! Detector engine: image detection for Art Studio's library and general use.
+//! It returns signals only (vector, NSFW levels, and in later passes labels and boxes);
+//! it never makes moderation decisions.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use ort::session::Session;
+use ort::value::Tensor;
+use serde::Serialize;
+
+mod labels;
+mod presets;
+pub use labels::{CategoryScore, Labels, LevelSignals, Signals, TagHit};
+pub use presets::{Checks, Limits, Preset};
+
+const S2_SIZE: u32 = 256;
+const FREEPIK_SIZE: u32 = 448;
+const NUDENET_SIZE: u32 = 640;
+const NUDENET_SCORE: f32 = 0.2;
+const NMS_SCORE: f32 = 0.25;
+const NMS_IOU: f32 = 0.45;
+const NUDENET_CLASSES: [&str; 18] = [
+    "FEMALE_GENITALIA_COVERED", "FACE_FEMALE", "BUTTOCKS_EXPOSED", "FEMALE_BREAST_EXPOSED",
+    "FEMALE_GENITALIA_EXPOSED", "MALE_BREAST_EXPOSED", "ANUS_EXPOSED", "FEET_EXPOSED", "BELLY_COVERED",
+    "FEET_COVERED", "ARMPITS_COVERED", "ARMPITS_EXPOSED", "FACE_MALE", "BELLY_EXPOSED",
+    "MALE_GENITALIA_EXPOSED", "ANUS_COVERED", "FEMALE_BREAST_COVERED", "BUTTOCKS_COVERED",
+];
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BoxHit {
+    pub label: String,
+    pub score: f32,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Debug)]
+pub enum DetectorError {
+    Unavailable(String),
+    Failed(String),
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct NsfwLevels {
+    pub safe: f32,
+    pub light: f32,
+    pub medium: f32,
+    pub explicit: f32,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Detection {
+    pub model_version: String,
+    pub labels_version: String,
+    pub dim: usize,
+    pub embedding: Vec<f32>,
+    pub nsfw: NsfwLevels,
+    pub signals: Signals,
+    pub categories: Vec<CategoryScore>,
+    pub tags: Vec<TagHit>,
+    pub boxes: Vec<BoxHit>,
+}
+
+pub struct Detector {
+    labels: Labels,
+    s2: Mutex<Session>,
+    freepik: Mutex<Session>,
+    nudenet: Option<Mutex<Session>>,
+}
+
+fn open_session(bytes: &[u8]) -> Result<Session, DetectorError> {
+    dub_core::runtime::ensure_ort_dylib();
+    let environment = dub_core::runtime::ort_env().map_err(|_| DetectorError::Failed("onnxruntime".into()))?;
+    Session::builder(&environment)
+        .map_err(|_| DetectorError::Failed("onnx session builder".into()))?
+        .with_no_environment_execution_providers()
+        .map_err(|_| DetectorError::Failed("onnx cpu options".into()))?
+        .with_execution_providers([ort::ep::CPU::default().build().error_on_failure()])
+        .map_err(|_| DetectorError::Failed("onnx cpu provider".into()))?
+        .commit_from_memory(bytes)
+        .map_err(|_| DetectorError::Failed("onnx graph".into()))
+}
+
+impl Detector {
+    /// Opens the models and labels from `dir`: `mobileclip2_s2_vision.onnx`,
+    /// `freepik_nsfw_int8.onnx`, `labels.json`.
+    pub fn open(dir: &Path) -> Result<Self, DetectorError> {
+        let text = std::fs::read_to_string(dir.join("labels.json"))
+            .map_err(|_| DetectorError::Unavailable("labels.json".into()))?;
+        let labels = Labels::parse(&text).map_err(|error| DetectorError::Failed(format!("labels.json: {error:?}")))?;
+        let s2_bytes = std::fs::read(dir.join("mobileclip2_s2_vision.onnx"))
+            .map_err(|_| DetectorError::Unavailable("mobileclip2_s2_vision.onnx".into()))?;
+        let freepik_bytes = std::fs::read(dir.join("freepik_nsfw_int8.onnx"))
+            .map_err(|_| DetectorError::Unavailable("freepik_nsfw_int8.onnx".into()))?;
+        let nudenet = match std::fs::read(dir.join("nudenet_640m.onnx")) {
+            Ok(bytes) => Some(Mutex::new(open_session(&bytes)?)),
+            Err(_) => None,
+        };
+        Ok(Self {
+            labels,
+            s2: Mutex::new(open_session(&s2_bytes)?),
+            freepik: Mutex::new(open_session(&freepik_bytes)?),
+            nudenet,
+        })
+    }
+
+    pub fn labels_version(&self) -> &str {
+        &self.labels.version
+    }
+
+    pub fn dim(&self) -> usize {
+        self.labels.dim
+    }
+
+    /// Detects a decoded RGB image (3 channels, tightly packed rows) with the library preset.
+    pub fn detect(&self, rgb: &[u8], width: u32, height: u32) -> Result<Detection, DetectorError> {
+        self.detect_with_preset(rgb, width, height, &Preset::builtin_library())
+    }
+
+    /// Runs the checks enabled by `preset` and applies its limits.
+    pub fn detect_with_preset(&self, rgb: &[u8], width: u32, height: u32, preset: &Preset) -> Result<Detection, DetectorError> {
+        let image = image::RgbImage::from_raw(width, height, rgb.to_vec())
+            .ok_or_else(|| DetectorError::Failed("image layout".into()))?;
+        let embedding = self.encode(&image)?;
+        let probs = if preset.checks.levels { self.freepik(&image)? } else { [0.0; 4] };
+        let signals = if preset.checks.signals { self.labels.signals(&embedding) } else {
+            Signals {
+                child: f32::NEG_INFINITY,
+                person_animal: f32::NEG_INFINITY,
+                zoo: f32::NEG_INFINITY,
+                levels: LevelSignals { nsfw: 0.0, nudity: 0.0, explicit: 0.0 },
+            }
+        };
+        let categories = if preset.checks.categories { self.labels.categories(&embedding) } else { Vec::new() };
+        let mut tags = if preset.checks.tags { self.labels.tags(&embedding, preset.site.as_deref()) } else { Vec::new() };
+        tags.truncate(preset.limits.max_tags);
+        let mut boxes = if preset.checks.boxes { self.boxes(&image)? } else { Vec::new() };
+        boxes.truncate(preset.limits.max_boxes);
+        Ok(Detection {
+            model_version: "2026.11.1".into(),
+            labels_version: self.labels.version.clone(),
+            dim: self.labels.dim,
+            embedding: if preset.checks.embedding { embedding } else { Vec::new() },
+            nsfw: NsfwLevels { safe: probs[0], light: probs[1], medium: probs[2], explicit: probs[3] },
+            signals,
+            categories,
+            tags,
+            boxes,
+        })
+    }
+
+    fn boxes(&self, image: &image::RgbImage) -> Result<Vec<BoxHit>, DetectorError> {
+        let Some(session) = &self.nudenet else { return Ok(Vec::new()); };
+        let (w, h) = image.dimensions();
+        let side = w.max(h);
+        let mut padded = image::RgbImage::new(side, side);
+        image::imageops::replace(&mut padded, image, 0, 0);
+        let rgb = resize_rgb(&padded, NUDENET_SIZE, fast_image_resize::ResizeAlg::Interpolation(fast_image_resize::FilterType::Bilinear))?;
+        let input = to_chw(&rgb, NUDENET_SIZE, 0.0, 1.0);
+        let tensor = Tensor::from_array(([1usize, 3, NUDENET_SIZE as usize, NUDENET_SIZE as usize], input))
+            .map_err(|_| DetectorError::Failed("nudenet input".into()))?;
+        let mut session = session.lock().map_err(|_| DetectorError::Failed("nudenet lock".into()))?;
+        let outputs = session.run(ort::inputs![tensor]).map_err(|_| DetectorError::Failed("nudenet inference".into()))?;
+        let (shape, values) = outputs[0].try_extract_tensor::<f32>().map_err(|_| DetectorError::Failed("nudenet output".into()))?;
+        let channels = *shape.get(1).ok_or_else(|| DetectorError::Failed("nudenet shape".into()))? as usize;
+        let rows = *shape.get(2).ok_or_else(|| DetectorError::Failed("nudenet shape".into()))? as usize;
+        if channels != NUDENET_CLASSES.len() + 4 {
+            return Err(DetectorError::Failed("nudenet channels".into()));
+        }
+        let scale = side as f32 / NUDENET_SIZE as f32;
+        let mut candidates: Vec<(usize, f32, [f32; 4])> = Vec::new();
+        for row in 0..rows {
+            let at = |c: usize| values[c * rows + row];
+            let (mut best, mut best_score) = (0usize, f32::NEG_INFINITY);
+            for class in 0..NUDENET_CLASSES.len() {
+                if at(4 + class) > best_score {
+                    best_score = at(4 + class);
+                    best = class;
+                }
+            }
+            if best_score < NUDENET_SCORE {
+                continue;
+            }
+            let (cw, ch) = (at(2) * scale, at(3) * scale);
+            let x = (at(0) * scale - cw / 2.0).clamp(0.0, w as f32);
+            let y = (at(1) * scale - ch / 2.0).clamp(0.0, h as f32);
+            candidates.push((best, best_score, [x, y, cw.min(w as f32 - x), ch.min(h as f32 - y)]));
+        }
+        Ok(nms(candidates).into_iter().filter(|c| c.1 >= NMS_SCORE).map(|(class, score, b)| BoxHit {
+            label: NUDENET_CLASSES[class].to_string(),
+            score,
+            x: b[0],
+            y: b[1],
+            w: b[2],
+            h: b[3],
+        }).collect())
+    }
+
+    fn encode(&self, image: &image::RgbImage) -> Result<Vec<f32>, DetectorError> {
+        let small = resize_bilinear(image, S2_SIZE)?;
+        let input = to_chw(&small, S2_SIZE, 0.0, 1.0);
+        let tensor = Tensor::from_array(([1usize, 3, S2_SIZE as usize, S2_SIZE as usize], input))
+            .map_err(|_| DetectorError::Failed("s2 input".into()))?;
+        let mut session = self.s2.lock().map_err(|_| DetectorError::Failed("s2 lock".into()))?;
+        let outputs = session.run(ort::inputs![tensor]).map_err(|_| DetectorError::Failed("s2 inference".into()))?;
+        let (_, values) = outputs[0]
+            .try_extract_tensor::<f32>()
+            .map_err(|_| DetectorError::Failed("s2 output".into()))?;
+        if values.len() != self.labels.dim || values.iter().any(|v| !v.is_finite()) {
+            return Err(DetectorError::Failed("s2 shape".into()));
+        }
+        let norm = values.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if norm <= 0.0 {
+            return Err(DetectorError::Failed("s2 norm".into()));
+        }
+        Ok(values.iter().map(|v| v / norm).collect())
+    }
+
+    fn freepik(&self, image: &image::RgbImage) -> Result<[f32; 4], DetectorError> {
+        let big = resize_bilinear(image, FREEPIK_SIZE)?;
+        let input = to_chw(&big, FREEPIK_SIZE, 0.5, 0.5);
+        let tensor = Tensor::from_array(([1usize, 3, FREEPIK_SIZE as usize, FREEPIK_SIZE as usize], input))
+            .map_err(|_| DetectorError::Failed("freepik input".into()))?;
+        let mut session = self.freepik.lock().map_err(|_| DetectorError::Failed("freepik lock".into()))?;
+        let outputs = session.run(ort::inputs![tensor]).map_err(|_| DetectorError::Failed("freepik inference".into()))?;
+        let (_, logits) = outputs[0]
+            .try_extract_tensor::<f32>()
+            .map_err(|_| DetectorError::Failed("freepik output".into()))?;
+        if logits.len() != 4 || logits.iter().any(|v| !v.is_finite()) {
+            return Err(DetectorError::Failed("freepik shape".into()));
+        }
+        let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        let exp: Vec<f32> = logits.iter().map(|v| (v - max).exp()).collect();
+        let sum: f32 = exp.iter().sum();
+        Ok([exp[0] / sum, exp[1] / sum, exp[2] / sum, exp[3] / sum])
+    }
+}
+
+/// Same bilinear resize as the package (PIL `Image.resize(size, BILINEAR)`).
+fn resize_bilinear(image: &image::RgbImage, size: u32) -> Result<Vec<u8>, DetectorError> {
+    resize_rgb(image, size, fast_image_resize::ResizeAlg::Convolution(fast_image_resize::FilterType::Bilinear))
+}
+
+fn resize_rgb(image: &image::RgbImage, size: u32, alg: fast_image_resize::ResizeAlg) -> Result<Vec<u8>, DetectorError> {
+    use fast_image_resize::{images::{Image as FirImage, ImageRef}, PixelType, ResizeOptions, Resizer};
+    let source = ImageRef::new(image.width(), image.height(), image.as_raw(), PixelType::U8x3)
+        .map_err(|_| DetectorError::Failed("resize source".into()))?;
+    let mut target = FirImage::new(size, size, PixelType::U8x3);
+    Resizer::new()
+        .resize(&source, &mut target, &ResizeOptions::new().resize_alg(alg))
+        .map_err(|_| DetectorError::Failed("resize".into()))?;
+    Ok(target.into_vec())
+}
+
+fn iou(a: &[f32; 4], b: &[f32; 4]) -> f32 {
+    let (x1, y1) = (a[0].max(b[0]), a[1].max(b[1]));
+    let (x2, y2) = ((a[0] + a[2]).min(b[0] + b[2]), (a[1] + a[3]).min(b[1] + b[3]));
+    let inter = (x2 - x1).max(0.0) * (y2 - y1).max(0.0);
+    let union = a[2] * a[3] + b[2] * b[3] - inter;
+    if union > 0.0 { inter / union } else { 0.0 }
+}
+
+fn nms(mut candidates: Vec<(usize, f32, [f32; 4])>) -> Vec<(usize, f32, [f32; 4])> {
+    candidates.retain(|c| c.1 >= NMS_SCORE);
+    candidates.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut kept = Vec::new();
+    for c in candidates {
+        if kept.iter().all(|k: &(usize, f32, [f32; 4])| iou(&k.2, &c.2) <= NMS_IOU) {
+            kept.push(c);
+        }
+    }
+    kept
+}
+
+/// HWC bytes to CHW floats: `(value / 255 - mean) / std`.
+fn to_chw(rgb: &[u8], size: u32, mean: f32, std: f32) -> Vec<f32> {
+    let pixels = (size * size) as usize;
+    let mut out = vec![0.0f32; pixels * 3];
+    let scale = 1.0 / 255.0 / std;
+    let offset = mean / std;
+    for (i, px) in rgb.chunks_exact(3).enumerate() {
+        for c in 0..3 {
+            out[c * pixels + i] = px[c] as f32 * scale - offset;
+        }
+    }
+    out
+}
