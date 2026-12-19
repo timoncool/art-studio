@@ -1634,6 +1634,7 @@
       },
       "menu": {
         "newProject": "用图片新建项目",
+        "editor": "编辑器",
         "template": "提示词模板",
         "promptOnly": "仅把提示词放入表单",
         "seed": "把种子放入表单",
@@ -4588,5 +4589,13 @@
     "saveLabels": "保存标签",
     "labelsSaved": "标签已保存",
     "labelsHint": "每个标签通过 MobileCLIP 文本描述与图片比较；约 0.08–0.15 的阈值通常能区分匹配项。"
+  }
+,
+  "editor": {
+    "title": "编辑器",
+    "back": "返回工作室",
+    "layerName": "图片",
+    "problem": "无法在编辑器中打开图片：{{detail}}",
+    "notReady": "编辑器未启动"
   }
 }

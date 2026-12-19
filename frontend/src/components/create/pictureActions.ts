@@ -8,6 +8,7 @@ import { referencesReady, useFeed } from "./feedStore";
 import { openZonesForWork, zonesAvailable } from "./prompt/zonesStore";
 import { useFeedSearch } from "./search/feedSearch";
 import { isFiltered } from "./search/worksQuery";
+import { useEditor } from "../editor/editorStore";
 
 let openRequest = 0;
 
@@ -45,6 +46,7 @@ export function runMenuItem(item: MenuItemId, work: string, gallery?: WorkSummar
   if (!available) return;
   const found = gallery ?? foundWork(work);
   switch (item) {
+    case "editor": useEditor.getState().open(work); break;
     case "upscale": void feed.showWork(work).then((task) => { if (task) create.setMode("upscale"); }); break;
     case "extend": void feed.showWork(work).then((task) => { if (task) create.setMode("extend"); }); break;
     case "gallery": showInLibrary(work); break;

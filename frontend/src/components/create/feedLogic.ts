@@ -190,7 +190,7 @@ export function marksToFlip(works: string[], marks: Record<string, Marks>, kind:
 
 export type MenuGroupId = "continue" | "use" | "repeat" | "other";
 export type MenuItemId =
-  | "newProject" | "upscale" | "extend" | "reference" | "zones" | "control" | "template" | "similar" | "prompt" | "promptOnly" | "seed" | "size"
+  | "editor" | "newProject" | "upscale" | "extend" | "reference" | "zones" | "control" | "template" | "similar" | "prompt" | "promptOnly" | "seed" | "size"
   | "compare" | "gallery" | "open" | "download" | "remove";
 export type MenuItem = { id: MenuItemId } & Availability;
 export type MenuGroup = { id: MenuGroupId; items: MenuItem[] };
@@ -203,6 +203,7 @@ export function menuFor(facts: { canUpscale: boolean; canExtend: boolean; refere
     {
       id: "continue",
       items: [
+        item("editor"),
         item("zones", zones),
         item("newProject", "create.feed.stage5"),
         item("upscale", facts.canUpscale ? null : "create.modelCant"), item("extend", facts.canExtend ? null : "create.modelCant"),

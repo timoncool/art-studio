@@ -69,6 +69,7 @@ export default function FeedCommands({ tasks, unit, order: feedOrder, found }: {
     ...branchesOf(tasks, prompt).slice(0, 8).map((text, index): Command => ({
       id: `create-feed-prompt-branch-${index}`, label: t("create.feed.promptBranch", { text }), group, run: () => useCreate.getState().set({ prompt: text }),
     })),
+    picture("editor", t("create.feed.menu.editor")),
     picture("similar", t("create.feed.step.similar")),
     picture("prompt", t("create.feed.menu.prompt")),
     picture("promptOnly", t("create.feed.menu.promptOnly")),

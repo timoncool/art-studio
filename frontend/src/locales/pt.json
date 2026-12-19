@@ -1652,6 +1652,7 @@
       },
       "menu": {
         "newProject": "Novo projeto a partir da imagem",
+        "editor": "Editar",
         "template": "Modelo de prompt",
         "promptOnly": "Só o prompt para o formulário",
         "seed": "Semente para o formulário",
@@ -4664,5 +4665,13 @@
     "saveLabels": "Salvar tags",
     "labelsSaved": "Tags salvas",
     "labelsHint": "Cada tag é comparada com a imagem por um texto MobileCLIP; 0,08–0,15 costuma separar as correspondências."
+  }
+,
+  "editor": {
+    "title": "Editor de imagem",
+    "back": "Voltar ao estúdio",
+    "layerName": "Imagem",
+    "problem": "Não foi possível abrir a imagem no editor: {{detail}}",
+    "notReady": "O editor não iniciou"
   }
 }

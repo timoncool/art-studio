@@ -32,6 +32,7 @@ import ServiceWatch from "./components/shell/ServiceWatch";
 import ShellNotices from "./components/shell/ShellNotices";
 import GettingStarted from "./components/shell/GettingStarted";
 import FirstRunCommands from "./components/shell/FirstRunCommands";
+import MiniPaintEditor from "./components/editor/MiniPaintEditor";
 import { Problem } from "./components/shell/Problem";
 import { listenForCanvasClose, liveCanvasStroke, type CanvasCloseBlock } from "./components/canvas/canvasCloseGuard";
 import { useCanvas } from "./components/canvas/canvasStore";
@@ -270,6 +271,7 @@ export default function App() {
         problem={{ text: t(closeMessage[closeBlock.reason]), code: closeBlock.code ?? null }}
         actions={[{ label: t("a11y.close"), run: () => setCloseBlock(null) }]} />}
       {(stage === "ready" || stage === "setup") && <ServiceWatch key={stage} />}
+      <MiniPaintEditor />
     </div>
   );
 }

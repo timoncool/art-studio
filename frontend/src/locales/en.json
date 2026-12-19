@@ -1643,6 +1643,7 @@
       },
       "menu": {
         "newProject": "New project from the picture",
+        "editor": "Editor",
         "template": "Prompt template",
         "promptOnly": "Prompt only to the form",
         "seed": "Seed to the form",
@@ -4626,5 +4627,13 @@
     "saveLabels": "Save labels",
     "labelsSaved": "Labels saved",
     "labelsHint": "Each label is matched by a MobileCLIP text prompt; about 0.08–0.15 usually separates matches."
+  }
+,
+  "editor": {
+    "title": "Editor",
+    "back": "Back to studio",
+    "layerName": "Picture",
+    "problem": "Could not open the picture in the editor: {{detail}}",
+    "notReady": "The editor did not start"
   }
 }

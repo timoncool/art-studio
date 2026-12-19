@@ -1652,6 +1652,7 @@
       },
       "menu": {
         "newProject": "Nuevo proyecto a partir de la imagen",
+        "editor": "Editar",
         "template": "Plantilla de prompt",
         "promptOnly": "Solo el prompt al formulario",
         "seed": "Semilla al formulario",
@@ -4664,5 +4665,13 @@
     "saveLabels": "Guardar etiquetas",
     "labelsSaved": "Etiquetas guardadas",
     "labelsHint": "Cada etiqueta se compara con la imagen por un texto de MobileCLIP; 0,08–0,15 suele separar las coincidencias."
+  }
+,
+  "editor": {
+    "title": "Editor de imagen",
+    "back": "Volver al estudio",
+    "layerName": "Imagen",
+    "problem": "No se pudo abrir la imagen en el editor: {{detail}}",
+    "notReady": "El editor no se inició"
   }
 }

@@ -1652,6 +1652,7 @@
       },
       "menu": {
         "newProject": "Nouveau projet à partir de l'image",
+        "editor": "Éditeur",
         "template": "Modèle de description",
         "promptOnly": "Seulement la description vers le formulaire",
         "seed": "Graine vers le formulaire",
@@ -4664,5 +4665,13 @@
     "saveLabels": "Enregistrer les étiquettes",
     "labelsSaved": "Étiquettes enregistrées",
     "labelsHint": "Chaque étiquette est comparée à l'image par un texte MobileCLIP ; environ 0,08–0,15 sépare les correspondances."
+  }
+,
+  "editor": {
+    "title": "Éditeur",
+    "back": "Retour au studio",
+    "layerName": "Image",
+    "problem": "Impossible d'ouvrir l'image dans l'éditeur : {{detail}}",
+    "notReady": "L'éditeur ne s'est pas lancé"
   }
 }
