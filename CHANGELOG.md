@@ -21,6 +21,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Library:** Long grids render nearby rows rather than every loaded image. Hover previews close when their tile leaves the grid.
 - **Studio connection:** Brief delays and waking the computer no longer count as repeated failures. Reconnect without reloading an open workspace.
 - **Plugins:** Recheck declarative action permissions and validate Animation frame order, dimensions and exact timestamps before returning a preview.
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useCallback, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { art, type WorkSummary } from "../../lib/art";
@@ -37,10 +37,11 @@ export function useGalleryPeek(selecting = false) {
   const id = useId();
   const [anchor, show] = useState<Anchor | null>(null);
   const hide = () => show(null);
-  useLayoutEffect(() => {
-    // Filtering may unmount the hovered tile without pointerleave or blur.
-    if (anchor && !anchor.tile.isConnected) show(null);
-  });
+  // A virtualized tile may unmount without pointerleave or blur.
+  const trackTile = useCallback((tile: HTMLElement | null) => {
+    if (!tile) return;
+    return () => show(current => current?.tile === tile ? null : current);
+  }, []);
   useEffect(() => {
     if (!anchor) return;
     const stopEscape = interceptEscape(() => {
@@ -63,6 +64,7 @@ export function useGalleryPeek(selecting = false) {
   const bounds = anchor?.tile.isConnected ? peekBounds(anchor.tile) : null;
   const describedBy = (work: WorkSummary) => bounds && anchor?.work.id === work.id ? id : undefined;
   const events = (work: WorkSummary) => ({
+    ref: anchor?.work.id === work.id ? trackTile : undefined,
     "aria-describedby": describedBy(work),
     onPointerEnter: (event: PointerEvent<HTMLElement>) => {
       if (event.pointerType !== "touch" && !modalOpen()) show({ work, tile: event.currentTarget });

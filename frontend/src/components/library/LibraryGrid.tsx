@@ -11,6 +11,8 @@ import { useLibraryBatch } from "./librarySearch";
 import LibraryGrouped from "./LibraryGrouped";
 import { exactPromptStacks } from "./libraryGrouping";
 
+import { dayKeyOf, useGalleryWindow } from "./useGalleryWindow";
+
 type StackKey = `library.stacks.${"toggle" | "expand" | "disband"}`;
 type StackView = "expanded" | "disbanded";
 
@@ -26,15 +28,12 @@ type LibraryGridProps = {
   titleOf: (work: WorkSummary) => string;
   pickLabel: (title: string) => string;
   locale: string;
+  filter?: unknown;
+  added?: { id: string } | null;
   groupByDate?: boolean;
   scoreField?: "visual_score" | "score";
   onFirstUp: () => void;
 };
-
-function dayKeyOf(createdAt: number): string {
-  const date = new Date(createdAt > 1e12 ? createdAt : createdAt * 1000);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
 
 function dateHeadingOf(createdAt: number, locale: string): string {
   const date = new Date(createdAt > 1e12 ? createdAt : createdAt * 1000);
@@ -169,7 +168,7 @@ export function HoverPicture({id,width,height,thumbWidth}: {id:string; width:num
 }
 
 export default function LibraryGrid({
-  works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, groupByDate = false, scoreField, onFirstUp,
+  works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, added, filter, groupByDate = false, scoreField, onFirstUp,
 }: LibraryGridProps) {
   const { preview, events, describedBy } = useGalleryPeek(selection.cells.length > 0);
   const batchBusy = useLibraryBatch(state => state.busy);
@@ -180,29 +179,36 @@ export default function LibraryGrid({
     defaultValue: string; count?: number; number?: string;
   }) => string);
   const dimensions = useId();
-  const order = works.map(({ id }) => id);
-  const selected = new Set(selection.cells);
-  const hasSelection = order.some((id) => selected.has(id));
+  const order = useMemo(() => works.map(({ id }) => id), [works]);
+  const selected = useMemo(() => new Set(selection.cells), [selection.cells]);
+  const hasSelection = useMemo(() => selected.size > 0 && order.some((id) => selected.has(id)), [order, selected]);
   const [grouped, setGrouped] = useState(false);
   const [stackViews, setStackViews] = useState(new Map<string, StackView>());
   const stacks = useMemo(() => grouped ? exactPromptStacks(works) : [], [grouped, works]);
+  const stackSelection = grouped ? selected : null;
+  const { representatives, collapsedStacks, collapsedMembers, visible } = useMemo(() => {
+    const representatives = new Map(stacks
+      .filter(({ id }) => stackViews.get(id) !== "disbanded")
+      .map((stack) => [stack.representative.id, stack]));
+    const collapsedStacks = new Map<string, string>();
+    const collapsedMembers = new Map<string, string>();
+    for (const stack of representatives.values()) {
+      if (stackViews.get(stack.id) === "expanded" || stack.workIds.some((id) => stackSelection?.has(id))) continue;
+      collapsedStacks.set(stack.representative.id, stack.id);
+      for (const id of stack.workIds.slice(1)) collapsedMembers.set(id, stack.representative.id);
+    }
+    const visible = works.filter(({ id }) => !collapsedMembers.has(id))
+      .map((work) => ({ work, key: collapsedStacks.get(work.id) ?? `work:${work.id}` }));
+    return { representatives, collapsedStacks, collapsedMembers, visible };
+  }, [stacks, stackViews, works, stackSelection]);
   if (stackViews.size > 0) {
     const candidates = new Set(stacks.map(({ id }) => id));
     const currentViews = [...stackViews].filter(([id]) => candidates.has(id));
     if (currentViews.length !== stackViews.size) setStackViews(new Map(currentViews));
   }
-  const representatives = new Map(stacks
-    .filter(({ id }) => stackViews.get(id) !== "disbanded")
-    .map((stack) => [stack.representative.id, stack]));
-  const collapsedStacks = new Map<string, string>();
-  const collapsedMembers = new Map<string, string>();
-  for (const stack of representatives.values()) {
-    if (stackViews.get(stack.id) === "expanded" || stack.workIds.some((id) => selected.has(id))) continue;
-    collapsedStacks.set(stack.representative.id, stack.id);
-    for (const id of stack.workIds.slice(1)) collapsedMembers.set(id, stack.representative.id);
-  }
-  const visible = works.filter(({ id }) => !collapsedMembers.has(id))
-    .map((work) => ({ work, key: collapsedStacks.get(work.id) ?? `work:${work.id}` }));
+  const { mounted, start, style, columns: virtualColumns, reveal } = useGalleryWindow(
+    gridRef, visible, size, aspect === "square", groupByDate, !!scoreField, grouped, filter,
+  );
   const [focused, setFocused] = useState<string | null>(null);
   const focusedControl = useRef<{ cell: HTMLDivElement; element: Element } | null>(null);
   const previousOrder = useRef(order);
@@ -212,8 +218,12 @@ export default function LibraryGrid({
   const [marquee, setMarquee] = useState<{ drag: MarqueeDrag; snapshot: MarqueeSnapshot } | null>(null);
   const requestedFocus = useRef<{ id: string; options?: FocusOptions } | null>(null);
   const toggleButton = useRef<HTMLButtonElement>(null);
-  const active = visible.find(({ key }) => key === focused) ?? visible[0];
+  const active = mounted.find(({ key }) => key === focused) ?? mounted[0];
   const number = new Intl.NumberFormat(locale);
+
+  useLayoutEffect(() => {
+    if (added) requestedFocus.current = added;
+  }, [added]);
 
   useLayoutEffect(() => {
     const before = previousOrder.current;
@@ -250,6 +260,14 @@ export default function LibraryGrid({
     const representative = collapsedMembers.get(destination) ?? destination;
     const tile = Array.from(grid.querySelectorAll<HTMLButtonElement>(".lb-tile"))
       .find((button) => button.dataset.workId === destination || button.dataset.stackRepresentative === representative);
+    if (!tile && reveal && (requested || !order.includes(id))) {
+      const index = visible.findIndex(({ work }) => work.id === representative);
+      if (index !== -1 && (index < start || index >= start + mounted.length)) {
+        requestedFocus.current = { id: destination, options: requested?.options };
+        reveal(index);
+      }
+      return;
+    }
     if (requested?.options) tile?.focus(requested.options);
     else tile?.focus();
   });
@@ -365,9 +383,9 @@ export default function LibraryGrid({
       } else {
         const grid = event.currentTarget;
         const tiles = Array.from(grid.querySelectorAll<HTMLButtonElement>(".lb-tile"));
-        const index = tiles.indexOf(target);
+        const index = start + tiles.indexOf(target);
         const vertical = event.key === "ArrowDown" || event.key === "ArrowUp";
-        const columns = vertical ? columnCount(grid) : 1;
+        const columns = vertical ? virtualColumns ?? columnCount(grid) : 1;
         let next: number | undefined;
         switch (event.key) {
           case "ArrowRight": next = index + 1; break;
@@ -379,14 +397,19 @@ export default function LibraryGrid({
             break;
         }
         if (next !== undefined) {
-          const destination = tiles[next];
+          const indexToFocus = next;
+          const destination = tiles[next - start];
+          const destinationId = visible[next]?.work.id;
           action = () => {
-            if (destination === undefined) return;
-            const destinationId = destination.dataset.workId ?? destination.dataset.stackRepresentative;
+            if (destinationId === undefined) return;
             if (event.shiftKey && id !== undefined && destinationId !== undefined) {
               onSelection(extendTo(selection, order, id, destinationId));
             }
-            destination.focus();
+            if (destination) destination.focus();
+            else {
+              requestedFocus.current = { id: destinationId };
+              reveal?.(indexToFocus);
+            }
           };
         }
       }
@@ -399,11 +422,12 @@ export default function LibraryGrid({
 
   const gallery = (
     <div className="lb-grid" role="list" ref={gridRef} data-aspect={aspect} data-has-selection={hasSelection}
-      style={{ "--lb-tile-size": `${size}px` } as CSSProperties} onKeyDown={onKeyDown}
+      style={{ ...style, "--lb-tile-size": `${size}px` } as CSSProperties} onKeyDown={onKeyDown}
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedControl.current = null;
       }}>
-      {visible.map(({ work, key }, index) => {
+      {mounted.map(({ work, key }, offset) => {
+        const index = start + offset;
         const day = groupByDate && work.created_at > 0 ? dayKeyOf(work.created_at) : null;
         const prev = index > 0 ? visible[index - 1].work : null;
         const prevDay = prev && groupByDate && prev.created_at > 0 ? dayKeyOf(prev.created_at) : null;
@@ -426,14 +450,14 @@ export default function LibraryGrid({
           const heading = showDay ? <div key={`day-${day}`} className="lb-date-head" role="presentation">{dateHeadingOf(work.created_at, locale)}</div> : null;
           if (collapsed) {
             return (
-              <Fragment key={key}>{heading}<div className="lb-cell" role="listitem" data-grid-work={id}
+              <Fragment key={key}>{heading}<div className="lb-cell" role="listitem" aria-posinset={index + 1} aria-setsize={visible.length} data-grid-work={id}
                 onFocus={(event) => onCellFocus(event, key)}>{controls}</div></Fragment>
             );
           }
           return (
             <Fragment key={key}>
               {heading}
-              <div className="lb-cell" role="listitem" data-grid-work={id} data-selected={checked}
+              <div className="lb-cell" role="listitem" aria-posinset={index + 1} aria-setsize={visible.length} data-grid-work={id} data-selected={checked}
                 {...events(work)}
                 onFocus={(event) => onCellFocus(event, key)}
                 onPointerDown={(event) => {

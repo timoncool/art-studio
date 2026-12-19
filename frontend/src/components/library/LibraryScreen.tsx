@@ -99,12 +99,15 @@ export default function LibraryScreen() {
     deletingSelection.current = null;
     setSelection(next);
   };
-  const visibleSelection = pruned(selection, order);
+  const visibleSelection = useMemo(() => selection === NO_SELECTION ? selection : pruned(selection, order), [selection, order]);
   if (visibleSelection !== selection) setSelection(visibleSelection);
   const batchBusy = useLibraryBatch((state) => state.busy);
   const batchFailure = useLibraryBatch((state) => state.failure);
-  const selectedIds = new Set(visibleSelection.cells);
-  const selectedWorks = visibleWorks.filter(({ id }) => selectedIds.has(id));
+  const selectedWorks = useMemo(() => {
+    const selectedIds = new Set(visibleSelection.cells);
+    if (!selectedIds.size) return [];
+    return visibleWorks.filter(({ id }) => selectedIds.has(id));
+  }, [visibleWorks, visibleSelection]);
   const phase = useLibrarySearch((state) => state.phase);
   const metricOptions = metricPresets.map(tag => ({ tag, label: t(`media.${tag}`) }));
   const metricValue = metricOptions.find(item => item.tag === searchState.metricTag)?.label ?? searchState.metricTag ?? "";
@@ -287,7 +290,10 @@ export default function LibraryScreen() {
   useEffect(() => {
     const unsubscribe = subscribeLibraryTrash(forgetViewed);
     const unsubscribeSearch = useLibrarySearch.subscribe((next, previous) => {
-      if (next.state !== previous.state || next.projectId !== previous.projectId) deletingSelection.current = null;
+      if (next.state !== previous.state || next.projectId !== previous.projectId) {
+        deletingSelection.current = null;
+        setAdded(null);
+      }
     });
     const unsubscribeTrash = useLibraryTrash.subscribe((next) => {
       const original = deletingSelection.current;
@@ -331,12 +337,6 @@ export default function LibraryScreen() {
     const target = button?.isConnected ? button : screen.current?.querySelector<HTMLButtonElement>(".lb-tile") ?? input.current;
     target?.focus();
   }, [viewing]);
-  useLayoutEffect(() => {
-    if (!added || !grid.current) return;
-    const tile = Array.from(grid.current.querySelectorAll<HTMLButtonElement>("[data-work-id]"))
-      .find((button) => button.dataset.workId === added.id);
-    tile?.focus();
-  }, [added]);
   useLayoutEffect(() => {
     if (wide && filterDialog.current?.open) filterDialog.current.close();
   }, [wide]);
@@ -624,7 +624,7 @@ export default function LibraryScreen() {
                   void useLibraryBatch.getState().retry();
                 }}>{t("create.search.retry")}</button>
               </div>}
-              {!empty && <LibraryGrid works={visibleWorks} gridRef={grid} size={preferences.size} aspect={preferences.aspect}
+              {!empty && <LibraryGrid works={visibleWorks} gridRef={grid} filter={searchState} added={added} size={preferences.size} aspect={preferences.aspect}
                 thumbWidth={thumbWidth} selection={visibleSelection} onSelection={changeSelection} onOpen={openWork}
                 titleOf={(work) => work.prompt || searchOperationLabel(t, work.operation)}
                 pickLabel={(title) => t("library.pick", { title })} locale={i18n.language}
