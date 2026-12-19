@@ -21,7 +21,7 @@ use super::search_expression::MATCH_MEMBERSHIP;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
 
-const SCHEMA: i32 = 12;
+const SCHEMA: i32 = 13;
 const COLOR_BATCH: usize = 32;
 const COLOR_DISCOVERY_BATCH: usize = 128;
 pub(super) const FILE: &str = "library.db";
@@ -313,7 +313,37 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
              END;",
         ).map_err(failed)?;
     }
+    if from < 13 {
+        for (column, ty) in [("detector_level", "INTEGER"), ("detector_categories", "TEXT")] {
+            let present: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('works') WHERE name=?1)", [column], |row| row.get(0)).map_err(failed)?;
+            if !present { conn.execute_batch(&format!("ALTER TABLE works ADD COLUMN {column} {ty};")).map_err(failed)?; }
+        }
+        conn.execute_batch("CREATE INDEX IF NOT EXISTS works_detector_level ON works(coalesce(detector_level,-1) DESC, n DESC);").map_err(failed)?;
+        backfill_detector_summary(conn, works)?;
+    }
     conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
+    Ok(())
+}
+
+fn backfill_detector_summary(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
+    let mut select = conn.prepare("SELECT id, file FROM works").map_err(failed)?;
+    let mut update = conn.prepare("UPDATE works SET detector_level = ?1, detector_categories = ?2 WHERE id = ?3").map_err(failed)?;
+    let mut rows = select.query([]).map_err(failed)?;
+    while let Some(row) = rows.next().map_err(failed)? {
+        let id: String = row.get(0).map_err(failed)?;
+        let file: String = row.get(1).map_err(failed)?;
+        if !Path::new(&file).components().all(|c| matches!(c, std::path::Component::Normal(_))) { continue; }
+        let sidecar = files::sidecar_of(&works.join(&file));
+        let Ok(work) = files::read_sidecar(&sidecar) else { continue; };
+        if work.id != id || work.file != file { continue; }
+        let report = work.metrics.as_ref().and_then(|m| m.detector.as_ref()).or(work.detector.as_ref());
+        if let Some(report) = report {
+            let (level, categories) = super::metrics::detector_summary(report);
+            if level.is_some() || categories.is_some() {
+                update.execute(params![level, categories, id]).map_err(failed)?;
+            }
+        }
+    }
     Ok(())
 }
 
@@ -641,6 +671,8 @@ pub(crate) struct Query {
     pub(crate) kept: Option<bool>,
     pub(crate) metric_tag: Option<String>,
     pub(crate) prompt_tag: Option<String>,
+    pub(crate) detector_level: Option<u8>,
+    pub(crate) detector_category: Option<String>,
     pub(crate) since: Option<i64>,
     pub(crate) until: Option<i64>,
     pub(crate) seed: Option<u64>,
@@ -690,6 +722,8 @@ impl std::fmt::Debug for Query {
         if let Some(kept) = self.kept { query.field("kept", &kept); }
         if let Some(tag) = &self.metric_tag { query.field("metric_tag", tag); }
         if let Some(tag) = &self.prompt_tag { query.field("prompt_tag", tag); }
+        if let Some(level) = self.detector_level { query.field("detector_level", &level); }
+        if let Some(category) = &self.detector_category { query.field("detector_category", category); }
         query.finish()
     }
 }
@@ -780,6 +814,7 @@ pub(crate) enum SortOrder {
     Detail = 7,
     Score = 8,
     VisualScore = 9,
+    DetectorLevel = 10,
 }
 
 impl SortOrder {
@@ -793,6 +828,7 @@ impl SortOrder {
             Self::Size => "((width * (height >> 1) + ((width * (height & 1)) >> 1)) - 4611686018427387904) * 2 + (width & height & 1)",
             Self::Score => "coalesce(score,-1)",
             Self::VisualScore => "coalesce(visual_score,-1)",
+            Self::DetectorLevel => "coalesce(detector_level,-1)",
             Self::Detail => "coalesce(detail,-1)",
             Self::LastViewed => "coalesce(last_viewed_at, -1)",
         }
@@ -843,6 +879,7 @@ impl Cursor {
             4 => CursorKey::Sorted(SortOrder::Name, std::str::from_utf8(key).ok()?.to_owned().into()),
             5 => CursorKey::Sorted(SortOrder::Size, integer()?.into()),
             9 => CursorKey::Sorted(SortOrder::VisualScore, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
+            10 => CursorKey::Sorted(SortOrder::DetectorLevel, match integer()? { x @ -1..=3 => x.into(), _ => return None }),
             8 => CursorKey::Sorted(SortOrder::Score, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             7 => CursorKey::Sorted(SortOrder::Detail, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             6 => CursorKey::Sorted(SortOrder::LastViewed, match integer()? {
@@ -1038,6 +1075,8 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
         (None, "kept = ?", query.kept.map(Value::from)),
         (None, "EXISTS (SELECT 1 FROM json_each(works.metric_tags, '$.image') WHERE value = ?)", query.metric_tag.clone().map(Value::from)),
         (None, "EXISTS (SELECT 1 FROM json_each(works.metric_tags, '$.prompt') WHERE value = ?)", query.prompt_tag.clone().map(Value::from)),
+        (None, "detector_level = ?", query.detector_level.map(|level| Value::from(i64::from(level)))),
+        (None, "EXISTS (SELECT 1 FROM json_each(works.detector_categories) WHERE value = ?)", query.detector_category.clone().map(Value::from)),
         (Some(Facet::Project), "project = ?", query.project.clone().map(Value::from)),
         (Some(Facet::Favorite), "favorite = ?", query.favorite.map(Value::from)),
         (Some(Facet::Disliked), "disliked = ?", query.disliked.map(Value::from)),
@@ -1543,7 +1582,7 @@ pub(super) fn prompt_similarity_candidates(
 }
 
 const SUMMARY_COLUMNS: &str =
-    "n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose, kept, score, visual_score";
+    "n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose, kept, score, visual_score, detector_level, detector_categories";
 
 fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
     Ok(Summary {
@@ -1565,6 +1604,8 @@ fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
         kept: row.get(15)?,
         score: row.get(16)?,
         visual_score: row.get(17)?,
+        detector_level: row.get::<_, Option<i64>>(18)?.and_then(|level| u8::try_from(level).ok().filter(|level| *level <= 3)),
+        detector_categories: row.get::<_, Option<String>>(19)?.and_then(|text| serde_json::from_str(&text).ok()),
     })
 }
 

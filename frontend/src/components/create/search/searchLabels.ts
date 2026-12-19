@@ -19,6 +19,8 @@ export function searchChipLabel(t: TFunction, chip: SearchChip, modelName: (id: 
     case "review": return value === "kept" ? t("libraryReview.keptFilter") : t("libraryReview.pending");
     case "metricTag": return t("libraryReview.tags") + ": " + value;
     case "promptTag": return t("libraryReview.prompt") + ": " + value;
+    case "detectorLevel": return t("library.detector.level") + ": " + t((`detector.${["safe", "sensitive", "mature", "explicit"][Number(value)] ?? "safe"}`) as "detector.safe");
+    case "detectorCategory": return t("library.detector.category") + ": " + t((`detector.categoryNames.${value}`) as "detector.safe");
     case "model": return modelName(value);
     case "operation": return searchOperationLabel(t, value);
     case "rating": return value === "liked" ? t("libraryReview.favorite") : t("libraryReview.trash");

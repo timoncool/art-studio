@@ -1860,7 +1860,8 @@
     "sort": {
       "label": "Ordem",
       "recent": "Mais recentes primeiro",
-      "random": "Aleatória"
+      "random": "Aleatória",
+      "detector_level": "Por classificação (adulto primeiro)"
     },
     "duplicateMaintenance": {
       "run": "Verificar trabalhos antigos",
@@ -1944,7 +1945,10 @@
       "size": "Tamanho das miniaturas",
       "aspect": "Formato das miniaturas",
       "square": "Quadrado",
-      "natural": "Proporções originais"
+      "natural": "Proporções originais",
+      "blurMature": "Desfocar conteúdo adulto",
+      "blurOff": "Não",
+      "blurOn": "Sim"
     },
     "title": "Obra da biblioteca",
     "readFailed": "Não foi possível abrir esta imagem na biblioteca. Verifique se o serviço do estúdio está em execução e tente de novo.",
@@ -1960,7 +1964,11 @@
     "seed": "Semente",
     "made": "Criada em",
     "again": "Usar a descrição dela",
-    "delete": "Mover para a lixeira do sistema"
+    "delete": "Mover para a lixeira do sistema",
+    "detector": {
+      "level": "Classificação",
+      "category": "Categoria"
+    }
   },
   "viewer": {
     "slideshow": {
@@ -4487,6 +4495,14 @@
     "sensitive": "Sensível",
     "mature": "Adulto",
     "explicit": "Explícito",
-    "hint": "Detecção automática de imagens novas: classificação, etiquetas, categorias e vetor na biblioteca. Roda em segundo plano após a geração."
+    "hint": "Detecção automática de imagens novas: classificação, etiquetas, categorias e vetor na biblioteca. Roda em segundo plano após a geração.",
+    "categoryNames": {
+      "human_waste": "Resíduos humanos",
+      "blood": "Sangue",
+      "religious_hate": "Ódio religioso",
+      "copyrights": "Direitos autorais",
+      "weapons_and_military": "Armas e militar",
+      "celebrity": "Celebridades"
+    }
   }
 }

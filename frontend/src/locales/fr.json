@@ -1860,7 +1860,8 @@
     "sort": {
       "label": "Ordre",
       "recent": "Plus récentes d’abord",
-      "random": "Aléatoire"
+      "random": "Aléatoire",
+      "detector_level": "Par classement (adulte d’abord)"
     },
     "duplicateMaintenance": {
       "run": "Vérifier les anciennes créations",
@@ -1944,7 +1945,10 @@
       "size": "Taille des miniatures",
       "aspect": "Forme des miniatures",
       "square": "Carrée",
-      "natural": "Proportions d’origine"
+      "natural": "Proportions d’origine",
+      "blurMature": "Flouter le contenu adulte",
+      "blurOff": "Non",
+      "blurOn": "Oui"
     },
     "title": "Œuvre de la bibliothèque",
     "readFailed": "Cette image n'a pas pu être ouverte dans la bibliothèque. Vérifiez que le service du studio fonctionne, puis réessayez.",
@@ -1960,7 +1964,11 @@
     "seed": "Graine",
     "made": "Créée le",
     "again": "Reprendre sa description",
-    "delete": "Déplacer vers la corbeille du système"
+    "delete": "Déplacer vers la corbeille du système",
+    "detector": {
+      "level": "Classement",
+      "category": "Catégorie"
+    }
   },
   "viewer": {
     "slideshow": {
@@ -4487,6 +4495,14 @@
     "sensitive": "Sensible",
     "mature": "Adulte",
     "explicit": "Explicite",
-    "hint": "Détection automatique des nouvelles images : classement, étiquettes, catégories et vecteur dans la bibliothèque. Elle s'exécute en arrière-plan après la génération."
+    "hint": "Détection automatique des nouvelles images : classement, étiquettes, catégories et vecteur dans la bibliothèque. Elle s'exécute en arrière-plan après la génération.",
+    "categoryNames": {
+      "human_waste": "Déchets humains",
+      "blood": "Sang",
+      "religious_hate": "Haine religieuse",
+      "copyrights": "Droits d’auteur",
+      "weapons_and_military": "Armes et militaire",
+      "celebrity": "Célébrités"
+    }
   }
 }

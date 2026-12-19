@@ -1846,7 +1846,8 @@
     "sort": {
       "label": "Order",
       "recent": "Newest first",
-      "random": "Random"
+      "random": "Random",
+      "detector_level": "By rating (mature first)"
     },
     "duplicateMaintenance": {
       "run": "Check older works",
@@ -1929,7 +1930,10 @@
       "size": "Thumbnail size",
       "aspect": "Thumbnail shape",
       "square": "Square",
-      "natural": "Original proportions"
+      "natural": "Original proportions",
+      "blurMature": "Blur mature",
+      "blurOff": "Off",
+      "blurOn": "On"
     },
     "title": "A work of the library",
     "readFailed": "This picture could not be opened in the library. Check that the studio service is running and try again.",
@@ -1945,7 +1949,11 @@
     "seed": "Seed",
     "made": "Made",
     "again": "Use its prompt",
-    "delete": "Move to the trash"
+    "delete": "Move to the trash",
+    "detector": {
+      "level": "Rating",
+      "category": "Category"
+    }
   },
   "viewer": {
     "slideshow": {
@@ -4449,6 +4457,14 @@
     "sensitive": "Sensitive",
     "mature": "Mature",
     "explicit": "Explicit",
-    "hint": "Automatic detection of new pictures: rating, tags, categories and vector in the library. It runs in the background after generation and does not delay it."
+    "hint": "Automatic detection of new pictures: rating, tags, categories and vector in the library. It runs in the background after generation and does not delay it.",
+    "categoryNames": {
+      "human_waste": "Human waste",
+      "blood": "Blood",
+      "religious_hate": "Religious hate",
+      "copyrights": "Copyrights",
+      "weapons_and_military": "Weapons and military",
+      "celebrity": "Celebrity"
+    }
   }
 }

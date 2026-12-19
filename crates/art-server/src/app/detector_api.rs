@@ -87,6 +87,13 @@ pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) {
         }
     });
     std::thread::Builder::new().name("library-detector".into()).spawn(move || {
+        if enabled_settings(&config_for_loop, &presets_dir).is_some() {
+            match library.backfill_detector_vectors() {
+                Ok(count) if count > 0 => tracing::info!(count, "[detector] vectors restored from reports"),
+                Ok(_) => {}
+                Err(error) => tracing::warn!(?error, "[detector] vector backfill failed"),
+            }
+        }
         let mut detector: Option<art_engine_detector::Detector> = None;
         for id in rx {
             let Some(settings) = enabled_settings(&config_for_loop, &presets_dir) else { continue; };

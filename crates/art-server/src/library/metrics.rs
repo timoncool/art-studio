@@ -15,7 +15,7 @@ pub(crate) struct Metrics {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     semantic: Option<Semantic>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    detector: Option<serde_json::Value>,
+    pub(super) detector: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -51,6 +51,24 @@ impl Metrics {
         }
         serde_json::json!({"image":tags, "prompt":self.prompt_tags}).to_string()
     }
+}
+
+/// Rating bucket (0 safe, 1 sensitive, 2 mature, 3 explicit) and JSON list of detected categories for the index.
+pub(super) fn detector_summary(report: &serde_json::Value) -> (Option<i64>, Option<String>) {
+    let level = report.get("nsfw").and_then(|nsfw| {
+        if !nsfw.is_object() { return None; }
+        let value = |key: &str| nsfw.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let (light, medium, explicit) = (value("light"), value("medium"), value("explicit"));
+        Some(if explicit >= 0.5 { 3 } else if medium + explicit >= 0.5 { 2 } else if light + medium + explicit >= 0.3 { 1 } else { 0 })
+    });
+    let categories = report.get("categories").and_then(|value| value.as_array()).map(|items| {
+        let names: Vec<&str> = items.iter()
+            .filter(|entry| entry.get("detected").and_then(|v| v.as_bool()) == Some(true))
+            .filter_map(|entry| entry.get("category").and_then(|v| v.as_str()))
+            .collect();
+        serde_json::to_string(&names).unwrap_or_else(|_| "[]".into())
+    });
+    (level, categories)
 }
 
 impl Library {
@@ -108,6 +126,7 @@ impl Library {
         if row["id"] != id {
             return Err(LibraryError::Io("missing work for detector".into()));
         }
+        let (level, categories) = detector_summary(&report);
         let embedding: Option<Vec<u8>> = report.get("embedding").and_then(|value| value.as_array()).map(|values| {
             let mut bytes = Vec::with_capacity(values.len() * 4);
             for value in values { bytes.extend_from_slice(&(value.as_f64().unwrap_or(0.0) as f32).to_le_bytes()); }
@@ -135,7 +154,8 @@ impl Library {
         };
         let bytes = serde_json::to_vec_pretty(&row).map_err(|err| io(&path, err))?;
         let tx = conn.unchecked_transaction().map_err(index::failed)?;
-        tx.execute("UPDATE works SET metric_tags = ? WHERE id = ?", rusqlite::params![indexed, id]).map_err(index::failed)?;
+        tx.execute("UPDATE works SET metric_tags = ?1, detector_level = coalesce(?2, detector_level), detector_categories = coalesce(?3, detector_categories) WHERE id = ?4",
+            rusqlite::params![indexed, level, categories, id]).map_err(index::failed)?;
         if let Some(vector) = embedding {
             tx.execute_batch("CREATE TABLE IF NOT EXISTS detector_vectors (work_id TEXT PRIMARY KEY, vector BLOB NOT NULL);").map_err(index::failed)?;
             tx.execute("INSERT OR REPLACE INTO detector_vectors (work_id, vector) VALUES (?, ?)", rusqlite::params![id, vector]).map_err(index::failed)?;
@@ -146,6 +166,39 @@ impl Library {
             return Err(index::failed(err));
         }
         Ok(())
+    }
+
+    /// Fills `detector_vectors` from companion JSON reports saved before the vector table existed.
+    pub(crate) fn backfill_detector_vectors(&self) -> Result<usize, LibraryError> {
+        let guard = self.index()?;
+        let conn = guard.as_ref().expect("opened above");
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS detector_vectors (work_id TEXT PRIMARY KEY, vector BLOB NOT NULL);").map_err(index::failed)?;
+        let mut ids = conn.prepare("SELECT id FROM works").map_err(index::failed)?;
+        let works: Vec<String> = ids.query_map([], |row| row.get::<_, String>(0)).map_err(index::failed)?
+            .filter_map(Result::ok).collect();
+        let mut added = 0usize;
+        for id in works {
+            let known: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM detector_vectors WHERE work_id = ?)", [&id], |row| row.get(0)).map_err(index::failed)?;
+            if known { continue; }
+            let Ok(image) = self.image_of(conn, &id) else { continue; };
+            let Ok(bytes) = std::fs::read(files::sidecar_of(&image)) else { continue; };
+            let Ok(row) = serde_json::from_slice::<serde_json::Value>(&bytes) else { continue; };
+            let report = row.get("metrics").and_then(|m| m.get("detector")).filter(|v| v.is_object()).unwrap_or(&row["detector"]);
+            if report.is_object() {
+                let (level, categories) = detector_summary(report);
+                if level.is_some() || categories.is_some() {
+                    conn.execute("UPDATE works SET detector_level = coalesce(?1, detector_level), detector_categories = coalesce(?2, detector_categories) WHERE id = ?3",
+                        rusqlite::params![level, categories, id]).map_err(index::failed)?;
+                }
+            }
+            let Some(values) = report.get("embedding").and_then(|v| v.as_array()) else { continue; };
+            let mut vector = Vec::with_capacity(values.len() * 4);
+            for value in values { vector.extend_from_slice(&(value.as_f64().unwrap_or(0.0) as f32).to_le_bytes()); }
+            if vector.is_empty() { continue; }
+            conn.execute("INSERT OR REPLACE INTO detector_vectors (work_id, vector) VALUES (?, ?)", rusqlite::params![id, vector]).map_err(index::failed)?;
+            added += 1;
+        }
+        Ok(added)
     }
 
     /// Nearest works by the detector vector stored in the index (cosine, descending).

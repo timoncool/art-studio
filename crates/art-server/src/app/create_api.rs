@@ -442,6 +442,11 @@ fn parse_works_query(
         library::Query::parse_cfg_filter(value)
             .ok_or_else(|| bad_works_parameter("cfg", "a finite nonnegative decimal number"))
     }).transpose()?;
+    let detector_level = single("detector_level")?.map(|value| match value {
+        "0" => Ok(0), "1" => Ok(1), "2" => Ok(2), "3" => Ok(3),
+        _ => Err(bad_works_parameter("detector_level", "0, 1, 2 or 3")),
+    }).transpose()?;
+    let detector_category = id("detector_category")?.map(|category| category.trim().to_lowercase());
     Ok((library::Query {
         limit: number("limit")?.unwrap_or(60).clamp(1, 200) as u32,
         before: number("before")?,
@@ -457,6 +462,8 @@ fn parse_works_query(
         kept: flag("kept")?,
         metric_tag: id("metric_tag")?.map(|tag|tag.trim().to_lowercase()),
         prompt_tag: id("prompt_tag")?.map(|tag|tag.trim().to_lowercase()),
+        detector_level,
+        detector_category,
         since,
         until,
         seed,
@@ -506,22 +513,23 @@ fn works_page_query(asked: &[(String, String)]) -> Result<(library::Query, bool,
                 RandomPagingError::Library(error) => Fail::of(lost(error)),
             })?)
         }
-        Some(_) => return Err(bad_works_parameter("sort", "random, detail, score or visual_score")),
+        Some(_) => return Err(bad_works_parameter("sort", "random, detail, score, visual_score or detector_level")),
     };
     Ok((query, with_facets, random))
 }
 
 pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<Vec<(String, String)>>) -> Response {
-    if asked.iter().any(|(key, value)| key == "sort" && matches!(value.as_str(), "detail" | "score" | "visual_score")) {
+    if asked.iter().any(|(key, value)| key == "sort" && matches!(value.as_str(), "detail" | "score" | "visual_score" | "detector_level")) {
         let order = match single_works_parameter(&asked, "sort") {
             Ok(Some("detail")) => library::SortOrder::Detail,
             Ok(Some("score")) => library::SortOrder::Score,
             Ok(Some("visual_score")) => library::SortOrder::VisualScore,
+            Ok(Some("detector_level")) => library::SortOrder::DetectorLevel,
             Err(e) => return e.into_response(),
-            _ => return bad_works_parameter("sort", "detail, score or visual_score").into_response(),
+            _ => return bad_works_parameter("sort", "detail, score, visual_score or detector_level").into_response(),
         };
         if asked.iter().any(|(key, _)| key == "random_seed" || key == "before") {
-            return bad_works_parameter("sort", "detail, score or visual_score with cursor only").into_response();
+            return bad_works_parameter("sort", "detail, score, visual_score or detector_level with cursor only").into_response();
         }
         let cursor = match single_works_parameter(&asked, "cursor") {
             Ok(value) => value.map(str::to_owned),

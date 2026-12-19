@@ -1832,7 +1832,8 @@
     "sort": {
       "label": "排序",
       "recent": "最新优先",
-      "random": "随机"
+      "random": "随机",
+      "detector_level": "按分级（成人优先）"
     },
     "duplicateMaintenance": {
       "run": "检查旧作品",
@@ -1914,7 +1915,10 @@
       "size": "缩略图大小",
       "aspect": "缩略图形状",
       "square": "正方形",
-      "natural": "原始比例"
+      "natural": "原始比例",
+      "blurMature": "模糊成人内容",
+      "blurOff": "关",
+      "blurOn": "开"
     },
     "title": "作品库中的作品",
     "readFailed": "无法在作品库中打开这张图片。请确认工作室服务正在运行，然后重试。",
@@ -1930,7 +1934,11 @@
     "seed": "种子",
     "made": "创建时间",
     "again": "使用它的描述",
-    "delete": "移到回收站"
+    "delete": "移到回收站",
+    "detector": {
+      "level": "分级",
+      "category": "类别"
+    }
   },
   "viewer": {
     "slideshow": {
@@ -4411,6 +4419,14 @@
     "sensitive": "敏感",
     "mature": "成人",
     "explicit": "露骨",
-    "hint": "自动检测新图片：在库中记录分级、标签、类别和向量。在生成后后台运行，不影响生成速度。"
+    "hint": "自动检测新图片：在库中记录分级、标签、类别和向量。在生成后后台运行，不影响生成速度。",
+    "categoryNames": {
+      "human_waste": "人类排泄物",
+      "blood": "血液",
+      "religious_hate": "宗教仇恨",
+      "copyrights": "版权",
+      "weapons_and_military": "武器与军事",
+      "celebrity": "名人"
+    }
   }
 }

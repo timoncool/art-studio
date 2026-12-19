@@ -30,6 +30,7 @@ type LibraryGridProps = {
   locale: string;
   filter?: unknown;
   added?: { id: string } | null;
+  blurMature?: boolean;
   groupByDate?: boolean;
   scoreField?: "visual_score" | "score";
   onFirstUp: () => void;
@@ -168,7 +169,7 @@ export function HoverPicture({id,width,height,thumbWidth}: {id:string; width:num
 }
 
 export default function LibraryGrid({
-  works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, added, filter, groupByDate = false, scoreField, onFirstUp,
+  works, gridRef, size, aspect, thumbWidth, selection, onSelection, onOpen, titleOf, pickLabel, locale, added, filter, groupByDate = false, scoreField, onFirstUp, blurMature = false,
 }: LibraryGridProps) {
   const { preview, events, describedBy } = useGalleryPeek(selection.cells.length > 0);
   const batchBusy = useLibraryBatch(state => state.busy);
@@ -437,6 +438,9 @@ export default function LibraryGrid({
           const score = scoreField && work[scoreField];
           const dimensionId = `${dimensions}-${encodeURIComponent(id)}`;
           const checked = selected.has(id);
+          const level = work.detector_level;
+          const levelName = level === 3 ? "explicit" : level === 2 ? "mature" : level === 1 ? "sensitive" : level === 0 ? "safe" : null;
+          const blurred = blurMature && level !== undefined && level >= 2;
           const tabIndex = active?.key === key ? 0 : -1;
           const stack = representatives.get(id);
           const collapsed = collapsedStacks.has(id);
@@ -464,7 +468,7 @@ export default function LibraryGrid({
                   pointerStart.current = event.shiftKey ? { from: active?.work.id ?? null, ctrl: event.ctrlKey || event.metaKey } : null;
                 }}
                 onPointerCancel={() => { pointerStart.current = null; }}>
-                <button type="button" className="lb-tile" data-work-id={id} tabIndex={tabIndex}
+                <button type="button" className="lb-tile" data-work-id={id} data-blurred={blurred ? "true" : undefined} tabIndex={tabIndex}
                   aria-label={title} aria-describedby={describedBy(work) ?? dimensionId}
                   onClick={(event) => {
                     const from = pointerStart.current?.from ?? active?.work.id ?? null;
@@ -474,6 +478,8 @@ export default function LibraryGrid({
                     else onOpen(id, event.currentTarget);
                   }}>
                   <HoverPicture key={id} id={id} width={work.width} height={work.height} thumbWidth={thumbWidth} />
+                  {levelName && <span className={`lb-detector-badge lb-detector-${levelName}`}>{translate(`detector.${levelName}` as "detector.safe")}</span>}
+                  {blurred && <span className="lb-detector-blur" aria-hidden="true">{translate("library.gallery.blurMature")}</span>}
                   <span id={dimensionId} className="lb-tile-size">
                     {scoreField && <span className="block">{translate(scoreField === "visual_score" ? "semanticReview.score" : "libraryReview.score")}: {score == null ? "—" : number.format(score) + "/100"}</span>}
                     {`${number.format(work.width)} × ${number.format(work.height)}`}</span>

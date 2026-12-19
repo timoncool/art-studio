@@ -54,7 +54,7 @@
 .lb-batch { position: sticky; bottom: 0; align-self: start; max-width: 100%; z-index: 1; flex-wrap: wrap; }
 .lb-batch .cr-chip { min-height: 44px; }
 .lb-batch .cr-chip[aria-pressed="true"], .lb-batch .cr-chip[aria-pressed="mixed"] { border-color: var(--color-accent); }
-.lb-tile { display: block; border-radius: 12px; overflow: hidden; background: var(--color-surface-2); outline: 2px solid transparent; outline-offset: 2px; transition: transform 200ms var(--ease-out), outline-color 200ms; }
+.lb-tile { display: block; position: relative; border-radius: 12px; overflow: hidden; background: var(--color-surface-2); outline: 2px solid transparent; outline-offset: 2px; transition: transform 200ms var(--ease-out), outline-color 200ms; }
 .lb-tile:hover { outline-color: var(--color-accent); }
 .lb-tile img { display: block; width: 100%; height: auto; object-fit: contain; }
 .lb-grid[data-aspect="square"] .lb-tile img { aspect-ratio: 1; object-fit: cover; }
@@ -102,3 +102,15 @@
 }
 .lb-cell:hover .lb-review, .lb-cell:focus-within .lb-review { opacity: 1; pointer-events: auto; }
 @media (hover: none) { .lb-review { opacity: 1; pointer-events: auto; } }
+.lb-detector-badge {
+  position: absolute; inset-block-start: 4px; inset-inline-start: 4px; padding: 1px 6px;
+  border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-muted);
+  font-size: 11px; line-height: 1.4; pointer-events: none;
+}
+.lb-detector-mature { color: var(--color-warn); }
+.lb-detector-explicit { color: var(--color-bad); }
+.lb-tile[data-blurred="true"] img { filter: blur(16px); }
+.lb-detector-blur {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--color-text); font-size: 12px; font-weight: 600; pointer-events: none;
+}

@@ -1860,7 +1860,8 @@
     "sort": {
       "label": "Orden",
       "recent": "Más recientes primero",
-      "random": "Aleatorio"
+      "random": "Aleatorio",
+      "detector_level": "Por clasificación (adulto primero)"
     },
     "duplicateMaintenance": {
       "run": "Revisar obras anteriores",
@@ -1944,7 +1945,10 @@
       "size": "Tamaño de las miniaturas",
       "aspect": "Forma de las miniaturas",
       "square": "Cuadrada",
-      "natural": "Proporciones originales"
+      "natural": "Proporciones originales",
+      "blurMature": "Difuminar contenido adulto",
+      "blurOff": "No",
+      "blurOn": "Sí"
     },
     "title": "Obra de la biblioteca",
     "readFailed": "No se pudo abrir esta imagen en la biblioteca. Comprueba que el servicio del estudio está en marcha y vuelve a intentarlo.",
@@ -1960,7 +1964,11 @@
     "seed": "Semilla",
     "made": "Creada",
     "again": "Usar su descripción",
-    "delete": "Mover a la papelera"
+    "delete": "Mover a la papelera",
+    "detector": {
+      "level": "Clasificación",
+      "category": "Categoría"
+    }
   },
   "viewer": {
     "slideshow": {
@@ -4487,6 +4495,14 @@
     "sensitive": "Sensible",
     "mature": "Adulto",
     "explicit": "Explícito",
-    "hint": "Detección automática de imágenes nuevas: clasificación, etiquetas, categorías y vector en la biblioteca. Se ejecuta en segundo plano después de la generación."
+    "hint": "Detección automática de imágenes nuevas: clasificación, etiquetas, categorías y vector en la biblioteca. Se ejecuta en segundo plano después de la generación.",
+    "categoryNames": {
+      "human_waste": "Desechos humanos",
+      "blood": "Sangre",
+      "religious_hate": "Odio religioso",
+      "copyrights": "Derechos de autor",
+      "weapons_and_military": "Armas y militar",
+      "celebrity": "Famosos"
+    }
   }
 }

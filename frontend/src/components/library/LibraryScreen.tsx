@@ -50,6 +50,8 @@ function wideLibrary() {
   return window.matchMedia(WIDE_LIBRARY).matches;
 }
 
+const DETECTOR_CATEGORIES = ["human_waste", "blood", "religious_hate", "copyrights", "weapons_and_military", "celebrity"] as const;
+
 type Viewing = { id: string; works: WorkSummary[]; awaitsFirstPage?: boolean };
 type DuplicateOpen = { key: string; signal: AbortSignal; button: HTMLButtonElement | null };
 
@@ -436,6 +438,15 @@ export default function LibraryScreen() {
                 <option value="natural">{t("library.gallery.natural")}</option>
               </select>
             </label>
+            <label>
+              {t("library.gallery.blurMature")}
+              <select value={preferences.blurMature ? "on" : "off"} onChange={(event) => {
+                changePreferences({ ...preferences, blurMature: event.currentTarget.value === "on" });
+              }}>
+                <option value="off">{t("library.gallery.blurOff")}</option>
+                <option value="on">{t("library.gallery.blurOn")}</option>
+              </select>
+            </label>
           </div>
         </details>
         {mode !== "prompts" && <LibraryColorFilter key={JSON.stringify(searchState.color)} value={searchState.color}
@@ -501,12 +512,35 @@ export default function LibraryScreen() {
               onBlur={event => applySearchState({ ...searchState, promptTag: event.currentTarget.value.trim() || undefined })} />
           </label>
           <label>
+            {t("library.detector.level")}
+            <select value={searchState.detectorLevel === undefined ? "any" : String(searchState.detectorLevel)}
+              onChange={event => {
+                const value = event.currentTarget.value;
+                const detectorLevel = value === "0" || value === "1" || value === "2" || value === "3" ? Number(value) as 0 | 1 | 2 | 3 : undefined;
+                applySearchState({ ...searchState, detectorLevel });
+              }}>
+              <option value="any">{t("libraryReview.all")}</option>
+              <option value="0">{t("detector.safe")}</option>
+              <option value="1">{t("detector.sensitive")}</option>
+              <option value="2">{t("detector.mature")}</option>
+              <option value="3">{t("detector.explicit")}</option>
+            </select>
+          </label>
+          <label>
+            {t("library.detector.category")}
+            <select value={searchState.detectorCategory ?? ""}
+              onChange={event => applySearchState({ ...searchState, detectorCategory: event.currentTarget.value || undefined })}>
+              <option value="">{t("libraryReview.all")}</option>
+              {DETECTOR_CATEGORIES.map(category => <option key={category} value={category}>{t((`detector.categoryNames.${category}`) as "detector.safe")}</option>)}
+            </select>
+          </label>
+          <label>
             {t("library.sort.label")}
             <select value={searchState.sort} onChange={(event) => {
               const sort = event.currentTarget.value;
               const { state } = useLibrarySearch.getState();
               if (sort === state.sort) return;
-              if (sort === "detail" || sort === "score" || sort === "visual_score") applySearchState({ ...state, sort, randomSeed: undefined });
+              if (sort === "detail" || sort === "score" || sort === "visual_score" || sort === "detector_level") applySearchState({ ...state, sort, randomSeed: undefined });
               if (sort === "recent") applySearchState({ ...state, sort, randomSeed: undefined });
               if (sort === "random") {
                 const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
@@ -514,6 +548,7 @@ export default function LibraryScreen() {
               }
             }}>
               <option value="recent">{t("library.sort.recent")}</option>
+              <option value="detector_level">{t("library.sort.detector_level")}</option>
               <option value="visual_score">{t("semanticReview.score")}</option>
               <option value="score">{t("libraryReview.score")}</option>
               <option value="detail">{t("media.detail")}</option>
@@ -625,6 +660,7 @@ export default function LibraryScreen() {
                 }}>{t("create.search.retry")}</button>
               </div>}
               {!empty && <LibraryGrid works={visibleWorks} gridRef={grid} filter={searchState} added={added} size={preferences.size} aspect={preferences.aspect}
+                blurMature={preferences.blurMature}
                 thumbWidth={thumbWidth} selection={visibleSelection} onSelection={changeSelection} onOpen={openWork}
                 titleOf={(work) => work.prompt || searchOperationLabel(t, work.operation)}
                 pickLabel={(title) => t("library.pick", { title })} locale={i18n.language}
