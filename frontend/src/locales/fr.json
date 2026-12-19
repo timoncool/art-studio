@@ -2107,6 +2107,10 @@
       "pause": "Mettre le clignotement en pause",
       "resume": "Reprendre le clignotement",
       "pictureFailed": "L'autre image n'a pas pu être chargée. Choisissez-en une autre."
+    },
+    "similar": {
+      "title": "Images similaires",
+      "open": "Ouvrir dans la bibliothèque"
     }
   },
   "nav": {

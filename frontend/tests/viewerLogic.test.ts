@@ -182,10 +182,16 @@ describe("Details memory peak", () => {
   it("reads one peak per work from GET and retries after a sidecar read error", async () => {
     const first = work({}, { peak_vram_bytes: 4_123_456_789, peak_source: "process" });
     const second = work({ id: "w2" }, { peak_vram_bytes: 2_345_678_901, peak_source: "engine" });
-    const fetchWork = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json(first))
-      .mockResolvedValueOnce(Response.json({ error: "library_io", detail: "Invalid sidecar" }, { status: 500 }))
-      .mockResolvedValueOnce(Response.json(second));
+    let workCalls = 0;
+    const fetchWork = vi.fn<typeof fetch>((input) => {
+      if (String(input).includes("/similar")) {
+        return Promise.resolve(Response.json({ error: "no_detector_vector", detail: "none" }, { status: 404 }));
+      }
+      workCalls += 1;
+      if (workCalls === 1) return Promise.resolve(Response.json(first));
+      if (workCalls === 2) return Promise.resolve(Response.json({ error: "library_io", detail: "Invalid sidecar" }, { status: 500 }));
+      return Promise.resolve(Response.json(second));
+    });
     vi.stubGlobal("fetch", fetchWork);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const host = document.createElement("div");
@@ -217,7 +223,7 @@ describe("Details memory peak", () => {
       await act(async () => retry.click());
       expect(host.querySelector('[role="alert"]')).toBeNull();
       expect(peaks()).toEqual(["2,345,678,901 B (by the engine)"]);
-      expect(fetchWork.mock.calls.map(([url]) => url)).toEqual([
+      expect(fetchWork.mock.calls.map(([url]) => String(url)).filter((url) => !url.includes("/similar"))).toEqual([
         expect.stringMatching(/\/works\/w1$/),
         expect.stringMatching(/\/works\/w2$/),
         expect.stringMatching(/\/works\/w2$/),

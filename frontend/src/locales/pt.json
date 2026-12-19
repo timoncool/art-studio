@@ -2107,6 +2107,10 @@
       "pause": "Pausar a cintilação",
       "resume": "Retomar a cintilação",
       "pictureFailed": "Não foi possível carregar a outra imagem. Escolha outra."
+    },
+    "similar": {
+      "title": "Imagens semelhantes",
+      "open": "Abrir na biblioteca"
     }
   },
   "nav": {

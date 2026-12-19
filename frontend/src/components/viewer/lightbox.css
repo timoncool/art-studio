@@ -117,3 +117,7 @@ body[data-settings-layer] > .lx-overlay { z-index: 67; }
 .lx-link { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-accent); }
 .lx-file > summary { cursor: pointer; padding: 4px 0; }
 .lx-code { margin: 0; padding: 10px; border-radius: 8px; background: var(--color-surface-2); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; max-height: 260px; overflow: auto; }
+.lx-similar { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; margin-top: 6px; }
+.lx-similar-item { display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; border-radius: var(--radius-md); overflow: hidden; background: var(--color-surface-2); color: var(--color-muted); cursor: pointer; font-size: 11px; }
+.lx-similar-item img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.lx-similar-item:hover { color: var(--color-accent); }

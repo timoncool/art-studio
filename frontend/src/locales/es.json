@@ -2107,6 +2107,10 @@
       "pause": "Pausar el parpadeo",
       "resume": "Reanudar el parpadeo",
       "pictureFailed": "No se pudo cargar la otra imagen. Elige otra."
+    },
+    "similar": {
+      "title": "Imágenes similares",
+      "open": "Abrir en la biblioteca"
     }
   },
   "nav": {

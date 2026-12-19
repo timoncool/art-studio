@@ -2092,6 +2092,10 @@
       "pause": "Pause the flicker",
       "resume": "Resume the flicker",
       "pictureFailed": "The other picture could not be loaded. Pick another one."
+    },
+    "similar": {
+      "title": "Similar pictures",
+      "open": "Open in library"
     }
   },
   "nav": {

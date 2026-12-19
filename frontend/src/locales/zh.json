@@ -2077,6 +2077,10 @@
       "pause": "暂停闪烁",
       "resume": "继续闪烁",
       "pictureFailed": "另一张图片无法加载。请换一张。"
+    },
+    "similar": {
+      "title": "相似图片",
+      "open": "在图库中打开"
     }
   },
   "nav": {

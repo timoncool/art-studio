@@ -7,6 +7,7 @@ import { art } from "../../lib/art";
 import { factRows, type FactKey, type FactRow, type LightboxItem } from "./lightboxLogic";
 import type { WorkState } from "./useWork";
 import WorkParent from "./WorkParent";
+import { showInLibrary } from "../library/libraryNav";
 import { appliedRows, pngText, reasonOf, ViewerError, type AppliedKey, type AppliedRow } from "./viewerLogic";
 
 const FACT_LABELS = {
@@ -48,6 +49,41 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         {state === "copied" ? t("agent.copied") : state === "failed" ? t("viewer.file.copyFailed") : ""}
       </span>
     </>
+  );
+}
+
+type SimilarItem = { id: string; score: number };
+
+function WorkSimilar({ id }: { id: string }) {
+  const { t, i18n } = useTranslation();
+  const [items, setItems] = useState<SimilarItem[]>([]);
+  useEffect(() => {
+    let alive = true;
+    fetch(`/works/${encodeURIComponent(id)}/similar?limit=8`)
+      .then(async (answer) => {
+        if (!answer.ok) return [];
+        const data = await answer.json() as { works?: SimilarItem[] };
+        return Array.isArray(data.works) ? data.works : [];
+      })
+      .then((list) => { if (alive) setItems(list); })
+      .catch(() => { if (alive) setItems([]); });
+    return () => { alive = false; };
+  }, [id]);
+  if (items.length === 0) return null;
+  const percent = new Intl.NumberFormat(i18n.language, { style: "percent", maximumFractionDigits: 0 });
+  return (
+    <section className="lx-section">
+      <span className="lx-label">{t("viewer.similar.title")}</span>
+      <div className="lx-similar">
+        {items.map((item) => (
+          <button key={item.id} type="button" className="lx-similar-item" title={t("viewer.similar.open")}
+            onClick={() => showInLibrary(item.id)}>
+            <img src={art.thumbUrl(item.id, 192)} alt="" loading="lazy" />
+            <span>{percent.format(item.score)}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -250,6 +286,7 @@ export default function Details({ item, compared, info, variant, actions, dockHa
       )}
       {info.work && <Facts label={t("viewer.applied.identity")} rows={applied.filter((row) => IDENTITY.includes(row.key)).map(named)} />}
       {info.work && <Facts label={t("viewer.applied.title")} rows={applied.filter((row) => !IDENTITY.includes(row.key)).map(named)} />}
+      {!item.remote && <WorkSimilar key={item.id} id={item.id} />}
       {parent && parent.work !== item.id && <WorkParent parent={parent} />}
       {info.work && <FileSettings key={item.id} id={item.id} />}
       {extra && <div className="lx-actions">{extra}</div>}
