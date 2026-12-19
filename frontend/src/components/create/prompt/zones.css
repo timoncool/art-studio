@@ -19,14 +19,14 @@ dialog.iz[open] { display: flex; flex-direction: column; }
 dialog.iz::backdrop { background: var(--scrim); backdrop-filter: blur(3px); }
 dialog.iz :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
-.iz-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--color-border); }
+.iz-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--color-border); }
 .iz-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; color: var(--color-text); }
 .iz-title strong { font-size: 15px; font-weight: 600; white-space: nowrap; }
-.iz-model { padding: 2px 7px; border-radius: 6px; background: var(--color-surface-2); color: var(--color-muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iz-model { padding: 0 8px; height: 20px; line-height: 20px; border-radius: 6px; background: var(--color-surface-2); color: var(--color-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .iz-photo-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .iz-close { flex: none; width: 36px; height: 36px; }
 
-.iz-alert, .iz-warn { display: flex; align-items: flex-start; gap: 8px; margin: 8px 16px 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.4; }
+.iz-alert, .iz-warn { display: flex; align-items: flex-start; gap: 8px; margin: 8px 16px 0; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; line-height: 1.4; }
 .iz-alert { border: 1px solid color-mix(in oklab, var(--color-bad) 55%, transparent); background: color-mix(in oklab, var(--color-bad) 13%, transparent); color: var(--color-text); }
 .iz-warn { border: 1px solid color-mix(in oklab, var(--color-warn) 45%, transparent); background: color-mix(in oklab, var(--color-warn) 11%, transparent); color: var(--color-text); }
 .iz-warn svg { flex: none; margin-top: 1px; color: var(--color-warn); }
@@ -154,7 +154,7 @@ dialog.iz .iz-search input:focus-visible { outline: none; }
 .iz-invalid p { margin: 0; line-height: 1.5; }
 .iz-invalid-actions { display: flex; gap: 8px; }
 
-.iz-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--color-border); }
+.iz-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 16px; border-top: 1px solid var(--color-border); }
 .iz-foot-left, .iz-foot-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .iz-foot-right { margin-left: auto; }
 .iz-foot .cr-chip[aria-pressed="true"] { border-color: var(--color-accent); color: var(--color-accent); }
