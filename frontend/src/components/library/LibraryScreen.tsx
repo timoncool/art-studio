@@ -20,7 +20,7 @@ import { discussWork, useAssistantStore } from "../../lib/assistant";
 import { LibraryColorFilter } from "./LibraryColorFilter";
 import { SearchFeedback, SearchMore } from "../create/search/SearchResults";
 import { searchOperationLabel } from "../create/search/searchLabels";
-import { isFiltered, metricPresets, validMetricTag } from "../create/search/worksQuery";
+import { isFiltered, isSortedOrder, metricPresets, validMetricTag } from "../create/search/worksQuery";
 import { useLibraryNav } from "./libraryNav";
 import { libraryQuery, subscribeLibraryTrash, useLibraryBatch, useLibrarySearch, useLibraryTrash } from "./librarySearch";
 import LibrarySavedViews from "./LibrarySavedViews";
@@ -33,6 +33,8 @@ import LibraryTrashNotice from "./LibraryTrashNotice";
 import LibraryGrid from "./LibraryGrid";
 import LibraryFolders from "./LibraryFolders";
 import LibraryDetectorNav from "./LibraryDetectorNav";
+import LibraryQuickActions from "./LibraryQuickActions";
+import { applyQuickCleanup, clearedState, QUICK_CLEANUPS, quickCleanupOf, type QuickCleanupId } from "./quickActions";
 import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
@@ -98,6 +100,7 @@ export default function LibraryScreen() {
     !hiddenIds.has(id) && (promptExact === undefined || prompt === promptExact)), [works, hiddenIds, promptExact]);
   const order = useMemo(() => visibleWorks.map(({ id }) => id), [visibleWorks]);
   const [selection, setSelection] = useState<Selection>(NO_SELECTION);
+  const [pendingCleanup, setPendingCleanup] = useState<QuickCleanupId | null>(null);
   const deletingSelection = useRef<Selection | null>(null);
   const changeSelection = (next: Selection) => {
     deletingSelection.current = null;
@@ -151,6 +154,27 @@ export default function LibraryScreen() {
   const setSection = useStore((s) => s.setSection);
   const [readFault, setAskFault] = useState<{ id: string; fault: Fault; duplicate?: DuplicateOpen } | null>(null);
   const duplicateScope = useRef<AbortSignal | null>(null);
+  const activeCleanup = mode === "works" ? quickCleanupOf(searchState) : null;
+  const scoreField = searchState.sort === "quality" ? "quality_score"
+    : searchState.sort === "score" || searchState.sort === "visual_score" ? searchState.sort : undefined;
+  const applyCleanup = (id: QuickCleanupId) => {
+    if (activeCleanup === id) {
+      setPendingCleanup(null);
+      changeSelection(NO_SELECTION);
+      applySearchState(clearedState(searchState.scope));
+      return;
+    }
+    setMode("works");
+    changeSelection(NO_SELECTION);
+    setPendingCleanup(QUICK_CLEANUPS.find((preset) => preset.id === id)?.autoSelect ? id : null);
+    applySearchState(applyQuickCleanup(searchState, id));
+  };
+  if (pendingCleanup && (mode !== "works" || queryIssue || phase === "failed"
+    || (phase === "ready" && activeCleanup !== pendingCleanup))) setPendingCleanup(null);
+  else if (pendingCleanup && activeCleanup === pendingCleanup && phase === "ready") {
+    setPendingCleanup(null);
+    if (visibleWorks.length > 0) setSelection({ cells: visibleWorks.map(({ id }) => id), anchor: visibleWorks[0].id });
+  }
   const duplicateQuery = mode === "duplicates" && !queryIssue ? libraryQuery(searchState, projectId) : null;
   const duplicateKey = duplicateQuery && !("issue" in duplicateQuery)
     ? serializePromptGroupsQuery(duplicateQuery)
@@ -292,7 +316,10 @@ export default function LibraryScreen() {
     });
   }, []);
   useEffect(() => {
-    const unsubscribe = subscribeLibraryTrash(forgetViewed);
+    const unsubscribe = subscribeLibraryTrash((ids) => {
+      forgetViewed(ids);
+      setDuplicateRevision((current) => current + 1);
+    });
     const unsubscribeSearch = useLibrarySearch.subscribe((next, previous) => {
       if (next.state !== previous.state || next.projectId !== previous.projectId) {
         deletingSelection.current = null;
@@ -549,8 +576,7 @@ export default function LibraryScreen() {
               const sort = event.currentTarget.value;
               const { state } = useLibrarySearch.getState();
               if (sort === state.sort) return;
-              if (sort === "detail" || sort === "score" || sort === "visual_score" || sort === "detector_level") applySearchState({ ...state, sort, randomSeed: undefined });
-              if (sort === "recent") applySearchState({ ...state, sort, randomSeed: undefined });
+              if (isSortedOrder(sort) || sort === "recent") applySearchState({ ...state, sort, randomSeed: undefined });
               if (sort === "random") {
                 const [randomSeed] = crypto.getRandomValues(new Uint32Array(1));
                 applySearchState({ ...state, sort, randomSeed });
@@ -558,6 +584,7 @@ export default function LibraryScreen() {
             }}>
               <option value="recent">{t("library.sort.recent")}</option>
               <option value="detector_level">{t("library.sort.detector_level")}</option>
+              <option value="quality">{t("library.sort.quality")}</option>
               <option value="visual_score">{t("semanticReview.score")}</option>
               <option value="score">{t("libraryReview.score")}</option>
               <option value="detail">{t("media.detail")}</option>
@@ -570,6 +597,8 @@ export default function LibraryScreen() {
           applySearchState(state);
         }} canSave={!queryIssue} />
       </div>
+      {(mode === "works" || mode === "duplicates") && <LibraryQuickActions active={activeCleanup}
+        duplicatesActive={mode === "duplicates"} onApply={applyCleanup} onDuplicates={() => setMode("duplicates")} />}
       {queryIssue && (
         <p id={searchIssueId} role="alert" className="cr-note warn wrap-anywhere">
           {t(queryIssue.reason === "steps" ? "library.searchStepsInvalid"
@@ -646,7 +675,8 @@ export default function LibraryScreen() {
                   retryRun: t("create.search.retry"),
                   continue: t("library.duplicateMaintenance.continue"),
                 }} />
-              <LibraryDuplicates key={duplicateRevision} query={duplicateQuery} load={art.workDuplicates} onOpen={(id) => {
+              <LibraryDuplicates key={duplicateRevision} query={duplicateQuery} load={art.workDuplicates} hidden={hidden}
+                onDelete={(ids) => useLibraryTrash.getState().remove(ids)} onOpen={(id) => {
               const signal = duplicateScope.current;
               if (!signal || !screen.current) return;
               const button = Array.from(screen.current.querySelectorAll<HTMLButtonElement>("[data-work-id]"))
@@ -660,6 +690,9 @@ export default function LibraryScreen() {
               retry: t("create.search.retry"),
               loadMore: t("library.duplicates.more"),
               thumbnail: (index, count) => t("library.duplicates.thumbnail", { index, count }),
+              copies: (count) => t("library.duplicates.copies", { count }),
+              deleteExtras: (count) => t("library.duplicates.deleteExtras", { count }),
+              deleteAllExtras: (count) => t("library.duplicates.deleteAllExtras", { count }),
               }} />
             </div>
           )}
@@ -682,7 +715,7 @@ export default function LibraryScreen() {
                 thumbWidth={thumbWidth} selection={visibleSelection} onSelection={changeSelection} onOpen={openWork}
                 titleOf={(work) => work.prompt || searchOperationLabel(t, work.operation)}
                 pickLabel={(title) => t("library.pick", { title })} locale={i18n.language}
-                scoreField={searchState.sort === "score" || searchState.sort === "visual_score" ? searchState.sort : undefined}
+                scoreField={scoreField}
                 groupByDate={searchState.sort === "recent"}
                 onFirstUp={() => input.current?.focus()} />}
               {blankLibrary && !askFault && (

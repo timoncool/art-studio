@@ -1,5 +1,5 @@
 import { createWorksSearch } from "../create/search/searchStore";
-import { worksQuery, type SearchState } from "../create/search/worksQuery";
+import { isSortedOrder, worksQuery, type SearchState } from "../create/search/worksQuery";
 import { extensionOf } from "../create/feedLogic";
 import { art, ArtError, type WorksQuery } from "../../lib/art";
 import { createLibraryBatch } from "./libraryBatch";
@@ -48,7 +48,7 @@ export const useLibrarySearch = createWorksSearch({
   buildQuery: (state, projectId) => {
     const query = libraryQuery(state, projectId);
     if ("issue" in query || state.sort === "recent") return query;
-    if (state.sort === "detail" || state.sort === "score" || state.sort === "visual_score" || state.sort === "detector_level") return { ...query, sort: state.sort };
+    if (isSortedOrder(state.sort)) return { ...query, sort: state.sort };
     return { ...query, sort: "random", random_seed: state.randomSeed };
   },
   explainQueryError: explainLibraryQueryError,

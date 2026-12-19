@@ -136,3 +136,8 @@
 .lb-chip-count { margin-left: 5px; font-size: 10px; color: var(--color-muted); }
 .lb-detector-details { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .lb-meta-chip { cursor: pointer; }
+.lb-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
+.lb-quick-title { font-size: 12px; font-weight: 600; color: var(--color-muted); }
+.lb-quick-chip { max-width: 100%; }
+.lb-quick-chip[aria-pressed="true"] { border-color: var(--color-accent); color: var(--color-accent); }
+.lb-meta-chip[aria-pressed="true"] { border-color: var(--color-accent); color: var(--color-accent); }

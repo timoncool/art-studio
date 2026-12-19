@@ -196,4 +196,41 @@ describe("Library duplicate groups", () => {
     expect(onOpen).toHaveBeenCalledExactlyOnceWith("work-400");
     expect(load).toHaveBeenCalledTimes(1);
   });
+
+  it("offers deleting every suggested extra copy across groups in one click", async () => {
+    load.mockResolvedValueOnce({
+      groups: [
+        { project: null, digest: "one", work_ids: ["a", "b", "c"] },
+        { project: null, digest: "two", work_ids: ["d", "e"] },
+      ],
+      next_cursor: null,
+    });
+    const onDelete = vi.fn();
+    const withDelete = {
+      ...labels, copies: (count: number) => `copies ${count}`, deleteExtras: (count: number) => `delete ${count}`,
+      deleteAllExtras: (count: number) => `delete all ${count}`,
+    };
+    await act(async () => root.render(createElement(StrictMode, null, createElement(LibraryDuplicates, {
+      query: {}, load, onOpen, hidden: ["b"], onDelete, labels: withDelete,
+    }))));
+    const removeAll = [...host.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "delete all 2")!;
+    await click(removeAll);
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith(["c", "e"]);
+  });
+
+  it("hides pending copies and offers deleting the extras while keeping the first", async () => {
+    load.mockResolvedValueOnce({ groups: [{ project: null, digest: "same", work_ids: ["keep", "extra1", "extra2"] }], next_cursor: null });
+    const onDelete = vi.fn();
+    const withDelete = {
+      ...labels, copies: (count: number) => `copies ${count}`, deleteExtras: (count: number) => `delete ${count}`,
+    };
+    await act(async () => root.render(createElement(StrictMode, null, createElement(LibraryDuplicates, {
+      query: {}, load, onOpen, hidden: ["extra1"], onDelete, labels: withDelete,
+    }))));
+    expect(thumbnails().map((tile) => tile.dataset.workId)).toEqual(["keep", "extra2"]);
+    const remove = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "delete 1")!;
+    await click(remove);
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith(["extra2"]);
+  });
 });

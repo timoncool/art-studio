@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
+import { metricPresets } from "../create/search/worksQuery";
 import { useLibrarySearch } from "./librarySearch";
 
 const LEVELS = ["safe", "sensitive", "mature", "explicit"] as const;
-const PRESETS = new Set(["dark", "bright", "monochrome", "colorful"]);
+const PRESETS = new Set<string>(metricPresets);
 const MAX_TAGS = 28;
 
 export default function LibraryDetectorNav({ visible }: { visible: boolean }) {
@@ -23,7 +24,7 @@ export default function LibraryDetectorNav({ visible }: { visible: boolean }) {
         <div className="lb-chip-cloud">
           {levels.map(({ value, count }) => {
             const level = value as 0 | 1 | 2 | 3;
-            return <button key={value} type="button" className="cr-chip cr-small lb-cloud-chip"
+            return <button key={value} type="button" className="cr-chip cr-small lb-cloud-chip aria-pressed:border-[var(--color-accent)]!"
               aria-pressed={search.detectorLevel === level}
               onClick={() => setFilters({ detectorLevel: search.detectorLevel === level ? undefined : level })}>
               {t((`detector.${LEVELS[level] ?? "safe"}`) as "detector.safe")}
@@ -36,7 +37,7 @@ export default function LibraryDetectorNav({ visible }: { visible: boolean }) {
         <h3 className="lb-detector-title">{t("library.detector.category")}</h3>
         <div className="lb-chip-cloud">
           {categories.map(({ value, count }) => (
-            <button key={value} type="button" className="cr-chip cr-small lb-cloud-chip"
+            <button key={value} type="button" className="cr-chip cr-small lb-cloud-chip aria-pressed:border-[var(--color-accent)]!"
               aria-pressed={search.detectorCategory === value}
               onClick={() => setFilters({ detectorCategory: search.detectorCategory === value ? undefined : value })}>
               {t((`detector.categoryNames.${value}`) as "detector.safe")}
@@ -49,7 +50,7 @@ export default function LibraryDetectorNav({ visible }: { visible: boolean }) {
         <h3 className="lb-detector-title">{t("library.detector.tagsCloud")}</h3>
         <div className="lb-chip-cloud">
           {tags.map(({ value, count }) => (
-            <button key={value} type="button" className="cr-chip cr-small lb-cloud-chip"
+            <button key={value} type="button" className="cr-chip cr-small lb-cloud-chip aria-pressed:border-[var(--color-accent)]!"
               aria-pressed={search.metricTag === value}
               onClick={() => setFilters({ metricTag: search.metricTag === value ? undefined : value })}>
               {value}

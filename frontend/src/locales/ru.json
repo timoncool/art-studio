@@ -1875,7 +1875,8 @@
       "label": "Порядок",
       "recent": "Сначала новые",
       "random": "Случайный",
-      "detector_level": "Сначала по рейтингу"
+      "detector_level": "Сначала по рейтингу",
+      "quality": "Сначала по качеству"
     },
     "duplicateMaintenance": {
       "run": "Проверить старые работы",
@@ -1895,7 +1896,10 @@
       "empty": "По этим фильтрам точных дубликатов нет.",
       "failed": "Не удалось загрузить дубликаты.",
       "more": "Показать ещё",
-      "thumbnail": "Изображение {{index}} из {{count}} в группе"
+      "thumbnail": "Изображение {{index}} из {{count}} в группе",
+      "copies": "Копий: {{count}}",
+      "deleteExtras": "Удалить лишние ({{count}})",
+      "deleteAllExtras": "Удалить все лишние ({{count}})"
     },
     "promptGroups": {
       "similarAction": "Похожие запросы",
@@ -1994,6 +1998,18 @@
       "empty": "Пока нет работ для папок.",
       "back": "Все папки",
       "count": "Работ: {{n}}"
+    },
+    "quickActions": {
+      "label": "Быстрые действия",
+      "lowQuality": "Плохое качество",
+      "lowAiScore": "Низкая оценка ИИ",
+      "lowTechScore": "Низкая техника",
+      "mature": "18+",
+      "pending": "Не разобрано",
+      "lowQualityHint": "Оценка качества ≤ {{limit}} из 100",
+      "lowAiScoreHint": "Оценка ИИ ≤ {{limit}} из 100",
+      "lowTechScoreHint": "Техническая оценка ≤ {{limit}} из 100",
+      "matureChip": "Рейтинг: 18+ и выше"
     }
   },
   "viewer": {

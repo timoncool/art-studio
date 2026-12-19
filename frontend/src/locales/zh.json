@@ -1833,7 +1833,8 @@
       "label": "排序",
       "recent": "最新优先",
       "random": "随机",
-      "detector_level": "按分级（成人优先）"
+      "detector_level": "按分级（成人优先）",
+      "quality": "按质量排序"
     },
     "duplicateMaintenance": {
       "run": "检查旧作品",
@@ -1853,7 +1854,10 @@
       "empty": "没有符合这些筛选条件的完全相同图片。",
       "failed": "无法加载重复图片。",
       "more": "显示更多",
-      "thumbnail": "组内第 {{index}} 张图片，共 {{count}} 张"
+      "thumbnail": "组内第 {{index}} 张图片，共 {{count}} 张",
+      "copies": "副本：{{count}}",
+      "deleteExtras": "删除多余项（{{count}}）",
+      "deleteAllExtras": "删除全部多余项（{{count}}）"
     },
     "promptGroups": {
       "similarAction": "相似提示词",
@@ -1949,6 +1953,18 @@
       "empty": "还没有可归入文件夹的作品。",
       "back": "全部文件夹",
       "count": "作品：{{n}}"
+    },
+    "quickActions": {
+      "label": "快捷操作",
+      "lowQuality": "质量差",
+      "lowAiScore": "AI 评分低",
+      "lowTechScore": "技术评分低",
+      "mature": "18+",
+      "pending": "未整理",
+      "lowQualityHint": "质量评分 ≤ {{limit}}（满分 100）",
+      "lowAiScoreHint": "AI 评分 ≤ {{limit}}（满分 100）",
+      "lowTechScoreHint": "技术评分 ≤ {{limit}}（满分 100）",
+      "matureChip": "评级：18+ 及以上"
     }
   },
   "viewer": {

@@ -1847,7 +1847,8 @@
       "label": "Order",
       "recent": "Newest first",
       "random": "Random",
-      "detector_level": "By rating (mature first)"
+      "detector_level": "By rating (mature first)",
+      "quality": "Quality first"
     },
     "duplicateMaintenance": {
       "run": "Check older works",
@@ -1867,7 +1868,10 @@
       "empty": "No exact duplicates match these filters.",
       "failed": "Couldn’t load duplicates.",
       "more": "Show more",
-      "thumbnail": "Image {{index}} of {{count}} in this group"
+      "thumbnail": "Image {{index}} of {{count}} in this group",
+      "copies": "Copies: {{count}}",
+      "deleteExtras": "Delete extras ({{count}})",
+      "deleteAllExtras": "Delete all extras ({{count}})"
     },
     "promptGroups": {
       "similarAction": "Similar prompts",
@@ -1964,6 +1968,18 @@
       "empty": "No works for folders yet.",
       "back": "All folders",
       "count": "Works: {{n}}"
+    },
+    "quickActions": {
+      "label": "Quick actions",
+      "lowQuality": "Low quality",
+      "lowAiScore": "Low AI score",
+      "lowTechScore": "Low technical score",
+      "mature": "18+",
+      "pending": "Unreviewed",
+      "lowQualityHint": "Quality score ≤ {{limit}} of 100",
+      "lowAiScoreHint": "AI score ≤ {{limit}} of 100",
+      "lowTechScoreHint": "Technical score ≤ {{limit}} of 100",
+      "matureChip": "Rating: 18+ and above"
     }
   },
   "viewer": {

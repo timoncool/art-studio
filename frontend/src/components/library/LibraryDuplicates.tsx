@@ -9,6 +9,8 @@ type Props = {
   query: WorksQuery;
   onOpen: (workId: string) => void;
   load: (query: WorksQuery, cursor: string | null, signal: AbortSignal) => Promise<DuplicatePage>;
+  hidden?: string[];
+  onDelete?: (ids: string[]) => void;
   labels: {
     heading: string;
     loading: string;
@@ -17,6 +19,9 @@ type Props = {
     retry: string;
     loadMore: string;
     thumbnail: (index: number, count: number) => string;
+    copies?: (count: number) => string;
+    deleteExtras?: (count: number) => string;
+    deleteAllExtras?: (count: number) => string;
   };
 };
 
@@ -40,8 +45,9 @@ export default function LibraryDuplicates(props: Props) {
   </section>;
 }
 
-function DuplicateResults({ query, onOpen, load, labels }: Props) {
+function DuplicateResults({ query, onOpen, load, labels, hidden = [], onDelete }: Props) {
   const [initialQuery] = useState(query);
+  const hiddenSet = new Set(hidden);
   const [results, setResults] = useState(initialResults);
   const request = useRef<AbortController | null>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -100,11 +106,17 @@ function DuplicateResults({ query, onOpen, load, labels }: Props) {
 
   const pending = results.phase === "loading";
   const failed = results.phase === "failed";
+  const extras = results.groups.flatMap((group) => group.work_ids.filter((id) => !hiddenSet.has(id)).slice(1));
 
   return <div className="grid min-w-0 gap-3">
+    {onDelete && labels.deleteAllExtras && extras.length > 0 && <button type="button"
+      className="cr-chip cr-small bad justify-self-end" onClick={() => onDelete(extras)}>
+      {labels.deleteAllExtras(extras.length)}
+    </button>}
     {results.groups.length > 0 && <ul ref={list} className="grid min-w-0 gap-3" aria-busy={pending}>
       {results.groups.map((group) => (
-        <DuplicateGroupRow key={groupKey(group)} group={group} onOpen={onOpen} labels={labels} />
+        <DuplicateGroupRow key={groupKey(group)} group={group} onOpen={onOpen} labels={labels}
+          hidden={hiddenSet} onDelete={onDelete} />
       ))}
     </ul>}
     {pending && <p className="cr-note" role="status">{labels.loading}</p>}
@@ -123,8 +135,11 @@ function DuplicateResults({ query, onOpen, load, labels }: Props) {
 
 const thumbnailsPerReveal = 12;
 
-function DuplicateGroupRow({ group, onOpen, labels }: Pick<Props, "onOpen" | "labels"> & { group: DuplicateGroup }) {
-  const { work_ids: ids } = group;
+function DuplicateGroupRow({ group, onOpen, labels, hidden, onDelete }: Pick<Props, "onOpen" | "labels" | "onDelete"> & {
+  group: DuplicateGroup;
+  hidden: Set<string>;
+}) {
+  const ids = group.work_ids.filter((id) => !hidden.has(id));
   const [visible, setVisible] = useState(thumbnailsPerReveal);
   const gridId = useId();
   const grid = useRef<HTMLUListElement>(null);
@@ -139,7 +154,17 @@ function DuplicateGroupRow({ group, onOpen, labels }: Pick<Props, "onOpen" | "la
     grid.current?.children[target.index]?.querySelector("button")?.focus();
   }, [visible]);
 
+  if (ids.length === 0) return null;
+  const extras = ids.slice(1);
+
   return <li className="border-b border-border pb-3">
+    {(labels.copies || (onDelete && labels.deleteExtras)) && <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+      {labels.copies && <span className="cr-note">{labels.copies(ids.length)}</span>}
+      {onDelete && labels.deleteExtras && extras.length > 0 && <button type="button" className="cr-chip cr-small bad"
+        onClick={() => onDelete(extras)}>
+        {labels.deleteExtras(extras.length)}
+      </button>}
+    </div>}
     <ul id={gridId} ref={grid} className="lb-grid" style={tileStyle}>
       {ids.slice(0, visible).map((id, index) => (
         <li className="lb-cell" key={id}>

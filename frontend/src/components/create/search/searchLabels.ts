@@ -21,6 +21,11 @@ export function searchChipLabel(t: TFunction, chip: SearchChip, modelName: (id: 
     case "promptTag": return t("libraryReview.prompt") + ": " + value;
     case "detectorLevel": return t("library.detector.level") + ": " + t((`detector.${["safe", "sensitive", "mature", "explicit"][Number(value)] ?? "safe"}`) as "detector.safe");
     case "detectorCategory": return t("library.detector.category") + ": " + t((`detector.categoryNames.${value}`) as "detector.safe");
+    case "minDetectorLevel": return t("library.quickActions.matureChip");
+    case "maxQuality": return t("detector.quality") + " ≤ " + value;
+    case "minQuality": return t("detector.quality") + " ≥ " + value;
+    case "maxScore": return t("libraryReview.score") + " ≤ " + value;
+    case "maxVisualScore": return t("semanticReview.score") + " ≤ " + value;
     case "model": return modelName(value);
     case "operation": return searchOperationLabel(t, value);
     case "rating": return value === "liked" ? t("libraryReview.favorite") : t("libraryReview.trash");

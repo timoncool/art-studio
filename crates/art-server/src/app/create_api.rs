@@ -381,6 +381,13 @@ fn parse_works_query(
         Some("0") => Ok(Some(false)),
         Some(_) => Err(bad_works_parameter(key, "1 or 0")),
     };
+    let level_bound = |key: &str| -> Result<Option<u8>, Fail> {
+        let Some(value) = single(key)? else { return Ok(None); };
+        match value {
+            "0" => Ok(Some(0)), "1" => Ok(Some(1)), "2" => Ok(Some(2)), "3" => Ok(Some(3)),
+            _ => Err(bad_works_parameter(key, "0, 1, 2 or 3")),
+        }
+    };
     let with_purposes = match single("purpose")? {
         None => false,
         Some("all") => true,
@@ -442,11 +449,18 @@ fn parse_works_query(
         library::Query::parse_cfg_filter(value)
             .ok_or_else(|| bad_works_parameter("cfg", "a finite nonnegative decimal number"))
     }).transpose()?;
-    let detector_level = single("detector_level")?.map(|value| match value {
-        "0" => Ok(0), "1" => Ok(1), "2" => Ok(2), "3" => Ok(3),
-        _ => Err(bad_works_parameter("detector_level", "0, 1, 2 or 3")),
-    }).transpose()?;
+    let detector_level = level_bound("detector_level")?;
     let detector_category = id("detector_category")?.map(|category| category.trim().to_lowercase());
+    let score_bound = |key: &str| -> Result<Option<u8>, Fail> {
+        let Some(value) = single(key)? else { return Ok(None); };
+        value.parse::<u8>().ok().filter(|bound| *bound <= 100).map(Some)
+            .ok_or_else(|| bad_works_parameter(key, "0..100"))
+    };
+    let max_quality = score_bound("max_quality")?;
+    let min_quality = score_bound("min_quality")?;
+    let max_score = score_bound("max_score")?;
+    let max_visual_score = score_bound("max_visual_score")?;
+    let min_detector_level = level_bound("min_detector_level")?;
     Ok((library::Query {
         limit: number("limit")?.unwrap_or(60).clamp(1, 200) as u32,
         before: number("before")?,
@@ -464,6 +478,11 @@ fn parse_works_query(
         prompt_tag: id("prompt_tag")?.map(|tag|tag.trim().to_lowercase()),
         detector_level,
         detector_category,
+        min_detector_level,
+        max_quality,
+        min_quality,
+        max_score,
+        max_visual_score,
         since,
         until,
         seed,
@@ -513,23 +532,26 @@ fn works_page_query(asked: &[(String, String)]) -> Result<(library::Query, bool,
                 RandomPagingError::Library(error) => Fail::of(lost(error)),
             })?)
         }
-        Some(_) => return Err(bad_works_parameter("sort", "random, detail, score, visual_score or detector_level")),
+        Some(_) => return Err(bad_works_parameter("sort", SORT_VALUES)),
     };
     Ok((query, with_facets, random))
 }
 
+const SORT_VALUES: &str = "detail, score, visual_score, detector_level or quality";
+
 pub(super) async fn works_list(State(state): State<AppState>, Query(asked): Query<Vec<(String, String)>>) -> Response {
-    if asked.iter().any(|(key, value)| key == "sort" && matches!(value.as_str(), "detail" | "score" | "visual_score" | "detector_level")) {
+    if asked.iter().any(|(key, value)| key == "sort" && matches!(value.as_str(), "detail" | "score" | "visual_score" | "detector_level" | "quality")) {
         let order = match single_works_parameter(&asked, "sort") {
             Ok(Some("detail")) => library::SortOrder::Detail,
             Ok(Some("score")) => library::SortOrder::Score,
             Ok(Some("visual_score")) => library::SortOrder::VisualScore,
             Ok(Some("detector_level")) => library::SortOrder::DetectorLevel,
+            Ok(Some("quality")) => library::SortOrder::Quality,
             Err(e) => return e.into_response(),
-            _ => return bad_works_parameter("sort", "detail, score, visual_score or detector_level").into_response(),
+            _ => return bad_works_parameter("sort", SORT_VALUES).into_response(),
         };
         if asked.iter().any(|(key, _)| key == "random_seed" || key == "before") {
-            return bad_works_parameter("sort", "detail, score, visual_score or detector_level with cursor only").into_response();
+            return bad_works_parameter("sort", "detail, score, visual_score, detector_level or quality with cursor only").into_response();
         }
         let cursor = match single_works_parameter(&asked, "cursor") {
             Ok(value) => value.map(str::to_owned),
@@ -1564,5 +1586,47 @@ mod library_tests {
         let second = get(&format!("/works?size=16x9&limit=1&before={before}&facets=1")).await;
         assert_ne!(first["works"][0]["id"], second["works"][0]["id"]);
         assert_eq!(second["facets"]["total"], 2);
+    }
+
+    #[tokio::test]
+    async fn works_route_filters_detector_fields_and_sorts_by_quality() {
+        let root = tempfile::tempdir().unwrap();
+        let state = AppState::new(root.path());
+        let low = state.library.add(library::tests::new_work("low quality", 1)).unwrap().id;
+        let high = state.library.add(library::tests::new_work("high quality", 2)).unwrap().id;
+        let report = |safe: f64, explicit: f64, mos: f64| json!({
+            "nsfw": {"safe": safe, "light": 0.0, "medium": 0.0, "explicit": explicit},
+            "categories": [{"category": "blood", "detected": true}],
+            "tags": [{"facet": "style", "tag": "Realistic"}],
+            "quality": {"mos": mos},
+        });
+        state.library.save_detector(&low, report(0.9, 0.0, 22.4)).unwrap();
+        state.library.save_detector(&high, report(0.0, 0.9, 77.6)).unwrap();
+        let app = crate::build_router(state);
+        let get = |uri: &str| {
+            let request = Request::builder().uri(uri).header(header::HOST, "127.0.0.1:8798").body(Body::empty()).unwrap();
+            let app = app.clone();
+            async move {
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (status, serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null))
+            }
+        };
+        let (status, page) = get("/works?max_quality=35&sort=quality&facets=1").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(page["works"].as_array().unwrap().len(), 1);
+        assert_eq!(page["works"][0]["id"], low);
+        assert_eq!(page["works"][0]["quality_score"], 22);
+        let (_, all) = get("/works?detector_category=blood&facets=1").await;
+        assert_eq!(all["facets"]["detector_levels"], json!([{"value": 0, "count": 1}, {"value": 3, "count": 1}]));
+        let (_, mature) = get("/works?min_detector_level=2").await;
+        assert_eq!(mature["works"].as_array().unwrap().len(), 1);
+        assert_eq!(mature["works"][0]["id"], high);
+        assert_eq!(mature["works"][0]["quality_score"], 78);
+        let (_, tagged) = get("/works?metric_tag=realistic").await;
+        assert_eq!(tagged["works"].as_array().unwrap().len(), 2);
+        assert_eq!(get("/works?max_quality=101").await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(get("/works?min_detector_level=4").await.0, StatusCode::BAD_REQUEST);
     }
 }

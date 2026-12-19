@@ -599,7 +599,7 @@ mod tests {
         let conn = index::open(data, &works).unwrap();
         let backup = Connection::open_with_flags(backup, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
         assert_eq!(backup.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 6);
-        assert_eq!(conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 13);
+        assert_eq!(conn.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0)).unwrap(), 14);
         let (second, _) = index::list_sorted(&conn, &query, index::SortOrder::Date, Some(&cursor), true).unwrap();
         assert_eq!(second[0].id, "a");
 

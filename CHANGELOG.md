@@ -7,6 +7,9 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Added
 
+- **Image detector.** Optional local detection of new pictures: rating level, categories, facet tags, signals, boxes and a 512-number vector in the Library, with model and preset assets updated from the signed component catalogue and switches in Settings. The detector classifies only; it does not hide, block or moderate.
+- **Library quick cleanup.** One-click presets for duplicates (delete extra copies of one group or across all groups while keeping one), low detector quality, low AI score, low technical score, 18+ and unreviewed works. Cleanup presets select the matched works so the batch delete bar opens at once, and deletion keeps its Undo window.
+- **Detector navigation.** Rating, category and tag clouds with live counts, clickable detector chips inside a work's details, detector filters and quality-score sorting in the Library, and similar works by detector vector.
 - **Ideogram zones.** Draw, move and resize regions on a photo or an existing work, write a separate prompt or lettering for each and reopen the layout from the prompt on 4.0 and 4.6. On 4.6 the photo is attached as a reference; on 4.0 it stays a tracing underlay. The prompt stays a readable scene description with a zones list, optional style fields and a Configure action instead of raw JSON, and can be converted back to plain text.
 
 - **Generation recovery.** Finish the current image, stop immediately, or reset only the isolated SDCPP runtime if native code stops responding. The window and unrelated queued work stay open.

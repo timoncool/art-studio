@@ -67,6 +67,22 @@ describe("saved Library search storage", () => {
     expect(libraryQuery(state, null)).toMatchObject({ metric_tag: "Синий лес_2" });
   });
 
+  it("restores detector filters and quality order, rejecting invalid bounds", () => {
+    const state: SearchState = {
+      ...DEFAULTS, maxQuality: 35, minDetectorLevel: 2, detectorLevel: 3, detectorCategory: "blood", sort: "quality",
+    };
+    put([
+      { id: "detector", name: "Detector", state },
+      { id: "bad-bound", name: "Bad bound", state: { ...state, maxQuality: 101 } },
+      { id: "bad-level", name: "Bad level", state: { ...state, minDetectorLevel: 4 } },
+      { id: "bad-category", name: "Bad category", state: { ...state, detectorCategory: "Blood!" } },
+    ]);
+    expect(readLibrarySavedViews()).toEqual({ views: [{ id: "detector", name: "Detector", state }] });
+    expect(libraryQuery(state, null)).toMatchObject({
+      max_quality: 35, min_detector_level: 2, detector_level: 3, detector_category: "blood",
+    });
+  });
+
   it("restores the color filter without a project and rejects invalid tolerances", () => {
     const color = { hex: "#88AAcc", distance: 0 };
     const state = { ...DEFAULTS, color };

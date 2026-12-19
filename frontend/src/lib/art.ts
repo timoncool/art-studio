@@ -137,7 +137,7 @@ export type Unit = { index: number; job_id: string; seed: number; seeds?: number
 /** `history_error`: the prompt history could not keep the prompt; the pictures are made anyway. */
 export type Task = { id: string; auto_batch?: AutoBatch; batch_count?: number; batch_size?: number; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
-  score?: number | null; visual_score?: number | null;
+  score?: number | null; visual_score?: number | null; quality_score?: number | null;
   detector_level?: number; detector_categories?: string[];
   id: string; created_at: number; width: number; height: number; prompt: string; operation: string;
   model: string; seed: number; parent: string | null; task: string | null; favorite: boolean; disliked: boolean; kept?: boolean;
@@ -147,14 +147,15 @@ export type WorkSummary = {
 export type WorksQuery = {
   limit?: number; before?: number; task?: string; project?: string; q?: string; model?: string[];
   operation?: string[]; favorite?: boolean; disliked?: boolean; kept?: boolean; metric_tag?: string; prompt_tag?: string;
-  detector_level?: number; detector_category?: string; since?: number; until?: number; facets?: true;
+  detector_level?: number; detector_category?: string; min_detector_level?: number; since?: number; until?: number; facets?: true;
+  max_quality?: number; min_quality?: number; max_score?: number; max_visual_score?: number;
   syntax?: "expression";
   color?: string;
   color_distance?: number;
   prompt_exact?: string;
   seed?: string; size?: string;
   steps?: string; sampler?: string; cfg?: string;
-  sort?: "random" | "detail" | "score" | "visual_score" | "detector_level"; random_seed?: number; cursor?: string;
+  sort?: "random" | "detail" | "score" | "visual_score" | "detector_level" | "quality"; random_seed?: number; cursor?: string;
 };
 export type WorkFacet<T> = { value: T; count: number };
 export type WorksFacets = {

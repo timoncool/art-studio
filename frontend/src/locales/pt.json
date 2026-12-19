@@ -1861,7 +1861,8 @@
       "label": "Ordem",
       "recent": "Mais recentes primeiro",
       "random": "Aleatória",
-      "detector_level": "Por classificação (adulto primeiro)"
+      "detector_level": "Por classificação (adulto primeiro)",
+      "quality": "Qualidade primeiro"
     },
     "duplicateMaintenance": {
       "run": "Verificar trabalhos antigos",
@@ -1881,7 +1882,10 @@
       "empty": "Nenhum duplicado exato corresponde a estes filtros.",
       "failed": "Não foi possível carregar os duplicados.",
       "more": "Mostrar mais",
-      "thumbnail": "Imagem {{index}} de {{count}} no grupo"
+      "thumbnail": "Imagem {{index}} de {{count}} no grupo",
+      "copies": "Cópias: {{count}}",
+      "deleteExtras": "Excluir cópias extras ({{count}})",
+      "deleteAllExtras": "Excluir todas as cópias extras ({{count}})"
     },
     "promptGroups": {
       "similarAction": "Prompts semelhantes",
@@ -1979,6 +1983,18 @@
       "empty": "Ainda não há obras para pastas.",
       "back": "Todas as pastas",
       "count": "Obras: {{n}}"
+    },
+    "quickActions": {
+      "label": "Ações rápidas",
+      "lowQuality": "Qualidade baixa",
+      "lowAiScore": "Pontuação de IA baixa",
+      "lowTechScore": "Pontuação técnica baixa",
+      "mature": "18+",
+      "pending": "Não revisadas",
+      "lowQualityHint": "Qualidade ≤ {{limit}} de 100",
+      "lowAiScoreHint": "Pontuação de IA ≤ {{limit}} de 100",
+      "lowTechScoreHint": "Pontuação técnica ≤ {{limit}} de 100",
+      "matureChip": "Classificação: 18+ ou mais"
     }
   },
   "viewer": {

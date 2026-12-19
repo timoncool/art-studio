@@ -21,7 +21,7 @@ use super::search_expression::MATCH_MEMBERSHIP;
 use super::work::{LibraryError, Summary, Work};
 use super::{PromptGroup, PromptGroupsPage, PromptSimilarityError, WorksExpression};
 
-const SCHEMA: i32 = 13;
+const SCHEMA: i32 = 14;
 const COLOR_BATCH: usize = 32;
 const COLOR_DISCOVERY_BATCH: usize = 128;
 pub(super) const FILE: &str = "library.db";
@@ -319,6 +319,11 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
             if !present { conn.execute_batch(&format!("ALTER TABLE works ADD COLUMN {column} {ty};")).map_err(failed)?; }
         }
         conn.execute_batch("CREATE INDEX IF NOT EXISTS works_detector_level ON works(coalesce(detector_level,-1) DESC, n DESC);").map_err(failed)?;
+    }
+    if from < 14 {
+        let present: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('works') WHERE name='quality_score')", [], |row| row.get(0)).map_err(failed)?;
+        if !present { conn.execute_batch("ALTER TABLE works ADD COLUMN quality_score INTEGER;").map_err(failed)?; }
+        conn.execute_batch("CREATE INDEX IF NOT EXISTS works_quality_score ON works(coalesce(quality_score,-1) DESC, n DESC);").map_err(failed)?;
         backfill_detector_summary(conn, works)?;
     }
     conn.pragma_update(None, "user_version", SCHEMA).map_err(failed)?;
@@ -327,7 +332,7 @@ fn migrate(conn: &Connection, works: &Path, from: i32) -> Result<(), LibraryErro
 
 fn backfill_detector_summary(conn: &Connection, works: &Path) -> Result<(), LibraryError> {
     let mut select = conn.prepare("SELECT id, file FROM works").map_err(failed)?;
-    let mut update = conn.prepare("UPDATE works SET detector_level = ?1, detector_categories = ?2 WHERE id = ?3").map_err(failed)?;
+    let mut update = conn.prepare("UPDATE works SET detector_level = coalesce(?1, detector_level), detector_categories = coalesce(?2, detector_categories), quality_score = coalesce(?3, quality_score) WHERE id = ?4").map_err(failed)?;
     let mut rows = select.query([]).map_err(failed)?;
     while let Some(row) = rows.next().map_err(failed)? {
         let id: String = row.get(0).map_err(failed)?;
@@ -338,9 +343,9 @@ fn backfill_detector_summary(conn: &Connection, works: &Path) -> Result<(), Libr
         if work.id != id || work.file != file { continue; }
         let report = work.metrics.as_ref().and_then(|m| m.detector.as_ref()).or(work.detector.as_ref());
         if let Some(report) = report {
-            let (level, categories) = super::metrics::detector_summary(report);
-            if level.is_some() || categories.is_some() {
-                update.execute(params![level, categories, id]).map_err(failed)?;
+            let (level, categories, quality) = super::metrics::detector_summary(report);
+            if level.is_some() || categories.is_some() || quality.is_some() {
+                update.execute(params![level, categories, quality, id]).map_err(failed)?;
             }
         }
     }
@@ -673,6 +678,11 @@ pub(crate) struct Query {
     pub(crate) prompt_tag: Option<String>,
     pub(crate) detector_level: Option<u8>,
     pub(crate) detector_category: Option<String>,
+    pub(crate) min_detector_level: Option<u8>,
+    pub(crate) max_quality: Option<u8>,
+    pub(crate) min_quality: Option<u8>,
+    pub(crate) max_score: Option<u8>,
+    pub(crate) max_visual_score: Option<u8>,
     pub(crate) since: Option<i64>,
     pub(crate) until: Option<i64>,
     pub(crate) seed: Option<u64>,
@@ -724,6 +734,11 @@ impl std::fmt::Debug for Query {
         if let Some(tag) = &self.prompt_tag { query.field("prompt_tag", tag); }
         if let Some(level) = self.detector_level { query.field("detector_level", &level); }
         if let Some(category) = &self.detector_category { query.field("detector_category", category); }
+        if let Some(level) = self.min_detector_level { query.field("min_detector_level", &level); }
+        if let Some(max) = self.max_quality { query.field("max_quality", &max); }
+        if let Some(min) = self.min_quality { query.field("min_quality", &min); }
+        if let Some(max) = self.max_score { query.field("max_score", &max); }
+        if let Some(max) = self.max_visual_score { query.field("max_visual_score", &max); }
         query.finish()
     }
 }
@@ -815,6 +830,7 @@ pub(crate) enum SortOrder {
     Score = 8,
     VisualScore = 9,
     DetectorLevel = 10,
+    Quality = 11,
 }
 
 impl SortOrder {
@@ -829,6 +845,7 @@ impl SortOrder {
             Self::Score => "coalesce(score,-1)",
             Self::VisualScore => "coalesce(visual_score,-1)",
             Self::DetectorLevel => "coalesce(detector_level,-1)",
+            Self::Quality => "coalesce(quality_score,-1)",
             Self::Detail => "coalesce(detail,-1)",
             Self::LastViewed => "coalesce(last_viewed_at, -1)",
         }
@@ -880,6 +897,7 @@ impl Cursor {
             5 => CursorKey::Sorted(SortOrder::Size, integer()?.into()),
             9 => CursorKey::Sorted(SortOrder::VisualScore, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             10 => CursorKey::Sorted(SortOrder::DetectorLevel, match integer()? { x @ -1..=3 => x.into(), _ => return None }),
+            11 => CursorKey::Sorted(SortOrder::Quality, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             8 => CursorKey::Sorted(SortOrder::Score, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             7 => CursorKey::Sorted(SortOrder::Detail, match integer()? { x @ -1..=100 => x.into(), _ => return None }),
             6 => CursorKey::Sorted(SortOrder::LastViewed, match integer()? {
@@ -1026,6 +1044,9 @@ enum Facet {
     Project,
     Favorite,
     Disliked,
+    DetectorLevel,
+    DetectorCategory,
+    MetricTag,
 }
 
 impl Facet {
@@ -1036,6 +1057,9 @@ impl Facet {
             Self::Project => "project",
             Self::Favorite => "favorite",
             Self::Disliked => "disliked",
+            Self::DetectorLevel => "detector_level",
+            Self::DetectorCategory => "detector_categories",
+            Self::MetricTag => "metric_tags",
         }
     }
 }
@@ -1076,10 +1100,15 @@ fn conditions(query: &Query, except: Option<Facet>, before: Option<i64>) -> Resu
     }
     for (facet, clause, value) in [
         (None, "kept = ?", query.kept.map(Value::from)),
-        (None, "EXISTS (SELECT 1 FROM json_each(works.metric_tags, '$.image') WHERE value = ?)", query.metric_tag.clone().map(Value::from)),
+        (Some(Facet::MetricTag), "EXISTS (SELECT 1 FROM json_each(works.metric_tags, '$.image') WHERE value = ?)", query.metric_tag.clone().map(Value::from)),
         (None, "EXISTS (SELECT 1 FROM json_each(works.metric_tags, '$.prompt') WHERE value = ?)", query.prompt_tag.clone().map(Value::from)),
-        (None, "detector_level = ?", query.detector_level.map(|level| Value::from(i64::from(level)))),
-        (None, "EXISTS (SELECT 1 FROM json_each(works.detector_categories) WHERE value = ?)", query.detector_category.clone().map(Value::from)),
+        (Some(Facet::DetectorLevel), "detector_level = ?", query.detector_level.map(|level| Value::from(i64::from(level)))),
+        (Some(Facet::DetectorCategory), "EXISTS (SELECT 1 FROM json_each(works.detector_categories) WHERE value = ?)", query.detector_category.clone().map(Value::from)),
+        (None, "detector_level IS NOT NULL AND detector_level >= ?", query.min_detector_level.map(|level| Value::from(i64::from(level)))),
+        (None, "quality_score IS NOT NULL AND quality_score <= ?", query.max_quality.map(|value| Value::from(i64::from(value)))),
+        (None, "quality_score IS NOT NULL AND quality_score >= ?", query.min_quality.map(|value| Value::from(i64::from(value)))),
+        (None, "score IS NOT NULL AND score <= ?", query.max_score.map(|value| Value::from(i64::from(value)))),
+        (None, "visual_score IS NOT NULL AND visual_score <= ?", query.max_visual_score.map(|value| Value::from(i64::from(value)))),
         (Some(Facet::Project), "project = ?", query.project.clone().map(Value::from)),
         (Some(Facet::Favorite), "favorite = ?", query.favorite.map(Value::from)),
         (Some(Facet::Disliked), "disliked = ?", query.disliked.map(Value::from)),
@@ -1437,31 +1466,38 @@ fn counts<T: FromSql>(conn: &Connection, query: &Query, facet: Facet) -> Result<
 }
 
 pub(crate) fn facets(conn: &Connection, query: &Query) -> Result<Facets, LibraryError> {
-    let (conditions, values) = conditions(query, None, None)?;
+    let (base_conditions, base_values) = conditions(query, None, None)?;
     let total = conn
-        .prepare_cached(&format!("SELECT COUNT(*) FROM works{conditions}"))
+        .prepare_cached(&format!("SELECT COUNT(*) FROM works{base_conditions}"))
         .map_err(failed)?
-        .query_row(params_from_iter(values.clone()), |row| row.get(0))
+        .query_row(params_from_iter(base_values), |row| row.get(0))
         .map_err(failed)?;
-    let extra = |clause: &str| if conditions.is_empty() { format!(" WHERE {clause}") } else { format!("{conditions} AND {clause}") };
+    let extra = |except: Facet, clause: &str| -> Result<(String, Vec<Value>), LibraryError> {
+        let (filtered, values) = conditions(query, Some(except), None)?;
+        let where_clause = if filtered.is_empty() { format!(" WHERE {clause}") } else { format!("{filtered} AND {clause}") };
+        Ok((where_clause, values))
+    };
+    let (level_where, level_values) = extra(Facet::DetectorLevel, "detector_level IS NOT NULL")?;
     let level_rows = conn
-        .prepare_cached(&format!("SELECT detector_level, COUNT(*) FROM works{} GROUP BY detector_level ORDER BY detector_level", extra("detector_level IS NOT NULL")))
+        .prepare_cached(&format!("SELECT detector_level, COUNT(*) FROM works{level_where} GROUP BY detector_level ORDER BY detector_level"))
         .map_err(failed)?
-        .query_map(params_from_iter(values.clone()), |row| Ok(Count { value: row.get(0)?, count: row.get(1)? }))
+        .query_map(params_from_iter(level_values), |row| Ok(Count { value: row.get(0)?, count: row.get(1)? }))
         .map_err(failed)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(failed)?;
+    let (category_where, category_values) = extra(Facet::DetectorCategory, "je.value IS NOT NULL")?;
     let category_rows = conn
-        .prepare_cached(&format!("SELECT je.value, COUNT(*) FROM works, json_each(works.detector_categories) AS je{} GROUP BY je.value ORDER BY COUNT(*) DESC", extra("je.value IS NOT NULL")))
+        .prepare_cached(&format!("SELECT je.value, COUNT(*) FROM works, json_each(works.detector_categories) AS je{category_where} GROUP BY je.value ORDER BY COUNT(*) DESC"))
         .map_err(failed)?
-        .query_map(params_from_iter(values.clone()), |row| Ok(Count { value: row.get(0)?, count: row.get(1)? }))
+        .query_map(params_from_iter(category_values), |row| Ok(Count { value: row.get(0)?, count: row.get(1)? }))
         .map_err(failed)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(failed)?;
+    let (tag_where, tag_values) = extra(Facet::MetricTag, "je.value IS NOT NULL")?;
     let tag_rows = conn
-        .prepare_cached(&format!("SELECT je.value, COUNT(*) FROM works, json_each(works.metric_tags, '$.image') AS je{} GROUP BY je.value ORDER BY COUNT(*) DESC, je.value LIMIT 60", extra("je.value IS NOT NULL")))
+        .prepare_cached(&format!("SELECT je.value, COUNT(*) FROM works, json_each(works.metric_tags, '$.image') AS je{tag_where} GROUP BY je.value ORDER BY COUNT(*) DESC, je.value LIMIT 60"))
         .map_err(failed)?
-        .query_map(params_from_iter(values), |row| Ok(Count { value: row.get(0)?, count: row.get(1)? }))
+        .query_map(params_from_iter(tag_values), |row| Ok(Count { value: row.get(0)?, count: row.get(1)? }))
         .map_err(failed)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(failed)?;
@@ -1610,7 +1646,7 @@ pub(super) fn prompt_similarity_candidates(
 }
 
 const SUMMARY_COLUMNS: &str =
-    "n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose, kept, score, visual_score, detector_level, detector_categories";
+    "n, id, created_at, width, height, prompt, operation, model, seed, parent, task, project, favorite, disliked, purpose, kept, score, visual_score, detector_level, detector_categories, quality_score";
 
 fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
     Ok(Summary {
@@ -1634,6 +1670,7 @@ fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
         visual_score: row.get(17)?,
         detector_level: row.get::<_, Option<i64>>(18)?.and_then(|level| u8::try_from(level).ok().filter(|level| *level <= 3)),
         detector_categories: row.get::<_, Option<String>>(19)?.and_then(|text| serde_json::from_str(&text).ok()),
+        quality_score: row.get::<_, Option<i64>>(20)?.and_then(|score| u8::try_from(score).ok().filter(|score| *score <= 100)),
     })
 }
 
@@ -2352,6 +2389,31 @@ mod tests {
         let (last, next) = list(&conn, &query).unwrap();
         assert_eq!(last.iter().map(|work| work.seed).collect::<Vec<_>>(), [1]);
         assert_eq!(next, None);
+    }
+
+    #[test]
+    fn detector_score_filters_and_facets_ignore_their_own_filter() {
+        let root = tempfile::tempdir().unwrap();
+        let conn = open(root.path(), &root.path().join("works")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO works (id, created_at, file, width, height, prompt, operation, model, seed, detector_level, detector_categories, metric_tags, quality_score, score, visual_score)
+             VALUES ('a', 100, 'a.png', 640, 480, 'p', 'create', 'm', 1, 0, '[\"blood\"]', '{\"image\":[\"forest\",\"dark\"],\"prompt\":[]}', 20, 30, 40),
+                    ('b', 100, 'b.png', 640, 480, 'p', 'create', 'm', 2, 2, '[\"blood\",\"celebrity\"]', '{\"image\":[\"forest\"],\"prompt\":[]}', 50, 70, 80),
+                    ('c', 100, 'c.png', 640, 480, 'p', 'create', 'm', 3, 3, '[\"blood\"]', '{\"image\":[\"city\"],\"prompt\":[]}', 90, 90, 90);",
+        ).unwrap();
+        let base = Query { limit: 60, ..Default::default() };
+        let seeds = |query: &Query| list(&conn, query).unwrap().0.into_iter().map(|work| work.seed).collect::<Vec<_>>();
+        assert_eq!(seeds(&Query { max_quality: Some(35), ..base.clone() }), vec![1]);
+        assert_eq!(seeds(&Query { max_score: Some(40), ..base.clone() }), vec![1]);
+        assert_eq!(seeds(&Query { max_visual_score: Some(40), ..base.clone() }), vec![1]);
+        assert_eq!(seeds(&Query { min_quality: Some(60), ..base.clone() }), vec![3]);
+        assert_eq!(seeds(&Query { min_detector_level: Some(2), ..base.clone() }), vec![3, 2]);
+        let levels = facets(&conn, &Query { detector_category: Some("blood".into()), ..base.clone() }).unwrap();
+        assert_eq!(levels.detector_levels.iter().map(|count| (count.value, count.count)).collect::<Vec<_>>(), [(0, 1), (2, 1), (3, 1)]);
+        let categories = facets(&conn, &Query { detector_level: Some(3), ..base.clone() }).unwrap();
+        assert_eq!(categories.detector_categories.iter().map(|count| count.value.as_str()).collect::<Vec<_>>(), ["blood"]);
+        let tags = facets(&conn, &Query { metric_tag: Some("forest".into()), ..base.clone() }).unwrap();
+        assert_eq!(tags.metric_tags.iter().map(|count| (count.value.as_str(), count.count)).collect::<Vec<_>>(), [("forest", 2), ("city", 1), ("dark", 1)]);
     }
 
     #[test]

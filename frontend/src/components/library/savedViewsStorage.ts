@@ -1,4 +1,4 @@
-import { WORKS_PAGE_SIZE, validMetricTag, type SearchState } from "../create/search/worksQuery";
+import { isSortedOrder, WORKS_PAGE_SIZE, validMetricTag, type SearchState } from "../create/search/worksQuery";
 
 export const SAVED_VIEWS_KEY = "art-studio:librarySavedViews";
 export const SAVED_VIEW_NAME_LIMIT = 80;
@@ -63,8 +63,27 @@ function savedSearch(value: unknown): SearchState | null {
     if (typeof value.promptTag !== "string" || !value.promptTag.trim() || value.promptTag.includes("\0")) return null;
     filters.promptTag = value.promptTag;
   }
-  if ((sort === "score" || sort === "visual_score") && randomSeed === undefined) return { ...filters, sort };
-  if (sort === "detail" && randomSeed === undefined) return { ...filters, sort };
+  for (const key of ["maxQuality", "minQuality", "maxScore", "maxVisualScore"] as const) {
+    const bound = value[key];
+    if (bound === undefined) continue;
+    if (typeof bound !== "number" || !Number.isInteger(bound) || bound < 0 || bound > 100) return null;
+    filters[key] = bound;
+  }
+  if (value.minDetectorLevel !== undefined) {
+    const level = value.minDetectorLevel;
+    if (level !== 0 && level !== 1 && level !== 2 && level !== 3) return null;
+    filters.minDetectorLevel = level;
+  }
+  if (value.detectorLevel !== undefined) {
+    const level = value.detectorLevel;
+    if (level !== 0 && level !== 1 && level !== 2 && level !== 3) return null;
+    filters.detectorLevel = level;
+  }
+  if (value.detectorCategory !== undefined) {
+    if (typeof value.detectorCategory !== "string" || !/^[a-z0-9_]{1,64}$/u.test(value.detectorCategory)) return null;
+    filters.detectorCategory = value.detectorCategory;
+  }
+  if (typeof sort === "string" && isSortedOrder(sort) && randomSeed === undefined) return { ...filters, sort };
   if (sort === "random") {
     if (typeof randomSeed !== "number" || !Number.isInteger(randomSeed) || randomSeed < 0 || randomSeed > 0xffff_ffff) return null;
     return { ...filters, sort, randomSeed };

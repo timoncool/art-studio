@@ -1861,7 +1861,8 @@
       "label": "Ordre",
       "recent": "Plus récentes d’abord",
       "random": "Aléatoire",
-      "detector_level": "Par classement (adulte d’abord)"
+      "detector_level": "Par classement (adulte d’abord)",
+      "quality": "Qualité d'abord"
     },
     "duplicateMaintenance": {
       "run": "Vérifier les anciennes créations",
@@ -1881,7 +1882,10 @@
       "empty": "Aucun doublon exact ne correspond à ces filtres.",
       "failed": "Impossible de charger les doublons.",
       "more": "Afficher plus",
-      "thumbnail": "Image {{index}} sur {{count}} dans le groupe"
+      "thumbnail": "Image {{index}} sur {{count}} dans le groupe",
+      "copies": "Copies : {{count}}",
+      "deleteExtras": "Supprimer les copies en trop ({{count}})",
+      "deleteAllExtras": "Supprimer toutes les copies en trop ({{count}})"
     },
     "promptGroups": {
       "similarAction": "Prompts similaires",
@@ -1979,6 +1983,18 @@
       "empty": "Aucune œuvre à classer pour l’instant.",
       "back": "Tous les dossiers",
       "count": "Œuvres : {{n}}"
+    },
+    "quickActions": {
+      "label": "Actions rapides",
+      "lowQuality": "Basse qualité",
+      "lowAiScore": "Score IA faible",
+      "lowTechScore": "Score technique faible",
+      "mature": "18+",
+      "pending": "Non triées",
+      "lowQualityHint": "Qualité ≤ {{limit}} sur 100",
+      "lowAiScoreHint": "Score IA ≤ {{limit}} sur 100",
+      "lowTechScoreHint": "Score technique ≤ {{limit}} sur 100",
+      "matureChip": "Classement : 18+ et plus"
     }
   },
   "viewer": {

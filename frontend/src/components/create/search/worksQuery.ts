@@ -13,6 +13,11 @@ export type SearchState = {
   promptTag?: string;
   detectorLevel?: 0 | 1 | 2 | 3;
   detectorCategory?: string;
+  minDetectorLevel?: 0 | 1 | 2 | 3;
+  maxQuality?: number;
+  minQuality?: number;
+  maxScore?: number;
+  maxVisualScore?: number;
   color?: { hex: string; distance: number };
   promptExact?: string;
   rating: "any" | "liked" | "disliked";
@@ -25,6 +30,7 @@ export type SearchState = {
   | { sort: "score"; randomSeed?: undefined }
   | { sort: "visual_score"; randomSeed?: undefined }
   | { sort: "detector_level"; randomSeed?: undefined }
+  | { sort: "quality"; randomSeed?: undefined }
   | { sort: "detail"; randomSeed?: undefined }
   | { sort: "random"; randomSeed: number }
 );
@@ -37,12 +43,12 @@ export const WORKS_PAGE_SIZE = 60;
 export type SearchFilters = Omit<SearchState, "words" | "sort" | "randomSeed">;
 export type SearchChip = {
   id: string;
-  kind: "rating" | "review" | "metricTag" | "promptTag" | "detectorLevel" | "detectorCategory" | "model" | "operation" | "when" | "project";
+  kind: "rating" | "review" | "metricTag" | "promptTag" | "detectorLevel" | "detectorCategory" | "minDetectorLevel" | "maxQuality" | "minQuality" | "maxScore" | "maxVisualScore" | "model" | "operation" | "when" | "project";
   value: string;
   remove: Partial<SearchFilters>;
 };
 
-export function chipsOf({ rating, review, metricTag, promptTag, detectorLevel, detectorCategory, models, operations, when, scope }: SearchState): SearchChip[] {
+export function chipsOf({ rating, review, metricTag, promptTag, detectorLevel, detectorCategory, minDetectorLevel, maxQuality, minQuality, maxScore, maxVisualScore, models, operations, when, scope }: SearchState): SearchChip[] {
   const chips: SearchChip[] = [];
   if (rating !== DEFAULTS.rating) chips.push({ id: `rating:${rating}`, kind: "rating", value: rating, remove: { rating: DEFAULTS.rating } });
   if (rating === "any" && review) chips.push({ id: "review:" + review, kind: "review", value: review, remove: { review: undefined } });
@@ -50,6 +56,11 @@ export function chipsOf({ rating, review, metricTag, promptTag, detectorLevel, d
   if (promptTag) chips.push({ id: "promptTag:" + promptTag, kind: "promptTag", value: promptTag, remove: { promptTag: undefined } });
   if (detectorLevel !== undefined) chips.push({ id: `detectorLevel:${detectorLevel}`, kind: "detectorLevel", value: String(detectorLevel), remove: { detectorLevel: undefined } });
   if (detectorCategory) chips.push({ id: "detectorCategory:" + detectorCategory, kind: "detectorCategory", value: detectorCategory, remove: { detectorCategory: undefined } });
+  if (minDetectorLevel !== undefined) chips.push({ id: `minDetectorLevel:${minDetectorLevel}`, kind: "minDetectorLevel", value: String(minDetectorLevel), remove: { minDetectorLevel: undefined } });
+  if (maxQuality !== undefined) chips.push({ id: `maxQuality:${maxQuality}`, kind: "maxQuality", value: String(maxQuality), remove: { maxQuality: undefined } });
+  if (minQuality !== undefined) chips.push({ id: `minQuality:${minQuality}`, kind: "minQuality", value: String(minQuality), remove: { minQuality: undefined } });
+  if (maxScore !== undefined) chips.push({ id: `maxScore:${maxScore}`, kind: "maxScore", value: String(maxScore), remove: { maxScore: undefined } });
+  if (maxVisualScore !== undefined) chips.push({ id: `maxVisualScore:${maxVisualScore}`, kind: "maxVisualScore", value: String(maxVisualScore), remove: { maxVisualScore: undefined } });
   for (const value of models) {
     chips.push({ id: `model:${value}`, kind: "model", value, remove: { models: models.filter((model) => model !== value) } });
   }
@@ -59,6 +70,10 @@ export function chipsOf({ rating, review, metricTag, promptTag, detectorLevel, d
   if (when !== DEFAULTS.when) chips.push({ id: `when:${when}`, kind: "when", value: when, remove: { when: DEFAULTS.when } });
   if (scope !== DEFAULTS.scope) chips.push({ id: `project:${scope}`, kind: "project", value: scope, remove: { scope: DEFAULTS.scope } });
   return chips;
+}
+
+export function isSortedOrder(sort: string): sort is "detail" | "score" | "visual_score" | "detector_level" | "quality" {
+  return sort === "detail" || sort === "score" || sort === "visual_score" || sort === "detector_level" || sort === "quality";
 }
 
 export const filterCount = (state: SearchState): number => chipsOf(state).length;
@@ -82,6 +97,11 @@ export function worksQuery(
   if (state.promptTag) query.prompt_tag = state.promptTag;
   if (state.detectorLevel !== undefined) query.detector_level = state.detectorLevel;
   if (state.detectorCategory) query.detector_category = state.detectorCategory;
+  if (state.minDetectorLevel !== undefined) query.min_detector_level = state.minDetectorLevel;
+  if (state.maxQuality !== undefined) query.max_quality = state.maxQuality;
+  if (state.minQuality !== undefined) query.min_quality = state.minQuality;
+  if (state.maxScore !== undefined) query.max_score = state.maxScore;
+  if (state.maxVisualScore !== undefined) query.max_visual_score = state.maxVisualScore;
   if (state.rating === "any" && state.review === "kept") query.kept = true;
   if (state.rating === "any" && state.review === "pending") {
     query.favorite = false;

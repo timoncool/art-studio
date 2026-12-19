@@ -14,6 +14,7 @@ import { exactPromptStacks } from "./libraryGrouping";
 import { dayKeyOf, useGalleryWindow } from "./useGalleryWindow";
 
 type StackKey = `library.stacks.${"toggle" | "expand" | "disband"}`;
+const SCORE_LABELS = { visual_score: "semanticReview.score", score: "libraryReview.score", quality_score: "detector.quality" } as const;
 type StackView = "expanded" | "disbanded";
 
 type LibraryGridProps = {
@@ -32,7 +33,7 @@ type LibraryGridProps = {
   added?: { id: string } | null;
   blurMature?: boolean;
   groupByDate?: boolean;
-  scoreField?: "visual_score" | "score";
+  scoreField?: "visual_score" | "score" | "quality_score";
   onFirstUp: () => void;
 };
 
@@ -481,7 +482,7 @@ export default function LibraryGrid({
                   {levelName && <span className={`lb-detector-badge lb-detector-${levelName}`}>{translate(`detector.${levelName}` as "detector.safe")}</span>}
                   {blurred && <span className="lb-detector-blur" aria-hidden="true">{translate("library.gallery.blurMature")}</span>}
                   <span id={dimensionId} className="lb-tile-size">
-                    {scoreField && <span className="block">{translate(scoreField === "visual_score" ? "semanticReview.score" : "libraryReview.score")}: {score == null ? "—" : number.format(score) + "/100"}</span>}
+                    {scoreField && <span className="block">{translate(SCORE_LABELS[scoreField])}: {score == null ? "—" : number.format(score) + "/100"}</span>}
                     {`${number.format(work.width)} × ${number.format(work.height)}`}</span>
                 </button>
                 <label className="lb-pick">

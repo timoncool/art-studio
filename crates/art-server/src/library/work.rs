@@ -124,6 +124,8 @@ pub(crate) struct Summary {
     pub(crate) detector_level: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) detector_categories: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) quality_score: Option<u8>,
     pub(crate) n: i64,
     pub(crate) id: String,
     pub(crate) created_at: u64,

@@ -1861,7 +1861,8 @@
       "label": "Orden",
       "recent": "Más recientes primero",
       "random": "Aleatorio",
-      "detector_level": "Por clasificación (adulto primero)"
+      "detector_level": "Por clasificación (adulto primero)",
+      "quality": "Primero por calidad"
     },
     "duplicateMaintenance": {
       "run": "Revisar obras anteriores",
@@ -1881,7 +1882,10 @@
       "empty": "No hay duplicados exactos con estos filtros.",
       "failed": "No se pudieron cargar los duplicados.",
       "more": "Mostrar más",
-      "thumbnail": "Imagen {{index}} de {{count}} del grupo"
+      "thumbnail": "Imagen {{index}} de {{count}} del grupo",
+      "copies": "Copias: {{count}}",
+      "deleteExtras": "Eliminar sobrantes ({{count}})",
+      "deleteAllExtras": "Eliminar todos los sobrantes ({{count}})"
     },
     "promptGroups": {
       "similarAction": "Peticiones similares",
@@ -1979,6 +1983,18 @@
       "empty": "Aún no hay obras para carpetas.",
       "back": "Todas las carpetas",
       "count": "Obras: {{n}}"
+    },
+    "quickActions": {
+      "label": "Acciones rápidas",
+      "lowQuality": "Baja calidad",
+      "lowAiScore": "Puntuación IA baja",
+      "lowTechScore": "Puntuación técnica baja",
+      "mature": "18+",
+      "pending": "Sin revisar",
+      "lowQualityHint": "Calidad ≤ {{limit}} de 100",
+      "lowAiScoreHint": "Puntuación IA ≤ {{limit}} de 100",
+      "lowTechScoreHint": "Puntuación técnica ≤ {{limit}} de 100",
+      "matureChip": "Clasificación: 18+ o más"
     }
   },
   "viewer": {

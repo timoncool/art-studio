@@ -53,8 +53,9 @@ impl Metrics {
     }
 }
 
-/// Rating bucket (0 safe, 1 sensitive, 2 mature, 3 explicit) and JSON list of detected categories for the index.
-pub(super) fn detector_summary(report: &serde_json::Value) -> (Option<i64>, Option<String>) {
+/// Rating bucket (0 safe, 1 sensitive, 2 mature, 3 explicit), JSON list of detected categories and
+/// rounded quality score (0..100) for the index.
+pub(super) fn detector_summary(report: &serde_json::Value) -> (Option<i64>, Option<String>, Option<i64>) {
     let level = report.get("nsfw").and_then(|nsfw| {
         if !nsfw.is_object() { return None; }
         let value = |key: &str| nsfw.get(key).and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -68,7 +69,9 @@ pub(super) fn detector_summary(report: &serde_json::Value) -> (Option<i64>, Opti
             .collect();
         serde_json::to_string(&names).unwrap_or_else(|_| "[]".into())
     });
-    (level, categories)
+    let quality = report.get("quality").and_then(|quality| quality.get("mos")).and_then(|value| value.as_f64())
+        .map(|mos| mos.round().clamp(0.0, 100.0) as i64);
+    (level, categories, quality)
 }
 
 impl Library {
@@ -126,7 +129,7 @@ impl Library {
         if row["id"] != id {
             return Err(LibraryError::Io("missing work for detector".into()));
         }
-        let (level, categories) = detector_summary(&report);
+        let (level, categories, quality) = detector_summary(&report);
         let embedding: Option<Vec<u8>> = report.get("embedding").and_then(|value| value.as_array()).map(|values| {
             let mut bytes = Vec::with_capacity(values.len() * 4);
             for value in values { bytes.extend_from_slice(&(value.as_f64().unwrap_or(0.0) as f32).to_le_bytes()); }
@@ -154,8 +157,8 @@ impl Library {
         };
         let bytes = serde_json::to_vec_pretty(&row).map_err(|err| io(&path, err))?;
         let tx = conn.unchecked_transaction().map_err(index::failed)?;
-        tx.execute("UPDATE works SET metric_tags = ?1, detector_level = coalesce(?2, detector_level), detector_categories = coalesce(?3, detector_categories) WHERE id = ?4",
-            rusqlite::params![indexed, level, categories, id]).map_err(index::failed)?;
+        tx.execute("UPDATE works SET metric_tags = ?1, detector_level = coalesce(?2, detector_level), detector_categories = coalesce(?3, detector_categories), quality_score = coalesce(?4, quality_score) WHERE id = ?5",
+            rusqlite::params![indexed, level, categories, quality, id]).map_err(index::failed)?;
         if let Some(vector) = embedding {
             tx.execute_batch("CREATE TABLE IF NOT EXISTS detector_vectors (work_id TEXT PRIMARY KEY, vector BLOB NOT NULL);").map_err(index::failed)?;
             tx.execute("INSERT OR REPLACE INTO detector_vectors (work_id, vector) VALUES (?, ?)", rusqlite::params![id, vector]).map_err(index::failed)?;
@@ -185,10 +188,10 @@ impl Library {
             let Ok(row) = serde_json::from_slice::<serde_json::Value>(&bytes) else { continue; };
             let report = row.get("metrics").and_then(|m| m.get("detector")).filter(|v| v.is_object()).unwrap_or(&row["detector"]);
             if report.is_object() {
-                let (level, categories) = detector_summary(report);
-                if level.is_some() || categories.is_some() {
-                    conn.execute("UPDATE works SET detector_level = coalesce(?1, detector_level), detector_categories = coalesce(?2, detector_categories) WHERE id = ?3",
-                        rusqlite::params![level, categories, id]).map_err(index::failed)?;
+                let (level, categories, quality) = detector_summary(report);
+                if level.is_some() || categories.is_some() || quality.is_some() {
+                    conn.execute("UPDATE works SET detector_level = coalesce(?1, detector_level), detector_categories = coalesce(?2, detector_categories), quality_score = coalesce(?3, quality_score) WHERE id = ?4",
+                        rusqlite::params![level, categories, quality, id]).map_err(index::failed)?;
                 }
             }
             let Some(values) = report.get("embedding").and_then(|v| v.as_array()) else { continue; };
@@ -514,5 +517,8 @@ fn detector_summary_maps_nsfw_levels_and_categories() {
     assert_eq!(detector_summary(&report(0.0, 0.6, 0.0)).0, Some(2));
     assert_eq!(detector_summary(&report(0.0, 0.0, 0.7)).0, Some(3));
     assert_eq!(detector_summary(&report(0.0, 0.0, 0.0)).1.as_deref(), Some("[\"blood\"]"));
-    assert_eq!(detector_summary(&serde_json::json!({})), (None, None));
+    assert_eq!(detector_summary(&serde_json::json!({})), (None, None, None));
+    assert_eq!(detector_summary(&serde_json::json!({"quality":{"mos":53.6}})).2, Some(54));
+    assert_eq!(detector_summary(&serde_json::json!({"quality":{"mos":-3.0}})).2, Some(0));
+    assert_eq!(detector_summary(&serde_json::json!({"quality":{"mos":130.0}})).2, Some(100));
 }

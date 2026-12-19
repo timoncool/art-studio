@@ -290,7 +290,7 @@ pub(super) fn works_list_tool() -> Tool {
         schema: || object(json!({
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "page size, 60 by default" },
             "before": { "type": "integer", "description": "next value from the previous newest-first page" },
-            "sort": { "type": "string", "enum": ["random","detail","score","visual_score"], "description": "seeded random order, descending detail, technical score or local visual review score (unrated last); omit for newest first" },
+            "sort": { "type": "string", "enum": ["random","detail","score","visual_score","detector_level","quality"], "description": "seeded random order, descending detail, technical score, local visual review score, image rating or detector quality score (unrated last); omit for newest first" },
             "random_seed": { "type": "integer", "minimum": 0, "maximum": 4294967295u64, "description": "32-bit unsigned seed for sort=random; separate from the work's generation seed" },
             "cursor": { "type": "string", "description": "next_cursor from the previous random page, used with the same seed and filters" },
             "task": { "type": "string", "description": "works of this task id" },
@@ -303,8 +303,15 @@ pub(super) fn works_list_tool() -> Tool {
             "operation": { "type": ["string", "array"], "items": { "type": "string" }, "minItems": 1, "description": "any of these operations; an array or a comma-separated string" },
             "favorite": { "type": "boolean", "description": "true for favorites, false for works not marked favorite" },
             "kept": { "type": "boolean", "description": "explicit keep mark; false for unkept" },
-            "metric_tag": { "type": "string", "description": "exact measured image tag (dark, bright, monochrome, colorful) or local semantic review tag" },
+            "metric_tag": { "type": "string", "description": "exact measured image tag (dark, bright, monochrome, colorful), local semantic review tag or detector tag" },
             "prompt_tag": { "type": "string", "description": "exact phrase tag extracted from the prompt" },
+            "detector_level": { "type": "integer", "minimum": 0, "maximum": 3, "description": "exact image rating bucket: 0 safe, 1 sensitive, 2 mature, 3 explicit" },
+            "detector_category": { "type": "string", "description": "exact detector category id" },
+            "min_detector_level": { "type": "integer", "minimum": 0, "maximum": 3, "description": "image rating bucket at or above this level" },
+            "max_quality": { "type": "integer", "minimum": 0, "maximum": 100, "description": "detector quality score at or below this value" },
+            "min_quality": { "type": "integer", "minimum": 0, "maximum": 100, "description": "detector quality score at or above this value" },
+            "max_score": { "type": "integer", "minimum": 0, "maximum": 100, "description": "technical score at or below this value" },
+            "max_visual_score": { "type": "integer", "minimum": 0, "maximum": 100, "description": "local visual review score at or below this value" },
             "disliked": { "type": "boolean", "description": "true for dislikes, false for works not marked disliked" },
             "since": { "type": "integer", "minimum": 0, "description": "created at or after these Unix seconds" },
             "until": { "type": "integer", "minimum": 0, "description": "created at or before these Unix seconds" },
@@ -316,7 +323,7 @@ pub(super) fn works_list_tool() -> Tool {
             "min_width": { "type": "integer", "minimum": 0, "description": "minimum image width in pixels" },
             "min_height": { "type": "integer", "minimum": 0, "description": "minimum image height in pixels" },
             "parent": { "type": "string", "description": "only direct children of this work id" },
-            "facets": { "type": "boolean", "description": "include the total and counts by model, operation, project, favorite and disliked" },
+            "facets": { "type": "boolean", "description": "include the total and counts by model, operation, project, favorite, disliked, detector_levels, detector_categories and metric_tags" },
         }), &[]),
         call: |args| {
             let mut pairs = works_list_query_pairs(args)?;
@@ -382,7 +389,7 @@ pub(super) fn works_list_query_pairs(args: &Value) -> Result<Vec<(&'static str, 
     if args.get("cfg").is_some_and(|value| !value.is_string() && !value.is_number()) {
         return Err("cfg: expected a finite nonnegative decimal number or text".into());
     }
-    let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent"]
+    let mut pairs: Vec<_> = ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "detector_level", "detector_category", "min_detector_level", "max_quality", "min_quality", "max_score", "max_visual_score"]
         .into_iter()
         .map(|name| (name, given(args, name)))
         .collect();
@@ -1022,9 +1029,14 @@ mod tests {
     fn works_list_advertises_and_forwards_search_filters() {
         let tool = tools().into_iter().find(|tool| tool.name == "works_list").unwrap();
         let schema = (tool.schema)();
-        for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "model", "operation", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "facets"] {
+        for name in ["limit", "before", "task", "project", "purpose", "q", "syntax", "prompt_exact", "model", "operation", "favorite", "disliked", "since", "until", "seed", "size", "steps", "sampler", "cfg", "min_width", "min_height", "parent", "facets", "detector_level", "detector_category", "min_detector_level", "max_quality", "min_quality", "max_score", "max_visual_score"] {
             assert!(schema["properties"][name]["description"].is_string(), "{name}");
         }
+        let detector = (tool.call)(&json!({
+            "detector_level": 2, "detector_category": "blood", "min_detector_level": 1,
+            "max_quality": 35, "min_quality": 10, "max_score": 40, "max_visual_score": 50, "sort": "quality",
+        })).unwrap();
+        assert_eq!(detector.path, "/works?detector_level=2&detector_category=blood&min_detector_level=1&max_quality=35&min_quality=10&max_score=40&max_visual_score=50&sort=quality");
         let call = (tool.call)(&json!({
             "q": "cat dog", "model": ["mock", "other"], "operation": "edit,refine", "parent": "a",
             "favorite": false, "disliked": true, "facets": true,
