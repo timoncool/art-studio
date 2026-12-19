@@ -21,6 +21,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Generation statistics.** Confirmed Ideogram 4.0 refusal notices and incomplete batches no longer count as completed work in Hub or contribute timing samples.
+
 - **Installed LoRAs.** The picker recognises optional catalogue adapters by exact file hash and size, and uses their model family and display name when unambiguous.
 
 - **LoRA search.** When Civitai cannot filter by the selected base, the picker switches to Hugging Face with the same model and LoRA filter.

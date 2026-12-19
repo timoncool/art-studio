@@ -95,6 +95,14 @@ mod tests {
     }
 
     #[test]
+    fn ideogram_keeps_spatial_captions_verbatim() {
+        let zones = r#"{"high_level_description":"Две зоны","compositional_deconstruction":{"background":"paper","elements":[{"type":"obj","bbox":[100,50,900,450],"desc":"red lighthouse"},{"type":"obj","bbox":[320,550,900,950],"desc":"blue boat"}]}}"#;
+        for family in ["ideogram4", "ideogram4-6"] {
+            assert_eq!(caption(family, zones), zones);
+        }
+    }
+
+    #[test]
     fn captions_are_scoped_and_preserve_text() {
         let text = "A lighthouse \"North\"\nВолны";
         let value = caption("ideogram4", text);

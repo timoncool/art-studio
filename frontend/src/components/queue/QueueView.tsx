@@ -85,6 +85,11 @@ function Detail({ row, live, now, left, activeLeft }: { row: QueueRow; live: Liv
 function Problem({ row }: { row: QueueRow }) {
   const { t } = useTranslation();
   if (!row.problem || (row.state !== "failed" && row.state !== "broken")) return null;
+  // The server already explains the notice and asks for prompt review.
+  // Do not recommend a blind retry or an unrelated disk/model check.
+  if (row.state === "failed" && row.problem.code === "safety_filter_blocked" && row.problem.text) {
+    return <span className="qu-problem" role="status">{row.problem.text}</span>;
+  }
   const fix = FIXES[row.problem.code];
   return (
     <span className="qu-problem" role="status">

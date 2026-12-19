@@ -580,7 +580,9 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
     saving(json!({ "stage": "saving", "pct": 100, "preview": slot.latest_number() }));
     // Joint output timings describe the entire engine pass, not each returned image.
     let output = &outputs[0];
-    if refusal.is_none() {
+    // A refusal or partial pass is not a completed unit in either timing or Hub statistics.
+    let complete = refusal.is_none() && outputs.len() == seeds.len();
+    if complete {
         crate::app::note_timing(json!({
             "kind": recipe.operation.name(),
             "engine": prepared.model.model.engine,
@@ -596,7 +598,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
             "at": crate::platform::time::unix_seconds(),
         }));
     }
-    if prepared.model.place == Place::Local {
+    if complete && prepared.model.place == Place::Local {
         crate::app::hub_unit_done(&crate::app::HubUnitWork {
             kind: kind_of(recipe.operation).as_str(),
             set: &prepared.model.model.set.id,
@@ -608,7 +610,7 @@ fn run_unit(deps: &Deps, prepared: &Prepared, task: &str, project: Option<&str>,
         });
     }
     let pass = CompletedPass {
-        profile: profile.as_deref().filter(|_| outputs.len() == seeds.len()),
+        profile: profile.as_deref().filter(|_| complete),
         deps, prepared, task, project, index, slot, loopback, record,
         cancel: &cancel, request: &request, engine_version: &engine_version, planned: &planned,
     };
@@ -2609,7 +2611,7 @@ mod tests {
     async fn ideogram_structured_caption_survives_queue_and_recipe() {
         let root = tempfile::tempdir().unwrap();
         let deps = deps(root.path());
-        let caption = r##"{"high_level_description":"bird # blue // sky","compositional_deconstruction":{"background":"mist","elements":[{"type":"obj","desc":"{a|b} __missing__"}]}}"##;
+        let caption = r##"{"high_level_description":"bird # blue // sky","compositional_deconstruction":{"background":"mist","elements":[{"type":"obj","bbox":[100,50,900,450],"desc":"{a|b} __missing__"},{"type":"obj","bbox":[320,550,900,950],"desc":"blue boat"}]}}"##;
         let asked = recipe(json!({ "model": "mock", "prompt": caption, "width": 64, "height": 64, "steps": 2, "seed": 7, "count": 2 }));
         let task = submit(&deps, asked).await.unwrap();
         let works = made_works(&deps, &task).await;
