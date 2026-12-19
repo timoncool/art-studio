@@ -32,6 +32,7 @@ import LibrarySearchHelp from "./LibrarySearchHelp";
 import LibraryTrashNotice from "./LibraryTrashNotice";
 import LibraryGrid from "./LibraryGrid";
 import LibraryFolders from "./LibraryFolders";
+import LibraryDetectorNav from "./LibraryDetectorNav";
 import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
@@ -376,8 +377,11 @@ export default function LibraryScreen() {
     if (search.state.promptExact !== prompt) search.applyState({ ...search.state, promptExact: prompt });
   };
   const blankLibrary = works.length === 0 && phase === "ready" && !filtered;
-  const groups = <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar" reviewControls={mode === "works"}
-    modelName={modelName} operationName={(id) => searchOperationLabel(t, id)} />;
+  const groups = <>
+    <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar" reviewControls={mode === "works"}
+      modelName={modelName} operationName={(id) => searchOperationLabel(t, id)} />
+    <LibraryDetectorNav visible={mode === "works"} />
+  </>;
   const readFeedback = askFault && <div className="lb-feedback">
     <p className="lb-problem" role="alert">{t("library.readFailed")} <span className="mono">[{askFault.fault.code}]</span></p>
     <button type="button" className="lb-act" onClick={() => readWork(askFault.id, askFault.duplicate)}>{t("models.error.retry")}</button>

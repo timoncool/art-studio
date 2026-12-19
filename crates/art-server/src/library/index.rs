@@ -1008,6 +1008,9 @@ pub(crate) struct Facets {
     pub(crate) project: Vec<Count<Option<String>>>,
     pub(crate) favorite: Vec<Count<bool>>,
     pub(crate) disliked: Vec<Count<bool>>,
+    pub(crate) detector_levels: Vec<Count<i64>>,
+    pub(crate) detector_categories: Vec<Count<String>>,
+    pub(crate) metric_tags: Vec<Count<String>>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -1438,7 +1441,29 @@ pub(crate) fn facets(conn: &Connection, query: &Query) -> Result<Facets, Library
     let total = conn
         .prepare_cached(&format!("SELECT COUNT(*) FROM works{conditions}"))
         .map_err(failed)?
-        .query_row(params_from_iter(values), |row| row.get(0))
+        .query_row(params_from_iter(values.clone()), |row| row.get(0))
+        .map_err(failed)?;
+    let extra = |clause: &str| if conditions.is_empty() { format!(" WHERE {clause}") } else { format!("{conditions} AND {clause}") };
+    let level_rows = conn
+        .prepare_cached(&format!("SELECT detector_level, COUNT(*) FROM works{} GROUP BY detector_level ORDER BY detector_level", extra("detector_level IS NOT NULL")))
+        .map_err(failed)?
+        .query_map(params_from_iter(values.clone()), |row| Ok(Count { value: row.get(0)?, count: row.get(1)? }))
+        .map_err(failed)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(failed)?;
+    let category_rows = conn
+        .prepare_cached(&format!("SELECT je.value, COUNT(*) FROM works, json_each(works.detector_categories) AS je{} GROUP BY je.value ORDER BY COUNT(*) DESC", extra("je.value IS NOT NULL")))
+        .map_err(failed)?
+        .query_map(params_from_iter(values.clone()), |row| Ok(Count { value: row.get(0)?, count: row.get(1)? }))
+        .map_err(failed)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(failed)?;
+    let tag_rows = conn
+        .prepare_cached(&format!("SELECT je.value, COUNT(*) FROM works, json_each(works.metric_tags, '$.image') AS je{} GROUP BY je.value ORDER BY COUNT(*) DESC, je.value LIMIT 60", extra("je.value IS NOT NULL")))
+        .map_err(failed)?
+        .query_map(params_from_iter(values), |row| Ok(Count { value: row.get(0)?, count: row.get(1)? }))
+        .map_err(failed)?
+        .collect::<Result<Vec<_>, _>>()
         .map_err(failed)?;
     Ok(Facets {
         total,
@@ -1447,6 +1472,9 @@ pub(crate) fn facets(conn: &Connection, query: &Query) -> Result<Facets, Library
         project: counts(conn, query, Facet::Project)?,
         favorite: counts(conn, query, Facet::Favorite)?,
         disliked: counts(conn, query, Facet::Disliked)?,
+        detector_levels: level_rows,
+        detector_categories: category_rows,
+        metric_tags: tag_rows,
     })
 }
 
@@ -2367,6 +2395,9 @@ mod tests {
                 "project": [{ "value": null, "count": 1 }, { "value": "x", "count": 2 }],
                 "favorite": [{ "value": false, "count": 2 }, { "value": true, "count": 1 }],
                 "disliked": [{ "value": false, "count": 2 }, { "value": true, "count": 1 }],
+                "detector_levels": [],
+                "detector_categories": [],
+                "metric_tags": [],
             })
         );
     }

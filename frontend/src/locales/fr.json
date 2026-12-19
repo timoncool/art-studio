@@ -1967,7 +1967,9 @@
     "delete": "Déplacer vers la corbeille du système",
     "detector": {
       "level": "Classement",
-      "category": "Catégorie"
+      "category": "Catégorie",
+      "tagsCloud": "Étiquettes",
+      "filterTag": "Filtrer par étiquette"
     },
     "folders": {
       "tab": "Dossiers",

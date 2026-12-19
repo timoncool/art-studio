@@ -1937,7 +1937,9 @@
     "delete": "移到回收站",
     "detector": {
       "level": "分级",
-      "category": "类别"
+      "category": "类别",
+      "tagsCloud": "标签",
+      "filterTag": "按标签筛选"
     },
     "folders": {
       "tab": "文件夹",

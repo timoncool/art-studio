@@ -1967,7 +1967,9 @@
     "delete": "Mover a la papelera",
     "detector": {
       "level": "Clasificación",
-      "category": "Categoría"
+      "category": "Categoría",
+      "tagsCloud": "Etiquetas",
+      "filterTag": "Filtrar por etiqueta"
     },
     "folders": {
       "tab": "Carpetas",

@@ -1952,7 +1952,9 @@
     "delete": "Move to the trash",
     "detector": {
       "level": "Rating",
-      "category": "Category"
+      "category": "Category",
+      "tagsCloud": "Tags",
+      "filterTag": "Filter by tag"
     },
     "folders": {
       "tab": "Folders",

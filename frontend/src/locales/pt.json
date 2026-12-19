@@ -1967,7 +1967,9 @@
     "delete": "Mover para a lixeira do sistema",
     "detector": {
       "level": "Classificação",
-      "category": "Categoria"
+      "category": "Categoria",
+      "tagsCloud": "Etiquetas",
+      "filterTag": "Filtrar por etiqueta"
     },
     "folders": {
       "tab": "Pastas",

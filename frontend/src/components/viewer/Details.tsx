@@ -7,7 +7,7 @@ import { art } from "../../lib/art";
 import { factRows, type FactKey, type FactRow, type LightboxItem } from "./lightboxLogic";
 import type { WorkState } from "./useWork";
 import WorkParent from "./WorkParent";
-import { showInLibrary } from "../library/libraryNav";
+import { filterByDetector, showInLibrary } from "../library/libraryNav";
 import { appliedRows, pngText, reasonOf, ViewerError, type AppliedKey, type AppliedRow } from "./viewerLogic";
 
 const FACT_LABELS = {
@@ -247,13 +247,24 @@ export default function Details({ item, compared, info, variant, actions, dockHa
         const rating = n ? (n.explicit >= 0.5 ? "explicit" : n.medium + n.explicit >= 0.5 ? "mature" : n.light + n.medium + n.explicit >= 0.3 ? "sensitive" : "safe") : null;
         const tags = det.tags ?? [];
         const cats = (det.categories ?? []).filter(c => c.detected).map(c => c.category);
-        return <p className="lx-note">
-          {rating && <span>{t("detector.rating")}: {t(("detector." + rating) as "detector.safe")}</span>}
-          {tags.length > 0 && <span className="block">{t("detector.tags")}: {tags.map(x => x.facet + "/" + x.tag).join(", ")}</span>}
-          {cats.length > 0 && <span className="block">{t("detector.categories")}: {cats.join(", ")}</span>}
+        const level = rating === "explicit" ? 3 : rating === "mature" ? 2 : rating === "sensitive" ? 1 : 0;
+        return <div className="lx-note lb-detector-details">
+          {rating && <button type="button" className="cr-chip cr-small lb-meta-chip"
+            onClick={() => filterByDetector({ detectorLevel: level as 0 | 1 | 2 | 3 })}>
+            {t("detector.rating")}: {t(("detector." + rating) as "detector.safe")}
+          </button>}
+          {tags.map(x => <button key={x.facet + "/" + x.tag} type="button" className="cr-chip cr-small lb-meta-chip"
+            title={t("library.detector.filterTag")}
+            onClick={() => filterByDetector({ metricTag: x.tag })}>
+            {x.facet}/{x.tag}
+          </button>)}
+          {cats.map(c => <button key={c} type="button" className="cr-chip cr-small lb-meta-chip"
+            onClick={() => filterByDetector({ detectorCategory: c })}>
+            {t((`detector.categoryNames.${c}`) as "detector.safe")}
+          </button>)}
           {(det.boxes?.length ?? 0) > 0 && <span className="block">{t("detector.boxes")}: {det.boxes!.map(b => b.label).join(", ")}</span>}
           {det.quality && <span className="block">{t("detector.quality")}: {det.quality.mos.toLocaleString(i18n.language, { maximumFractionDigits: 1 })}/100</span>}
-        </p>;
+        </div>;
       })()}
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}
       {compared && (

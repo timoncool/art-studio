@@ -164,6 +164,9 @@ export type WorksFacets = {
   project: WorkFacet<string | null>[];
   favorite: WorkFacet<boolean>[];
   disliked: WorkFacet<boolean>[];
+  detector_levels?: WorkFacet<number>[];
+  detector_categories?: WorkFacet<string>[];
+  metric_tags?: WorkFacet<string>[];
 };
 export type IndexedWork = WorkSummary & { n: number };
 export type DuplicateWorksPage = {

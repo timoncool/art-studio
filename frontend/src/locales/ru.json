@@ -1982,7 +1982,9 @@
     "delete": "В системную корзину",
     "detector": {
       "level": "Рейтинг",
-      "category": "Категория"
+      "category": "Категория",
+      "tagsCloud": "Теги",
+      "filterTag": "Отфильтровать по тегу"
     },
     "folders": {
       "tab": "Папки",
