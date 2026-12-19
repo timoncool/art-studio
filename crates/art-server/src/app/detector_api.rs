@@ -71,6 +71,7 @@ pub(super) async fn status(State(st): State<crate::AppState>) -> Json<Value> {
             "mobileclip2_s2": file("mobileclip2_s2_vision.onnx"),
             "freepik_nsfw": file("freepik_nsfw_int8.onnx"),
             "nudenet": file("nudenet_640m.onnx"),
+            "lumina": file("lumina_v2.int8.onnx"),
         },
         "labels_version": labels_version,
         "presets": presets,
@@ -202,6 +203,7 @@ fn enabled_settings(path: &PathBuf, presets_dir: &Path) -> Option<art_engine_det
         if let Some(v) = checks.get("signals").and_then(serde_json::Value::as_bool) { preset.checks.signals = v; }
         if let Some(v) = checks.get("embedding").and_then(serde_json::Value::as_bool) { preset.checks.embedding = v; }
         if let Some(v) = checks.get("boxes").and_then(serde_json::Value::as_bool) { preset.checks.boxes = v; }
+        if let Some(v) = checks.get("quality").and_then(serde_json::Value::as_bool) { preset.checks.quality = v; }
     }
     Some(preset)
 }

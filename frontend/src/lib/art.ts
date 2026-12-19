@@ -183,6 +183,7 @@ export type DetectorReport = {
   tags?: { facet: string; tag: string; score: number }[];
   boxes?: { label: string; score: number; x: number; y: number; w: number; h: number }[];
   box_space?: { width: number; height: number };
+  quality?: { mos: number; defects: number[]; attrs: number[] };
 };
 export type Work = {
   metrics?: {version:number; semantic?: { model: string; tags: string[]; score: number }; detector?: DetectorReport; score?:number; prompt_tags?:string[]; detail:number; brightness:number; saturation:number; tags: ("dark"|"bright"|"colorful"|"monochrome")[]};

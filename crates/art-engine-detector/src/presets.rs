@@ -29,13 +29,15 @@ pub struct Checks {
     pub embedding: bool,
     #[serde(default = "yes")]
     pub boxes: bool,
+    #[serde(default = "yes")]
+    pub quality: bool,
 }
 
 fn yes() -> bool { true }
 
 impl Default for Checks {
     fn default() -> Self {
-        Self { levels: true, categories: true, tags: true, signals: true, embedding: true, boxes: true }
+        Self { levels: true, categories: true, tags: true, signals: true, embedding: true, boxes: true, quality: true }
     }
 }
 

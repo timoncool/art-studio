@@ -4448,12 +4448,14 @@
       "tags": "标签",
       "signals": "信号",
       "embedding": "向量",
-      "boxes": "检测框"
+      "boxes": "检测框",
+      "quality": "画质"
     },
     "threshold": "标签阈值",
     "thresholdHint": "值越低，标签越多，噪声也越多。",
     "statusLabels": "标签：{{version}}",
     "statusModels": "模型：S2 {{s2}}，NSFW {{nsfw}}，NudeNet {{nudenet}}",
-    "statusPreset": "预设："
+    "statusPreset": "预设：",
+    "quality": "画质评分"
   }
 }

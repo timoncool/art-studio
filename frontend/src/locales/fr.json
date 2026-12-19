@@ -4524,12 +4524,14 @@
       "tags": "Étiquettes",
       "signals": "Signaux",
       "embedding": "Vecteur",
-      "boxes": "Boîtes"
+      "boxes": "Boîtes",
+      "quality": "Qualité"
     },
     "threshold": "Seuil des étiquettes",
     "thresholdHint": "Une valeur plus basse affiche plus d’étiquettes et plus de bruit.",
     "statusLabels": "Étiquettes : {{version}}",
     "statusModels": "Modèles : S2 {{s2}}, NSFW {{nsfw}}, NudeNet {{nudenet}}",
-    "statusPreset": "Préréglage :"
+    "statusPreset": "Préréglage :",
+    "quality": "Note de qualité"
   }
 }

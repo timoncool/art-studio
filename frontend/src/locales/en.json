@@ -4486,12 +4486,14 @@
       "tags": "Tags",
       "signals": "Signals",
       "embedding": "Vector",
-      "boxes": "Boxes"
+      "boxes": "Boxes",
+      "quality": "Quality"
     },
     "threshold": "Tag threshold",
     "thresholdHint": "Lower values show more tags and more noise.",
     "statusLabels": "Labels: {{version}}",
     "statusModels": "Models: S2 {{s2}}, NSFW {{nsfw}}, NudeNet {{nudenet}}",
-    "statusPreset": "Preset:"
+    "statusPreset": "Preset:",
+    "quality": "Quality score"
   }
 }

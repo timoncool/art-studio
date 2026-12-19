@@ -55,7 +55,7 @@ function SemanticReview({ metrics, disabled }: { metrics: boolean; disabled: boo
   </>;
 }
 
-const DETECTOR_CHECKS = ["levels", "categories", "tags", "signals", "embedding", "boxes"] as const;
+const DETECTOR_CHECKS = ["levels", "categories", "tags", "signals", "embedding", "boxes", "quality"] as const;
 const TAG_THRESHOLDS = [0.25, 0.5, 0.75, 1] as const;
 
 type DetectorConfig = {

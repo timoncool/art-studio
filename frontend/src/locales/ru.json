@@ -4562,12 +4562,14 @@
       "tags": "Теги",
       "signals": "Сигналы",
       "embedding": "Вектор",
-      "boxes": "Рамки"
+      "boxes": "Рамки",
+      "quality": "Качество"
     },
     "threshold": "Порог тегов",
     "thresholdHint": "Меньше — больше тегов и шума.",
     "statusLabels": "Метки: {{version}}",
     "statusModels": "Модели: S2 {{s2}}, NSFW {{nsfw}}, NudeNet {{nudenet}}",
-    "statusPreset": "Пресет:"
+    "statusPreset": "Пресет:",
+    "quality": "Оценка качества"
   }
 }

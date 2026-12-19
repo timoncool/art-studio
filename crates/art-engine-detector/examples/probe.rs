@@ -20,5 +20,8 @@ fn main() {
     for t in result.tags.iter().take(24) {
         eprintln!("tag {}/{} score={:.4}", t.facet, t.tag, t.score);
     }
+    if let Some(quality) = &result.quality {
+        eprintln!("quality mos={:.2} defects={:?} attrs={:?}", quality.mos, quality.defects, quality.attrs);
+    }
     eprintln!("tags_total={} boxes={} first_embedding={:?}", result.tags.len(), result.boxes.len(), &result.embedding[..4.min(result.embedding.len())]);
 }

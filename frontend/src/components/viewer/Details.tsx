@@ -252,6 +252,7 @@ export default function Details({ item, compared, info, variant, actions, dockHa
           {tags.length > 0 && <span className="block">{t("detector.tags")}: {tags.map(x => x.facet + "/" + x.tag).join(", ")}</span>}
           {cats.length > 0 && <span className="block">{t("detector.categories")}: {cats.join(", ")}</span>}
           {(det.boxes?.length ?? 0) > 0 && <span className="block">{t("detector.boxes")}: {det.boxes!.map(b => b.label).join(", ")}</span>}
+          {det.quality && <span className="block">{t("detector.quality")}: {det.quality.mos.toLocaleString(i18n.language, { maximumFractionDigits: 1 })}/100</span>}
         </p>;
       })()}
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}

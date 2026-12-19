@@ -52,6 +52,13 @@ pub struct NsfwLevels {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct Quality {
+    pub mos: f32,
+    pub defects: Vec<f32>,
+    pub attrs: Vec<f32>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct Detection {
     pub model_version: String,
     pub labels_version: String,
@@ -62,6 +69,8 @@ pub struct Detection {
     pub categories: Vec<CategoryScore>,
     pub tags: Vec<TagHit>,
     pub boxes: Vec<BoxHit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality: Option<Quality>,
 }
 
 pub struct Detector {
@@ -69,6 +78,7 @@ pub struct Detector {
     s2: Mutex<Session>,
     freepik: Mutex<Session>,
     nudenet: Option<Mutex<Session>>,
+    lumina: Option<Mutex<Session>>,
 }
 
 fn open_session(bytes: &[u8]) -> Result<Session, DetectorError> {
@@ -103,11 +113,16 @@ impl Detector {
             Ok(bytes) => Some(Mutex::new(open_session(&bytes)?)),
             Err(_) => None,
         };
+        let lumina = match std::fs::read(dir.join("lumina_v2.int8.onnx")) {
+            Ok(bytes) => Some(Mutex::new(open_session(&bytes)?)),
+            Err(_) => None,
+        };
         Ok(Self {
             labels,
             s2: Mutex::new(open_session(&s2_bytes)?),
             freepik: Mutex::new(open_session(&freepik_bytes)?),
             nudenet,
+            lumina,
         })
     }
 
@@ -143,6 +158,7 @@ impl Detector {
         tags.truncate(preset.limits.max_tags);
         let mut boxes = if preset.checks.boxes { self.boxes(&image)? } else { Vec::new() };
         boxes.truncate(preset.limits.max_boxes);
+        let quality = if preset.checks.quality { self.quality(&image)? } else { None };
         Ok(Detection {
             model_version: "2026.11.1".into(),
             labels_version: self.labels.version.clone(),
@@ -153,7 +169,36 @@ impl Detector {
             categories,
             tags,
             boxes,
+            quality,
         })
+    }
+
+    /// Lumina v2 perceptual quality (MOS 0..100, six defects, five attributes) for `lumina_v2.int8.onnx`.
+    fn quality(&self, image: &image::RgbImage) -> Result<Option<Quality>, DetectorError> {
+        let Some(session) = &self.lumina else { return Ok(None); };
+        let (w, h) = image.dimensions();
+        if w == 0 || h == 0 { return Ok(None); }
+        let scale = (512.0 / w.max(h) as f32).min(384.0 / w.min(h) as f32);
+        let nw = ((w as f32 * scale).round() as u32).max(1);
+        let nh = ((h as f32 * scale).round() as u32).max(1);
+        let rgb = resize_rgb_to(image, nw, nh, fast_image_resize::ResizeAlg::Convolution(fast_image_resize::FilterType::Bilinear))?;
+        let pixels = (nw * nh) as usize;
+        let mut input = vec![0.0f32; pixels * 3];
+        for (i, px) in rgb.chunks_exact(3).enumerate() {
+            for c in 0..3 { input[c * pixels + i] = px[c] as f32; }
+        }
+        let tensor = Tensor::from_array(([1usize, 3, nh as usize, nw as usize], input))
+            .map_err(|_| DetectorError::Failed("lumina input".into()))?;
+        let mut session = session.lock().map_err(|_| DetectorError::Failed("lumina lock".into()))?;
+        let outputs = session.run(ort::inputs![tensor]).map_err(|_| DetectorError::Failed("lumina inference".into()))?;
+        let read = |index: usize| -> Result<Vec<f32>, DetectorError> {
+            let (_, values) = outputs[index].try_extract_tensor::<f32>().map_err(|_| DetectorError::Failed("lumina output".into()))?;
+            Ok(values.to_vec())
+        };
+        let mos = *read(0)?.first().ok_or_else(|| DetectorError::Failed("lumina mos".into()))?;
+        let defects = read(3)?;
+        let attrs = read(5)?;
+        Ok(Some(Quality { mos, defects, attrs }))
     }
 
     fn boxes(&self, image: &image::RgbImage) -> Result<Vec<BoxHit>, DetectorError> {
@@ -249,10 +294,14 @@ fn resize_bilinear(image: &image::RgbImage, size: u32) -> Result<Vec<u8>, Detect
 }
 
 fn resize_rgb(image: &image::RgbImage, size: u32, alg: fast_image_resize::ResizeAlg) -> Result<Vec<u8>, DetectorError> {
+    resize_rgb_to(image, size, size, alg)
+}
+
+fn resize_rgb_to(image: &image::RgbImage, width: u32, height: u32, alg: fast_image_resize::ResizeAlg) -> Result<Vec<u8>, DetectorError> {
     use fast_image_resize::{images::{Image as FirImage, ImageRef}, PixelType, ResizeOptions, Resizer};
     let source = ImageRef::new(image.width(), image.height(), image.as_raw(), PixelType::U8x3)
         .map_err(|_| DetectorError::Failed("resize source".into()))?;
-    let mut target = FirImage::new(size, size, PixelType::U8x3);
+    let mut target = FirImage::new(width, height, PixelType::U8x3);
     Resizer::new()
         .resize(&source, &mut target, &ResizeOptions::new().resize_alg(alg))
         .map_err(|_| DetectorError::Failed("resize".into()))?;
