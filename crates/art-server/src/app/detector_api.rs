@@ -15,17 +15,6 @@ use serde_json::{json, Value};
 
 use crate::library::Library;
 
-fn vector(value: &Value) -> Option<Vec<f32>> {
-    value.get("embedding")?.as_array()?.iter().map(|v| v.as_f64().map(|n| n as f32)).collect()
-}
-
-fn cosine(a: &[f32], b: &[f32]) -> f32 {
-    if a.len() != b.len() || a.is_empty() { return 0.0; }
-    let (mut dot, mut na, mut nb) = (0.0f32, 0.0f32, 0.0f32);
-    for (x, y) in a.iter().zip(b) { dot += x * y; na += x * x; nb += y * y; }
-    if na > 0.0 && nb > 0.0 { dot / (na.sqrt() * nb.sqrt()) } else { 0.0 }
-}
-
 /// Free-text detector embedding shared by semantic search; opening the model is lazy and kept for the process.
 pub(super) fn embed_text(models_root: &Path, text: &str) -> Result<Vec<f32>, String> {
     static ENCODER: OnceLock<Mutex<Option<(PathBuf, art_engine_detector::TextEncoder)>>> = OnceLock::new();
@@ -280,6 +269,23 @@ pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch):
         let entry = current.as_object_mut().map(|o| o.entry("checks").or_insert_with(|| json!({})));
         if let Some(Value::Object(map)) = entry { for (k, v) in checks { map.insert(k.clone(), v.clone()); } }
     }
+    if let Some(limits) = patch.get("limits") {
+        if limits.is_null() {
+            current.as_object_mut().map(|o| o.remove("limits"));
+        } else {
+            let Some(limits) = limits.as_object() else {
+                return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_settings_invalid", "detail": "limits must be an object"}))).into_response();
+            };
+            if let Some(key) = limits.keys().find(|key| !matches!(key.as_str(), "max_tags" | "max_boxes")) {
+                return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_settings_invalid", "detail": format!("unknown limits field: {key}")}))).into_response();
+            }
+            if let Some(key) = limits.iter().find(|(_, value)| !value.as_u64().is_some_and(|value| value <= 1000)).map(|(key, _)| key) {
+                return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_settings_invalid", "detail": format!("{key} must be an integer 0..1000")}))).into_response();
+            }
+            let entry = current.as_object_mut().map(|o| o.entry("limits").or_insert_with(|| json!({})));
+            if let Some(Value::Object(map)) = entry { for (k, v) in limits { map.insert(k.clone(), v.clone()); } }
+        }
+    }
     if let Some(id) = patch.get("preset").and_then(Value::as_str) {
         if id != "library" && !(valid_preset_id(id) && load_preset_for(&presets_dir(&st), id).is_ok()) {
             return (StatusCode::BAD_REQUEST, Json(json!({"error": "detector_preset_unknown", "detail": id}))).into_response();
@@ -397,6 +403,10 @@ fn apply_config_overrides(mut preset: art_engine_detector::Preset, value: &Value
         if let Some(v) = checks.get("boxes").and_then(serde_json::Value::as_bool) { preset.checks.boxes = v; }
         if let Some(v) = checks.get("quality").and_then(serde_json::Value::as_bool) { preset.checks.quality = v; }
     }
+    if let Some(limits) = value.get("limits").and_then(serde_json::Value::as_object) {
+        if let Some(v) = limits.get("max_tags").and_then(serde_json::Value::as_u64).filter(|v| *v <= 1000) { preset.limits.max_tags = v as usize; }
+        if let Some(v) = limits.get("max_boxes").and_then(serde_json::Value::as_u64).filter(|v| *v <= 1000) { preset.limits.max_boxes = v as usize; }
+    }
     if let Some(scale) = value["tag_threshold_scale"].as_f64().filter(|scale| *scale > 0.0 && *scale <= 1.0) {
         preset.tag_threshold_scale = scale as f32;
     }
@@ -487,6 +497,15 @@ mod tests {
         assert_eq!(call(Method::POST, "/detector/presets", Some(json!({ "title": "Bad", "unknown": 1 }))).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "preset": "missing" }))).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "tag_threshold_scale": 0 }))).await.0, StatusCode::BAD_REQUEST);
+        let (status, saved) = call(Method::POST, "/detector/settings", Some(json!({ "limits": { "max_tags": 12, "max_boxes": 4 } }))).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["limits"]["max_tags"], 12);
+        assert_eq!(saved["limits"]["max_boxes"], 4);
+        let overridden = apply_config_overrides(art_engine_detector::Preset::builtin_library(), &saved);
+        assert_eq!(overridden.limits.max_tags, 12);
+        assert_eq!(overridden.limits.max_boxes, 4);
+        assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "limits": { "max_tags": 1001 } }))).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(Method::POST, "/detector/settings", Some(json!({ "limits": { "unknown": 1 } }))).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(Method::POST, "/detector/presets/rollback", Some(json!({}))).await.0, StatusCode::CONFLICT);
 
         std::fs::create_dir_all(&presets).unwrap();

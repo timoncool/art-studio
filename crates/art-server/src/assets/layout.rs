@@ -15,7 +15,7 @@ const FOLDERS: [(Kind, &str); 6] = [
     (Kind::Embedding, "embedding"),
     (Kind::Other, "other"),
 ];
-const MODEL_FILES: [&str; 7] = ["safetensors", "gguf", "sft", "ckpt", "pt", "pth", "bin"];
+const MODEL_FILES: [&str; 8] = ["safetensors", "gguf", "sft", "ckpt", "pt", "pth", "bin", "onnx"];
 /// The folder of a file whose base the program has no family for.
 pub(crate) const NO_FAMILY: &str = "other";
 const ID_LENGTH: usize = 32;

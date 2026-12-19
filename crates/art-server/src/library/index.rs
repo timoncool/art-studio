@@ -1605,7 +1605,7 @@ fn popular_palette(conn: &Connection, query: &Query) -> Result<Vec<PaletteColor>
     for colors in &works {
         for (index, color) in colors.iter().enumerate() {
             let weight = (colors.len().saturating_sub(index)).max(1) as f32;
-            let key = color.map(|channel| ((channel.clamp(0.0, 255.0) / 255.0 * 15.0).round() as u32))
+            let key = color.map(|channel| (channel.clamp(0.0, 255.0) / 255.0 * 15.0).round() as u32)
                 .into_iter().fold(0u32, |key, part| (key << 4) | part);
             let entry = bins.entry(key).or_insert(([0.0; 3], 0.0));
             for channel in 0..3 { entry.0[channel] += color[channel] * weight; }

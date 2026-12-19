@@ -25,7 +25,7 @@ const ADULT_TAG: &str = "not-for-all-audiences";
 /// The level a repository with the adult tag gets: explicit.
 const ADULT_LEVEL: u8 = 3;
 const RELATIONS: &[&str] = &["adapter", "finetune", "quantized", "merge"];
-const MODEL_FILES: &[&str] = &["safetensors", "gguf", "sft", "ckpt", "pt", "pth", "bin"];
+const MODEL_FILES: &[&str] = &["safetensors", "gguf", "sft", "ckpt", "pt", "pth", "bin", "onnx"];
 const PICTURES: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
 const VIDEOS: &[&str] = &["mp4", "webm"];
 const PATH: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.').remove(b'~');

@@ -15,6 +15,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 - **Voice recognition packs.** TinyASR packs for Russian and English install on first use with pause and resume, a download progress widget and a pack choice in Settings.
 - **Image detector.** Optional local detection of new pictures: rating level, categories, facet tags, signals, boxes and a 512-number vector in the Library, with model and preset assets updated from the signed component catalogue and switches in Settings. The detector classifies only; it does not hide, block or moderate.
 - **Detector presets.** Copy the active detector preset into your own (`user-*.json`), choose it in Settings, and roll back the signed preset pack or user preset versions to their previous files.
+- **Detector limits.** Set how many detector tags and boxes are kept per picture in Settings; the limits override the active preset.
 - **Queue cleanup.** Clear errors and clear all actions sit beside clear finished in the Queue; active tasks and pictures already made stay intact.
 - **Library layout.** Search, filters, saved searches and the gallery are grouped by task: search and help in one bar, tabs and filter counts in the next, compact quick actions, and results with sort and gallery settings on the right. Saved searches, gallery settings and colour open as overlays instead of pushing the gallery, and the filter drawer carries every filter.
 - **Library quick cleanup.** One-click presets for duplicates (delete extra copies of one group or across all groups while keeping one), low detector quality, low AI score, low technical score, 18+ and unreviewed works. Cleanup presets select the matched works so the batch delete bar opens at once, and deletion keeps its Undo window.
@@ -35,6 +36,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Upscaler on its own.** Upscaling with an installed ESRGAN or MoSR model now runs in the engine worker without loading a generation model, and native console progress no longer corrupts the worker channel.
 - **Strength control.** The refine strength slider moves in whole percents up to the model's maximum and matches its number field for every step count.
 - **Upscaler files.** Installed OpenModelDB upscaler files are recognised as usable by the standalone upscaler.
 - **Generation statistics.** Confirmed Ideogram 4.0 refusal notices and incomplete batches no longer count as completed work in Hub or contribute timing samples.

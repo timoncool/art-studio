@@ -703,7 +703,6 @@ fn open_part_stream(
                     }
                     // The server ignored Range and sent the whole body: start the file over.
                     reset_part(part, out, hasher, file_done)?;
-                    start = 0;
                 }
                 if !(200..300).contains(&status) {
                     return Err(format!("download {url}: HTTP {status}"));

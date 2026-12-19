@@ -535,6 +535,8 @@ impl Drop for PreviewRegistration<'_> {
     }
 }
 
+extern "C" fn on_upscale_progress(_event: *const ProgressEventV2, _data: *mut c_void) {}
+
 struct ProgressRegistration<'a>(&'a Library, *mut library::Ctx);
 
 /// An upscaler of the engine, freed when the work with it ends however it ends.
@@ -812,6 +814,14 @@ impl SdcppEngine {
             return Err(EngineError::Backend { code: "load_failed".into(), detail: library.last_error() });
         }
         let _free = UpscalerOwner(library, upscaler);
+        let quiet = ProgressOptions {
+            console_progress: false,
+            preview: PreviewOptions { mode: std::ptr::null(), interval: 0, denoised: false, noisy: false },
+        };
+        let status = unsafe { (library.api.sd_upscaler_set_progress_callback)(upscaler, Some(on_upscale_progress), std::ptr::null_mut(), &quiet) };
+        if status != library::STATUS_OK {
+            return Err(EngineError::Backend { code: "upscale_failed".into(), detail: library.last_error() });
+        }
         let loaded = Instant::now();
         let mut image = Pixels::new(source.image.width, source.image.height, 3, rgb(&source.image)).ok_or_else(|| bad("source", "not a picture"))?;
         for pass in 1..=steps {

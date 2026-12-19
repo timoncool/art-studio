@@ -458,7 +458,12 @@ impl Engine for Isolated {
         }
         // Match Order's wire representation without cloning source images.
         let mut slot = self.worker.lock().unwrap();
-        let worker = slot.as_mut().ok_or(EngineError::NotLoaded)?;
+        // A standalone upscale needs no loaded model, yet it still runs in the engine process.
+        let temporary = slot.is_none();
+        if temporary {
+            *slot = Some(Worker::start(&self.root).map_err(failed)?);
+        }
+        let worker = slot.as_mut().expect("a worker is started above");
         let command = if seeds.len() == 1 { Borrowed::Render(r) } else { Borrowed::Batch(r, seeds) };
         let reply = worker.exchange(&command, Some(c), Some(sink), seeds.len());
         if worker.reset.load(Ordering::Acquire) {
@@ -468,15 +473,14 @@ impl Engine for Isolated {
             self.restart();
             return Err(EngineError::Cancelled);
         }
-        match reply {
+        let outcome = match reply {
             Ok(Reply::Done(pictures)) => {
                 let result = complete(pictures, seeds);
                 if result.is_err() {
                     slot.take();
                     self.state.lock().unwrap().take();
                 }
-                if c.abandoned() { return Err(EngineError::Cancelled); }
-                result.map_err(failed)
+                if c.abandoned() { Err(EngineError::Cancelled) } else { result.map_err(failed) }
             }
             Ok(Reply::Failed(_)) if c.abandoned() => Err(EngineError::Cancelled),
             Ok(Reply::Failed(e)) => Err(e),
@@ -484,13 +488,18 @@ impl Engine for Isolated {
                 slot.take();
                 self.state.lock().unwrap().take();
                 if c.abandoned() {
-                    return Err(EngineError::Cancelled);
+                    Err(EngineError::Cancelled)
+                } else {
+                    Err(failed(other.err().unwrap_or_else(|| {
+                        io::Error::other("invalid engine response")
+                    })))
                 }
-                Err(failed(other.err().unwrap_or_else(|| {
-                    io::Error::other("invalid engine response")
-                })))
             }
+        };
+        if temporary && self.state.lock().unwrap().is_none() {
+            slot.take();
         }
+        outcome
     }
 }
 

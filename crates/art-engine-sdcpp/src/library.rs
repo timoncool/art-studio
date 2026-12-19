@@ -163,6 +163,7 @@ api! {
     sd_upscaler_free: unsafe extern "C" fn(*mut Upscaler),
     sd_upscale: unsafe extern "C" fn(*mut Upscaler, *const Opt, *mut *mut Outcome) -> c_int,
     sd_upscaler_probe_scale: unsafe extern "C" fn(*const c_char) -> c_int,
+    sd_upscaler_set_progress_callback: unsafe extern "C" fn(*mut Upscaler, Option<ProgressCbV2>, *mut c_void, *const ProgressOptions) -> c_int,
     sd_commit: unsafe extern "C" fn() -> *const c_char,
     sd_version: unsafe extern "C" fn() -> *const c_char,
 }
