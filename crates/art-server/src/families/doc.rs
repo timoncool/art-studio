@@ -13,7 +13,7 @@ pub(crate) const SCHEMA_VERSION: u32 = 1;
 pub(crate) const PRODUCT: &str = "art-studio";
 
 /// Where a file of the catalogue may be written: `models/<one of these>/<name>`.
-const FOLDERS: &[&str] = &["image", "lora", "vae", "upscaler", "embedding", "aux"];
+const FOLDERS: &[&str] = &["image", "lora", "vae", "upscaler", "embedding", "aux", "detector", "presets"];
 /// What a file of the catalogue may be: weights or tokenizer JSON, never a program.
 const EXTENSIONS: &[&str] = &["gguf", "safetensors", "onnx", "json"];
 
