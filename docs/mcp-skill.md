@@ -694,3 +694,4 @@ VRM export requires visible finger bones to form an unbroken chain from the wris
 If rendering returns `pose_busy`, retry shortly.
 - detector_settings_get / detector_settings_set: library image detector settings (enabled off by default, preset, checks, tag threshold scale); returns detection signals and labels only, no moderation decisions.
 - works_similar: works nearest to one work by the detector vector (cosine), {works:[{id, score}]}.
+- `detector_status`: detector status: enabled, active preset, model files with sizes, labels version, installed presets.

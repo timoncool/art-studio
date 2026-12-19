@@ -110,6 +110,12 @@ pub(super) fn tools() -> &'static [Tool] {
                 call: |_| get("/detector/settings".into()),
             },
             Tool {
+                name: "detector_status",
+                description: "Library image detector status: enabled flag, active preset, model files present with sizes, labels version and installed presets. Detection data only, never moderation decisions.",
+                schema: nothing,
+                call: |_| get("/detector/status".into()),
+            },
+            Tool {
                 name: "works_similar",
                 description: "Works closest to this one by the detector vector (cosine similarity); detection data only, no moderation. Answers {works:[{id, score}]}.",
                 schema: || object(json!({ "id": { "type": "string", "description": "work id" }, "limit": { "type": "integer", "description": "1..200, default 20" } }), &["id"]),

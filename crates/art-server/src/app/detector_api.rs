@@ -41,6 +41,42 @@ pub(super) async fn similar(State(st): State<crate::AppState>, AxPath(id): AxPat
     }
 }
 
+/// GET /detector/status — model files, labels version and installed presets for settings.
+pub(super) async fn status(State(st): State<crate::AppState>) -> Json<Value> {
+    let models = st.models_root.join("detector");
+    let file = |name: &str| match std::fs::metadata(models.join(name)) {
+        Ok(meta) => json!({"present": true, "bytes": meta.len()}),
+        Err(_) => json!({"present": false}),
+    };
+    let labels_version = std::fs::read_to_string(models.join("labels.json")).ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.get("version").and_then(Value::as_str).map(str::to_owned));
+    let mut presets = vec![json!({"id": "library", "builtin": true})];
+    if let Ok(text) = std::fs::read_to_string(st.models_root.join("presets").join("index.json")) {
+        if let Ok(index) = serde_json::from_str::<Value>(&text) {
+            if let Some(items) = index.get("presets").and_then(Value::as_array) {
+                for item in items {
+                    if let Some(id) = item.get("id").and_then(Value::as_str) {
+                        presets.push(json!({"id": id, "builtin": false, "file": item.get("file"), "sha256": item.get("sha256")}));
+                    }
+                }
+            }
+        }
+    }
+    let config = read_config(&st.models_root.join("detector.json"));
+    Json(json!({
+        "enabled": config["enabled"] == true,
+        "active_preset": config.get("preset").and_then(Value::as_str).unwrap_or("library"),
+        "models": {
+            "mobileclip2_s2": file("mobileclip2_s2_vision.onnx"),
+            "freepik_nsfw": file("freepik_nsfw_int8.onnx"),
+            "nudenet": file("nudenet_640m.onnx"),
+        },
+        "labels_version": labels_version,
+        "presets": presets,
+    }))
+}
+
 pub(super) async fn settings_get(State(st): State<crate::AppState>) -> Json<Value> {
     Json(read_config(&st.models_root.join("detector.json")))
 }
