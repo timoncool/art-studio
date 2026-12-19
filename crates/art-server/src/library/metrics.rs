@@ -502,3 +502,17 @@ fn review_filters_and_technical_scores_are_independent() {
     let restored = lib.mark(&work.id, None, Some(false)).unwrap();
     assert!(!restored.favorite && !restored.disliked && !restored.kept);
 }
+
+#[test]
+fn detector_summary_maps_nsfw_levels_and_categories() {
+    let report = |light: f64, medium: f64, explicit: f64| serde_json::json!({
+        "nsfw": {"safe": 0.1, "light": light, "medium": medium, "explicit": explicit},
+        "categories": [{"category": "blood", "score": 1.0, "detected": true}, {"category": "celebrity", "score": 0.1, "detected": false}]
+    });
+    assert_eq!(detector_summary(&report(0.0, 0.0, 0.0)).0, Some(0));
+    assert_eq!(detector_summary(&report(0.2, 0.2, 0.0)).0, Some(1));
+    assert_eq!(detector_summary(&report(0.0, 0.6, 0.0)).0, Some(2));
+    assert_eq!(detector_summary(&report(0.0, 0.0, 0.7)).0, Some(3));
+    assert_eq!(detector_summary(&report(0.0, 0.0, 0.0)).1.as_deref(), Some("[\"blood\"]"));
+    assert_eq!(detector_summary(&serde_json::json!({})), (None, None));
+}
