@@ -87,3 +87,58 @@ impl Preset {
         Ok(preset)
     }
 }
+
+/// A preset pack installed on disk: `index.json` names files and their SHA-256; every install
+/// keeps the previous file as `<file>.previous` so `rollback` restores it.
+pub struct PresetStore {
+    dir: std::path::PathBuf,
+}
+
+impl PresetStore {
+    pub fn new(dir: impl Into<std::path::PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    pub fn load(&self, id: &str) -> Result<Preset, String> {
+        let index: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(self.dir.join("index.json")).map_err(|e| e.to_string())?
+        ).map_err(|e| e.to_string())?;
+        let entries = index["presets"].as_array().ok_or("presets index is invalid")?;
+        let entry = entries.iter().find(|e| e["id"].as_str() == Some(id)).ok_or("preset not found")?;
+        let file = entry["file"].as_str().ok_or("preset file is missing")?;
+        let expected = entry["sha256"].as_str().ok_or("preset sha256 is missing")?;
+        let bytes = std::fs::read(self.dir.join(file)).map_err(|e| e.to_string())?;
+        verify_sha256(&bytes, expected)?;
+        Preset::parse(std::str::from_utf8(&bytes).map_err(|e| e.to_string())?)
+    }
+
+    pub fn install(&self, file: &str, bytes: &[u8], expected_sha256: &str) -> Result<(), String> {
+        if file.is_empty() || file.contains('/') || file.contains('\\') || file.contains("..") {
+            return Err("invalid preset file name".into());
+        }
+        verify_sha256(bytes, expected_sha256)?;
+        let path = self.dir.join(file);
+        if path.exists() {
+            std::fs::copy(&path, self.dir.join(format!("{file}.previous"))).map_err(|e| e.to_string())?;
+        }
+        crate::presets::write_atomic(&path, bytes)
+    }
+
+    pub fn rollback(&self, file: &str) -> Result<(), String> {
+        let previous = self.dir.join(format!("{file}.previous"));
+        if !previous.exists() { return Err("no previous preset to roll back to".into()); }
+        std::fs::rename(&previous, self.dir.join(file)).map_err(|e| e.to_string())
+    }
+}
+
+fn verify_sha256(bytes: &[u8], expected: &str) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let actual = hex::encode(Sha256::digest(bytes));
+    if actual.eq_ignore_ascii_case(expected.trim()) { Ok(()) } else { Err("preset sha256 mismatch".into()) }
+}
+
+fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(tmp, path).map_err(|e| e.to_string())
+}
