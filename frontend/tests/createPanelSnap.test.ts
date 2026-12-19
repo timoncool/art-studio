@@ -59,7 +59,7 @@ it.each([true, false])("restores independent docked and floating widths and resp
     document.documentElement.style.zoom = "2";
     localStorage.setItem(float, "720");
     act(() => { window.dispatchEvent(new Event(UI_SCALE_EVENT)); });
-    expect(width()).toBe(596);
+    expect(width()).toBe(left ? 596 : 480);
     // A transient viewport clamp must not become the preferred height on a horizontal resize.
     localStorage.setItem(float + ":h", "720");
     act(() => { window.dispatchEvent(new Event(UI_SCALE_EVENT)); });
@@ -76,9 +76,16 @@ it.each([true, false])("restores independent docked and floating widths and resp
     render(true);
     const grip = panel.querySelector(".cr-width")!;
     expect(grip.getAttribute("aria-valuenow")).toBe("320");
-    expect(grip.getAttribute("aria-valuemax")).toBe("1196");
+    expect(grip.getAttribute("aria-valuemax")).toBe(left ? "640" : "480");
     expect(panel.querySelector(".cr-height")?.getAttribute("aria-valuemax")).toBe("896");
     expect(panel.style.getPropertyValue("--panel-w")).toBe("");
+    localStorage.setItem(float, "10000");
+    localStorage.setItem(float + ":h", "10000");
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(1600);
+    act(() => { window.dispatchEvent(new Event("resize")); });
+    expect(width()).toBe(left ? 640 : 480);
+    expect(panel.style.getPropertyValue("--panel-h")).toBe("900px");
+    expect(localStorage.getItem(float)).toBe("10000");
     const parentKey = vi.fn();
     host.addEventListener("keydown", parentKey);
     key("ArrowRight");

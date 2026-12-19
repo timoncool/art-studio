@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, FolderOpen } from "lucide-react";
 import { art, type WorkSummary } from "../../lib/art";
@@ -18,13 +18,27 @@ export default function LibraryFolders({ works, blurMature, thumbWidth, onOpenWo
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const folders = useMemo(() => buildFolders(works, t("library.folders.untitled")), [works, t]);
   const opened = anchor && folders.find((folder) => folder.works.some((work) => work.id === anchor));
+  const back = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const opener = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (anchor) back.current?.focus();
+    else if (opener.current) {
+      Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".lb-folder-card") ?? [])
+        .find(card => card.dataset.folder === opener.current)?.focus();
+      opener.current = null;
+    }
+  }, [anchor]);
   if (anchor && !opened) setAnchor(null);
 
   if (opened) {
     return (
       <section className="lb-folders" aria-label={opened.name}>
         <div className="lb-folders-head">
-          <button type="button" className="cr-chip cr-small" onClick={() => setAnchor(null)}>
+          <button type="button" ref={back} className="cr-chip cr-small" onClick={() => {
+            opener.current = opened.key;
+            setAnchor(null);
+          }}>
             <ArrowLeft size={14} aria-hidden="true" />{t("library.folders.back")}
           </button>
           <h2 className="lb-folders-title">{opened.name}</h2>
@@ -51,7 +65,7 @@ export default function LibraryFolders({ works, blurMature, thumbWidth, onOpenWo
 
   return (
     <section className="lb-folders" aria-label={t("library.folders.tab")}>
-      <div className="lb-folder-list">
+      <div ref={list} className="lb-folder-list">
         {folders.map((folder, index) => {
           const previous = index > 0 ? folders[index - 1].date : null;
           const heading = previous === folder.date
@@ -60,7 +74,10 @@ export default function LibraryFolders({ works, blurMature, thumbWidth, onOpenWo
           return (
             <div key={folder.key} className="lb-folder-item">
               {heading && <div className="lb-date-head" role="presentation">{heading}</div>}
-              <button type="button" className="lb-folder-card" onClick={() => setAnchor(folder.works[0].id)}>
+              <button type="button" className="lb-folder-card" data-folder={folder.key} onClick={() => {
+                opener.current = folder.key;
+                setAnchor(folder.works[0].id);
+              }}>
                 <span className="lb-folder-covers">
                   {folder.works.slice(0, 4).map(({ id, detector_level }, index) => (
                     <img key={id} data-blurred={blurMature && detector_level !== undefined && detector_level >= 2 ? "true" : undefined} src={art.thumbUrl(id, thumbWidth)} alt="" loading="lazy" data-first={index === 0 ? "true" : undefined} />

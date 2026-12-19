@@ -107,6 +107,17 @@ async fn http_and_mcp_queue_edits_and_keep_failed_checks_in_a_separate_review_pa
     state.jobs.set_paused(true).await;
     let batch = state.jobs.enqueue(JobMeta::new(JobKind::Image, None), Box::new(|_| Ok(json!({})))).await.unwrap();
     let ahead = state.jobs.enqueue(JobMeta::new(JobKind::Edit, None).ahead(), Box::new(|_| Ok(json!({})))).await.unwrap();
+    // A regular composer submission goes behind the batch; Shift joins the
+    // priority group in FIFO order. Omitting first below keeps legacy behaviour.
+    for (first, position) in [(false, 2), (true, 1)] {
+        let mut explicit = body.clone();
+        explicit["first"] = json!(first);
+        let (status, queued) = request(&router, Method::POST, "/region/edit", Some(explicit)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
+        let id = queued["job_id"].as_str().unwrap();
+        assert_eq!(state.jobs.snapshot(id).await.unwrap()["position"], position);
+        state.jobs.cancel(id).await.unwrap();
+    }
     let mut events = crate::app::subscribe_events();
     let (status, queued) = request(&router, Method::POST, "/region/edit", Some(body)).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{queued}");

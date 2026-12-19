@@ -222,7 +222,7 @@ export default function ResourceMonitor() {
   if (fl.floating && !actions) {
     return (
       <div data-resource-monitor className="fixed z-50 select-none w-[min(248px,calc(100%_-_8px))]"
-        style={{ left: `clamp(4px, ${fl.pos.x}px, calc(100% - 252px))`, top: `clamp(4px, ${fl.pos.y}px, calc(100% - 48px))` }}>
+        style={{ left: `clamp(4px, ${fl.pos.x}px, calc(100% - 252px))`, top: `clamp(4px, ${fl.pos.y}px, max(4px, 100% - 336px))` }}>
         {panel}
       </div>
     );

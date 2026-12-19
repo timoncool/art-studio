@@ -70,8 +70,8 @@ function pinned(value) {
     const url = typeof value === 'string' && URL.canParse(value) ? new URL(value) : null;
     if (!url || !/^https:\/\//.test(value) || /[\s\\]/.test(value) || url.username || url.password || url.hash) return false;
     const path = url.pathname;
-    const ref = /\/(?:resolve|raw|blob)\/([^/]+)/i.exec(path);
-    if (ref) return /^[a-f0-9]{40}$/i.test(ref[1]);
+    const ref = /\/(?:resolve|raw|blob)\/([^/]*)/i.exec(path);
+    if (ref) return /^[a-f0-9]{40}$/i.test(ref[1]) && /^\/[^/]/.test(path.slice(ref.index + ref[0].length));
     return /\/[a-f0-9]{40}\/[^/]/i.test(path)
         || (url.hostname === 'github.com' && /^\/[^/]+\/[^/]+\/releases\/download\/(?=[^/]*\d)[\w.-]+\/[^/]+$/.test(path))
         || (url.hostname === 'files.pythonhosted.org' && /^\/packages\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{60}\/[^/]+$/.test(path));
@@ -382,10 +382,21 @@ function validateCatalogue(catalogue) {
         requireValue(matches(file.id, id) && string(file.name) && roles.includes(file.role), `File ${file.id}: invalid id, name or role`);
         unique(ids, file.id, 'file id');
         optionalFields(file, { quant: nullable(string) }, file.id);
-        download(file, file.id, destinations, addresses, /^models\/(?:image|lora|vae|upscaler|embedding|aux|detector|presets)\/.+\.(?:gguf|safetensors|onnx|json|txt)$/);
+        download(file, file.id, destinations, addresses, /^models\/(?:image|lora|vae|upscaler|embedding|aux|detector|presets)\/.+\.(?:gguf|safetensors|onnx|onnx_data|json|txt)$/);
+        const device = /^(?:nul|con|prn|aux|conin\$|conout\$|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i;
+        requireValue(file.dest.split('/').slice(2).every(part => !device.test(part) && !/[\x7f-\x9f]/.test(part)),
+            file.id + ': invalid destination');
         if (Object.hasOwn(file, 'replaces')) {
             for (const earlier of list(file.replaces, `${file.id}.replaces`)) content(object(earlier, 'replaced file'), file.id);
         }
+    }
+    const graphs = new Set(files.filter(f => f.role === 'detector' && f.dest.endsWith('.onnx')).map(f => f.dest));
+    for (const file of files.filter(f => f.dest.endsWith('.onnx_data'))) {
+        const graph = file.dest.slice(0, -'_data'.length);
+        const slash = graph.lastIndexOf('/') + 1;
+        const alias = graph.slice(0, slash) + 'onnx_' + graph.slice(slash);
+        requireValue(file.role === 'detector' && file.dest.startsWith('models/aux/vision/')
+            && (graphs.has(graph) || graphs.has(alias)), file.id + ': unpaired Vision data');
     }
     validateEngines(engines, new Set(ids), destinations, addresses);
     validateFamilies(families, sets, new Map(files.map(file => [file.id, file.role])), engines);

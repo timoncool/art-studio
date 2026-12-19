@@ -7,6 +7,8 @@ import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef 
 import { art, type Work } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { LocalEscapeScope, useEscapeLayer } from "../../lib/escape";
+import { topModal } from "../../lib/modal";
+import { useModalTab } from "../../lib/modalTab";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { typingIn } from "../../lib/shortcuts";
 import { currentProjectId, currentProjectVersion } from "../projects/current";
@@ -233,7 +235,7 @@ function Picture({ item, setScale, ref, detector }: {
   );
 }
 
-function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current: string; onPick: (id: string) => void }) {
+function Filmstrip({ items, current, onPick, blurMature }: { blurMature?: boolean; items: LightboxItem[]; current: string; onPick: (id: string) => void }) {
   const { t } = useTranslation();
   const on = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -250,6 +252,7 @@ function Filmstrip({ items, current, onPick }: { items: LightboxItem[]; current:
             key={one.id}
             ref={here ? on : undefined}
             type="button"
+            data-blurred={blurMature && (one.detectorLevel ?? 0) >= 2 || undefined}
             className={`lx-film${here ? " on" : ""}${apart ? " apart" : ""}`}
             title={label}
             aria-label={label}
@@ -277,6 +280,7 @@ export type ViewerSteps = {
 };
 
 export type LightboxProps = {
+  blurMature?: boolean;
   items: LightboxItem[];
   currentId: string;
   onChange: (id: string) => void;
@@ -298,7 +302,7 @@ const REPEATS: { part: RecallPart; action: KeyAction; id: string; label: ParseKe
   { part: "size", action: "repeatSize", id: "viewer-repeat-size", label: "viewer.steps.repeatSize" },
 ];
 
-export default function Lightbox({ items, currentId, onChange, onClose, actions, steps, startCompare = false, feedback }: LightboxProps) {
+export default function Lightbox({ blurMature, items, currentId, onChange, onClose, actions, steps, startCompare = false, feedback }: LightboxProps) {
   const { t } = useTranslation();
   const index = items.findIndex((one) => one.id === currentId);
   const item = index >= 0 ? items[index] : undefined;
@@ -308,6 +312,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
   if (control && (!local || control.workId !== currentId || control.projectVersion !== projectVersion)) setControl(null);
   const missing = item === undefined;
   const root = useRef<HTMLDivElement>(null);
+  useModalTab(root, !missing);
   const picture = useRef<PictureApi>(null);
   const parametersButton = useRef<HTMLButtonElement>(null);
   const compareButton = useRef<HTMLButtonElement>(null);
@@ -542,7 +547,7 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
       const target = event.target instanceof Element ? event.target : document.activeElement;
       if (control || event.defaultPrevented || typingIn(target) || target instanceof HTMLSelectElement) return;
       const action = keyAction(event);
-      if (!action) return;
+      if (!action || topModal(document) !== root.current) return;
       if (action === "prev" || action === "next") {
         const modal = target?.closest('dialog[open], [aria-modal="true"]');
         if (modal && modal !== root.current) return;
@@ -670,9 +675,9 @@ export default function Lightbox({ items, currentId, onChange, onClose, actions,
           {prev !== null && <button type="button" className="lx-nav lx-prev" title={withKey(t("viewer.previous"), "viewer-prev")} aria-label={t("viewer.previous")} onClick={() => go(prev)}><ChevronLeft size={26} /></button>}
           {next !== null && <button type="button" className="lx-nav lx-next" title={withKey(t("viewer.next"), "viewer-next")} aria-label={t("viewer.next")} onClick={() => go(next)}><ChevronRight size={26} /></button>}
         </div>
-        {strip && items.length > 1 && <Filmstrip items={items} current={item.id} onPick={selectFrame} />}
+        {strip && items.length > 1 && <Filmstrip blurMature={blurMature} items={items} current={item.id} onPick={selectFrame} />}
       </div>
-      {panel && <Details onClose={onClose} key={item.id} item={item} compared={compared} info={info} variant={variant} actions={actions}
+      {panel && <Details blurMature={blurMature} onClose={onClose} key={item.id} item={item} compared={compared} info={info} variant={variant} actions={actions}
         dockHandle={narrow ? undefined : {
           onDock: setDock,
           onDrop: (startX, endX) => {

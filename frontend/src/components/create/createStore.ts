@@ -21,6 +21,7 @@ import { applied, fromTask, fromWorks, lineageOf, queuedUnit, runningView, shown
 import type { QueueTask } from "../../lib/art";
 import { mergedTasks, summaryOf } from "./feedLogic";
 import { currentProjectId, currentProjectVersion } from "../projects/current";
+import { rememberWork, rememberedWork, restoreWork } from "./workspaceSelection";
 import { formChanged } from "./form/localDraft";
 import { usePromptHistory } from "../projects/historyStore";
 import { gridPlanKey, useGrid, type GridPlanLine } from "./sections/grid/store";
@@ -113,6 +114,8 @@ type State = {
   activeUnit: number;
   followBatch: string | null;
   canvasPinned: boolean;
+  /** Only an automatically reopened, unedited result may yield to a late initial queue snapshot. */
+  restoredWork: string | null;
   watchRunning: (task: QueueTask) => boolean;
   plan: PlanLine;
   comparisonBasePlan: { key: string; line: PlanLine } | null;
@@ -128,6 +131,7 @@ type State = {
   panelOpen: boolean;
   /** The task strip shows each task's prompt beside its tile; kept between sessions. */
   tasksOpen: boolean;
+  desktopSidebars: { panelOpen: boolean; tasksOpen: boolean } | null;
   groupByTask: boolean;
   /** A mode works on the picture on screen; its own prompt stands in for the screen's prompt while it is on. */
   mode: Mode;
@@ -184,7 +188,7 @@ type State = {
   toggleTasks: () => void;
   knowMarks: (works: WorkMarks[], readGeneration?: number) => void;
   mark: (work: string, kind: keyof Marks) => Promise<void>;
-  select: (task: string, unit?: number) => void;
+  select: (task: string, unit?: number, remember?: boolean) => void;
   /** Gives the form the prompt and the settings a past task was made with; the seed stays the person's. */
   recall: (task: string) => Promise<void>;
   /**
@@ -340,6 +344,8 @@ export const useCreate = create<State>((set, get) => {
           tasks.find((task) => task.id === taskId)?.units[index]?.status === "running") {
         return { tasks, activeUnit: index };
       }
+      // Keep the last good picture and the replacement's per-cell errors
+      // until a success, another selection or a new live attempt takes over.
       if (event.type !== "done" || state.held?.task !== taskId) return { tasks };
       const replacement = replacementOf(state, shownOf(state).unit);
       if (!replacement || state.viewing || useGrids.getState().shown || (replacement.project ?? null) !== currentProjectId()) {
@@ -355,6 +361,10 @@ export const useCreate = create<State>((set, get) => {
         if (event.type === "done" || event.type === "cancelled" || event.type === "error") subscriptions.delete(jobId);
         patchUnit(task.id, jobId, unit.index, event);
         if (event.type === "done") {
+          const shown = shownOf(get());
+          const project = currentProjectId();
+          if (shown.task?.id === task.id && shown.unit?.jobId === jobId && shown.unit.work &&
+              (!project || shown.task.project === project)) rememberWork(project, shown.unit.work);
           const works = event.result.works?.length ? event.result.works : [event.result.work];
           set((state) => ({
             lineage: { ...state.lineage, ...Object.fromEntries(works.map(id => [id, { parent: task.source ?? null, operation: task.operation }])) },
@@ -370,7 +380,7 @@ export const useCreate = create<State>((set, get) => {
     const { unit: shown } = shownOf(get());
     const revision = selectionRevision;
     const showingGrid = useGrids.getState().shown !== null;
-    set({ submitting: true, launchReceipt: null, submitError: null, submitRefusal: {}, notice: null });
+    set({ submitting: true, restoredWork: null, launchReceipt: null, submitError: null, submitRefusal: {}, notice: null });
     try {
       const view = await make();
       const followOnStage = revision === selectionRevision && project === currentProjectId() && (source === undefined || shown?.work === source);
@@ -487,7 +497,7 @@ export const useCreate = create<State>((set, get) => {
     models: [], loaded: false, loadError: null, modelId: null, prompt: "", aspect: "1:1", count: 1, batchSize: 1, steps: "", seed: "", negative: "", exactSize: null,
     budget: null, sizeLock: true, guidance: "", sampler: "", scheduler: "", raw: {}, seedMode: "random", loop: false, loopbackCount: 1,
     setForm: (patch) => { set(patch); touchSections(); },
-    tasks: [], activeTask: null, activeUnit: 0, followBatch: null, canvasPinned: false, plan: { state: "idle" }, comparisonBasePlan: null,
+    tasks: [], activeTask: null, activeUnit: 0, followBatch: null, canvasPinned: false, restoredWork: null, plan: { state: "idle" }, comparisonBasePlan: null,
     preparingCanvas: false, launchReceipt: null,
     acknowledgeLaunch: (task) => {
       const receipt = { task };
@@ -497,7 +507,7 @@ export const useCreate = create<State>((set, get) => {
       }, 1800);
     },
     submitting: false, submitError: null, submitRefusal: {}, submitRefusalModel: null, panelOpen: typeof window !== "undefined" && window.innerWidth >= 1000,
-    tasksOpen: savedTasksOpen(), groupByTask: false, mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
+    desktopSidebars: null, tasksOpen: savedTasksOpen(), groupByTask: false, mode: null, upscaleRestore: null, modePrompt: "", factor: 2, extendAspect: "16:9", sides: { left: 0, right: 0, top: 0, bottom: 0 },
     marks: {}, lineage: {}, viewing: null, viewingCompare: false,
     variation: "slight", strength: REFINE.initial, start: null, gallerySource: null, held: null, notice: null,
     queue,
@@ -514,20 +524,40 @@ export const useCreate = create<State>((set, get) => {
     },
     load: async () => {
       const project = currentProjectVersion();
+      const scope = currentProjectId();
+      const selection = selectionRevision;
+      const saved = !get().activeTask && !get().viewing ? rememberedWork(scope) : null;
+      const current = () => project === currentProjectVersion() && selection === selectionRevision && !get().activeTask && !get().viewing;
       const readGeneration = nextWorkMarkGeneration();
       try {
         const [models, page] = await Promise.all([art.models(), art.works({ limit: 120, project: currentProjectId() ?? undefined })]);
         if (project !== currentProjectVersion()) return;
         const usable = models.find((card) => !card.unavailable) ?? models[0];
+        const restored = saved && current()
+          ? await restoreWork(saved, scope, page.works, current).catch(() => [])
+          : [];
+        if (project !== currentProjectVersion()) return;
+        const selected = restored.length && current() ? fromWorks(restored)[0] : null;
+        const works = selected ? [...page.works, ...restored] : page.works;
         const kept = fromWorks(page.works);
         set((state) => {
           // what this window follows stays as it is; what was made elsewhere meanwhile joins in front
           const mine = new Set(state.tasks.map((task) => task.id));
           const tasks = [...kept.filter((task) => !mine.has(task.id)), ...state.tasks];
+          let target: UnitView | undefined;
+          if (selected) {
+            const index = tasks.findIndex(t => t.id === selected.id);
+            if (index < 0) tasks.push(selected);
+            else if (tasks[index].units.every(u => !u.jobId && u.status === "done")) tasks[index] = selected;
+            else if (tasks[index].units.every(u => u.status !== "running" && u.status !== "queued")) {
+              tasks[index] = mergedTasks([tasks[index]], [selected])[0];
+            }
+            target = tasks.find(t => t.id === selected.id)?.units.find(u => u.work === saved);
+          }
           return {
-            models, loaded: true, loadError: null, modelId: state.modelId ?? usable?.id ?? null, tasks: state.tasks.length ? tasks : kept,
-            activeTask: state.activeTask ?? kept[0]?.id ?? null,
-            marks: marksFrom(state.marks, page.works, readGeneration), lineage: { ...state.lineage, ...lineageOf(page.works) },
+            models, loaded: true, loadError: null, modelId: state.modelId ?? usable?.id ?? null, tasks,
+            ...(target && selected ? { activeTask: selected.id, activeUnit: target.index, restoredWork: saved } : {}),
+            marks: marksFrom(state.marks, works, readGeneration), lineage: { ...state.lineage, ...lineageOf(works) },
           };
         });
       } catch (problem) {
@@ -736,6 +766,7 @@ export const useCreate = create<State>((set, get) => {
     },
     toggleTasks: () => {
       const tasksOpen = !get().tasksOpen;
+      if (get().desktopSidebars) return set({ tasksOpen, panelOpen: false });
       set({ tasksOpen });
       try { localStorage.setItem(TASKS_OPEN_KEY, tasksOpen ? "1" : "0"); } catch (problem) { console.warn("[create] the task strip state was not kept:", problem); }
     },
@@ -766,7 +797,7 @@ export const useCreate = create<State>((set, get) => {
     watchRunning: (task) => {
       const old = get().tasks.find(t => t.id === task.id);
       const view = runningView(task, old);
-      const job = task.units.find(u => u.status === "running")?.job_id;
+      const job = task.units.find(u => u.status === "running" && u.job_id)?.job_id;
       const current = view?.units.find(u => u.jobId === job && u.status === "running");
       if (!view || !job || !current) return false;
       // Retry replaces individual jobs in place. Do not keep listeners to retired attempts.
@@ -778,7 +809,7 @@ export const useCreate = create<State>((set, get) => {
       selectionRevision++;
       set(state => ({
         tasks: old ? state.tasks.map(t => t === old ? view : t) : [view, ...state.tasks],
-        activeTask: view.id, activeUnit: current.index, followBatch: view.id, canvasPinned: false,
+        activeTask: view.id, activeUnit: current.index, followBatch: view.id, canvasPinned: false, restoredWork: null,
         held: null, viewing: null, viewingCompare: false,
       }));
       follow(view);
@@ -800,10 +831,14 @@ export const useCreate = create<State>((set, get) => {
       }
       return true;
     },
-    select: (task, unit = 0) => {
+    select: (task, unit = 0, remember = true) => {
+      const selected = get().tasks.find(t => t.id === task);
+      const work = selected?.units.find(u => u.index === unit)?.work;
+      const project = currentProjectId();
+      if (remember && work && (!project || selected?.project === project)) rememberWork(project, work);
       selectionRevision++;
       useGrids.getState().close();
-      set({ activeTask: task, activeUnit: unit, followBatch: null, canvasPinned: true, mode: null, gallerySource: null, upscaleRestore: null, modePrompt: "", start: null, held: null });
+      set({ activeTask: task, activeUnit: unit, followBatch: null, canvasPinned: true, restoredWork: null, mode: null, gallerySource: null, upscaleRestore: null, modePrompt: "", start: null, held: null });
     },
     recall: async (id) => {
       const task = get().tasks.find((one) => one.id === id);

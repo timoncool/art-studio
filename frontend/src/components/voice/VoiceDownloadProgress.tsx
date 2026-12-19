@@ -16,6 +16,9 @@ export default function VoiceDownloadProgress({ download, busy, onPause, onResum
   const paused = download.paused && !failed;
   const active = !failed && !paused;
   const pct = downloadPct(download);
+  const action = active ? (download.phase === "extract" ? undefined : onPause) : onResume;
+  const Icon = active ? Pause : failed ? RotateCw : Play;
+  const actionLabel = active ? t("downloads.pause") : failed ? t("voice.retry") : t("downloads.resume");
   const title = failed
     ? t("voice.failed")
     : paused
@@ -31,18 +34,13 @@ export default function VoiceDownloadProgress({ download, busy, onPause, onResum
         ) : active ? (
           <Loader2 size={14} className="shrink-0 motion-safe:animate-spin text-[var(--color-accent)]" aria-hidden="true" />
         ) : null}
-        <span role="status" className="min-w-0 flex-1 truncate text-[12px] font-medium">{packLabel(download.pack)} · {title}</span>
-        {active && download.phase !== "extract" && onPause && (
-          <button type="button" disabled={busy} onClick={onPause}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--color-border)] px-2 py-0.5 text-[11px] text-[var(--color-muted)] hover:text-[var(--color-text)]">
-            <Pause size={11} aria-hidden="true" />{t("downloads.pause")}
-          </button>
-        )}
-        {!active && onResume && (
-          <button type="button" disabled={busy} onClick={onResume}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[var(--color-accent-fill)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-on-accent)] hover:brightness-105">
-            {failed ? <RotateCw size={11} aria-hidden="true" /> : <Play size={11} aria-hidden="true" />}
-            {failed ? t("voice.retry") : t("downloads.resume")}
+        <span role="status" className="min-w-0 flex-1 [overflow-wrap:anywhere] text-[12px] font-medium">{packLabel(download.pack)} · {title}</span>
+        {action && (
+          <button type="button" aria-disabled={busy || undefined} onClick={busy ? undefined : action}
+            className={`inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[11px] focus-visible:outline-2 focus-visible:outline-[var(--color-accent)] aria-disabled:opacity-50 ${active
+              ? "border border-[var(--color-border)] text-[var(--color-muted)] hover:text-[var(--color-text)]"
+              : "bg-[var(--color-accent-fill)] font-semibold text-[var(--color-on-accent)] hover:brightness-105"}`}>
+            <Icon size={11} aria-hidden="true" />{actionLabel}
           </button>
         )}
       </div>

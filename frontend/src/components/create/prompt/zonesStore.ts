@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { art, type ModelCard } from "../../../lib/art";
 import { currentProjectVersion } from "../../projects/current";
+import { typedOf } from "../createLogic";
 import { useCreate } from "../createStore";
 import { accepts } from "../form/size";
 import { nearestAspect } from "../sections/references/logic";
@@ -39,9 +40,12 @@ let workRequest = 0;
 export const useZonesTrigger = create<TriggerState>((set) => ({
   ask: null,
   open: null,
-  request: (work) => set({ ask: { id: ++serial, work } }),
+  request: (work) => set({ ask: { id: ++serial, work }, open: null }),
   done: (id) => set((state) => (state.ask?.id === id ? { ask: null } : state)),
-  requestOpen: (focus) => set({ open: { id: ++openSerial, focus } }),
+  requestOpen: (focus) => {
+    ++workRequest;
+    set({ ask: null, open: { id: ++openSerial, focus } });
+  },
   doneOpen: (id) => set((state) => (state.open?.id === id ? { open: null } : state)),
 }));
 
@@ -51,7 +55,9 @@ export async function openZonesForWork(workId: string): Promise<void> {
   const project = currentProjectVersion();
   const form = useCreate.getState();
   const stale = () => request !== workRequest || project !== currentProjectVersion()
-    || form.modelId !== useCreate.getState().modelId || form.prompt !== useCreate.getState().prompt;
+    || form.modelId !== useCreate.getState().modelId || form.prompt !== useCreate.getState().prompt
+    || form.mode !== useCreate.getState().mode
+    || (!!useCreate.getState().viewing && form.viewing !== useCreate.getState().viewing);
   const model = ideogramModelFor(form.models, form.modelId);
   if (!model) {
     useCreate.setState({ notice: { key: "zones.modelMissing" } });
@@ -65,11 +71,15 @@ export async function openZonesForWork(workId: string): Promise<void> {
     useCreate.setState({ notice: { key: "zones.openFailed", values: { detail: problem instanceof Error ? problem.message : String(problem) } } });
     return;
   }
-  if (stale()) return;
+  if (stale() || work.id !== workId) return;
+  if (!useCreate.getState().models.some(card => card.id === model.id && !card.unavailable)) {
+    useCreate.setState({ notice: { key: "zones.modelMissing" } });
+    return;
+  }
   const size = { width: work.width, height: work.height };
   useCreate.getState().moveTo({
     modelId: model.id,
-    prompt: work.prompt,
+    prompt: typedOf(work.recipe, work.prompt),
     aspect: nearestAspect(size.width / size.height),
     exactSize: accepts(model.size, size) ? size : null,
     mode: null,

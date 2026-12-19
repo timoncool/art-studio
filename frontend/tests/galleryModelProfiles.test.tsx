@@ -82,6 +82,25 @@ it.each(models)("restores $id against per-model overrides and retains exact pixe
   expect(send).not.toHaveBeenCalled();
 });
 
+it("restores an individual Omni true-CFG run without leaking a previous negative or changing its seed", async () => {
+  useCreate.setState({ negative: "stale", seed: "", seedMode: "random" });
+  const row = { ...tile, seed: 42100, width: 1024, height: 1024 };
+  const work = picture(omni, { count: 1, seed_mode: undefined, seed: row.seed, width: row.width, height: row.height,
+    steps: 35, guidance: 5, sampler: "er_sde", scheduler: "simple" });
+  work.origin.seed = row.seed;
+  vi.mocked(art.works).mockResolvedValue({ works: [row], next: null });
+  vi.spyOn(art, "work").mockResolvedValue(work);
+  await openGalleryWork(row);
+  const form = useCreate.getState();
+  expect(form).toMatchObject({ negative: "", seed: "42100", seedMode: "locked", count: 1 });
+  const request = formRecipe(form, omni);
+  expect(request).toMatchObject({ model: omni.id, width: 1024, height: 1024, seed: 42100, guidance: 5 });
+  expect(request.negative).toBeUndefined();
+  expect([request.steps ?? omni.defaults.steps, request.sampler ?? omni.defaults.sampler, request.scheduler ?? omni.defaults.scheduler])
+    .toEqual([35, "er_sde", "simple"]);
+  expect(formRecipe({ ...form, negative: "  grain  " }, omni).negative).toBe("grain");
+});
+
 it("restores legacy Omni Euler with implicit flux after switching models, without contaminating the next profile", async () => {
   const legacy = picture(omni, { steps: 20, guidance: 1, sampler: "euler", raw: { attn_type: "flash" } });
   vi.spyOn(art, "work").mockResolvedValue(legacy);

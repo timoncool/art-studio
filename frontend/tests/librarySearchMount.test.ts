@@ -436,6 +436,28 @@ describe("work search mounted in Library", () => {
     expect(tiles().map((tile) => tile.dataset.workId)).toEqual([first.id]);
   });
 
+  it("never applies a semantic query as literal text in grouped or duplicate cleanup views", async () => {
+    const read = vi.spyOn(art, "works").mockResolvedValue(page([]));
+    const duplicates = vi.spyOn(art, "workDuplicates").mockResolvedValue({ groups: [], next_cursor: null });
+    const groups = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ prompts: [] }));
+    await mount();
+    await click(action(en.library.semantic.toggle));
+    typeWords("winter");
+    await keys(input(), "Enter");
+    expect(read.mock.calls.at(-1)?.[0]).toMatchObject({ semantic: 1, q: "winter" });
+    for (const label of [en.library.promptGroups.prompts, en.library.duplicates.heading]) {
+      expect(action(label)?.disabled).toBe(true);
+      await click(action(label));
+    }
+    expect(groups).not.toHaveBeenCalled();
+    expect(duplicates).not.toHaveBeenCalled();
+    await click(action(en.library.semantic.toggle));
+    await click(action(en.library.duplicates.heading));
+    expect(duplicates).toHaveBeenCalled();
+    await click(action(en.library.semantic.toggle));
+    expect(action(en.library.promptGroups.works)?.getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("does not fetch prompt groups for a known invalid Library query", async () => {
     const read = vi.spyOn(art, "works").mockResolvedValue(page([]));
     const fetchGroups = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ prompts: [] }));

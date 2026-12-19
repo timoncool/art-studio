@@ -451,6 +451,43 @@ describe("the advanced Upscale dialog", () => {
     }
   });
 
+  it("loads OpenModelDB on first use and keeps the dialog on a failed lookup", async () => {
+    vi.spyOn(art, "work").mockResolvedValue(work("selected"));
+    vi.spyOn(art, "assets").mockResolvedValue([]);
+    const restore = restoreUpscaleRecipe({
+      kind: "image_upscale", source_work: "selected", mode: "upscaler", scale: { kind: "factor", factor: 2 },
+      upscaler_asset: "removed-asset", tile: 256, overlap: 32,
+    })!;
+    const onClose = vi.fn();
+    const previousSection = useStore.getState().section;
+    const previousModels = useModels.getState();
+    const loadSources = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    useModels.setState({ tab: "mine", sources: [], loadSources });
+    try {
+      await mount({ restore, onSubmit: vi.fn<Props["onSubmit"]>(), onClose });
+      await act(async () => {});
+      const open = [...form().querySelectorAll("button")].find((button) => button.textContent === "upscale.openOpenmodeldb")!;
+      open.focus();
+      await act(async () => open.click());
+      expect(form().textContent).toContain("upscale.catalogueFailed");
+      expect(document.activeElement).toBe(form());
+      expect(onClose).not.toHaveBeenCalled();
+      loadSources.mockImplementationOnce(async () => {
+        useModels.setState({ sources: [{
+          id: "openmodeldb", name: "OpenModelDB", needs_key_for: [], key_set: false, key_source: null, environment_variable: "",
+          adult_toggle: false, many_families: false, sorts: ["relevance"], periods: false, family_filter: false,
+          kind_filter: ["upscaler"],
+        }] });
+      });
+      await act(async () => open.click());
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(useModels.getState().tab).toBe("openmodeldb");
+    } finally {
+      useStore.setState({ section: previousSection });
+      useModels.setState(previousModels, true);
+    }
+  });
+
   it("restores an installed upscaler asset and queues it with the saved tiles", async () => {
     vi.spyOn(art, "work").mockResolvedValue(work("selected"));
     const asset: Asset = {

@@ -21,7 +21,7 @@
     "right": "右",
     "addBox": "添加框",
     "addZone": "添加区域",
-    "exact": "精确",
+    "exact": "坐标",
     "scene": "整个场景",
     "sceneButton": "场景与风格",
     "sceneHint": "描述整体画面",
@@ -39,6 +39,7 @@
     "hintWithPhoto": "在照片上拖出框并描述要修改的内容",
     "empty": "上传照片或从图库选择作品，然后在需要的区域拖出框。也可以在空白画布上绘制。",
     "needZone": "至少添加一个区域",
+    "missingText": "请输入分区 {{n}} 的文字",
     "missing": "请填写分区 {{n}} 的描述",
     "loading": "正在加载作品…",
     "gallerySearch": "搜索作品和提示词",
@@ -831,6 +832,7 @@
     "chooseUpscaler": "选择超分模型",
     "assetsFailed": "无法加载已安装的放大模型。",
     "noUpscalers": "尚未安装超分模型。请在 OpenModelDB 中查找并安装。",
+    "catalogueFailed": "OpenModelDB 暂不可用，请重试。",
     "openOpenmodeldb": "在模型中打开 OpenModelDB",
     "restoreMissingUpscaler": "{{upscaler}}（不可用）",
     "strength": "细化强度",
@@ -1967,6 +1969,7 @@
       "weird": "扭曲"
     },
     "semantic": {
+      "groupHint": "请关闭语义搜索以按提示词分组或查找重复项。",
       "toggle": "语义搜索",
       "hint": "按含义而不是提示词中的精确词语对作品排序（MobileCLIP2 文本编码器）"
     },
@@ -2388,6 +2391,7 @@
     "supportPageButton": "全部支持方式及说明"
   },
   "canvasRegion": {
+    "dockBar": "停靠在画布下方",
     "bar": "区域控件",
     "drag": "移动控件（方向键微调）",
     "expand": "展开区域控件",
@@ -2404,6 +2408,8 @@
     "excludePoint": "排除点 · Alt",
     "smartHint": "点击物体或拖出选框。按 Shift 添加点，按 Alt 排除点。",
     "checkingSource": "正在对照源图检查画布…",
+    "findHint": "请用简短的词组，如“红色汽车”。搜索只使用前 30 个词元，一个词可能包含多个词元。",
+    "findTooLong": "请将搜索内容缩短至 512 个 UTF-8 字节以内。",
     "findWords": "按文字查找物体",
     "find": "选择匹配项",
     "depthNear": "近端深度（0–65,535）",
@@ -2750,6 +2756,7 @@
       "eraser": "橡皮擦",
       "eyedropper": "吸管",
       "heal": "局部消除",
+      "textKeys": "按 Enter 输入文字，按 Ctrl+Enter 或 Esc 结束并返回画布。",
       "healTip": "涂抹细节及其边缘",
       "healHint": "请缩小笔触并在周围保留可见的背景。对于大物体，请选择移除。",
       "sampleTransparent": "此像素是透明的。请选择可见的像素。",
@@ -2773,6 +2780,7 @@
     },
     "untitled": "画布",
     "cutout": {
+      "copy": "复制到图层",
       "dragScale": "拖动以在新图层上调整选区大小。方向键：每次调整 10%。",
       "recolour": "重新着色",
       "recolourHint": "在新图层上为选区着色，保留光影与纹理",
@@ -2784,6 +2792,8 @@
       "scale": "缩放"
     },
     "neuralize": {
+      "expandPrompt": "展开提示词和工具",
+      "collapsePrompt": "收起提示词和工具",
       "action": "用 AI 精修",
       "hint": "按提示词 img2img",
       "tip": "将已编辑的画布发送到 img2img：使用表单中的提示词和强度"
@@ -4488,6 +4498,8 @@
     "stop": "停止",
     "agentReady": "MCP 代理已连接",
     "agentWaiting": "等待 MCP 代理连接到 /mcp",
+    "checkScene": "编辑前请检查场景描述和布局。",
+    "unsafeEdit": "助手未返回文本或更改了图片引用。已保留原提示词。",
     "improvePrompt": "优化提示词（英文）",
     "translatePrompt": "翻译提示词为英文",
     "useAgentInPanel": "在助手面板与提示词工具中使用已连接的 MCP 代理",
@@ -4548,7 +4560,7 @@
       "intro": "提示词听写在本机通过 TinyASR 完成。请选择适合您语言的包；已安装的包会保存在模型文件夹中，直到您删除。",
       "packLabel": "语音包",
       "installedStatus": "磁盘上 {{size}} · {{path}}",
-      "missingStatus": "未安装 · 需下载 {{size}}（含 Silero VAD）",
+      "missingStatus": "需下载 {{size}}",
       "freeSpace": "磁盘可用空间：{{free}}",
       "install": "下载包",
       "remove": "删除",
@@ -4572,6 +4584,7 @@
       "record_silent": "录音中未检测到语音。",
       "not_recording": "当前没有录音。",
       "voice_join": "语音服务正忙，请重试。",
+      "project_changed": "项目已切换，未插入听写内容。",
       "voice_status_serialize": "无法读取语音输入状态。"
     }
   },
@@ -4619,7 +4632,7 @@
     "maxTags": "每张图片的标签数",
     "maxBoxes": "每张图片的框数",
     "limitsHint": "允许范围：0–1000。",
-    "detectMissing": "检测尚无报告的画作",
+    "detectMissing": "扫描缺少所选预设报告的作品",
     "detectQueued": "已排队：{{queued}}，剩余：{{remaining}}",
     "rescanAll": "重新扫描所有画作",
     "scanStarted": "已启动：{{queued}} / {{total}}，线程：{{workers}}",
@@ -4647,6 +4660,7 @@
   }
 ,
   "editor": {
+    "sourceRestored": "已重新打开原图。未恢复未保存的更改。",
     "title": "编辑器",
     "back": "返回工作室",
     "exportCopy": "下载 PNG",

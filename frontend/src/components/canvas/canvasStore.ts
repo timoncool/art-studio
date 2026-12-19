@@ -23,7 +23,7 @@ type CanvasTabLayer = CanvasLayer & { compositeParentId?: string };
 
 export type CanvasCutout = {
   selection: CanvasSelection; generation: number; name: string; backingName: string;
-  png: Blob; backing: Blob; fill: boolean; destination?: CanvasBounds;
+  png: Blob; backing: Blob | null; fill: boolean; destination?: CanvasBounds;
 };
 
 export type CanvasTab = {
@@ -46,7 +46,7 @@ type RestoreSource = { png: Blob; x: number; y: number; hash: string; step: stri
 type State = {
   tabs: Record<string, CanvasTab>; order: string[]; active: string | null;
   tools: ReadonlySet<string> | null; discoveryProblem: Problem | null; openProblem: Problem | null;
-  discovering: boolean; opening: boolean;
+  discovering: boolean; opening: boolean; openTarget: { work: string; pid: string | null } | null;
   discover(): Promise<ReadonlySet<string>>;
   openWork(work: string, pid: string | null): Promise<void>;
   openOra(file: Blob, pid: string | null, name: string): Promise<void>;
@@ -307,6 +307,7 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
     let tryOpen: (() => Promise<StoredDocument | CanvasTab>) | null = null;
     let tryName: string | undefined;
     let trySource: string | undefined;
+    let tryProject: string | null = null;
     const saves = new Map<string, Promise<boolean>>();
     const encoders = new Map<string, Promise<boolean>>();
     const writes = new Map<string, Promise<unknown>>();
@@ -363,12 +364,13 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
       const tools = get().tools ?? await get().discover();
       if (!canOpenCanvas(tools)) throw canvasError("canvas_service_unavailable");
     };
-    const open = async (run: () => Promise<StoredDocument | CanvasTab>, source?: string, name?: string) => {
+    const open = async (run: () => Promise<StoredDocument | CanvasTab>, source?: string, name?: string, pid: string | null = null) => {
       tryOpen = run;
       tryName = name;
       trySource = source;
+      tryProject = pid;
       const request = ++openSequence;
-      set({ opening: true, openProblem: null });
+      set({ opening: true, openProblem: null, openTarget: source ? { work: source, pid } : null });
       try {
         await requireService();
         if (request !== openSequence) return;
@@ -377,7 +379,12 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         const tab = "key" in result ? result : readTab(result, undefined, source, name);
         const state = get();
         const existing = state.tabs[tab.key];
+        const doc = (existing ?? tab).doc;
+        if (source && (doc.sourceWork !== source || (pid !== null && doc.pid !== pid))) {
+          throw canvasError("canvas_bad_response", "source_identity");
+        }
         set({
+          openTarget: null,
           tabs: existing ? state.tabs : { ...state.tabs, [tab.key]: tab },
           order: existing ? state.order : [...state.order, tab.key], active: tab.key,
         });
@@ -389,7 +396,12 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
     };
     const fromInput = async (body: Parameters<Port["open"]>[0]) => {
       const { pid, id } = await port.open(body);
-      return get().tabs[tabKey(pid, id)] ?? port.get(pid, id);
+      if (body.pid && pid !== body.pid) throw canvasError("canvas_bad_response", "project_identity");
+      const existing = get().tabs[tabKey(pid, id)];
+      if (existing) return existing;
+      const stored = await port.get(pid, id);
+      if (stored.pid !== pid || stored.id !== id) throw canvasError("canvas_bad_response", "document_identity");
+      return stored;
     };
     const applyEdit = (tab: CanvasTab, descriptor: EditorDescriptor, tags: EditorMetadata, selected: string | null, changesPixels: boolean) => {
       const generation = tab.generation + 1;
@@ -541,7 +553,7 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
       return attempt;
     };
     const actions = {
-      tabs: {}, order: [], active: null, tools: null, discoveryProblem: null, openProblem: null, discovering: false, opening: false,
+      tabs: {}, order: [], active: null, openTarget: null, tools: null, discoveryProblem: null, openProblem: null, discovering: false, opening: false,
       discover: () => {
         if (discoverRequest) return discoverRequest;
         set({ discovering: true });
@@ -557,7 +569,7 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
       openWork: (work, pid) => open(async () => {
         const existing = Object.values(get().tabs).find((tab) => tab.doc.sourceWork === work && (pid === null || tab.doc.pid === pid));
         return existing ?? fromInput({ pid: pid ?? undefined, workId: work });
-      }, work),
+      }, work, undefined, pid),
       openOra: (file, pid, name) => {
         let imported: Promise<StoredHead> | undefined;
         const readOra = () => new Promise<string>((resolve, reject) => {
@@ -581,20 +593,20 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
       },
       openProject: (pid, id) => open(async () => get().tabs[tabKey(pid, id)] ?? port.get(pid, id)),
       retryOpen: () => {
-        if (tryOpen) void open(tryOpen, trySource, tryName);
+        if (tryOpen && get().openProblem) void open(tryOpen, trySource, tryName, tryProject);
       },
       report: (key, error) => update(key, { notice: problemOf(error) }),
       clearNotice: (key) => update(key, { notice: null }),
       focus: (key) => {
         if (!get().tabs[key]) return;
         openSequence++;
-        set({ active: key, opening: false, openProblem: null });
+        set({ active: key, opening: false, openProblem: null, openTarget: null });
       },
       deactivate: () => {
         const state = get();
         if (state.active === null && !state.opening && !state.openProblem) return;
         openSequence++;
-        set({ active: null, opening: false, openProblem: null });
+        set({ active: null, opening: false, openProblem: null, openTarget: null });
       },
       close: async (key, discard = false) => {
         const tab = tabOf(key);
@@ -715,7 +727,8 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
           throw canvasError("canvas_stale_action");
         }
         validatePng(cut.png);
-        validatePng(cut.backing);
+        if (cut.backing) validatePng(cut.backing);
+        else if (cut.fill) throw canvasError("canvas_mask_bounds");
         const id = crypto.randomUUID();
         const { x, y } = cut.selection.bounds;
         const dest = cut.destination ?? cut.selection.bounds;
@@ -729,12 +742,12 @@ export function createCanvasStore(port: Port = documentApi, merge = mergeCanvas)
         const style = { kind: "layer" as const, x, y, opacity: 1, visible: true };
         const stack = [
           { ...style, x: dest.x, y: dest.y, name: cut.name, op: ordinaryBlend, png: cut.png },
-          { ...style, name: cut.backingName, op: cut.fill ? ordinaryBlend : "svg:dst-out", png: cut.backing },
+          ...(cut.backing ? [{ ...style, name: cut.backingName, op: cut.fill ? ordinaryBlend : "svg:dst-out", png: cut.backing }] : []),
           ...tab.descriptor.stack,
         ];
         const layers: LayerTag[] = [
           { id, kind: "raster", locked: false },
-          { id: crypto.randomUUID(), kind: cut.fill ? "raster" : "mask", locked: false },
+          ...(cut.backing ? [{ id: crypto.randomUUID(), kind: cut.fill ? "raster" as const : "mask" as const, locked: false }] : []),
           ...tab.tags.layers,
         ];
         applyEdit(tab, { ...tab.descriptor, stack }, { ...tab.tags, layers }, id, true);

@@ -170,6 +170,7 @@ export function MainButton({ launch, formula }: { launch: Launch; formula?: { te
   const button = (
     <button
       type="button" className={`cr-main gap-2${off ? " off" : ""}`} disabled={!formula && submitting} aria-disabled={submitting} aria-busy={submitting} aria-label={submitting ? t("batching.sending") : time ? `${launch.name} · ${time}` : launch.name}
+      onKeyDown={event => { if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault(); }}
       aria-describedby={formula?.id} aria-expanded={off ? launch.listOpen : undefined} onClick={(event) => { if (!submitting && event.detail <= 1) launch.go({ ahead: event.shiftKey }); }}
     >
       {formula ? <SendIcon className="cr-send" size={21} strokeWidth={confirmed ? 3 : 2} aria-hidden="true" />

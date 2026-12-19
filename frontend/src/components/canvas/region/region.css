@@ -121,6 +121,22 @@
   min-block-size: 2rem;
 }
 .region-bar .region-primary > * { grid-area: 1 / 1; }
+.region-bar[data-docked="true"] {
+  position: static;
+  width: 100%;
+  gap: 0.3rem;
+  box-shadow: none;
+  background: var(--color-surface);
+  overflow: visible;
+}
+.region-bar[data-docked="true"] .region-words { min-width: 4rem; flex: 1 1 10rem; }
+.region-bar[data-docked="true"] .region-operation { flex: 0 1 auto; min-width: 0; }
+.region-bar[data-docked="true"] .region-model { flex: 1 1 7rem; min-width: 0; }
+.region-bar[data-docked="true"] .region-strength { flex: 1 1 10rem; min-width: 0; }
+.region-bar[data-docked="true"] .region-strength label { flex: 1; min-width: 0; }
+.region-bar[data-docked="true"] .region-strength input[type="range"] { width: 100%; min-width: 0; }
+.region-bar[data-docked="true"] .region-strength input[type="number"] { width: 4.6em; }
+.region-bar[data-docked="true"]:has(.region-icon[aria-expanded=false]) { width: fit-content; margin-inline: auto; }
 .region-bar .region-primary:active:not(:disabled) { filter: brightness(0.84); }
 .region-bar .region-primary[aria-busy="true"] { opacity: 1; cursor: progress; }
 .region-bar .region-primary[aria-busy="true"] span { opacity: 0; }

@@ -149,6 +149,8 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
   const geometry = useSettingsGeometry((s) => s.geometry);
   const writeGeometry = useSettingsGeometry((s) => s.write);
   const float = useFloatable("create.settings", { x: window.innerWidth - 380, y: 72 }, { geometry, writeGeometry });
+  const compact = useCreate((s) => !!s.desktopSidebars);
+  const floating = float.floating && !compact;
   useEffect(() => {
     const stop = followLaunches();
     return () => {
@@ -168,23 +170,23 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
     else setListOpen(false);
   };
   return (
-    <aside className={`cr-panel${float.floating ? " cr-float" : ""}`} style={float.floating ? {
+    <aside className={`cr-panel${floating ? " cr-float" : ""}`} style={floating ? {
       left: float.pos.x, top: float.pos.y,
       maxWidth: `calc(100% - ${float.pos.x + 4}px)`, maxHeight: `calc(100% - ${float.pos.y + 4}px)`,
     } : undefined} aria-label={t("create.settings")} aria-hidden={!open} inert={!open} onKeyDown={onEscape}>
       <div className="cr-pin">
-        <div className="cr-panel-head" onPointerDown={float.floating ? (event) => { if (!(event.target as Element).closest("button")) float.onDragStart(event); } : undefined}>
+        <div className="cr-panel-head" onPointerDown={floating ? (event) => { if (!(event.target as Element).closest("button")) float.onDragStart(event); } : undefined}>
           <span className="cr-kick">{t("create.settings")}</span>
           <span className="cr-grow" />
           <PanelHelp topic="settings" />
-          <Tip text={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")}>
-            <button type="button" className="cr-icon" aria-label={t(float.floating ? "frame.panel.dock" : "frame.panel.detach")} aria-pressed={float.floating} onClick={float.floating ? float.dock : float.pop}>
-              {float.floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
+          {!compact && <Tip text={t(floating ? "frame.panel.dock" : "frame.panel.detach")}>
+            <button type="button" className="cr-icon" aria-label={t(floating ? "frame.panel.dock" : "frame.panel.detach")} aria-pressed={floating} onClick={floating ? float.dock : float.pop}>
+              {floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
             </button>
-          </Tip>
+          </Tip>}
           <PresetsButton open={presetsOpen} onToggle={() => setPresetsOpen(!presetsOpen)} />
           <Tip text={t("create.closeSettings")}>
-            <button type="button" className="cr-icon" aria-label={t("create.closeSettings")} onClick={closeSettings}><PanelRightClose size={16} /></button>
+            <button type="button" className="cr-icon" data-close-settings aria-label={t("create.closeSettings")} onClick={closeSettings}><PanelRightClose size={16} /></button>
           </Tip>
         </div>
         <UndoNote />
@@ -256,7 +258,7 @@ export default function Panel({ model, open, install }: { model: ModelCard | und
           </div>
         </div>
       </div>
-      {open && <PanelResize left={false} floating={float.floating} label={t("create.settings")} />}
+      {open && !compact && <PanelResize left={false} floating={floating} label={t("create.settings")} />}
     </aside>
   );
 }

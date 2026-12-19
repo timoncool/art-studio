@@ -251,3 +251,50 @@ it("opens all resources from the new revision after the explicit update", async 
   expect(posts()).toHaveLength(1);
   expect(frame()?.getAttribute("src")).toBe("/editor/files/@4.20.0/index.html?lang=en");
 });
+
+it("owns Save in the editor header without firing global project shortcuts", async () => {
+  await open();
+  await settle();
+  const globalSave = vi.fn();
+  window.addEventListener("keydown", globalSave);
+  try {
+    const key = new KeyboardEvent("keydown", { key: "ы", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => { host!.querySelector(".ed-head button")!.dispatchEvent(key); });
+    expect(key.defaultPrevented).toBe(true);
+    expect(globalSave).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("keydown", globalSave);
+  }
+});
+
+it("restores focus to the opener when returning from the editor", async () => {
+  const trigger = document.body.appendChild(document.createElement("button"));
+  try {
+    trigger.focus();
+    await open();
+    await settle();
+    await act(async () => host!.querySelector<HTMLButtonElement>(".ed-back")!.click());
+    expect(document.activeElement).toBe(trigger);
+  } finally {
+    trigger.remove();
+  }
+});
+
+it("requests the same source on a second iframe load and ignores the first late failure", async () => {
+  await open();
+  await settle();
+  const el = frame()!;
+  const doc = document.implementation.createHTMLDocument();
+  Object.defineProperty(el, "contentDocument", { value: doc });
+  Object.defineProperty(el, "contentWindow", { value: { document: doc, Layers: { insert: vi.fn() } } });
+  const old = deferred<Response>();
+  const request = vi.fn().mockReturnValueOnce(old.promise).mockResolvedValueOnce(new Response(null, { status: 410 }));
+  vi.stubGlobal("fetch", request);
+  await act(async () => { el.dispatchEvent(new Event("load")); });
+  await act(async () => { el.dispatchEvent(new Event("load")); });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[0][0]).toBe(request.mock.calls[1][0]);
+  await act(async () => old.resolve(new Response(null, { status: 404 })));
+  expect(host?.querySelector(".ed-problem")?.textContent).toContain("410");
+  expect(host?.querySelector(".ed-save")).toBeNull();
+});

@@ -23,13 +23,14 @@ pub(super) fn embed_text(models_root: &Path, text: &str) -> Result<Vec<f32>, Str
 pub(super) async fn similar(State(st): State<crate::AppState>, AxPath(id): AxPath<String>, UrlQuery(params): UrlQuery<HashMap<String, String>>) -> Response {
     let limit = params.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(20).clamp(1, 200);
     let library = st.library.clone();
-    let result = tokio::task::spawn_blocking(move || -> Result<Value, String> {
-        let ranked = library.detector_similar(&id, limit).map_err(|error| error.detail().to_owned())?;
-        Ok(json!({"works": ranked.iter().map(|(id, score)| json!({"id": id, "score": score})).collect::<Vec<_>>()}))
+    let result = tokio::task::spawn_blocking(move || -> Result<Value, crate::library::LibraryError> {
+        let ranked = library.detector_similar(&id, limit)?;
+        Ok(json!({"works": ranked.iter().map(|(id, score, level)| json!({"id": id, "score": score, "detector_level": level})).collect::<Vec<_>>()}))
     }).await;
     match result {
         Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(detail)) => (StatusCode::NOT_FOUND, Json(json!({"error":"no_detector_vector","detail":detail}))).into_response(),
+        Ok(Err(crate::library::LibraryError::NotFound(id))) => (StatusCode::NOT_FOUND, Json(json!({"error":"no_detector_vector","detail":id}))).into_response(),
+        Ok(Err(error)) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"similar_failed","detail":error.detail()}))).into_response(),
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"similar_failed","detail":error.to_string()}))).into_response(),
     }
 }
@@ -394,6 +395,9 @@ pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch):
     if let Err(error) = crate::platform::fs::write_atomic(&path, &bytes) {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"detector_settings_failed","detail":format!("{error:?}")}))).into_response();
     }
+    if current["enabled"] != true {
+        st.detector_pool.invalidate_sessions();
+    }
     Json(current).into_response()
 }
 
@@ -425,13 +429,20 @@ pub(super) async fn work_detect(State(st): State<crate::AppState>, AxPath(id): A
     Json(json!({"queued": id, "added": added})).into_response()
 }
 
-/// Queues library works for detection. Body `{"all": true}` rescans every work; otherwise only works without a report.
+/// Queues library works for detection. Body `{"all": true}` rescans every work; otherwise works missing at least one active report.
 /// Answers `{queued, total, skipped, remaining, workers}`; the worker pool processes the queue in parallel.
 pub(super) async fn library_detect(State(st): State<crate::AppState>, Json(body): Json<Value>) -> Response {
-    if let Err(response) = require_detector(&st) { return response; }
+    let active = match require_detector(&st) {
+        Ok(active) => active,
+        Err(response) => return response,
+    };
     let rescan_all = body.get("all").and_then(Value::as_bool).unwrap_or(false);
     let library = st.library.clone();
-    let ids = match tokio::task::spawn_blocking(move || if rescan_all { library.all_ids() } else { library.undetected_ids() }).await {
+    let ids = match tokio::task::spawn_blocking(move || {
+        if rescan_all { return library.all_ids(); }
+        let ids: Vec<_> = active.iter().map(|preset| preset.id.as_str()).collect();
+        library.undetected_ids(&ids)
+    }).await {
         Ok(Ok(ids)) => ids,
         Ok(Err(error)) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"detector_scan_failed","detail":error.detail()}))).into_response(),
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"detector_scan_failed","detail":error.to_string()}))).into_response(),
@@ -441,9 +452,9 @@ pub(super) async fn library_detect(State(st): State<crate::AppState>, Json(body)
     Json(json!({"queued": queued, "total": total, "skipped": skipped, "remaining": 0, "workers": st.detector_pool.workers()})).into_response()
 }
 
-fn require_detector(st: &crate::AppState) -> Result<(), Response> {
+fn require_detector(st: &crate::AppState) -> Result<Vec<art_engine_detector::Preset>, Response> {
     match enabled_presets(&st.models_root.join("detector.json"), &presets_dir(st)) {
-        Ok(Some(_)) => Ok(()),
+        Ok(Some(active)) => Ok(active),
         Ok(None) => Err((StatusCode::CONFLICT, Json(json!({"error":"detector_disabled","detail":"enable the detector in Settings"}))).into_response()),
         Err(detail) => Err(settings_error(detail)),
     }
@@ -453,6 +464,8 @@ fn require_detector(st: &crate::AppState) -> Result<(), Response> {
 #[derive(Default)]
 struct PoolState {
     queue: VecDeque<String>,
+    session_epoch: u64,
+    model_files: Option<ModelFiles>,
     stopping: bool,
     pending: HashSet<String>,
     active: usize,
@@ -479,6 +492,14 @@ impl Drop for DetectorPool {
 }
 
 impl DetectorPool {
+    fn invalidate_sessions(&self) {
+        let (lock, wake) = &*self.shared;
+        let mut state = lock.lock().unwrap_or_else(|error| error.into_inner());
+        state.model_files = None;
+        state.session_epoch = state.session_epoch.wrapping_add(1);
+        wake.notify_all();
+    }
+
     fn new(workers: usize) -> Self {
         Self { writes: Mutex::new(()), shared: Arc::new((Mutex::new(PoolState::default()), Condvar::new())), workers }
     }
@@ -613,31 +634,90 @@ fn detect_one(
     }
 }
 
+// Only files retained by Detector::open. Metadata avoids reading hundreds of MB per work.
+const SESSION_FILES: [&str; 5] = [
+    "labels.json", "mobileclip2_s2_vision.onnx", "freepik_nsfw_int8.onnx",
+    "nudenet_640m.onnx", "lumina_v2.int8.onnx",
+];
+type ModelFiles = [Option<(u64, std::time::SystemTime)>; SESSION_FILES.len()];
+
+fn model_files(models: &Path) -> std::io::Result<ModelFiles> {
+    let mut files = [None; SESSION_FILES.len()];
+    for (slot, file) in files.iter_mut().zip(SESSION_FILES) {
+        match std::fs::metadata(models.join(file)) {
+            Ok(meta) => *slot = Some((meta.len(), meta.modified()?)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(files)
+}
+
+// A late filesystem read must not undo a settings invalidation or a newer worker's snapshot.
+fn publish_files(shared: &PoolShared, epoch: u64, files: Option<ModelFiles>) -> Option<u64> {
+    let (lock, wake) = &**shared;
+    let mut state = lock.lock().unwrap_or_else(|error| error.into_inner());
+    if state.session_epoch != epoch { return None; }
+    if state.model_files != files {
+        state.model_files = files;
+        state.session_epoch = epoch.wrapping_add(1);
+        wake.notify_all();
+    }
+    Some(state.session_epoch)
+}
+
+fn next_work<T>(shared: &PoolShared, epoch: &mut u64, detector: &mut Option<T>) -> Option<String> {
+    let (lock, wake) = &**shared;
+    loop {
+        let mut state = lock.lock().unwrap_or_else(|error| error.into_inner());
+        while !state.stopping && *epoch == state.session_epoch && state.queue.is_empty() {
+            state = wake.wait(state).unwrap_or_else(|error| error.into_inner());
+        }
+        if state.stopping { return None; }
+        if *epoch != state.session_epoch {
+            *epoch = state.session_epoch;
+            drop(state);
+            drop(detector.take());
+        } else {
+            let id = state.queue.pop_front()?;
+            state.active += 1;
+            return Some(id);
+        }
+    }
+}
+
 fn detector_worker(library: Arc<Library>, models: PathBuf, config: PathBuf, presets: PathBuf, shared: PoolShared) {
     let mut detector: Option<art_engine_detector::Detector> = None;
-    loop {
-        let id = {
-            let (lock, wake) = &*shared;
-            let mut state = lock.lock().unwrap_or_else(|error| error.into_inner());
-            loop {
-                if state.stopping { return; }
-                if let Some(id) = state.queue.pop_front() {
-                    state.active += 1;
-                    break id;
+    let mut epoch = 0;
+    while let Some(id) = next_work(&shared, &mut epoch, &mut detector) {
+        let outcome = loop {
+            let mut active = enabled_presets(&config, &presets);
+            let files = if matches!(&active, Ok(Some(_))) {
+                match model_files(&models) {
+                    Ok(files) => Some(files),
+                    Err(error) => {
+                        active = Err(format!("model metadata: {error}"));
+                        None
+                    }
                 }
-                state = wake.wait(state).unwrap_or_else(|error| error.into_inner());
+            } else { None };
+            let Some(updated) = publish_files(&shared, epoch, files) else {
+                epoch = shared.0.lock().unwrap_or_else(|error| error.into_inner()).session_epoch;
+                drop(detector.take());
+                continue;
+            };
+            if updated != epoch {
+                epoch = updated;
+                drop(detector.take());
             }
-        };
-        let outcome = match enabled_presets(&config, &presets) {
-            Ok(Some(active)) => Some(detect_one(&library, &models, &active, &mut detector, &id)),
-            Ok(None) => {
-                detector = None;
-                None
-            }
-            Err(error) => {
-                tracing::warn!(work = id, %error, "[detector] invalid configuration");
-                Some(false)
-            }
+            break match active {
+                Ok(Some(active)) => Some(detect_one(&library, &models, &active, &mut detector, &id)),
+                Ok(None) => None,
+                Err(error) => {
+                    tracing::warn!(work = id, %error, "[detector] invalid configuration");
+                    Some(false)
+                }
+            };
         };
         let mut state = shared.0.lock().unwrap_or_else(|error| error.into_inner());
         state.active = state.active.saturating_sub(1);
@@ -903,6 +983,70 @@ mod tests {
         assert_eq!(rolled["restored"], 1);
         assert_eq!(std::fs::read_to_string(presets.join("index.json")).unwrap(), "old pack");
         assert!(!presets.join("index.json.previous").exists());
+    }
+
+    #[test]
+    fn model_changes_invalidate_all_sessions_without_reopening_unchanged_graphs() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = DetectorPool::new(2);
+        let read = || Some(model_files(dir.path()).unwrap());
+        let baseline = read();
+        let first = publish_files(&pool.shared, 0, baseline).unwrap();
+        assert_eq!(publish_files(&pool.shared, first, read()), Some(first));
+        let optional = dir.path().join("lumina_v2.int8.onnx");
+        std::fs::write(&optional, b"stub").unwrap();
+        let added = publish_files(&pool.shared, first, read()).unwrap();
+        assert_ne!(first, added);
+        assert_eq!(publish_files(&pool.shared, first, baseline), None);
+        std::fs::write(&optional, b"replacement").unwrap();
+        let replaced = publish_files(&pool.shared, added, read()).unwrap();
+        assert_ne!(added, replaced);
+        std::fs::remove_file(&optional).unwrap();
+        let removed = publish_files(&pool.shared, replaced, read()).unwrap();
+        assert_ne!(replaced, removed);
+        pool.invalidate_sessions();
+        assert_eq!(publish_files(&pool.shared, removed, baseline), None);
+    }
+
+    #[test]
+    fn disabling_wakes_every_idle_worker_without_another_work() {
+        let pool = DetectorPool::new(3);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut workers = Vec::new();
+        struct Held(std::sync::mpsc::Sender<()>);
+        impl Drop for Held {
+            fn drop(&mut self) { let _ = self.0.send(()); }
+        }
+        for _ in 0..pool.workers() {
+            let shared = pool.shared.clone();
+            let mut session = Some(Held(tx.clone()));
+            workers.push(std::thread::spawn(move || {
+                let mut epoch = 0;
+                assert_eq!(next_work(&shared, &mut epoch, &mut session), None);
+            }));
+        }
+        pool.invalidate_sessions();
+        for _ in 0..pool.workers() {
+            rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        }
+        drop(pool);
+        for worker in workers { worker.join().unwrap(); }
+    }
+
+    #[test]
+    fn queued_work_releases_an_invalid_session_outside_the_queue_lock() {
+        struct Held(PoolShared);
+        impl Drop for Held {
+            fn drop(&mut self) { assert!(self.0.0.try_lock().is_ok()); }
+        }
+        let pool = DetectorPool::new(1);
+        let mut session = Some(Held(pool.shared.clone()));
+        let mut epoch = 0;
+        pool.enqueue(["before".into()], true);
+        pool.invalidate_sessions();
+        assert_eq!(next_work(&pool.shared, &mut epoch, &mut session).as_deref(), Some("before"));
+        assert!(session.is_none());
+        assert_eq!(pool.status()["active"], 1);
     }
 
     #[test]

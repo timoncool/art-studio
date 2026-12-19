@@ -21,6 +21,8 @@ it("Interface settings keep labels and localized scale associated", async () => 
   try {
     await i18n.changeLanguage("fr");
     await act(async () => root.render(createElement(I18nextProvider, { i18n }, createElement(InterfaceSection))));
+    // A missing engine preview config must not hide the independent detector entry.
+    expect(host.textContent).toContain(i18n.t("detector.title"));
     const [language, theme] = host.querySelectorAll("select");
     const scale = host.querySelector<HTMLInputElement>('input[type="range"]')!;
     const changeSelect = (control: HTMLSelectElement, value: string) => act(async () => {

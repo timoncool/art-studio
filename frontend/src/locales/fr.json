@@ -21,7 +21,7 @@
     "right": "Droite",
     "addBox": "Ajouter un cadre",
     "addZone": "Ajouter une zone",
-    "exact": "Précis",
+    "exact": "Coordonnées",
     "scene": "Scène entière",
     "sceneButton": "Scène et style",
     "sceneHint": "Décrivez l’image dans son ensemble",
@@ -39,6 +39,7 @@
     "hintWithPhoto": "Tracez un cadre sur la photo et décrivez ce qu’il faut modifier",
     "empty": "Chargez une photo ou choisissez une œuvre dans la galerie, puis tracez un cadre sur la zone voulue. Vous pouvez aussi dessiner sur un plan vide.",
     "needZone": "Ajoutez au moins une zone",
+    "missingText": "Saisissez le texte de la zone {{n}}",
     "missing": "Remplissez la description de la zone {{n}}",
     "loading": "Chargement des œuvres…",
     "gallerySearch": "Rechercher œuvres et prompts",
@@ -835,6 +836,7 @@
     "chooseUpscaler": "Choisissez un agrandisseur",
     "assetsFailed": "Impossible de charger les modèles d’agrandissement installés.",
     "noUpscalers": "Aucun agrandisseur installé. Trouvez-en un sur OpenModelDB et installez-le.",
+    "catalogueFailed": "OpenModelDB est indisponible. Réessayez.",
     "openOpenmodeldb": "OpenModelDB dans Modèles",
     "restoreMissingUpscaler": "{{upscaler}} (indisponible)",
     "strength": "Intensité de l’affinage",
@@ -1997,6 +1999,7 @@
       "weird": "Déformé"
     },
     "semantic": {
+      "groupHint": "Désactivez la recherche sémantique pour grouper les prompts ou trouver les doublons.",
       "toggle": "Recherche sémantique",
       "hint": "Classer les œuvres par sens plutôt que par les mots exacts du prompt (encodeur de texte MobileCLIP2)"
     },
@@ -2422,6 +2425,7 @@
     "supportPageButton": "Tous les moyens de soutenir, avec les instructions"
   },
   "canvasRegion": {
+    "dockBar": "Ancrer sous la toile",
     "bar": "Commandes de zone",
     "drag": "Déplacer les commandes (flèches pour ajuster)",
     "expand": "Développer les commandes de zone",
@@ -2438,6 +2442,8 @@
     "excludePoint": "Exclure un point · Alt",
     "smartHint": "Cliquez sur un objet ou tracez un cadre. Maj ajoute un point ; Alt l’exclut.",
     "checkingSource": "Comparaison de la toile à la source…",
+    "findHint": "Utilisez une expression courte, comme « voiture rouge ». Seuls les 30 premiers jetons comptent. Un mot peut en occuper plusieurs.",
+    "findTooLong": "Limitez la recherche à 512 octets en UTF-8.",
     "findWords": "Chercher des objets par mots",
     "find": "Sélectionner les correspondances",
     "depthNear": "Profondeur proche (0–65 535)",
@@ -2786,6 +2792,7 @@
       "eraser": "Gomme",
       "eyedropper": "Pipette",
       "heal": "Correction localisée",
+      "textKeys": "Entrée pour écrire. Ctrl+Entrée ou Échap pour terminer et revenir au canevas.",
       "healTip": "Recouvrez le détail et ses bords",
       "healHint": "Réduisez le trait et laissez le fond visible autour. Pour les grands objets, choisissez Retirer.",
       "sampleTransparent": "Ce pixel est transparent. Choisissez un pixel visible.",
@@ -2809,6 +2816,7 @@
     },
     "untitled": "Canevas",
     "cutout": {
+      "copy": "Copier sur un calque",
       "dragScale": "Faites glisser pour redimensionner la sélection sur un nouveau calque. Flèches : pas de 10 %.",
       "recolour": "Recolorer",
       "recolourHint": "Recolorer la sélection sur un nouveau calque en conservant la lumière, les ombres et la texture",
@@ -2820,6 +2828,8 @@
       "scale": "Échelle"
     },
     "neuralize": {
+      "expandPrompt": "Développer le prompt et les outils",
+      "collapsePrompt": "Réduire le prompt et les outils",
       "action": "Retoucher par IA",
       "hint": "img2img avec le prompt",
       "tip": "Envoyer le canevas modifié dans img2img : utilise le prompt et la force du formulaire"
@@ -4564,6 +4574,8 @@
     "stop": "Arrêter",
     "agentReady": "Agent MCP connecté et prêt",
     "agentWaiting": "En attente d’un agent MCP sur /mcp",
+    "checkScene": "Vérifiez la description de la scène et sa structure avant la modification.",
+    "unsafeEdit": "La réponse est vide ou les références ont changé. La consigne est conservée.",
     "improvePrompt": "Améliorer le prompt (anglais)",
     "translatePrompt": "Traduire le prompt en anglais",
     "useAgentInPanel": "Utiliser l’agent MCP connecté dans le panneau Assistant et les outils de prompt",
@@ -4624,7 +4636,7 @@
       "intro": "La dictée de prompt fonctionne sur cet ordinateur avec TinyASR. Choisissez le pack de vos langues ; les packs installés restent dans le dossier des modèles jusqu'à leur suppression.",
       "packLabel": "Pack vocal",
       "installedStatus": "{{size}} sur le disque · {{path}}",
-      "missingStatus": "Non installé · {{size}} à télécharger (Silero VAD inclus)",
+      "missingStatus": "À télécharger : {{size}}",
       "freeSpace": "Espace libre sur le disque : {{free}}",
       "install": "Télécharger le pack",
       "remove": "Supprimer",
@@ -4648,6 +4660,7 @@
       "record_silent": "Aucune parole détectée dans l'enregistrement.",
       "not_recording": "Aucun enregistrement en cours.",
       "voice_join": "Le service vocal est occupé ; réessayez.",
+      "project_changed": "Projet modifié. Dictée non insérée.",
       "voice_status_serialize": "Impossible de lire l'état de la saisie vocale."
     }
   },
@@ -4695,7 +4708,7 @@
     "maxTags": "Étiquettes par image",
     "maxBoxes": "Cadres par image",
     "limitsHint": "Valeurs autorisées : de 0 à 1 000.",
-    "detectMissing": "Détecter les œuvres sans rapport",
+    "detectMissing": "Analyser les œuvres sans résultats pour les préréglages choisis",
     "detectQueued": "En file : {{queued}}, restantes : {{remaining}}",
     "rescanAll": "Rescanner toutes les œuvres",
     "scanStarted": "Lancé : {{queued}} sur {{total}}, flux : {{workers}}",
@@ -4723,6 +4736,7 @@
   }
 ,
   "editor": {
+    "sourceRestored": "Original rouvert. Les modifications non enregistrées ne sont pas restaurées.",
     "title": "Éditeur",
     "back": "Retour au studio",
     "exportCopy": "Télécharger le PNG",

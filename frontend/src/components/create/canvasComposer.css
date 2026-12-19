@@ -1,0 +1,78 @@
+/* Only the docked editor competes with the prompt for the vertical drawing area. */
+.cr-composer .cr-prompt-toggle { display: none; }
+@container create-center (max-width: 620px) {
+  .cr-screen .cr-center .cr-composer[data-canvas-editor] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 36px;
+    grid-template-rows: auto;
+    grid-auto-rows: auto;
+    align-items: center;
+    padding: 5px 7px;
+    gap: 3px 6px;
+    min-width: 0;
+    border-radius: 16px;
+    flex: none;
+  }
+  .cr-composer[data-canvas-editor] .cr-prompt-toggle {
+    grid-area: 1 / 2;
+    align-self: start;
+    display: inline-flex;
+    width: 36px;
+    height: 36px;
+  }
+  .cr-composer[data-canvas-editor] .cr-composer-body {
+    grid-area: 1 / 1;
+    min-width: 0;
+    max-height: clamp(64px, 14dvh, 108px);
+  }
+  .cr-composer[data-canvas-editor] :is(.cr-composer-feedback, .cr-route, .cr-launch-row) {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .cr-composer[data-canvas-editor] :is(.cr-composer-feedback, .cr-route) {
+    max-height: min(66px, 10dvh);
+    overflow-y: auto;
+    margin: 0;
+  }
+  .cr-screen .cr-center .cr-composer[data-canvas-editor] .cr-launch-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .cr-composer[data-canvas-editor] .cr-launch-row .cr-neuralize {
+    min-width: 0;
+    margin-inline-start: 0;
+    padding-inline: 10px;
+    flex: 1 1 0%;
+  }
+  .cr-composer[data-canvas-editor] .cr-neuralize span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cr-screen .cr-center .cr-composer[data-canvas-editor="compact"] :is(.cr-launch-options, .pf-rail,
+    .cr-ctx, .pf-frame, .pf-struct-head, .pf-struct-meta, .pf-struct-zones) { display: none; }
+  .cr-screen .cr-composer[data-canvas-editor="compact"] .cr-composer-body {
+    padding: 6px;
+    min-height: 36px;
+    max-height: 36px;
+  }
+  .cr-composer[data-canvas-editor="compact"] .cr-composer-body :is(.pf, .pf-struct) { order: -1; }
+  .cr-screen .cr-composer[data-canvas-editor="compact"] :is(.pf, .pf textarea, .pf-struct-scene) {
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0;
+  }
+  .cr-screen .cr-center .cr-composer[data-canvas-editor="expanded"] .cr-launch-options {
+    display: flex;
+    flex-wrap: wrap;
+    flex: 1 0 100%;
+    gap: 4px;
+    min-width: 0;
+    max-height: clamp(44px, 12dvh, 98px);
+    overflow: auto;
+    margin: 0;
+    padding: 0;
+  }
+}

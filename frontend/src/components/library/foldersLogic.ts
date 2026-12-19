@@ -27,7 +27,8 @@ export function conceptText(prompt: string): string {
   if (!caption) return trimmed;
   const layout = caption.compositional_deconstruction;
   return caption.high_level_description?.trim() ||
-    [layout.background, ...layout.elements.map(element => element.desc || element.text)].filter(Boolean).join(" ").trim();
+    [layout.background, ...layout.elements.flatMap(element => [element.desc, element.text])]
+      .map(part => part?.trim()).filter(Boolean).join(" ").trim();
 }
 
 function tokensOf(prompt: string): Set<string> {
@@ -64,7 +65,7 @@ function nameOf(prompt: string, fallback: string): string {
 export function buildFolders(works: WorkSummary[], fallback: string): ConceptFolder[] {
   const days = new Map<string, WorkSummary[]>();
   const ordered = [...new Map(works.map(work => [work.id, work])).values()]
-    .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
+    .sort((a, b) => b.created_at - a.created_at || (b.n ?? 0) - (a.n ?? 0) || a.id.localeCompare(b.id));
   for (const work of ordered) {
     const day = dayOf(work.created_at);
     const list = days.get(day);

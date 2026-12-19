@@ -15,7 +15,7 @@ pub(crate) use self::{
     cut::{crop, plan_cut, uncrop, Context, Cut},
     stitch::{match_colour, stitch},
 };
-pub(crate) use pipeline::{enqueue_region, enqueue_region_for_feed, read_selection, run_region, REVIEW_PURPOSE};
+pub(crate) use pipeline::{enqueue_region, enqueue_region_request, read_selection, run_region, REVIEW_PURPOSE};
 
 use crate::{app::Localize, create::CreateError, library::LibraryError};
 

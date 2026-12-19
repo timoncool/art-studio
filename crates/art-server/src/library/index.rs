@@ -1728,11 +1728,11 @@ pub(super) fn exact_duplicate_groups(
     // A works row is unique by ID. Count only eligible rows inside each project and digest.
     let mut statement = conn.prepare_cached(&format!(
         "WITH filtered AS (
-            SELECT id, project, purpose, exact_pixel_digest, favorite, kept, disliked FROM works{conditions}
+            SELECT id, project, purpose, exact_pixel_digest, favorite, kept, disliked, detector_level FROM works{conditions}
          )
          SELECT project, exact_pixel_digest,
                 json_group_array(id ORDER BY favorite DESC, kept DESC, disliked ASC, id COLLATE BINARY),
-                count(*) FILTER (WHERE favorite OR kept)
+                count(*) FILTER (WHERE favorite OR kept), max(detector_level)
          FROM filtered
          WHERE purpose IS NULL AND exact_pixel_digest IS NOT NULL {seek}
          GROUP BY project COLLATE BINARY, exact_pixel_digest COLLATE BINARY
@@ -1752,6 +1752,7 @@ pub(super) fn exact_duplicate_groups(
         let protected_ids = work_ids.iter().take(protected_count).cloned().collect();
         groups.push(ExactDuplicateGroup {
             protected_ids,
+            detector_level: row.get(4).map_err(failed)?,
             project: row.get(0).map_err(failed)?,
             digest: row.get(1).map_err(failed)?,
             work_ids,

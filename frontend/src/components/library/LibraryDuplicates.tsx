@@ -2,13 +2,14 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { art, type WorksQuery } from "../../lib/art";
 import { serializePromptGroupsQuery } from "./promptGroupsClient";
 
-type DuplicateGroup = { project: string | null; digest: string; work_ids: string[]; protected_ids?: string[] };
+type DuplicateGroup = { project: string | null; digest: string; work_ids: string[]; protected_ids?: string[]; detector_level?: number };
 type DuplicatePage = { groups: DuplicateGroup[]; next_cursor: string | null };
 
 type Props = {
   query: WorksQuery;
   onOpen: (workId: string) => void;
   load: (query: WorksQuery, cursor: string | null, signal: AbortSignal) => Promise<DuplicatePage>;
+  blurMature?: boolean;
   hidden?: string[];
   onDelete?: (ids: string[]) => void;
   maintenance?: ReactNode;
@@ -56,7 +57,7 @@ export default function LibraryDuplicates(props: Props) {
   </section>;
 }
 
-function DuplicateResults({ query, onOpen, load, labels, hidden = [], onDelete }: Props) {
+function DuplicateResults({ blurMature, query, onOpen, load, labels, hidden = [], onDelete }: Props) {
   const [initialQuery] = useState(query);
   const hiddenSet = new Set(hidden);
   const [results, setResults] = useState(initialResults);
@@ -126,7 +127,7 @@ function DuplicateResults({ query, onOpen, load, labels, hidden = [], onDelete }
     </button>}
     {results.groups.length > 0 && <ul ref={list} className="grid min-w-0 gap-3" aria-busy={pending}>
       {results.groups.map((group) => (
-        <DuplicateGroupRow key={groupKey(group)} group={group} onOpen={onOpen} labels={labels}
+        <DuplicateGroupRow key={groupKey(group)} group={group} blurred={!!blurMature && (group.detector_level ?? 0) >= 2} onOpen={onOpen} labels={labels}
           hidden={hiddenSet} onDelete={onDelete} />
       ))}
     </ul>}
@@ -146,7 +147,8 @@ function DuplicateResults({ query, onOpen, load, labels, hidden = [], onDelete }
 
 const thumbnailsPerReveal = 12;
 
-function DuplicateGroupRow({ group, onOpen, labels, hidden, onDelete }: Pick<Props, "onOpen" | "labels" | "onDelete"> & {
+function DuplicateGroupRow({ blurred, group, onOpen, labels, hidden, onDelete }: Pick<Props, "onOpen" | "labels" | "onDelete"> & {
+  blurred: boolean;
   group: DuplicateGroup;
   hidden: Set<string>;
 }) {
@@ -178,7 +180,7 @@ function DuplicateGroupRow({ group, onOpen, labels, hidden, onDelete }: Pick<Pro
     <ul id={gridId} ref={grid} className="lb-grid" style={tileStyle}>
       {ids.slice(0, visible).map((id, index) => (
         <li className="lb-cell" key={id}>
-          <button type="button" className="lb-tile" data-work-id={id} aria-label={retained.has(id) && labels.keep && ids.length > 1
+          <button type="button" className="lb-tile" data-blurred={blurred || undefined} data-work-id={id} aria-label={retained.has(id) && labels.keep && ids.length > 1
             ? `${labels.thumbnail(index + 1, ids.length)} · ${labels.keep}`
             : labels.thumbnail(index + 1, ids.length)}
             onClick={() => onOpen(id)}>

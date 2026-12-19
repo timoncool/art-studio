@@ -1,7 +1,8 @@
-import { art, nextWorkMarkGeneration, type WorkSummary } from "../../lib/art";
+import { nextWorkMarkGeneration, type WorkSummary } from "../../lib/art";
 import { fromWorks, lineageOf, shownOf } from "./taskViews";
 import type { TaskView } from "./createStore";
 import { mergedTasks } from "./feedLogic";
+import { seriesByTask } from "./workspaceSelection";
 import { restoreGalleryDraft } from "./galleryRecall";
 import { useGrids } from "./grid/gridsStore";
 import { useCanvas } from "../canvas/canvasStore";
@@ -30,9 +31,12 @@ export async function openGalleryWork(work: WorkSummary, fullscreen = false) {
   }
   const previewOnly = fullscreen && (!!form.mode || !!form.start || !!useCanvas.getState().active ||
     useCanvas.getState().opening || !!useGrids.getState().shown);
-  if (!previewOnly) form.select(selected.id, selected.units.find(unit => unit.work === work.id)!.index);
+  if (!previewOnly) form.select(selected.id, selected.units.find(unit => unit.work === work.id)!.index, !fullscreen);
   if (fullscreen) form.set({ viewing: work.id, viewingCompare: false });
   else {
+    // In narrow windows the drawer covers the entire stage and makes it inert.
+    // Dismiss on selection, never on an async response after the user has reopened it.
+    if (form.desktopSidebars && form.tasksOpen) useCreate.setState({ tasksOpen: false });
     const canvas = useCanvas.getState();
     if (canvas.active || canvas.opening) canvas.deactivate();
     form.set({ viewing: null, viewingCompare: false });
@@ -51,17 +55,8 @@ async function readSeries(work: WorkSummary, selected: TaskView, currentSelectio
   if (!work.task || selected.units.some(unit => unit.status !== "done")) return;
   const generation = nextWorkMarkGeneration();
   try {
-    const series = new Map<string, WorkSummary>();
-    const cursors = new Set<number>();
-    let before: number | undefined;
-    for (;;) {
-      const page = await art.works({ task: work.task, limit: 120, before });
-      if (!currentSelection()) return;
-      for (const row of page.works) if (row.task === work.task) series.set(row.id, row);
-      if (page.next == null || cursors.has(page.next)) break;
-      cursors.add(page.next);
-      before = page.next;
-    }
+    const series = await seriesByTask(work.task, currentSelection);
+    if (!series || !currentSelection()) return;
     const state = useCreate.getState();
     const current = shownOf(state).unit?.work;
     if (!state.tasks.includes(selected)) return;

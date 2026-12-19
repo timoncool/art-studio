@@ -464,6 +464,13 @@ pub fn wav_peak(path: &Path) -> Result<f32, String> {
     Ok(peak)
 }
 
+fn remaining_archive_bytes(dest: &Path, size: u64) -> u64 {
+    let existing = std::fs::metadata(part_path(dest)).ok()
+        .filter(|meta| meta.is_file() && meta.len() <= size)
+        .map_or(0, |meta| meta.len());
+    size - existing
+}
+
 pub fn status(models_root: &Path) -> VoiceStatus {
     let snap = mic_snapshot();
     let selected = selected_pack(models_root);
@@ -490,11 +497,11 @@ pub fn status(models_root: &Path) -> VoiceStatus {
     let mut missing = 0u64;
     if !selected_installed {
         if let Some(def) = pack_def(&selected) {
-            missing += def.size;
+            missing += remaining_archive_bytes(&pack_path(models_root, &selected), def.size);
         }
     }
     if !vad_installed {
-        missing += VAD_GZ_SIZE;
+        missing += remaining_archive_bytes(&vad, VAD_GZ_SIZE);
     }
 
     let st = install_state();
@@ -504,7 +511,10 @@ pub fn status(models_root: &Path) -> VoiceStatus {
     let done = st.done_bytes.load(Ordering::Relaxed);
     let phase = st.phase.lock().map(|g| g.clone()).unwrap_or_default();
     let current = st.pack.lock().ok().and_then(|g| g.clone());
-    let last_error = st.error.lock().ok().and_then(|g| g.clone());
+    // A failed download belongs to one pack. Never offer to retry it from
+    // the settings or prompt controls for another selected language.
+    let last_error = st.error.lock().ok().and_then(|g| g.clone())
+        .filter(|_| current.as_deref() == Some(selected.as_str()));
     let speed = if installing && !paused { st.speed_bps.load(Ordering::Relaxed) } else { 0 };
     let download = if installing {
         current.map(|pack| DownloadStatus {
@@ -945,8 +955,12 @@ pub fn start_install(models_root: &Path, pack: Option<String>) -> Result<bool, S
         return Ok(false);
     }
     let total = (if needs_pack { def.size } else { 0 }) + (if needs_vad { VAD_GZ_SIZE } else { 0 });
+    // Progress counts the full archives. Disk space only needs the unread
+    // part of each archive, including after a restart or a pause.
     if let Some(free) = crate::setup::free_bytes(models_root) {
-        if free < total {
+        let pack_left = if needs_pack { remaining_archive_bytes(&pack_path(models_root, &pack), def.size) } else { 0 };
+        let vad_left = if needs_vad { remaining_archive_bytes(&vad_path(models_root), VAD_GZ_SIZE) } else { 0 };
+        if free < pack_left + vad_left {
             return Err("disk_space".into());
         }
     }
@@ -1089,6 +1103,18 @@ mod tests {
         assert_eq!(set_selected_pack(root, "not-a-pack").unwrap_err(), "unknown_pack");
         crate::engines::selection::set_selection(root, SELECTION_KEY, "bogus").unwrap();
         assert_eq!(selected_pack(root), DEFAULT_PACK);
+    }
+
+    #[test]
+    fn remaining_voice_bytes_exclude_partial_archives_but_not_oversized_files() {
+        let root = tempfile::tempdir().unwrap();
+        let dest = root.path().join("voice.tzf");
+        let part = part_path(&dest);
+        assert_eq!(remaining_archive_bytes(&dest, 10), 10);
+        std::fs::write(&part, [0u8; 6]).unwrap();
+        assert_eq!(remaining_archive_bytes(&dest, 10), 4);
+        assert_eq!(remaining_archive_bytes(&dest, 6), 0);
+        assert_eq!(remaining_archive_bytes(&dest, 5), 5);
     }
 
     #[test]

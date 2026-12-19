@@ -386,7 +386,7 @@ fn selection(
             licence: family.licence.clone(),
             access: family.access,
             original_access: family.original_access,
-            default_steps: family.defaults.steps,
+            default_steps: runs.profile(&family.engine, &family.id).map(|profile| profile.steps).or(family.defaults.steps),
             edit_claims: claims(|claim| claim == "edit" || claim.starts_with("edit_")),
             control_claims: claims(|claim| matches!(claim, "mask" | "references" | "composition" | "control" | "controlnet")),
             lora_enabled_here: runs.lora(&family.id),
@@ -485,7 +485,17 @@ pub(crate) fn family(doc: &Doc, family: &Family, cards: impl Into<Cards>, disk: 
         access: family.access,
         original_access: family.original_access,
         can: family.can.clone(),
-        defaults: family.defaults.clone(),
+        defaults: match runs.profile(&family.engine, &family.id) {
+            Some(profile) => Defaults {
+                steps: Some(profile.steps),
+                guidance: profile.guidance,
+                sampler: profile.sampler.clone(),
+                width: Some(profile.width),
+                height: Some(profile.height),
+                ..family.defaults.clone()
+            },
+            None => family.defaults.clone(),
+        },
         presets: family.presets.clone(),
         search_names: family.base.aliases.iter().chain(&family.base.civitai).chain(std::iter::once(&family.base.hf)).cloned().collect(),
         optional_files: family.extras.iter().filter(|extra| !extra.default).filter_map(|extra| doc.file(&extra.file))

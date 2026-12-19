@@ -11,6 +11,7 @@ import { recallSections, useSections } from "../../sections";
 import { fromWorks } from "../../taskViews";
 import { codeOf, cropToShape, nearestAspect, PictureError, renderPlan, type Layout, type Slot } from "./logic";
 import { addFile, addWork, dismissOffer, noticeNotKept, refusesAdd, replaceWork, setCrop, setLayout, setNotice, useReferences } from "./store";
+import { sceneEdit } from "../../prompt/sceneEdit";
 import { readPngRecipe } from "./recipeDrop";
 
 /** The data type a work of the feed or the library carries while it is dragged. */
@@ -230,6 +231,14 @@ export async function copyTag(number: number): Promise<void> {
 export function insertTag(number: number): void {
   const { form } = formModel();
   if (form.mode) return;
+  if (form.prompt.trimStart().startsWith("{")) {
+    const scene = sceneEdit(form.prompt);
+    if (scene.invalidDocument) return setNotice({ key: "assistant.checkScene" });
+    if (scene.structured) {
+      form.set({ prompt: scene.append(`@${number}`) });
+      return;
+    }
+  }
   const gap = form.prompt === "" || /\s$/.test(form.prompt) ? "" : " ";
   form.set({ prompt: `${form.prompt}${gap}@${number} ` });
 }

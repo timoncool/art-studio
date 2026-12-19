@@ -5,6 +5,10 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formRecipe, useCreate, type UnitView } from "../src/components/create/createStore";
 import { useStyle } from "../src/components/create/sections/style/store";
+import { useProjects } from "../src/components/projects/projectStore";
+import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
+import { useFeedSearch } from "../src/components/create/search/feedSearch";
+import { rememberedWork } from "../src/components/create/workspaceSelection";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch, useLibraryTrash } from "../src/components/library/librarySearch";
 import Lightbox from "../src/components/viewer/Lightbox";
@@ -137,6 +141,31 @@ it.each([
   expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ [key === "promptTag" ? "prompt_tag" : "metric_tag"]: value });
 });
 
+it("keeps keyboard focus inside the viewer and yields shortcuts to a child dialog", async () => {
+  const { read } = await mount(false);
+  const modal = viewer() as HTMLElement;
+  const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+  await act(async () => {
+    modal.focus();
+    modal.dispatchEvent(tab);
+  });
+  expect(tab.defaultPrevented).toBe(true);
+  expect(modal.contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).not.toBe(modal);
+  const child = document.createElement("div");
+  child.setAttribute("role", "dialog");
+  child.setAttribute("aria-modal", "true");
+  modal.append(child);
+  read.mockClear();
+  const next = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+  await act(async () => { modal.dispatchEvent(next); });
+  expect(next.defaultPrevented).toBe(false);
+  expect(read).not.toHaveBeenCalled();
+  child.remove();
+  await act(async () => { modal.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
+  expect(read).toHaveBeenCalledWith(c.id);
+});
+
 it("opens the viewed work on the Create canvas without submitting a generation", async () => {
   await mount(false);
   await click(control(en.queue.showCanvas));
@@ -145,6 +174,46 @@ it("opens the viewed work on the Create canvas without submitting a generation",
   const selected = tasks.find((task) => task.id === activeTask);
   expect(selected?.units.find((unit) => unit.index === activeUnit)?.work).toBe(b.id);
   expect(viewer()).toBeNull();
+});
+
+it("shows a work picked across all projects on the Create stage only, without leaking it into the current feed", async () => {
+  const { default: CreateScreen } = await import("../src/components/create/CreateScreen");
+  const project = { id: "home", name: "Home", revision: 1, pinned: false, boards: [] };
+  const previousProject = useProjects.getState();
+  const previousId = currentProjectId();
+  const previousSearch = useFeedSearch.getState();
+  const previousPin = rememberedWork(project.id);
+  try {
+    useCreate.setState({
+      loaded: true, load: async () => {}, groupByTask: true, tasksOpen: true,
+      tasks: [{ id: "home-task", project: project.id, model: a.model, prompt: a.prompt, operation: "create", units: [oldUnit] }],
+    });
+    setCurrentProjectId(project.id);
+    useProjects.setState({ current: project });
+    useLibrarySearch.setState(state => ({ state: { ...state.state, scope: "all" } }));
+    const archived = { ...b, project: "away", task: "away-task" };
+    const { read, i18n } = await mount(false, undefined, [archived]);
+    const original = await read.mock.results[0].value;
+    read.mockResolvedValueOnce({ ...original, project: archived.project });
+    await click(control(en.queue.showCanvas));
+    expect(useStore.getState().section).toBe("create");
+    expect(useProjects.getState().current?.id).toBe(project.id);
+    expect(currentProjectId()).toBe(project.id);
+    expect(rememberedWork(project.id)).toBe(previousPin);
+    vi.spyOn(art, "grids").mockResolvedValue([]);
+    await act(async () => root!.render(<I18nextProvider i18n={i18n}><CreateScreen /></I18nextProvider>));
+    expect(host.querySelector(".cr-picture-open img")?.getAttribute("src")).toBe(art.fileUrl(b.id));
+    expect(host.querySelector('[data-cell="home-task"]')).not.toBeNull();
+    expect(host.querySelector('[data-cell="away-task"]')).toBeNull();
+    await act(async () => useCreate.setState({ canvasPinned: false }));
+    expect(host.querySelector(".cr-picture-open img")?.getAttribute("src")).not.toBe(art.fileUrl(b.id));
+  } finally {
+    await act(async () => root?.unmount());
+    root = undefined;
+    setCurrentProjectId(previousId);
+    useProjects.setState(previousProject, true);
+    useFeedSearch.setState(previousSearch, true);
+  }
 });
 
 async function choose(id: string) {
@@ -225,6 +294,8 @@ describe("Create a version from the Library", () => {
 
     expect(read.mock.calls).toEqual([[b.id]]);
     const form = useCreate.getState();
+    expect(form).toMatchObject({ activeTask: inFeed ? "batch" : b.id, activeUnit: inFeed ? 1 : 0, canvasPinned: true });
+    expect(form.tasks.find(task => task.id === form.activeTask)?.units.find(unit => unit.index === form.activeUnit)?.work).toBe(b.id);
     expect(form).toMatchObject({ modelId: savedModel.id, prompt: recipe.prompt, steps: "31", guidance: "6", seed: "" });
     expect(formRecipe(form, savedModel)).toMatchObject({ ...savedSize, seed: undefined });
     expect(useStore.getState().section).toBe("create");
@@ -255,9 +326,53 @@ describe("Create a version from the Library", () => {
       await pending;
     });
     const form = useCreate.getState();
-    expect(form.activeTask).toBe(oldTask.id);
+    expect(form).toMatchObject({ activeTask: b.id, activeUnit: 0, canvasPinned: true });
     expect(form.tasks.find((task) => task.id === oldTask.id)?.recipe).toEqual(oldRecipe);
     expect(formRecipe(form, savedModel)).toMatchObject({ ...savedSize, prompt: savedRecipe.prompt, steps: 31, guidance: 6, seed: undefined });
+  });
+
+  it.each(["version", "edit"])("selects the second picture and restores its siblings outside the cache for %s", async action => {
+    useCreate.setState({ ...draft, loaded: true, models: [otherModel, savedModel] });
+    const batch = [c, b, a].map(work => ({ ...work, task: "archive" }));
+    const { list, read } = await mount(false, undefined, [batch[1]]);
+    const original = await read.mock.results[0].value;
+    read.mockResolvedValueOnce({ ...original, recipe: savedRecipe });
+    list.mockResolvedValueOnce({ ...page(batch.slice(0, 2)), next: 42 }).mockResolvedValueOnce(page(batch.slice(2)));
+    await click(action === "version" ? again() : control(en.queue.showCanvas));
+    expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ task: "archive", before: 42 });
+    const state = useCreate.getState();
+    expect(state).toMatchObject({ activeTask: "archive", activeUnit: 1, canvasPinned: true });
+    expect(state.tasks.find(task => task.id === "archive")?.units.map(unit => unit.work)).toEqual([a.id, b.id, c.id]);
+    expect(state).toMatchObject(action === "version" ? { prompt: savedRecipe.prompt, seed: "" } : draft);
+    expect(useStore.getState().section).toBe("create");
+  });
+
+  it.each(["version", "edit"])("discards a late series after navigation for %s", async action => {
+    useCreate.setState({ ...draft, loaded: true, models: [otherModel, savedModel] });
+    const batch = [a, b, c].map(work => ({ ...work, task: "archive" }));
+    const { list, read } = await mount(false, undefined, batch);
+    const original = await read.mock.results[0].value;
+    read.mockResolvedValueOnce({ ...original, recipe: savedRecipe });
+    let finish!: (rows: ReturnType<typeof page>) => void;
+    list.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await click(action === "version" ? again() : control(en.queue.showCanvas));
+    await click(control(en.viewer.previous));
+    await act(async () => finish(page(batch)));
+    expect(useStore.getState().section).toBe("library");
+    expect(useCreate.getState()).toMatchObject({ ...draft, activeTask: null, tasks: [] });
+    expect(recallAlert()).toBeNull();
+  });
+
+  it("keeps the canvas and draft unchanged if the selected picture disappeared from its series", async () => {
+    useCreate.setState({ ...draft, loaded: true, models: [otherModel, savedModel] });
+    const { list, read } = await mount(false, undefined, [a, { ...b, task: "archive" }, c]);
+    const original = await read.mock.results[0].value;
+    read.mockResolvedValueOnce({ ...original, recipe: savedRecipe });
+    list.mockResolvedValueOnce(page([{ ...a, task: "archive" }]));
+    await click(again());
+    expect(useStore.getState().section).toBe("library");
+    expect(useCreate.getState()).toMatchObject({ ...draft, activeTask: null, tasks: [] });
+    expect(recallAlert()).toBeTruthy();
   });
 
   it("takes the typed prompt and sections from a refinement outside the feed", async () => {
@@ -269,7 +384,8 @@ describe("Create a version from the Library", () => {
     await click(again());
 
     expect(read.mock.calls).toEqual([[b.id]]);
-    expect(useCreate.getState()).toMatchObject({ ...draft, prompt: recipe.template });
+    expect(useCreate.getState()).toMatchObject({ ...draft, prompt: recipe.template, activeTask: "archived-refinement", activeUnit: 0 });
+    expect(useCreate.getState().tasks[0].units[0].work).toBe(b.id);
     expect(useStyle.getState().chosen).toEqual(recipe.styles);
     expect(useStore.getState().section).toBe("create");
     expect(viewer()).toBeNull();

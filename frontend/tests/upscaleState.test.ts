@@ -139,6 +139,7 @@ describe("upscaler mode", () => {
     expect(planUpscale(source, restore!.draft)).toEqual({ request, size: { width: 202, height: 102 } });
 
     const defaults = restoreUpscaleRecipe({ ...request, tile: undefined, overlap: undefined });
+    expect(defaults?.partial).toBe(true);
     expect(defaults?.draft).toMatchObject({ mode: "upscaler", upscaler: asset, tile: 512, overlap: 64 });
     expect(restoreUpscaleRecipe({ ...request, unsupported: true })?.partial).toBe(true);
 

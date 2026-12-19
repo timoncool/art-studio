@@ -12,7 +12,7 @@ import {
 } from "../src/components/create/sections/references/logic";
 import { art } from "../src/lib/art";
 import { useSwitchNotice } from "../src/components/create/modelSwitch";
-import { addFiles, addReference, copyTag, recallWork, WORK_TYPE } from "../src/components/create/sections/references/actions";
+import { addFiles, addReference, copyTag, insertTag, recallWork, WORK_TYPE } from "../src/components/create/sections/references/actions";
 import ReferencesBody from "../src/components/create/sections/references/Body";
 import ReferencesHost from "../src/components/create/sections/references/Host";
 import { cutTo, keepFirst, move, recallRefs, remove, clear, undoRemoval, UNDO_MS, switchOffAll, toggle, urlOf, useReferences } from "../src/components/create/sections/references/store";
@@ -70,6 +70,17 @@ describe("references section", () => {
     expect(words("fibo2-dev")).toBe("<image_1> and the object from <image_2>");
     expect(words("minimax-h3-image")).toBe("<Picture 1> and the object from <Picture 2>");
     expect(words("flux3-klein")).toBe("image 1 and the object from image 2");
+  });
+
+  it("sends native Omni reference tags in enabled order and recalls both new and legacy prompts", () => {
+    const family = "qwen-image-21-uncensored";
+    useReferences.setState({ slots: [slot("a"), slot("b", { enabled: false }), slot("c", { meaning: "object" })] });
+    const sent = section?.contribute({ model: "m", prompt: "@1 and @3" }, model(family, 4));
+    expect(sent?.prompt).toBe("<image1> and the object from <image2>");
+    const expected = { prompt: "@1 and @2", meanings: ["none", "object"] };
+    expect(unworded(sent!.prompt!, 2, family)).toEqual(expected);
+    expect(unworded("image 1 and the object from image 2", 2, family)).toEqual(expected);
+    expect(unworded("print image 1 on <image2>", 2, family).prompt).toBe("print image 1 on @2");
   });
 
   it("does not take a size like @2x for a token", () => {
@@ -491,6 +502,43 @@ describe("a work dropped on a reference slot", () => {
     act(() => view.render(createElement(I18nextProvider, { i18n }, createElement(Harness))));
     return outerDrop;
   }
+
+  it("inserts the tag inside the scene, never after the JSON or in an unfinished document", () => {
+    const layout = { background: "sky @1", elements: [] };
+    const caption = { compositional_deconstruction: layout, custom: "preserve" };
+    useCreate.setState({ prompt: JSON.stringify(caption) });
+    insertTag(2);
+    expect(JSON.parse(useCreate.getState().prompt)).toEqual({ ...caption, high_level_description: "@2" });
+    const broken = '{"high_level_description":';
+    useCreate.setState({ prompt: broken });
+    insertTag(1);
+    expect(useCreate.getState().prompt).toBe(broken);
+    expect(useReferences.getState().notice?.key).toBe("assistant.checkScene");
+  });
+
+  it("treats the structured scene as a prompt field on paste, but respects text and handled events", async () => {
+    useReferences.setState({ slots: [] });
+    await renderReferences();
+    const input = document.createElement("textarea");
+    input.className = "pf-struct-scene";
+    mount.querySelector(".cr-composer")!.append(input);
+    const upload = vi.spyOn(art, "addInput").mockRejectedValue(new Error("fixture"));
+    const picture = new File(["image"], "photo.jpg", { type: "image/jpeg" });
+    function paste(text: string, consumed = false) {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: { files: [picture], getData: () => text } });
+      if (consumed) event.preventDefault();
+      input.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    await act(async () => {
+      expect(paste("caption")).toBe(false);
+      paste("", true);
+    });
+    expect(upload).not.toHaveBeenCalled();
+    await act(async () => { expect(paste("")).toBe(true); });
+    expect(upload).toHaveBeenCalledExactlyOnceWith(picture);
+  });
 
   it("does not allocate an invalid sketch canvas while the pixel fields need correction", async () => {
     useReferences.setState({ slots: [] });

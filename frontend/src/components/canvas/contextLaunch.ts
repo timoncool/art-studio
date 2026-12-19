@@ -73,7 +73,7 @@ export function isCurrentContext(tab: CanvasTab) {
     && !active.previews.size && !active.busy && !active.transitioning && !active.painting && !active.pendingStroke;
 }
 
-export async function launchCanvasContext(tab: CanvasTab, model: ModelCard, options: RegionOptions, controller: AbortController, onAccepted?: () => void) {
+export async function launchCanvasContext(tab: CanvasTab, model: ModelCard, options: RegionOptions, controller: AbortController, onAccepted?: () => void, first = false) {
   const decision = canvasContext(tab, model, options.prompt);
   const { signal } = controller;
   if (decision.kind === "create" || decision.reason || options.model !== model.id) throw new ApiError("result_invalid", "");
@@ -115,7 +115,7 @@ export async function launchCanvasContext(tab: CanvasTab, model: ModelCard, opti
     const run = await prepareRun(host as Host, decision.kind, options, DEFAULT_AREA,
       decision.kind === "extend" ? doc.frame : null, false, signal, mask ? async () => mask : undefined);
     check();
-    const ticket = await regionApi.launch(run, signal);
+    const ticket = await regionApi.launch({ ...run, first }, signal);
     if (!ticket.jobs.length) throw new ApiError("result_invalid", "");
     onAccepted?.();
     const regionKey = JSON.stringify([doc.pid, doc.id, doc.sourceWork]);

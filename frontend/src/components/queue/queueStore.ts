@@ -61,7 +61,11 @@ export type DuplicateDraft = {
 export const duplicateBusy = ({ operation }: DuplicateDraft): boolean =>
   operation.kind === "posting" || (operation.kind === "tracking" && operation.phase !== "terminal");
 
+type SendAction = "repeat" | "retry" | "continue" | "duplicate";
+type Dispatch = { action: SendAction; pending: boolean };
+
 type State = {
+  dispatches: ReadonlyMap<string, Dispatch>;
   tasks: QueueTask[];
   queue: QueueState | null;
   loaded: boolean;
@@ -310,7 +314,7 @@ function applyRetryResult(draft: DuplicateDraft, operation: Tracking, { settled,
 }
 
 const runningJobOf = (tasks: QueueTask[], id: string): string | undefined =>
-  tasks.find((task) => task.id === id)?.units.find((unit) => unit.status === "running")?.job_id;
+  tasks.find((task) => task.id === id)?.units.find((unit) => unit.status === "running" && unit.job_id)?.job_id;
 
 /** Reads Create's models and tasks again when the last read failed or never happened, or always when a task made since is wanted; a failure comes back as a problem with Create's own words. */
 async function readCreate(always = false): Promise<QueueProblem | null> {
@@ -350,6 +354,29 @@ export const useQueue = create<State>((set, get) => {
   };
   const done = async (order: () => Promise<unknown>) => {
     await attempt(order);
+    await get().load();
+  };
+  const forgetDispatch = (id: string, expected: Dispatch) => {
+    if (get().dispatches.get(id) !== expected) return;
+    const dispatches = new Map(get().dispatches);
+    dispatches.delete(id);
+    set({ dispatches });
+  };
+  const receiptFor = (id: string, action: SendAction) => {
+    const receipt = { action, pending: false };
+    set({ dispatches: new Map(get().dispatches).set(id, receipt) });
+    setTimeout(() => forgetDispatch(id, receipt), 1800);
+  };
+  // One POST per source while the service is accepting it. Reading the
+  // refreshed queue and waiting for the GPU are not part of this lock.
+  const submit = async (id: string, action: SendAction, order: () => Promise<unknown>, rejected?: () => void) => {
+    if (get().dispatches.get(id)?.pending) return;
+    const pending = { action, pending: true };
+    set({ dispatches: new Map(get().dispatches).set(id, pending) });
+    const ok = await attempt(order);
+    if (!ok) rejected?.();
+    if (!ok) forgetDispatch(id, pending);
+    else if (get().dispatches.get(id) === pending) receiptFor(id, action);
     await get().load();
   };
   const finishRetry = (id: string, order: RetryOrder, ack: QueueTask | null) => {
@@ -413,7 +440,7 @@ export const useQueue = create<State>((set, get) => {
   };
   const rowOf = (id: string): QueueRow | undefined => rowsOf(get().tasks, get().asked).find((row) => row.id === id);
   return {
-    tasks: [], queue: null, loaded: false, problem: null, asked: {}, live: null, undo: [], today: null, paces: {}, panelOpen: false, selected: null,
+    dispatches: new Map(), tasks: [], queue: null, loaded: false, problem: null, asked: {}, live: null, undo: [], today: null, paces: {}, panelOpen: false, selected: null,
     load: async () => {
       const mine = ask = ++causalTime;
       try {
@@ -524,13 +551,13 @@ export const useQueue = create<State>((set, get) => {
       set((state) => ({ undo: state.undo.filter((one) => one.task !== id) }));
       await done(() => art.taskRestore(id));
     },
-    repeat: (id) => done(() => art.taskRepeat(id)),
+    repeat: (id) => submit(id, "repeat", () => art.taskRepeat(id)),
     retry: async (id) => {
       const { tasks, duplicateDrafts } = get();
-      if (retryOrders.has(id)) return;
+      if (retryOrders.has(id) || get().dispatches.get(id)?.pending) return;
       const linked = [...duplicateDrafts.values()].find(({ operation }) => operation.kind === "tracking" && operation.copyId === id);
       const awaitingId = [...duplicateDrafts.values()].some(({ operation }) => operation.kind === "posting");
-      if (!linked && !awaitingId) return done(() => art.taskRetry(id));
+      if (!linked && !awaitingId) return submit(id, "retry", () => art.taskRetry(id));
       if (linked && duplicateBusy(linked)) return;
       const baseline = tasks.find((task) => task.id === id);
       const failedJobs = baseline
@@ -542,13 +569,11 @@ export const useQueue = create<State>((set, get) => {
         const operation: Tracking = { ...linked.operation, phase: "retry", order };
         set((state) => updateDuplicates(state, (_sourceId, draft) => draft === linked ? { ...draft, operation } : draft));
       }
-      const acknowledged = await attempt(async () => {
+      await submit(id, "retry", async () => {
         finishRetry(id, order, await art.taskRetry(id));
-      });
-      if (!acknowledged) finishRetry(id, order, null);
-      await get().load();
+      }, () => finishRetry(id, order, null));
     },
-    resumeTask: (id) => done(() => art.taskContinue(id)),
+    resumeTask: (id) => submit(id, "continue", () => art.taskContinue(id)),
     discard: async (id) => {
       set({ confirm: null });
       await done(() => art.taskDiscard(id));
@@ -653,6 +678,7 @@ export const useQueue = create<State>((set, get) => {
           return updateDuplicates({ ...state, editingDuplicate: state.editingDuplicate === id ? null : state.editingDuplicate },
             (sourceId, saved) => sourceId === id ? linked : saved);
         });
+        if (!get().dispatches.get(copy.id)?.pending) receiptFor(copy.id, "duplicate");
         probeMissingCopies();
         await get().load();
         return true;

@@ -382,6 +382,20 @@ pub fn build_router(state: AppState) -> Router {
     }
 
     #[test]
+    fn catch_all_has_one_openapi_parameter_without_the_axum_star() {
+        let source = r#"
+pub fn build_router(state: AppState) -> Router {
+    Router::new().route("/assets/{*path}", get(asset))
+}
+"#;
+        let document = inventory(source, "0.1.0").unwrap();
+        let item = &document["paths"]["/assets/{path}"];
+        assert!(item["get"].is_object());
+        assert_eq!(item["parameters"][0]["name"], "path");
+        assert!(document["paths"].get("/assets/{*path}").is_none());
+    }
+
+    #[test]
     fn refuses_duplicate_or_unspecified_registrations() {
         for registration in [
             r#".route("/same", get(a)).route("/same", get(b))"#,

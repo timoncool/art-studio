@@ -91,7 +91,8 @@ export function restoreUpscaleRecipe(value: unknown): UpscaleRestore | null {
     if (options != null || typeof upscalerAsset !== "string" || !upscalerAsset.trim()) return null;
   } else if (upscalerAsset != null) return null;
 
-  const partial = Object.entries(value).some(([key, saved]) => !SAVED_FIELDS.has(key) && saved != null);
+  const partial = ((mode === "huge" || mode === "upscaler") && (value.tile == null || value.overlap == null)) ||
+    Object.entries(value).some(([key, saved]) => !SAVED_FIELDS.has(key) && saved != null);
   const draft: UpscaleDraft = {
     mode, scale, model: "", upscaler: "", strength: 0.35,
     tile: typeof tile === "number" ? tile : DEFAULT_TILE, overlap: typeof overlap === "number" ? overlap : DEFAULT_OVERLAP,

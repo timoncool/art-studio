@@ -5,6 +5,7 @@ import type { ModelCard } from "../../../../lib/art";
 import { useCommands } from "../../../../lib/commands";
 import { Tip } from "../../../Hint";
 import { useCreate } from "../../createStore";
+import { currentProjectVersion } from "../../../projects/current";
 import { useSize } from "../../form/hooks";
 import { addFiles, carriesPicture, cropToForm, layOutToForm, takeComposerDrop, takeDrop, workDropSlot, WORK_TYPE } from "./actions";
 import { addVerdict, formatReferenceSize, layoutSize, limitOf, mentionAt, offered, pasteIsPicture, problemList, withMention, type Mention } from "./logic";
@@ -60,7 +61,7 @@ export function ReferenceButton() {
   );
 }
 
-type Clip = { files: File[] };
+type Clip = { files: File[]; project: number };
 
 /**
  * Everything of the references that lives with the prompt field: the strip of numbered chips, dropping and
@@ -139,16 +140,18 @@ export default function ReferencesHost({ field, model }: { field: HTMLTextAreaEl
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
-      if (document.querySelector('[aria-modal="true"]')) return;
+      if (event.defaultPrevented || document.querySelector('[aria-modal="true"]')) return;
       const files = pictures(Array.from(event.clipboardData?.files ?? []));
       const target = event.target;
-      const inField = target === field;
+      const inField = target === field || (
+        target instanceof HTMLTextAreaElement && target.matches(".cr-composer .pf-struct-scene")
+      );
       if (!pasteIsPicture(inField, (event.clipboardData?.getData("text/plain") ?? "") !== "", files.length)) return;
       const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable);
       if (typing && !inField) return;
       event.preventDefault();
       if (inField) void addFiles(files);
-      else setClip({ files });
+      else setClip({ files, project: currentProjectVersion() });
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
@@ -288,7 +291,10 @@ export default function ReferencesHost({ field, model }: { field: HTMLTextAreaEl
       {clip && (
         <div className="cr-ref-pop cr-ref-paste" role="group" aria-label={t("create.refs.paste.title")}>
           <b>{t("create.refs.paste.title")}</b>
-          <button type="button" className="cr-chip cr-small" autoFocus onClick={() => { void addFiles(clip.files); setClip(null); }}>{t("create.refs.paste.reference")}</button>
+          <button type="button" className="cr-chip cr-small" autoFocus onClick={() => {
+            if (clip.project === currentProjectVersion()) void addFiles(clip.files);
+            setClip(null);
+          }}>{t("create.refs.paste.reference")}</button>
           <button type="button" className="cr-chip cr-small gh" onClick={() => setClip(null)}>{t("create.refs.paste.cancel")}</button>
         </div>
       )}

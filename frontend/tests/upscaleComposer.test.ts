@@ -4,6 +4,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Actions from "../src/components/create/Actions";
+import { assistantApi } from "../src/lib/assistant";
 import Composer from "../src/components/create/Composer";
 import { useCreate, type TaskView } from "../src/components/create/createStore";
 import { shownOf } from "../src/components/create/taskViews";
@@ -94,6 +95,31 @@ afterEach(() => {
   setCurrentProjectId(previousProject);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+describe("Asynchronous composer edits", () => {
+  it("discards a delayed edit after switching projects even when the prompt matches again", async () => {
+    let finish!: () => void;
+    vi.spyOn(assistantApi, "action").mockImplementation(() =>
+      new Promise((resolve) => { finish = () => resolve({ text: "late", provider: "test" }); }));
+    await act(async () => button(en.create.improve).click());
+    setCurrentProjectId(secondProject);
+    setCurrentProjectId(firstProject);
+    await act(async () => finish());
+    expect(useCreate.getState().prompt).toBe(prompt);
+  });
+
+  it("does not overwrite typed text when a slow prompt improvement arrives", async () => {
+    let finish!: () => void;
+    const request = vi.spyOn(assistantApi, "action").mockImplementation(() =>
+      new Promise((resolve) => { finish = () => resolve({ text: "late", provider: "test" }); }));
+    await act(async () => button(en.create.improve).click());
+    expect(request).toHaveBeenCalledWith({ action: "improve", text: prompt });
+    await act(async () => useCreate.setState({ prompt: "my newer prompt" }));
+    await act(async () => finish());
+    expect(useCreate.getState().prompt).toBe("my newer prompt");
+    expect(button(en.create.improve).disabled).toBe(false);
+  });
 });
 
 describe("Upscale from the Composer", () => {

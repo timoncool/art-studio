@@ -68,10 +68,12 @@ export type RegionOptions = {
   guidance?: number; sampler?: string; scheduler?: string; loras?: LoraRef[]; raw?: Record<string, unknown>;
 };
 type Edit = {
+  first?: boolean;
   source_work: string; source_input?: string; mask_input: string; pid: string; operation: Operation; options: RegionOptions;
   area: Area; point?: [number, number];
 };
 type CompositeRun = {
+  first?: boolean;
   composite?: Blob; compositeStamp?: CompositeStamp; sourceHead?: CompositeSourceHead; checkComposite?: () => void;
 };
 export type RegionRun = Omit<Edit, "mask_input" | "source_input"> & CompositeRun & {
@@ -153,6 +155,11 @@ export const vision: VisionPort = {
   input: (id, signal) => image(art.inputUrl(id), signal),
 };
 
+function requireQueueId(id: unknown): string {
+  if (typeof id !== "string" || !id.trim() || id !== id.trim()) throw new ApiError("result_invalid", "");
+  return id;
+}
+
 export const regionApi = {
   file: (id: string, signal: AbortSignal) => image(art.fileUrl(id), signal),
   review: (source: string, before: number | null, signal: AbortSignal) => {
@@ -192,11 +199,12 @@ export const regionApi = {
       const source = input === undefined ? recipe.source : { input, of: source_work, preserve_alpha: true };
       const request = composite ? { ...recipe, width: resize.width, height: resize.height, source } : recipe;
       check();
-      const task = await art.create(request, { project: pid });
-      if (!task.units.length) throw new ApiError("result_invalid", "");
-      const jobs = task.units.map((unit) => unit.job_id);
+      const task = await art.create(request, { project: pid, ahead: run.first === true });
+      requireQueueId(task?.id);
+      if (!Array.isArray(task.units) || !task.units.length) throw new ApiError("result_invalid", "");
+      const jobs = task.units.map((unit) => requireQueueId(unit?.job_id));
+      if (new Set(jobs).size !== jobs.length) throw new ApiError("result_invalid", "");
       if (sourceHead && compositeStamp && input !== undefined) {
-        if (!task.id || jobs.some((job) => !job) || new Set(jobs).size !== jobs.length) throw new ApiError("result_invalid", "");
         const receipt: LaunchReceipt = {
           kind: "extend", head: sourceHead, stamp: compositeStamp, task: task.id,
           submitted: { ...request, project: pid }, source: { id: input, sha256: sourceHead.compositeSha256 },
@@ -211,12 +219,13 @@ export const regionApi = {
     const maskSha256 = sourceHead ? await pngSha256(run.mask) : undefined;
     const mask_input = await upload(run.mask);
     const edit: Edit = { source_work, mask_input, pid, operation, options, area, point };
+    if (run.first !== undefined) edit.first = run.first;
     if (composite !== undefined) edit.source_input = await uploadComposite(composite);
     check();
     // Once submitted, read the answer even if the watcher closes so the job id is not lost.
     const answer = await json<{ job_id: string }>("/region/edit", undefined, edit);
+    requireQueueId(answer?.job_id);
     if (sourceHead && compositeStamp && edit.source_input !== undefined && maskSha256 !== undefined) {
-      if (!answer.job_id) throw new ApiError("result_invalid", "");
       const receipt: LaunchReceipt = {
         kind: "region", head: sourceHead, stamp: compositeStamp, submitted: edit,
         source: { id: edit.source_input, sha256: sourceHead.compositeSha256 }, mask: { id: mask_input, sha256: maskSha256 },

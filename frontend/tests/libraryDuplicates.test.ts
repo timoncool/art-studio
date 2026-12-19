@@ -231,6 +231,15 @@ describe("Library duplicate groups", () => {
     expect(onDelete).toHaveBeenCalledExactlyOnceWith(["c", "e"]);
   });
 
+  it("blurs all identical thumbnails at the highest rating, and leaves safe groups clear", async () => {
+    load.mockResolvedValueOnce({ groups: [
+      { project: null, digest: "adult", work_ids: ["a", "b"], detector_level: 2 },
+      { project: null, digest: "other", work_ids: ["c", "d"], detector_level: 1 },
+    ], next_cursor: null });
+    await act(async () => root.render(createElement(LibraryDuplicates, { query: {}, load, onOpen, labels, blurMature: true })));
+    expect(thumbnails().map((tile) => tile.dataset.blurred)).toEqual(["true", "true", undefined, undefined]);
+  });
+
   it("preserves every protected picture for both group and bulk cleanup", async () => {
     const group = { project: null, digest: "same", work_ids: ["a", "b", "c"], protected_ids: ["a", "b"] };
     load.mockResolvedValueOnce({ groups: [group], next_cursor: null });

@@ -15,6 +15,8 @@ pub(crate) struct ExactDuplicateGroup {
     pub(crate) work_ids: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) protected_ids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) detector_level: Option<u8>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -49,9 +51,13 @@ mod tests {
         library.mark(&ids[0], None, Some(true)).unwrap();
         library.review(&ids[3], None, None, Some(true)).unwrap();
         library.mark(&ids[4], Some(true), None).unwrap();
+        library.save_detector(&ids[0], serde_json::json!({
+            "preset":"library", "nsfw":{"safe":0.0,"light":0.0,"medium":0.0,"explicit":1.0}
+        })).unwrap();
         let page = library.exact_duplicate_groups(&Query { limit: 10, ..Default::default() }, None).unwrap();
         assert_eq!(page.groups.len(), 1);
         assert_eq!(page.groups[0].work_ids, [4, 3, 1, 2, 0].map(|i| ids[i].clone()));
+        assert_eq!(page.groups[0].detector_level, Some(3));
         assert_eq!(page.groups[0].protected_ids, [ids[4].clone(), ids[3].clone()]);
     }
 

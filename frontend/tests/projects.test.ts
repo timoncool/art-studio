@@ -1,10 +1,12 @@
 import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { ModelCard } from "../src/lib/art";
+import { art, type IndexedWork, type ModelCard, type Work } from "../src/lib/art";
+import { shownOf } from "../src/components/create/taskViews";
+import { rememberWork } from "../src/components/create/workspaceSelection";
 import i18n from "../src/lib/i18n";
 import { JOBS_CHANGED, PROJECT_CHANGED, QUEUE_CHANGED, WORKS_CHANGED } from "../src/lib/mcpBridge";
-import type { Project, ProjectSummary } from "../src/lib/projectsApi";
+import { projectsApi, type Project, type ProjectSummary } from "../src/lib/projectsApi";
 import { useStore } from "../src/store";
 import { useCreate, type TaskView, type UnitView } from "../src/components/create/createStore";
 import { makeDefault } from "../src/components/create/form/actions";
@@ -299,6 +301,7 @@ describe("the open project", () => {
     // no request of a test may leave the test: every one is answered by the stand-in
     service({});
     localStorage.clear();
+    sessionStorage.clear();
     useCreate.setState(useCreate.getInitialState(), true);
     useKept.setState({ defaults: {} });
     useProjects.setState({
@@ -323,6 +326,121 @@ describe("the open project", () => {
     form: { recipe: { model: "m", prompt: "a red kite", width: 1024, height: 1024, count: 2, steps: 30 }, seedMode: "random", prompt: "a red kite", negative: "" },
     palette: "kept by an agent",
   };
+
+  const image = (id: string, task: string, project?: string): IndexedWork => ({
+    id, task, project, created_at: 1, n: 1, model: "m", width: 1024, height: 1024, operation: "create",
+    prompt: id, seed: 1, parent: null, favorite: false, disliked: false,
+  });
+
+  it("restores the exact work, not unit zero or the newest unrelated series, preserving edits", async () => {
+    const older = image("older", "insects"), beetle = image("beetle", "insects"), latest = image("fox", "other");
+    const works = vi.spyOn(art, "works").mockResolvedValue({ works: [beetle, older], next: null });
+    onTestFinished(() => { works.mockRestore(); sessionStorage.clear(); });
+    await useCreate.getState().load();
+    useCreate.getState().select("insects", 1);
+    useCreate.getState().set({ prompt: "beetle + my edit" });
+    useCreate.setState(useCreate.getInitialState(), true);
+    works.mockImplementation(async query => query?.task === "insects"
+      ? { works: [beetle, older], next: null } : { works: [latest, beetle], next: 1 });
+    await useProjects.getState().boot();
+    await useCreate.getState().load();
+    const { unit, task } = shownOf(useCreate.getState());
+    expect(unit?.work).toBe("beetle");
+    expect(task?.units.map(u => u.work)).toEqual(["older", "beetle"]);
+    expect(useCreate.getState().prompt).toBe("beetle + my edit");
+  });
+
+  it("restores a work beyond the first page and never substitutes another work when missing", async () => {
+    const picked = image("old", "original"), newer = image("new", "newer");
+    const works = vi.spyOn(art, "works").mockImplementation(async query =>
+      ({ works: query?.task === "original" ? [picked] : [newer], next: null }));
+    const read = vi.spyOn(art, "work").mockResolvedValueOnce({
+      ...picked, recipe: { model: "m" }, origin: { seed: 1, settings: {} }, parent: undefined,
+    } as unknown as Work).mockRejectedValue(new Error("gone"));
+    onTestFinished(() => { works.mockRestore(); read.mockRestore(); sessionStorage.clear(); });
+    rememberWork(null, "old");
+    await useCreate.getState().load();
+    expect(shownOf(useCreate.getState()).unit?.work).toBe("old");
+    useCreate.setState(useCreate.getInitialState(), true);
+    await useCreate.getState().load();
+    expect(useCreate.getState().activeTask).toBeNull();
+    expect(useCreate.getState().tasks[0]?.id).toBe("newer");
+  });
+
+  it("keeps the project selection and the loose draft separate on entry and exit", async () => {
+    service({ p: project("p", { settings: saved }) });
+    const loose = image("loose", "outside");
+    const inside = image("chosen", "series", "p");
+    const works = vi.spyOn(art, "works").mockResolvedValue({ works: [image("other", "recent", "p"), inside, loose], next: null });
+    onTestFinished(() => { works.mockRestore(); sessionStorage.clear(); });
+    await useCreate.getState().load();
+    useCreate.getState().set({ prompt: "outside edit" });
+    useCreate.getState().select("outside", 0);
+    rememberWork("p", "chosen");
+    expect(await useProjects.getState().open("p")).toBe(true);
+    expect(shownOf(useCreate.getState()).unit?.work).toBe("chosen");
+    expect(useCreate.getState().prompt).toBe("a red kite");
+    expect(await useProjects.getState().leave()).toBe(true);
+    expect(shownOf(useCreate.getState()).unit?.work).toBe("loose");
+    expect(useCreate.getState().prompt).toBe("outside edit");
+  });
+
+  it("an old project boot cannot take over a newer explicit project choice", async () => {
+    const chosen = project("newer", { settings: saved });
+    service({ newer: chosen });
+    localStorage.setItem("art-studio:project", "slow");
+    let finish!: (value: Project) => void;
+    const late = new Promise<Project>(resolve => { finish = resolve; });
+    const api = vi.spyOn(projectsApi, "open").mockReturnValueOnce(late);
+    onTestFinished(() => { api.mockRestore(); });
+    const boot = useProjects.getState().boot();
+    await useProjects.getState().open("newer");
+    finish(project("slow"));
+    await boot;
+    expect(currentProjectId()).toBe("newer");
+    expect(useCreate.getState().prompt).toBe("a red kite");
+  });
+
+  it("protects project edits made before a delayed catalogue and series response", async () => {
+    service({ p: project("p", { settings: saved }) });
+    let finish!: () => void;
+    let started!: () => void;
+    const pending = new Promise<void>(resolve => { started = resolve; });
+    const works = vi.spyOn(art, "works").mockImplementationOnce(async () => {
+      started();
+      await new Promise<void>(resolve => { finish = resolve; });
+      return { works: [], next: null };
+    });
+    onTestFinished(() => { works.mockRestore(); });
+    const opening = useProjects.getState().open("p");
+    await pending;
+    useCreate.getState().set({ prompt: "typed before response" });
+    finish();
+    await opening;
+    expect(useCreate.getState().prompt).toBe("typed before response");
+  });
+
+  it("does not replace a running selection while the saved series is loading", async () => {
+    const old = image("saved", "old");
+    let finish!: () => void;
+    let started!: () => void;
+    const pending = new Promise<void>(resolve => { started = resolve; });
+    const works = vi.spyOn(art, "works").mockImplementation(async query => {
+      if (query?.task === "old") {
+        started();
+        await new Promise<void>(resolve => { finish = resolve; });
+      }
+      return { works: [old], next: null };
+    });
+    onTestFinished(() => { works.mockRestore(); sessionStorage.clear(); });
+    rememberWork(null, "saved");
+    const loading = useCreate.getState().load();
+    await pending;
+    useCreate.setState({ activeTask: "live", activeUnit: 2, followBatch: "live", prompt: "newer edit" });
+    finish();
+    await loading;
+    expect(useCreate.getState()).toMatchObject({ activeTask: "live", activeUnit: 2, followBatch: "live", prompt: "newer edit" });
+  });
 
   it.each([true, false])("restores the non-project draft, not the first model or a running series (catalogue first: %s)", async first => {
     const fake = service({});

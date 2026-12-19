@@ -2,15 +2,18 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useTranslation } from "react-i18next";
 import BatchExport from "./BatchExport";
 import { ChevronDown, Download, Star, Images, SlidersHorizontal, Sparkles, Check, ArchiveX, Trash2, X } from "lucide-react";
-import { art, type WorkSummary } from "../../lib/art";
+import { art, nextWorkMarkGeneration, type Work, type WorkSummary } from "../../lib/art";
 import { useChanged, WORKS_CHANGED } from "../../lib/mcpBridge";
 import { heard, useKeyAction } from "../../lib/keyStore";
 import { useStore } from "../../store";
 import { useFeed } from "../create/feedStore";
 import { useCreate } from "../create/createStore";
 import { useProjects } from "../projects/projectStore";
-import { NO_SELECTION, pruned, summaryOf, type Selection } from "../create/feedLogic";
-import { typedOf } from "../create/createLogic";
+import { mergedTasks, NO_SELECTION, pruned, summaryOf, type Selection } from "../create/feedLogic";
+import { typedOf, type RecallPart } from "../create/createLogic";
+import { fromWorks, lineageOf } from "../create/taskViews";
+import { restoreWork } from "../create/workspaceSelection";
+import { currentProjectVersion } from "../projects/current";
 import { recallSections } from "../create/sections";
 import FaultNote from "../create/prompt/FaultNote";
 import { faultOf, type Fault } from "../create/prompt/faults";
@@ -56,14 +59,16 @@ function wideLibrary() {
   return window.matchMedia(WIDE_LIBRARY).matches;
 }
 
+type LibraryAction = "edit" | "version" | RecallPart;
 type Viewing = { id: string; works: WorkSummary[]; awaitsFirstPage?: boolean };
 type DuplicateOpen = { key: string; signal: AbortSignal; button: HTMLButtonElement | null };
 
-function LibraryActions({ work, again, recallFault, close }: {
+function LibraryActions({ work, again, recallFault, close, retry }: {
   close: () => void;
   work: WorkSummary;
   again: () => void;
   recallFault: Fault | null;
+  retry: () => void;
 }) {
   const blocked = useAssistantStore(s => s.busy || s.loadingHistory);
   const { t } = useTranslation();
@@ -73,7 +78,7 @@ function LibraryActions({ work, again, recallFault, close }: {
         close();
         void discussWork(work.id);
       }}>{t("studioTools.discuss")}</button>
-      {recallFault && <FaultNote fault={recallFault} action={{ label: t("create.prompt.retry"), run: again }} />}
+      {recallFault && <FaultNote fault={recallFault} action={{ label: t("create.prompt.retry"), run: retry }} />}
       {work.prompt && <button type="button" className="lb-act" onClick={again}><Sparkles size={16} />{t("library.again")}</button>}
       <button type="button" className="lb-act" onClick={(event) => {
         event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
@@ -94,6 +99,10 @@ export default function LibraryScreen() {
   const works = useLibrarySearch((state) => state.found);
   const searchState = useLibrarySearch((state) => state.state);
   const { promptExact } = searchState;
+  // Prompt and duplicate groups run lexical SQL only; never apply the wrong filter to a delete action.
+  const groupHintId = useId();
+  const lexicalOnly = searchState.semantic ? t("library.semantic.groupHint") : undefined;
+  if (searchState.semantic && (mode === "prompts" || mode === "duplicates")) setMode("works");
   const hidden = useLibraryTrash((state) => state.hidden);
   const hiddenIds = useMemo(() => new Set(hidden), [hidden]);
   const visibleWorks = useMemo(() => works.filter(({ id, prompt }) =>
@@ -130,7 +139,7 @@ export default function LibraryScreen() {
   const viewedId = viewing?.id;
   const recallScope = useMemo(() => ({ id: viewedId }), [viewedId]);
   const recallRequest = useRef(0);
-  const [recallFailure, setRecallFailure] = useState<{ scope: typeof recallScope; fault: Fault } | null>(null);
+  const [recallFailure, setRecallFailure] = useState<{ scope: typeof recallScope; fault: Fault; action: LibraryAction } | null>(null);
   useLayoutEffect(() => () => { recallRequest.current += 1; }, [recallScope]);
   const [duplicateRevision, setDuplicateRevision] = useState(0);
   const [added, setAdded] = useState<{ id: string } | null>(null);
@@ -268,61 +277,69 @@ export default function LibraryScreen() {
     setAskFault(null);
     setViewing(null);
   }, []);
-  const editWork = async (id: string) => {
+  // Read before changing the form or the canvas. The viewer may have moved to
+  // another picture while the series or the catalogue was being fetched.
+  const openInCreate = async (id: string, action: LibraryAction, known?: Work) => {
+    const refused = "viewer.steps.cannotRepeat" as const;
+    if (id !== recallScope.id) return refused;
     const request = ++recallRequest.current;
-    const task = await useFeed.getState().showWork(id);
-    if (request !== recallRequest.current || useStore.getState().section !== "library") return;
-    if (!task) {
-      setAskFault({ id, fault: faultOf(t("library.readFailed")) });
-      return;
-    }
-    close();
-    useProjects.getState().set({ page: false });
-    setSection("create");
-  };
-  const again = async (id: string) => {
-    if (id !== recallScope.id) return;
-    const request = ++recallRequest.current;
-    const isCurrent = () => request === recallRequest.current && useStore.getState().section === "library";
+    const project = currentProjectVersion();
+    const isCurrent = () => request === recallRequest.current && useStore.getState().section === "library"
+      && project === currentProjectVersion() && !useLibraryTrash.getState().hidden.includes(id);
+    const generation = nextWorkMarkGeneration();
     setRecallFailure(null);
     try {
-      const work = await art.work(id);
-      if (!isCurrent()) return;
+      const work = known ?? await art.work(id);
+      if (!isCurrent()) return refused;
+      if (work.id !== id || useFeed.getState().hidden.includes(id)) throw new Error(t("library.readFailed"));
+      const summary = { ...summaryOf(work), project: work.project ?? null };
+      // The library may explicitly open a work outside the current project.
+      const series = await restoreWork(id, summary.project, [summary], isCurrent);
+      if (!isCurrent()) return refused;
+      const part = action === "version" ? "noSeed" : action;
+      const originalPrompt = action === "version" && work.operation !== "create";
       const form = useCreate.getState();
-      if (work.operation !== "create") {
-        const task = work.task;
-        if (task && form.tasks.some((one) => one.id === task)) {
-          form.select(task);
-          void form.recall(task);
-        } else {
-          form.set({ prompt: typedOf(work.recipe, work.prompt) });
-          recallSections(work.recipe);
-          if (task) form.select(task);
-        }
-      } else {
-        if (!form.loaded || form.loadError !== null) {
-          const models = await art.models();
-          if (!isCurrent()) return;
-          // Loading the catalogue alone leaves the draft unchanged if recall is refused.
-          useCreate.setState({ models, loaded: true, loadError: null });
-        }
+      if (!originalPrompt && (part === "all" || part === "noSeed") && (!form.loaded || form.loadError !== null)) {
+        const models = await art.models();
+        if (!isCurrent()) return refused;
+        useCreate.setState({ models, loaded: true, loadError: null });
+      }
+      const hidden = new Set([...useFeed.getState().hidden, ...useLibraryTrash.getState().hidden]);
+      const rows = series.filter(row => !hidden.has(row.id));
+      if (!rows.some(row => row.id === id)) throw new Error(t("library.readFailed"));
+      if (originalPrompt) {
+        // A task may have multiple recipes: use this picture, not its first sibling.
+        form.set({ prompt: typedOf(work.recipe, work.prompt) });
+        recallSections(work.recipe);
+      } else if (part !== "edit") {
         const { recipe, width, height } = work;
         const recalled = (recipe.width == null || recipe.height == null) && width > 0 && height > 0
           ? { ...work, recipe: { ...recipe, width, height } }
           : work;
-        const reason = await repeatSettings(recalled, "noSeed");
-        if (!isCurrent()) return;
+        const reason = await repeatSettings(recalled, part);
+        if (!isCurrent()) return refused;
         if (reason !== null) {
           const fault = { ...faultOf(t(reason)), code: reason.slice("viewer.steps.".length) };
-          setRecallFailure({ scope: recallScope, fault });
-          return;
+          setRecallFailure({ scope: recallScope, fault, action });
+          return reason;
         }
       }
+      const state = useCreate.getState();
+      const tasks = mergedTasks(state.tasks, fromWorks(rows));
+      const task = tasks.find(one => one.units.some(unit => unit.work === id));
+      const unit = task?.units.find(one => one.work === id);
+      if (!task || !unit) throw new Error(t("library.readFailed"));
+      useCreate.setState({ tasks, lineage: { ...state.lineage, ...lineageOf(rows) } });
+      state.knowMarks(rows, generation);
+      state.select(task.id, unit.index);
       close();
-      askPromptFocus();
+      useProjects.getState().set({ page: false });
+      if (action === "version") askPromptFocus();
       setSection("create");
+      return null;
     } catch (error: unknown) {
-      if (isCurrent()) setRecallFailure({ scope: recallScope, fault: faultOf(error) });
+      if (isCurrent()) setRecallFailure({ scope: recallScope, fault: faultOf(error), action });
+      return refused;
     }
   };
   const forgetViewed = useCallback((ids: string[]) => {
@@ -498,7 +515,7 @@ export default function LibraryScreen() {
             {t("library.promptGroups.works")}
           </button>
           <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
-            disabled={!!searchState.color} ref={promptsModeButton} aria-pressed={mode === "prompts"} onClick={() => setMode("prompts")}>
+            disabled={!!searchState.color || searchState.semantic} aria-describedby={lexicalOnly ? groupHintId : undefined} ref={promptsModeButton} aria-pressed={mode === "prompts"} onClick={() => setMode("prompts")}>
             {t("library.promptGroups.prompts")}
           </button>
           <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
@@ -506,11 +523,12 @@ export default function LibraryScreen() {
             {t("library.folders.tab")}
           </button>
           <button type="button" className="cr-chip lb-tab aria-pressed:border-[var(--color-accent)]!"
-            aria-pressed={mode === "duplicates"} onClick={() => setMode("duplicates")}>
+            disabled={searchState.semantic} aria-describedby={lexicalOnly ? groupHintId : undefined} aria-pressed={mode === "duplicates"} onClick={() => setMode("duplicates")}>
             {t("library.duplicates.heading")}
           </button>
         </div>
       </div>
+      {lexicalOnly && <p className="cr-note" id={groupHintId}>{lexicalOnly}</p>}
       {queryIssue && (
         <p id={searchIssueId} role="alert" className="cr-note warn wrap-anywhere">
           {t(queryIssue.reason === "steps" ? "library.searchStepsInvalid"
@@ -530,7 +548,7 @@ export default function LibraryScreen() {
         <button type="button" className="cr-chip min-h-11! max-w-full self-start" aria-label={t("library.promptGroups.clearExact")}
           aria-describedby={exactPromptId} onClick={() => {
             changeExactPrompt(undefined);
-            promptsModeButton.current?.focus();
+            (promptsModeButton.current?.disabled ? worksModeButton : promptsModeButton).current?.focus();
           }}>
           <span id={exactPromptId} className="line-clamp-2 min-w-0 text-start">
             {t("library.promptGroups.exact")}{" "}
@@ -570,7 +588,7 @@ export default function LibraryScreen() {
           )}
           {duplicateKey !== null && duplicateQuery && !("issue" in duplicateQuery) && (
             <div hidden={viewing !== null}>
-              <LibraryDuplicates key={duplicateRevision} query={duplicateQuery} load={art.workDuplicates} hidden={hidden}
+              <LibraryDuplicates blurMature={preferences.blurMature} key={duplicateRevision} query={duplicateQuery} load={art.workDuplicates} hidden={hidden}
                 maintenance={<LibraryDuplicateMaintenance project={duplicateQuery.project ?? null}
                   readiness={art.duplicateReadiness}
                   backfill={backfillDuplicatePage}
@@ -769,6 +787,7 @@ export default function LibraryScreen() {
       </dialog>
       {viewing && (
         <Lightbox
+          blurMature={preferences.blurMature}
           items={items}
           currentId={viewing.id}
           onChange={selectWork}
@@ -779,17 +798,14 @@ export default function LibraryScreen() {
               beforeAction={() => document.activeElement?.closest<HTMLElement>('[role="dialog"]')?.focus()} />
           </div>}
           steps={{
-            edit: (id) => void editWork(id),
+            edit: (id) => void openInCreate(id, "edit"),
             replayUpscale: repeatSavedUpscale,
-            repeat: async (work, part) => {
-              const reason = await repeatSettings(work, part);
-              if (reason === null) { close(); setSection("create"); }
-              return reason;
-            },
+            repeat: (work, part) => openInCreate(work.id, part, work),
           }}
           actions={(item) => {
             const work = viewing.works.find((one) => one.id === item.id);
-            return work ? <LibraryActions close={close} key={work.id} work={work} again={() => void again(work.id)}
+            return work ? <LibraryActions close={close} key={work.id} work={work} again={() => void openInCreate(work.id, "version")}
+              retry={() => void openInCreate(work.id, recallFailure?.action ?? "version")}
               recallFault={recallFailure?.scope === recallScope ? recallFailure.fault : null} /> : null;
           }}
         />

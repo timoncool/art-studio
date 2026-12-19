@@ -181,7 +181,7 @@ export function useLaunch({ model, task, busy, focusPrompt, shake, canvas = fals
           accepted = true;
           useCreate.setState({ submitting: false });
           useCreate.getState().acknowledgeLaunch(null);
-        }).catch((error: unknown) => {
+        }, options.ahead === true).catch((error: unknown) => {
           // A late watch error belongs to the previous job, not a later POST.
           if (accepted) {
             if (!isLatest() || useCreate.getState().submitting) {

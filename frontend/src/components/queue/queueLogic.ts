@@ -62,7 +62,8 @@ export function rowsOf(tasks: QueueTask[], asked: Record<string, "now" | "after_
   const rows = tasks.map((task): QueueRow => {
     const state = STATES[task.status];
     const count = (n: QueueUnit["status"]) => task.units.filter((unit) => unit.status === n).length;
-    const current = task.units.find((unit) => unit.status === "running") ?? null;
+    const current = task.units.find((unit) => unit.status === "running" && unit.job_id)
+      ?? task.units.find((unit) => unit.status === "running") ?? null;
     const recipe = task.recipe ?? null;
     return {
       id: task.id, state,

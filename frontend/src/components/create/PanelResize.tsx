@@ -19,18 +19,23 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
       const room = floating ? (window.innerWidth - panel.getBoundingClientRect().left) / zoom - 4 :
         left && window.innerWidth / zoom <= 850 ? window.innerWidth / zoom - 112 :
         (panel.parentElement?.clientWidth || window.innerWidth / zoom) - (docked ? peer!.offsetWidth : 0) - 310;
-      const max = Math.max(min, Math.floor(room));
-      const value = Math.max(min, Math.min(max, Math.round(px)));
+      const max = floating ? Math.max(1, Math.min(left ? 640 : 480, Math.floor(room))) : Math.max(min, Math.floor(room));
+      const lower = Math.min(min, max);
+      const value = Math.max(lower, Math.min(max, Math.round(px)));
+      handle.setAttribute("aria-valuemin", String(lower));
       if (setWidth) panel.style.setProperty("--panel-w", value + "px");
       handle.setAttribute("aria-valuenow", String(value));
       handle.setAttribute("aria-valuemax", String(max));
     };
     const height = (px: number, setHeight = true) => {
       const room = (window.innerHeight - panel.getBoundingClientRect().top) / pageZoom() - 4;
-      const value = Math.max(180, Math.min(room, Math.round(px)));
+      const max = Math.max(1, Math.min(900, Math.floor(room)));
+      const lower = Math.min(180, max);
+      const value = Math.max(lower, Math.min(max, Math.round(px)));
+      bottom?.setAttribute("aria-valuemin", String(lower));
       if (setHeight) panel.style.setProperty("--panel-h", value + "px");
       bottom?.setAttribute("aria-valuenow", String(Math.round(value)));
-      bottom?.setAttribute("aria-valuemax", String(Math.max(180, Math.round(room))));
+      bottom?.setAttribute("aria-valuemax", String(max));
     };
     const saved = (name: string) => {
       try { return Number(localStorage.getItem(name)); } catch { return 0; }
@@ -81,6 +86,19 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
     };
     panel.addEventListener("transitionend", afterOpen);
     const peerChanges = new MutationObserver(settled);
+    let moveWatcher: MutationObserver | undefined;
+    if (floating) {
+      // A move can change the space below or beside the grip without a viewport resize.
+      let origin = panel.style.left + "/" + panel.style.top;
+      const moved = new MutationObserver(() => {
+        const next = panel.style.left + "/" + panel.style.top;
+        if (next === origin) return;
+        origin = next;
+        settled();
+      });
+      moved.observe(panel, { attributes: true, attributeFilter: ["style"] });
+      moveWatcher = moved;
+    }
     if (!floating && peer) {
       peerChanges.observe(peer, { attributes: true, attributeFilter: ["aria-hidden", "class"] });
       peer.addEventListener("transitionend", settled);
@@ -104,6 +122,7 @@ export default function PanelResize({ left, floating, label }: { left: boolean; 
       window.removeEventListener(UI_SCALE_EVENT, restore);
       panel.removeEventListener("transitionend", afterOpen);
       peerChanges.disconnect();
+      moveWatcher?.disconnect();
       peer?.removeEventListener("transitionend", settled);
       panel.style.removeProperty("--panel-w");
       panel.style.removeProperty("--panel-h");

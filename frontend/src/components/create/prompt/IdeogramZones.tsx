@@ -1,21 +1,22 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, ChevronDown, ImagePlus, Images, Info, Loader2, Plus, Scan, Search, Trash2, Type, Upload, X } from "lucide-react";
 import { art, type ModelCard, type PictureRef, type WorkSummary } from "../../../lib/art";
+import { pageZoom } from "../../../lib/uiScale";
 import { currentProjectVersion } from "../../projects/current";
 import { useCreate } from "../createStore";
 import { useSize } from "../form/hooks";
 import { accepts } from "../form/size";
 import { nearestAspect, type Slot } from "../sections/references/logic";
 import { addStoredInput, addWork, replaceStoredInput, replaceWork, urlOf, useReferences } from "../sections/references/store";
-import { adjust, cleanCaption, draw, emptyCaption, parseCaption, point, promptPosition, validBox, type Box, type Caption, type ElementSpec, type Handle, type Point, type StyleDescription } from "./zones";
+import { adjust, cleanCaption, draw, emptyCaption, missingZoneField, parseCaption, point, promptPosition, validBox, type Box, type Caption, type ElementSpec, type Handle, type Point, type StyleDescription } from "./zones";
 import { useZonesTrigger, type ZonesWork } from "./zonesStore";
 import "./zones.css";
 
 type Drag = { start: Point; pointer: number; original?: Box; index: number; mode: Handle };
 type Photo = { source: PictureRef; width: number; height: number };
-type Focus = { index: number; tick: number };
+type Focus = { index: number; tick: number; text?: boolean };
 
 const CORNERS = ["nw", "ne", "sw", "se"] as const;
 const NEW_BOX: Box = [120, 120, 450, 450];
@@ -81,6 +82,10 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
   const modal = useRef<HTMLDialogElement>(null);
   const board = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const lettering = useRef<HTMLInputElement>(null);
+  const addZone = useRef<HTMLButtonElement>(null);
+  const gapId = useId();
+  const [attempted, setAttempted] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
   const [original] = useState(() => parseCaption(initial));
@@ -128,7 +133,8 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
   const bgWidth = photo ? photo.width || attachedSlot?.width || 0 : 0;
   const bgHeight = photo ? photo.height || attachedSlot?.height || 0 : 0;
   const ratio = bgWidth > 0 && bgHeight > 0 ? bgWidth / bgHeight : outputSize ? outputSize.width / outputSize.height : 1;
-  const missing = !layout ? -1 : elements.length === 0 ? -2 : elements.findIndex((element) => !element.desc.trim() || (element.type === "text" && !element.text?.trim()));
+  const gap = missingZoneField(elements);
+  const missing = !layout ? -1 : elements.length === 0 ? -2 : gap?.index ?? -1;
 
   const close = (text?: string) => {
     if (finished.current || busy === "save") return;
@@ -149,7 +155,8 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
     update({ elements: elements.map((element, index) => (index === at ? { ...element, ...patch } : element)) });
   const focusZone = (index: number) => {
     setSelected(index);
-    setFocus((now) => ({ index, tick: now.tick + 1 }));
+    const text = elements[index]?.type === "text" && !elements[index].text?.trim();
+    setFocus((now) => ({ index, tick: now.tick + 1, text }));
   };
   const add = (bbox: Box) => {
     const at = elements.length;
@@ -173,7 +180,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
 
   useEffect(() => {
     if (focus.index < 0 || focus.index !== selected) return;
-    const frame = requestAnimationFrame(() => field.current?.focus());
+    const frame = requestAnimationFrame(() => (focus.text ? lettering.current : field.current)?.focus());
     return () => cancelAnimationFrame(frame);
   }, [focus, selected]);
 
@@ -184,7 +191,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
     if (!boardEl || !node) return;
     const stage = boardEl.parentElement;
     if (!stage) return;
-    const { x, y } = promptPosition(stage.getBoundingClientRect(), boardEl.getBoundingClientRect(), node.getBoundingClientRect(), box);
+    const { x, y } = promptPosition(stage.getBoundingClientRect(), boardEl.getBoundingClientRect(), node.getBoundingClientRect(), box, pageZoom());
     node.style.left = `${x}px`;
     node.style.top = `${y}px`;
     node.style.bottom = "auto";
@@ -213,7 +220,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
     if (size.width <= 0 || size.height <= 0) return;
     useCreate.getState().setForm({
       aspect: nearestAspect(size.width / size.height),
-      exactSize: accepts(model.size, size) ? size : null,
+      exactSize: accepts(model.size, size) ? { width: size.width, height: size.height } : null,
     });
   };
 
@@ -420,16 +427,29 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
   };
 
   const applyCaption = async () => {
-    if (!caption || missing !== -1 || busy) return;
+    if (!caption || busy) return;
+    if (missing !== -1) {
+      setAttempted(true);
+      if (gap) focusZone(gap.index);
+      else addZone.current?.focus();
+      return;
+    }
     if (!photo) {
       close(captionText());
       return;
     }
     setError(null);
     setBusy("save");
+    const project = currentProjectVersion();
     try {
       if (model.caps.references > 0 && !useReferences.getState().slots.some(matchesPhoto)) {
         const slot = await attachReference(photo);
+        if (!modal.current?.open || finished.current) return;
+        if (project !== currentProjectVersion() || model.id !== useCreate.getState().modelId) {
+          setError(t("zones.refFailed"));
+          setBusy(null);
+          return;
+        }
         if (!slot) {
           setError(t("zones.refFailed"));
           setBusy(null);
@@ -455,6 +475,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
       aria-label={t("zones.title")}
       onCancel={(event) => {
         event.preventDefault();
+        if (busy === "save") return;
         if (gallery) setGallery(false);
         else if (active) dismissPanel();
         else close();
@@ -468,6 +489,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
       }}
       onKeyDownCapture={(event) => {
         if (event.key !== "Escape") return;
+        if (busy === "save") { event.preventDefault(); event.stopPropagation(); return; }
         if (drag.current) {
           event.preventDefault();
           event.stopPropagation();
@@ -581,7 +603,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
         </div>
       )}
 
-      <div className="iz-main" aria-busy={busy !== null}>
+      <div className="iz-main" inert={busy === "save"} aria-busy={busy !== null}>
         {gallery ? (
           <div className="iz-gallery">
             <div className="iz-gallery-head">
@@ -715,7 +737,7 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
               {busy && <div className="iz-busy" role="status"><Loader2 size={18} className="animate-spin" />{t(busy === "save" ? "zones.applying" : "zones.uploading")}</div>}
             </div>
             {active && (
-              <div ref={pop} inert={busy === "save"} className="iz-pop" style={{ left: 8, top: 8 }} role="group" aria-label={`${t("zones.zone")} ${selected + 1}`}>
+              <div ref={pop} className="iz-pop" style={{ left: 8, top: 8 }} role="group" aria-label={`${t("zones.zone")} ${selected + 1}`}>
                 <div className="iz-pop-head">
                   <div className="cr-seg" role="group" aria-label={t("zones.type")}>
                     {(["obj", "text"] as const).map((type) => (
@@ -740,13 +762,18 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
                 {active.type === "text" && (
                   <label className="iz-field">
                     <span>{t("zones.lettering")}</span>
-                    <input value={active.text ?? ""} onChange={(event) => change({ text: event.target.value })} placeholder={t("zones.letteringHint")} />
+                    <input ref={lettering} required
+                      aria-invalid={attempted && !active.text?.trim() || undefined}
+                      aria-describedby={gap?.index === selected && gap.field === "text" ? gapId : undefined}
+                      value={active.text ?? ""} onChange={(event) => change({ text: event.target.value })} placeholder={t("zones.letteringHint")} />
                   </label>
                 )}
                 <label className="iz-field">
                   <span>{t("zones.desc")}</span>
                   <textarea
-                    ref={field}
+                    ref={field} required
+                    aria-invalid={attempted && !active.desc.trim() || undefined}
+                    aria-describedby={gap?.index === selected && gap.field === "desc" ? gapId : undefined}
                     rows={2}
                     value={active.desc}
                     placeholder={t("zones.example")}
@@ -793,7 +820,8 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
       {!gallery && <footer className="iz-foot">
         <div className="iz-foot-left" inert={busy === "save"}>
           {caption && (
-            <button type="button" className="cr-chip cr-small" onClick={() => { add(NEW_BOX); setSceneOpen(false); }}>
+            <button type="button" ref={addZone} aria-describedby={missing === -2 ? gapId : undefined}
+              className="cr-chip cr-small" onClick={() => { add(NEW_BOX); setSceneOpen(false); }}>
               <Plus size={15} />{t("zones.addZone")}
             </button>
           )}
@@ -804,17 +832,21 @@ function Editor({ model, initial, initialWork, initialSelected, finish }: { mode
           )}
         </div>
         <div className="iz-foot-right">
-          {caption && missing === -2 && <span className="iz-missing" role="status">{t("zones.needZone")}</span>}
-          {caption && missing >= 0 && <span className="iz-missing" role="status">{t("zones.missing", { n: missing + 1 })}</span>}
+          {caption && missing === -2 && <span id={gapId} className="iz-missing" role="status">{t("zones.needZone")}</span>}
+          {caption && gap && <span id={gapId} role="status">
+            <button type="button" className="iz-link iz-missing" onClick={() => { setGallery(false); focusZone(gap.index); }}>
+              {t(gap.field === "text" ? "zones.missingText" : "zones.missing", { n: gap.index + 1 })}
+            </button>
+          </span>}
           <button type="button" className="cr-chip cr-small" disabled={busy === "save"} onClick={() => close()}>{t("zones.cancel")}</button>
           {caption ? (
             <button
               type="button"
               className="iz-apply"
-              disabled={missing !== -1 || busy !== null}
+              disabled={busy !== null}
               onClick={() => void applyCaption()}
             >
-              {t("zones.apply")}
+              {busy === "save" ? t("zones.applying") : t("zones.apply")}
             </button>
           ) : (
             <button type="button" className="iz-apply" onClick={reset}>{t("zones.reset")}</button>

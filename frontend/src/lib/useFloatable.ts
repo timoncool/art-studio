@@ -54,6 +54,7 @@ export function useFloatable(
   const [, setViewportRevision] = useState(0);
   const dragged = useRef<HTMLElement | null>(null);
   const off = useRef({ x: 0, y: 0 });
+  const origin = useRef({ x: 0, y: 0 });
   const floating = geometry ? geometry.placement === "floating" : ownFloating;
   const raw = { x: geometry?.x ?? initial.x, y: geometry?.y ?? initial.y };
   const pos = geometry ? clampPos(raw, key === "create.settings") : ownPos;
@@ -82,6 +83,7 @@ export function useFloatable(
     if (e.button !== 0) return;
     const z = pageZoom();
     dragged.current = e.currentTarget?.closest<HTMLElement>(".cr-strip-float,.cr-float") ?? null;
+    origin.current = pos;
     off.current = { x: e.clientX / z - pos.x, y: e.clientY / z - pos.y };
     setDragging(true);
     e.preventDefault();
@@ -105,13 +107,19 @@ export function useFloatable(
       } else setPos(clampPos(point));
     };
     const up = () => setDragging(false);
+    const cancel = () => {
+      if (writeGeometry) {
+        if (floating) writeGeometry({ placement: "floating", ...origin.current });
+      } else setPos(origin.current);
+      setDragging(false);
+    };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    window.addEventListener("pointercancel", cancel);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("pointercancel", cancel);
     };
   }, [dragging, floating, writeGeometry]);
 

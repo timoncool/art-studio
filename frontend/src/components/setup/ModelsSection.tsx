@@ -60,7 +60,10 @@ export default function ModelsSection() {
     </button>
   );
 
-  if (!status) return <div className="mono text-[11px] text-[var(--color-muted)]">{statusErr ?? "…"}</div>;
+  if (!status) return <>
+    <div className="mono text-[11px] text-[var(--color-muted)] break-words">{statusErr ?? "…"}</div>
+    {statusErr != null && <VisionDevice />}
+  </>;
 
   const rowView = (c: SetupComponent) => {
     if (c.delivery === "external") return null;

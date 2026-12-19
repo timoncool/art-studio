@@ -1,3 +1,4 @@
+import { pageZoom, UI_SCALE_EVENT } from "../../lib/uiScale";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PanelRightOpen } from "lucide-react";
@@ -47,6 +48,7 @@ import { ConsentDialog, InstallTrouble } from "../models/FamilyBits";
 import { useFamilies } from "../models/familiesStore";
 import { useModelInstall } from "./useModelInstall";
 import "./create.css";
+import "./compactSides.css";
 
 const modelsInstalled = () => {
   void useFamilies.getState().load();
@@ -69,16 +71,21 @@ function StageSurface({ bind }: { bind: (element: HTMLElement | null) => void })
     const place = () => {
       const outer = stage.getBoundingClientRect();
       const inner = target.getBoundingClientRect();
-      element.style.left = `${inner.left - outer.left}px`;
-      element.style.top = `${inner.top - outer.top}px`;
-      element.style.width = `${inner.width}px`;
-      element.style.height = `${inner.height}px`;
+      const zoom = pageZoom();
+      element.style.left = `${(inner.left - outer.left) / zoom}px`;
+      element.style.top = `${(inner.top - outer.top) / zoom}px`;
+      element.style.width = `${(inner.width) / zoom}px`;
+      element.style.height = `${(inner.height) / zoom}px`;
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(stage);
     if (hero) observer.observe(hero);
-    return () => observer.disconnect();
+    window.addEventListener(UI_SCALE_EVENT, place);
+    return () => {
+      window.removeEventListener(UI_SCALE_EVENT, place);
+      observer.disconnect();
+    };
   }, []);
   return <div ref={attach} className="cr-edit-surface" />;
 }
@@ -117,7 +124,8 @@ export default function CreateScreen() {
   const owner = useMemo(() => gridTasks(gridList), [gridList]);
   const grids = useMemo(() => gridList.filter((grid) => (grid.project ?? null) === project), [gridList, project]);
   const gridShown = useGrids((s) => s.shown);
-  const available = useMemo(() => inProject(withoutWorks(stored, hidden), project), [stored, hidden, project]);
+  const visible = useMemo(() => withoutWorks(stored, hidden), [stored, hidden]);
+  const available = useMemo(() => inProject(visible, project), [visible, project]);
   const tasks = useMemo(() => available.filter((task) => !owner.has(task.id)), [available, owner]);
   const searching = useFeedSearch((s) => s.open && isFiltered(s.state));
   const matches = useFeedSearch((s) => s.found);
@@ -128,15 +136,47 @@ export default function CreateScreen() {
     return feedOrder.flatMap((id) => byId.get(id) ?? []);
   }, [matches, feedOrder]);
   const hiddenCount = matches.filter(({ id }) => hidden.includes(id)).length;
+  const loaded = useCreate(s => s.loaded);
   const chosenTask = useCreate((s) => s.activeTask);
   // The queue is global. Show its live preview without moving work into the current project's feed.
   const watched = useCreate(s => s.followBatch === s.activeTask ? s.tasks.find(t => t.id === s.activeTask) : undefined);
   const external = watched && !tasks.some(t => t.id === watched.id) && watched.units.some(u => u.status === "running") ? watched : null;
-  // A grid owns its cells in the task strip, but a gallery pick still opens that exact cell on stage.
+  // A grid owns its cells in the strip only. A restored cell is visible on
+  // stage without pinning it over the next live queue snapshot.
   const pinned = useCreate(s => s.canvasPinned);
-  const stageTasks = pinned ? available : tasks;
-  const activeTask = external?.id ?? (stageTasks.some((one) => one.id === chosenTask) ? chosenTask : tasks[0]?.id ?? null);
+  const stageTasks = pinned ? visible : available;
   const activeUnit = useCreate((s) => s.activeUnit);
+  const activeTask = external?.id ?? (stageTasks.some(one => one.id === chosenTask &&
+    one.units.some(unit => unit.index === activeUnit)) ? chosenTask : null);
+  const compact = useCreate((s) => !!s.desktopSidebars);
+  useLayoutEffect(() => {
+    const restore = () => {
+      const { desktopSidebars } = useCreate.getState();
+      if (desktopSidebars) useCreate.setState({ ...desktopSidebars, desktopSidebars: null });
+    };
+    const measure = () => {
+      const zoom = pageZoom();
+      const narrow = window.matchMedia?.("(max-width: 850px)")?.matches || (zoom !== 1 && window.innerWidth / zoom <= 850);
+      if (!narrow) return restore();
+      const { desktopSidebars, tasksOpen, panelOpen } = useCreate.getState();
+      if (!desktopSidebars) useCreate.setState({ desktopSidebars: { tasksOpen, panelOpen }, tasksOpen: false, panelOpen: false });
+    };
+    // Commands, validation errors and hotkeys can open a panel without clicking an edge button.
+    const unsubscribe = useCreate.subscribe((current, previous) => {
+      if (current.desktopSidebars && current.tasksOpen && current.panelOpen) {
+        useCreate.setState(previous.tasksOpen ? { tasksOpen: false } : { panelOpen: false });
+      }
+    });
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener(UI_SCALE_EVENT, measure);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener(UI_SCALE_EVENT, measure);
+      restore();
+    };
+  }, []);
   const panelOpen = useCreate((s) => s.panelOpen);
   const tasksOpen = useCreate((s) => s.tasksOpen);
   const screen = useRef<HTMLDivElement>(null);
@@ -145,21 +185,26 @@ export default function CreateScreen() {
   const settingsOpener = useRef<HTMLElement | null>(null);
   const lastFocused = useRef<HTMLElement | null>(null);
   const wasPanelOpen = useRef(false);
+  const wasCompact = useRef(compact);
   useLayoutEffect(() => {
+    const restoringDesktop = wasCompact.current && !compact;
+    wasCompact.current = compact;
     if (wasPanelOpen.current === panelOpen) return;
     wasPanelOpen.current = panelOpen;
     const panel = screen.current?.querySelector(":scope > .cr-panel");
     if (!panel || modalOpen()) return;
     const active = document.activeElement;
     if (panelOpen) {
+      // Restoring a desktop preference on resize/zoom is not an open command.
+      if (restoringDesktop) return;
       settingsOpener.current = lastFocused.current;
-      if (!panel.contains(active)) panel.querySelector<HTMLButtonElement>(".cr-panel-head > button:last-child")?.focus();
+      if (!panel.contains(active)) panel.querySelector<HTMLButtonElement>("button[data-close-settings]")?.focus();
     } else if (panel.contains(active) || (active === document.body && panel.contains(lastFocused.current))) {
       const opener = settingsOpener.current;
       if (opener?.isConnected && !opener.closest("[inert], [hidden]") && !opener.matches(":disabled")) opener.focus();
       else settingsButton.current?.focus();
     }
-  }, [panelOpen]);
+  }, [panelOpen, compact]);
   const mode = useCreate((s) => s.mode);
   const viewing = useCreate((s) => s.viewing);
   const viewingCompare = useCreate((s) => s.viewingCompare);
@@ -175,6 +220,7 @@ export default function CreateScreen() {
   const canvasTab = useCanvas((s) => s.active ? s.tabs[s.active] : undefined);
   const canvasOpening = useCanvas((s) => s.opening);
   const canvasProblem = useCanvas((s) => s.openProblem);
+  const canvasTarget = useCanvas((s) => s.openTarget);
   const install = useModelInstall(modelsInstalled);
   useModeKeys();
   useLaunchKeys();
@@ -212,27 +258,35 @@ export default function CreateScreen() {
   usePlanAsk();
   const { task, unit } = shownOf({ tasks: external ? [external] : stageTasks, activeTask, activeUnit });
   const viewingTask = viewing ? available.find(item => item.units.some(u => u.work === viewing)) ?? task : null;
-  const previewKey = canvasTab && !canvasOpening && !gridShown && task && unit?.status === "done" && unit.work
+  const shownResult = unit?.status === "done" && !mode && gridShown === null ? unit.work : null;
+  const resultProject = task?.project !== undefined ? task.project : project;
+  const matchingCanvas = !!shownResult && canvasTab?.doc?.sourceWork === shownResult &&
+    (resultProject === null || canvasTab.doc.pid === resultProject);
+  const previewKey = matchingCanvas && !canvasOpening && task && unit
     ? JSON.stringify([canvasTab.incarnation, task.id, unit.index, unit.work]) : null;
   const [preview, setPreview] = useState<string | null>(null);
   if (preview !== null && preview !== previewKey) setPreview(null);
   const showResult = preview !== null && preview === previewKey;
-  const shownResult = unit?.status === "done" && !mode && gridShown === null ? unit.work : null;
-  const resultProject = task?.project ?? project;
-  const editing = !!canvasTab && !!shownResult && !showResult && gridShown === null;
+  const editing = matchingCanvas && !showResult;
   const canvasReady = useCanvasAvailability(!!shownResult);
-  useEffect(() => {
-    if (!canvasReady || !shownResult) return;
+  useLayoutEffect(() => {
+    if (mode || gridShown !== null || (!loaded && !shownResult)) return;
     const state = useCanvas.getState();
-    const active = state.active ? state.tabs[state.active] : undefined;
-    if (active) {
-      if (!active.doc || active.doc.sourceWork === shownResult) return;
+    if (state.openTarget !== canvasTarget || state.opening !== canvasOpening || state.openProblem !== canvasProblem ||
+      (state.active ? state.tabs[state.active] : undefined) !== canvasTab) return;
+    // A gallery pick can happen while Create is unmounted, or reuse a task/unit on reload.
+    // Detach the stale editor before paint, retaining its dirty tab and save queue.
+    if (canvasTarget && (canvasTarget.work !== shownResult || canvasTarget.pid !== resultProject)) {
       state.deactivate();
       return;
     }
-    if (state.opening || state.openProblem) return;
+    if (canvasTab && !matchingCanvas && !canvasOpening) {
+      state.deactivate();
+      return;
+    }
+    if (!canvasReady || !shownResult || canvasTab || canvasOpening || canvasProblem) return;
     void state.openWork(shownResult, resultProject);
-  }, [canvasReady, shownResult, resultProject, canvasOpening, canvasProblem, canvasTab]);
+  }, [canvasReady, shownResult, resultProject, canvasOpening, canvasProblem, canvasTab, canvasTarget, matchingCanvas, mode, gridShown, loaded]);
   const gridOnStage = !editing && gridShown !== null;
   const { anchors, viewportRef, railRef, optionsRef, panelRef, resultsRef } = useCanvasAnchors();
   useLayoutEffect(() => {
@@ -270,7 +324,7 @@ export default function CreateScreen() {
   const units = tasks.flatMap((one) => one.units);
   const busy = !!external || units.some((one) => one.status === "queued" || one.status === "running");
   const state = [
-    panelOpen && "panel-open", tasksOpen && "tasks-open", unit?.status === "done" && "has-result",
+    compact && "cr-compact-sides", panelOpen && "panel-open", tasksOpen && "tasks-open", unit?.status === "done" && "has-result",
     mode && "editing", mode === "upscale" && "m-up", mode === "extend" && "m-out",
   ].filter(Boolean).join(" ");
   return (
@@ -291,7 +345,7 @@ export default function CreateScreen() {
             </button>
           </span>
       <Panel model={model} open={panelOpen} install={install} />
-      <section ref={center} className="cr-center" onDragOver={(event) => {
+      <section ref={center} inert={compact && (panelOpen || tasksOpen)} className="cr-center" onDragOver={(event) => {
         if (!event.defaultPrevented && event.dataTransfer.types.includes(WORK_DRAG)) {
           event.preventDefault();
           event.dataTransfer.dropEffect = "copy";
@@ -310,12 +364,10 @@ export default function CreateScreen() {
               <Actions task={task} unit={unit} />
             </div>
             <div className={editing ? "cr-edit-space" : "cr-stage-slot"}>
-            <Stage task={task} unit={unit} overlay={editing ? (
-              <>
-                <StageSurface bind={viewportRef} />
-                <div className="cr-hud-results" ref={resultsRef} />
-              </>
-            ) : null} />
+            <div className={editing ? "cr-editor-column" : "cr-stage-slot"}>
+              <Stage task={task} unit={unit} overlay={editing ? <StageSurface bind={viewportRef} /> : null} />
+              {editing && <div className="cr-hud-results" ref={resultsRef} />}
+            </div>
             {editing && (
               <>
                 <EditHud id="tools" label={t("canvas.tool.label")} className="cr-hud-tools" minW={52} minH={120}
@@ -345,9 +397,10 @@ export default function CreateScreen() {
         )}
         {editing && anchors && <CanvasSession anchors={anchors} />}
         <InstallTrouble />
-        <Composer model={model} task={task} busy={busy} />
+        <Composer model={model} task={task} busy={busy} canvasEditing={editing} />
       </section>
-      <Strip tasks={tasks} active={gridShown ? null : activeTask} grids={grids} order={feedOrder} found={found}
+      {/* The selected series can precede its first frame. Only the stage requires a matching unit. */}
+      <Strip tasks={tasks} active={gridShown ? null : chosenTask} grids={grids} order={feedOrder} found={found}
         projectId={project} projectName={projectName} hiddenCount={hiddenCount} onOpenFound={(id) => {
           set({ viewing: null, viewingCompare: false });
           useFeedSearch.getState().view(id);

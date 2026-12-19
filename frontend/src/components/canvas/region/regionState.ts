@@ -185,6 +185,16 @@ export function summarizeMask(mask: Uint8Array, size: Size): { bounds: Bounds; a
   return areas ? { bounds: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }, areas } : null;
 }
 
+export function regionBarPosition(view: Size, bar: Size, offset: Point) {
+  const maxX = Math.max(0, view.width - bar.width);
+  const maxY = Math.max(0, view.height - bar.height);
+  const originX = maxX / 2;
+  const originY = Math.max(0, maxY - 12);
+  const left = Math.max(0, Math.min(originX + offset.x, maxX));
+  const top = Math.max(0, Math.min(originY + offset.y, maxY));
+  return { left, top, offset: { x: left - originX, y: top - originY } };
+}
+
 export function boxBetween(a: Point, b: Point): Bounds {
   const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
   return { x, y, width: Math.abs(a.x - b.x) + 1, height: Math.abs(a.y - b.y) + 1 };

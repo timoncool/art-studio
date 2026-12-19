@@ -52,6 +52,42 @@ test('the named source tables reproduce the signed catalogue and deterministic d
     assert.ok(draft.toString().endsWith('\n'));
 });
 
+test('Vision external data needs a sibling graph, a safe destination and a pin', t => {
+    const work = workDirectory(t);
+    copyFileSync(actualEngines, join(work, 'engines.json'));
+    const models = JSON.parse(readFileSync(actualModels));
+    const template = models.files.find(file => file.role === 'detector');
+    const folder = 'models/aux/vision/example/';
+    const data = { ...template, id: 'vision-test-data', dest: folder + 'decoder.onnx_data' };
+    const graph = { ...template, id: 'vision-test-graph', dest: folder + 'onnx_decoder.onnx' };
+    const draft = (...extra) => {
+        writeFileSync(join(work, 'models.json'), JSON.stringify({ ...models, files: [...models.files, ...extra] }));
+        buildCatalogue(join(work, 'draft-' + extra.length + '.json'), { sourceDirectory: work });
+    };
+    assert.throws(() => draft(data), /unpaired Vision data/);
+    assert.throws(() => draft(graph, { ...data, role: 'diffusion' }), /unpaired Vision data/);
+    assert.throws(() => draft(graph, { ...data, dest: folder + 'other/decoder.onnx_data' }), /unpaired Vision data/);
+    assert.throws(() => draft(graph, { ...data, url: 'https://huggingface.co/a/b/resolve/main/' + 'a'.repeat(40) + '/x.onnx_data' }), /unpinned download/);
+    assert.throws(() => draft(graph, { ...data, sha256: '' }), /invalid bytes or sha256/);
+    for (const dest of ['NUL.onnx', 'COM3/decoder.onnx', 'x?/decoder.onnx', '../decoder.onnx_data', 'x.onnx_data:stream']) {
+        assert.throws(() => draft(graph, { ...data, dest: folder + dest }), /invalid destination/);
+    }
+    draft(data, graph);
+});
+
+test('schema 1 does not imply v0.0.1 can ingest detector files', () => {
+    // Frozen from v0.0.1 (4eda15e6), families/doc.rs: PartRole, FOLDERS and EXTENSIONS.
+    const oldRoles = new Set(['diffusion', 'uncond_diffusion', 'text_encoder', 'projector', 'vae',
+        'preview_decoder', 'connector', 'tokenizer', 'lora']);
+    const oldDest = /^models\/(?:image|lora|vae|upscaler|embedding|aux)\/.+\.(?:gguf|safetensors|onnx|json)$/;
+    const catalogue = JSON.parse(readFileSync(signed));
+    const rejected = catalogue.files.filter(file => !oldRoles.has(file.role) || !oldDest.test(file.dest));
+    assert.equal(catalogue.schema_version, 1);
+    assert.ok(rejected.some(file => file.role === 'detector'));
+    assert.ok(rejected.every(file => file.role === 'detector'), 'new compatibility breaks need a separate review');
+    assert.equal(oldDest.test('models/aux/vision/example/vision_encoder.onnx_data'), false);
+});
+
 if (process.env.ART_COMPONENT_TEST_LAYOUT !== 'cuda-only') {
     test('both Node suites pass against an isolated CUDA-only newest release and its source tables', t => {
         const work = workDirectory(t);

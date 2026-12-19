@@ -163,7 +163,6 @@ api! {
     sd_upscaler_free: unsafe extern "C" fn(*mut Upscaler),
     sd_upscale: unsafe extern "C" fn(*mut Upscaler, *const Opt, *mut *mut Outcome) -> c_int,
     sd_upscaler_probe_scale: unsafe extern "C" fn(*const c_char) -> c_int,
-    sd_upscaler_set_progress_callback: unsafe extern "C" fn(*mut Upscaler, Option<ProgressCbV2>, *mut c_void, *const ProgressOptions) -> c_int,
     sd_commit: unsafe extern "C" fn() -> *const c_char,
     sd_version: unsafe extern "C" fn() -> *const c_char,
 }
@@ -266,13 +265,38 @@ extern "C" fn on_log(level: c_int, text: *const c_char, _data: *mut c_void) {
         LOG_WARN => tracing::warn!(target: "sdcpp", "{line}"),
         _ => {
             tracing::error!(target: "sdcpp", "{line}");
-            *LAST_LOGGED_ERROR.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(line.to_string());
+            let mut logged = LAST_LOGGED_ERROR.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            note_error(&mut logged, line);
         }
+    }
+}
+
+// A failed fence is followed by generic execution and cleanup failures.
+fn note_error(logged: &mut Option<String>, line: &str) {
+    if !logged.as_deref().is_some_and(super::extras::device_lost) {
+        *logged = Some(line.to_owned());
+    }
+}
+
+fn failure_detail(said: String, logged: Option<String>) -> String {
+    if said.trim().is_empty() || logged.as_deref().is_some_and(super::extras::device_lost) {
+        logged.unwrap_or_else(|| "the engine gave no reason".to_string())
+    } else {
+        said
     }
 }
 
 pub(crate) fn forget_logged_error() {
     *LAST_LOGGED_ERROR.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+}
+
+// The older c-1 and c-2 releases do not export this function. It must not
+// participate in Api::load: ordinary image generation uses a different callback.
+pub(crate) type UpscaleProgressFn =
+    unsafe extern "C" fn(*mut Upscaler, Option<ProgressCbV2>, *mut c_void, *const ProgressOptions) -> c_int;
+
+fn require_upscale_progress(symbol: Option<UpscaleProgressFn>) -> Result<UpscaleProgressFn, EngineError> {
+    symbol.ok_or_else(|| unavailable("needs_engine_update", "upscale: sd_upscaler_set_progress_callback".into()))
 }
 
 pub(crate) struct Library {
@@ -330,6 +354,13 @@ unsafe fn open(path: &Path) -> Result<libloading::Library, libloading::Error> {
 }
 
 impl Library {
+    pub(crate) fn upscale_progress(&self) -> Result<UpscaleProgressFn, EngineError> {
+        // SAFETY: called only after checking the engine protocol; the approved exports
+        // use the progress-v2 signature. The caller holds this library throughout upscale.
+        let symbol = unsafe { self._engine.get::<UpscaleProgressFn>(b"sd_upscaler_set_progress_callback\0") };
+        require_upscale_progress(symbol.ok().map(|register| *register))
+    }
+
     /// Loads the engine from `dir`; `beside` are folders with libraries it depends on (the CUDA runtime).
     pub(crate) fn load(dir: &Path, beside: &[PathBuf], backend: BackendId) -> Result<Self, EngineError> {
         let file = dir.join(FILE);
@@ -407,17 +438,11 @@ impl Library {
         }
     }
 
-    /// Why the last call of this thread failed: the API's own diagnostic, else the last error line of the log.
+    /// Prefer a device loss over the generic API failure it causes.
     pub(crate) fn last_error(&self) -> String {
         let said = unsafe { text((self.api.sd_get_last_error)()) };
-        if !said.trim().is_empty() {
-            return said;
-        }
-        LAST_LOGGED_ERROR
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take()
-            .unwrap_or_else(|| "the engine gave no reason".to_string())
+        let logged = LAST_LOGGED_ERROR.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+        failure_detail(said, logged)
     }
 }
 
@@ -619,6 +644,29 @@ pub(crate) unsafe fn picture_of(library: &Library, tensor: *const Tensor) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_upscale_requires_the_additional_callback() {
+        unsafe extern "C" fn present(_: *mut Upscaler, _: Option<ProgressCbV2>, _: *mut c_void, _: *const ProgressOptions) -> c_int {
+            STATUS_OK
+        }
+        assert!(require_upscale_progress(Some(present)).is_ok());
+        assert!(matches!(require_upscale_progress(None),
+            Err(EngineError::Unavailable { code, detail })
+                if code == "needs_engine_update" && detail.contains("sd_upscaler_set_progress_callback")));
+    }
+
+    #[test]
+    fn a_vulkan_fence_failure_survives_cleanup_and_the_generic_api_error() {
+        let mut log = None;
+        let fence = "Vulkan0: vk::Device::waitForFences: ErrorDeviceLost";
+        note_error(&mut log, "allocation failed");
+        note_error(&mut log, fence);
+        note_error(&mut log, "scheduler cleanup failed");
+        assert_eq!(failure_detail("diffusion compute failed".into(), log.take()), fence);
+        note_error(&mut log, "unrelated");
+        assert_eq!(failure_detail("bad option".into(), log), "bad option");
+    }
 
     #[test]
     fn the_engine_s_count_of_a_loras_tensors_is_read_from_both_forms_of_its_line_and_its_modules_add_up() {

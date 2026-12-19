@@ -11,6 +11,7 @@ import { art, type WorkSummary } from "../../lib/art";
 import { useFrame } from "../../lib/frame";
 import { useKeyAction, useKeymap, withKey } from "../../lib/keyStore";
 import { pageZoom } from "../../lib/uiScale";
+import { modalOpen } from "../../lib/modal";
 import { useFloatable } from "../../lib/useFloatable";
 import { useCreate, type TaskView, type UnitView } from "./createStore";
 import { dragWork } from "./feedDrag";
@@ -174,11 +175,25 @@ export default function Strip({
   const [focusId, setFocusId] = useState<string | null>(null);
   const [peek, setPeek] = useState<Peek | null>(null);
   const float = useFloatable("create.tasks", { x: 16, y: 72 });
+  const compact = useCreate((s) => !!s.desktopSidebars);
+  const floating = float.floating && !compact;
   const floatButton = useRef<HTMLButtonElement>(null);
   const lastFocusedCell = useRef<string | null>(null);
   const dockEntry = useRef<string | null>(null);
   const restoreHostFocus = useRef(false);
   const strip = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const wasCompactOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (compact && tasksOpen && !wasCompactOpen.current && !searchOpen) {
+      strip.current?.querySelector<HTMLButtonElement>(".cr-sh > button:last-child")?.focus();
+    } else if (!tasksOpen && wasCompactOpen.current && !modalOpen()
+      && (!compact || !useCreate.getState().panelOpen)
+      && (document.activeElement === document.body || strip.current?.contains(document.activeElement))) {
+      trigger.current?.focus();
+    }
+    wasCompactOpen.current = compact && tasksOpen;
+  }, [compact, tasksOpen, searchOpen]);
   const list = useRef<HTMLUListElement>(null);
   const searchPanel = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -190,18 +205,18 @@ export default function Strip({
   const modelName = (id: string) => modelLabelById(models, id);
   const roving = focusId && order.includes(focusId) ? focusId : active && order.includes(active) ? active : order[0] ?? null;
   const chosen = new Set(selection.cells);
-  const floatLabel = t(float.floating ? "frame.panel.dock" : "frame.panel.detach");
+  const floatLabel = t(floating ? "frame.panel.dock" : "frame.panel.detach");
   const zoom = pageZoom();
   const [measuredWidth, setMeasuredWidth] = useState(0);
   useLayoutEffect(() => {
     const panel = strip.current;
-    if (!float.floating || !tasksOpen || !panel) return;
+    if (!floating || !tasksOpen || !panel) return;
     const measure = () => setMeasuredWidth(panel.offsetWidth);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(panel, { box: "border-box" });
     return () => observer.disconnect();
-  }, [float.floating, tasksOpen]);
+  }, [floating, tasksOpen]);
   const floatWidth = measuredWidth || (density === "compact" ? 288 : 304);
   const left = Math.max(4, Math.min(float.pos.x, window.innerWidth / zoom - floatWidth - 4));
   const top = Math.max(4, Math.min(float.pos.y, window.innerHeight / zoom - 184));
@@ -227,7 +242,13 @@ export default function Strip({
     searchInput.current?.focus();
   }, [searchVisible]);
 
+  const revealStage = () => {
+    if (!compact) return;
+    setPeek(null);
+    useCreate.setState({ tasksOpen: false });
+  };
   const open = (task: TaskView, viewer: boolean) => {
+    revealStage();
     useGrids.getState().close();
     select(task.id);
     void recall(task.id);
@@ -235,6 +256,7 @@ export default function Strip({
     if (viewer && work) set({ viewing: work });
   };
   const openFound = (work: WorkSummary) => {
+    revealStage();
     const fromGrid = work.operation === "grid" ||
       useGrids.getState().list.some((grid) => work.task !== null && grid.tasks?.includes(work.task));
     if (fromGrid || (work.project ?? null) !== projectId) {
@@ -255,16 +277,16 @@ export default function Strip({
     if (!restoreHostFocus.current) return;
     restoreHostFocus.current = false;
     const entry = dockEntry.current;
-    if (!float.floating) dockEntry.current = null;
+    if (!floating) dockEntry.current = null;
     if (entry && focusCell(entry)) return;
     if (roving && focusCell(roving)) return;
     floatButton.current?.focus();
-  }, [float.floating, focusCell, roving]);
+  }, [floating, focusCell, roving]);
 
   const switchHost = () => {
     setPeek(null);
     restoreHostFocus.current = true;
-    if (float.floating) float.dock();
+    if (floating) float.dock();
     else {
       const lastCell = lastFocusedCell.current;
       dockEntry.current = lastCell && order.includes(lastCell) ? lastCell : roving;
@@ -300,7 +322,7 @@ export default function Strip({
     else askPromptFocus();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
-    if (float.floating && event.key === "Escape") return;
+    if (floating && event.key === "Escape") return;
     const target = event.target as HTMLElement;
     const id = target.closest<HTMLElement>("[data-cell]")?.dataset.cell ?? null;
     if (!id || ((target.getAttribute("role") === "checkbox" || target.classList.contains("cr-retry")) && (event.key === "Enter" || event.key === " "))) return;
@@ -321,8 +343,10 @@ export default function Strip({
       case "open": {
         const work = resultByCell.get(act.id);
         const task = taskById.get(act.id);
-        if (work) viewResult(work.id);
-        else if (task) open(task, true);
+        if (work) {
+          revealStage();
+          viewResult(work.id);
+        } else if (task) open(task, true);
         break;
       }
       case "remove": {
@@ -344,17 +368,23 @@ export default function Strip({
     }
   };
   const feed = (
-    <aside ref={strip} className={`cr-strip${density === "compact" ? " dense" : ""}${float.floating ? " glass-panel cr-strip-float" : ""}`}
-      data-feed-host={float.floating ? "floating" : "docked"}
-      style={float.floating && tasksOpen ? { left, top, maxHeight: `calc(100% - ${top + 4}px)` } : undefined}
+    <aside ref={strip} className={`cr-strip${density === "compact" ? " dense" : ""}${floating ? " glass-panel cr-strip-float" : ""}`}
+      data-feed-host={floating ? "floating" : "docked"}
+      style={floating && tasksOpen ? { left, top, maxHeight: `calc(100% - ${top + 4}px)` } : undefined}
       aria-label={t(gallery ? "rail.library" : "create.tasks")} aria-hidden={!tasksOpen} inert={!tasksOpen} onKeyDown={(event) => {
-        if (!float.floating || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (compact && event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          event.stopPropagation();
+          toggleTasks();
+          return;
+        }
+        if (!floating || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
         event.preventDefault();
         event.stopPropagation();
         switchHost();
       }}>
-      <div className={`cr-sh${float.floating ? " cursor-grab" : ""}`}
-        onPointerDown={float.floating ? (event) => {
+      <div className={`cr-sh${floating ? " cursor-grab" : ""}`}
+        onPointerDown={floating ? (event) => {
           if ((event.target as Element).closest("button")) return;
           // Drag from the displayed origin even when the saved header was clamped.
           float.onDragStart({
@@ -386,8 +416,8 @@ export default function Strip({
         </button>
         </>}
         {gallery && tasksOpen && <PanelHelp topic="panels" />}
-        <button ref={floatButton} type="button" className="cr-icon" title={floatLabel} aria-label={floatLabel} aria-pressed={float.floating} onClick={switchHost}>
-          {float.floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
+        <button hidden={compact} ref={floatButton} type="button" className="cr-icon" title={floatLabel} aria-label={floatLabel} aria-pressed={floating} onClick={switchHost}>
+          {floating ? <PanelRightDashed size={16} /> : <PictureInPicture2 size={16} />}
         </button>
         <button type="button" className="cr-icon" title={t(gallery ? "rail.library" : "create.tasksToggle")} aria-label={t(gallery ? "rail.library" : "create.tasksToggle")} onClick={toggleTasks}><PanelLeftClose size={16} /></button>
       </div>
@@ -437,7 +467,7 @@ export default function Strip({
         command={{ id: "create-feed-search-more", group: t("palette.groups.create") }} />}
       {tasksOpen && peek && <div className="cr-peek" style={{ top: peek.top, left: peek.left }} aria-hidden="true"><img src={art.thumbUrl(peek.work, 384)} alt="" /></div>}
       </>}
-      {tasksOpen && <PanelResize left={true} floating={float.floating} label={t("rail.library")} />}
+      {tasksOpen && !compact && <PanelResize left={true} floating={floating} label={t("rail.library")} />}
     </aside>
   );
   return (
@@ -445,7 +475,7 @@ export default function Strip({
       {feed}
       <div className="cr-rail cr-rail-right">
         <button type="button" className="cr-icon" title={t(gallery ? "rail.library" : "create.tasks")} aria-label={t(gallery ? "rail.library" : "create.tasks")}
-          aria-expanded={tasksOpen} onClick={() => { if (!tasksOpen && searchOpen) focusSearch.current = true; toggleTasks(); }}>
+          ref={trigger} aria-expanded={tasksOpen} onClick={() => { if (!tasksOpen && searchOpen) focusSearch.current = true; toggleTasks(); }}>
           <PanelLeftOpen size={18} aria-hidden="true" />
         </button>
       </div>

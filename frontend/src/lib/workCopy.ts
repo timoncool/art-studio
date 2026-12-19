@@ -3,14 +3,19 @@ import { art } from "./art";
 async function pngOf(blob: Blob): Promise<Blob> {
   if (blob.type === "image/png") return blob;
   const bitmap = await createImageBitmap(blob);
-  const canvas = document.createElement("canvas");
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-  bitmap.close();
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((out) => (out ? resolve(out) : reject(new Error("image/png"))), "image/png");
-  });
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("canvas_unavailable");
+    context.drawImage(bitmap, 0, 0);
+    return new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(out => out?.size ? resolve(out) : reject(new Error("png_encode_failed")), "image/png");
+    });
+  } finally {
+    bitmap.close();
+  }
 }
 
 /** Puts the picture of a work on the clipboard as PNG, the only picture type every browser's clipboard takes. */

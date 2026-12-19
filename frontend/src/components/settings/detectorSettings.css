@@ -1,0 +1,15 @@
+.detector-settings { overflow-wrap: anywhere; }
+.detector-settings :is(label, input, textarea, button, select) { min-width: 0; max-width: 100%; }
+.detector-settings :is(input:not([type="checkbox"]), select) { min-height: 32px; }
+.detector-settings .cr-chip { height: auto; white-space: normal; }
+.detector-settings .detector-field { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr); }
+.detector-field > span { font-size: 12px; color: var(--color-muted); }
+.detector-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--color-border); }
+.detector-settings [aria-invalid="true"] { border-color: var(--color-warn); }
+@media (max-width: 480px) {
+  .detector-settings :is(select, .detector-field.grow) { flex-basis: 100%; }
+  .detector-settings .detector-field:not(.grow) { flex-grow: 1; }
+}
+@media (pointer: coarse) {
+  .detector-settings :is(button, label, input:not([type="checkbox"]), select) { min-height: 44px; }
+}

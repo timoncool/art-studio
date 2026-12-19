@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { assistantApi, useAssistantStore } from "../../lib/assistant";
 import { Film, Activity, ScanEye } from "lucide-react";
 import { api, slot, SELECTION_CHANGED, type EngineSettings } from "../../lib/api";
-import DetectorSettings from "./DetectorSettings";
 import SettingSwitch from "./SettingSwitch";
 
 const defaults = { preview_mode: "proj", preview_interval: "auto", preview_source: "denoised" };
@@ -102,7 +101,6 @@ export default function PreviewSettings() {
       on={slot(selection,"image_metrics")==="on"} disabled={busy}
       onToggle={() => void change("image_metrics",slot(selection,"image_metrics")==="on" ? "off" : "on")} />}
     {choices.image_metrics && <SemanticReview metrics={slot(selection, "image_metrics") === "on"} disabled={busy} />}
-    <DetectorSettings />
     <fieldset className="max-w-2xl rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)]/40">
       <legend className="mx-2 px-1 text-[13px] font-medium">{t("prefs.preview.title")}</legend>
       <div className="flex flex-wrap gap-3 px-3 py-2">

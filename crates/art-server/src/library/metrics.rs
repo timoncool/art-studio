@@ -315,8 +315,8 @@ impl Library {
         Ok(ids)
     }
 
-    /// Works whose companion JSON has no detector report at all.
-    pub(crate) fn undetected_ids(&self) -> Result<Vec<String>, LibraryError> {
+    /// A prior run of a different preset does not cover a newly enabled vocabulary.
+    pub(crate) fn undetected_ids(&self, active: &[&str]) -> Result<Vec<String>, LibraryError> {
         let mut missing = Vec::new();
         for id in self.all_ids()? {
             let path = {
@@ -327,10 +327,13 @@ impl Library {
             };
             let Ok(text) = std::fs::read(&path) else { missing.push(id); continue; };
             let Ok(row) = serde_json::from_slice::<serde_json::Value>(&text) else { missing.push(id); continue; };
-            let detected = row.get("metrics").and_then(|m| m.get("detector")).is_some_and(|d| d.is_object())
-                || row.get("detector").is_some_and(|d| d.is_object())
-                || row.get("metrics").and_then(|m| m.get("detectors")).and_then(|d| d.as_object()).is_some_and(|m| !m.is_empty())
-                || row.get("detectors").and_then(|d| d.as_object()).is_some_and(|m| !m.is_empty());
+            let detected = active.iter().all(|&preset| {
+                [&row, &row["metrics"]].into_iter().any(|metadata| {
+                    let single = &metadata["detector"];
+                    metadata["detectors"][preset].is_object()
+                        || (single.is_object() && single["preset"].as_str().unwrap_or("library") == preset)
+                })
+            });
             if !detected { missing.push(id); }
         }
         Ok(missing)
@@ -374,7 +377,7 @@ impl Library {
     }
 
     /// Nearest works by the detector vector stored in the index (cosine, descending).
-    pub(crate) fn detector_similar(&self, id: &str, limit: usize) -> Result<Vec<(String, f32)>, LibraryError> {
+    pub(crate) fn detector_similar(&self, id: &str, limit: usize) -> Result<Vec<(String, f32, Option<u8>)>, LibraryError> {
         let guard = self.index()?;
         let conn = guard.as_ref().expect("opened above");
         let read = |blob: Vec<u8>| -> Vec<f32> { blob.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() };
@@ -383,19 +386,19 @@ impl Library {
             Err(rusqlite::Error::QueryReturnedNoRows) => return Err(LibraryError::NotFound(id.to_string())),
             Err(error) => return Err(index::failed(error)),
         };
-        let mut statement = conn.prepare("SELECT v.work_id, v.vector FROM detector_vectors v JOIN works w ON w.id = v.work_id WHERE v.work_id <> ?").map_err(index::failed)?;
-        let rows = statement.query_map([id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))).map_err(index::failed)?;
+        let mut statement = conn.prepare("SELECT v.work_id, v.vector, w.detector_level FROM detector_vectors v JOIN works w ON w.id = v.work_id WHERE v.work_id <> ?").map_err(index::failed)?;
+        let rows = statement.query_map([id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?, row.get::<_, Option<u8>>(2)?))).map_err(index::failed)?;
         let norm = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
         let nt = norm(&target);
         let mut ranked = Vec::new();
         for row in rows {
-            let (other, blob) = row.map_err(index::failed)?;
+            let (other, blob, level) = row.map_err(index::failed)?;
             let vector = read(blob);
             if vector.len() != target.len() || nt <= 0.0 { continue; }
             let no = norm(&vector);
             if no <= 0.0 { continue; }
             let dot: f32 = target.iter().zip(&vector).map(|(a, b)| a * b).sum();
-            ranked.push((other, dot / (nt * no)));
+            ranked.push((other, dot / (nt * no), level));
         }
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
         ranked.truncate(limit);
@@ -766,7 +769,10 @@ fn detector_reports_of_several_presets_are_kept_and_summarised() {
     assert_eq!(level, 3);
     assert!(categories.contains("blood"), "{categories}");
     assert!(tags.contains("sheep.black") && tags.contains("realistic"), "{tags}");
-    assert!(!lib.undetected_ids().unwrap().contains(&work.id));
+    let neighbor = lib.add(super::tests::new_work("neighbor", 4)).unwrap();
+    lib.save_detector(&neighbor.id, serde_json::json!({"embedding":[1.0, 0.0]})).unwrap();
+    assert_eq!(lib.detector_similar(&neighbor.id, 1).unwrap(), vec![(work.id.clone(), 1.0, Some(3))]);
+    assert!(!lib.undetected_ids(&["library", "user-animals"]).unwrap().contains(&work.id));
     drop(lib);
     std::fs::remove_file(root.path().join("data/library.db")).unwrap();
     let rebuilt = Library::new(root.path().join("data"));
@@ -785,7 +791,103 @@ fn undetected_ids_lists_only_works_without_a_detector_report() {
     let first = lib.add(super::tests::new_work("first", 1)).unwrap();
     let second = lib.add(super::tests::new_work("second", 2)).unwrap();
     assert_eq!(lib.all_ids().unwrap().len(), 2);
-    assert_eq!(lib.undetected_ids().unwrap().len(), 2);
+    assert_eq!(lib.undetected_ids(&["library"]).unwrap().len(), 2);
     lib.save_detector(&first.id, serde_json::json!({"preset": "library", "tags": []})).unwrap();
-    assert_eq!(lib.undetected_ids().unwrap(), vec![second.id]);
+    assert_eq!(lib.undetected_ids(&["library"]).unwrap(), vec![second.id.clone()]);
+    assert_eq!(lib.undetected_ids(&["library", "pets"]).unwrap().len(), 2);
+    lib.save_detector(&first.id, serde_json::json!({"preset": "pets", "tags": []})).unwrap();
+    assert_eq!(lib.undetected_ids(&["library", "pets"]).unwrap(), vec![second.id]);
+}
+
+#[test]
+fn preset_rescan_preserves_other_reports_and_rebuilds_quality_from_sidecars() {
+    const A: &str = "library";
+    const B: &str = "user-fixture";
+    let root = tempfile::tempdir().unwrap();
+    let lib = Library::new(root.path().join("original/data"));
+    let ids = [1_u64, 2, 3].map(|seed| {
+        lib.add(super::tests::new_work("fixture", seed)).unwrap().id
+    });
+    let a = serde_json::json!({
+        "preset": A, "embedding": [1.0, 0.0],
+        "tags": [{"facet":"style", "tag":"alpha_fixture", "score":0.90}]
+    });
+    let b = |tag: &str, mos: Option<f64>| serde_json::json!({
+        "preset": B, "quality": {"mos":mos},
+        "tags":[{"facet":"objects", "tag":tag, "score":0.95}]
+    });
+    assert_eq!(lib.undetected_ids(&[A]).unwrap().len(), 3);
+    for id in &ids {
+        lib.save_detector_reports(id, vec![(A.into(), a.clone())]).unwrap();
+    }
+    assert!(lib.undetected_ids(&[A]).unwrap().is_empty());
+    assert_eq!(lib.undetected_ids(&[A, B]).unwrap(), lib.all_ids().unwrap());
+    for (i, id) in ids.iter().enumerate() {
+        lib.save_detector_reports(id, vec![
+            (A.into(), a.clone()), (B.into(), b("stale_fixture", Some(55.0))),
+        ]).unwrap();
+        assert_eq!(lib.undetected_ids(&[A, B]).unwrap().len(), 2 - i);
+    }
+    let matches = |db: &Library, tag: &str, min, max| {
+        db.list(&Query {
+            metric_tag: Some(tag.into()), min_quality: min, max_quality: max,
+            limit: 10, ..Default::default()
+        }).unwrap().works.into_iter().map(|w| w.id).collect::<Vec<_>>()
+    };
+    assert_eq!(matches(&lib, "stale_fixture", Some(55), Some(55)).len(), 3);
+    // Switching to B alone requires no gap scan. Explicitly rescan B, keeping A.
+    assert!(lib.undetected_ids(&[B]).unwrap().is_empty());
+    for (id, score) in ids.iter().zip([Some(91.6), Some(0.0), None]) {
+        lib.save_detector_reports(id, vec![(B.into(), b("beta_fixture", score))]).unwrap();
+    }
+    let verify = |db: &Library| {
+        assert!(db.undetected_ids(&[A, B]).unwrap().is_empty());
+        assert_eq!(db.all_ids().unwrap().len(), 3);
+        for id in &ids {
+            let work = db.get(id).unwrap().work;
+            let reports = work.detectors.as_ref().unwrap().as_object().unwrap();
+            assert_eq!(reports.len(), 2);
+            assert_eq!(reports[A], a);
+            assert_eq!(reports[B]["tags"][0]["tag"], "beta_fixture");
+            assert_eq!(work.detector.as_ref().unwrap()["preset"], B);
+        }
+        assert!(matches(db, "stale_fixture", None, None).is_empty());
+        assert_eq!(matches(db, "alpha_fixture", Some(92), None), vec![ids[0].clone()]);
+        assert_eq!(matches(db, "beta_fixture", None, Some(0)), vec![ids[1].clone()]);
+        let query = Query { limit: 10, ..Default::default() };
+        let ordered = db.list_sorted(&query, SortOrder::Quality, None).unwrap();
+        let rows = ordered.works.into_iter().map(|w| (w.id, w.quality_score)).collect::<Vec<_>>();
+        assert_eq!(rows, vec![
+            (ids[0].clone(), Some(92)), (ids[1].clone(), Some(0)), (ids[2].clone(), None),
+        ]);
+        let semantic = db.semantic_search(
+            &Query { metric_tag: Some("beta_fixture".into()), ..query },
+            &[1.0, 0.0], false,
+        ).unwrap();
+        assert_eq!(semantic.works.len(), 3);
+    };
+    verify(&lib);
+    // Start from only the synthetic PNG/sidecar pairs. No SQLite file is copied or removed.
+    let rebuilt = Library::new(root.path().join("rebuilt/data"));
+    let mut copied = Vec::new();
+    {
+        let guard = lib.index().unwrap();
+        for id in &ids {
+            let image = lib.image_of(guard.as_ref().unwrap(), id).unwrap();
+            for source in [files::sidecar_of(&image), image] {
+                let rel = source.strip_prefix(lib.works()).unwrap();
+                assert!(rel.components().all(|p| matches!(p, std::path::Component::Normal(_))));
+                let dest = rebuilt.works().join(rel);
+                std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+                assert!(!dest.exists());
+                let original = std::fs::read(source).unwrap();
+                std::fs::write(&dest, &original).unwrap();
+                copied.push((dest, original));
+            }
+        }
+    }
+    verify(&rebuilt);
+    for (file, bytes) in copied {
+        assert!(std::fs::read(file).unwrap() == bytes, "rebuild changed fixture files");
+    }
 }

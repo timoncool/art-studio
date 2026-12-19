@@ -53,9 +53,9 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-type SimilarItem = { id: string; score: number };
+type SimilarItem = { id: string; score: number; detector_level?: number | null };
 
-function WorkSimilar({ id }: { id: string }) {
+function WorkSimilar({ id, blurMature }: { id: string; blurMature?: boolean }) {
   const { t, i18n } = useTranslation();
   const [items, setItems] = useState<SimilarItem[] | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -95,7 +95,7 @@ function WorkSimilar({ id }: { id: string }) {
       <span className="lx-label">{t("viewer.similar.title")}</span>
       <div className="lx-similar">
         {items.map((item, index) => (
-          <button key={item.id} type="button" className="lx-similar-item" title={t("viewer.similar.open")}
+          <button key={item.id} type="button" className="lx-similar-item" data-blurred={blurMature && (item.detector_level ?? 0) >= 2 || undefined} title={t("viewer.similar.open")}
             aria-label={`${t("viewer.similar.open")} · ${index + 1} · ${percent.format(item.score)}`}
             onClick={() => showInLibrary(item.id)}>
             <img src={art.thumbUrl(item.id, 192)} alt="" loading="lazy" />
@@ -190,6 +190,7 @@ function Facts({ rows, label, onModel }: { onModel?: () => void; rows: { key: st
 }
 
 export type DetailsProps = {
+  blurMature?: boolean;
   item: LightboxItem;
   compared?: LightboxItem;
   info: WorkState;
@@ -203,7 +204,7 @@ export type DetailsProps = {
   };
 };
 
-export default function Details({ item, compared, info, variant, actions, onClose, dockHandle }: DetailsProps) {
+export default function Details({ blurMature, item, compared, info, variant, actions, onClose, dockHandle }: DetailsProps) {
   const { t, i18n } = useTranslation();
   function navigateBy(patch: Parameters<typeof showMatchingWorks>[0]) {
     onClose?.();
@@ -347,7 +348,7 @@ export default function Details({ item, compared, info, variant, actions, onClos
       )}
       {info.work && <Facts onModel={modelLink(item, item.model ?? info.work.recipe.model)} label={t("viewer.applied.identity")} rows={applied.filter((row) => IDENTITY.includes(row.key)).map(named)} />}
       {info.work && <Facts label={t("viewer.applied.title")} rows={applied.filter((row) => !IDENTITY.includes(row.key)).map(named)} />}
-      {!item.remote && <WorkSimilar id={item.id} />}
+      {!item.remote && <WorkSimilar blurMature={blurMature} id={item.id} />}
       {parent && parent.work !== item.id && <WorkParent parent={parent} />}
       {info.work && <FileSettings key={item.id} id={item.id} />}
       {extra && <div className="lx-actions">{extra}</div>}

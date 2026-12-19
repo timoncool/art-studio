@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as wire from "../src/lib/art";
 import type { ArtJobEvent, QueueTask } from "../src/lib/art";
 import { useStore } from "../src/store";
+import { useCanvas } from "../src/components/canvas/canvasStore";
 import { useCreate } from "../src/components/create/createStore";
 import { shownOf } from "../src/components/create/taskViews";
 import LaunchWatch from "../src/components/create/LaunchWatch";
@@ -100,6 +101,61 @@ it("restores a changed job id after restart, follows the next unit and series, r
   act(() => root.render(null));
   await act(async () => root.render(<I18nextProvider i18n={app}><Creation /></I18nextProvider>));
   expect(current()?.jobId).toBe("c-live");
+});
+
+it("shows the same active job when the editor releases the canvas without another queue event", async () => {
+  const opening = useCanvas.getState().opening;
+  try {
+    useCanvas.setState({ opening: true });
+    await act(async () => root.render(<I18nextProvider i18n={app}><Creation /></I18nextProvider>));
+    expect(useCreate.getState().activeTask).toBeNull();
+    act(() => useCanvas.setState({ opening: false }));
+    expect(current()?.jobId).toBe("a-live");
+    expect(useCreate.getState()).toMatchObject(draft);
+  } finally {
+    act(() => useCanvas.setState({ opening }));
+  }
+});
+
+it.each([true, false])("a late live snapshot may replace the restored canvas only before editing (edited=%s)", async edited => {
+  const prior = useCanvas.getState();
+  try {
+    useCreate.setState({ restoredWork: "restored" });
+    useCanvas.setState({
+      active: "doc", opening: false, tabs: {
+        doc: { doc: { sourceWork: "restored" }, generation: edited ? 1 : 0 } as typeof prior.tabs[string],
+      },
+    });
+    await act(async () => root.render(<I18nextProvider i18n={app}><Creation /></I18nextProvider>));
+    expect(current()?.jobId).toBe(edited ? undefined : "a-live");
+    expect(useCanvas.getState().active).toBe(edited ? "doc" : null);
+  } finally {
+    act(() => root.render(null));
+    useCanvas.setState(prior, true);
+  }
+});
+
+it("ignores a jobless running placeholder before the current job", async () => {
+  const active = series("a");
+  active.units[0] = { ...active.units[0], job_id: "", status: "running", work: null };
+  useQueue.setState({ tasks: [active] });
+  await act(async () => root.render(<I18nextProvider i18n={app}><Creation /></I18nextProvider>));
+  expect(current()?.jobId).toBe("a-live");
+  expect(host.querySelector("button")).toBeNull();
+});
+
+it.each(["cancelled", "error"] as const)("preserves the previous image on %s until a fresh attempt on the same task", async status => {
+  const id = "held-" + status;
+  useCreate.getState().watchRunning(series(id));
+  useCreate.setState({ held: { task: id, work: id + "-saved", size: { width: 512, height: 512 } } });
+  listeners.get(id + "-live")!({ type: "cancelled" });
+  expect(useCreate.getState().held?.task).toBe(id);
+  listeners.get(id + "-next")!(status === "error" ? { type: "error", error: "failed" } : { type: "cancelled" });
+  expect(useCreate.getState().held?.task).toBe(id);
+  useQueue.setState({ tasks: [series(id, id + "-retry")] });
+  await act(async () => root.render(<I18nextProvider i18n={app}><Creation /></I18nextProvider>));
+  expect(current()?.jobId).toBe(id + "-retry");
+  expect(useCreate.getState().held).toBeNull();
 });
 
 it("keeps batch members and prevents a late frame request from rolling progress back", async () => {

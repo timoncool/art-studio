@@ -30,16 +30,34 @@ export function showOnCanvas(id: string) {
 /** Follow the accepted queue snapshot, not a submit/retry response. That also
  * covers startup, jobs created elsewhere and a new series behind this one. */
 export function useRunningCanvas() {
-  const job = useQueue(s => currentPicture(s)?.units.find(u => u.status === "running")?.job_id);
-  const submitting = useCreate(s => s.submitting);
+  const job = useQueue(s => currentPicture(s)?.units.find(u => u.status === "running" && u.job_id)?.job_id);
+  // A job may start while another surface owns the preview. Reconsider the
+  // same job when it closes, even if no later queue event ever arrives.
+  const blocked = useCreate(s => s.submitting || !!s.mode || !!s.viewing);
+  const restored = useCreate(s => s.restoredWork);
+  const editor = useCanvas(s => {
+    if (!s.active && !s.opening) return false;
+    if (!restored) return true;
+    if (s.opening) return s.openTarget?.work !== restored;
+    const tab = s.active ? s.tabs[s.active] : undefined;
+    return !tab || tab.doc?.sourceWork !== restored || tab.generation !== 0 || tab.busy ||
+      tab.painting || tab.transitioning || tab.saving || !!tab.pendingStroke || !!tab.selection;
+  });
+  const grid = useGrids(s => !!s.shown);
+  const browsing = useFeedSearch(s => !!s.viewing);
   useLayoutEffect(() => () => { useCreate.setState({ canvasPinned: false }); }, []);
   useLayoutEffect(() => {
-    if (!job || submitting) return;
+    if (!job || blocked || editor || grid || browsing) return;
     const state = useCreate.getState();
     const task = currentPicture(useQueue.getState());
-    if (!task || state.canvasPinned || state.mode || state.viewing || state.held?.task === task.id ||
-        useCanvas.getState().active || useCanvas.getState().opening || useGrids.getState().shown ||
+    const heldAttempt = state.held?.task === task?.id && state.tasks.some(t =>
+      t.id === task?.id && t.units.some(u => u.jobId === job));
+    if (!task || state.canvasPinned || state.mode || state.viewing || heldAttempt ||
+        useGrids.getState().shown ||
         useFeedSearch.getState().viewing) return;
-    state.watchRunning(task);
-  }, [job, submitting]);
+    if (state.watchRunning(task) && state.restoredWork) {
+      const canvas = useCanvas.getState();
+      if (canvas.active || canvas.opening) canvas.deactivate();
+    }
+  }, [job, blocked, editor, grid, browsing]);
 }

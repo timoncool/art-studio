@@ -16,7 +16,7 @@ import {
 import RegionTools from "../src/components/canvas/region/RegionTools";
 import {
   band, boxBetween, DEFAULT_AREA, defaultOperation, deferDiscard, DISCARD_MS, exactInsertion, frameBounds,
-  captureRegionSource, initialState, insertResult, moveFrameEdge, operationReason, prepareRun, regionMethod, registeredMask, rememberRun, smartPrompt, stageJob, useRegion, visionRequests, hoverRequests, maskAlpha, maskCoverage, summarizeMask,
+  captureRegionSource, initialState, insertResult, moveFrameEdge, operationReason, prepareRun, regionMethod, registeredMask, regionBarPosition, rememberRun, smartPrompt, stageJob, useRegion, visionRequests, hoverRequests, maskAlpha, maskCoverage, summarizeMask,
   type Staged,
 } from "../src/components/canvas/region/regionState";
 
@@ -604,6 +604,45 @@ describe("canvas region request", () => {
     expect(useRegion.getState().documents.one.draft.area).toEqual(useRegion.getState().documents.two.draft.area);
   });
 
+  it.each([false, true])("sends composer priority first=%s for edits and extensions", async (first) => {
+    drawing();
+    const fetch = serve();
+    const edit = await prepareRun(host(), "edit", options, DEFAULT_AREA, null, false, signal());
+    await regionApi.launch({ ...edit, first }, signal());
+    const frame = frameBounds(size, { left: 2, right: 1, top: 0, bottom: 2 });
+    const extend = await prepareRun(host(), "extend", options, DEFAULT_AREA, frame, false, signal());
+    await regionApi.launch({ ...extend, first }, signal());
+    const body = (path: string) => JSON.parse(fetch.mock.calls.find(([url]) => url.endsWith(path))![1]!.body as string);
+    expect(body("/region/edit").first).toBe(first);
+    expect(body("/tasks").first).toBe(first ? true : undefined);
+  });
+
+  it("rejects malformed edit tickets before confirming an untracked submission", async () => {
+    drawing();
+    const fetch = serve();
+    const edit = await prepareRun(host(), "edit", options, DEFAULT_AREA, null, false, signal());
+    for (const answer of [{}, { job_id: " " }, { job_id: 123 }]) {
+      fetch.mockResolvedValueOnce(Response.json({ id: "mask-id", ...size }))
+        .mockResolvedValueOnce(Response.json(answer, { status: 202 }));
+      await expect(regionApi.launch(edit, signal())).rejects.toMatchObject({ code: "result_invalid" });
+    }
+  });
+
+  it("rejects malformed extension tasks even without a source head", async () => {
+    drawing();
+    const fetch = serve();
+    const frame = frameBounds(size, { left: 2, right: 1, top: 0, bottom: 2 });
+    const extend = await prepareRun(host(), "extend", options, DEFAULT_AREA, frame, false, signal());
+    for (const answer of [
+      { id: "", units: [{ job_id: "job" }] }, { id: "task" }, { id: "task", units: [] },
+      { id: "task", units: [null] }, { id: "task", units: [{ job_id: " " }] },
+      { id: "task", units: [{ job_id: "job" }, { job_id: "job" }] },
+    ]) {
+      fetch.mockResolvedValueOnce(Response.json(answer));
+      await expect(regionApi.launch(extend, signal())).rejects.toMatchObject({ code: "result_invalid" });
+    }
+  });
+
   it("uploads an opaque grayscale selection and sends the exact edit body", async () => {
     drawing();
     const fetch = serve();
@@ -809,6 +848,18 @@ describe("Smart Select", () => {
     try {
       await act(async () => { root.render(createElement(RegionTools, { host: base, slots })); });
       const words = slots.options.querySelector("input")!;
+      const hint = document.getElementById(words.getAttribute("aria-describedby")!);
+      expect(hint?.textContent).toContain(i18n.t("canvasRegion.findHint"));
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(words, "я".repeat(257));
+        words.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(words.getAttribute("aria-invalid")).toBe("true");
+      expect(hint?.textContent).toContain(i18n.t("canvasRegion.findTooLong"));
+      await act(async () => {
+        slots.options.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      expect(text).not.toHaveBeenCalled();
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(words, "boat");
         words.dispatchEvent(new Event("input", { bubbles: true }));
@@ -829,13 +880,28 @@ describe("Smart Select", () => {
       const withSelection = { ...base, tool: "rect", selection: { mask, bounds, areas: 1 } };
       await act(async () => { root.render(createElement(RegionTools, { host: withSelection, slots })); });
       const tab = () => new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
-      const results = slots.results.querySelector("button")!;
+      // A bare selection must not cover the prompt with an empty result toolbar.
+      expect(slots.results.childElementCount).toBe(0);
+      const results = slots.properties.querySelector<HTMLButtonElement>(".region-open-review")!;
+      expect(results.textContent).toBe(i18n.t("canvasRegion.review"));
       results.focus();
       expect(results.dispatchEvent(tab())).toBe(true);
       expect(document.activeElement).toBe(results);
       base.viewport.focus();
       expect(base.viewport.dispatchEvent(tab())).toBe(false);
       expect(document.activeElement).toBe(slots.viewport.querySelector(".region-words"));
+
+      slots.results.classList.add("cv-results-docked");
+      await act(async () => { root.render(createElement(RegionTools, { host: { ...withSelection }, slots })); });
+      const dockButton = (node: HTMLElement) => node.querySelector<HTMLButtonElement>("[data-region-dock]")!;
+      expect(slots.results.querySelector(".region-words")).not.toBeNull();
+      expect(slots.viewport.querySelector(".region-words")).toBeNull();
+      await act(async () => { dockButton(slots.results).click(); });
+      expect(document.activeElement).toBe(dockButton(slots.viewport));
+      expect(slots.results.childElementCount).toBe(0);
+      await act(async () => { dockButton(slots.viewport).click(); });
+      expect(document.activeElement).toBe(dockButton(slots.results));
+      expect(slots.results.querySelector(".region-words")).not.toBeNull();
     } finally {
       await act(async () => { root.unmount(); });
       mount.remove();
@@ -862,6 +928,16 @@ describe("Smart Select", () => {
         areas, bounds: { x, y, width: Math.max(...xs) - x + 1, height: Math.max(...ys) - y + 1 },
       } : null);
     }
+  });
+
+  it("clamps the stored region bar offset so one arrow step moves it off the edge", () => {
+    const view = { width: 375, height: 600 };
+    const bar = { width: 300, height: 120 };
+    const edge = regionBarPosition(view, bar, { x: 9999, y: -9999 });
+    expect(edge).toMatchObject({ left: 75, top: 0 });
+    expect(regionBarPosition(view, bar, { x: edge.offset.x - 12, y: edge.offset.y + 12 }))
+      .toMatchObject({ left: 63, top: 12 });
+    expect(regionBarPosition(bar, view, edge.offset)).toEqual({ left: 0, top: 0, offset: { x: 0, y: 0 } });
   });
 
   it("keeps at most one hover in flight, one pending, and suppresses superseded results", async () => {
@@ -1036,9 +1112,12 @@ describe("Smart Select", () => {
       expect(viewport.querySelectorAll(".region-instance")).toHaveLength(2);
       expect(primary().disabled).toBe(false);
 
+      const modeButtons = () => mount.querySelectorAll<HTMLButtonElement>(".region-smart-modes button");
+      await act(async () => modeButtons()[2].click());
+      expect(modeButtons()[2].getAttribute("aria-pressed")).toBe("true");
       let finish!: (answer: VisionResult) => void;
       select.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-      await act(async () => { clickCanvas(2, true); attemptRun(); });
+      await act(async () => { clickCanvas(2); attemptRun(); });
       expect(select.mock.lastCall?.[0].points).toEqual([
         { x: 0, y: 0, label: "positive" }, { x: 2, y: 0, label: "negative" },
       ]);
@@ -1054,6 +1133,8 @@ describe("Smart Select", () => {
       expect(fetch.mock.calls.filter(([, request]) => request?.method === "POST")).toEqual([]);
 
       await act(async () => clickCanvas(0));
+      expect(modeButtons()[0].getAttribute("aria-pressed")).toBe("true");
+      expect(modeButtons()[2].getAttribute("aria-pressed")).toBe("false");
       select.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
       await act(async () => clickCanvas(2));
       const oldRequest = select.mock.lastCall![1];

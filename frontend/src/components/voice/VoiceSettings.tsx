@@ -14,6 +14,7 @@ export default function VoiceSettings() {
   const error = useVoiceStore((s) => s.error);
   const refresh = useVoiceStore((s) => s.refresh);
   const clearError = useVoiceStore((s) => s.clearError);
+  const transcribing = useVoiceStore((s) => s.transcribing);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const selectId = useId();
@@ -50,9 +51,11 @@ export default function VoiceSettings() {
   }
 
   const current = selectedPack(status);
+  const ready = current?.installed && status.vad_installed;
   const download = status.download;
   const installed = installedPacks(status);
-  const locked = busy || status.installing || status.recording;
+  const inUse = status.installing || status.recording || transcribing;
+  const locked = busy || inUse;
 
   return (
     <div className="max-w-2xl space-y-4">
@@ -65,13 +68,18 @@ export default function VoiceSettings() {
           <select
             id={selectId}
             value={status.selected_pack}
-            disabled={locked}
-            onChange={(e) => void run(() => voiceApi.select(e.target.value))}
+            disabled={inUse}
+            aria-disabled={busy || undefined}
+            onChange={(e) => {
+              if (locked) return;
+              const next = e.currentTarget.value;
+              void run(() => voiceApi.select(next));
+            }}
             className="min-w-0 max-w-full basis-48 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] focus:border-[var(--color-accent)] focus:outline-none disabled:opacity-50"
           >
             {status.packs.map((pack) => (
-              <option key={pack.id} value={pack.id}>
-                {packLabel(pack.id)} · {fmtBytes(pack.download_bytes)}{pack.installed ? ` · ${t("voice.installed")}` : ""}
+              <option key={pack.id} value={pack.id} disabled={busy && pack.id !== status.selected_pack}>
+                {packLabel(pack.id)} · {fmtBytes(pack.installed ? pack.installed_bytes : pack.download_bytes)}{pack.installed && status.vad_installed ? ` · ${t("voice.installed")}` : ""}
               </option>
             ))}
           </select>
@@ -79,24 +87,24 @@ export default function VoiceSettings() {
 
         {current && (
           <div className="flex items-start gap-2.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-2">
-            <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${current.installed ? "bg-[var(--color-accent)]" : "bg-[var(--color-muted)]"}`} />
+            <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${ready ? "bg-[var(--color-accent)]" : "bg-[var(--color-muted)]"}`} />
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="text-[12px] font-medium">{packLabel(current.id)} <span className="mono text-[10px] text-[var(--color-muted)]">({current.id})</span></div>
               <div className="mono text-[10px] text-[var(--color-muted)] break-words">
-                {current.installed && status.vad_installed
+                {ready
                   ? t("voice.settings.installedStatus", { size: fmtBytes(current.installed_bytes), path: current.file })
-                  : t("voice.settings.missingStatus", { size: fmtBytes(current.download_bytes) })}
+                  : t("voice.settings.missingStatus", { size: fmtBytes(status.download_bytes) })}
               </div>
               {status.free_bytes != null && (
                 <div className="mono text-[10px] text-[var(--color-muted)]">{t("voice.settings.freeSpace", { free: fmtBytes(status.free_bytes) })}</div>
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              {current.installed && status.vad_installed ? (
+              {ready ? (
                 <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-good)]">
                   <Check size={12} aria-hidden="true" />{t("voice.installed")}
                 </span>
-              ) : (
+              ) : download?.pack === current.id ? null : (
                 <button type="button" disabled={locked} onClick={() => void run(() => voiceApi.install(current.id))}
                   className="inline-flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2.5 py-1 text-[12px] text-[var(--color-accent-2)] hover:border-[var(--color-accent)] disabled:opacity-40">
                   <Download size={12} aria-hidden="true" />{t("voice.settings.install")}
@@ -109,7 +117,7 @@ export default function VoiceSettings() {
         {download && (
           <VoiceDownloadProgress
             download={download}
-            busy={busy}
+            busy={busy || status.recording || transcribing}
             onPause={() => void run(() => voiceApi.pause())}
             onResume={() => void run(() => voiceApi.install(download.pack))}
           />
@@ -150,6 +158,7 @@ export default function VoiceSettings() {
       {removing && (
         <ConfirmDialog
           danger
+          disabled={locked}
           title={t("voice.settings.removeTitle", { pack: packLabel(removing) })}
           message={t("voice.settings.removeBody")}
           confirmLabel={t("voice.settings.remove")}

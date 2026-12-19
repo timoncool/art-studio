@@ -1,12 +1,13 @@
 import { useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Brush, Eraser, Lasso, Move, PaintBucket, Palette, Scissors, SquareDashed, Type } from "lucide-react";
+import { Brush, Copy, Eraser, Lasso, Move, PaintBucket, Palette, Scissors, SquareDashed, Type } from "lucide-react";
 import {
   Canvas, FabricImage, IText, PencilBrush, Polygon, Rect,
   type FabricObject, type ModifiedEvent, type TPointerEventInfo,
 } from "fabric";
 import { SelectionCorners } from "./SelectionCorners";
+import { DEFAULT_TEXT, type StoredText } from "../adjust/adjustState";
 import { recolourPng } from "./recolour";
 import { ArtError } from "../../../lib/art";
 import { canvasError } from "../canvasApi";
@@ -304,7 +305,15 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
       if (!area) { canvas.remove(object); canvas.requestRenderAll(); return; }
       const png = await encodePng(renderArea(canvas, object, area));
       if (canvasRef.current !== canvas) return;
-      await hostAtCommit.addLayer({ ...draft, png, x: area.x, y: area.y });
+      // The raster is the shared canvas preview; TextLayers also needs the editable recipe after reload.
+      const text: StoredText | null = object instanceof IText ? {
+        text: object.text,
+        boxWidth: Math.max(1, Math.ceil(object.width)),
+        anchorOffset: { x: Math.round(object.left) - area.x, y: Math.round(object.top) - area.y },
+        style: { ...DEFAULT_TEXT, family: object.fontFamily, size: object.fontSize, lineSpacing: object.lineHeight,
+          colour: typeof object.fill === "string" ? object.fill : DEFAULT_TEXT.colour },
+      } : null;
+      await hostAtCommit.addLayer({ ...draft, png, x: area.x, y: area.y, ...(text ? { meta: { text } } : {}) });
       if (canvasRef.current !== canvas) return;
       await refreshBackground();
       canvas.remove(object);
@@ -379,7 +388,7 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     }
   }
 
-  async function runCutout(mode: "cut" | "fill", live: CanvasTab, destination?: CanvasBounds) {
+  async function runCutout(mode: "cut" | "fill" | "copy", live: CanvasTab, destination?: CanvasBounds) {
     if (busyRef.current || live.selection !== latest.current.tab.selection || live.generation !== latest.current.tab.generation) return;
     const selection = live.selection;
     if (!selection) { report(live.key, canvasError("canvas_mask_bounds")); return; }
@@ -394,7 +403,7 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
       const fill = mode === "fill";
       const [originalPng, backing] = await Promise.all([
         cutoutPng(composite, selection.mask, bounds, live.doc),
-        cutoutBacking(selection.mask, bounds, live.doc, fill ? live.settings.background : null),
+        mode === "copy" ? null : cutoutBacking(selection.mask, bounds, live.doc, fill ? live.settings.background : null),
       ]);
       if (canvasRef.current !== canvas || latest.current.tab.selection !== selection) return;
       const target = destination ?? bounds;
@@ -434,6 +443,33 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     }
   }
 
+  function beginText(canvas: Canvas, left: number, top: number) {
+    const { tab: live, viewport: area } = latest.current;
+    if (live.busy || live.transitioning || !inBounds({ x: 0, y: 0, width: live.doc.width, height: live.doc.height }, { x: left, y: top })) return;
+    const text = new IText("", {
+      left, top, originX: "left", originY: "top",
+      fontFamily: DEFAULT_TEXT.family, lineHeight: DEFAULT_TEXT.lineSpacing,
+      fontSize: Math.min(512, Math.max(12, Math.round(live.doc.height / 16))), fill: live.settings.foreground,
+    });
+    textObjects.current.add(text);
+    canvas.add(text);
+    canvas.setActiveObject(text);
+    text.enterEditing();
+    const input = text.hiddenTextarea;
+    input?.setAttribute("aria-label", t("canvas.tool.text"));
+    input?.setAttribute("aria-description", t("canvas.tool.textKeys"));
+    input?.addEventListener("keydown", event => {
+      if (event.isComposing || !text.isEditing || event.defaultPrevented) return;
+      if (event.key !== "Escape" && event.key !== "Tab" &&
+          !(event.key === "Enter" && (event.ctrlKey || event.metaKey))) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      text.exitEditing();
+      if (canvas === canvasRef.current && area.isConnected) area.focus({ preventScroll: true });
+    }, true);
+    canvas.requestRenderAll();
+  }
+
   function bindEvents(canvas: Canvas) {
     canvas.on("path:created", ({ path }) => {
       if (latest.current.tab.tool === "heal") {
@@ -461,16 +497,7 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
         dragRef.current = { kind: "lasso", points: [{ x: opt.scenePoint.x, y: opt.scenePoint.y }], shape: null };
       } else if (tool === "text") {
         if (opt.target instanceof IText) return;
-        const doc = latest.current.tab.doc;
-        const text = new IText("", {
-          left: opt.scenePoint.x, top: opt.scenePoint.y, originX: "left", originY: "top",
-          fontSize: Math.max(12, Math.round(doc.height / 16)), fill: latest.current.tab.settings.foreground,
-        });
-        textObjects.current.add(text);
-        canvas.add(text);
-        canvas.setActiveObject(text);
-        text.enterEditing();
-        canvas.requestRenderAll();
+        beginText(canvas, opt.scenePoint.x, opt.scenePoint.y);
       }
     });
 
@@ -608,14 +635,29 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
       fittedRef.current = false;
       applyView();
     };
+    const keyboardText = (event: KeyboardEvent) => {
+      if (event.target !== viewport || event.key !== "Enter" || event.defaultPrevented || event.isComposing ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
+      const canvas = canvasRef.current;
+      const live = latest.current.tab;
+      if (!canvas || live.tool !== "text" || live.busy || live.transitioning) return;
+      const view = viewRef.current;
+      const at = toDocument(view, { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 }, { left: 0, top: 0 });
+      event.preventDefault();
+      event.stopPropagation();
+      beginText(canvas, Math.floor(Math.min(live.doc.width - 1, Math.max(0, at.x))),
+        Math.floor(Math.min(live.doc.height - 1, Math.max(0, at.y))));
+    };
     setup();
     const observer = new ResizeObserver(resize);
     observer.observe(viewport);
     window.addEventListener("resize", resize);
+    viewport.addEventListener("keydown", keyboardText);
     viewport.addEventListener("wheel", wheel, { passive: false });
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", resize);
+      viewport.removeEventListener("keydown", keyboardText);
       viewport.removeEventListener("wheel", wheel);
       dispose();
     };
@@ -681,7 +723,10 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
     <div className="canvas-manual-rail cv-fabric-rail" data-key-area="canvas" role="group" aria-label={t("canvas.tool.label")}>
       {TOOLS.map(({ id, Icon }) => (
         <button key={id} type="button" aria-label={t(`canvas.tool.${id}`)} title={t(`canvas.tool.${id}`)}
-          aria-pressed={tab.tool === id} onClick={() => host.setTool(id)}>
+          aria-pressed={tab.tool === id} onClick={event => {
+            host.setTool(id);
+            if (id === "text" && event.detail === 0) viewport.focus({ preventScroll: true });
+          }}>
           <Icon size={17} aria-hidden />
         </button>
       ))}
@@ -742,10 +787,13 @@ export default function FabricSurface({ tab, viewport, inspector, slots, host, o
           <Palette size={14} aria-hidden />{t("canvas.cutout.recolour")}
         </button>
       </div>
-      <button type="button" className="cr-chip cr-small" disabled={tab.busy} onClick={() => enqueueCommit(() => runCutout("cut", tab))}>
+      <button type="button" className="cr-chip cr-small" disabled={tab.busy || !!tab.previews.size} onClick={() => enqueueCommit(() => runCutout("copy", tab))}>
+        <Copy size={14} aria-hidden />{t("canvas.cutout.copy")}
+      </button>
+      <button type="button" className="cr-chip cr-small" disabled={tab.busy || !!tab.previews.size} onClick={() => enqueueCommit(() => runCutout("cut", tab))}>
         <Scissors size={14} aria-hidden />{t("canvas.cutout.action")}
       </button>
-      <button type="button" className="cr-chip cr-small" disabled={tab.busy} onClick={() => enqueueCommit(() => runCutout("fill", tab))}>
+      <button type="button" className="cr-chip cr-small" disabled={tab.busy || !!tab.previews.size} onClick={() => enqueueCommit(() => runCutout("fill", tab))}>
         <PaintBucket size={14} aria-hidden />{t("canvas.cutout.fillAction")}
       </button>
       </>}

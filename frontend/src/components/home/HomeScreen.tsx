@@ -15,6 +15,8 @@ import { ProblemList, RouteLine } from "../create/LaunchButton";
 import PromptBlock from "../create/prompt/PromptBlock";
 import ReferencesHost, { ReferenceButton } from "../create/sections/references/Host";
 import VoiceMicButton from "../create/VoiceMicButton";
+import { useVoiceStore } from "../../lib/voiceApi";
+import { sceneEdit } from "../create/prompt/sceneEdit";
 import { useLaunch } from "../create/useLaunch";
 import { usePlanAsk } from "../create/usePlanAsk";
 import { continueCards, modeKicker, ringOf } from "../projects/projectsLogic";
@@ -182,7 +184,16 @@ function HomeStart() {
           } }} />
           <div className="cr-row">
             <ReferenceButton />
-            <VoiceMicButton onText={(spoken) => set({ prompt: prompt.trim() ? `${prompt.trim()} ${spoken}` : spoken })} />
+            <VoiceMicButton onText={(spoken) => {
+              const current = useCreate.getState();
+              if (current.mode) return;
+              const scene = sceneEdit(current.prompt);
+              if (scene.invalidDocument) {
+                useVoiceStore.getState().setError({ code: "", detail: t("assistant.checkScene") });
+                return;
+              }
+              current.set({ prompt: scene.append(spoken) });
+            }} />
             <span className="cr-grow" />
             <span className="cr-send-anchor inline-flex">
             <button ref={launchButton} type="button" className={`cr-main${launch.stops.length ? " off" : ""}`} disabled={starting || submitting} aria-busy={starting || submitting} aria-label={launch.name}

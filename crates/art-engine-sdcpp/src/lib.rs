@@ -124,6 +124,7 @@ struct Model {
 struct ActiveContext {
     library: Arc<Library>,
     context: ContextPointer,
+    lost: bool,
     diffusion_report: Option<&'static str>,
     preview_mode: &'static str,
     has_vae: bool,
@@ -421,6 +422,7 @@ struct Telling<'a> {
     steps: u32,
     fraction: f32,
     stage: Stage,
+    decoding_tiles: bool,
     sampling_since: Option<Instant>,
     sampling_until: Option<Instant>,
     /// The sampling passes of the run (two with a second pass) and the engine's number of the first one seen.
@@ -428,7 +430,34 @@ struct Telling<'a> {
     first_pass: Option<c_int>,
 }
 
+// Native "tiling" is also sent for encoding and upscaling. Only a decoder
+// may spend this portion of the bar; the last percent is for returning pixels.
+fn decode_fraction(stage: Stage, completed: i64, total: i64) -> Option<f32> {
+    if stage != Stage::Decoding || total <= 0 || !(0..=total).contains(&completed) {
+        return None;
+    }
+    Some(0.94 + 0.05 * (completed as f32 / total as f32))
+}
+
 impl Telling<'_> {
+    // Display stage is monotonic, native stage isn't. Loading tensors inside
+    // a decode does not start a different operation; encoding another image does.
+    fn native_stage(&mut self, stage: &str) {
+        if !matches!(stage, "loading" | "preparing" | "tiling") {
+            self.decoding_tiles = stage == "vae_decode";
+        }
+    }
+
+    fn tiles(&mut self, completed: i64, total: i64) {
+        if !self.decoding_tiles { return; }
+        if let Some(fraction) = decode_fraction(self.stage, completed, total) {
+            if total > 1 {
+                tracing::info!(target: "sdcpp", "ART_VAE_TILE completed={completed} total={total}");
+            }
+            self.tell(Stage::Decoding, self.steps, self.steps, fraction);
+        }
+    }
+
     fn abandoned(&mut self) -> bool {
         let stop = self.library.api.sd_cancel_generation;
         self.abort.as_mut().is_some_and(|abort| abort.check(|ctx| unsafe {
@@ -453,6 +482,7 @@ extern "C" fn on_progress_v2(event: *const ProgressEventV2, data: *mut c_void) {
         if telling.abandoned() { return; }
         let event = unsafe { &*event };
         let stage = unsafe { library::text(event.stage) };
+        telling.native_stage(&stage);
         let steps = telling.steps;
         match stage.as_str() {
             "sampling" => {
@@ -485,6 +515,7 @@ extern "C" fn on_progress_v2(event: *const ProgressEventV2, data: *mut c_void) {
                 telling.tell(Stage::Sampling, done, total, 0.05 + 0.87 * share);
             }
             "vae_decode" => telling.tell(Stage::Decoding, steps, steps, 0.94),
+            "tiling" => telling.tiles(event.completed, event.total),
             "upscaling" if telling.passes > 1 => {}
             "upscaling" => telling.tell(Stage::Upscaling, steps, steps, 0.97),
             _ => telling.tell(Stage::Encoding, 0, steps, 0.03),
@@ -501,6 +532,7 @@ extern "C" fn on_progress(event: *const ProgressEvent, data: *mut c_void) {
         if telling.abandoned() { return; }
         let event = unsafe { &*event };
         let stage = unsafe { library::text(event.stage) };
+        telling.native_stage(&stage);
         let steps = telling.steps;
         match stage.as_str() {
             "sampling" => {
@@ -515,6 +547,7 @@ extern "C" fn on_progress(event: *const ProgressEvent, data: *mut c_void) {
                 telling.tell(Stage::Sampling, done, total, 0.05 + 0.87 * share);
             }
             "vae_decode" => telling.tell(Stage::Decoding, steps, steps, 0.94),
+            "tiling" => telling.tiles(event.completed, event.total),
             // The enlarging of the latent between the two passes of a second pass is part of the sampling.
             "upscaling" if telling.passes > 1 => {}
             "upscaling" => telling.tell(Stage::Upscaling, steps, steps, 0.97),
@@ -578,7 +611,7 @@ impl SdcppEngine {
     fn load_context(&self, set: &ModelSet, budget: &MemoryBudget, cap: Option<u64>) -> Result<(), EngineError> {
         let known = self.known(&set.family)?;
         let mut model = locked(&self.model);
-        if let Some(active) = model.as_ref().filter(|model| &model.set == set && model.cap == cap && model.active.is_some()) {
+        if let Some(active) = model.as_ref().filter(|model| &model.set == set && model.cap == cap && model.active.as_ref().is_some_and(|(_, ctx)| !ctx.lost)) {
             self.check_recipe_release(&set.family, &active.library.commit())?;
             return Ok(());
         }
@@ -651,6 +684,7 @@ impl SdcppEngine {
         Ok(ActiveContext {
             library: library.clone(),
             context: ContextPointer(context),
+            lost: false,
             diffusion_report: None,
             has_vae: files.contains_key("vae"),
             preview_mode: if tiny_decoder { "tae" } else { "proj" },
@@ -808,13 +842,14 @@ impl SdcppEngine {
             return Err(EngineError::MissingFile { path: model.display().to_string() });
         }
         let path = std::ffi::CString::new(model.to_string_lossy().into_owned()).map_err(|_| bad("upscale.model", "a zero byte in the path"))?;
+        let register_progress = library.upscale_progress()?;
         let scale = unsafe { (library.api.sd_upscaler_probe_scale)(path.as_ptr()) };
         if scale < 2 {
             return Err(bad("upscale.model", "not an upscaler the engine can build: only ESRGAN (RRDBNet) and MoSR files are"));
         }
         let scale = scale as u32;
         let steps = upscale_passes(source.image.width, source.image.height, scale, asked.factor)?;
-        let mut telling = Telling { abort: None, batch_size: 1, noisy_preview: false, preview_missing: 0, library, sink, steps, fraction: 0.0, stage: Stage::Loading, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
+        let mut telling = Telling { abort: None, batch_size: 1, noisy_preview: false, preview_missing: 0, library, sink, steps, fraction: 0.0, stage: Stage::Loading, decoding_tiles: false, sampling_since: None, sampling_until: None, passes: 1, first_pass: None };
         telling.tell(Stage::Loading, 0, steps, 0.0);
         let started = Instant::now();
         let load = Options::upscaler_load(library)?;
@@ -831,7 +866,7 @@ impl SdcppEngine {
             console_progress: false,
             preview: PreviewOptions { mode: std::ptr::null(), interval: 0, denoised: false, noisy: false },
         };
-        let status = unsafe { (library.api.sd_upscaler_set_progress_callback)(upscaler, Some(on_upscale_progress), std::ptr::null_mut(), &quiet) };
+        let status = unsafe { register_progress(upscaler, Some(on_upscale_progress), std::ptr::null_mut(), &quiet) };
         if status != library::STATUS_OK {
             return Err(EngineError::Backend { code: "upscale_failed".into(), detail: library.last_error() });
         }
@@ -1034,7 +1069,7 @@ impl Engine for SdcppEngine {
         }
         let mut held = locked(&self.model);
         let model = held.as_mut().ok_or(EngineError::NotLoaded)?;
-        if model.set.family != known.family.id {
+        if model.set.family != known.family.id || model.active.as_ref().is_some_and(|(_, ctx)| ctx.lost) {
             return Err(EngineError::NotLoaded);
         }
         if cancel.abandoned() {
@@ -1195,6 +1230,7 @@ impl Engine for SdcppEngine {
             steps: request.steps,
             fraction: 0.0,
             stage: Stage::Loading,
+            decoding_tiles: false,
             sampling_since: None,
             sampling_until: None,
             passes: if hires.is_some() { 2 } else { 1 },
@@ -1265,6 +1301,14 @@ impl Engine for SdcppEngine {
         let result = OwnedResult(outcome, library.api.sd_result_free);
         if status != library::STATUS_OK || outcome.is_null() {
             let detail = library.last_error();
+            // The parent retires the worker even when cancellation raced a lost device.
+            if extras::device_lost(&detail) {
+                // Never reuse it in-process. Defer potentially blocking sd_ctx_free to
+                // an explicit unload/reload, or process teardown for isolated runs.
+                active.lost = true;
+                *locked(&self.loaded) = None;
+                return Err(EngineError::Backend { code: "device_lost".into(), detail });
+            }
             // Diffusion support is checked lazily, not by sd_ctx_create.
             // Unregister the callbacks and cancel hook before freeing their context.
             if mode != Attention::Auto && status != library::STATUS_CANCELLED {
@@ -1279,8 +1323,6 @@ impl Engine for SdcppEngine {
                 EngineError::Cancelled
             } else if status == library::STATUS_OUT_OF_MEMORY {
                 EngineError::OutOfMemory { needed_bytes: 0, budget_bytes: 0 }
-            } else if extras::device_lost(&detail) {
-                EngineError::Backend { code: "device_lost".into(), detail }
             } else if mode != Attention::Auto && detail.to_ascii_lowercase().contains("attention") {
                 bad(attention::KEY, detail)
             } else if batch_size > 1 && status == library::STATUS_UNSUPPORTED {
@@ -1445,6 +1487,18 @@ mod tests {
         assert_eq!(engine.recorded_build(version, None), None);
     }
 
+
+    #[test]
+    fn vae_tiles_advance_only_decode_and_never_report_a_finished_picture() {
+        for stage in [Stage::Encoding, Stage::Sampling, Stage::Upscaling] {
+            assert_eq!(decode_fraction(stage, 1, 2), None);
+        }
+        let tile = |n| decode_fraction(Stage::Decoding, n, 4).unwrap();
+        assert_eq!(tile(0), 0.94);
+        assert!(tile(0) < tile(1) && tile(1) < tile(4) && tile(4) < 1.);
+        assert_eq!(decode_fraction(Stage::Decoding, 0, 0), None);
+        assert_eq!(decode_fraction(Stage::Decoding, 5, 4), None);
+    }
 
     #[test]
     fn auto_cadence_limits_expensive_decodes_and_respects_explicit_settings() {

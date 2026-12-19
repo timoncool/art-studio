@@ -2,7 +2,7 @@ import { modelLabel } from "./modelLabel";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import QuickSettings from "./form/QuickSettings";
-import { Loader2, Sparkles, WandSparkles, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Sparkles, WandSparkles, X } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { assistantApi, useAssistantStore } from "../../lib/assistant";
 import { Tip } from "../Hint";
@@ -19,11 +19,13 @@ import { takePromptFocus } from "./promptFocus";
 import { heard, isPaletteOpen } from "../../lib/keyStore";
 import { modalOpen } from "../../lib/modal";
 import PromptBlock from "./prompt/PromptBlock";
+import { sceneEdit } from "./prompt/sceneEdit";
 import ReferencesHost, { ReferenceButton } from "./sections/references/Host";
 import VoiceMicButton from "./VoiceMicButton";
 import UpscalePopover from "../upscale/UpscalePopover";
-import { currentProjectId } from "../projects/current";
+import { currentProjectId, currentProjectVersion } from "../projects/current";
 import { shownOf } from "./taskViews";
+import "./canvasComposer.css";
 
 const PLACEHOLDER_KEYS = {
   upscale: "create.placeholderUpscale", extend: "create.placeholderExtend", vary: "create.launch.placeholderVary", refine: "create.launch.placeholderRefine",
@@ -123,7 +125,9 @@ function ResultUpscale(props: ResultUpscaleProps) {
   );
 }
 
-export default function Composer({ model, task, busy }: { model: ModelCard | undefined; task: TaskView | null; busy: boolean; busyPct?: number | null }) {
+export default function Composer({ model, task, busy, canvasEditing }: {
+  model: ModelCard | undefined; task: TaskView | null; busy: boolean; busyPct?: number | null; canvasEditing?: boolean;
+}) {
   const { t } = useTranslation();
   const prompt = useCreate((s) => s.prompt);
   const modePrompt = useCreate((s) => s.modePrompt);
@@ -142,9 +146,16 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
   const launchRow = useRef<HTMLDivElement>(null);
   const [shaking, setShaking] = useState(false);
   const [improving, setImproving] = useState(false);
+  const editRevision = useRef(0);
+  useLayoutEffect(() => () => { editRevision.current++; }, [prompt, modePrompt, mode, model?.id]);
   const [neuralizing, setNeuralizing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const promptId = useId();
+  const optionsId = useId();
+  const compactEditor = canvasEditing && !mode;
+  const toggleLabel = t(expanded ? "canvas.neuralize.collapsePrompt" : "canvas.neuralize.expandPrompt");
   const sending = useCreate((s) => s.submitting || s.preparingCanvas);
-  const canvasKey = useCanvas((s) => (s.active && s.tabs[s.active] ? s.active : null));
+  const canvasKey = useCanvas((s) => ((canvasEditing !== false || neuralizing) && s.active && s.tabs[s.active] ? s.active : null));
   const editingCanvas = useCanvas((s) => !!s.active && !!s.tabs[s.active]?.busy);
   const [improveError, setImproveError] = useState<string | null>(null);
   const upscaleButton = useRef<HTMLButtonElement>(null);
@@ -176,7 +187,7 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
     // PromptBlock has restored the selection before focus reveals its caret row.
     box.current?.focus({ preventScroll: true });
   }, [mode]);
-  const launch = useLaunch({ model, task, busy, canvas: true, focusPrompt: () => {
+  const launch = useLaunch({ model, task, busy, canvas: canvasEditing !== false || !!mode || !!upscaleRestore, focusPrompt: () => {
     const field = box.current;
     if (!field) return;
     field.focus({ preventScroll: true });
@@ -267,22 +278,48 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
   }
   const activePrompt = mode ? modePrompt : prompt;
   const runImprove = async () => {
-    if (improving || !activePrompt.trim()) return;
+    const scene = sceneEdit(activePrompt);
+    if (improving) return;
+    if (scene.invalidDocument || !scene.source.trim()) {
+      setImproveError(t("assistant.checkScene"));
+      return;
+    }
+    const revision = editRevision.current;
+    const projectVersion = currentProjectVersion();
+    const fresh = () => {
+      const current = useCreate.getState();
+      return projectVersion === currentProjectVersion() && revision === editRevision.current && current.mode === mode &&
+        (mode ? current.modePrompt : current.prompt) === activePrompt;
+    };
     setImproveError(null);
     setImproving(true);
     try {
-      const res = await assistantApi.action({ action: "improve", text: activePrompt });
-      if (res.text.trim()) set(mode ? { modePrompt: res.text.trim() } : { prompt: res.text.trim() });
+      const res = await assistantApi.action({ action: "improve", text: scene.source });
+      if (fresh() && (!res.text.trim() || !scene.preservesReferences(res.text))) {
+        setImproveError(t("assistant.unsafeEdit"));
+      } else if (fresh()) {
+        const next = scene.replace(res.text);
+        set(mode ? { modePrompt: next } : { prompt: next });
+      }
     } catch (err) {
-      setImproveError(err instanceof Error ? err.message : String(err));
+      if (fresh()) setImproveError(err instanceof Error ? err.message : String(err));
     } finally {
       setImproving(false);
     }
   };
   const placeholder = t(mode ? PLACEHOLDER_KEYS[mode] : "create.placeholder");
   return (
-    <div className={`cr-composer${shaking ? " shake" : ""}${mode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
-      <div ref={body} className="cr-composer-body" onFocusCapture={(event) => {
+    <div data-canvas-editor={compactEditor ? (expanded ? "expanded" : "compact") : undefined} className={`cr-composer${shaking ? " shake" : ""}${mode ? " editing" : ""}`} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setShaking(false); }}>
+      {compactEditor && (
+        <button type="button" className="cr-icon cr-prompt-toggle" aria-expanded={expanded} aria-controls={promptId + " " + optionsId}
+          title={toggleLabel} aria-label={toggleLabel} onClick={() => {
+            if (expanded && body.current) body.current.scrollTop = 0;
+            setExpanded(value => !value);
+          }}>
+          {expanded ? <ChevronDown size={18} aria-hidden /> : <ChevronUp size={18} aria-hidden />}
+        </button>
+      )}
+      <div id={promptId} ref={body} className="cr-composer-body" onFocusCapture={(event) => {
         const target = event.target;
         if (target instanceof HTMLTextAreaElement && target === box.current) {
           revealPrompt(event.currentTarget, target);
@@ -318,7 +355,7 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
       </div>
       <div className="sr-only" role="status">{announced && t(announced.words.key, announced.words.values ?? {})}</div>
       <div ref={launchRow} className="cr-row cr-launch-row">
-        <div className="cr-launch-options">
+        <div id={optionsId} className="cr-launch-options">
           <div className="cr-prompt-actions">
             <ReferenceButton />
             <Tip text={t("assistant.improvePrompt")}>
@@ -327,7 +364,14 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
               </button>
             </Tip>
             <VoiceMicButton onText={(spoken) => {
-              const joined = activePrompt.trim() ? `${activePrompt.trim()} ${spoken}` : spoken;
+              const current = useCreate.getState();
+              if (current.mode !== mode) return;
+              const scene = sceneEdit(mode ? current.modePrompt : current.prompt);
+              if (scene.invalidDocument) {
+                setImproveError(t("assistant.checkScene"));
+                return;
+              }
+              const joined = scene.append(spoken);
               set(mode ? { modePrompt: joined } : { prompt: joined });
             }} />
             <div className="cr-tool-slot" ref={setToolSlot} />
@@ -336,6 +380,7 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
         </div>
         {canvasKey && (!mode || neuralizing) && (
           <button type="button" className="cr-chip cr-neuralize" aria-busy={neuralizing} aria-disabled={sending || neuralizing || editingCanvas}
+            onKeyDown={event => { if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault(); }}
             title={t(editingCanvas ? "batching.canvasBusy" : "canvas.neuralize.tip")} onClick={(event) => {
             if (sending || neuralizing || editingCanvas || event.detail > 1) return;
             setNeuralizing(true);
@@ -343,7 +388,7 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
               useCreate.setState({ submitError: error instanceof Error ? error.message : String(error) });
             }).finally(() => setNeuralizing(false));
           }}>
-            {neuralizing ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Sparkles size={16} aria-hidden />}
+            {neuralizing ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden /> : <Sparkles size={16} aria-hidden />}
             <span>{t("canvas.neuralize.action")}</span>
           </button>
         )}

@@ -284,9 +284,26 @@ describe("Create canvas context", () => {
       const ordinary = vi.spyOn(art, "create");
       await act(async () => host.querySelector<HTMLButtonElement>(".cr-main")!.click());
       expect(regionApi.launch).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ kind: "region", operation: "refine", bounds: interior }), expect.any(AbortSignal),
+        expect.objectContaining({ kind: "region", operation: "refine", bounds: interior, first: false }), expect.any(AbortSignal),
       );
       expect(ordinary).not.toHaveBeenCalled();
+    });
+
+    it.each(["click", "shortcut"] as const)("forwards Shift priority to the active frame on %s", async (method) => {
+      await act(async () => {
+        if (method === "click") {
+          host.querySelector<HTMLButtonElement>(".cr-main")!.dispatchEvent(new MouseEvent("click", {
+            shiftKey: true, bubbles: true, cancelable: true,
+          }));
+        } else {
+          window.dispatchEvent(new KeyboardEvent("keydown", {
+            key: "Enter", code: "Enter", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true,
+          }));
+        }
+      });
+      expect(regionApi.launch).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ kind: "region", operation: "refine", first: true }), expect.any(AbortSignal),
+      );
     });
 
     it.each(["click", "shortcut", "ahead"] as const)("submits the current restored Upscale request on %s without launching Canvas", async (method) => {

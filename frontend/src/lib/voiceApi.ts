@@ -75,11 +75,35 @@ async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
     const detail = typeof obj.detail === "string" ? obj.detail : text || `HTTP ${res.status}`;
     throw new VoiceError(code, detail);
   }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new VoiceError("voice_status_serialize", "");
+  }
   return data as T;
 }
 
+const isString = (value: unknown): value is string => typeof value === "string";
+
 export const voiceApi = {
-  status: () => jsonReq<VoiceStatus>("/voice/status"),
+  status: async () => {
+    const s = await jsonReq<VoiceStatus>("/voice/status");
+    const d = s.download;
+    if (!Array.isArray(s.packs) || !s.packs.every(p =>
+        typeof p?.id === "string" && Array.isArray(p.languages) && p.languages.every(isString)
+        && typeof p.file === "string" && typeof p.installed === "boolean"
+        && Number.isFinite(p.download_bytes) && Number.isFinite(p.installed_bytes))
+      || !s.packs.some(p => p.id === s.selected_pack)
+      || !Array.isArray(s.devices) || !s.devices.every(isString)
+      || typeof s.models_dir !== "string" || !Number.isFinite(s.download_bytes)
+      || !Number.isFinite(s.level) || !Number.isFinite(s.seconds) || !Number.isFinite(s.install_pct)
+      || (s.free_bytes != null && !Number.isFinite(s.free_bytes))
+      || [s.recording, s.asr_installed, s.installing, s.vad_installed].some(v => typeof v !== "boolean")
+      || (d != null && (!s.packs.some(p => p.id === d.pack) || typeof d.phase !== "string"
+        || typeof d.paused !== "boolean" || (d.error != null && !isString(d.error))
+        || ![d.downloaded, d.total, d.speed_bps].every(Number.isFinite)))) {
+      throw new VoiceError("voice_status_serialize", "");
+    }
+    return s;
+  },
   start: (device?: string) => jsonReq<{ recording: boolean }>("/voice/start", { method: "POST", body: JSON.stringify(device ? { device } : {}) }),
   stop: () => jsonReq<{ text: string; seconds: number }>("/voice/stop", { method: "POST", body: "{}" }),
   cancel: () => jsonReq<{ recording: boolean }>("/voice/cancel", { method: "POST", body: "{}" }),
@@ -91,6 +115,7 @@ export const voiceApi = {
 
 type VoiceStore = {
   status: VoiceStatus | null;
+  recordingProject: number | null;
   transcribing: boolean;
   error: VoiceErrorInfo | null;
   refresh: () => Promise<VoiceStatus | null>;
@@ -99,17 +124,34 @@ type VoiceStore = {
   setError: (err: unknown) => void;
 };
 
-export const useVoiceStore = create<VoiceStore>((set) => ({
+// Recording and download controls share the same status. A slow poll must not
+// overwrite a newer response, and a successful poll must not hide action failures.
+let requested = 0;
+let applied = 0;
+let pollError: VoiceErrorInfo | null = null;
+
+export const useVoiceStore = create<VoiceStore>((set, get) => ({
   status: null,
+  recordingProject: null,
   transcribing: false,
   error: null,
   refresh: async () => {
+    const seq = ++requested;
     try {
       const s = await voiceApi.status();
-      set({ status: s });
+      if (seq < applied) return null;
+      applied = seq;
+      const recovered = pollError && get().error === pollError;
+      pollError = null;
+      set({ status: s, ...(!s.recording && { recordingProject: null }), ...(recovered && { error: null }) });
       return s;
     } catch (e) {
-      set({ error: errorInfo(e) });
+      if (seq < applied) return null;
+      applied = seq;
+      if (!get().error || get().error === pollError) {
+        pollError = errorInfo(e);
+        set({ error: pollError });
+      }
       return null;
     }
   },

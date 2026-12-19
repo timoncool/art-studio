@@ -110,6 +110,23 @@ function openPalette(label: string) {
 }
 
 describe("searching within the Create feed", () => {
+  it("reveals the stage from a compact drawer on click or Enter, not multi-select", async () => {
+    const desktopSidebars = { tasksOpen: true, panelOpen: true };
+    useCreate.setState({ tasksOpen: true, panelOpen: false, desktopSidebars });
+    await mount([live]);
+    act(() => { row("live").dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })); });
+    expect(useCreate.getState().tasksOpen).toBe(true);
+    expect(useCreate.getState().select).not.toHaveBeenCalled();
+    act(() => row("live").click());
+    expect(useCreate.getState().select).toHaveBeenCalledWith("live");
+    expect(useCreate.getState()).toMatchObject({ tasksOpen: false, desktopSidebars });
+    expect(document.activeElement).toBe(host.querySelector(".cr-rail-right button"));
+    act(() => useCreate.setState({ tasksOpen: true }));
+    press(row("live"), "Enter");
+    expect(useCreate.getState().select).toHaveBeenCalledTimes(2);
+    expect(useCreate.getState()).toMatchObject({ tasksOpen: false, desktopSidebars });
+  });
+
   it.each([true, false])("opens search in an empty session and closes back to the prompt (feed open: %s)", async (tasksOpen) => {
     useCreate.setState({ tasksOpen });
     await mount([]);

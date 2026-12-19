@@ -247,6 +247,26 @@ describe("the orders of the window", () => {
     await useQueue.getState().load();
   };
 
+  it.each([
+    ["repeat", "taskRepeat"], ["retry", "taskRetry"], ["resumeTask", "taskContinue"],
+  ] as const)("deduplicates %s only until the POST has been accepted", async (action, api) => {
+    await given([]);
+    const accepted = deferred<never>();
+    const read = deferred<ReturnType<typeof answer>>();
+    vi.mocked(art.queueTasks).mockReturnValueOnce(read.promise);
+    const post = vi.spyOn(art, api).mockClear().mockReturnValueOnce(accepted.promise).mockResolvedValue({} as never);
+    const first = useQueue.getState()[action]("source");
+    expect(useQueue.getState().dispatches.get("source")?.pending).toBe(true);
+    await useQueue.getState()[action]("source");
+    expect(post).toHaveBeenCalledOnce();
+    accepted.resolve({} as never);
+    await vi.waitFor(() => expect(useQueue.getState().dispatches.get("source")?.pending).toBe(false));
+    await useQueue.getState()[action]("source");
+    expect(post).toHaveBeenCalledTimes(2);
+    read.resolve(answer([]));
+    await first;
+  });
+
   it("keeps a retry refusal when the queue recovers from an earlier read failure", async () => {
     const failed = task("f", "failed", [unit(0, "error")]);
     vi.spyOn(art, "queueTasks").mockResolvedValue(answer([failed]))
@@ -258,6 +278,7 @@ describe("the orders of the window", () => {
     await useQueue.getState().retry("f");
 
     expect(useQueue.getState().tasks).toEqual([failed]);
+    expect(useQueue.getState().dispatches.has("f")).toBe(false);
     expect(useQueue.getState().problem).toMatchObject({ kind: "refused", code: "queue_refused" });
   });
 

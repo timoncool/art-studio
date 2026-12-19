@@ -159,7 +159,14 @@ function columnCount(grid: HTMLDivElement) {
 export function HoverPicture({id,width,height,thumbWidth}: {id:string; width:number; height:number; thumbWidth:number}) {
   const [play, setPlay] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const stop = () => { setPlay(false); setLoaded(false); };
+  const stop = useCallback(() => { setPlay(false); setLoaded(false); }, []);
+  useLayoutEffect(() => {
+    if (!play) return;
+    const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const update = () => { if (motion?.matches) stop(); };
+    motion?.addEventListener?.("change", update);
+    return () => motion?.removeEventListener?.("change", update);
+  }, [play, stop]);
   return <span style={{display:"block",position:"relative"}} onPointerEnter={event => {
     if (event.pointerType !== "touch" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) setPlay(true);
   }} onPointerLeave={stop} onPointerCancel={stop}>
@@ -445,7 +452,7 @@ export default function LibraryGrid({
           const tabIndex = active?.key === key ? 0 : -1;
           const stack = representatives.get(id);
           const collapsed = collapsedStacks.has(id);
-          const controls = stack && <LibraryGrouped representative={work} title={title} thumbWidth={thumbWidth}
+          const controls = stack && <LibraryGrouped blurred={blurred} representative={work} title={title} thumbWidth={thumbWidth}
             expandLabel={t("library.stacks.expand", {
               count: stack.count, number: number.format(stack.count), defaultValue: "Expand stack ({{number}} works)",
             })}
@@ -463,7 +470,7 @@ export default function LibraryGrid({
             <Fragment key={key}>
               {heading}
               <div className="lb-cell" role="listitem" aria-posinset={index + 1} aria-setsize={visible.length} data-grid-work={id} data-selected={checked}
-                {...events(work)}
+                {...(blurred ? {} : events(work))}
                 onFocus={(event) => onCellFocus(event, key)}
                 onPointerDown={(event) => {
                   pointerStart.current = event.shiftKey ? { from: active?.work.id ?? null, ctrl: event.ctrlKey || event.metaKey } : null;

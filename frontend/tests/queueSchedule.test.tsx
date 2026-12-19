@@ -76,6 +76,30 @@ describe("Queue header global stop", () => {
     vi.unstubAllGlobals();
   });
 
+  it("retains keyboard focus and announces queue dispatch at narrow width without an unconditional animation", async () => {
+    vi.stubGlobal("innerWidth", 375);
+    tasks = [{ id: "cut", status: "interrupted", count: 1, units: [
+      { job_id: "a", index: 0, status: "interrupted", seed: 1, work: null, error: null },
+    ] }];
+    await render();
+    const resume = button(en.queue.action.continue);
+    act(() => resume.focus());
+    const status = host.querySelector(".qu-toasts");
+    expect(status?.getAttribute("role")).toBe("status");
+    act(() => useQueue.setState({ dispatches: new Map([["cut", { action: "continue", pending: true }]]) }));
+    expect(document.activeElement).toBe(resume);
+    expect(resume.tabIndex).toBe(0);
+    expect(resume.getAttribute("aria-busy")).toBe("true");
+    expect(resume.getAttribute("aria-disabled")).toBe("true");
+    expect(resume.querySelector("svg")?.classList.contains("motion-safe:animate-spin")).toBe(true);
+    expect(status?.textContent).toContain(en.batching.sending);
+    await click(resume);
+    expect(posts).toEqual([]);
+    act(() => useQueue.setState({ dispatches: new Map([["cut", { action: "continue", pending: false }]]) }));
+    expect(status?.textContent).toContain(en.batching.queued);
+    expect(document.activeElement).toBe(resume);
+  });
+
   it("confirms stopping a non-picture job and sends no cancel when dismissed", async () => {
     queue = { ...empty, running: "training" };
     await render();

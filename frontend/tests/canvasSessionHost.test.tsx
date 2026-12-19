@@ -133,6 +133,16 @@ describe("canvas session in the place that shows the picture", () => {
       const undo = new KeyboardEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true, bubbles: true, cancelable: true });
       act(() => { viewport.dispatchEvent(undo); });
       expect(undo.defaultPrevented).toBe(false);
+      // An unrelated pane with the same shortcut scope must not operate the editor.
+      const other = document.body.appendChild(document.createElement("div"));
+      other.dataset.keyArea = "canvas";
+      try {
+        const otherFit = new KeyboardEvent("keydown", { key: "0", code: "Digit0", ctrlKey: true, bubbles: true, cancelable: true });
+        act(() => { other.dispatchEvent(otherFit); });
+        expect(otherFit.defaultPrevented).toBe(false);
+      } finally {
+        other.remove();
+      }
       const fit = new KeyboardEvent("keydown", { key: "0", code: "Digit0", ctrlKey: true, bubbles: true, cancelable: true });
       act(() => { outside.dispatchEvent(fit); });
       expect(fit.defaultPrevented).toBe(false);

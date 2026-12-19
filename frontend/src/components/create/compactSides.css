@@ -1,0 +1,42 @@
+/* Only one drawer may occupy the viewport. Its triggers remain outside the scroll area. */
+.cr-screen.cr-compact-sides,
+.cr-screen.cr-compact-sides.panel-open:has(> .cr-panel:not(.cr-float)) {
+  display:flex;
+  position:relative;
+  min-width:0;
+  padding-top:44px;
+}
+.cr-screen.cr-compact-sides > :is(.cr-rail-left,.cr-rail-right) {
+  display:flex;
+  grid-area:auto;
+  top:0;
+  padding:0;
+  z-index:46;
+}
+.cr-screen.cr-compact-sides > :is(.cr-rail-left,.cr-rail-right) .cr-icon { width:42px; height:42px; }
+.cr-screen.cr-compact-sides > :is(.cr-panel,.cr-strip)[aria-hidden=true],
+.cr-screen.cr-compact-sides .cr-sh > button[hidden] { display:none; }
+.cr-screen.cr-compact-sides.panel-open > .cr-panel[aria-hidden=false],
+.cr-screen.cr-compact-sides.tasks-open > .cr-strip[aria-hidden=false] {
+  position:absolute;
+  grid-area:auto;
+  inset:44px 0 0 auto;
+  width:min(100%,400px);
+  max-width:100%;
+  height:auto;
+  max-height:none;
+  background:var(--color-surface);
+  z-index:45;
+  transition:none;
+}
+.cr-screen.cr-compact-sides.tasks-open > .cr-strip[aria-hidden=false] { left:0; right:auto; padding:8px; }
+.cr-screen.cr-compact-sides > .cr-panel .cr-pin { padding:0 12px 12px; overscroll-behavior:contain; transition:none; }
+.cr-screen.cr-compact-sides > .cr-panel .cr-panel-head {
+  position:sticky;
+  top:0;
+  flex:none;
+  flex-wrap:wrap;
+  margin:0;
+  z-index:5;
+  background:var(--color-surface);
+}

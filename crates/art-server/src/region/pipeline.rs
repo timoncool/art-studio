@@ -606,17 +606,11 @@ fn run_with_detector(
 pub(crate) async fn enqueue_region(
     deps: &Deps, source_work: String, pid: Option<String>, selection: impl Into<QueuedMask>, spec: RegionSpec,
 ) -> Result<String, RegionError> {
-    enqueue(deps, source_work, pid, selection.into(), spec, None).await
+    enqueue_region_request(deps, source_work, pid, selection.into(), spec, None, true).await
 }
 
-pub(crate) async fn enqueue_region_for_feed(
-    deps: &Deps, source_work: String, pid: Option<String>, selection: QueuedMask, spec: RegionSpec, task: String,
-) -> Result<String, RegionError> {
-    enqueue(deps, source_work, pid, selection, spec, Some(task)).await
-}
-
-async fn enqueue(
-    deps: &Deps, source_work: String, pid: Option<String>, selection: QueuedMask, spec: RegionSpec, feed_task: Option<String>,
+pub(crate) async fn enqueue_region_request(
+    deps: &Deps, source_work: String, pid: Option<String>, selection: QueuedMask, spec: RegionSpec, feed_task: Option<String>, first: bool,
 ) -> Result<String, RegionError> {
     let QueuedMask { mask: selection, input, source_input } = selection;
     let preflight = deps.clone();
@@ -650,7 +644,8 @@ async fn enqueue(
     if let Some(input) = &source_input {
         info["source_input"] = json!(input);
     }
-    let meta = JobMeta::new(JobKind::Edit, pid.as_deref()).ahead().with_info(info);
+    let meta = JobMeta::new(JobKind::Edit, pid.as_deref()).with_info(info);
+    let meta = if first { meta.ahead() } else { meta };
     let deps = deps.clone();
     let queue = deps.jobs.clone();
     let work = move |progress: ProgressFn| {

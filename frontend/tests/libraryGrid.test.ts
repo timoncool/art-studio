@@ -26,7 +26,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(initial: Selection = NO_SELECTION, { words = "", queueOpen = false, size = 192 } = {}) {
+async function mount(initial: Selection = NO_SELECTION, { words = "", queueOpen = false, size = 192, blurMature = false } = {}) {
   const onOpen = vi.fn();
   const onSelection = vi.fn();
   const onFirstUp = vi.fn();
@@ -55,7 +55,7 @@ async function mount(initial: Selection = NO_SELECTION, { words = "", queueOpen 
       },
         createElement(SearchField, { store, inputRef: searchRef }),
         items.length > 0 && createElement(LibraryGrid, {
-          works: items, gridRef, size, aspect: "square", thumbWidth: 384, selection: visibleSelection, locale: "en",
+          works: items, gridRef, size, blurMature, aspect: "square", thumbWidth: 384, selection: visibleSelection, locale: "en",
           titleOf: ({ prompt }) => prompt, pickLabel: (title) => `Select ${title}`, onOpen, onFirstUp,
           onSelection: (next) => { onSelection(next); setSelection(next); },
         }),
@@ -74,6 +74,21 @@ async function mount(initial: Selection = NO_SELECTION, { words = "", queueOpen 
 }
 
 const tiles = () => [...host.querySelectorAll<HTMLButtonElement>(".lb-tile")];
+it("does not expose blurred works through hover previews or collapsed stacks", async () => {
+  const { render } = await mount(NO_SELECTION, { blurMature: true });
+  await render([{ ...works[0], detector_level: 3 }, { ...works[1], prompt: works[0].prompt }, works[2]]);
+  expect(tiles()[0].dataset.blurred).toBe("true");
+  const hover = (tile: HTMLElement) => act(async () => {
+    tile.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+  });
+  await hover(tiles()[0]);
+  expect(document.querySelector(".gallery-peek")).toBeNull();
+  await hover(tiles()[2]);
+  expect(document.querySelector(".gallery-peek")).not.toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>("button.cr-chip[aria-pressed]")!.click());
+  expect(host.querySelector<HTMLElement>("[data-stack-representative]")?.dataset.blurred).toBe("true");
+});
+
 const search = () => host.querySelector<HTMLInputElement>('[role="searchbox"]')!;
 const checks = () => [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
 const chosen = () => checks().map(({ checked }) => checked);

@@ -32,6 +32,7 @@ import ServiceWatch from "./components/shell/ServiceWatch";
 import ShellNotices from "./components/shell/ShellNotices";
 import GettingStarted from "./components/shell/GettingStarted";
 import FirstRunCommands from "./components/shell/FirstRunCommands";
+import { resumeEditorSource } from "./components/editor/editorReload";
 import MiniPaintEditor from "./components/editor/MiniPaintEditor";
 import { Problem } from "./components/shell/Problem";
 import { listenForCanvasClose, liveCanvasStroke, type CanvasCloseBlock } from "./components/canvas/canvasCloseGuard";
@@ -164,7 +165,10 @@ export default function App() {
   }, [setStage, attempt]);
   // the project of the last session opens again; one that does not open leads to Home once, with the reason
   useEffect(() => {
-    if (stage === "ready") void useProjects.getState().boot();
+    if (stage !== "ready") return;
+    let active = true;
+    void useProjects.getState().boot().then(() => { if (active) void resumeEditorSource(); });
+    return () => { active = false; };
   }, [stage]);
   // the hub's sections: the open window names its own, else the section maps to one of the hub's
   const overlay = useStore((s) => s.overlay);

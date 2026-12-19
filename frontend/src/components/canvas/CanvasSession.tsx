@@ -385,8 +385,10 @@ function CanvasEditor({ tab, tools, panelId, surface, editor, workspace, anchors
     ),
     rail: <div className={anchors ? "cv-rail cv-rail-docked" : "cv-rail"} data-key-area="canvas" ref={slotRef} data-canvas-slot="rail" />,
     viewport: (
-      <div className={anchors ? "cv-viewport cv-viewport-docked" : "cv-viewport"} data-key-area="canvas" ref={slotRef} data-canvas-slot="viewport" tabIndex={0} aria-label={t("canvas.title")}
+      <div className={anchors ? "cv-viewport cv-viewport-docked" : "cv-viewport"} data-key-area="canvas" ref={slotRef} data-canvas-slot="viewport" tabIndex={0} role="group" aria-label={t("canvas.title")}
+        aria-description={anchors && tab.tool === "text" ? t("canvas.tool.textKeys") : undefined}
         onPointerDown={(event) => {
+          if (event.currentTarget.ownerDocument.activeElement?.matches("textarea[data-fabric]")) return;
           if (event.target === event.currentTarget || event.target instanceof HTMLCanvasElement) event.currentTarget.focus({ preventScroll: true });
         }}>
         {viewport && (anchors || inspector) && (anchors
@@ -529,7 +531,8 @@ export default function CanvasSession({ anchors, owner = "stage" }: {
     if (!anchors) return;
     const docked = (event: KeyboardEvent) => {
       const target = event.target;
-      if (!(target instanceof Element) || !target.closest('[data-key-area="canvas"]')) return;
+      if (!(target instanceof Element) || !target.closest('[data-key-area="canvas"]') ||
+          !Object.values(anchors).some(node => node.contains(target))) return;
       if (keys(event, () => true)) event.stopImmediatePropagation();
     };
     document.addEventListener("keydown", docked, true);

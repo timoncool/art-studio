@@ -997,14 +997,27 @@
 .cr-hud { position: fixed; z-index: 40; display: flex; flex-direction: column; border: 1px solid color-mix(in oklab, var(--color-text) 14%, var(--color-border)); border-radius: 14px; background: color-mix(in oklab, var(--color-surface) 90%, transparent); backdrop-filter: blur(16px); box-shadow: var(--panel-shadow); overflow: hidden; }
 .cr-stage-slot { display: contents; }
 .cr-edit-space { flex: 1; min-height: 120px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); width: 100%; margin-bottom: 16px; position: relative; }
-.cr-edit-space > .cr-stage { grid-area: 1 / 2; min-height: 0; margin-bottom: 0; }
+.cr-editor-column { grid-area: 1 / 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.cr-editor-column > .cr-stage { min-height: 0; margin-bottom: 0; }
 .cr-edit-space > .cr-hud-tools[data-docked=true] { grid-area: 1 / 1; align-self: center; width: 56px; max-height: 100%; margin-right: 8px; }
 .cr-edit-dock { grid-area: 1 / 3; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
-.cr-edit-dock:has(> [data-docked=true]) { width: clamp(240px, 28cqw, 340px); margin-left: 8px; }
 .cr-hud[data-docked=true] { position: relative; z-index: 5; box-shadow: none; background: var(--color-surface); min-height: 32px; }
-.cr-edit-dock .cr-hud[data-docked=true] { flex: 1 1 auto; }
-.cr-edit-dock .cr-hud-options[data-docked=true] { flex: 0 1 auto; max-height: 58%; }
-.cr-edit-dock .cr-hud[data-docked=true][data-folded=true] { flex: none; }
+/* The layer list can be thousands of pixels tall. It gets the remainder,
+   never a content-sized flex basis that shrinks the active tool to its grip. */
+.cr-edit-dock:has(> [data-docked=true]) {
+  width: clamp(240px, 28cqw, 340px); margin-left: 8px; overflow: auto; scrollbar-width: thin;
+}
+.cr-edit-dock > .cr-hud[data-docked=true] { flex: none; }
+.cr-edit-dock > .cr-hud-layers[data-docked=true][data-folded=false] {
+  flex: 1 0 144px;
+}
+.cr-edit-dock > .cr-hud-options[data-docked=true] { max-height: max(136px, 100%); }
+.cr-edit-dock:has(> .cr-hud-layers[data-docked=true][data-folded=true]) > .cr-hud-options[data-docked=true] {
+  max-height: max(136px, 100% - 38px);
+}
+.cr-edit-dock:has(> .cr-hud-layers[data-docked=true][data-folded=false]) > .cr-hud-options[data-docked=true] {
+  max-height: clamp(136px, 58%, 100% - 150px);
+}
 .cr-hud[data-folded=true] > .cr-hud-body { display: none; }
 .cr-hud-head { display: flex; flex: none; align-items: stretch; border-bottom: 1px solid var(--color-border); }
 .cr-hud-head button { display: flex; align-items: center; justify-content: center; color: var(--color-muted); min-width: 24px; height: 28px; padding: 0; }
@@ -1035,8 +1048,9 @@
 .cr-hud-tools .cv-rail-docked .region-rail { flex-direction: column; gap: 3px; }
 .cr-hud-tools .cv-rail-docked .cv-text-rail { flex-direction: column; gap: 3px; }
 .cr-hud-layers .cr-hud-body > div { flex: 1 1 auto; min-height: 0; }
-.cr-hud-results { position: absolute; z-index: 4; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 4px 8px; border-radius: 12px; background: color-mix(in oklab, var(--color-surface) 90%, transparent); backdrop-filter: blur(16px); }
-.cr-hud-results:empty { display: none; }
+.cr-hud-results { flex: none; max-height: 36%; overflow: auto; overscroll-behavior: contain; }
+.cr-hud-results:has(.region-results) { border-top: 1px solid var(--color-border); }
+.cr-hud-results .region-results-line { justify-content: center; }
 .cr-launch-row .cr-neuralize { margin-inline-start: auto; min-height: 44px; padding: 0 16px; border-radius: 10px; border-color: color-mix(in oklab, var(--color-accent) 45%, var(--color-border)); background: color-mix(in oklab, var(--color-accent) 10%, var(--color-surface)); color: var(--color-accent); font-weight: 600; font-size: 14px; white-space: nowrap; }
 .cr-launch-row .cr-neuralize:hover:not(:disabled) { background: color-mix(in oklab, var(--color-accent) 16%, var(--color-surface)); }
 .cr-launch-row .cr-neuralize:disabled { opacity: 0.55; }

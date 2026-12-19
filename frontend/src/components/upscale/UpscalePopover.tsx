@@ -60,7 +60,8 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const [upscaler, setUpscaler] = useState(saved?.upscaler ?? "");
   const [assets, setAssets] = useState<Asset[] | null>();
   const [assetAttempt, setAssetAttempt] = useState(0);
-  const upscalers = assets ?? [];
+  const [catalogue, setCatalogue] = useState<"idle" | "loading" | "failed">("idle");
+  const opening = catalogue === "loading";
   const [strength, setStrength] = useState(saved?.strength ?? 0.35);
   const [prompt, setPrompt] = useState("");
   const [tile, setTile] = useState(String(saved?.tile ?? 512));
@@ -118,7 +119,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const selectedStrength = matchingRestore ? strength : Math.min(strength, maxStrength);
   const exceedsCurrentStrength = matchingRestore && (mode === "detail" || mode === "huge") && card && strength > maxStrength;
   const missingSavedModel = Boolean(matchingRestore && (mode === "detail" || mode === "huge") && selectedModel && !card);
-  const chosenUpscaler = upscalers.find(({ id }) => id === upscaler);
+  const chosenUpscaler = assets?.find(({ id }) => id === upscaler);
   const missingSavedUpscaler = Boolean(assets && matchingRestore && mode === "upscaler" && upscaler && !chosenUpscaler);
   const draftScale: UpscaleDraft["scale"] | undefined =
     scale === "source_size" ? (sourceSize && { kind: "source_size", width: sourceSize.width, height: sourceSize.height })
@@ -138,10 +139,23 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const format = new Intl.NumberFormat(locale);
   const formatMegapixels = new Intl.NumberFormat(locale, { maximumFractionDigits: 6 });
-  const cannotSubmit = pending || mismatchedRestore || !plan || "error" in plan || Boolean(exceedsCurrentStrength);
+  const cannotSubmit = pending || opening || mismatchedRestore || !plan || "error" in plan || Boolean(exceedsCurrentStrength);
   const close = () => { if (!ticket.current) onClose(); };
   useEscapeLayer(close);
-  const openCatalogue = () => {
+  const openCatalogue = async () => {
+    if (opening || ticket.current) return;
+    const form = dialog.current;
+    if (!useModels.getState().sources.some(({ id }) => id === "openmodeldb")) {
+      form?.focus({ preventScroll: true });
+      setCatalogue("loading");
+      await useModels.getState().loadSources();
+      if (dialog.current !== form) return;
+      if (!useModels.getState().sources.some(({ id }) => id === "openmodeldb")) {
+        setCatalogue("failed");
+        return;
+      }
+    }
+    setCatalogue("idle");
     onClose();
     useModels.getState().setTab("openmodeldb");
     useStore.getState().setSection("models");
@@ -213,7 +227,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
           <p role="alert" className="upscale-feedback">{t("viewer.steps.cannotRepeat")}</p>}
         {source && matchingRestore?.partial && <p role="status" className="upscale-note">{t("upscale.restorePartial")}</p>}
         {source && (
-          <fieldset className="upscale-fields" disabled={pending}>
+          <fieldset className="upscale-fields" disabled={pending || opening}>
             <div className="upscale-pair">
               <label>
                 {t("upscale.method")}
@@ -264,11 +278,11 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
               <div className="upscale-pair">
                 <label>
                   {t("upscale.upscaler")}
-                  <select className="cr-input" disabled={!upscalers.length} value={chosenUpscaler?.id ?? (missingSavedUpscaler ? upscaler : "")}
+                  <select className="cr-input" disabled={!assets?.length} value={chosenUpscaler?.id ?? (missingSavedUpscaler ? upscaler : "")}
                     onChange={(event) => setUpscaler(event.target.value)}>
                     <option value="">{t("upscale.chooseUpscaler")}</option>
                     {missingSavedUpscaler && <option value={upscaler} disabled>{t("upscale.restoreMissingUpscaler", { upscaler })}</option>}
-                    {upscalers.map((one) => <option key={one.id} value={one.id}>{one.sub_kind ? one.name + " (" + one.sub_kind + ")" : one.name}</option>)}
+                    {assets?.map((one) => <option key={one.id} value={one.id}>{one.sub_kind ? one.name + " (" + one.sub_kind + ")" : one.name}</option>)}
                   </select>
                 </label>
                 <div className="upscale-ahead">
@@ -276,12 +290,17 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
                   {assets === null && <>
                     <span role="alert">{t("upscale.assetsFailed")}</span>
                     <button type="button" className="cr-chip" onClick={() => {
+                      dialog.current?.focus({ preventScroll: true });
                       setAssets(undefined);
                       setAssetAttempt((n) => n + 1);
                     }}>{t("create.prompt.retry")}</button>
                   </>}
                   {assets?.length === 0 && <span className="upscale-note">{t("upscale.noUpscalers")}</span>}
-                  <button type="button" className="cr-chip" onClick={openCatalogue}>{t("upscale.openOpenmodeldb")}</button>
+                  <button type="button" className="cr-chip" onClick={() => void openCatalogue()} aria-busy={opening}>
+                    {opening && <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden />}
+                    {t("upscale.openOpenmodeldb")}
+                  </button>
+                  {catalogue === "failed" && <span role="alert">{t("upscale.catalogueFailed")}</span>}
                 </div>
               </div>
             )}

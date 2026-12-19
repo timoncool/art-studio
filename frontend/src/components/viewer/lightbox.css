@@ -46,6 +46,7 @@ body[data-settings-layer] > .lx-overlay { z-index: 67; }
 .lx-mini:hover { background: var(--color-surface-2); color: var(--color-text); }
 .lx-prompt { margin: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; user-select: text; white-space: pre-wrap; }
 .lx-facts { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+.lx-film[data-blurred="true"] img, .lx-similar-item[data-blurred="true"] img { filter: blur(16px); }
 .lx-fact { min-width: 0; }
 .lx-tag-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
 .lx-fact .lx-model-link { min-height: 28px; max-width: 100%; text-align: start; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px; }

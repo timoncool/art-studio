@@ -186,6 +186,7 @@ export function renderPlan(slot: PictureGeometry, detail: Detail): Render {
 const FAMILY_TAGS: Record<string, (k: number) => string> = {
   "qwen-image-21": (k) => `<image${k}>`,
   "qwen-image-21-turbo": (k) => `<image${k}>`,
+  "qwen-image-21-uncensored": (k) => `<image${k}>`,
   "fibo2-dev": (k) => `<image_${k}>`,
   "minimax-h3-image": (k) => `<Picture ${k}>`,
 };
@@ -256,7 +257,10 @@ const ESCAPED = /[.*+?^${}()|[\]\\]/g;
 export function unworded(prompt: string, count: number, family?: string): { prompt: string; meanings: Meaning[] } {
   const meanings: Meaning[] = Array.from({ length: count }, () => "none");
   if (count === 0) return { prompt, meanings };
-  const names = Array.from({ length: count }, (_, at) => tagOf(at + 1, family));
+  // Earlier Omni recipes used plain "image N". Only read those in the
+  // absence of native tags, so prose next to <imageN> stays prose.
+  const legacy = family === "qwen-image-21-uncensored" && !/<image[0-9]+>/.test(prompt);
+  const names = Array.from({ length: count }, (_, at) => tagOf(at + 1, legacy ? undefined : family));
   const pattern = new RegExp(`(?<!\\w)(the composition of |the object from )?(${names.map((name) => name.replace(ESCAPED, "\\$&")).join("|")})(?!\\d)`, "g");
   const text = prompt.replace(pattern, (all, lead: string | undefined, name: string) => {
     const at = names.indexOf(name);

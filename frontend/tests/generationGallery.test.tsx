@@ -140,6 +140,23 @@ it("only the picture restores the entire draft beyond the first 120, starting at
   }
 });
 
+it("dismisses only the compact gallery on selection, not when peeking fullscreen", async () => {
+  vi.spyOn(art, "work").mockResolvedValue(recorded(2));
+  vi.spyOn(art, "works").mockResolvedValue({ works: [picture(2)], next: null });
+  const desktopSidebars = { tasksOpen: true, panelOpen: false };
+  useCreate.setState({ models: [card], loaded: true, desktopSidebars, tasksOpen: true });
+  await openGalleryWork(picture(2), true);
+  expect(useCreate.getState().tasksOpen).toBe(true);
+  const selected = openGalleryWork(picture(2));
+  expect(useCreate.getState()).toMatchObject({ tasksOpen: false, desktopSidebars });
+  useCreate.setState({ tasksOpen: true });
+  await selected;
+  expect(useCreate.getState().tasksOpen).toBe(true);
+  useCreate.setState({ desktopSidebars: null });
+  await openGalleryWork(picture(2));
+  expect(useCreate.getState().tasksOpen).toBe(true);
+});
+
 it("recovers grouping stripped from per-picture recipes without copying the task seed", async () => {
   vi.spyOn(art, "work").mockResolvedValue(recorded(2));
   vi.mocked(art.queueTask).mockResolvedValue({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adjust, captionToText, cleanCaption, draw, parseCaption, point, promptPosition, structuredCaption, validBox, type Box } from "../src/components/create/prompt/zones";
+import { adjust, captionToText, cleanCaption, draw, missingZoneField, parseCaption, point, promptPosition, structuredCaption, validBox, type Box } from "../src/components/create/prompt/zones";
 
 describe("Ideogram zone prompts", () => {
   const box: Box = [20, 100, 500, 950];
@@ -8,11 +8,20 @@ describe("Ideogram zone prompts", () => {
     expect(draw(point(rect, 770, 220), point(rect, 90, 28))).toEqual(box);
     expect(point(rect, 0, 600)).toEqual([1000, 0]);
   });
+  it("locates missing lettering separately from the description", () => {
+    const element = { type: "text", desc: "bold", text: " " };
+    const obj = { type: "obj", desc: "leaf" };
+    expect(missingZoneField([obj, element])).toEqual({ index: 1, field: "text" });
+    expect(missingZoneField([{ ...element, desc: "", text: "ART" }])).toEqual({ index: 0, field: "desc" });
+    expect(missingZoneField([obj, { ...element, text: "ART" }])).toBeNull();
+  });
   it("uses space beside portrait images and stays visible on small screens", () => {
     const stage = { left: 30, top: 60, width: 900, height: 500 };
     const image = { left: 380, top: 60, width: 200, height: 500 };
     const panel = { width: 300, height: 200 };
     const wide = promptPosition(stage, image, panel, [0, 0, 1000, 1000]);
+    const twice = (rect: typeof stage) => ({ left: rect.left * 2, top: rect.top * 2, width: rect.width * 2, height: rect.height * 2 });
+    expect(promptPosition(twice(stage), twice(image), { width: 600, height: 400 }, [0, 0, 1000, 1000], 2)).toEqual(wide);
     expect(wide.x).toBeGreaterThan(image.left + image.width - stage.left);
     expect(wide.x + panel.width).toBeLessThan(stage.width);
     const phone = { left: 8, top: 150, width: 340, height: 260 };

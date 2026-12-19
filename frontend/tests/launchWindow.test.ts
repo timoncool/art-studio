@@ -154,6 +154,9 @@ describe("the main button", () => {
     const formula = { id: "formula", text: "2 pictures" };
     show(createElement(MainButton, { launch, formula }));
     const main = host.querySelector<HTMLButtonElement>(".cr-main")!;
+    const repeat = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+    act(() => { main.dispatchEvent(repeat); });
+    expect(repeat.defaultPrevented).toBe(true);
     click(main, { detail: 1 });
     click(main, { detail: 2 });
     expect(presses).toHaveLength(1);

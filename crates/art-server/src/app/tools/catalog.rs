@@ -158,13 +158,13 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "work_detect",
-                description: "Queue one library work for detection now (rating, categories, tags, signals, boxes, vector). Detection data only, no moderation; requires the detector enabled in settings. Answers {queued}.",
+                description: "Queue one library work for detection now (rating, categories, tags, signals, boxes, vector). Detection data only, no moderation; requires the detector enabled in settings. Answers {queued: work ID, added: 0 or 1}.",
                 schema: || id_only("id", "work id"),
                 call: |args| post(format!("/works/{}/detect", segment(&text(args, "id")?)), json!({})),
             },
             Tool {
                 name: "library_detect",
-                description: "Queue library works for detection: by default every work without a detector report; with all=true every work in the library, to rescan after updating models or preset. The worker pool runs several works in parallel. Detection data only, no moderation. Answers {queued, total, skipped, remaining, workers}.",
+                description: "Queue library works for detection: by default each work missing a report for at least one active preset; with all=true every work in the library, to rescan after updating models or preset. The worker pool runs several works in parallel. Detection data only, no moderation. Answers {queued, total, skipped, remaining, workers}.",
                 schema: || object(json!({ "all": { "type": "boolean", "description": "rescan every work in the library, not only works without a report" } }), &[]),
                 call: |args| {
                     let all = args.get("all").map(|value| value.as_bool().ok_or("all: expected boolean")).transpose()?.unwrap_or(false);
@@ -173,8 +173,8 @@ pub(super) fn tools() -> &'static [Tool] {
             },
             Tool {
                 name: "detector_settings_set",
-                description: "Change library image detector settings: enabled=true|false, site, preset (primary preset id), extra_presets (additional preset ids scanned alongside the primary one, each with its own label_sets and checks), tag_threshold_scale=0.05..1, checks={levels,categories,tags,signals,embedding,boxes,quality}, limits={max_tags,max_boxes}.",
-                schema: || object(json!({ "enabled": { "type": ["boolean", "null"] }, "site": { "type": ["string", "null"] }, "preset": { "type": "string" }, "extra_presets": { "type": ["array", "null"], "description": "additional preset ids scanned alongside the primary preset; null clears" }, "tag_threshold_scale": { "type": "number" }, "checks": { "type": "object" }, "limits": { "type": ["object", "null"], "description": "max_tags and max_boxes, 0..1000; null clears the override" } }), &[]),
+                description: "Change library image detector settings: enabled=true|false, site, preset (primary preset id), extra_presets (additional preset ids scanned alongside the primary one, each with its own label_sets and checks), tag_threshold_scale in (0,1] or null to clear, checks={levels,categories,tags,signals,embedding,boxes,quality}, limits={max_tags,max_boxes}.",
+                schema: || object(json!({ "enabled": { "type": ["boolean", "null"] }, "site": { "type": ["string", "null"] }, "preset": { "type": "string" }, "extra_presets": { "type": ["array", "null"], "description": "additional preset ids scanned alongside the primary preset; null clears" }, "tag_threshold_scale": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 1 }, "checks": { "type": "object" }, "limits": { "type": ["object", "null"], "description": "max_tags and max_boxes, 0..1000; null clears the override" } }), &[]),
                 call: |args| post("/detector/settings".into(), args.clone()),
             },
             Tool {
@@ -469,6 +469,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "grid_plan",
         "grid_image",
         "input_image",
+        "cloud_estimates",
         "vision_status",
         "vision_preview",
         "document_media",

@@ -7,6 +7,7 @@ import { openSettings } from "../../lib/settingsNav";
 import { packLabel, selectedPack, voiceProblemText } from "../../lib/voicePacks";
 import { useVoiceStore, voiceApi, VoiceError } from "../../lib/voiceApi";
 import ConfirmDialog from "../ConfirmDialog";
+import { currentProjectVersion } from "../projects/current";
 import { Tip } from "../Hint";
 import VoiceDownloadProgress from "../voice/VoiceDownloadProgress";
 
@@ -76,11 +77,15 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
 
   const handleClick = async () => {
     setError(null);
+    const project = currentProjectVersion();
     if (recording) {
+      const origin = useVoiceStore.getState().recordingProject ?? project;
       setTranscribing(true);
       try {
         const res = await voiceApi.stop();
-        if (res.text.trim()) {
+        if (origin !== currentProjectVersion()) {
+          setError(new VoiceError("project_changed", ""));
+        } else if (res.text.trim()) {
           onText(res.text.trim());
         }
       } catch (e) {
@@ -93,7 +98,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
     }
 
     const cur = await refresh();
-    if (!cur) return;
+    if (!cur || project !== currentProjectVersion()) return;
     if (!cur.asr_installed) {
       if (cur.download && !cur.download.error) {
         setDownloadOpen(true);
@@ -109,6 +114,7 @@ export default function VoiceMicButton({ onText }: { onText: (text: string) => v
     const picked = cur.devices.includes(device) ? device : cur.devices[0];
     try {
       await voiceApi.start(picked);
+      useVoiceStore.setState({ recordingProject: project });
       await refresh();
     } catch (e) {
       setError(e);

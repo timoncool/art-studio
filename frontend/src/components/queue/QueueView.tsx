@@ -127,6 +127,7 @@ type RowProps = {
 function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProblem, drag }: RowProps) {
   const watchable = useQueue(s => row.state === "running" && s.tasks.some(t => t.id === row.id && livePicture(t)));
   const { t } = useTranslation();
+  const dispatch = useQueue(s => s.dispatches.get(row.id));
   const duplicateNotice = useId();
   const [open, setOpen] = useState(false);
   const activeLeft = row.state === "running" && row.stopping !== "now" ? secondsLeft(row, live, now) : null;
@@ -141,7 +142,7 @@ function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProbl
       onDragOver={over} onDrop={(event) => { event.preventDefault(); drag.drop(row.id); }} onDragEnd={drag.end}
       onClick={onSelect}
     >
-      <span className="qu-ico" aria-hidden="true">{movable ? <GripVertical size={16} /> : <Icon size={16} className={Icon === Loader2 ? "animate-spin" : undefined} />}</span>
+      <span className="qu-ico" aria-hidden="true">{movable ? <GripVertical size={16} /> : <Icon size={16} className={Icon === Loader2 ? "motion-safe:animate-spin" : undefined} />}</span>
       <span className="qu-main">
         <span className="qu-title" title={row.prompt}>
           <b>{t(`queue.operation.${row.operation as Operation}`)}</b>{row.prompt && <span className="qu-prompt">{row.prompt}</span>}
@@ -169,15 +170,21 @@ function Row({ row, waiting, live, now, left, selected, onSelect, duplicateProbl
         {actions.filter((action) => action !== "stopAfter" && action !== "stopNow").map((action) => {
           const Glyph = ACTION_ICONS[action as keyof typeof ACTION_ICONS];
           const label = t(LABELS[action]);
+          const launches = action === "repeat" || action === "retry" || action === "continue";
+          const sending = dispatch?.pending && action === dispatch.action;
           const text = action === "editFailure" || action === "cancel" || action === "continue" || action === "retry" || action === "restore" || action === "discard" || action === "repeat" || action === "duplicate" || action === "open";
           return (
             <button key={action} type="button" className={`qu-btn${text ? "" : " icon"}`} {...(text ? {} : named(label))}
+              aria-busy={sending || undefined}
+              aria-disabled={launches && dispatch?.pending || undefined}
+              onKeyDown={event => { if (launches && event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault(); }}
               aria-describedby={(action === "duplicate" || action === "editFailure") && duplicateProblem ? duplicateNotice : undefined}
               onClick={(event) => {
+                if (launches && (dispatch?.pending || event.detail > 1)) return;
                 if (action === "duplicate" || action === "editFailure") event.currentTarget.focus();
                 runAction(action, row.id);
               }}>
-              <Glyph size={14} />{text && label}
+              {sending ? <Loader2 className="motion-safe:animate-spin" size={14} aria-hidden="true" /> : <Glyph size={14} />}{text && label}
             </button>
           );
         })}
@@ -285,7 +292,7 @@ function DuplicateEditor({ id, draft }: { id: string; draft: DuplicateDraft }) {
         <div className="flex min-w-0 flex-wrap gap-2">
           <button type="button" className="qu-btn max-w-full" onClick={cancel}>{t("common.cancel")}</button>
           <button type="submit" className="qu-btn max-w-full" disabled={unchanged} aria-disabled={busy || undefined} aria-busy={working}>
-            {working && <Loader2 size={14} className="animate-spin" />}{t(LABELS.duplicate)}
+            {working && <Loader2 size={14} className="motion-safe:animate-spin" />}{t(LABELS.duplicate)}
           </button>
         </div>
       </fieldset>
@@ -403,7 +410,7 @@ export default function QueueView({ compact = false }: { compact?: boolean }) {
         </p>
       )}
       {editorId !== null && draft && <DuplicateEditor key={editorId} id={editorId} draft={draft} />}
-      {!loaded && <p className="qu-note" role="status"><Loader2 size={14} className="animate-spin" />{t("queue.loading")}</p>}
+      {!loaded && <p className="qu-note" role="status"><Loader2 size={14} className="motion-safe:animate-spin" />{t("queue.loading")}</p>}
       {loaded && rows.length === 0 && !problem && (
         <div className="qu-empty">
           <b>{t("queue.empty")}</b>

@@ -212,6 +212,30 @@ fn every_route_is_a_tool() {
 }
 
 #[test]
+fn local_estimates_preview_and_device_tools_keep_their_http_contracts() {
+    for (name, path, args, read_only) in [
+        ("cloud_estimates", "/cloud/estimates", json!({}), true),
+        ("vision_status", "/vision/status", json!({}), true),
+        ("vision_device", "/vision/device", json!({"device": "auto"}), false),
+        ("vision_preview", "/vision/preview", json!({"source_input":"i","box":{"x":0,"y":0,"width":1,"height":1}}), true),
+        ("vision_text", "/vision/text", json!({"source_input":"i","text":"boat"}), false),
+        ("detector_settings_set", "/detector/settings", json!({"tag_threshold_scale":null}), false),
+        ("library_detect", "/library/detect", json!({"all":true}), false),
+        ("voice_select", "/voice/select", json!({"pack":"test"}), false),
+        ("minipaint_status", "/editor/status", json!({}), true),
+    ] {
+        let tool = tools().iter().find(|tool| tool.name == name).unwrap();
+        let call = (tool.call)(&args).unwrap();
+        assert_eq!(call.path, path, "{name}");
+        assert_eq!(annotations(name)["readOnlyHint"], read_only, "{name}");
+        assert_eq!(annotations(name)["openWorldHint"], false, "{name}");
+        if args != json!({}) {
+            assert!(matches!(call.payload, Payload::Json(body) if body == args), "{name}");
+        }
+    }
+}
+
+#[test]
 fn optional_arguments_do_not_turn_invalid_input_into_a_different_operation() {
     let prepare = |name: &str, args: Value| {
         let tool = tools().iter().find(|tool| tool.name == name).unwrap();

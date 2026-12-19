@@ -365,6 +365,13 @@ fn failed(e: io::Error) -> EngineError {
         detail: e.to_string(),
     }
 }
+fn retire_lost_device<W, S>(error: &EngineError, slot: &mut Option<W>, state: &Mutex<Option<S>>) {
+    if matches!(error, EngineError::Backend { code, .. } if code == "device_lost") {
+        state.lock().unwrap().take();
+        slot.take();
+    }
+}
+
 impl Isolated {
     fn restart(&self) {
         // Only after kill + wait. No model is reloaded until a new request.
@@ -485,8 +492,11 @@ impl Engine for Isolated {
                 }
                 if c.abandoned() { Err(EngineError::Cancelled) } else { result.map_err(failed) }
             }
-            Ok(Reply::Failed(_)) if c.abandoned() => Err(EngineError::Cancelled),
-            Ok(Reply::Failed(e)) => Err(e),
+            Ok(Reply::Failed(e)) => {
+                // A lost device cannot service another job, even on the same model.
+                retire_lost_device(&e, &mut slot, &self.state);
+                if c.abandoned() { Err(EngineError::Cancelled) } else { Err(e) }
+            }
             other => {
                 slot.take();
                 self.state.lock().unwrap().take();
@@ -509,6 +519,17 @@ impl Engine for Isolated {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn device_loss_discards_both_worker_and_loaded_model() {
+        let mut worker = Some(42);
+        let state = Mutex::new(Some("model"));
+        let error = |code: &str| EngineError::Backend { code: code.into(), detail: String::new() };
+        retire_lost_device(&error("generation_failed"), &mut worker, &state);
+        assert!(worker.is_some() && state.lock().unwrap().is_some());
+        retire_lost_device(&error("device_lost"), &mut worker, &state);
+        assert!(worker.is_none() && state.lock().unwrap().is_none());
+    }
+
     #[test]
     fn an_unloaded_render_cannot_spawn_a_temporary_worker() {
         struct Quiet;

@@ -101,14 +101,20 @@ function Confirming() {
 function Undone() {
   const { t } = useTranslation();
   const undo = useQueue((s) => s.undo);
+  const dispatches = useQueue((s) => s.dispatches);
   const tasks = useQueue((s) => s.tasks);
   const asked = useQueue((s) => s.asked);
   const rows = useMemo(() => rowsOf(tasks, asked), [tasks, asked]);
   const now = useNow(undo.length > 0);
   const alive = livingUndo(undo, now);
-  if (alive.length === 0) return null;
   return (
     <div className="qu-toasts" role="status">
+      {[...dispatches].map(([id, entry]) => {
+        const row = rows.find((candidate) => candidate.id === id);
+        return <div key={`send:${id}`} className="qu-toast">
+          <span>{t(entry.pending ? "batching.sending" : "batching.queued")}{row && ` · ${nameOf(row, t)}`}</span>
+        </div>;
+      })}
       {alive.map((one) => {
         const row = rows.find((candidate) => candidate.id === one.task);
         const name = row ? nameOf(row, t) : "";
@@ -129,6 +135,7 @@ export default function QueueWatch() {
   const tasks = useQueue((s) => s.tasks);
   const asked = useQueue((s) => s.asked);
   const selected = useQueue((s) => s.selected);
+  const dispatches = useQueue((s) => s.dispatches);
   const queue = useQueue((s) => s.queue);
   const panelOpen = useQueue((s) => s.panelOpen);
   const timer = useRef<number | null>(null);
@@ -164,7 +171,7 @@ export default function QueueWatch() {
     { id: "queue-save", label: t("queue.save"), group, disabled: counts.waiting === 0, run: () => void useQueue.getState().save() },
     ...COMMANDS.map(({ action, id, label }): Command => {
       const who = action === "stopAfter" || action === "stopNow" ? running : target;
-      return { id, label: t(label), group, disabled: !who || !actionsOf(who, counts.waiting).includes(action), run: () => { if (who) runAction(action, who.id); } };
+      return { id, label: t(label), group, disabled: !who || !actionsOf(who, counts.waiting).includes(action) || (["continue", "repeat", "retry"].includes(action) && !!dispatches.get(who.id)?.pending), run: () => { if (who) runAction(action, who.id); } };
     }),
   ];
   useCommands("queue", commands);

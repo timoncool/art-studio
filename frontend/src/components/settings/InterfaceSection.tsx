@@ -4,6 +4,7 @@ import { CircleHelp, Languages, Music, Scaling, SunMoon } from "lucide-react";
 import { useFrame } from "../../lib/frame";
 import Hint from "../Hint";
 import PreviewSettings from "./PreviewSettings";
+import DetectorSettings from "./DetectorSettings";
 import AccentPicker from "./AccentPicker";
 import { LANGS, LANG_NAMES, setLang, type Lang } from "../../lib/i18n";
 import { playSfx, setSfxEnabled, sfxEnabled } from "../../lib/sfx";
@@ -76,6 +77,7 @@ export default function InterfaceSection() {
         onToggle={() => { const v = !sfx; setSfx(v); setSfxEnabled(v); if (v) playSfx("notify"); }} />
     </div>
     <PreviewSettings />
+    <DetectorSettings />
     </div>
   );
 }

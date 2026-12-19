@@ -20,27 +20,31 @@ use crate::AppState;
 
 /// What the engines of this build run, read from their manifests.
 pub(super) struct EngineRuns {
-    /// A family an engine offers, with whether it takes LoRAs there.
-    families: Vec<(String, bool)>,
+    /// Keep engine identity so equally named families cannot borrow defaults from another adapter.
+    families: Vec<art_engine_api::EngineManifest>,
     upscales: bool,
 }
 
 impl EngineRuns {
     pub(super) fn of(engines: &Engines) -> Self {
         EngineRuns {
-            families: engines.entries().iter().flat_map(|entry| entry.engine.describe().families).map(|family| (family.id, family.caps.lora)).collect(),
+            families: engines.entries().iter().map(|entry| entry.engine.describe()).collect(),
             upscales: engines.upscaler_engine().is_some(),
         }
     }
 }
 
 impl Runs for EngineRuns {
+    fn profile(&self, engine: &str, family: &str) -> Option<&art_engine_api::Defaults> {
+        self.families.iter().find(|manifest| manifest.id == engine)?.family(family).map(|family| &family.defaults)
+    }
+
     fn family(&self, family: &str) -> bool {
-        self.families.iter().any(|(id, _)| id == family)
+        self.families.iter().any(|manifest| manifest.family(family).is_some())
     }
 
     fn lora(&self, family: &str) -> bool {
-        self.families.iter().any(|(id, lora)| id == family && *lora)
+        self.families.iter().any(|manifest| manifest.family(family).is_some_and(|entry| entry.caps.lora))
     }
 
     fn upscale(&self) -> bool {

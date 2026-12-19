@@ -30,7 +30,8 @@
 .qu-acts { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex-wrap: wrap; max-width: 55%; }
 .qu-btn { height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text); font-size: 12.5px; white-space: nowrap; transition: background 120ms, border-color 120ms; }
 .qu-btn:hover:not(:disabled) { background: var(--color-surface-2); border-color: var(--color-accent); }
-.qu-btn:disabled { opacity: 0.45; }
+.qu-btn:disabled, .qu-btn[aria-disabled="true"] { opacity: 0.45; }
+.qu-btn[aria-busy="true"] { cursor: progress; }
 .qu-btn.icon { width: 28px; padding: 0; justify-content: center; }
 .qu-btn.quiet { border-color: transparent; background: none; color: var(--color-muted); }
 .qu-btn.quiet:hover:not(:disabled) { color: var(--color-text); }

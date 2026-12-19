@@ -2,9 +2,8 @@
 //! It returns signals only (vector, NSFW levels, and in later passes labels and boxes);
 //! it never makes moderation decisions.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Mutex;
 
 use ort::session::Session;
 use ort::value::Tensor;
@@ -14,6 +13,7 @@ mod builtins;
 mod labels;
 mod presets;
 mod text;
+mod text_cache;
 
 pub use text::TextEncoder;
 pub use labels::{CategoryScore, Labels, LevelSignals, Signals, TagHit};
@@ -92,36 +92,15 @@ pub struct Detector {
 
 /// L2-normalized text embedding in the shared MobileCLIP2-S2 space, cached per models folder and prompt.
 pub fn text_embedding(dir: &Path, text: &str) -> Result<Vec<f32>, DetectorError> {
-    static ENCODERS: OnceLock<Mutex<HashMap<PathBuf, Arc<TextEncoder>>>> = OnceLock::new();
-    static EMBEDDINGS: OnceLock<Mutex<HashMap<(PathBuf, String), Vec<f32>>>> = OnceLock::new();
-    let key = (dir.to_path_buf(), text.to_string());
-    if let Some(found) = EMBEDDINGS.get_or_init(|| Mutex::new(HashMap::new())).lock().ok().and_then(|cache| cache.get(&key).cloned()) {
-        return Ok(found);
-    }
-    let encoder = {
-        let mut map = ENCODERS.get_or_init(|| Mutex::new(HashMap::new())).lock()
-            .map_err(|_| DetectorError::Failed("text encoder lock".into()))?;
-        if let Some(existing) = map.get(dir) {
-            existing.clone()
-        } else {
-            let opened = Arc::new(TextEncoder::open(dir)?);
-            map.insert(dir.to_path_buf(), opened.clone());
-            opened
-        }
-    };
-    let values = encoder.embed(text)?;
-    if let Ok(mut cache) = EMBEDDINGS.get_or_init(|| Mutex::new(HashMap::new())).lock() {
-        cache.insert(key, values.clone());
-    }
-    Ok(values)
+    text_cache::snapshot(dir)?.embed(text)
 }
 
 /// A label's text embedding: prompt and alternatives are encoded separately, averaged and normalized
 /// (CLIP prompt ensembling).
-fn label_embedding(dir: &Path, label: &CustomLabel) -> Result<Vec<f32>, DetectorError> {
+fn label_embedding(cache: &text_cache::Snapshot, label: &CustomLabel) -> Result<Vec<f32>, DetectorError> {
     let mut sum: Option<Vec<f32>> = None;
     for text in std::iter::once(&label.prompt).chain(label.alternatives.iter()) {
-        let vector = text_embedding(dir, text)?;
+        let vector = cache.embed(text)?;
         match &mut sum {
             Some(acc) => for (slot, value) in acc.iter_mut().zip(&vector) { *slot += value; },
             None => sum = Some(vector),
@@ -255,6 +234,8 @@ impl Detector {
         let probs = if presets.iter().any(|preset| preset.checks.levels) { Some(self.freepik(&image)?) } else { None };
         let boxes = if presets.iter().any(|preset| preset.checks.boxes) { Some(self.boxes(&image)?) } else { None };
         let quality = if presets.iter().any(|preset| preset.checks.quality) { self.quality(&image)? } else { None };
+        let texts = presets.iter().any(|preset| !preset.label_sets.is_empty())
+            .then(|| text_cache::snapshot(&self.dir)).transpose()?;
         let mut out = Vec::with_capacity(presets.len());
         for preset in presets {
             let nsfw = probs.filter(|_| preset.checks.levels).map(|[safe, light, medium, explicit]| {
@@ -263,10 +244,10 @@ impl Detector {
             let signals = preset.checks.signals.then(|| self.labels.signals(&embedding));
             let categories = if preset.checks.categories { self.labels.categories(&embedding) } else { Vec::new() };
             // The tags flag governs the built-in vocabulary, not custom label sets.
-            let mut tags = if preset.label_sets.is_empty() {
-                Vec::new()
+            let mut tags = if let Some(cache) = &texts {
+                custom_tag_hits(&preset.label_sets, &embedding, |label| label_embedding(cache, label))?
             } else {
-                custom_tag_hits(&preset.label_sets, &embedding, |label| label_embedding(&self.dir, label))?
+                Vec::new()
             };
             if preset.checks.tags {
                 tags.extend(self.labels.tags(&embedding, preset.site.as_deref(), preset.tag_threshold_scale));

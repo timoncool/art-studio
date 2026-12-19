@@ -6,7 +6,10 @@ import { getCoded, sendCoded } from "../../lib/api";
 import { errorText } from "../../lib/errorText";
 import { useEscapeLayer } from "../../lib/escape";
 import { THEME_EVENT } from "../../lib/theme";
+import { currentProjectVersion } from "../projects/current";
+import { forgetEditorSource, rememberEditorSource } from "./editorReload";
 import { useEditor } from "./editorStore";
+import { topModal } from "../../lib/modal";
 import { useModalTab } from "../../lib/modalTab";
 import ConfirmDialog from "../ConfirmDialog";
 import "./editor.css";
@@ -111,7 +114,7 @@ function paintTheme(win: MiniPaintWindow): void {
   body.classList.add(isLight() ? "theme-light" : "theme-dark");
 }
 
-async function insertPicture(win: MiniPaintWindow, work: string, name: string): Promise<void> {
+async function insertPicture(win: MiniPaintWindow, work: string, name: string, current: () => boolean): Promise<void> {
   const response = await fetch(art.fileUrl(work));
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const blob = await response.blob();
@@ -121,12 +124,14 @@ async function insertPicture(win: MiniPaintWindow, work: string, name: string): 
     reader.onerror = () => reject(reader.error ?? new Error("read failed"));
     reader.readAsDataURL(blob);
   });
+  if (!current()) return;
   const img = win.document.createElement("img");
   img.src = dataUrl;
   await (img.decode ? img.decode() : new Promise<void>((resolve, reject) => {
     img.onload = () => resolve();
     img.onerror = () => reject(new Error("image failed"));
   }));
+  if (!current()) return;
   await win.Layers!.insert({
     name, type: "image", data: img,
     width: img.naturalWidth, height: img.naturalHeight,
@@ -168,6 +173,8 @@ export default function MiniPaintEditor() {
 }
 
 function EditorSession({ work }: { work: string }) {
+  const recovered = useEditor(s => s.recovered);
+  const [projectVersion] = useState(currentProjectVersion);
   const modal = useRef<HTMLDivElement>(null);
   useModalTab(modal);
   const [modified, setModified] = useState(false);
@@ -183,7 +190,17 @@ function EditorSession({ work }: { work: string }) {
   const attempt = useRef(0);
   const [settled, setSettled] = useState<{ work: string; check: number; phase: Phase } | null>(null);
   const [check, setCheck] = useState(0);
-  const [readyWork, setReadyWork] = useState<string | null>(null);
+  const generation = useRef(0);
+  const [loaded, setLoaded] = useState(0);
+  const resetFrame = (ok: boolean) => {
+    generation.current += 1;
+    setLoaded(ok ? generation.current : 0);
+    baseline.current = null;
+    setInserted(false);
+    setModified(false);
+    setFailure(null);
+    setSaveError(null);
+  };
   const [failure, setFailure] = useState<{ work: string; detail: string } | null>(null);
   // An iframe navigation destroys the document, so keep its language fixed during an edit.
   const [lang] = useState(() => (i18n.resolvedLanguage ?? i18n.language ?? "en").slice(0, 2).toLowerCase());
@@ -194,8 +211,19 @@ function EditorSession({ work }: { work: string }) {
   const folder = ready && phase.version ? "@" + encodeURIComponent(phase.version) + "/" : "";
   const src = `/editor/files/${folder}index.html?lang=${LANGUAGES.has(lang) ? lang : "en"}`;
   const busy = phase.kind === "installing";
-  const loaded = !!work && readyWork === work;
   const problem = failure?.work === work ? failure.detail : null;
+
+  useEffect(() => {
+    if (!inserted) return;
+    const remember = (event: PageTransitionEvent) => {
+      if (!event.persisted) rememberEditorSource(work, projectVersion);
+    };
+    window.addEventListener("pagehide", remember);
+    return () => {
+      window.removeEventListener("pagehide", remember);
+      forgetEditorSource();
+    };
+  }, [inserted, projectVersion, work]);
 
   const requestClose = useCallback(() => {
     if (saving) return;
@@ -234,14 +262,18 @@ function EditorSession({ work }: { work: string }) {
       try {
         const status = await getCoded<EditorStatus>("/editor/status");
         if (typeof status?.installed !== "boolean") throw new Error("editor_status_invalid");
-        if (status.installed && status.update && status.version) {
+        if (recovered && !status.installed) {
+          if (attempt.current === id && useEditor.getState().work === work) close();
+          return;
+        }
+        if (!recovered && status.installed && status.update && status.version) {
           put({ kind: "offer", version: status.version, update: status.update });
         } else put(status.installed ? { kind: "ready", version: status.version } : { kind: "missing" });
       } catch (error) {
         put({ kind: "error", detail: errorText(error), again: "status" });
       }
     })();
-  }, [work, check]);
+  }, [work, check, recovered, close]);
 
   const install = async () => {
     if (!work) return;
@@ -256,7 +288,17 @@ function EditorSession({ work }: { work: string }) {
   };
 
   useEffect(() => {
-    if (work) back.current?.focus();
+    const opener = document.activeElement;
+    back.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected &&
+        !opener.closest("[hidden],[inert],[aria-hidden=true]") && !opener.matches(":disabled")) {
+        opener.focus();
+        if (document.activeElement === opener) return;
+      }
+      Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-work-id]"))
+        .find(tile => tile.dataset.workId === work && !tile.closest("[hidden],[inert],[aria-hidden=true]"))?.focus();
+    };
   }, [work]);
 
   const card = phase.kind === "missing" || phase.kind === "offer" || phase.kind === "error" ? phase.kind : null;
@@ -269,12 +311,14 @@ function EditorSession({ work }: { work: string }) {
     let cancelled = false;
     const win = frame.current?.contentWindow as MiniPaintWindow | null;
     if (!win) return;
-    const onTheme = () => paintTheme(win);
+    const doc = win.document;
+    const current = () => !cancelled && generation.current === loaded && frame.current?.contentDocument === doc;
+    const onTheme = () => { if (current()) paintTheme(win); };
     const scheme = window.matchMedia?.("(prefers-color-scheme: light)");
     const prepare = async () => {
       try {
-        for (let i = 0; i < 100 && !cancelled && !win.Layers; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
-        if (cancelled) return;
+        for (let i = 0; i < 100 && current() && !win.Layers; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+        if (!current()) return;
         if (!win.Layers) {
           setFailure({ work, detail: notReady });
           return;
@@ -282,12 +326,12 @@ function EditorSession({ work }: { work: string }) {
         paintTheme(win);
         window.addEventListener(THEME_EVENT, onTheme);
         scheme?.addEventListener?.("change", onTheme);
-        await insertPicture(win, work, layerName);
-        if (cancelled) return;
+        await insertPicture(win, work, layerName, current);
+        if (!current()) return;
         baseline.current = lastEdit(win);
         setInserted(true);
       } catch (error) {
-        if (!cancelled) setFailure({ work, detail: errorText(error) });
+        if (current()) setFailure({ work, detail: errorText(error) });
       }
     };
     void prepare();
@@ -299,7 +343,14 @@ function EditorSession({ work }: { work: string }) {
   }, [work, ready, loaded, layerName, notReady]);
 
   return (
-    <div ref={modal} className="ed-overlay" role="dialog" aria-modal="true" aria-label={t("editor.title")}>
+    <div ref={modal} className="ed-overlay" onKeyDown={event => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.nativeEvent.isComposing ||
+        (event.code !== "KeyS" && event.key.toLowerCase() !== "s") || event.defaultPrevented) return;
+      if (modified || topModal(document) !== modal.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (inserted && !event.repeat) void saveCopy();
+    }} role="dialog" aria-modal="true" aria-label={t("editor.title")}>
       <header className="ed-head">
         <button type="button" ref={back} className="cr-chip ed-back" disabled={saving} onClick={requestClose}>
           <ArrowLeft size={15} aria-hidden />{t("editor.back")}
@@ -311,17 +362,19 @@ function EditorSession({ work }: { work: string }) {
       </header>
       {modified && <ConfirmDialog danger title={t("editor.back")} message={t("editor.unsaved")}
         confirmLabel={t("editor.discard")} onConfirm={close} onCancel={() => setModified(false)} />}
+      {recovered && inserted && <div className="cr-note" role="status">{t("editor.sourceRestored")}</div>}
       {saveError && <div className="ed-problem" role="alert">{t("editor.exportError", { detail: saveError })}</div>}
       {problem && <div className="ed-problem" role="alert">
         {t("editor.problem", { detail: problem })}
         <button type="button" className="ed-main" onClick={() => {
           setFailure(null);
-          setReadyWork(null);
+          resetFrame(false);
           void install();
         }}>{t("editor.tryAgain")}</button>
       </div>}
       {ready ? (
-        <iframe key={work} tabIndex={0} ref={frame} hidden={!!problem} inert={!inserted} className="ed-frame" title={t("editor.title")} src={src} onErrorCapture={() => setFailure({ work, detail: notReady })} onLoad={() => { setReadyWork(work); setFailure(null); }} />
+        <iframe key={work} tabIndex={0} ref={frame} hidden={!!problem} inert={!inserted} className="ed-frame" title={t("editor.title")} src={src} onErrorCapture={() => { resetFrame(false); setFailure({ work, detail: notReady }); }}
+          onLoad={() => resetFrame(true)} />
       ) : (
         <div className="ed-body">
           {phase.kind === "checking" ? (

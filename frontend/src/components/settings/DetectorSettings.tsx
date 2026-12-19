@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, ScanEye, Trash2 } from "lucide-react";
 import SettingSwitch from "./SettingSwitch";
+import "./detectorSettings.css";
 
 async function readSettings<T>(url: string): Promise<T> {
   const response = await fetch(url);
@@ -59,6 +60,9 @@ type DetectorStatus = {
 
 export default function DetectorSettings() {
   const { t, i18n } = useTranslation();
+  const editor = useRef<HTMLDivElement>(null);
+  const focusTarget = useRef<string | null>(null);
+  const errorId = useId();
   const [config, setConfig] = useState<DetectorConfig | null>(null);
   const [status, setStatus] = useState<DetectorStatus | null>(null);
   const [customName, setCustomName] = useState("");
@@ -146,6 +150,7 @@ export default function DetectorSettings() {
       });
       if (!selected.ok) throw new Error("failed");
       setConfig(await selected.json() as DetectorConfig);
+      focusTarget.current = "add-set";
       setCustomName("");
       setLabelNote(null);
       await load();
@@ -163,15 +168,13 @@ export default function DetectorSettings() {
       await load();
     } catch { setFailed(true); } finally { setSaving(false); }
   };
+  const [limitDrafts, setLimitDrafts] = useState<Partial<Record<"max_tags" | "max_boxes", string>>>({});
   const limitOf = (key: "max_tags" | "max_boxes") => config?.limits?.[key] ?? status?.effective_limits?.[key] ?? (key === "max_tags" ? 24 : 32);
-  const commitLimit = (key: "max_tags" | "max_boxes", raw: string, input: HTMLInputElement) => {
+  const commitLimit = (key: "max_tags" | "max_boxes", raw: string) => {
+    setLimitDrafts((drafts) => ({ ...drafts, [key]: undefined }));
     const fallback = limitOf(key);
     const value = /^\d+$/.test(raw.trim()) && Number(raw) <= 1000 ? Number(raw) : null;
-    if (value === null || value === fallback) {
-      input.value = String(fallback);
-      return;
-    }
-    input.value = String(fallback);
+    if (value === null || value === fallback) return;
     void save({ limits: { [key]: value } });
   };
   const startScan = async (all: boolean) => {
@@ -196,6 +199,14 @@ export default function DetectorSettings() {
   const inherited = (label: CustomLabelData) => activePreset && builtinClones.has(activePreset.id) && !label[manualAlternatives] && !!label.alternatives?.length;
   const labelDraft = activePreset && drafts.get(activePreset.id);
   const labelSets = labelDraft ?? activePreset?.label_sets ?? [];
+  useLayoutEffect(() => {
+    const target = focusTarget.current;
+    if (!target || saving) return;
+    focusTarget.current = null;
+    const field = editor.current?.querySelector<HTMLElement>(`[data-label-focus="${target}"]`);
+    field?.focus();
+    if (field instanceof HTMLInputElement) field.select();
+  }, [labelDraft, saving, activePreset]);
   const resetLabels = () => {
     if (!activePreset) return;
     setDrafts((current) => {
@@ -230,6 +241,10 @@ export default function DetectorSettings() {
     ? { ...set, labels: [...set.labels, { id: nextId("label", set.labels), prompt: "", threshold: 0.1 }] } : set));
   const removeLabel = (setIndex: number, labelIndex: number) => changeLabelSets(labelSets.map((set, at) => at === setIndex
     ? { ...set, labels: set.labels.filter((_, li) => li !== labelIndex) } : set));
+  const validity = (invalid: boolean) => ({
+    "aria-invalid": invalid,
+    "aria-describedby": invalid ? errorId : undefined,
+  });
   const invalidLabels = labelSets.some((set) =>
     invalidId(set.id, labelSets) || set.labels.length === 0 || set.labels.some((label) =>
       invalidId(label.id, set.labels) || invalidPrompt(label.prompt) ||
@@ -249,6 +264,7 @@ export default function DetectorSettings() {
         next.delete(activePreset.id);
         return next;
       });
+      focusTarget.current = "add-set";
       resetLabels();
       setLabelNote(t("detector.labelsSaved"));
       await load();
@@ -263,7 +279,7 @@ export default function DetectorSettings() {
       {t("detector.settingsFailed")}
       <button type="button" className="cr-chip cr-small" disabled={saving} onClick={() => void load()}>{t("create.prompt.retry")}</button>
     </div>}
-    {enabled && <fieldset className="min-w-0 max-w-2xl rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)]/40">
+    {enabled && <fieldset className="detector-settings min-w-0 max-w-2xl rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)]/40">
       <legend className="mx-2 px-1 text-[13px] font-medium">{t("detector.checksTitle")}</legend>
         {status?.presets && status.presets.length > 0 && <label className="flex flex-wrap items-center gap-2 px-3 py-2 text-[13px] font-medium">
           <span>{t("detector.statusPreset")}</span>
@@ -298,17 +314,27 @@ export default function DetectorSettings() {
         <span>{t("detector.limits")}</span>
         <label className="flex items-center gap-1.5">
           {t("detector.maxTags")}
-          <input key={`tags-${limitOf("max_tags")}`} inputMode="numeric" className="w-20 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5"
-            disabled={saving} defaultValue={String(limitOf("max_tags"))}
-            onBlur={(event) => commitLimit("max_tags", event.currentTarget.value, event.currentTarget)}
-            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+          <input inputMode="numeric" className="w-20 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5"
+            readOnly={saving} value={limitDrafts.max_tags ?? String(limitOf("max_tags"))}
+            onChange={(event) => setLimitDrafts({ ...limitDrafts, max_tags: event.currentTarget.value })}
+            onBlur={(event) => commitLimit("max_tags", event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing || saving) return;
+              event.preventDefault();
+              commitLimit("max_tags", event.currentTarget.value);
+            }} />
         </label>
         <label className="flex items-center gap-1.5">
           {t("detector.maxBoxes")}
-          <input key={`boxes-${limitOf("max_boxes")}`} inputMode="numeric" className="w-20 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5"
-            disabled={saving} defaultValue={String(limitOf("max_boxes"))}
-            onBlur={(event) => commitLimit("max_boxes", event.currentTarget.value, event.currentTarget)}
-            onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+          <input inputMode="numeric" className="w-20 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5"
+            readOnly={saving} value={limitDrafts.max_boxes ?? String(limitOf("max_boxes"))}
+            onChange={(event) => setLimitDrafts({ ...limitDrafts, max_boxes: event.currentTarget.value })}
+            onBlur={(event) => commitLimit("max_boxes", event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing || saving) return;
+              event.preventDefault();
+              commitLimit("max_boxes", event.currentTarget.value);
+            }} />
         </label>
         <span className="text-xs text-[var(--color-muted)]">{t("detector.limitsHint")}</span>
       </div>
@@ -338,70 +364,103 @@ export default function DetectorSettings() {
         </div>
       )}
       {activeCustom && activePreset && (
-        <div className="border-t border-[var(--color-border)] px-3 py-2 text-[13px]">
+        <div ref={editor} className="border-t border-[var(--color-border)] px-3 py-2 text-[13px]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium">{t("detector.labelSets")}</span>
-            <button type="button" className="cr-chip cr-small" disabled={saving || labelSets.length >= 32} onClick={addSet}>
+            <button type="button" className="cr-chip cr-small" disabled={saving || labelSets.length >= 32} data-label-focus="add-set" onClick={() => {
+              focusTarget.current = `set-${labelSets.length}`;
+              addSet();
+            }}>
               <Plus size={14} aria-hidden="true" />{t("detector.addLabelSet")}
             </button>
           </div>
           <p className="mt-1 text-xs text-[var(--color-muted)]">{t("detector.labelsHint")}</p>
           {labelSets.map((set, setIndex) => (
             <div key={setIndex} className="mt-2 space-y-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)]/40 p-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <input className="w-32 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" placeholder={t("detector.labelSetId")} aria-label={t("detector.labelSetId")}
-                  aria-invalid={invalidId(set.id, labelSets)} value={set.id} disabled={saving} onChange={(event) => patchSet(setIndex, { id: event.currentTarget.value })} />
-                <input className="min-w-32 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" placeholder={t("detector.labelSetTitle")} aria-label={t("detector.labelSetTitle")}
-                  value={set.title ?? ""} disabled={saving} onChange={(event) => patchSet(setIndex, { title: event.currentTarget.value })} />
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="detector-field basis-32">
+                  <span>{t("detector.labelSetId")}</span>
+                  <input data-label-focus={`set-${setIndex}`} className="min-w-0 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" aria-label={t("detector.labelSetId")}
+                    {...validity(invalidId(set.id, labelSets))} value={set.id} disabled={saving} onChange={(event) => patchSet(setIndex, { id: event.currentTarget.value })} />
+                </label>
+                <label className="detector-field basis-36 grow">
+                  <span>{t("detector.labelSetTitle")}</span>
+                  <input className="min-w-0 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" aria-label={t("detector.labelSetTitle")}
+                    value={set.title ?? ""} disabled={saving} onChange={(event) => patchSet(setIndex, { title: event.currentTarget.value })} />
+                </label>
                 <label className="flex items-center gap-1.5">
                   <input type="checkbox" checked={set.multi !== false} disabled={saving} onChange={(event) => patchSet(setIndex, { multi: event.currentTarget.checked })} />
                   {t("detector.multiLabel")}
                 </label>
                 <button type="button" className="cr-chip cr-small" disabled={saving} aria-label={t("detector.removeLabelSet")} title={t("detector.removeLabelSet")}
-                  onClick={() => removeSet(setIndex)}><Trash2 size={13} aria-hidden="true" /></button>
+                  onClick={() => {
+                    focusTarget.current = labelSets.length === 1 ? "add-set" : `set-${Math.min(setIndex, labelSets.length - 2)}`;
+                    removeSet(setIndex);
+                  }}><Trash2 size={13} aria-hidden="true" /></button>
               </div>
               {set.labels.map((label, labelIndex) => (
-                <div key={labelIndex} className="flex flex-wrap items-center gap-2">
-                  <input className="w-28 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" placeholder={t("detector.labelId")} aria-label={t("detector.labelId")}
-                    aria-invalid={invalidId(label.id, set.labels)} value={label.id} disabled={saving} onChange={(event) => patchLabel(setIndex, labelIndex, { id: event.currentTarget.value })} />
-                  <input className="min-w-40 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" placeholder={t("detector.labelPrompt")} aria-label={t("detector.labelPrompt")}
-                    aria-invalid={invalidPrompt(label.prompt)} value={label.prompt} disabled={saving} onChange={(event) => patchLabel(setIndex, labelIndex, { prompt: event.currentTarget.value })} />
-                  <input type="number" step="0.01" min="0" max="1" className="w-20 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1"
-                    aria-label={t("detector.thresholdShort")} title={t("detector.thresholdShort")} value={label.threshold ?? 0.1} disabled={saving}
-                    aria-invalid={label.threshold === "" || (label.threshold !== undefined && (label.threshold < 0 || label.threshold > 1))}
-                    onChange={(event) => patchLabel(setIndex, labelIndex, { threshold: event.currentTarget.value === "" ? "" : event.currentTarget.valueAsNumber })} />
+                <div key={labelIndex} className="detector-row flex flex-wrap items-end gap-2">
+                  <label className="detector-field basis-28">
+                    <span>{t("detector.labelId")}</span>
+                    <input className="min-w-0 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" aria-label={t("detector.labelId")}
+                      {...validity(invalidId(label.id, set.labels))} value={label.id} disabled={saving} onChange={(event) => patchLabel(setIndex, labelIndex, { id: event.currentTarget.value })} />
+                  </label>
+                  <label className="detector-field basis-40 grow">
+                    <span>{t("detector.labelPrompt")}</span>
+                    <input data-label-focus={`prompt-${setIndex}-${labelIndex}`} className="min-w-0 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1" aria-label={t("detector.labelPrompt")}
+                      {...validity(invalidPrompt(label.prompt))} value={label.prompt} disabled={saving} onChange={(event) => patchLabel(setIndex, labelIndex, { prompt: event.currentTarget.value })} />
+                  </label>
+                  <label className="detector-field basis-20">
+                    <span>{t("detector.thresholdShort")}</span>
+                    <input type="number" step="0.01" min="0" max="1" className="min-w-0 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1"
+                      aria-label={t("detector.thresholdShort")} title={t("detector.thresholdShort")} value={label.threshold ?? 0.1} disabled={saving}
+                      {...validity(label.threshold === "" || (label.threshold !== undefined && (label.threshold < 0 || label.threshold > 1)))}
+                      onChange={(event) => patchLabel(setIndex, labelIndex, { threshold: event.currentTarget.value === "" ? "" : event.currentTarget.valueAsNumber })} />
+                  </label>
                   <button type="button" className="cr-chip cr-small" disabled={saving || set.labels.length === 1} aria-label={t("detector.removeLabel")} title={t("detector.removeLabel")}
-                    onClick={() => removeLabel(setIndex, labelIndex)}><Trash2 size={13} aria-hidden="true" /></button>
-                  {label.alternatives !== undefined && <label className="grid w-full gap-1 text-xs text-[var(--color-muted)]">
-                    {t(inherited(label) ? "detector.alternativePrompts" : "detector.manualAlternatives")}
-                    <textarea rows={Math.max(1, Math.min(4, label.alternatives.length))} disabled={saving}
+                    onClick={() => {
+                      focusTarget.current = `prompt-${setIndex}-${Math.min(labelIndex, set.labels.length - 2)}`;
+                      removeLabel(setIndex, labelIndex);
+                    }}><Trash2 size={13} aria-hidden="true" /></button>
+                  <details className="w-full text-xs text-[var(--color-muted)]" open={label.alternatives !== undefined || undefined}>
+                    <summary className="cursor-pointer py-1">
+                      {t(inherited(label) ? "detector.alternativePrompts" : "detector.manualAlternatives")}
+                    </summary>
+                    <textarea rows={Math.max(1, Math.min(4, label.alternatives?.length ?? 0))} disabled={saving}
+                      aria-label={label.id + ": " + t(inherited(label) ? "detector.alternativePrompts" : "detector.manualAlternatives")}
                       className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[var(--color-text)]"
-                      aria-invalid={label.alternatives.length > 8 || label.alternatives.some(invalidPrompt)}
-                      value={label.alternatives.join("\n")} onChange={(event) => {
+                      {...validity((label.alternatives?.length ?? 0) > 8 || !!label.alternatives?.some(invalidPrompt))}
+                      value={label.alternatives?.join("\n") ?? ""} onChange={(event) => {
                         const text = event.currentTarget.value;
                         patchLabel(setIndex, labelIndex, { alternatives: text ? text.split("\n") : [] });
                       }} />
-                  </label>}
+                  </details>
                 </div>
               ))}
-              <button type="button" className="cr-chip cr-small" disabled={saving || set.labels.length >= 256} onClick={() => addLabel(setIndex)}>
+              <button type="button" className="cr-chip cr-small" disabled={saving || set.labels.length >= 256} onClick={() => {
+                focusTarget.current = `prompt-${setIndex}-${set.labels.length}`;
+                addLabel(setIndex);
+              }}>
                 <Plus size={13} aria-hidden="true" />{t("detector.addLabel")}
               </button>
             </div>
           ))}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button type="button" className="cr-chip cr-small" disabled={saving || invalidLabels || !labelDraft} onClick={() => void saveLabels()}>{t("detector.saveLabels")}</button>
-            {labelDraft && <button type="button" className="cr-chip cr-small" disabled={saving} onClick={resetLabels}>{t("detector.resetLabels")}</button>}
-            {invalidLabels && <span role="status" className="text-xs text-[var(--color-warn)]">{t("detector.labelsInvalid")}</span>}
+            {labelDraft && <button type="button" className="cr-chip cr-small" disabled={saving} onClick={() => { focusTarget.current = "add-set"; resetLabels(); }}>{t("detector.resetLabels")}</button>}
+            {invalidLabels && <span id={errorId} role="status" className="text-xs text-[var(--color-warn)]">{t("detector.labelsInvalid")}</span>}
             {labelNote && !labelDraft && <span role="status" className="text-xs text-[var(--color-muted)]">{labelNote}</span>}
           </div>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-[13px]">
-        <input className="min-w-40 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5"
-          maxLength={80} value={customName} disabled={saving}
-          aria-label={t("detector.customPresetName")} placeholder={t("detector.customPresetName")}
-          onChange={(event) => setCustomName(event.currentTarget.value)} />
+      <div className="flex flex-wrap items-end gap-2 px-3 py-2 text-[13px]">
+        <label className="detector-field basis-40 grow">
+          <span>{t("detector.customPresetName")}</span>
+          <input className="min-w-0 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5"
+            maxLength={80} value={customName} disabled={saving}
+            aria-label={t("detector.customPresetName")}
+            onChange={(event) => setCustomName(event.currentTarget.value)} />
+        </label>
         <button type="button" className="cr-chip cr-small" disabled={saving || scanActive || !customName.trim()}
           onClick={() => void createPreset()}>{t("detector.createPreset")}</button>
         {status?.rollback_available && <button type="button" className="cr-chip cr-small" disabled={saving || scanActive}

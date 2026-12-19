@@ -26,3 +26,5 @@
 @media (prefers-reduced-motion: reduce) {
   .ed-spin { animation: none; }
 }
+
+.ed-overlay > .cr-note { flex:none; padding:6px 14px; background:var(--color-surface); color:var(--color-muted); }

@@ -139,9 +139,12 @@ pub(crate) fn effective_reserve(card: Option<&CardNow>, freeable: u64, rules: &R
 /// `vram_bytes` is `None` where there is no card to budget.
 pub(crate) fn budget_of(card: Option<&CardNow>, free_ram: u64, freeable: u64, rules: &Rules) -> MemoryBudget {
     let Some(card) = card else { return MemoryBudget { vram_bytes: None, ram_bytes: free_ram } };
-    let card = limited(card, rules);
+    // Reclaim our model on the physical card first. Capping before reclaiming
+    // loses the portion of other programs' allocations above the virtual cap.
+    let available = card.free.saturating_add(freeable).min(card.total);
+    let card = limited(&CardNow { free: available, ..card.clone() }, rules);
     let whole = card.total.saturating_sub(rules.reserve_bytes);
-    let now = card.free.saturating_add(freeable).saturating_sub(effective_reserve(Some(&card), freeable, rules));
+    let now = card.free.saturating_sub(effective_reserve(Some(&card), 0, rules));
     let vram = whole.min(now);
     if card.shared {
         let ram = free_ram.saturating_add(freeable).saturating_sub(SHARED_RAM_RESERVE);
@@ -245,6 +248,15 @@ mod tests {
     fn the_reserve_of_the_settings_replaces_the_two_gigabytes() {
         let rules = Rules { reserve_bytes: 4 * GIB, ..Rules::default() };
         assert_eq!(budget_of(Some(&card(24, 24)), GIB, 0, &rules).vram_bytes, Some(20 * GIB));
+    }
+
+    #[test]
+    fn reclaiming_our_model_does_not_erase_other_allocations_above_the_cap() {
+        let rules = Rules { limit_bytes: Some(8 * GIB), ..Rules::default() };
+        let budget = |ours: u64| budget_of(Some(&card(24, 8)), GIB, ours * GIB, &rules).vram_bytes;
+        assert_eq!(budget(12), Some(2 * GIB)); // 8 cap - 4 external - 2 reserve
+        assert_eq!(budget(10), Some(0));
+        assert_eq!(budget(16), Some(6 * GIB));
     }
 
     #[test]

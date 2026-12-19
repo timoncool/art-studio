@@ -10,7 +10,7 @@ import { currentPicture, showOnCanvas } from "./runningCanvas";
 export default function ReturnToLive({ narrow }: { narrow: boolean }) {
   const { t } = useTranslation();
   const task = useQueue(currentPicture);
-  const job = task?.units.find(u => u.status === "running")?.job_id;
+  const job = task?.units.find(u => u.status === "running" && u.job_id)?.job_id;
   const visible = useCreate(s => {
     if (!job || s.viewing) return false;
     const { unit } = shownOf(s);

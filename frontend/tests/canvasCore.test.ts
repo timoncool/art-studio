@@ -503,6 +503,42 @@ describe("revisioned canvas documents", () => {
     expect(port.save).toHaveBeenCalledTimes(1);
   });
 
+  it("restores the selected work and ignores a late open from a different project", async () => {
+    const { port, store } = service("one");
+    const state = store.getState();
+    const gate = deferred<StoredDocument>();
+    const began = deferred<void>();
+    vi.mocked(port.get).mockImplementationOnce(() => { began.resolve(); return gate.promise; });
+    const old = state.openWork("one", "project");
+    await began.promise;
+    expect(store.getState().openTarget).toEqual({ work: "one", pid: "project" });
+    await state.openWork("one", "other");
+    gate.resolve(initial("one"));
+    await old;
+    const { tabs, active, openTarget, order } = store.getState();
+    expect(openTarget).toBeNull();
+    expect(order).toEqual([active]);
+    expect(tabs[active!].doc).toMatchObject({ sourceWork: "one", pid: "other" });
+  });
+
+  it("does not expose a document with mismatched identity or saved source", async () => {
+    const { port, store } = service("one", "two");
+    const state = store.getState();
+    const stale = initial("one");
+    stale.document.edit_metadata = { art_studio_canvas: {
+      version: 1, source_work: "two", layers: [{ id: "parent", kind: "group", locked: false,
+        children: [{ id: "child", kind: "raster", locked: false }] }],
+    } };
+    vi.mocked(port.get).mockResolvedValueOnce(initial("two")).mockResolvedValueOnce(stale);
+    for (const detail of ["document_identity", "source_identity"]) {
+      await state.openWork("one", "project");
+      expect(store.getState()).toMatchObject({ active: null, order: [], openProblem: { code: "canvas_bad_response", detail } });
+    }
+    state.deactivate();
+    state.retryOpen();
+    expect(store.getState()).toMatchObject({ active: null, opening: false, openTarget: null });
+  });
+
   it("returns to the preview without closing tabs or letting a late open take over", async () => {
     const { port, store } = service("one", "two");
     const state = store.getState();

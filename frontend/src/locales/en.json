@@ -21,7 +21,7 @@
     "right": "Right",
     "addBox": "Add box",
     "addZone": "Add zone",
-    "exact": "Precise",
+    "exact": "Coordinates",
     "scene": "Whole scene",
     "sceneButton": "Scene & style",
     "sceneHint": "Describe the overall picture",
@@ -39,6 +39,7 @@
     "hintWithPhoto": "Drag a box over the photo and describe what to change",
     "empty": "Upload a photo or pick a work from the gallery, then drag a box over the area you need. You can also draw on an empty canvas.",
     "needZone": "Add at least one zone",
+    "missingText": "Enter the lettering for zone {{n}}",
     "missing": "Fill in zone {{n}}",
     "loading": "Loading works…",
     "gallerySearch": "Search works and prompts",
@@ -833,6 +834,7 @@
     "chooseUpscaler": "Choose an upscaler",
     "assetsFailed": "Could not load installed upscalers.",
     "noUpscalers": "No upscaler is installed. Find one on OpenModelDB and install it.",
+    "catalogueFailed": "OpenModelDB is unavailable. Try again.",
     "openOpenmodeldb": "OpenModelDB in Models",
     "restoreMissingUpscaler": "{{upscaler}} (unavailable)",
     "strength": "Refinement strength",
@@ -1982,6 +1984,7 @@
       "weird": "Distorted"
     },
     "semantic": {
+      "groupHint": "Turn off semantic search to group prompts or find duplicates.",
       "toggle": "Semantic search",
       "hint": "Rank works by meaning rather than exact prompt words (MobileCLIP2 text encoder)"
     },
@@ -2405,6 +2408,7 @@
     "supportPageButton": "All the ways to support, with instructions"
   },
   "canvasRegion": {
+    "dockBar": "Dock below the canvas",
     "bar": "Region controls",
     "drag": "Move the controls (arrow keys to nudge)",
     "expand": "Expand region controls",
@@ -2421,6 +2425,8 @@
     "excludePoint": "Exclude a point · Alt",
     "smartHint": "Click an object or drag a box. Shift adds a point; Alt excludes a point.",
     "checkingSource": "Checking the canvas against the source…",
+    "findHint": "Use a short phrase, such as “red car”. Only the first 30 tokens count. A word can use several tokens.",
+    "findTooLong": "Shorten the phrase to 512 UTF-8 bytes or less.",
     "findWords": "Find objects by words",
     "find": "Select matches",
     "depthNear": "Near depth (0–65,535)",
@@ -2768,6 +2774,7 @@
       "eraser": "Eraser",
       "eyedropper": "Eyedropper",
       "heal": "Spot removal",
+      "textKeys": "Enter starts text. Ctrl+Enter or Esc finishes editing and returns to the canvas.",
       "healTip": "Brush over the detail and its edges",
       "healHint": "Use a smaller stroke and leave some visible background around it. For large objects, choose Remove.",
       "sampleTransparent": "This pixel is transparent. Choose a visible pixel.",
@@ -2791,6 +2798,7 @@
     },
     "untitled": "Canvas",
     "cutout": {
+      "copy": "Copy to layer",
       "dragScale": "Drag to resize the selection on a new layer. Arrow keys: 10% steps.",
       "recolour": "Recolor",
       "recolourHint": "Apply the foreground color to the selection on a new layer, preserving light, shadows and texture",
@@ -2802,6 +2810,8 @@
       "scale": "Scale"
     },
     "neuralize": {
+      "expandPrompt": "Expand prompt and tools",
+      "collapsePrompt": "Collapse prompt and tools",
       "action": "Refine with AI",
       "hint": "img2img with the prompt",
       "tip": "Send the edited canvas to img2img: uses the form's prompt and strength"
@@ -4526,6 +4536,8 @@
     "stop": "Stop",
     "agentReady": "MCP agent connected — ready to answer",
     "agentWaiting": "Waiting for an MCP agent on /mcp",
+    "checkScene": "Check the scene description and layout before editing.",
+    "unsafeEdit": "The assistant returned no text or changed the image references. The prompt was kept.",
     "improvePrompt": "Improve prompt (English)",
     "translatePrompt": "Translate prompt to English",
     "useAgentInPanel": "Use connected MCP agent in Assistant panel & prompt tools",
@@ -4586,7 +4598,7 @@
       "intro": "Prompt dictation runs on this computer with TinyASR. Pick the pack for your languages; installed packs stay in the models folder until you remove them.",
       "packLabel": "Voice pack",
       "installedStatus": "{{size}} on disk · {{path}}",
-      "missingStatus": "Not installed · {{size}} to download (Silero VAD included)",
+      "missingStatus": "Download required: {{size}}",
       "freeSpace": "Free disk space: {{free}}",
       "install": "Download pack",
       "remove": "Remove",
@@ -4610,6 +4622,7 @@
       "record_silent": "No speech detected in the recording.",
       "not_recording": "Nothing is recording.",
       "voice_join": "Voice service is busy; try again.",
+      "project_changed": "Project changed. Dictation was not inserted.",
       "voice_status_serialize": "Could not read voice status."
     }
   },
@@ -4657,7 +4670,7 @@
     "maxTags": "Tags per picture",
     "maxBoxes": "Boxes per picture",
     "limitsHint": "Each limit accepts 0–1,000.",
-    "detectMissing": "Detect works without a report",
+    "detectMissing": "Scan works missing selected preset reports",
     "detectQueued": "Queued: {{queued}}, still waiting: {{remaining}}",
     "rescanAll": "Rescan all works",
     "scanStarted": "Started: {{queued}} of {{total}}, workers: {{workers}}",
@@ -4685,6 +4698,7 @@
   }
 ,
   "editor": {
+    "sourceRestored": "Original reopened. Unsaved edits were not restored.",
     "title": "Editor",
     "back": "Back to studio",
     "exportCopy": "Download PNG",

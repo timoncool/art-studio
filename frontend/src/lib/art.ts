@@ -137,6 +137,8 @@ export type Unit = { index: number; job_id: string; seed: number; seeds?: number
 /** `history_error`: the prompt history could not keep the prompt; the pictures are made anyway. */
 export type Task = { id: string; auto_batch?: AutoBatch; batch_count?: number; batch_size?: number; recipe: Recipe; units: Unit[]; history_error?: { code: string; detail: string } };
 export type WorkSummary = {
+  /** Server insertion order for stable groups when frames share a timestamp. */
+  n?: number;
   score?: number | null; visual_score?: number | null; quality_score?: number | null;
   detector_level?: number; detector_categories?: string[];
   id: string; created_at: number; width: number; height: number; prompt: string; operation: string;
@@ -175,7 +177,7 @@ export type WorksFacets = {
 };
 export type IndexedWork = WorkSummary & { n: number };
 export type DuplicateWorksPage = {
-  groups: { project: string | null; digest: string; work_ids: string[]; protected_ids?: string[] }[];
+  groups: { project: string | null; digest: string; work_ids: string[]; protected_ids?: string[]; detector_level?: number }[];
   next_cursor: string | null;
 };
 export type WorksPage = { works: IndexedWork[]; next: number | null; next_cursor?: string | null; facets?: WorksFacets };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Crop, Minus, MousePointer2, Plus, WandSparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -101,6 +101,9 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
   const [ghost, setGhost] = useState<Blob | null>(null);
   const [box, setBox] = useState<Bounds | null>(null);
   const [words, setWords] = useState("");
+  const wordsHint = useId();
+  // Match the API byte limit. BPE tokens do not correspond to characters.
+  const wordsTooLong = useMemo(() => new TextEncoder().encode(words.trim()).length > 512, [words]);
   const [none, setNone] = useState(false);
   const [checking, setChecking] = useState(true);
   const [prepared, setPrepared] = useState<{ doc: Host["doc"]; input: string | null } | null>(null);
@@ -179,6 +182,7 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
     setNone(!answer);
     setMatch(answer);
     setAccepted(answer ? prompts.current : null);
+    if (!answer || !prompts.current) setMode("replace");
     setGhost(null);
     if (!answer) {
       prompts.current = null;
@@ -193,13 +197,14 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
     setWorking(false);
   };
   const failed = (error: unknown) => {
-    prompts.current = accepted;
+    prompts.current = owned.current?.mask === live.current.selection?.mask ? accepted : null;
     setGhost(null);
     setWorking(false);
     reporter.current(error);
   };
   const run = (request: (signal: AbortSignal) => Promise<SmartMatch>, ask: VisionAsk | null = null) => {
     if (regionBusy() || working.current) return;
+    if (!prompts.current) setMode("replace");
     prompts.current = ask;
     setWorking(true);
     requireSelection();
@@ -297,9 +302,12 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
   const selected = host.selection?.mask === match?.selection.mask ? match : null;
   const count = new Intl.NumberFormat(i18n.resolvedLanguage);
   return <>
+    {status.text && createPortal(<p id={wordsHint} className="region-quiet" role={wordsTooLong ? "alert" : undefined}>
+      {t(wordsTooLong ? "canvasRegion.findTooLong" : "canvasRegion.findHint")}
+    </p>, opted.properties)}
     {createPortal(<div className="region-options" data-key-area="canvas" data-region-ui>
       {status.points && <div className="region-smart-modes" role="group" aria-label={t("canvasRegion.smartHint")}>
-        <button type="button" aria-pressed={!selected || mode === "replace"} title={t("canvasRegion.smartHint")}
+        <button type="button" aria-pressed={!selected || !accepted || mode === "replace"} title={t("canvasRegion.smartHint")}
           onClick={() => setMode("replace")}><MousePointer2 size={15} aria-hidden />{t("canvasRegion.pointBox")}</button>
         {selected && accepted && <>
           <button type="button" aria-pressed={mode === "add"} aria-label={t("canvasRegion.addPoint")}
@@ -311,12 +319,13 @@ function SmartSelect({ live, host, status, port, opted, working, setWorking, reg
       {checking && <span role="status">{t("canvasRegion.checkingSource")}</span>}
       {status.text && <form onSubmit={(event) => {
         event.preventDefault();
-        if (!usable || !source || !words.trim()) return;
+        if (!usable || !source || !words.trim() || wordsTooLong) return;
         run(async (signal) => registeredMask(port, await port.text({ source_work: source, ...(input ? { source_input: input } : {}), text: words.trim() }, signal), doc, signal));
       }}>
-        <input value={words} aria-label={t("canvasRegion.findWords")} placeholder={t("canvasRegion.findWords")}
+        <input value={words} aria-describedby={wordsHint} aria-invalid={wordsTooLong || undefined}
+          aria-label={t("canvasRegion.findWords")} placeholder={t("canvasRegion.findWords")}
           onChange={(event) => setWords(event.currentTarget.value)} />
-        <button type="submit" disabled={!usable || !words.trim()}>{t("canvasRegion.find")}</button>
+        <button type="submit" disabled={!usable || !words.trim() || wordsTooLong}>{t("canvasRegion.find")}</button>
       </form>}
       {status.depth && <form onSubmit={(event) => {
         event.preventDefault();
@@ -532,6 +541,20 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   const [savedCoverage, setSavedCoverage] = useState<SavedCoverage | null>(null);
   const [coverageRequest, setCoverageRequest] = useState(0);
   const [layerMaskSource, setLayerMaskSource] = useState<LayerMaskSource | null>(null);
+  const [floatingBar, setFloatingBar] = useState(false);
+  const docksBar = slots.results.classList.contains("cv-results-docked");
+  const barDocked = docksBar && !floatingBar;
+  const focusDock = useRef(false);
+  function toggleBarDock() {
+    focusDock.current = true;
+    setFloatingBar(value => !value);
+  }
+  useLayoutEffect(() => {
+    if (!focusDock.current) return;
+    focusDock.current = false;
+    const mount = barDocked ? slots.results : slots.viewport;
+    mount.querySelector<HTMLButtonElement>("[data-region-dock]")?.focus({ preventScroll: true });
+  }, [barDocked, slots.results, slots.viewport]);
   const [review, setReview] = useState(false);
   const [index, setIndex] = useState(0);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -749,6 +772,8 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   const available = item && !discardUndo ? item : null;
   const selectedForAccept = available?.status === "accepted" ? available : null;
   const undoNow = undo?.doc === doc ? undo : null;
+  const showResults = items.length > 0 || review || checking || state.preparing || !!state.waiting
+    || state.stopping || state.cancelled || state.error != null || !!undoNow;
 
   const launch = async (
     getRun: (signal: AbortSignal, mask?: ReturnType<typeof watchLayerMask>) => Promise<Run>, sourceMask?: LayerMaskSource,
@@ -1074,6 +1099,11 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
       {(savedInput?.summary || selection || maskLayer || layerMask) && <MaskRegionPanel area={area}
         areas={savedInput?.summary?.areas ?? selection?.areas ?? 0}
         change={(area) => change({ area })} useLayer={maskLayer && !selection ? useMaskLayer : null} />}
+      {!showResults && source && (selection || layerMask) && (
+        <button type="button" className="cr-chip cr-small region-open-review" onClick={() => switchReview(true)}>
+          {t("canvasRegion.review")}
+        </button>
+      )}
       {visionError != null && <p className="region-quiet" role="status">{t("canvasRegion.visionUnavailable", { detail: regionError(visionError) })}</p>}
     </>, slots.properties)}
     {(selection || region || savedInput || layerMask || outside || framingComposite || host.tool === "smart" || host.tool === "frame"
@@ -1082,15 +1112,15 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
       {savedInput?.summary && <MaskOutline host={host} mask={savedInput.png} preview={false} />}
       {shown && <Projected host={host} bounds={shown} className={state.waiting ? "region-result-outline region-working" : "region-result-outline"}
         label={t("canvasRegion.resultBounds")} />}
-      <RegionBar host={host} savedPrompt={!!region} launching={state.preparing || !!state.waiting} points={visionStatus?.points === true} anchor={outside ? frame : savedInput?.summary?.bounds ?? selection?.bounds ?? null}
+      {createPortal(<RegionBar host={host} docked={barDocked} toggleDock={docksBar ? toggleBarDock : null} savedPrompt={!!region} launching={state.preparing || !!state.waiting} points={visionStatus?.points === true} anchor={outside ? frame : savedInput?.summary?.bounds ?? selection?.bounds ?? null}
         draft={region ? { ...draft, words } : draft}
         change={(next) => { if (!region || next.words === undefined) change(next); }}
         operation={operation} reason={reason} models={models} model={model} outside={outside} run={run}
         busy={busy || smartPending || coveragePending} prompt={prompt}
-        chooseWhole={needsSelection ? () => patch(docKey, { requireSelection: false }) : null} />
+        chooseWhole={needsSelection ? () => patch(docKey, { requireSelection: false }) : null} />,
+        barDocked ? slots.results : slots.viewport)}
     </>, slots.viewport)}
-    {(group.length + reviewItems.length > 0 || state.preparing || state.waiting || state.stopping || state.cancelled
-      || state.error != null || undoNow || selection || layerMask) && createPortal(<ResultStrip
+    {showResults && createPortal(<ResultStrip
       review={review} setReview={switchReview} reviewCount={reviewItems.length} count={group.length} index={currentIndex} item={item}
       navigate={setIndex} busy={busy} preparing={state.preparing} waiting={!!state.waiting} stopping={state.stopping}
       progress={state.progress} cancelled={state.cancelled} error={state.error} checking={checking}

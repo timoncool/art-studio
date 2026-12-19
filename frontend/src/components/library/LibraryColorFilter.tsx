@@ -92,7 +92,12 @@ export function LibraryColorFilter({ value, onChange, inline = false }: {
       <label>{t("studioTools.hex")}
         <input className="cr-input" value={hex} maxLength={7} aria-invalid={draft !== null && !valid}
           style={{ minHeight: 36 }} onChange={(event) => setDraft(event.currentTarget.value)}
-          onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            commit(hex);
+          }}
           onBlur={() => { if (draft !== null) commit(hex); }} />
       </label>
       <label>{t("studioTools.distance")} · {distance}

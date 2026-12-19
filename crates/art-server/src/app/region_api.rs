@@ -17,6 +17,9 @@ use crate::{
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Edit {
+    // Older clients and saved region recipes always went ahead of regular jobs.
+    #[serde(default = "legacy_region_first")]
+    first: bool,
     source_work: String,
     #[serde(default, deserialize_with = "source_input_if_present")]
     source_input: Option<String>,
@@ -28,6 +31,10 @@ pub(super) struct Edit {
     area: RegionSettings,
     point: Option<(u32, u32)>,
     ladder_lora: Option<String>,
+}
+
+fn legacy_region_first() -> bool {
+    true
 }
 
 fn source_input_if_present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
@@ -101,7 +108,7 @@ pub(super) async fn repeat(state: &AppState, mut recipe: Value, project: Option<
 }
 
 async fn queue(state: &AppState, asked: Edit, feed_task: Option<String>) -> Result<String, Fail> {
-    let Edit { source_work, source_input, mask_input, pid, operation, options, area, point, ladder_lora } = asked;
+    let Edit { first, source_work, source_input, mask_input, pid, operation, options, area, point, ladder_lora } = asked;
     let library = state.library.clone();
     let check = state.clone();
     let requested_project = pid.clone();
@@ -115,10 +122,7 @@ async fn queue(state: &AppState, asked: Edit, feed_task: Option<String>) -> Resu
     })).await.map_err(|_| Fail::of(failed(&RegionError::failed("mask_input"))))??;
     let spec = RegionSpec { operation, settings: area, options, point, ladder_lora };
     let deps = create_api::deps(state);
-    let job = match feed_task {
-        Some(task) => region::enqueue_region_for_feed(&deps, source_work, pid, selection, spec, task).await,
-        None => region::enqueue_region(&deps, source_work, pid, selection, spec).await,
-    };
+    let job = region::enqueue_region_request(&deps, source_work, pid, selection, spec, feed_task, first).await;
     job.map_err(|error| Fail::of(failed(&error)))
 }
 

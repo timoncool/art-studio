@@ -359,13 +359,24 @@ fn is_sha256(text: &str) -> bool {
 /// An address that always gives the same bytes: https, and a commit of 40 hex digits or a release asset in
 /// its path. A branch name (`main`) is not a revision.
 fn is_pinned(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else { return false };
-    let Some((host, path)) = rest.split_once('/') else { return false };
-    if host.is_empty() || host.contains(['@', ' ']) {
+    if !url.starts_with("https://") || url.contains(['\\', '#']) || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return false;
     }
-    let commit = path.split('/').any(|segment| segment.len() == 40 && segment.chars().all(|c| c.is_ascii_hexdigit()));
-    commit || path.contains("/releases/download/")
+    let Ok(address) = reqwest::Url::parse(url) else { return false };
+    if !address.username().is_empty() || address.password().is_some() {
+        return false;
+    }
+    let parts: Vec<_> = address.path().trim_start_matches('/').split('/').collect();
+    let revision = |s: &str| s.len() == 40 && s.bytes().all(|c| c.is_ascii_hexdigit());
+    // A hash in a filename, later directory or query is not a pin on /resolve/main/.
+    if let Some(i) = parts.iter().position(|part| matches!(part.to_ascii_lowercase().as_str(), "resolve" | "raw" | "blob")) {
+        return parts.get(i + 1).is_some_and(|s| revision(s)) && parts.get(i + 2).is_some_and(|s| !s.is_empty());
+    }
+    if let [owner, repo, "releases", "download", tag, name] = parts.as_slice() {
+        return address.host_str() == Some("github.com") && !owner.is_empty() && !repo.is_empty() && !name.is_empty()
+            && tag.bytes().any(|c| c.is_ascii_digit()) && tag.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c));
+    }
+    parts.windows(2).any(|pair| revision(pair[0]) && !pair[1].is_empty())
 }
 
 /// `models/<folder>/<name>.<weights>`: relative, inside a model folder, no step up, nothing the system reads
@@ -373,9 +384,35 @@ fn is_pinned(url: &str) -> bool {
 fn is_dest(dest: &str) -> bool {
     let segments: Vec<&str> = dest.split('/').collect();
     let inside = segments.len() >= 3 && segments[0] == "models" && FOLDERS.contains(&segments[1]);
-    let plain = segments.iter().all(|segment| !segment.is_empty() && !segment.starts_with('.') && !segment.contains(['\\', ':', '\0']) && *segment != "..");
+    let plain = segments.iter().enumerate().all(|(index, segment)| {
+        // Keep the existing aux folder. Device aliases such as NUL.onnx are not file names.
+        let stem = segment.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
+        let device = matches!(stem.as_str(), "NUL" | "CON" | "PRN" | "AUX" | "CONIN$" | "CONOUT$")
+            || stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"))
+                .is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
+        !segment.is_empty() && !segment.starts_with('.') && !segment.ends_with(['.', ' '])
+            && !segment.contains(['\\', ':', '<', '>', '"', '|', '?', '*']) && !segment.chars().any(char::is_control)
+            && (!device || (index == 1 && *segment == "aux"))
+    });
     let weights = dest.rsplit_once('.').is_some_and(|(_, extension)| EXTENSIONS.contains(&extension));
-    inside && plain && weights
+    inside && plain && (weights || dest.ends_with(".onnx_data"))
+}
+
+// ORT external tensors are not standalone models. EdgeTAM's prompt decoder uses a local onnx_ prefix.
+fn check_external_data(files: &[FileEntry]) -> Result<(), Refused> {
+    let graphs: HashSet<_> = files.iter()
+        .filter(|f| f.role == PartRole::Detector && f.dest.ends_with(".onnx"))
+        .map(|f| f.dest.as_str()).collect();
+    for file in files.iter().filter(|f| f.dest.ends_with(".onnx_data")) {
+        let graph = file.dest.trim_end_matches("_data");
+        let paired = graph.rsplit_once('/').is_some_and(|(dir, name)| {
+            graphs.contains(graph) || graphs.contains(format!("{dir}/onnx_{name}").as_str())
+        });
+        if file.role != PartRole::Detector || !file.dest.starts_with("models/aux/vision/") || !paired {
+            return Err(Refused::new("bad_destination", format!("{}: unpaired Vision data {}", file.id, file.dest)));
+        }
+    }
+    Ok(())
 }
 
 /// A name of a base without what differs from one writer to another: case, spaces, punctuation.
@@ -510,6 +547,7 @@ pub(crate) fn parse(text: &str) -> Result<Doc, Refused> {
             return Err(Refused::new("destination_twice", file.dest.clone()));
         }
     }
+    check_external_data(&doc.files)?;
     let mut families = HashSet::new();
     let mut names: BTreeMap<String, &str> = BTreeMap::new();
     for family in &doc.families {

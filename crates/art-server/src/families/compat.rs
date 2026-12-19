@@ -27,6 +27,10 @@ pub(crate) struct Compat {
 
 /// What the engines of this build run.
 pub(crate) trait Runs {
+    /// Effective defaults from the adapter, including corrections for older catalogue recipes.
+    fn profile(&self, _engine: &str, _family: &str) -> Option<&art_engine_api::Defaults> {
+        None
+    }
     /// Whether an engine offers the family.
     fn family(&self, family: &str) -> bool;
     /// Whether the family takes LoRAs through its engine.

@@ -97,6 +97,10 @@ describe("viewing work through gallery updates", () => {
     expect(pages).toHaveBeenCalledTimes(1);
     await click(action(en.create.search.showMore));
     expect(host.querySelectorAll(".lb-folder-card")).toHaveLength(2);
+    await click(host.querySelectorAll<HTMLButtonElement>(".lb-folder-card")[1]);
+    expect(document.activeElement).toBe(host.querySelector(".lb-folders-head button"));
+    await click(host.querySelector<HTMLButtonElement>(".lb-folders-head button"));
+    expect(document.activeElement).toBe(host.querySelectorAll(".lb-folder-card")[1]);
     expect(pages).toHaveBeenCalledTimes(2);
   });
 

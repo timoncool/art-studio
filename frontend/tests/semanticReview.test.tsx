@@ -23,7 +23,6 @@ it("updates only local semantic review, explains unavailable vision and keeps th
   let statusCalls = 0;
   let settingsCalls = 0;
   const fetch = vi.fn((url: string) => {
-    if (url === "/detector/settings") return Promise.resolve(Response.json({ enabled: false }));
     if (url === "/assistant/status") return Promise.resolve(status(statusCalls++ === 0 ? false : true));
     if (url === "/assistant/settings") return Promise.resolve(settingsCalls++ === 0 ? status(true) : Response.json({ detail: "unavailable" }, { status: 400 }));
     return Promise.resolve(Response.json({}));
@@ -47,7 +46,20 @@ it("updates only local semantic review, explains unavailable vision and keeps th
     await act(async () => semantic.click());
     expect(host.querySelector("[role=alert]")?.textContent).toContain(i18n.t("semanticReview.error"));
     expect(semantic.getAttribute("aria-checked")).toBe("true");
-    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(fetch.mock.calls[2]).toEqual(["/assistant/settings", expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ semantic_review: false }),
+    })]);
+    const retry = host.querySelector<HTMLButtonElement>("[role=alert] button");
+    expect(retry?.textContent).toBe(i18n.t("create.prompt.retry"));
+    await act(async () => retry!.click());
+    expect(host.querySelector("[role=alert]")).toBeNull();
+    expect(semantic.getAttribute("aria-checked")).toBe("true");
+    expect(metrics.getAttribute("aria-checked")).toBe("false");
+    expect(selection).not.toHaveBeenCalled();
+    // Retrying reads the confirmed status; PreviewSettings no longer mounts the detector.
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      "/assistant/status", "/assistant/settings", "/assistant/settings", "/assistant/status",
+    ]);
   } finally {
     act(() => root.unmount());
     host.remove();

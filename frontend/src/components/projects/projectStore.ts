@@ -182,6 +182,7 @@ let touchForm: () => void = () => {};
 
 export const useProjects = create<State>((set, get) => {
   let session = 0;
+  let navigation = 0;
   let formVersion = 0;
   // An implicit exit must not bypass an in-flight manual close's queue check.
   let manualCloseSession: number | null = null;
@@ -309,14 +310,18 @@ export const useProjects = create<State>((set, get) => {
     }
   };
   /** Goes on outside any project at once: what the project held is settled or gone. */
-  const exit = async () => {
+  const exit = async (preserveNavigation = false) => {
+    if (!preserveNavigation) navigation++;
     session++;
+    applying = false;
     setCurrentProjectId(null);
+    resetStage();
+    const outside = localDraft();
+    if (outside) useCreate.setState(outside);
     remember(null);
     saver.reset(null);
     set({ current: null, conflict: null, failure: null, problem: null, again: null });
     await useCreate.getState().load();
-    showFirst(null);
     void usePromptHistory.getState().refresh();
   };
   /** Leaves a project that cannot keep the form any more; its draft stays in `lost` until the person lets it go. */
@@ -324,11 +329,18 @@ export const useProjects = create<State>((set, get) => {
     const current = get().current;
     if (!current) return;
     set({ lost: { name: current.name, revision: current.revision, detail, draft: saver.draft() ?? formNow() } });
-    await exit();
+    // A failed autosave can discover deletion while open() flushes the
+    // old project. This is recovery, not a newer navigation request.
+    await exit(true);
   };
-  const showFirst = (pid: string | null) => {
-    const first = inProject(useCreate.getState().tasks, pid)[0];
-    useCreate.setState({ activeTask: first?.id ?? null, activeUnit: 0, mode: null, modePrompt: "", start: null });
+  const resetStage = () => {
+    const state = useCreate.getState();
+    const live = state.followBatch === state.activeTask &&
+      state.tasks.some(t => t.id === state.activeTask && t.units.some(u => u.status === "running" && u.jobId));
+    useCreate.setState({
+      ...(!live && { activeTask: null, activeUnit: 0, followBatch: null }),
+      canvasPinned: false, restoredWork: null, held: null, viewing: null, viewingCompare: false, mode: null, modePrompt: "", start: null,
+    });
   };
   /** Gives the form the project's own form; what could not be given is said and the project's settings stay as saved. */
   const giveForm = (project: Project): boolean => {
@@ -347,23 +359,31 @@ export const useProjects = create<State>((set, get) => {
     return true;
   };
   const enter = async (project: Project, entry: Entry) => {
-    session++;
+    const entering = ++session;
     applying = true;
     try {
+      const switching = currentProjectId() !== project.id;
       setCurrentProjectId(project.id);
+      if (switching) resetStage();
       remember(project.id);
       otherSettings = Object.fromEntries(Object.entries(project.settings).filter(([key]) => key !== "form"));
       set({ current: currentOf(project), conflict: null, failure: null, problem: null, again: null, unopened: null });
       saver.reset(null);
-      await useCreate.getState().load();
-      const kept = entry === "apply" && giveForm(project);
-      showFirst(project.id);
+      // Reading a saved series may take longer than opening the project.
+      // Preserve edits typed in the meantime, but not the catalogue's default.
+      let edited = false;
+      const unwatch = useCreate.subscribe((next, before) => {
+        if (next.models === before.models && formChanged(next, before)) edited = true;
+      });
+      try { await useCreate.getState().load(); } finally { unwatch(); }
+      if (session !== entering || currentProjectId() !== project.id) return;
+      const kept = entry === "apply" && !edited && giveForm(project);
       const now = formNow();
       // a form the project already keeps is the saved state; a form it does not keep yet is saved after the delay
-      if (kept || entry === "saved") saver.reset(now);
+      if (kept || (entry === "saved" && !edited)) saver.reset(now);
       else if (now) saver.touch(now);
     } finally {
-      applying = false;
+      if (entering === session) applying = false;
     }
     void usePromptHistory.getState().refresh();
     void get().refresh();
@@ -425,9 +445,12 @@ export const useProjects = create<State>((set, get) => {
           void usePromptHistory.getState().refresh();
           return;
         }
+        const request = ++navigation;
         try {
-          await enter(await projectsApi.open(pid), "apply");
+          const project = await projectsApi.open(pid);
+          if (request === navigation) await enter(project, "apply");
         } catch (problem) {
+          if (request !== navigation) return;
           void usePromptHistory.getState().refresh();
           if (!(problem instanceof ArtError)) {
             set({ problem: codedText(problem), again: () => void get().open(pid) });
@@ -458,12 +481,15 @@ export const useProjects = create<State>((set, get) => {
       void refreshPage(projectsApi.list({ q: get().query.trim() || undefined, sort }));
     },
     open: async (pid) => {
+      const request = ++navigation;
       if (get().current?.id === pid) return true;
-      if (!(await settled())) return false;
-      const project = await attempt(() => projectsApi.open(pid), () => void get().open(pid));
-      if (!project) return false;
+      if (!(await settled()) || request !== navigation) return false;
+      const version = formVersion;
+      const project = await attempt(() => projectsApi.open(pid), () => void get().open(pid), () => request === navigation);
+      if (!project || request !== navigation) return false;
+      if (version !== formVersion && (!(await settled()) || request !== navigation)) return false;
       await enter(project, "apply");
-      return true;
+      return request === navigation;
     },
     leave: async () => {
       const current = get().current;
@@ -498,11 +524,12 @@ export const useProjects = create<State>((set, get) => {
       if (saver.status() === "saved") void get().takeSaved();
     },
     createProject: async (name) => {
-      if (!(await settled())) return false;
+      const request = ++navigation;
+      if (!(await settled()) || request !== navigation) return false;
       const project = await attempt(() => projectsApi.create(name?.trim() || undefined), () => void get().createProject(name));
-      if (!project) return false;
+      if (!project || request !== navigation) return false;
       await enter(project, "keep");
-      return true;
+      return request === navigation;
     },
     startFromPrompt: () => get().createProject(nameFromPrompt(stripComments(useCreate.getState().prompt))),
     rename: async (pid, name) => {

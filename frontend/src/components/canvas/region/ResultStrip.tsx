@@ -43,11 +43,13 @@ export default function ResultStrip({
       <div className="region-results-line">
         <button type="button" aria-pressed={!review} onClick={() => setReview(false)}>{t("canvasRegion.results")}</button>
         <button type="button" aria-pressed={review} onClick={() => setReview(true)}>{t("canvasRegion.reviewCount", { total: format.format(reviewCount) })}</button>
-        <button type="button" className="region-icon" disabled={index <= 0} onClick={() => navigate(index - 1)}
-          aria-label={t("canvasRegion.previous")}><ChevronLeft size={16} aria-hidden /></button>
-        <span role="status">{t("canvasRegion.resultIndex", { index: format.format(count ? index + 1 : 0), total: format.format(count) })}</span>
-        <button type="button" className="region-icon" disabled={index + 1 >= count} onClick={() => navigate(index + 1)}
-          aria-label={t("canvasRegion.next")}><ChevronRight size={16} aria-hidden /></button>
+        {count > 0 && <>
+          <button type="button" className="region-icon" disabled={index <= 0} onClick={() => navigate(index - 1)}
+            aria-label={t("canvasRegion.previous")}><ChevronLeft size={16} aria-hidden /></button>
+          <span role="status">{t("canvasRegion.resultIndex", { index: format.format(index + 1), total: format.format(count) })}</span>
+          <button type="button" className="region-icon" disabled={index + 1 >= count} onClick={() => navigate(index + 1)}
+            aria-label={t("canvasRegion.next")}><ChevronRight size={16} aria-hidden /></button>
+        </>}
         {readMore && <button type="button" disabled={checking} onClick={readMore}>{t("canvasRegion.more")}</button>}
         {checking && <span role="status">{t("canvasRegion.loadingReview")}</span>}
         {item && <>

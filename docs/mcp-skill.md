@@ -183,7 +183,9 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   that hostile code can be contained.
 - Saved scenarios: `pipelines_list`, `pipeline_get`, `pipeline_create` and `pipeline_update`. Updates require the current
   revision. Definitions store steps and pins and have no execution command.
-- `cloud_estimates` reads local default-size text-to-image estimates. Each `amount_microusd` is a decimal integer string per output or null when no price can be verified. It makes no provider request, creates no approval and spends nothing.
+- `cloud_estimates` (`GET /cloud/estimates`, no arguments) returns `{catalog_available,estimates}`.
+  If no local catalogue is available the list is empty. Each row is a default-size text-to-image estimate
+  with `family`, `name`, `provider`, `width`, `height` and `amount_microusd`. Each `amount_microusd` is a decimal integer string per output or null when no price can be verified. It makes no provider request, creates no approval and spends nothing.
 - Profile policy: `cloud_policy_get` and `cloud_policy_set` store the chosen routes for Create, Edit and Upscale.
   Actual cloud dispatch and consent are separate. An unset policy defaults to local for each stage.
 - Models on the sites (Civitai, Hugging Face, CivArchive, ModelScope, OpenModelDB): `catalog_sources` (supported filters and sort
@@ -280,7 +282,9 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - Jobs: `jobs_list`, `job_get`, `job_cancel`, `job_events`.
 - The queue: `queue_status`, `queue_pause` (finish the picture in hand, take no new one), `queue_resume`,
   `queue_cancel_all`, `queue_save` and `queue_load` (the waiting tasks to a file and back, to run later),
-  `jobs_clear` (empty the history: `what` finished default, errors or all), `job_move`, `job_remove` and `job_restore` (take a waiting
+  `jobs_clear` (clear history: `what: "done"` removes only successful tasks and jobs, as in the UI;
+  `finished` (legacy default) also removes failed and cancelled results, `errors` removes failed, cancelled,
+  interrupted or unreadable tasks and failed jobs, `all` clears removable history; active tasks stay), `job_move`, `job_remove` and `job_restore` (take a waiting
   job out and put it back where it stood).
 - Tasks (one press of the button, a unit per picture): `tasks_list`, `task_get`, `task_stop` (after the picture in
   hand, or now), `task_move`, `task_remove`, `task_restore`, `task_repeat` (the same recipe and seeds),
@@ -338,18 +342,22 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 - `vision_status` (`GET /vision/status`): reports `backend` (`unavailable`, `fixture`, or `onnx`) and the
   wired `points`, `text`, `background` (fast/precise) and `depth` capabilities without opening a session.
   The `device` object distinguishes saved `requested` (auto/cpu/cuda) from `active` (cpu/cuda), with
-  `cuda_available` (startup hardware and library preflight, not a model test) and `restart_required`.
-- `vision_device` (`POST /vision/device`): save `{"device":"auto"}`, `"cpu"` or `"cuda"` for the next startup.
+  `cuda_available` (hardware and library preflight, not proof that all graph nodes run on GPU) and `restart_required`.
+  In Auto mode a CUDA provider or session initialization failure changes the plan to CPU, reports
+  `cuda_available: false` for this session and keeps the saved preference. This does not retry inference failures.
+- `vision_device` (`POST /vision/device`): save an object like `{"device":"auto"}` for the next startup.
+  Allowed `device` values are `auto`, `cpu` and `cuda`. Switching between Auto and explicit CUDA may also
+  require a restart because it changes the retry policy.
   Auto prefers CUDA when available. Unavailable explicit CUDA is refused. Returns the same fields as
   `vision_status`; current sessions and the generator are not modified.
 - `vision_preview` (`POST /vision/preview`): same point and box request as `vision_select`, available when
   `vision_status.preview` is true. Returns a grayscale PNG of the union at source resolution, or HTTP 204
-  for no selection. The preview does not create any library inputs.
+  for no selection. MCP wraps PNG bytes as image content. The preview does not create any library inputs.
 - `vision_select` (`POST /vision/select`): give `source_work` or `source_input` (edited input takes precedence) and `points` (up to 32 `{x,y,label}` points
   with `positive` or `negative` labels) and/or `box` (`{x,y,width,height}`). A box is half-open, and at least
   one positive point or a box is required. Coordinates are original source pixels; positive points add instances
   in order and negative points exclude them.
-- `vision_text` (`POST /vision/text`): give `source_work` or `source_input` (edited input takes precedence) and nonblank `text` (up to 512 UTF-8 bytes).
+- `vision_text` (`POST /vision/text`): give `source_work` or `source_input` (edited input takes precedence) and nonblank `text` (up to 512 UTF-8 bytes). SAM 3 uses only the first 30 BPE content tokens, not 30 characters or words. Prefer a short object description.
 - `vision_background` (`POST /vision/background`): give `source_work` and `mode` (`fast`, `precise`, or
   `text`). Omit `create_work` or set it to `false` to get masks: fast and precise invert the foreground;
   text selects the named objects as background. Give `text` only in text mode, where it is required.
@@ -361,7 +369,8 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   `{input_id,width,height,cached}`. The deduplicated grayscale 16-bit PNG is relative depth (brighter is nearer),
   not a camera-distance measurement. The project cache is keyed by source pixels and backend revision.
 
-Sources must be library work IDs, at most 4096 pixels on either side. Transparent sources are composited over
+Use a library work ID for `source_work`, or where supported a registered input ID for `source_input`.
+Sources may be at most 4096 pixels on either side. Transparent sources are composited over
 black before inference. Selection and mask-only background calls return
 `{width,height,masks:[{input_id,bounds:{x,y,width,height}}],union_input_id}`. The count is the length of
 `masks`; each input is an 8-bit PNG, white where selected. With no matches, `masks` is empty and
@@ -455,9 +464,11 @@ already stitched pixels. The first failed quality check reports the zone and sav
 zones is a successful job with `zones: 0` and `work_id: null`. Submission returns a `job_id` for `studio_wait`.
 
 Upscaler models come from the live OpenModelDB catalogue: search with `catalog_search` (`source: "openmodeldb"`,
-`kind: "upscaler"`), open a model with `catalog_entry`, then `catalog_install` its `pth`, `pt`, `safetensors`
-or `onnx` file. Installed files are assets of `kind: "upscaler"` under `models/upscaler/`; pass the asset id as
-`upscaler_asset` to `image_upscale` in `upscaler` mode.
+`kind: "upscaler"`), open a model with `catalog_entry`, then use `catalog_install` on a compatible ESRGAN
+or MoSR file (`pth`, `pt` or `safetensors`). ONNX files may appear in the catalogue but are not supported
+by this upscaler. Installed assets have `kind: "upscaler"` under `models/upscaler/`; pass the asset id as
+`upscaler_asset` to `image_upscale` in `upscaler` mode. If the installed SDCPP build lacks the required
+upscaler callback, the operation returns `needs_engine_update`; regular generation remains available.
 
 Use `region_edit` to redraw a selection on a library work without changing the source or the pixels outside the
 redraw area. Give it a white-coverage mask of the same size from `input_add`, for example:
@@ -718,8 +729,15 @@ Both canvas axes use the same pixel scale, with two metres spanning the shorter 
 Without a mapped neck, the pose uses the highest available mapped chest or spine bone for its torso connections.
 VRM export requires visible finger bones to form an unbroken chain from the wrist.
 If rendering returns `pose_busy`, retry shortly.
-- detector_settings_get / detector_settings_set: library image detector settings (enabled off by default, primary preset, extra_presets scanned alongside it, checks, tag threshold scale, limits max_tags/max_boxes); returns detection signals and labels only, no moderation decisions.
-- work_detect / library_detect: queue one work or library works for the library detector (default: only works without a report; all=true: rescan every work in the library; 409 detector_disabled when off; answers {queued} / {queued, total, skipped, remaining, workers}); the worker pool runs works in parallel; detection data only, no moderation decisions.
-- works_similar: works nearest to one work by the detector vector (cosine), {works:[{id, score}]}.
-- `detector_status`: detector status: enabled, active preset, model files with sizes, labels version, installed signed and user presets, rollback_available.
+
+## Library detector
+
+- `detector_settings_get` / `detector_settings_set` (GET/POST `/detector/settings`): read or patch stored settings.
+  Detection is off by default. `preset` selects the primary preset, `extra_presets` lists additional IDs,
+  `checks` contains boolean flags, `tag_threshold_scale` is in (0, 1], and `limits` accepts integer
+  `max_tags` / `max_boxes` from 0 to 1000. Use null to clear extra presets, scale or limits overrides.
+  See `detector_status` for effective values. Detection reports signals and labels, not moderation decisions.
+- work_detect / library_detect: queue one work or library works for the library detector (default: works missing a report for any active preset; all=true: rescan every work in the library; 409 detector_disabled when off; answers {queued: work ID, added: 0 or 1} / {queued, total, skipped, remaining, workers}; inspect detector_status.scan for progress); the worker pool runs works in parallel; detection data only, no moderation decisions.
+- works_similar: works nearest to one work by the detector vector (cosine; limit 1–200, default 20), {works:[{id, score}]}.
+- `detector_status`: detector status: enabled, active preset, model files with sizes, labels version, installed signed and user presets, rollback_available, effective_checks, effective_limits, effective_tag_threshold_scale and scan state. HTTP clients can poll `GET /detector/status?scan=true` for just `{scan}`.
 - `detector_presets_list` / `detector_preset_create` / `detector_presets_rollback`: list built-in, signed and user detector presets (built-ins: library, builtin-style, builtin-photorealism, builtin-anime, builtin-subject, builtin-lighting, builtin-palette, builtin-framing); create a user preset from a base (or update an existing user id with update=true) with title/site/checks/limits/tag_threshold_scale/label_sets; label_sets are custom label facets scored by MobileCLIP2 text prompts, e.g. {"id":"animals","labels":[{"id":"sheep","prompt":"a photo of a sheep"},{"id":"dog","prompt":"a photo of a dog"},{"id":"cat","prompt":"a photo of a cat"}]} or colors white/black/red; a label can add alternatives (more phrasings averaged into one text embedding); threshold is cosine similarity 0..1, default 0.1; multi=false keeps only the best label; restore the previous signed pack or user preset versions. Reports of every active preset are kept per work in `detectors` (map by preset id), the gallery filters use their union.

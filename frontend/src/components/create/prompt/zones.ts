@@ -19,6 +19,14 @@ export type Caption = {
   compositional_deconstruction: Compositional;
 };
 
+export function missingZoneField(elements: ElementSpec[]) {
+  for (const [index, element] of elements.entries()) {
+    if (element.type === "text" && !element.text?.trim()) return { index, field: "text" } as const;
+    if (!element.desc.trim()) return { index, field: "desc" } as const;
+  }
+  return null;
+}
+
 export function emptyCaption(): Caption {
   return { high_level_description: "", compositional_deconstruction: { background: "", elements: [] } };
 }
@@ -109,7 +117,13 @@ export function validBox(b: Box): boolean {
 type Bounds = Pick<DOMRect, "width" | "height" | "left" | "top">;
 
 /** Position relative to the stage, not the photo: portrait photos can be narrower than the editor. */
-export function promptPosition(stage: Bounds, image: Bounds, panel: Pick<DOMRect, "width" | "height">, box: Box | null) {
+export function promptPosition(stage: Bounds, image: Bounds, panel: Pick<DOMRect, "width" | "height">, box: Box | null, zoom = 1): { x: number; y: number } {
+  if (zoom > 0 && zoom !== 1) {
+    const local = (rect: Bounds) => ({
+      width: rect.width / zoom, height: rect.height / zoom, left: rect.left / zoom, top: rect.top / zoom,
+    });
+    return promptPosition(local(stage), local(image), { width: panel.width / zoom, height: panel.height / zoom }, box);
+  }
   const gap = 12;
   const maxX = stage.width - panel.width - 8;
   const maxY = stage.height - panel.height - 8;

@@ -54,6 +54,25 @@ describe("buildFolders", () => {
     expect(folders[0].covers).toEqual(["a", "b"]);
   });
 
+  it("retains the representative across a same-second page boundary in n DESC order", () => {
+    const day = new Date(2026, 11, 19, 12).getTime() / 1000;
+    const first = { ...work("z", day, "Рыбак у реки"), n: 122 };
+    const older = { ...work("a", day, "Рыбак у реки"), n: 121 };
+    const before = buildFolders([first], "Untitled")[0];
+    const after = buildFolders([first, older], "Untitled")[0];
+    expect(after.key).toBe(before.key);
+    expect(after.covers).toEqual(["z", "a"]);
+  });
+
+  it("preserves lettering in the fallback name of a structured prompt", () => {
+    const prompt = JSON.stringify({
+      compositional_deconstruction: {
+        background: "", elements: [{ type: "text", desc: "Title", text: "ORBIT" }],
+      },
+    });
+    expect(buildFolders([work("a", 1000, prompt)], "Untitled")[0].name).toBe("Title ORBIT");
+  });
+
   it("names blank prompts with the fallback", () => {
     const day = Math.floor(new Date(2026, 11, 19, 12, 0, 0).getTime() / 1000);
     const folders = buildFolders([work("a", day, "")], "No description");

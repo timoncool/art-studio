@@ -7,6 +7,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Changed
 
+- **Model defaults.** The catalogue and its quantization choices show the active generation profile, including the correct steps and guidance for Qwen Omni.
+- **Editing a selection.** The prompt stays below the canvas by default. Undock it to place it over the image, or dock it again without losing keyboard focus.
 - **Selection controls.** Choose Auto, CUDA or CPU. Hover previews stay out of the library; click to select, adjust the outline, recolour it or resize it from a corner.
 - **Spot healing.** Repair small defects from nearby texture on a separate layer with one-step undo.
 - **Local masked edits** preserve thin strokes on refine models and use a marked crop with adjustable result opacity on reference-only generators.
@@ -59,7 +61,10 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 ### Fixed
 
 - **Generation requests** show immediate feedback and reject duplicate submissions while keeping the queue available after acknowledgement.
-- **Editor panels** fit the workspace, support docking and restore usable dimensions.
+- **Editor panels** no longer squeeze tool settings down to an empty header when a document has many layers. The layer list scrolls independently.
+- **Opening a picture** restores the selected frame and series rather than the first gallery item. A compact gallery closes when a picture is selected.
+- **Voice input** keeps the active model in place during recording and transcription. A delayed result cannot replace a different project's prompt.
+- **Detector updates** release idle workers and invalidate cached search embeddings when model or tokenizer files change.
 - **Canvas cutouts** preserve original layers and group the cut and fill into one undo step.
 - **Detector presets and library search** retain indexed reports, reset filters consistently and protect marked copies during duplicate cleanup.
 - **Tiled model upscaling** keeps details aligned across odd overlaps and checks intermediate dimensions before allocation.

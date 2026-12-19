@@ -52,6 +52,42 @@ impl Runs for Engines {
 }
 
 #[test]
+fn cards_and_quant_rows_use_the_same_profile_without_changing_the_signed_recipe() {
+    struct Profile(art_engine_api::Defaults);
+    impl Runs for Profile {
+        fn family(&self, id: &str) -> bool { id == "qwen-image-21-uncensored" }
+        fn lora(&self, _: &str) -> bool { false }
+        fn profile(&self, engine: &str, id: &str) -> Option<&art_engine_api::Defaults> {
+            (engine == "sdcpp" && self.family(id)).then_some(&self.0)
+        }
+    }
+    let loaded = Store::shipped().current();
+    let doc = loaded.doc;
+    let id = "qwen-image-21-uncensored";
+    let original = doc.family(id).unwrap().defaults.clone();
+    let runs = Profile(art_engine_api::Defaults {
+        steps: 35, guidance: Some(5.0), sampler: Some("er_sde".into()),
+        width: 1024, height: 1024, ..Default::default()
+    });
+    let disk = Lengths::default();
+    let cards = super::Cards::from(24 * GIB);
+    let chosen = |_: &str| None;
+    let mut answer = view::overview(loaded, Default::default(), cards, &disk, &runs, &chosen);
+    answer.add_selection(doc, cards, &disk, &runs, &chosen, false, None).unwrap();
+    let card = answer.families.iter().find(|card| card.id == id).unwrap();
+    assert_eq!(card.defaults.steps, Some(35));
+    assert_eq!(card.defaults.guidance, Some(5.0));
+    assert_eq!(card.defaults.sampler.as_deref(), Some("er_sde"));
+    assert_eq!(card.defaults.size_multiple, original.size_multiple);
+    let rows = serde_json::to_value(card).unwrap();
+    let rows = rows["selection"].as_array().unwrap();
+    assert!(!rows.is_empty() && rows.iter().all(|row| row["default_steps"] == 35));
+    assert_eq!(doc.family(id).unwrap().defaults, original);
+    let other = answer.families.iter().find(|card| card.id == "krea2-turbo").unwrap();
+    assert_eq!(other.defaults, doc.family(&other.id).unwrap().defaults);
+}
+
+#[test]
 fn selection_rows_keep_catalogue_criteria_and_historical_evidence_on_the_same_variant() {
     let loaded = Store::shipped().current();
     let doc = loaded.doc;
@@ -195,6 +231,39 @@ fn files_a_neighbour_program_has_keep_its_name_size_and_hash() {
             "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/89e9e7a09ee2e5c9331e952063d79b1b8a703280/krea2_identity_edit_v1_2_r128.safetensors"
         )
     );
+}
+
+#[test]
+fn vision_external_data_is_pinned_and_paired_in_the_same_directory() {
+    let mut catalogue = shipped();
+    let mut graph = catalogue.files.iter().find(|file| file.role == doc::PartRole::Detector).unwrap().clone();
+    graph.id = "vision-test-graph".into();
+    graph.dest = "models/aux/vision/example/onnx_decoder.onnx".into();
+    let mut data = graph.clone();
+    data.id = "vision-test-data".into();
+    data.dest = "models/aux/vision/example/decoder.onnx_data".into();
+    let index = catalogue.files.len();
+    catalogue.files.push(data.clone());
+    assert_eq!(doc::parse(&text(&catalogue)).unwrap_err().code, "bad_destination");
+    catalogue.files.push(graph);
+    doc::parse(&text(&catalogue)).unwrap();
+    catalogue.files[index + 1].dest = "models/aux/vision/example/decoder.onnx".into();
+    doc::parse(&text(&catalogue)).unwrap();
+    let reject = |change: &dyn Fn(&mut doc::FileEntry), expected| {
+        let mut invalid = catalogue.clone();
+        change(&mut invalid.files[index]);
+        assert_eq!(doc::parse(&text(&invalid)).unwrap_err().code, expected);
+    };
+    reject(&|file| file.url = format!("https://huggingface.co/a/b/resolve/main/{}/x.onnx_data", "a".repeat(40)), "file_unpinned");
+    reject(&|file| file.url = format!("https://example.org/x?ref=/{}/x", "a".repeat(40)), "file_unpinned");
+    reject(&|file| file.sha256.clear(), "file_without_sha256");
+    reject(&|file| file.bytes = 0, "file_without_size");
+    reject(&|file| file.role = doc::PartRole::Diffusion, "bad_destination");
+    for dest in ["models/aux/vision/other/decoder.onnx_data", "models/aux/vision/example/../decoder.onnx_data",
+                 "models/aux/vision/example/decoder.onnx_data:payload", "models/image/decoder.onnx_data",
+                 "models/image/NUL.gguf", "models/image/COM1./model.gguf", "models/image/a?/model.gguf"] {
+        reject(&|file| file.dest = dest.into(), "bad_destination");
+    }
 }
 
 #[test]

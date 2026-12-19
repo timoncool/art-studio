@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readText } from "../src/components/canvas/adjust/adjustState";
 import CanvasSession from "../src/components/canvas/CanvasSession";
 import { canvasError, documentApi, documentTools } from "../src/components/canvas/canvasApi";
 import { createCanvasStore, useCanvas } from "../src/components/canvas/canvasStore";
@@ -338,9 +339,41 @@ describe("Fabric quick-edit surface in the stage anchors", () => {
     });
     await waitFor(() => {
       expect(tab().layers.length).toBe(beforeText + 1);
-      expect(tab().layers.some((layer) => layer.kind === "text" && layer.name === en.canvas.kind.text)).toBe(true);
+      const text = tab().layers.find(layer => layer.kind === "text" && layer.name === en.canvas.kind.text);
+      expect(text && readText(text)).toMatchObject({ text: "Hello", anchor: { x: 10, y: 10 }, style: { size: 12 } });
       expect(tab().saved).toBe(tab().generation);
     });
+  });
+
+  it("enters text from the keyboard in a narrow viewport and returns focus after Ctrl+Enter", async () => {
+    const { place, viewport, tab, save } = await mountStage();
+    Object.defineProperty(viewport, "clientWidth", { value: 375, configurable: true });
+    await act(async () => { window.dispatchEvent(new Event("resize")); await settle(5); });
+    await act(async () => { buttonNamed(place.container.querySelector(".place-rail")!, en.canvas.tool.text).click(); });
+    expect(document.activeElement).toBe(viewport);
+    const key = (target: HTMLElement, ctrlKey: boolean) => target.dispatchEvent(new KeyboardEvent("keydown", {
+      bubbles: true, cancelable: true, key: "Enter", code: "Enter", ctrlKey,
+    }));
+    await act(async () => { key(viewport, false); });
+    const field = document.querySelector<HTMLTextAreaElement>("textarea[data-fabric]")!;
+    expect(field.getAttribute("aria-label")).toBe(en.canvas.tool.text);
+    expect(document.activeElement).toBe(field);
+    await act(async () => {
+      field.value = "A";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      key(field, true);
+      await settle(32);
+    });
+    expect(document.activeElement).toBe(viewport);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(readText(tab().layers[0])?.text).toBe("A");
+    await act(async () => { key(viewport, false); });
+    const empty = document.querySelector<HTMLTextAreaElement>("textarea[data-fabric]")!;
+    await act(async () => {
+      empty.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(viewport);
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it("recolors only the selection in one undoable action and preserves the original layers", async () => {
@@ -396,6 +429,29 @@ describe("Fabric quick-edit surface in the stage anchors", () => {
     expect(tab().descriptor.stack.slice(0, 2)).toMatchObject([
       { x: 12, y: 11, op: "svg:src-over" }, { x: 4, y: 5, op: "svg:dst-out" },
     ]);
+    await act(async () => { await useCanvas.getState().undoEdit(key, tab().generation); });
+    expect(tab().descriptor.stack).toEqual(original);
+  });
+
+  it.each(["copy", "fillAction"] as const)("preserves the original under a %s and undoes both in one step", async action => {
+    const { tab, key, save, place } = await mountStage();
+    const original = tab().descriptor.stack;
+    const selection = { mask: png(), bounds: { x: 3, y: 4, width: 12, height: 9 }, areas: 1 };
+    sampleByte = 255;
+    await act(async () => { useCanvas.getState().changeView(key, { selection, tool: "rect" }); });
+    await act(async () => {
+      buttonNamed(place.container, en.canvas.cutout[action]).click();
+      await settle(32);
+    });
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(tab().busy).toBe(false);
+    });
+    const newLayers = action === "copy" ? 1 : 2;
+    expect(tab().descriptor.stack.slice(newLayers)).toEqual(original);
+    for (const layer of tab().descriptor.stack.slice(0, newLayers)) {
+      expect(layer).toMatchObject({ x: 3, y: 4, op: "svg:src-over" });
+    }
     await act(async () => { await useCanvas.getState().undoEdit(key, tab().generation); });
     expect(tab().descriptor.stack).toEqual(original);
   });
