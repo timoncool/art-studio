@@ -8,6 +8,8 @@ use serde_json::{Map, Value};
 pub(crate) struct Work {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) metrics: Option<super::metrics::Metrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) detector: Option<Value>,
     pub(crate) id: String,
     /// Unix seconds.
     pub(crate) created_at: u64,

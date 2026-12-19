@@ -1900,6 +1900,7 @@ mod tests {
     fn write_recipe_sidecar(works: &Path, id: &str, file: &str, recipe: serde_json::Value) {
         let work = Work {
             metrics: None,
+            detector: None,
             id: id.into(),
             created_at: 1,
             file: file.into(),

@@ -51,9 +51,13 @@ pub struct Preset {
     pub checks: Checks,
     #[serde(default)]
     pub limits: Limits,
+    /// Lower than 1 shows more facet tags; 1 keeps the calibrated package thresholds.
+    #[serde(default = "unit_scale")]
+    pub tag_threshold_scale: f32,
 }
 
 fn one() -> u32 { 1 }
+fn unit_scale() -> f32 { 1.0 }
 
 impl Default for Limits {
     fn default() -> Self { Self { max_tags: default_tags(), max_boxes: default_boxes() } }
@@ -65,9 +69,10 @@ impl Preset {
             id: "library".into(),
             title: "Library".into(),
             version: 1,
-            site: Some("sfw".into()),
+            site: None,
             checks: Checks::default(),
             limits: Limits::default(),
+            tag_threshold_scale: 1.0,
         }
     }
 
@@ -75,6 +80,9 @@ impl Preset {
         let preset: Preset = serde_json::from_str(text).map_err(|e| e.to_string())?;
         if preset.id.trim().is_empty() || preset.title.trim().is_empty() {
             return Err("preset id and title are required".into());
+        }
+        if !(preset.tag_threshold_scale > 0.0 && preset.tag_threshold_scale <= 1.0) {
+            return Err("tag_threshold_scale must be in (0, 1]".into());
         }
         Ok(preset)
     }

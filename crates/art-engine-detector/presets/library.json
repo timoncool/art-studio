@@ -2,7 +2,6 @@
   "id": "library",
   "title": "Library",
   "version": 1,
-  "site": "sfw",
   "checks": {
     "levels": true,
     "categories": true,

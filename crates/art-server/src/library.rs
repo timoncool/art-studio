@@ -177,6 +177,7 @@ impl Library {
         let settings = crate::engines::selection::load_selection(&crate::app::models_root(self.data.parent().unwrap_or(&self.data)));
         let work = Work {
             metrics: if new.purpose.is_none() && settings["image_metrics"] == "on" {metrics::measure(&new.image, &new.prompt)} else {None},
+            detector: None,
             id: uuid::Uuid::new_v4().simple().to_string(),
             created_at: crate::platform::time::unix_seconds(),
             file: self.next_file(&new.prompt, &new.image, &settings)?,

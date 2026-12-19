@@ -322,7 +322,8 @@ impl Labels {
     }
 
     /// `site` limits facets that list sites; an empty `sites` on a facet means every site.
-    pub fn tags(&self, embedding: &[f32], site: Option<&str>) -> Vec<TagHit> {
+    /// `threshold_scale` below 1 loosens the calibrated thresholds to surface more facets.
+    pub fn tags(&self, embedding: &[f32], site: Option<&str>, threshold_scale: f32) -> Vec<TagHit> {
         let mut out = Vec::new();
         for facet in &self.facets {
             if let Some(site) = site {
@@ -330,18 +331,19 @@ impl Labels {
                     continue;
                 }
             }
+            let threshold = |t: &Tag| t.threshold * threshold_scale;
             let scored = facet.tags.iter().map(|t| (t, t.method.score(embedding)));
             match facet.mode {
                 FacetMode::Multi => {
                     for (tag, score) in scored {
-                        if score >= tag.threshold {
+                        if score >= threshold(tag) {
                             out.push(TagHit { facet: facet.id.clone(), tag: tag.id.clone(), score });
                         }
                     }
                 }
                 FacetMode::One => {
-                    let best = scored.filter(|(tag, score)| *score >= tag.threshold).max_by(|a, b| {
-                        ((a.1 - a.0.threshold) / a.0.scale).total_cmp(&((b.1 - b.0.threshold) / b.0.scale))
+                    let best = scored.filter(|(tag, score)| *score >= threshold(tag)).max_by(|a, b| {
+                        ((a.1 - threshold(a.0)) / a.0.scale).total_cmp(&((b.1 - threshold(b.0)) / b.0.scale))
                     });
                     if let Some((tag, score)) = best {
                         out.push(TagHit { facet: facet.id.clone(), tag: tag.id.clone(), score });

@@ -139,7 +139,7 @@ impl Detector {
             }
         };
         let categories = if preset.checks.categories { self.labels.categories(&embedding) } else { Vec::new() };
-        let mut tags = if preset.checks.tags { self.labels.tags(&embedding, preset.site.as_deref()) } else { Vec::new() };
+        let mut tags = if preset.checks.tags { self.labels.tags(&embedding, preset.site.as_deref(), preset.tag_threshold_scale) } else { Vec::new() };
         tags.truncate(preset.limits.max_tags);
         let mut boxes = if preset.checks.boxes { self.boxes(&image)? } else { Vec::new() };
         boxes.truncate(preset.limits.max_boxes);
@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn preset_defaults_and_invalid_parse() {
         let preset = Preset::builtin_library();
-        assert_eq!(preset.site.as_deref(), Some("sfw"));
+        assert_eq!(preset.site, None);
         assert!(preset.checks.tags && preset.checks.embedding);
         assert!(Preset::parse(r#"{"id":"x"}"#).is_err());
         let parsed = Preset::parse(r#"{"id":"custom","title":"Custom","site":"sfw","checks":{"boxes":false}}"#).unwrap();
