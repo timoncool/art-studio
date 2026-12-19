@@ -2,12 +2,14 @@ import { modelLabel } from "./modelLabel";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import QuickSettings from "./form/QuickSettings";
-import { Loader2, WandSparkles, X } from "lucide-react";
+import { Loader2, Sparkles, WandSparkles, X } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { assistantApi, useAssistantStore } from "../../lib/assistant";
 import { Tip } from "../Hint";
 import { EXTEND_ASPECTS, type Mode } from "./createLogic";
 import { useCreate, type TaskView } from "./createStore";
+import { useCanvas } from "../canvas/canvasStore";
+import { neuralizeCanvas } from "./neuralize";
 import { useFeed } from "./feedStore";
 import { LaunchRouteLine, MainButton, ProblemList } from "./LaunchButton";
 import { useLaunchEstimate } from "./launchEstimate";
@@ -140,6 +142,8 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
   const launchRow = useRef<HTMLDivElement>(null);
   const [shaking, setShaking] = useState(false);
   const [improving, setImproving] = useState(false);
+  const [neuralizing, setNeuralizing] = useState(false);
+  const canvasKey = useCanvas((s) => (s.active && s.tabs[s.active] ? s.active : null));
   const [improveError, setImproveError] = useState<string | null>(null);
   const upscaleButton = useRef<HTMLButtonElement>(null);
   const shown = useCreate((s) => {
@@ -328,6 +332,18 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
           </div>
           <QuickSettings model={model} hidden={panelOpen || !!mode} />
         </div>
+        {canvasKey && !mode && (
+          <button type="button" className="cr-chip cr-neuralize" disabled={neuralizing} title={t("canvas.neuralize.tip")} onClick={() => {
+            if (neuralizing) return;
+            setNeuralizing(true);
+            void neuralizeCanvas(canvasKey).catch((error: unknown) => {
+              useCreate.setState({ submitError: error instanceof Error ? error.message : String(error) });
+            }).finally(() => setNeuralizing(false));
+          }}>
+            {neuralizing ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Sparkles size={16} aria-hidden />}
+            <span>{t("canvas.neuralize.action")}</span>
+          </button>
+        )}
         <MainButton launch={launch} formula={{ text: estimate.formula, id: formulaId }} />
       </div>
       <LaunchRouteLine current={estimate} busy={busy} formulaId={formulaId} />

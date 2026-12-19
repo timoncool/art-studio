@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { PanelRightOpen, Sparkles } from "lucide-react";
+import { PanelRightOpen } from "lucide-react";
 import type { WorkSummary } from "../../lib/art";
 import { areaAt } from "../../lib/keyArea";
 import { resolveKey } from "../../lib/keymap";
@@ -25,7 +25,6 @@ import { inProject, useProjects } from "../projects/projectStore";
 import { usePlanAsk } from "./usePlanAsk";
 import { LaunchWorkActions } from "./LaunchParts";
 import { useLaunchKeys } from "./useLaunch";
-import { neuralizeCanvas } from "./neuralize";
 import { useReplanOnSettings } from "./useReplan";
 import { shownOf } from "./taskViews";
 import { orderOf, withoutWorks, WORK_DRAG } from "./feedLogic";
@@ -55,26 +54,6 @@ const modelsInstalled = () => {
 };
 
 /** The box of the picture on the stage, where the editing surface sits: it follows the picture, it does not replace it. */
-function Neuralize({ tabKey }: { tabKey: string }) {
-  const { t } = useTranslation();
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className="cr-neural">
-      <button type="button" disabled={busy} title={t("canvas.neuralize.tip")} onClick={() => {
-        if (busy) return;
-        setBusy(true);
-        void neuralizeCanvas(tabKey).catch((error: unknown) => {
-          useCreate.setState({ submitError: error instanceof Error ? error.message : String(error) });
-        }).finally(() => setBusy(false));
-      }}>
-        <Sparkles size={18} aria-hidden />
-        <span>{t("canvas.neuralize.action")}</span>
-        <small>{t("canvas.neuralize.hint")}</small>
-      </button>
-    </div>
-  );
-}
-
 function StageSurface({ bind }: { bind: (element: HTMLElement | null) => void }) {
   const box = useRef<HTMLDivElement | null>(null);
   const attach = useCallback((element: HTMLDivElement | null) => {
@@ -352,7 +331,6 @@ export default function CreateScreen() {
                   <div ref={panelRef} />
                 </EditHud>
                 <div className="cr-hud-results" ref={resultsRef} />
-                {canvasTab && <Neuralize tabKey={canvasTab.key} />}
               </>
             ) : null} />
           </>

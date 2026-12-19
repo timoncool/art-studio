@@ -9,7 +9,7 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 - **Full editor.** Open a full miniPaint editor over the studio from a picture's menu: it installs on first use as a separate downloadable component, follows the studio theme and language, and returns to the studio.
 - **Cutout modes.** Cut an object into its own layer and leave a transparent hole in the layers below, or cut and fill the hole with the chosen background colour, like Photoshop's cut and fill; the background colour sits beside the brush colours.
-- **Refine the edited canvas.** A large floating button on the stage sends the current edited canvas to img2img with the form's prompt and starts the refinement at once.
+- **Refine the edited canvas.** A clear button in the composer row, next to the main launch button, sends the current edited canvas to img2img with the form's prompt and starts the refinement at once.
 - **Picture selection.** The selection tool selects the clicked or boxed object (EdgeTAM) as a tinted silhouette, selects what a typed word names (SAM 3), and works on an edited canvas by sending the current composite with every click, box and word.
 - **Copy picture and delete layer.** Copy the picture to the clipboard from the picture menu, the viewer or the command palette; layers can be deleted from the Layers panel.
 - **Semantic search.** Search the Library by the meaning of a phrase with the local text encoder; the toggle sits in the search bar and is saved with saved searches.

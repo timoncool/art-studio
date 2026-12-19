@@ -1013,6 +1013,13 @@
 .cr-hud-layers .cr-hud-body > div { flex: 1 1 auto; min-height: 0; }
 .cr-hud-results { position: absolute; z-index: 4; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 4px 8px; border-radius: 12px; background: color-mix(in oklab, var(--color-surface) 90%, transparent); backdrop-filter: blur(16px); }
 .cr-hud-results:empty { display: none; }
+.cr-launch-row .cr-neuralize { margin-inline-start: auto; min-height: 44px; padding: 0 16px; border-radius: 10px; border-color: color-mix(in oklab, var(--color-accent) 45%, var(--color-border)); background: color-mix(in oklab, var(--color-accent) 10%, var(--color-surface)); color: var(--color-accent); font-weight: 600; font-size: 14px; white-space: nowrap; }
+.cr-launch-row .cr-neuralize:hover:not(:disabled) { background: color-mix(in oklab, var(--color-accent) 16%, var(--color-surface)); }
+.cr-launch-row .cr-neuralize:disabled { opacity: 0.55; }
+.cr-launch-row .cr-neuralize + .cr-split { margin-inline-start: 6px; }
+@media (max-width: 720px) {
+  .cr-launch-row .cr-neuralize { min-height: 40px; padding: 0 12px; font-size: 13px; }
+}
 .cr-mic-live { display: inline-flex; align-items: center; gap: 2px; }
 .cr-mic-stop { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 11px; border-radius: 999px; border: 1px solid color-mix(in oklab, var(--color-bad) 42%, var(--color-border)); background: color-mix(in oklab, var(--color-bad) 10%, var(--color-surface)); color: var(--color-text); font-size: 12.5px; font-variant-numeric: tabular-nums; cursor: pointer; transition: background var(--fast) var(--out), border-color var(--fast) var(--out), transform 80ms var(--out); }
 .cr-mic-stop:hover { background: color-mix(in oklab, var(--color-bad) 16%, var(--color-surface)); }
