@@ -2767,14 +2767,14 @@
       "chooseLayer": "Escolha uma camada de imagem para usar a borracha."
     },
     "untitled": "Tela",
-    "closeEditor": "Fechar o editor",
     "cutout": {
       "action": "Recortar para uma camada",
       "layerName": "Recorte",
       "toImg2Img": "Enviar para img2img",
       "transform": "Tamanho do recorte",
       "scale": "Escala"
-    }
+    },
+    "done": "Concluído"
   },
   "hotkeys": {
     "title": "Atalhos de teclado",
@@ -4644,6 +4644,8 @@
     "limits": "Limites",
     "maxTags": "Tags por imagem",
     "maxBoxes": "Caixas por imagem",
-    "limitsHint": "Padrões do preset: 24 e 32."
+    "limitsHint": "Padrões do preset: 24 e 32.",
+    "detectMissing": "Detectar obras sem relatório",
+    "detectQueued": "Na fila: {{queued}}, restantes: {{remaining}}"
   }
 }

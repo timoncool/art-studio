@@ -2767,14 +2767,14 @@
       "chooseLayer": "Elige una capa de imagen para usar el borrador."
     },
     "untitled": "Lienzo",
-    "closeEditor": "Cerrar el editor",
     "cutout": {
       "action": "Recortar a una capa",
       "layerName": "Recorte",
       "toImg2Img": "Enviar a img2img",
       "transform": "Tamaño del recorte",
       "scale": "Escala"
-    }
+    },
+    "done": "Listo"
   },
   "hotkeys": {
     "title": "Atajos de teclado",
@@ -4644,6 +4644,8 @@
     "limits": "Límites",
     "maxTags": "Etiquetas por imagen",
     "maxBoxes": "Recuadros por imagen",
-    "limitsHint": "Los valores del preset son 24 y 32."
+    "limitsHint": "Los valores del preset son 24 y 32.",
+    "detectMissing": "Detectar obras sin informe",
+    "detectQueued": "En cola: {{queued}}, pendientes: {{remaining}}"
   }
 }

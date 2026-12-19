@@ -81,6 +81,8 @@ function DetectorSettings() {
   const [customName, setCustomName] = useState("");
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [detecting, setDetecting] = useState(false);
+  const [detectNote, setDetectNote] = useState<string | null>(null);
   const load = () => Promise.all([
     fetch("/detector/settings").then(r => r.json()),
     fetch("/detector/status").then(r => r.json()).catch(() => null),
@@ -143,6 +145,16 @@ function DetectorSettings() {
     const otherKey = key === "max_tags" ? "max_boxes" : "max_tags";
     const other = limitOf(otherKey);
     void save({ limits: key === "max_tags" ? { max_tags: value, max_boxes: other } : { max_tags: other, max_boxes: value } });
+  };
+  const detectMissing = async () => {
+    if (detecting) return;
+    setDetecting(true); setFailed(false); setDetectNote(null);
+    try {
+      const response = await fetch("/library/detect", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      if (!response.ok) throw new Error("failed");
+      const body = await response.json() as { queued?: number; remaining?: number };
+      setDetectNote(t("detector.detectQueued", { queued: body.queued ?? 0, remaining: body.remaining ?? 0 }));
+    } catch { setFailed(true); } finally { setDetecting(false); }
   };
   const enabled = config?.enabled === true;
   const threshold = config?.tag_threshold_scale ?? 1;
@@ -213,6 +225,9 @@ function DetectorSettings() {
           onClick={() => void createPreset()}>{t("detector.createPreset")}</button>
         {status?.rollback_available && <button type="button" className="cr-chip cr-small" disabled={saving}
           onClick={() => void rollbackPresets()}>{t("detector.rollbackPresets")}</button>}
+        <button type="button" className="cr-chip cr-small" disabled={saving || detecting}
+          onClick={() => void detectMissing()}>{t("detector.detectMissing")}</button>
+        {detectNote && <span role="status" className="text-xs text-[var(--color-muted)]">{detectNote}</span>}
       </div>
     </fieldset>}
   </>;

@@ -2749,14 +2749,14 @@
       "chooseLayer": "Choose an image layer to use the eraser."
     },
     "untitled": "Canvas",
-    "closeEditor": "Close editor",
     "cutout": {
       "action": "Cut out to layer",
       "layerName": "Cutout",
       "toImg2Img": "To img2img",
       "transform": "Cutout size",
       "scale": "Scale"
-    }
+    },
+    "done": "Done"
   },
   "hotkeys": {
     "title": "Keyboard shortcuts",
@@ -4606,6 +4606,8 @@
     "limits": "Limits",
     "maxTags": "Tags per picture",
     "maxBoxes": "Boxes per picture",
-    "limitsHint": "The preset defaults are 24 and 32."
+    "limitsHint": "The preset defaults are 24 and 32.",
+    "detectMissing": "Detect works without a report",
+    "detectQueued": "Queued: {{queued}}, still waiting: {{remaining}}"
   }
 }

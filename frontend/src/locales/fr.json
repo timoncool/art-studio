@@ -2767,14 +2767,14 @@
       "chooseLayer": "Choisissez un calque d’image pour utiliser la gomme."
     },
     "untitled": "Canevas",
-    "closeEditor": "Fermer l'éditeur",
     "cutout": {
       "action": "Découper dans un calque",
       "layerName": "Découpe",
       "toImg2Img": "Envoyer vers img2img",
       "transform": "Taille de la découpe",
       "scale": "Échelle"
-    }
+    },
+    "done": "Terminé"
   },
   "hotkeys": {
     "title": "Raccourcis clavier",
@@ -4644,6 +4644,8 @@
     "limits": "Limites",
     "maxTags": "Étiquettes par image",
     "maxBoxes": "Cadres par image",
-    "limitsHint": "Valeurs du préréglage : 24 et 32."
+    "limitsHint": "Valeurs du préréglage : 24 et 32.",
+    "detectMissing": "Détecter les œuvres sans rapport",
+    "detectQueued": "En file : {{queued}}, restantes : {{remaining}}"
   }
 }

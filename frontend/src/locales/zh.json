@@ -2731,14 +2731,14 @@
       "chooseLayer": "请选择图像图层以使用橡皮擦。"
     },
     "untitled": "画布",
-    "closeEditor": "关闭编辑器",
     "cutout": {
       "action": "抠出为图层",
       "layerName": "抠图",
       "toImg2Img": "送入 img2img",
       "transform": "抠图尺寸",
       "scale": "缩放"
-    }
+    },
+    "done": "完成"
   },
   "hotkeys": {
     "title": "键盘快捷键",
@@ -4568,6 +4568,8 @@
     "limits": "限制",
     "maxTags": "每张图片的标签数",
     "maxBoxes": "每张图片的框数",
-    "limitsHint": "预设默认值为 24 和 32。"
+    "limitsHint": "预设默认值为 24 和 32。",
+    "detectMissing": "检测尚无报告的画作",
+    "detectQueued": "已排队：{{queued}}，剩余：{{remaining}}"
   }
 }
