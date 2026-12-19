@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "product": "art-studio",
-  "sequence": 6,
-  "published": "2026-12-18",
+  "sequence": 7,
+  "published": "2026-12-19",
   "files": [
     {
       "id": "image-qwen-image-21-turbo-q4_k_s",
@@ -1277,6 +1277,78 @@
       "name": "Ideogram 4.6 dev Q4_K_M",
       "role": "diffusion",
       "quant": "Q4_K_M"
+    },
+    {
+      "id": "detector-mobileclip2-s2",
+      "name": "MobileCLIP2-S2 vision",
+      "role": "detector",
+      "url": "https://huggingface.co/ipsilondev/mobileclip2-s2-onnx/resolve/1692320739e73440d13e6057a99904176c9d41b0/vision_model.onnx",
+      "bytes": 143044797,
+      "sha256": "a841f72c5a5085748bbe271a1d5718aba877822a15cba865bdbd0d37036b849e",
+      "dest": "models/detector/mobileclip2_s2_vision.onnx"
+    },
+    {
+      "id": "detector-freepik-nsfw-int8",
+      "name": "Freepik NSFW classifier int8",
+      "role": "detector",
+      "url": "https://huggingface.co/sitatech/freepik_nsfw_detector_onnx/resolve/250a86051c7302bc6943ea35b9d778765ca13452/onnx/model_int8.onnx",
+      "bytes": 90543085,
+      "sha256": "fb601c3c3521b065f694bf46e6effffdf7b35642dd0837b6360e0c282233e410",
+      "dest": "models/detector/freepik_nsfw_int8.onnx"
+    },
+    {
+      "id": "detector-nudenet-640",
+      "name": "NudeNet 640m",
+      "role": "detector",
+      "url": "https://huggingface.co/zhangsongbo365/nudenet_onnx/resolve/0ae0d1dc2a9f6ab9573b0de7e07676a3a6e53719/640m.onnx",
+      "bytes": 103538690,
+      "sha256": "5fd488c39acfb268efb4a92bce4fbc95967c059bd7ee1c01026fcaf81aec5c9e",
+      "dest": "models/detector/nudenet_640m.onnx"
+    },
+    {
+      "id": "detector-labels",
+      "name": "Detector labels 2026.11.2",
+      "role": "detector",
+      "url": "https://github.com/timoncool/art-studio/raw/8e63e88dac5ace3436eb5612984ff56e9dd30924/distribution/detector/labels.json",
+      "bytes": 1562305,
+      "sha256": "bec6e480f738723fb1b471398ca40b768f5b19d69dcc438237875fc96f728ec3",
+      "dest": "models/detector/labels.json"
+    },
+    {
+      "id": "detector-preset-library",
+      "name": "Detector preset library 2026.12",
+      "role": "detector",
+      "url": "https://github.com/timoncool/art-studio/raw/8e63e88dac5ace3436eb5612984ff56e9dd30924/distribution/detector/presets/library.json",
+      "bytes": 262,
+      "sha256": "151f22c6ae57bae7dede30fdf0792233f26daad5aa76a1f3d60bae9725fb380f",
+      "dest": "models/presets/library.json"
+    },
+    {
+      "id": "detector-preset-index",
+      "name": "Detector preset index",
+      "role": "detector",
+      "url": "https://github.com/timoncool/art-studio/raw/8e63e88dac5ace3436eb5612984ff56e9dd30924/distribution/detector/presets/index.json",
+      "bytes": 155,
+      "sha256": "c5433ca9fac92becb8ee87a15c58c9e8e8a40a4c0acc2bdc2e7ed63b562253c0",
+      "dest": "models/presets/index.json"
+    },
+    {
+      "id": "detector-lumina-v2-int8",
+      "name": "Lumina v2 perceptual quality int8",
+      "role": "detector",
+      "url": "https://huggingface.co/sawabedarain/lumina-iqa/resolve/2433ccaba6dcf3b4a9b24c8707bfdc114289f0c9/lumina_v2.int8.onnx",
+      "bytes": 117862450,
+      "sha256": "45186059d4ac93cd381d2284aa303cb8917bc717628c879ea249c893aa53ff7f",
+      "dest": "models/detector/lumina_v2.int8.onnx"
+    },
+    {
+      "id": "detector-lumina-v2-config",
+      "name": "Lumina v2 configuration",
+      "role": "detector",
+      "url": "https://huggingface.co/sawabedarain/lumina-iqa/resolve/2433ccaba6dcf3b4a9b24c8707bfdc114289f0c9/lumina_v2.json",
+      "bytes": 2201,
+      "sha256": "f23812eb38b05d539af11870189e05d6e282434db402e0cb95b4d77bc0f63441",
+      "dest": "models/detector/lumina_v2.json"
     }
   ],
   "families": [
