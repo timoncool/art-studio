@@ -124,17 +124,55 @@ describe("next actions of the finished Create result", () => {
     expect(reference.closest("[data-tip]")?.getAttribute("data-tip")).toBe(i18n.t("create.refs.limit.full", { limit: 1 }));
   });
 
-  it("explains why the current model cannot run each step", () => {
+  it("explains why the current model cannot run each step and keeps upscaling model-independent", () => {
     const tipOf = (label: (typeof labels)[number]) => button(label).closest("[data-tip]")?.getAttribute("data-tip") ?? "";
     useCreate.setState({ models: [{ ...model, caps: { ...model.caps, refine: false, upscale: false, references: 0 } }] });
     act(() => root.render(<Panel />));
+    expect(button("create.launch.refine").disabled).toBe(true);
     expect(tipOf("create.launch.refine")).toBe(i18n.t("create.launch.problem.cantRefine", { name: model.name }));
-    expect(tipOf("create.upscale")).toBe(i18n.t("create.launch.problem.cantUpscale", { name: model.name }));
+    expect(button("create.upscale").disabled).toBe(false);
+    expect(tipOf("create.upscale")).not.toBe(i18n.t("create.launch.problem.cantUpscale", { name: model.name }));
+    expect(button("viewer.steps.asReference").disabled).toBe(true);
     expect(tipOf("viewer.steps.asReference")).toBe(i18n.t("create.refs.limit.none"));
-    expect(labels.every((label) => button(label).disabled)).toBe(true);
 
-    act(() => useCreate.setState({ modelId: "missing" }));
+    act(() => { button("create.upscale").click(); });
+    expect(useCreate.getState().mode).toBe("upscale");
+
+    act(() => useCreate.setState({ mode: null, modelId: "missing" }));
     expect(labels.every((label) => button(label).disabled && tipOf(label) === i18n.t("create.launch.problem.noModel"))).toBe(true);
+  });
+
+  it("offers an installed model that can run the step when the chosen one cannot", () => {
+    const alt: ModelCard = { ...model, id: "alt-model", name: "Alt model", caps: { ...model.caps, refine: true, mask: "native", upscale: false, references: 0 } };
+    useCreate.setState({
+      models: [{ ...model, caps: { ...model.caps, refine: false, mask: "none", upscale: false, references: 0 } }, alt],
+      modelId: model.id,
+    });
+    act(() => root.render(<Panel />));
+
+    const refine = button("create.launch.refine");
+    expect(refine.disabled).toBe(false);
+    expect(refine.closest("[data-tip]")?.getAttribute("data-tip")).toContain(i18n.t("create.launch.problem.cantRefine", { name: model.name }));
+    act(() => { refine.click(); });
+    const menu = host.querySelector('[role="menu"]')!;
+    expect(menu).not.toBeNull();
+    const item = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((one) => one.textContent === alt.name)!;
+    expect(item).toBeTruthy();
+    act(() => { item.click(); });
+    expect(useCreate.getState().modelId).toBe(alt.id);
+    expect(useCreate.getState().mode).toBe("refine");
+
+    act(() => useCreate.setState({ mode: null, modelId: model.id }));
+    act(() => root.render(<Panel />));
+    const extend = button("create.extend");
+    expect(extend.disabled).toBe(false);
+    act(() => { extend.click(); });
+    const extendMenu = host.querySelector('[role="menu"]')!;
+    const extendItem = [...extendMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((one) => one.textContent === alt.name)!;
+    expect(extendItem).toBeTruthy();
+    act(() => { extendItem.click(); });
+    expect(useCreate.getState().modelId).toBe(alt.id);
+    expect(useCreate.getState().mode).toBe("extend");
   });
 
   it("does not trust a model card after the current list fails to load", () => {

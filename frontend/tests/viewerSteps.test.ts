@@ -113,6 +113,14 @@ describe("the Create form from the viewer", () => {
     useCreate.getState().setMode("upscale");
     expect(useCreate.getState().mode).toBe("upscale");
   });
+
+  it("switches to a model that can extend when the chosen one cannot", () => {
+    const extender = { ...sharp, caps: { ...sharp.caps, mask: "native" as const } };
+    useCreate.setState({ models: [plain, extender], modelId: "m1" });
+    useCreate.getState().select("a");
+    useCreate.getState().setMode("extend");
+    expect({ modelId: useCreate.getState().modelId, mode: useCreate.getState().mode }).toEqual({ modelId: "m2", mode: "extend" });
+  });
 });
 
 describe("a run that fails as a whole", () => {

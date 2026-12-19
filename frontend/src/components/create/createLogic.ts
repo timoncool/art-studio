@@ -114,6 +114,17 @@ export function recalledOfWork(work: Work, part: RecallPart, models: ModelCard[]
 export const modelCan = (model: ModelCard | undefined, mode: "upscale" | "extend"): boolean =>
   !!model && (mode === "upscale" ? model.caps.upscale : model.caps.mask !== "none");
 
+export type CapableStep = "refine" | "extend";
+
+/** Installed local models that can run the step on a finished picture when the chosen model cannot. */
+export function capableModelsFor(models: ModelCard[], step: CapableStep): ModelCard[] {
+  return models.filter((card) => {
+    if (card.place !== "local" || card.unavailable || card.caps.required_reference) return false;
+    if (step === "refine") return card.caps.refine && (card.caps.max_refine_strength ?? 1) > 0;
+    return modelCan(card, "extend");
+  });
+}
+
 type Grid = Pick<ModelCard["size"], "multiple" | "max_side">;
 const stepOf = (grid: Grid) => Math.max(1, grid.multiple);
 const snap = (value: number, step: number) => Math.max(0, Math.round(value / step) * step);

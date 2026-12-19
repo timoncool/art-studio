@@ -1,13 +1,14 @@
 import { useTranslation } from "react-i18next";
-import { Columns2, Expand, ImagePlus, Maximize2, Pencil, Power, Scan, Square, StepForward } from "lucide-react";
+import { Columns2, Expand, ImagePlus, Maximize2, Pencil, Power, Scan, Square, StepForward, type LucideIcon } from "lucide-react";
 import type { ModelCard } from "../../lib/art";
 import { keyLabel, useKeymap, withKey } from "../../lib/keyStore";
 import { Tip } from "../Hint";
-import { actionsFor, modelCan } from "./createLogic";
+import { actionsFor, capableModelsFor, modelCan } from "./createLogic";
 import { replacementOf, stopLimit, useCreate, type TaskView, type UnitView } from "./createStore";
 import { useFeed } from "./feedStore";
 import { refineShown } from "./launchActions";
 import Lineage from "./Lineage";
+import { modelLabel } from "./modelLabel";
 import { isNotInstalled, unavailableKey } from "./modelDownload";
 import PictureMenu from "./PictureMenu";
 import type { Words } from "./sections";
@@ -16,6 +17,7 @@ import { addVerdict, type Slot } from "./sections/references/logic";
 import { useReferences } from "./sections/references/store";
 import { shownOf } from "./taskViews";
 import { openZonesForWork, zonesAvailable } from "./prompt/zonesStore";
+import { useMenu } from "./useMenu";
 
 const RESULT_STEPS = [
   { step: "refine", label: "create.launch.refine", Icon: Pencil },
@@ -33,8 +35,36 @@ function resultStepRefusal(step: ResultStep, model: ModelCard | undefined, loadE
   if (isNotInstalled(model)) return { key: "create.launch.problem.notInstalled", values: { name: model.name } };
   if (model.unavailable) return { key: unavailableKey(model.unavailable.code) };
   if (step === "reference") return addVerdict(model, slots);
-  if (model.caps[step]) return null;
-  return { key: step === "refine" ? "create.launch.problem.cantRefine" : "create.launch.problem.cantUpscale", values: { name: model.name } };
+  // Upscaling runs in its own dialog: fast needs no model, detail and huge offer the refiners there.
+  if (step === "upscale") return null;
+  if (model.caps.refine || capableModelsFor(models, "refine").length > 0) return null;
+  return { key: "create.launch.problem.cantRefine", values: { name: model.name } };
+}
+
+/** A step the chosen model cannot run, with the installed models that can run it. */
+function StepChoiceMenu({ name, tip, Icon, choices, models, onPick, left }: {
+  name: string; tip: string; Icon: LucideIcon; choices: ModelCard[]; models: ModelCard[]; onPick: (id: string) => void; left?: boolean;
+}) {
+  const { open, setOpen, box, trigger } = useMenu();
+  return (
+    <span className="cr-more" ref={box}>
+      <Tip text={tip}>
+        <button ref={trigger} type="button" className="cr-act" aria-haspopup="menu" aria-expanded={open}
+          aria-label={name} onClick={() => setOpen(!open)}>
+          <Icon size={16} /><span className="sr-only">{name}</span>
+        </button>
+      </Tip>
+      {open && (
+        <div className={`cr-menu${left ? " left" : ""}`} role="menu" aria-label={name}>
+          {choices.map((card) => (
+            <button key={card.id} type="button" role="menuitem" onClick={() => { setOpen(false); onPick(card.id); }}>
+              {modelLabel(card, models)}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
 }
 
 /** The chain of steps of the picture on screen and what can be done with it. */
@@ -66,9 +96,17 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
   const slots = useReferences((s) => s.slots);
   const showResult = work !== null && !mode && activity?.status !== "running";
   const canUseWork = showResult && currentWork === work && !hidden;
-  const canExtend = modelCan(model, "extend");
+  const extendChoices = canUseWork && model && !modelCan(model, "extend") ? capableModelsFor(models, "extend") : [];
+  const canExtend = modelCan(model, "extend") || extendChoices.length > 0;
 
-  const runStep = (step: ResultStep | "extend") => {
+  const choiceTip = (key: "create.launch.problem.cantRefine" | "create.launch.problem.cantExtend", name: string) => {
+    const reason = t(key, { name });
+    const action = t("create.launch.fix.anotherModel");
+    return `${reason}: ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
+  };
+
+  const runStep = (step: ResultStep | "extend", modelId?: string) => {
+    if (modelId) useCreate.getState().set({ modelId });
     const state = useCreate.getState();
     const current = shownOf(state).unit;
     if (!work || state.mode || current?.status !== "done" || current.work !== work || useFeed.getState().hidden.includes(work)) return;
@@ -100,6 +138,14 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
               ? resultStepRefusal(step, model, loadError, slots, models)
               : { key: "projects.boards.noPicture" };
             const name = t(label);
+            const choices = canUseWork && step === "refine" && model && !model.caps.refine && refusal === null
+              ? capableModelsFor(models, "refine") : [];
+            if (choices.length > 0 && model) {
+              return (
+                <StepChoiceMenu key={step} name={name} Icon={Icon} choices={choices} models={models} left
+                  tip={choiceTip("create.launch.problem.cantRefine", model.name)} onPick={(id) => runStep(step, id)} />
+              );
+            }
             const tip = refusal ? t(refusal.key, { ...refusal.values }) : step === "upscale" ? withKey(name, "create-upscale") : null;
             return (
               <Tip key={step} text={tip ?? name}>
@@ -109,9 +155,14 @@ export default function Actions({ task, unit }: { task: TaskView | null; unit: U
               </Tip>
             );
           })}
-          <Tip text={canExtend ? null : t("create.modelCant")}>
-            <button type="button" className="cr-act" title={t("create.extend")} disabled={!canUseWork || !canExtend} onClick={() => runStep("extend")}><Expand size={16} /><span className="sr-only">{t("create.extend")}</span></button>
-          </Tip>
+          {extendChoices.length > 0 && model ? (
+            <StepChoiceMenu name={t("create.extend")} Icon={Expand} choices={extendChoices} models={models}
+              tip={choiceTip("create.launch.problem.cantExtend", model.name)} onPick={(id) => runStep("extend", id)} />
+          ) : (
+            <Tip text={canExtend ? null : t("create.modelCant")}>
+              <button type="button" className="cr-act" title={t("create.extend")} disabled={!canUseWork || !canExtend} onClick={() => runStep("extend")}><Expand size={16} /><span className="sr-only">{t("create.extend")}</span></button>
+            </Tip>
+          )}
           <Tip text={t("create.compare")}>
             <button type="button" className="cr-icon" disabled={!showResult} aria-label={t("create.compare")} onClick={() => set({ viewing: work, viewingCompare: true })}><Columns2 size={16} /></button>
           </Tip>

@@ -252,7 +252,8 @@ export default function Composer({ model, task, busy }: { model: ModelCard | und
   if (showingUpscale) {
     const restore = upscaleRestore?.workId === shown ? upscaleRestore : undefined;
     const dialogKey = restore ? JSON.stringify(restore) : shown;
-    return <ResultUpscale key={dialogKey} workId={shown} models={refiners} initialModel={model?.id} initialFactor={factor} restore={restore}
+    const refiner = refiners.find((one) => one.id === model?.id) ?? refiners[0];
+    return <ResultUpscale key={dialogKey} workId={shown} models={refiners} initialModel={refiner?.id} initialFactor={factor} restore={restore}
       onClose={() => {
         setMode(null);
         requestAnimationFrame(() => (upscaleButton.current ?? box.current)?.focus());

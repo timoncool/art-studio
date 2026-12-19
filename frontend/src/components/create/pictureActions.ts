@@ -3,6 +3,7 @@ import { openGalleryWork } from "./openGalleryWork";
 import { showInLibrary } from "../library/libraryNav";
 import { canvasOpenAvailable, openCanvasWork } from "../canvas/canvasStore";
 import { useCreate } from "./createStore";
+import { capableModelsFor } from "./createLogic";
 import { menuFor, shownWork, type MenuItemId } from "./feedLogic";
 import { referencesReady, useFeed } from "./feedStore";
 import { openZonesForWork, zonesAvailable } from "./prompt/zonesStore";
@@ -27,7 +28,7 @@ export function menuFacts(work: string, gallery?: WorkSummary) {
   const unit = task?.units.find((one) => one.work === work);
   const found = gallery ?? foundWork(work);
   return {
-    canUpscale: !!found || unit?.status === "done", canExtend: !!model && model.caps.mask !== "none", referencesReady,
+    canUpscale: !!found || unit?.status === "done", canExtend: !!model && (model.caps.mask !== "none" || capableModelsFor(create.models, "extend").length > 0), referencesReady,
     fromWords: (found?.operation ?? task?.operation) === "create",
     sizeKnown: found ? found.width > 0 && found.height > 0 : !!unit && unit.size.width > 0 && unit.size.height > 0,
     canEdit: !!work && canvasOpenAvailable(),

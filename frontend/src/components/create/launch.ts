@@ -140,7 +140,6 @@ export function launchProblems(state: LaunchState, fixes: Fixes): Problem[] {
     const { caps } = model;
     const name = model.name;
     if (reworks(state) && !caps.refine) add("cannot-refine", { key: "create.launch.problem.cantRefine", values: { name } }, anotherModel);
-    if (mode === "upscale" && !caps.upscale) add("cannot-upscale", { key: "create.launch.problem.cantUpscale", values: { name } }, anotherModel);
     if (mode === "extend") {
       if (caps.mask === "none") add("cannot-extend", { key: "create.launch.problem.cantExtend", values: { name } }, anotherModel);
       else if (caps.required_reference) add("needs-reference", { key: "models.needs", values: { list: caps.required_reference } }, anotherModel);

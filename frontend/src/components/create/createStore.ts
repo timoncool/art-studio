@@ -16,7 +16,7 @@ import { usesSyntax } from "./prompt/faults";
 import { stripComments } from "./prompt/syntax";
 import { countingFor, useVariants } from "./prompt/variantsStore";
 import { batchChoice, batchLimit, batchRecipe, fitsBatch, singlePicture, type BatchChoice } from "./batch";
-import { NO_MARKS, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
+import { NO_MARKS, capableModelsFor, modelCan, recalled, recalledOfRecipe, recalledOfWork, sidesFor, extended, type ExtendAspect, type Lineage, type Marks, type Mode, type Recalled, type RecallFailure, type RecallPart } from "./createLogic";
 import { applied, fromTask, fromWorks, lineageOf, queuedUnit, runningView, shownOf } from "./taskViews";
 import type { QueueTask } from "../../lib/art";
 import { mergedTasks, summaryOf } from "./feedLogic";
@@ -697,15 +697,20 @@ export const useCreate = create<State>((set, get) => {
     setMode: (mode) => {
       const state = get();
       const { unit } = shownOf(state);
-      const model = modelOf(state);
+      let model = modelOf(state);
       const picture = unit?.status === "done" && !!unit.work;
       // a refinement may open with no picture yet: the main button then asks for one
       if (mode && mode !== "refine" && !picture) return;
       if (mode === "extend" && !modelCan(model, mode)) {
-        set({ notice: model ? { key: "create.launch.problem.cantExtend", values: { name: model.name } } : { key: "create.launch.problem.noModel" } });
-        return;
+        const choice = capableModelsFor(state.models, "extend")[0];
+        if (!choice) {
+          set({ notice: model ? { key: "create.launch.problem.cantExtend", values: { name: model.name } } : { key: "create.launch.problem.noModel" } });
+          return;
+        }
+        get().moveTo({ modelId: choice.id });
+        model = choice;
       }
-      const sides = mode === "extend" && unit && model ? sidesFor(unit.size, state.extendAspect, model.size) : state.sides;
+      const sides = mode === "extend" && unit && model ? sidesFor(unit.size, get().extendAspect, model.size) : state.sides;
       set({ mode, gallerySource: null, upscaleRestore: null, modePrompt: "", sides, start: mode === "refine" ? state.start : null });
     },
     setExtendAspect: (extendAspect) => {

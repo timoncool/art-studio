@@ -175,6 +175,10 @@ describe("launchProblems", () => {
     expect(launchProblems(form({ mode: "upscale", sections }), fixes)).toEqual([]);
   });
 
+  it("does not gate the upscale dialog on the chosen model's upscale flag", () => {
+    expect(launchProblems(form({ mode: "upscale", model: card("m5", {}, { upscale: false }) }), fixes)).toEqual([]);
+  });
+
   it("names the required reference without demanding a mask for Create or Refine", () => {
     const missing = launchProblems(form({ model: withInputs, inputs: {} }), fixes);
     expect(ids(missing)).toEqual(["needs-reference"]);
