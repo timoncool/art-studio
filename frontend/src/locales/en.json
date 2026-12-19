@@ -4478,6 +4478,17 @@
       "copyrights": "Copyrights",
       "weapons_and_military": "Weapons and military",
       "celebrity": "Celebrity"
-    }
+    },
+    "checksTitle": "Checks",
+    "checks": {
+      "levels": "Rating levels",
+      "categories": "Categories",
+      "tags": "Tags",
+      "signals": "Signals",
+      "embedding": "Vector",
+      "boxes": "Boxes"
+    },
+    "threshold": "Tag threshold",
+    "thresholdHint": "Lower values show more tags and more noise."
   }
 }

@@ -55,27 +55,62 @@ function SemanticReview({ metrics, disabled }: { metrics: boolean; disabled: boo
   </>;
 }
 
+const DETECTOR_CHECKS = ["levels", "categories", "tags", "signals", "embedding", "boxes"] as const;
+const TAG_THRESHOLDS = [0.25, 0.5, 0.75, 1] as const;
+
+type DetectorConfig = {
+  enabled?: boolean;
+  tag_threshold_scale?: number;
+  checks?: Partial<Record<(typeof DETECTOR_CHECKS)[number], boolean>>;
+};
+
 function DetectorSettings() {
-  const { t } = useTranslation();
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const { t, i18n } = useTranslation();
+  const [config, setConfig] = useState<DetectorConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
-  const load = () => fetch("/detector/settings").then(r => r.json()).then(v => { setEnabled(v.enabled === true); setFailed(false); }).catch(() => setFailed(true));
+  const load = () => fetch("/detector/settings").then(r => r.json()).then((value: unknown) => {
+    setConfig(value && typeof value === "object" ? value as DetectorConfig : {});
+    setFailed(false);
+  }).catch(() => setFailed(true));
   useEffect(() => { void load(); }, []);
-  const toggle = async () => {
-    if (enabled === null || saving) return;
+  const save = async (patch: DetectorConfig) => {
+    if (saving) return;
     setSaving(true); setFailed(false);
     try {
-      const r = await fetch("/detector/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: !enabled }) });
+      const r = await fetch("/detector/settings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
       if (!r.ok) throw new Error("failed");
-      const next = await r.json();
-      setEnabled(next.enabled === true);
+      const next = await r.json() as DetectorConfig;
+      setConfig(next);
     } catch { setFailed(true); } finally { setSaving(false); }
   };
+  const enabled = config?.enabled === true;
+  const threshold = config?.tag_threshold_scale ?? 1;
   return <>
-    <SettingSwitch icon={ScanEye} label={t("detector.title")} hint={t("detector.hint")} on={enabled === true}
-      busy={saving} disabled={enabled === null || saving} onToggle={() => void toggle()} />
+    <SettingSwitch icon={ScanEye} label={t("detector.title")} hint={t("detector.hint")} on={enabled}
+      busy={saving} disabled={config === null || saving} onToggle={() => void save({ enabled: !enabled })} />
     {failed && <p role="alert" className="px-3 text-xs">{t("create.prompt.retry")}</p>}
+    {enabled && <fieldset className="max-w-2xl rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)]/40">
+      <legend className="mx-2 px-1 text-[13px] font-medium">{t("detector.checksTitle")}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-2 px-3 py-2 text-[13px]">
+        {DETECTOR_CHECKS.map((check) => (
+          <label key={check} className="flex items-center gap-2">
+            <input type="checkbox" checked={config?.checks?.[check] !== false} disabled={saving}
+              onChange={(event) => void save({ checks: { ...config?.checks, [check]: event.currentTarget.checked } })} />
+            {t((`detector.checks.${check}`) as "detector.title")}
+          </label>
+        ))}
+      </div>
+      <label className="flex flex-wrap items-center gap-2 px-3 py-2 text-[13px]">
+        {t("detector.threshold")}
+        <select className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1.5"
+          disabled={saving} value={String(threshold)}
+          onChange={(event) => void save({ tag_threshold_scale: Number(event.currentTarget.value) })}>
+          {TAG_THRESHOLDS.map((value) => <option key={value} value={String(value)}>{value.toLocaleString(i18n.language)}</option>)}
+        </select>
+        <span className="text-xs text-[var(--color-muted)]">{t("detector.thresholdHint")}</span>
+      </label>
+    </fieldset>}
   </>;
 }
 

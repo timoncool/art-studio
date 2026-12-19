@@ -4440,6 +4440,17 @@
       "copyrights": "版权",
       "weapons_and_military": "武器与军事",
       "celebrity": "名人"
-    }
+    },
+    "checksTitle": "检查项",
+    "checks": {
+      "levels": "分级等级",
+      "categories": "类别",
+      "tags": "标签",
+      "signals": "信号",
+      "embedding": "向量",
+      "boxes": "检测框"
+    },
+    "threshold": "标签阈值",
+    "thresholdHint": "值越低，标签越多，噪声也越多。"
   }
 }

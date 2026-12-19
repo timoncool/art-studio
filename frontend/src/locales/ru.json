@@ -4554,6 +4554,17 @@
       "copyrights": "Авторские права",
       "weapons_and_military": "Оружие и военные",
       "celebrity": "Знаменитости"
-    }
+    },
+    "checksTitle": "Проверки",
+    "checks": {
+      "levels": "Уровни",
+      "categories": "Категории",
+      "tags": "Теги",
+      "signals": "Сигналы",
+      "embedding": "Вектор",
+      "boxes": "Рамки"
+    },
+    "threshold": "Порог тегов",
+    "thresholdHint": "Меньше — больше тегов и шума."
   }
 }

@@ -4516,6 +4516,17 @@
       "copyrights": "Direitos autorais",
       "weapons_and_military": "Armas e militar",
       "celebrity": "Celebridades"
-    }
+    },
+    "checksTitle": "Verificações",
+    "checks": {
+      "levels": "Níveis",
+      "categories": "Categorias",
+      "tags": "Etiquetas",
+      "signals": "Sinais",
+      "embedding": "Vetor",
+      "boxes": "Caixas"
+    },
+    "threshold": "Limite das etiquetas",
+    "thresholdHint": "Valor menor mostra mais etiquetas e mais ruído."
   }
 }
