@@ -142,6 +142,7 @@ impl AppState {
         let assistant = super::assistant_runtime::AssistantRuntime::new();
         assistant.configure_review(&super::assistant_runtime::AssistantConfig::load(&mroot));
         super::assistant_api::watch_reviews(&library, &assistant);
+        super::detector_api::watch_detector(&library, &mroot);
         let (tasks, unfinished) = crate::create::Tasks::open(&repo_root.join("data"), &library);
         if unfinished > 0 {
             tracing::info!("[jobs] interrupted pictures of tasks: {unfinished} (they can be continued)");

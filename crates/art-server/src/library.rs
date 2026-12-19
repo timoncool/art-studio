@@ -70,6 +70,7 @@ pub(crate) struct Library {
     thumb_lock: Mutex<()>,
     preview_cache: Mutex<thumb_cache::Recent>,
     on_measured: std::sync::OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
+    on_added: std::sync::OnceLock<Box<dyn Fn(&str) + Send + Sync>>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -154,7 +155,7 @@ fn io(path: &Path, error: impl std::fmt::Display) -> LibraryError {
 impl Library {
     /// The library of a data folder (`<root>/data`). Nothing is opened until the first use.
     pub(crate) fn new(data: PathBuf) -> Self {
-        Library { data, index: Mutex::new(None), thumb_lock: Mutex::new(()), preview_cache: Mutex::default(), on_measured: Default::default() }
+        Library { data, index: Mutex::new(None), thumb_lock: Mutex::new(()), preview_cache: Mutex::default(), on_measured: Default::default(), on_added: Default::default() }
     }
 
     fn works(&self) -> PathBuf {
@@ -198,6 +199,7 @@ impl Library {
         if work.metrics.is_some() {
             if let Some(notify) = self.on_measured.get() { notify(&work.id); }
         }
+        if let Some(notify) = self.on_added.get() { notify(&work.id); }
         Ok(work)
     }
 

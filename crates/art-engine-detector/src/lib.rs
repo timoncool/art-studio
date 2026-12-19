@@ -76,6 +76,10 @@ fn open_session(bytes: &[u8]) -> Result<Session, DetectorError> {
     let environment = dub_core::runtime::ort_env().map_err(|_| DetectorError::Failed("onnxruntime".into()))?;
     Session::builder(&environment)
         .map_err(|_| DetectorError::Failed("onnx session builder".into()))?
+        .with_intra_threads(2)
+        .map_err(|_| DetectorError::Failed("onnx threads".into()))?
+        .with_inter_threads(1)
+        .map_err(|_| DetectorError::Failed("onnx threads".into()))?
         .with_no_environment_execution_providers()
         .map_err(|_| DetectorError::Failed("onnx cpu options".into()))?
         .with_execution_providers([ort::ep::CPU::default().build().error_on_failure()])
@@ -287,4 +291,41 @@ fn to_chw(rgb: &[u8], size: u32, mean: f32, std: f32) -> Vec<f32> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chw_normalization_matches_package() {
+        let rgb = [255u8, 0, 51];
+        let out = to_chw(&rgb, 1, 0.0, 1.0);
+        assert!((out[0] - 1.0).abs() < 1e-6 && out[1].abs() < 1e-6 && (out[2] - 0.2).abs() < 1e-6);
+        let out = to_chw(&rgb, 1, 0.5, 0.5);
+        assert!((out[0] - 1.0).abs() < 1e-6 && (out[1] + 1.0).abs() < 1e-6 && (out[2] + 0.6).abs() < 1e-6);
+    }
+
+    #[test]
+    fn nms_keeps_best_and_drops_overlap() {
+        let kept = nms(vec![
+            (0, 0.9, [0.0, 0.0, 10.0, 10.0]),
+            (1, 0.8, [1.0, 1.0, 10.0, 10.0]),
+            (2, 0.7, [50.0, 50.0, 5.0, 5.0]),
+            (3, 0.21, [90.0, 90.0, 5.0, 5.0]),
+        ]);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].0, 0);
+        assert_eq!(kept[1].0, 2);
+    }
+
+    #[test]
+    fn preset_defaults_and_invalid_parse() {
+        let preset = Preset::builtin_library();
+        assert_eq!(preset.site.as_deref(), Some("sfw"));
+        assert!(preset.checks.tags && preset.checks.embedding);
+        assert!(Preset::parse(r#"{"id":"x"}"#).is_err());
+        let parsed = Preset::parse(r#"{"id":"custom","title":"Custom","site":"sfw","checks":{"boxes":false}}"#).unwrap();
+        assert!(!parsed.checks.boxes && parsed.checks.levels);
+    }
 }

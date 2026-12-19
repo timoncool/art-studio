@@ -14,6 +14,8 @@ pub(crate) struct Metrics {
     pub(super) prompt_tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     semantic: Option<Semantic>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    detector: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -35,6 +37,18 @@ impl Metrics {
     pub(super) fn indexed_tags(&self) -> String {
         let mut tags = self.tags.clone();
         if let Some(review) = &self.semantic { tags.extend(review.tags.iter().cloned()); }
+        if let Some(detector) = &self.detector {
+            if let Some(found) = detector["tags"].as_array() {
+                for entry in found {
+                    if let Some(tag) = entry["tag"].as_str() {
+                        let tag = tag.trim().to_lowercase();
+                        if !tag.is_empty() && tag.len() <= 80 && tag.chars().all(|c| c.is_alphanumeric() || " -_".contains(c)) && !tags.contains(&tag) {
+                            tags.push(tag);
+                        }
+                    }
+                }
+            }
+        }
         serde_json::json!({"image":tags, "prompt":self.prompt_tags}).to_string()
     }
 }
@@ -42,6 +56,11 @@ impl Metrics {
 impl Library {
     pub(crate) fn watch_measured(&self, notify: impl Fn(&str) + Send + Sync + 'static) {
         assert!(self.on_measured.set(Box::new(notify)).is_ok());
+    }
+
+    /// Called for every newly saved work, independently of image metrics.
+    pub(crate) fn watch_added(&self, notify: impl Fn(&str) + Send + Sync + 'static) {
+        assert!(self.on_added.set(Box::new(notify)).is_ok());
     }
 
     /// The generated original never changes. A late review updates the companion JSON and tag index.
@@ -71,6 +90,47 @@ impl Library {
         let bytes = serde_json::to_vec_pretty(&row).map_err(|err| io(&path, err))?;
         let tx = conn.unchecked_transaction().map_err(index::failed)?;
         tx.execute("UPDATE works SET metric_tags = ?, visual_score = ? WHERE id = ?", rusqlite::params![metrics.indexed_tags(), score, id]).map_err(index::failed)?;
+        crate::platform::fs::write_atomic(&path, &bytes).map_err(LibraryError::Io)?;
+        if let Err(err) = tx.commit() {
+            crate::platform::fs::write_atomic(&path, &original).map_err(LibraryError::Io)?;
+            return Err(index::failed(err));
+        }
+        Ok(())
+    }
+
+    /// Stores a detector report in the companion JSON and refreshes indexed tags.
+    pub(crate) fn save_detector(&self, id: &str, report: serde_json::Value) -> Result<(), LibraryError> {
+        let guard = self.index()?;
+        let conn = guard.as_ref().expect("opened above");
+        let path = files::sidecar_of(&self.image_of(conn, id)?);
+        let original = std::fs::read(&path).map_err(|err| io(&path, err))?;
+        let mut row: serde_json::Value = serde_json::from_slice(&original).map_err(|err| io(&path, err))?;
+        if row["id"] != id {
+            return Err(LibraryError::Io("missing work for detector".into()));
+        }
+        let indexed = if row["metrics"].is_object() {
+            let mut metrics: Metrics = serde_json::from_value(row["metrics"].clone()).map_err(|err| io(&path, err))?;
+            metrics.detector = Some(report);
+            row["metrics"]["detector"] = metrics.detector.clone().unwrap_or(serde_json::Value::Null);
+            metrics.indexed_tags()
+        } else {
+            row["detector"] = report.clone();
+            let mut tags: Vec<String> = Vec::new();
+            if let Some(found) = report["tags"].as_array() {
+                for entry in found {
+                    if let Some(tag) = entry["tag"].as_str() {
+                        let tag = tag.trim().to_lowercase();
+                        if !tag.is_empty() && tag.len() <= 80 && tag.chars().all(|c| c.is_alphanumeric() || " -_".contains(c)) && !tags.contains(&tag) {
+                            tags.push(tag);
+                        }
+                    }
+                }
+            }
+            serde_json::json!({"image":tags, "prompt":[]}).to_string()
+        };
+        let bytes = serde_json::to_vec_pretty(&row).map_err(|err| io(&path, err))?;
+        let tx = conn.unchecked_transaction().map_err(index::failed)?;
+        tx.execute("UPDATE works SET metric_tags = ? WHERE id = ?", rusqlite::params![indexed, id]).map_err(index::failed)?;
         crate::platform::fs::write_atomic(&path, &bytes).map_err(LibraryError::Io)?;
         if let Err(err) = tx.commit() {
             crate::platform::fs::write_atomic(&path, &original).map_err(LibraryError::Io)?;
@@ -151,6 +211,7 @@ pub(super) fn measure(p: &Pixels, prompt: &str) -> Option<Metrics> {
     Some(Metrics {
         version: 2,
         semantic: None,
+        detector: None,
         score: Some(score),
         prompt_tags,
         detail,

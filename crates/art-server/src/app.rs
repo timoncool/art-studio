@@ -6,6 +6,7 @@ mod colour_api;
 mod context;
 mod control_api;
 mod create_api;
+mod detector_api;
 mod documents_api;
 pub mod diagnostics;
 mod endpoints;
