@@ -96,7 +96,20 @@
     "score": "Nota de IA",
     "tags": "Etiquetas descritivas"
   },
-  "libraryReview": {"keptFilter": "Mantidas", "trash": "Lixeira", "kept": "Manter", "disliked": "Mover para a lixeira", "favorite": "Melhores", "pending": "Não revisado", "review": "Revisão", "score": "Pontuação técnica", "tags": "Tags da imagem", "prompt": "Tag do prompt", "all": "Tudo", "restore": "Restaurar"},
+  "libraryReview": {
+    "keptFilter": "Mantidas",
+    "trash": "Lixeira",
+    "kept": "Manter",
+    "disliked": "Mover para a lixeira",
+    "favorite": "Melhores",
+    "pending": "Não revisado",
+    "review": "Revisão",
+    "score": "Pontuação técnica",
+    "tags": "Tags da imagem",
+    "prompt": "Tag do prompt",
+    "all": "Tudo",
+    "restore": "Restaurar"
+  },
   "media": {
     "metrics": "Análise de imagens",
     "metricsHint": "Mede detalhes, brilho e saturação localmente nas novas obras. Não é uma nota estética.",
@@ -1367,7 +1380,14 @@
       "makeDefault": "Tornar o meu valor padrão",
       "followDefault": "Seguir o valor do modelo",
       "recommended": "Valor recomendado do modelo: {{value}}",
-      "choiceNames": { "auto": "Automático", "disabled": "Desativado", "flash": "FlashAttention", "sage": "SageAttention", "int8": "INT8", "easycache": "EasyCache" },
+      "choiceNames": {
+        "auto": "Automático",
+        "disabled": "Desativado",
+        "flash": "FlashAttention",
+        "sage": "SageAttention",
+        "int8": "INT8",
+        "easycache": "EasyCache"
+      },
       "recommendedName": "{{name}} · recomendado",
       "recommendedSize": "tamanho próprio do modelo",
       "seconds": "cerca de {{value}} s",
@@ -4456,5 +4476,16 @@
     "installBody": "Baixa reconhecimento de fala local (Parakeet v3 + transcribe.cpp, {{size}}). Compartilhado com Speech Studio e Dub Studio.",
     "installAction": "Baixar reconhecimento de voz",
     "installing": "Baixando ({{pct}}%)..."
+  },
+  "detector": {
+    "title": "Detecção de imagem",
+    "rating": "Classificação",
+    "tags": "Etiquetas do detector",
+    "categories": "Categorias",
+    "boxes": "Caixas",
+    "safe": "Seguro",
+    "sensitive": "Sensível",
+    "mature": "Adulto",
+    "explicit": "Explícito"
   }
 }

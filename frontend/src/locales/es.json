@@ -96,7 +96,20 @@
     "score": "Puntuación de IA",
     "tags": "Etiquetas descriptivas"
   },
-  "libraryReview": {"keptFilter": "Conservadas", "trash": "Papelera", "kept": "Conservar", "disliked": "Marcar para borrar", "favorite": "Mejores", "pending": "Sin revisar", "review": "Revisión", "score": "Puntuación técnica", "tags": "Etiquetas de imagen", "prompt": "Etiqueta del texto", "all": "Todo", "restore": "Restaurar"},
+  "libraryReview": {
+    "keptFilter": "Conservadas",
+    "trash": "Papelera",
+    "kept": "Conservar",
+    "disliked": "Marcar para borrar",
+    "favorite": "Mejores",
+    "pending": "Sin revisar",
+    "review": "Revisión",
+    "score": "Puntuación técnica",
+    "tags": "Etiquetas de imagen",
+    "prompt": "Etiqueta del texto",
+    "all": "Todo",
+    "restore": "Restaurar"
+  },
   "media": {
     "metrics": "Análisis de imágenes",
     "metricsHint": "Mide detalle, brillo y saturación en las obras nuevas. No evalúa el valor artístico.",
@@ -1367,7 +1380,14 @@
       "makeDefault": "Usar como mi valor por defecto",
       "followDefault": "Seguir el valor del modelo",
       "recommended": "Valor recomendado del modelo: {{value}}",
-      "choiceNames": { "auto": "Automático", "disabled": "Desactivado", "flash": "FlashAttention", "sage": "SageAttention", "int8": "INT8", "easycache": "EasyCache" },
+      "choiceNames": {
+        "auto": "Automático",
+        "disabled": "Desactivado",
+        "flash": "FlashAttention",
+        "sage": "SageAttention",
+        "int8": "INT8",
+        "easycache": "EasyCache"
+      },
       "recommendedName": "{{name}} · recomendado",
       "recommendedSize": "tamaño propio del modelo",
       "seconds": "unos {{value}} s",
@@ -4456,5 +4476,16 @@
     "installBody": "Descarga reconocimiento de voz local (Parakeet v3 + transcribe.cpp, {{size}}). Compartido con Speech Studio y Dub Studio.",
     "installAction": "Descargar reconocimiento de voz",
     "installing": "Descargando ({{pct}}%)..."
+  },
+  "detector": {
+    "title": "Detección de imagen",
+    "rating": "Clasificación",
+    "tags": "Etiquetas del detector",
+    "categories": "Categorías",
+    "boxes": "Cajas",
+    "safe": "Seguro",
+    "sensitive": "Sensible",
+    "mature": "Adulto",
+    "explicit": "Explícito"
   }
 }

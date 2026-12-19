@@ -173,8 +173,17 @@ export type WorksPage = { works: IndexedWork[]; next: number | null; next_cursor
 let workMarkGeneration = 0;
 export const nextWorkMarkGeneration = () => ++workMarkGeneration;
 /** A whole work as its sidecar keeps it; the recipe is the prepared one, with every field the model needs filled. */
+export type DetectorReport = {
+  preset?: string; model_version?: string; labels_version?: string;
+  nsfw?: { safe: number; light: number; medium: number; explicit: number };
+  signals?: { child: number; person_animal: number; zoo: number };
+  categories?: { category: string; score: number; detected: boolean }[];
+  tags?: { facet: string; tag: string; score: number }[];
+  boxes?: { label: string; score: number; x: number; y: number; w: number; h: number }[];
+};
 export type Work = {
-  metrics?: {version:number; semantic?: { model: string; tags: string[]; score: number }; score?:number; prompt_tags?:string[]; detail:number; brightness:number; saturation:number; tags: ("dark"|"bright"|"colorful"|"monochrome")[]};
+  metrics?: {version:number; semantic?: { model: string; tags: string[]; score: number }; detector?: DetectorReport; score?:number; prompt_tags?:string[]; detail:number; brightness:number; saturation:number; tags: ("dark"|"bright"|"colorful"|"monochrome")[]};
+  detector?: DetectorReport;
   id: string; created_at: number; file: string; width: number; height: number; recipe: Recipe; prompt: string; operation: string;
   origin: { engine: string; engine_version: string; model: string; family: string; place: string; seed: number; settings: Record<string, unknown> };
   timings: { load_ms: number; steps_ms: number; decode_ms: number };

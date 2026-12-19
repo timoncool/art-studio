@@ -96,7 +96,20 @@
     "score": "AI 评分",
     "tags": "内容标签"
   },
-  "libraryReview": {"keptFilter": "已保留", "trash": "回收站", "kept": "保留", "disliked": "标记删除", "favorite": "精选", "pending": "未分类", "review": "筛选", "score": "技术评分", "tags": "图像标签", "prompt": "提示词标签", "all": "全部", "restore": "恢复"},
+  "libraryReview": {
+    "keptFilter": "已保留",
+    "trash": "回收站",
+    "kept": "保留",
+    "disliked": "标记删除",
+    "favorite": "精选",
+    "pending": "未分类",
+    "review": "筛选",
+    "score": "技术评分",
+    "tags": "图像标签",
+    "prompt": "提示词标签",
+    "all": "全部",
+    "restore": "恢复"
+  },
   "media": {
     "metrics": "图像分析",
     "metricsHint": "在本地分析新作品的细节、亮度和饱和度，不评价艺术价值。",
@@ -1353,7 +1366,14 @@
       "makeDefault": "设为我的默认值",
       "followDefault": "跟随模型默认值",
       "recommended": "模型推荐值：{{value}}",
-      "choiceNames": { "auto": "自动", "disabled": "关闭", "flash": "FlashAttention", "sage": "SageAttention", "int8": "INT8", "easycache": "EasyCache" },
+      "choiceNames": {
+        "auto": "自动",
+        "disabled": "关闭",
+        "flash": "FlashAttention",
+        "sage": "SageAttention",
+        "int8": "INT8",
+        "easycache": "EasyCache"
+      },
       "recommendedName": "{{name}} · 推荐",
       "recommendedSize": "模型的原生尺寸",
       "seconds": "约 {{value}} 秒",
@@ -4380,5 +4400,16 @@
     "installBody": "下载本地语音识别模型（Parakeet v3 + transcribe.cpp，{{size}}），与 Speech Studio 和 Dub Studio 共享。",
     "installAction": "下载语音识别",
     "installing": "正在下载（{{pct}}%）..."
+  },
+  "detector": {
+    "title": "图像检测",
+    "rating": "分级",
+    "tags": "检测标签",
+    "categories": "类别",
+    "boxes": "检测框",
+    "safe": "安全",
+    "sensitive": "敏感",
+    "mature": "成人",
+    "explicit": "露骨"
   }
 }

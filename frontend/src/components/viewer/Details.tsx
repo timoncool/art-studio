@@ -204,6 +204,20 @@ export default function Details({ item, compared, info, variant, actions, dockHa
         {t("semanticReview.score")}: {info.work.metrics.semantic.score.toLocaleString(i18n.language)}/100 · {info.work.metrics.semantic.model}
         {info.work.metrics.semantic.tags.length > 0 && <span className="block">{t("semanticReview.tags")}: {info.work.metrics.semantic.tags.join(", ")}</span>}
       </p>}
+      {info.work?.id === item.id && (() => {
+        const det = info.work.detector ?? info.work.metrics?.detector;
+        if (!det) return null;
+        const n = det.nsfw;
+        const rating = n ? (n.explicit >= 0.5 ? "explicit" : n.medium + n.explicit >= 0.5 ? "mature" : n.light + n.medium + n.explicit >= 0.3 ? "sensitive" : "safe") : null;
+        const tags = det.tags ?? [];
+        const cats = (det.categories ?? []).filter(c => c.detected).map(c => c.category);
+        return <p className="lx-note">
+          {rating && <span>{t("detector.rating")}: {t(("detector." + rating) as "detector.safe")}</span>}
+          {tags.length > 0 && <span className="block">{t("detector.tags")}: {tags.map(x => x.facet + "/" + x.tag).join(", ")}</span>}
+          {cats.length > 0 && <span className="block">{t("detector.categories")}: {cats.join(", ")}</span>}
+          {(det.boxes?.length ?? 0) > 0 && <span className="block">{t("detector.boxes")}: {det.boxes!.map(b => b.label).join(", ")}</span>}
+        </p>;
+      })()}
       {variant && variant.total > 1 && <p className="lx-note">{t("viewer.variant", { n: variant.n, total: variant.total })}</p>}
       {compared && (
         <>

@@ -96,7 +96,20 @@
     "score": "Оценка ИИ",
     "tags": "Теги по содержанию"
   },
-  "libraryReview": {"keptFilter": "Оставленные", "trash": "Корзина", "kept": "Оставить", "disliked": "В корзину", "favorite": "Лучшие", "pending": "Не разобрано", "review": "Разбор", "score": "Техническая оценка", "tags": "Теги изображения", "prompt": "Тег запроса", "all": "Все", "restore": "Восстановить"},
+  "libraryReview": {
+    "keptFilter": "Оставленные",
+    "trash": "Корзина",
+    "kept": "Оставить",
+    "disliked": "В корзину",
+    "favorite": "Лучшие",
+    "pending": "Не разобрано",
+    "review": "Разбор",
+    "score": "Техническая оценка",
+    "tags": "Теги изображения",
+    "prompt": "Тег запроса",
+    "all": "Все",
+    "restore": "Восстановить"
+  },
   "media": {
     "metrics": "Анализ изображений",
     "metricsHint": "Для новых работ: детализация, яркость и насыщенность. Локально, без оценки художественной ценности.",
@@ -1374,7 +1387,14 @@
       "makeDefault": "Сделать моим умолчанием",
       "followDefault": "Следовать умолчанию модели",
       "recommended": "Рекомендованное значение модели: {{value}}",
-      "choiceNames": { "auto": "Авто", "disabled": "Выкл.", "flash": "FlashAttention", "sage": "SageAttention", "int8": "INT8", "easycache": "EasyCache" },
+      "choiceNames": {
+        "auto": "Авто",
+        "disabled": "Выкл.",
+        "flash": "FlashAttention",
+        "sage": "SageAttention",
+        "int8": "INT8",
+        "easycache": "EasyCache"
+      },
       "recommendedName": "{{name}} · рекомендован",
       "recommendedSize": "родной размер модели",
       "seconds": "~{{value}} с",
@@ -4494,5 +4514,16 @@
     "installBody": "Скачает локальное распознавание речи (Parakeet v3 + transcribe.cpp, {{size}}). Общее со Speech Studio и Dub Studio.",
     "installAction": "Скачать распознавание",
     "installing": "Скачивание ({{pct}}%)..."
+  },
+  "detector": {
+    "title": "Детекция картинки",
+    "rating": "Рейтинг",
+    "tags": "Теги детектора",
+    "categories": "Категории",
+    "boxes": "Рамки",
+    "safe": "Безопасно",
+    "sensitive": "Чувствительно",
+    "mature": "Взрослое",
+    "explicit": "Откровенное"
   }
 }

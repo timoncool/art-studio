@@ -96,7 +96,20 @@
     "score": "AI score",
     "tags": "Descriptive tags"
   },
-  "libraryReview": {"keptFilter": "Kept", "trash": "Trash", "kept": "Keep", "disliked": "Mark for removal", "favorite": "Best", "pending": "Not reviewed", "review": "Review", "score": "Technical score", "tags": "Image tags", "prompt": "Prompt tag", "all": "All", "restore": "Restore"},
+  "libraryReview": {
+    "keptFilter": "Kept",
+    "trash": "Trash",
+    "kept": "Keep",
+    "disliked": "Mark for removal",
+    "favorite": "Best",
+    "pending": "Not reviewed",
+    "review": "Review",
+    "score": "Technical score",
+    "tags": "Image tags",
+    "prompt": "Prompt tag",
+    "all": "All",
+    "restore": "Restore"
+  },
   "media": {
     "metrics": "Image analysis",
     "metricsHint": "Measure detail, brightness and saturation locally for new works. Not an aesthetic rating.",
@@ -1360,7 +1373,14 @@
       "makeDefault": "Make my default",
       "followDefault": "Follow the model's default",
       "recommended": "The model's recommended value: {{value}}",
-      "choiceNames": { "auto": "Auto", "disabled": "Off", "flash": "FlashAttention", "sage": "SageAttention", "int8": "INT8", "easycache": "EasyCache" },
+      "choiceNames": {
+        "auto": "Auto",
+        "disabled": "Off",
+        "flash": "FlashAttention",
+        "sage": "SageAttention",
+        "int8": "INT8",
+        "easycache": "EasyCache"
+      },
       "recommendedName": "{{name}} · recommended",
       "recommendedSize": "the model's own size",
       "seconds": "about {{value}} s",
@@ -4418,5 +4438,16 @@
     "installBody": "Downloads local speech recognition (Parakeet v3 + transcribe.cpp, {{size}}). Shared with Speech Studio and Dub Studio.",
     "installAction": "Download voice recognition",
     "installing": "Downloading ({{pct}}%)..."
+  },
+  "detector": {
+    "title": "Image detection",
+    "rating": "Rating",
+    "tags": "Detector tags",
+    "categories": "Categories",
+    "boxes": "Boxes",
+    "safe": "Safe",
+    "sensitive": "Sensitive",
+    "mature": "Mature",
+    "explicit": "Explicit"
   }
 }
