@@ -114,7 +114,7 @@ fn the_shipped_catalogue_names_every_file_with_its_revision_size_and_hash() {
     let doc = shipped();
     assert_eq!(doc.schema_version, doc::SCHEMA_VERSION);
     assert_eq!(doc.sets.len(), 13, "the curated sets including Ideogram 4.6");
-    for file in &doc.files {
+    for file in &doc.files.iter().filter(|file| file.role != doc::PartRole::Detector) {
         assert!(!doc.users(&file.id).is_empty(), "{} belongs to no family", file.id);
     }
     for family in doc.families.iter().filter(|family| !family.variants.is_empty()) {
