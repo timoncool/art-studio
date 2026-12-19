@@ -1968,6 +1968,15 @@
     "detector": {
       "level": "Classement",
       "category": "Catégorie"
+    },
+    "folders": {
+      "tab": "Dossiers",
+      "untitled": "Sans description",
+      "loading": "Création des dossiers…",
+      "failed": "Impossible de créer les dossiers.",
+      "empty": "Aucune œuvre à classer pour l’instant.",
+      "back": "Tous les dossiers",
+      "count": "Œuvres : {{n}}"
     }
   },
   "viewer": {

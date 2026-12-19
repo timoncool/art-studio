@@ -1968,6 +1968,15 @@
     "detector": {
       "level": "Classificação",
       "category": "Categoria"
+    },
+    "folders": {
+      "tab": "Pastas",
+      "untitled": "Sem descrição",
+      "loading": "Montando pastas…",
+      "failed": "Não foi possível montar as pastas.",
+      "empty": "Ainda não há obras para pastas.",
+      "back": "Todas as pastas",
+      "count": "Obras: {{n}}"
     }
   },
   "viewer": {

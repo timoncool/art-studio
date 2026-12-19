@@ -1938,6 +1938,15 @@
     "detector": {
       "level": "分级",
       "category": "类别"
+    },
+    "folders": {
+      "tab": "文件夹",
+      "untitled": "无描述",
+      "loading": "正在整理文件夹…",
+      "failed": "无法整理文件夹。",
+      "empty": "还没有可归入文件夹的作品。",
+      "back": "全部文件夹",
+      "count": "作品：{{n}}"
     }
   },
   "viewer": {

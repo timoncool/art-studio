@@ -31,6 +31,7 @@ import LibraryDuplicateMaintenance from "./LibraryDuplicateMaintenance";
 import LibrarySearchHelp from "./LibrarySearchHelp";
 import LibraryTrashNotice from "./LibraryTrashNotice";
 import LibraryGrid from "./LibraryGrid";
+import LibraryFolders from "./LibraryFolders";
 import { GALLERY_SIZES, galleryThumbWidth, storedGalleryPreferences, storeGalleryPreferences, type GalleryPreferences } from "./galleryPreferences";
 import { askPromptFocus } from "../create/promptFocus";
 import Lightbox from "../viewer/Lightbox";
@@ -86,7 +87,7 @@ export default function LibraryScreen() {
   const [preferences, setPreferences] = useState(storedGalleryPreferences);
   const number = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const thumbWidth = galleryThumbWidth(preferences.size, window.devicePixelRatio);
-  const [mode, setMode] = useState<"works" | "prompts" | "duplicates">("works");
+  const [mode, setMode] = useState<"works" | "prompts" | "folders" | "duplicates">("works");
   const works = useLibrarySearch((state) => state.found);
   const searchState = useLibrarySearch((state) => state.state);
   const { promptExact } = searchState;
@@ -464,6 +465,10 @@ export default function LibraryScreen() {
             {t("library.promptGroups.prompts")}
           </button>
           <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
+            aria-pressed={mode === "folders"} onClick={() => setMode("folders")}>
+            {t("library.folders.tab")}
+          </button>
+          <button type="button" className="cr-chip min-h-11! aria-pressed:border-[var(--color-accent)]!"
             aria-pressed={mode === "duplicates"} onClick={() => setMode("duplicates")}>
             {t("library.duplicates.heading")}
           </button>
@@ -596,6 +601,15 @@ export default function LibraryScreen() {
         <div className="lb-search-results">
           {!viewing && <LibraryTrashNotice store={useLibraryTrash} beforeAction={() => input.current?.focus()} />}
           {!viewing && readFeedback}
+          {mode === "folders" && (
+            <LibraryFolders blurMature={preferences.blurMature} thumbWidth={thumbWidth} onOpenWork={(id, folderWorks, button) => {
+              openRequest.current += 1;
+              opener.current = button;
+              restoreFocus.current = true;
+              setAskFault(null);
+              setViewing({ id, works: folderWorks });
+            }} />
+          )}
           {mode === "prompts" && groupQuery && !("issue" in groupQuery) && (
             <LibraryPromptGroups query={groupQuery} onSelect={(prompt) => {
               changeExactPrompt(prompt);

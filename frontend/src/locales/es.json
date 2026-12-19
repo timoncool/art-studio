@@ -1968,6 +1968,15 @@
     "detector": {
       "level": "Clasificación",
       "category": "Categoría"
+    },
+    "folders": {
+      "tab": "Carpetas",
+      "untitled": "Sin descripción",
+      "loading": "Creando carpetas…",
+      "failed": "No se pudieron crear las carpetas.",
+      "empty": "Aún no hay obras para carpetas.",
+      "back": "Todas las carpetas",
+      "count": "Obras: {{n}}"
     }
   },
   "viewer": {

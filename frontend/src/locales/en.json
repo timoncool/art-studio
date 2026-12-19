@@ -1953,6 +1953,15 @@
     "detector": {
       "level": "Rating",
       "category": "Category"
+    },
+    "folders": {
+      "tab": "Folders",
+      "untitled": "No description",
+      "loading": "Building folders…",
+      "failed": "Could not build folders.",
+      "empty": "No works for folders yet.",
+      "back": "All folders",
+      "count": "Works: {{n}}"
     }
   },
   "viewer": {
