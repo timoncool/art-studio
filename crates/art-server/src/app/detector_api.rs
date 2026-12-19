@@ -5,7 +5,46 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Value};
+
 use crate::library::Library;
+
+pub(super) async fn settings_get(State(st): State<crate::AppState>) -> Json<Value> {
+    Json(read_config(&st.models_root.join("detector.json")))
+}
+
+pub(super) async fn settings_put(State(st): State<crate::AppState>, Json(patch): Json<Value>) -> Response {
+    let path = st.models_root.join("detector.json");
+    let mut current = read_config(&path);
+    for key in ["enabled", "site", "preset_file", "tag_threshold_scale"] {
+        if let Some(value) = patch.get(key) {
+            if value.is_null() { current.as_object_mut().map(|o| o.remove(key)); } else { current[key] = value.clone(); }
+        }
+    }
+    if let Some(checks) = patch.get("checks").and_then(Value::as_object) {
+        let entry = current.as_object_mut().map(|o| o.entry("checks").or_insert_with(|| json!({})));
+        if let Some(Value::Object(map)) = entry { for (k, v) in checks { map.insert(k.clone(), v.clone()); } }
+    }
+    if let Some(file) = patch.get("preset").and_then(Value::as_str) {
+        if file != "library" { current["preset_file"] = json!(st.models_root.join("presets").join(format!("{file}.json"))); }
+        else { current.as_object_mut().map(|o| o.remove("preset_file")); }
+    }
+    let bytes = serde_json::to_vec_pretty(&current).unwrap_or_default();
+    if let Err(error) = crate::platform::fs::write_atomic(&path, &bytes) {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"detector_settings_failed","detail":format!("{error:?}")}))).into_response();
+    }
+    Json(current).into_response()
+}
+
+fn read_config(path: &Path) -> Value {
+    std::fs::read_to_string(path).ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .unwrap_or_else(|| json!({"enabled": false}))
+}
 
 pub(super) fn watch_detector(library: &Arc<Library>, models_root: &Path) {
     let config = models_root.join("detector.json");

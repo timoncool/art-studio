@@ -104,6 +104,18 @@ pub(super) fn tools() -> &'static [Tool] {
                 call: |_| get("/engine/settings".into()),
             },
             Tool {
+                name: "detector_settings_get",
+                description: "Library image detector settings: enabled flag (off by default), site filter, checks, preset and tag threshold scale. Only detection signals and labels, never moderation decisions.",
+                schema: nothing,
+                call: |_| get("/detector/settings".into()),
+            },
+            Tool {
+                name: "detector_settings_set",
+                description: "Change library image detector settings: enabled=true|false, site, preset (library or preset id from models/presets), tag_threshold_scale=0.05..1, checks={levels,categories,tags,signals,embedding,boxes}.",
+                schema: || object(json!({ "enabled": { "type": "boolean" }, "preset": { "type": "string" }, "tag_threshold_scale": { "type": "number" }, "checks": { "type": "object" } }), &[]),
+                call: |args| post("/detector/settings".into(), args.clone()),
+            },
+            Tool {
                 name: "settings_set",
                 description: "Change one setting to a text value: local_backend=auto|gpu|vulkan|cpu, gpu_index=auto|<number>, run_mode=local|cloud|mixed, cloud_daily_limit_usd=<number, 0 for no limit>, stall_seconds=<30 to 86400: how long a running picture may say nothing before it is stopped as engine_stalled, 600 by default>, offline=on|off (the mode without the network: nothing is asked of any address, see network_status), download_limit_kbps=<kilobytes per second shared by all downloads, 0 for no limit>, families_url=default|<https address the catalogue of families is refreshed from, without a login, a query or a fragment: the address is shown and logged, so it must carry no key>; the memory rules (memory_status shows them): memory_mode=auto|ram|disk (auto keeps the whole model on the card or stops the launch with the ways out; ram (default) lets what the card does not hold lie in the computer's memory; disk also lets what the memory does not hold be read from the disk), vram_reserve_mb=<512 to 16384: memory left free on the card, 2048 by default>, vram_limit_mb=<0 for none, or 1024 to 1048576: the card counts as one of this size>, idle_unload_seconds=<0 for never, or 60 to 86400: an idle model leaves the memory after this, 600 by default>, pin_model=on|off (a pinned model is not unloaded for being idle), weights=quant|full (full takes the full weights of a model when they are on disk), quant.<family>=<quantization of that family>|auto (the quantization a model of the catalogue runs with once its files are on disk; auto lets the card choose). Keys and the proxy have tools of their own. Answers the settings after the change.",
                 schema: || object(json!({ "key": { "type": "string" }, "value": { "type": "string" } }), &["key", "value"]),

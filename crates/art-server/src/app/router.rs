@@ -20,6 +20,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/app/paths", get(studio_settings::app_paths))
         .route("/settings/ui-lang", axum::routing::put(set_ui_lang))
         .route("/engine/settings", get(studio_settings::engine_settings))
+        .route("/detector/settings", get(super::detector_api::settings_get).post(super::detector_api::settings_put))
         .route("/engine/select", post(endpoints::select_model))
         .route("/engine/presets", get(endpoints::presets_list))
         .route("/engine/preset", post(endpoints::preset_apply))

@@ -692,3 +692,4 @@ Both canvas axes use the same pixel scale, with two metres spanning the shorter 
 Without a mapped neck, the pose uses the highest available mapped chest or spine bone for its torso connections.
 VRM export requires visible finger bones to form an unbroken chain from the wrist.
 If rendering returns `pose_busy`, retry shortly.
+- detector_settings_get / detector_settings_set: library image detector settings (enabled off by default, preset, checks, tag threshold scale); returns detection signals and labels only, no moderation decisions.
