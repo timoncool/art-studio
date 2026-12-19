@@ -21,6 +21,8 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ### Fixed
 
+- **Reference cards.** Keep crop sizes together and let reference roles and actions fit narrow settings panels.
+
 - **Local SDCPP builds.** Recognize the VAE cancellation fix in e018b8b without losing joint batches or access to compatible Ideogram recipes.
 
 - **Ideogram 4.0:** Report known 880×1184 safety notices as failed generations instead of adding them to the library.
