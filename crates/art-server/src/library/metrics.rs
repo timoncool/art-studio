@@ -108,6 +108,11 @@ impl Library {
         if row["id"] != id {
             return Err(LibraryError::Io("missing work for detector".into()));
         }
+        let embedding: Option<Vec<u8>> = report.get("embedding").and_then(|value| value.as_array()).map(|values| {
+            let mut bytes = Vec::with_capacity(values.len() * 4);
+            for value in values { bytes.extend_from_slice(&(value.as_f64().unwrap_or(0.0) as f32).to_le_bytes()); }
+            bytes
+        });
         let indexed = if row["metrics"].is_object() {
             let mut metrics: Metrics = serde_json::from_value(row["metrics"].clone()).map_err(|err| io(&path, err))?;
             metrics.detector = Some(report);
@@ -131,12 +136,45 @@ impl Library {
         let bytes = serde_json::to_vec_pretty(&row).map_err(|err| io(&path, err))?;
         let tx = conn.unchecked_transaction().map_err(index::failed)?;
         tx.execute("UPDATE works SET metric_tags = ? WHERE id = ?", rusqlite::params![indexed, id]).map_err(index::failed)?;
+        if let Some(vector) = embedding {
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS detector_vectors (work_id TEXT PRIMARY KEY, vector BLOB NOT NULL);").map_err(index::failed)?;
+            tx.execute("INSERT OR REPLACE INTO detector_vectors (work_id, vector) VALUES (?, ?)", rusqlite::params![id, vector]).map_err(index::failed)?;
+        }
         crate::platform::fs::write_atomic(&path, &bytes).map_err(LibraryError::Io)?;
         if let Err(err) = tx.commit() {
             crate::platform::fs::write_atomic(&path, &original).map_err(LibraryError::Io)?;
             return Err(index::failed(err));
         }
         Ok(())
+    }
+
+    /// Nearest works by the detector vector stored in the index (cosine, descending).
+    pub(crate) fn detector_similar(&self, id: &str, limit: usize) -> Result<Vec<(String, f32)>, LibraryError> {
+        let guard = self.index()?;
+        let conn = guard.as_ref().expect("opened above");
+        let read = |blob: Vec<u8>| -> Vec<f32> { blob.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() };
+        let target: Vec<f32> = match conn.query_row("SELECT vector FROM detector_vectors WHERE work_id = ?", [id], |row| row.get::<_, Vec<u8>>(0)) {
+            Ok(blob) => read(blob),
+            Err(rusqlite::Error::QueryReturnedNoRows) => return Err(LibraryError::NotFound(id.to_string())),
+            Err(error) => return Err(index::failed(error)),
+        };
+        let mut statement = conn.prepare("SELECT v.work_id, v.vector FROM detector_vectors v JOIN works w ON w.id = v.work_id WHERE v.work_id <> ?").map_err(index::failed)?;
+        let rows = statement.query_map([id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))).map_err(index::failed)?;
+        let norm = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        let nt = norm(&target);
+        let mut ranked = Vec::new();
+        for row in rows {
+            let (other, blob) = row.map_err(index::failed)?;
+            let vector = read(blob);
+            if vector.len() != target.len() || nt <= 0.0 { continue; }
+            let no = norm(&vector);
+            if no <= 0.0 { continue; }
+            let dot: f32 = target.iter().zip(&vector).map(|(a, b)| a * b).sum();
+            ranked.push((other, dot / (nt * no)));
+        }
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+        ranked.truncate(limit);
+        Ok(ranked)
     }
 
 }

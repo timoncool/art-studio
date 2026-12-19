@@ -31,25 +31,7 @@ pub(super) async fn similar(State(st): State<crate::AppState>, AxPath(id): AxPat
     let limit = params.get("limit").and_then(|v| v.parse::<usize>().ok()).unwrap_or(20).clamp(1, 200);
     let library = st.library.clone();
     let result = tokio::task::spawn_blocking(move || -> Result<Value, String> {
-        let shown = library.get(&id).map_err(|e| e.detail().to_owned())?;
-        let target = shown.work.detector.as_ref().and_then(vector).ok_or_else(|| "no detector vector for this work".to_string())?;
-        let mut query = crate::library::Query::default();
-        query.limit = 500;
-        let mut ranked: Vec<(String, f32)> = Vec::new();
-        loop {
-            let page = library.list(&query).map_err(|e| e.detail().to_owned())?;
-            for item in &page.works {
-                if item.id == id { continue; }
-                if let Ok(other) = library.get(&item.id) {
-                    if let Some(v) = other.work.detector.as_ref().and_then(vector) {
-                        ranked.push((item.id.clone(), cosine(&target, &v)));
-                    }
-                }
-            }
-            match page.next { Some(next) => query.before = Some(next), None => break }
-        }
-        ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
-        ranked.truncate(limit);
+        let ranked = library.detector_similar(&id, limit).map_err(|error| error.detail().to_owned())?;
         Ok(json!({"works": ranked.iter().map(|(id, score)| json!({"id": id, "score": score})).collect::<Vec<_>>()}))
     }).await;
     match result {
