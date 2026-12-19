@@ -334,6 +334,11 @@ task is made whole again, a picture that was already made included. A task the s
     warns) is an error, `hires_not_applied`; an upscaler is asked what it is (`sd_upscaler_probe_scale`) before use and its
     result is held to the size it must have. Fast attention and direct convolution are chosen by the engine per
     module: the adapter sends `flash_attn_mode=auto` and `conv_direct_mode=auto` and none of the old flags.
+    Attention is also a family setting `attn_type` (`auto`, `flash`, `sage`, `int8`, `disabled`; CUDA only, never
+    Upscale). `auto` stays the default for every family: the card A/B showed small and inconsistent differences
+    between Flash and INT8 (on 19.12 `e018b8b`, 1024x1024, seed 42100: Ideogram 4.6 8.49 s INT8 against 10.66 s
+    Flash, Krea 2 Turbo 11.34 s INT8 against 11.36 s Auto), and the engine may pick kernels per layer; a person may
+    still choose another mode explicitly, the report of the run says when `int8` was applied.
 50. **A family's own settings are held to what the family publishes, by `validate`.** Every `raw` value is checked
     against its `ParamSpec` before anything runs, by the service and by every engine alike: a key the family does
     not list, a value of another kind, a choice not in `choices`, and a number outside `min` to `max` are refused
