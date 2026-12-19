@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "product": "art-studio",
-  "sequence": 7,
+  "sequence": 8,
   "published": "2026-12-19",
   "files": [
     {
@@ -1309,7 +1309,7 @@
       "id": "detector-labels",
       "name": "Detector labels 2026.11.2",
       "role": "detector",
-      "url": "https://github.com/timoncool/art-studio/raw/8e63e88dac5ace3436eb5612984ff56e9dd30924/distribution/detector/labels.json",
+      "url": "https://raw.githubusercontent.com/timoncool/art-studio/8e63e88dac5ace3436eb5612984ff56e9dd30924/distribution/detector/labels.json",
       "bytes": 1562305,
       "sha256": "bec6e480f738723fb1b471398ca40b768f5b19d69dcc438237875fc96f728ec3",
       "dest": "models/detector/labels.json"
@@ -1318,7 +1318,7 @@
       "id": "detector-preset-library",
       "name": "Detector preset library 2026.12",
       "role": "detector",
-      "url": "https://github.com/timoncool/art-studio/raw/8e63e88dac5ace3436eb5612984ff56e9dd30924/distribution/detector/presets/library.json",
+      "url": "https://raw.githubusercontent.com/timoncool/art-studio/8e63e88dac5ace3436eb5612984ff56e9dd30924/distribution/detector/presets/library.json",
       "bytes": 262,
       "sha256": "151f22c6ae57bae7dede30fdf0792233f26daad5aa76a1f3d60bae9725fb380f",
       "dest": "models/presets/library.json"
@@ -1327,7 +1327,7 @@
       "id": "detector-preset-index",
       "name": "Detector preset index",
       "role": "detector",
-      "url": "https://github.com/timoncool/art-studio/raw/8e63e88dac5ace3436eb5612984ff56e9dd30924/distribution/detector/presets/index.json",
+      "url": "https://raw.githubusercontent.com/timoncool/art-studio/8e63e88dac5ace3436eb5612984ff56e9dd30924/distribution/detector/presets/index.json",
       "bytes": 155,
       "sha256": "c5433ca9fac92becb8ee87a15c58c9e8e8a40a4c0acc2bdc2e7ed63b562253c0",
       "dest": "models/presets/index.json"
