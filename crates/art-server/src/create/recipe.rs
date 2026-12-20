@@ -152,6 +152,20 @@ pub(crate) struct Recipe {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum SeedMode { Random, Up, Locked }
 
+// OpenRouter may advertise seed support without numeric bounds. Seedream
+// rejects 53-bit seeds. Only narrow generated values, never supplied seeds.
+fn automatic_seed(model: &str, entropy: u64) -> u64 {
+    if model.starts_with("cloud:openrouter:") {
+        entropy % (1 << 31)
+    } else {
+        entropy % SEED_SPACE
+    }
+}
+
+pub(crate) fn new_model_seed(model: &str) -> u64 {
+    automatic_seed(model, new_seed())
+}
+
 impl Recipe {
     /// Random draws are reproducible from the stored series seed, including in a queue export.
     pub(super) fn seed_groups(&self, first: u64, count: u32) -> Vec<Vec<u64>> {
@@ -165,7 +179,7 @@ impl Recipe {
                 Some(SeedMode::Random) => loop {
                     let seed = if counter == 0 { first } else {
                         let digest = Sha256::new().chain_update(first.to_le_bytes()).chain_update(counter.to_le_bytes()).finalize();
-                        u64::from_le_bytes(digest[..8].try_into().unwrap()) % SEED_SPACE
+                        automatic_seed(&self.model, u64::from_le_bytes(digest[..8].try_into().unwrap()))
                     };
                     counter += 1;
                     if used.insert(seed) { break seed; }
@@ -567,7 +581,7 @@ fn prepare_for(mut recipe: Recipe, model: Resolved, library: &Library, assets: &
         let default_strength = if family.id.starts_with("cloud:openrouter:") { 1.0 } else { DEFAULT_STRENGTH };
         source.strength.get_or_insert(default_strength);
     }
-    recipe.seed = Some(recipe.seed.map_or_else(new_seed, |seed| seed % SEED_SPACE));
+    recipe.seed = Some(recipe.seed.map_or_else(|| new_model_seed(&recipe.model), |seed| seed % SEED_SPACE));
     let mut request = shape(&recipe, family);
     let lora_notes = prepare_settings(&mut request, family, assets, &mut recipe.loras, &recipe.embeddings)?;
     if let Some(path) = alpha_path {
@@ -746,6 +760,23 @@ impl From<EngineError> for CreateError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloud_random_seeds_fit_signed_32_bits_and_replay_without_changing_fixed_seeds() {
+        let mut recipe: Recipe = serde_json::from_value(serde_json::json!({
+            "model":"cloud:openrouter:bytedance-seed/seedream-5-0-lite", "prompt":"teapot"
+        })).unwrap();
+        let original = 1_101_535_231_816_425;
+        let first = automatic_seed(&recipe.model, original);
+        recipe.seed_mode = Some(SeedMode::Random);
+        let series = recipe.seed_groups(first, 64);
+        assert_eq!(series, recipe.seed_groups(first, 64));
+        assert!(series.iter().flatten().all(|&seed| seed <= i32::MAX as u64));
+        recipe.seed_mode = Some(SeedMode::Locked);
+        assert_eq!(recipe.seed_groups(original, 1), vec![vec![original]]);
+        recipe.model = "mock".into();
+        assert_eq!(automatic_seed(&recipe.model, original), original);
+    }
 
     #[test]
     fn a_prepared_recipe_keeps_resolved_controls_when_family_defaults_change() {

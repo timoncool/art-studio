@@ -62,7 +62,7 @@ pub(super) fn failed(error: &RegionError) -> Response {
 async fn review_payment(state: &AppState, asked: &mut Edit, quote: bool) -> Result<Option<Decision>, Response> {
     let approval = asked.cloud_approval.take();
     if quote == approval.is_some() { return Err(cloud_generation::confirmation_required()); }
-    let seed = approval.as_ref().map(|a| a.seed).or(asked.options.seed).unwrap_or_else(crate::create::new_seed);
+    let seed = approval.as_ref().map(|a| a.seed).or(asked.options.seed).unwrap_or_else(|| crate::create::new_model_seed(&asked.options.model));
     if asked.options.seed.is_some_and(|s| s != seed) || seed != crate::create::seed_of(seed, 0) {
         return Err(cloud_generation::confirmation_required());
     }
@@ -116,7 +116,7 @@ pub(super) async fn repeat(state: &AppState, mut recipe: Value, project: Option<
         };
         asked.options.seed = Some(seed);
     }
-    let seed = asked.options.seed.map_or_else(crate::create::new_seed, |seed| crate::create::seed_of(seed, 0));
+    let seed = asked.options.seed.map_or_else(|| crate::create::new_model_seed(&asked.options.model), |seed| crate::create::seed_of(seed, 0));
     asked.options.seed = Some(seed);
     if project.is_some() {
         asked.pid = project;

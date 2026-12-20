@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 pub(crate) use preview::{publishing_previews, Previews};
 #[cfg(test)]
 pub(crate) use preview::Slot;
-pub(crate) use recipe::{new_seed, prepare_canvas_request, seed_of, LoraRef, Recipe};
+pub(crate) use recipe::{new_model_seed, new_seed, prepare_canvas_request, seed_of, LoraRef, Recipe};
 use recipe::{prepare, LoraNote, Op, Prepared};
 pub(crate) use tasks::{
     clear_all as clear_history_all, clear_done as clear_history_done, clear_errors as clear_history_errors, clear_finished as clear_history,

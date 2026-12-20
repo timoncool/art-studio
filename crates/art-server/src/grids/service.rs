@@ -151,7 +151,7 @@ fn recipe_of(value: &Value) -> Result<Recipe, CreateError> {
 
 /// The record a grid order makes, before anything is planned or queued.
 fn record_of(order: &Order) -> Result<Record, GridsError> {
-    let expanded = expand(&order.base, &order.axes, create::new_seed).map_err(GridsError::Grid)?;
+    let expanded = expand(&order.base, &order.axes, || create::new_model_seed(order.base["model"].as_str().unwrap_or_default())).map_err(GridsError::Grid)?;
     Ok(Record {
         id: crate::platform::ids::new_id(),
         created_at: now_secs(),

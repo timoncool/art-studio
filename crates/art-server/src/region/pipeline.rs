@@ -633,7 +633,7 @@ fn run_approved(
     }
     let mut union = vec![0; selection.data().len()];
     let loras: Vec<_> = spec.options.loras.iter().map(|lora| (lora.asset.clone(), lora.weight)).collect();
-    let base_seed = spec.options.seed.map_or_else(create::new_seed, |seed| create::seed_of(seed, 0));
+    let base_seed = spec.options.seed.map_or_else(|| create::new_model_seed(&spec.options.model), |seed| create::seed_of(seed, 0));
     let mut engine_result = None;
     let mut billed = Some(0_u64);
     let mut timings = Timings::default();
