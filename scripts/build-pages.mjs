@@ -70,8 +70,10 @@ function page(lang) {
     ...ORDER.map((code) => `<link rel="alternate" hreflang="${code}" href="${pageUrl(code)}" />`),
     `<link rel="alternate" hreflang="x-default" href="${pageUrl('en')}" />`,
   ].join('\n');
+  // Dub selects a language on one page; Art and Speech publish one file per locale.
+  const familyPath = (id) => id === 'dub' ? '?lang=' + lang : lang === 'en' ? '' : file(lang);
   const family = FAMILY.map(
-    ([id, label, url]) => `    <a href="${url}${lang === 'en' ? '' : file(lang)}"${id === STUDIO.id ? ' aria-current="page"' : ''}>${label}</a>`,
+    ([id, label, url]) => `    <a href="${url}${familyPath(id)}"${id === STUDIO.id ? ' aria-current="page"' : ''}>${label}</a>`,
   ).join('\n');
   const nav = ORDER.map(
     (code) => `      <a href="${file(code)}" hreflang="${code}"${code === lang ? ' aria-current="page"' : ''}>${escape(STRINGS[code].label)}</a>`,
