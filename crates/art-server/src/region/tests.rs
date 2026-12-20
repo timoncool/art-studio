@@ -77,7 +77,7 @@ fn blending_preserves_every_byte_outside_the_area_at_any_softness() {
     for softness in [0, 8, 32] {
         let settings = AreaSettings { softness, ..AreaSettings::default() };
         let redraw = area(&selection, &settings);
-        let weights = blend_weights(&selection, &settings, 1.0);
+        let weights = blend_weights(&selection, &settings);
         let mut result = stitch(&source, &patch, &weights).unwrap();
         assert_eq!(result.pixel(256, 256), patch.pixel(256, 256));
         for (index, &covered) in redraw.data().iter().enumerate() {
@@ -98,10 +98,10 @@ fn blending_preserves_every_byte_outside_the_area_at_any_softness() {
 }
 
 #[test]
-fn weights_ramp_outward_and_partial_strength_falls_inward_from_zero() {
+fn weights_ramp_outward_and_preserve_interior_coverage_after_blur() {
     let small = mask(100, 100, |x, y| (40..60).contains(&x) && (40..60).contains(&y));
     let settings = AreaSettings::default();
-    let full: Weights = blend_weights(&small, &settings, 1.0);
+    let full: Weights = blend_weights(&small, &settings);
     let expanded = grow(&small, settings.expansion);
     assert!(expanded.data().iter().zip(&full.data).all(|(&covered, &weight)| covered == 0 || weight == 1.0));
     let row = &full.data[50 * 100..51 * 100];
@@ -112,54 +112,34 @@ fn weights_ramp_outward_and_partial_strength_falls_inward_from_zero() {
     let original = Pixels::filled(100, 100, 4, 0);
     let patch = Pixels::filled(100, 100, 4, 7);
     assert_eq!(stitch(&original, &patch, &full).unwrap().pixel(68, 50), [6; 4]);
-    let partial_small = blend_weights(&small, &settings, 0.5);
-    assert_eq!(partial_small.data[50 * 100 + 45], 5.0 / 32.0);
 
     let large = mask(830, 120, |x, y| (10..820).contains(&x) && (5..115).contains(&y));
     let soft = AreaSettings { softness: 8, ..settings };
-    let full = blend_weights(&large, &soft, 1.0);
+    let full = blend_weights(&large, &soft);
     assert!(large.data().iter().zip(&full.data).all(|(&coverage, &weight)| coverage == 0 || weight == 1.0));
-    let partial = blend_weights(&large, &soft, 0.5);
-    let row = &partial.data[60 * 830..61 * 830];
-    assert_eq!(row[10], 0.0);
-    assert_eq!(row[50], 40.0 / 41.0);
-    assert_eq!(row[51], 1.0);
 
     let point = mask(17, 17, |x, y| (x, y) == (8, 8));
-    let gaussian = blend_weights(&point, &AreaSettings { expansion: 0, blend: 0, softness: 1 }, 1.0);
+    let gaussian = blend_weights(&point, &AreaSettings { expansion: 0, blend: 0, softness: 1 });
     assert_eq!(gaussian.data[8 * 17 + 8], 1.0);
     assert!((gaussian.data[8 * 17 + 9] - 0.0966).abs() < 0.0001);
     assert_eq!(gaussian.data[8 * 17 + 12], 0.0);
 }
 
 #[test]
-fn pressure_scales_only_selected_blend_weights() {
+fn pressure_scales_selected_pixels_and_their_feather_without_extending_redraw() {
     let binary = mask(100, 100, |x, y| (40..60).contains(&x) && (40..60).contains(&y));
     let settings = AreaSettings { softness: 2, ..Default::default() };
     let redraw = area(&binary, &settings);
-    let interior = 50 * 100 + 45;
-
-    for (strength, expected_interior) in [(1.0, 1.0), (0.5, 5.0 / 32.0)] {
-        let baseline = blend_weights(&binary, &settings, strength);
-        assert_eq!(baseline.data[interior], expected_interior);
-        let mut previous = 0.0;
-        for pressure in [64, 128, 192, 255] {
-            let data = binary.data().iter().map(|&value| if value == 0 { 0 } else { pressure }).collect();
-            let selection = Mask::new(100, 100, data).unwrap();
-            assert_eq!(area(&selection, &settings), redraw);
-            let weights = blend_weights(&selection, &settings, strength);
-            assert!(weights.data[interior] > previous);
-            previous = weights.data[interior];
-            for (index, &weight) in weights.data.iter().enumerate() {
-                let expected = if redraw.data()[index] == 0 {
-                    0.0
-                } else if binary.data()[index] == 0 {
-                    baseline.data[index]
-                } else {
-                    baseline.data[index] * (f32::from(pressure) / 255.0)
-                };
-                assert_eq!(weight, expected, "pixel {index} at pressure {pressure}");
-            }
+    let baseline = blend_weights(&binary, &settings);
+    assert_eq!(baseline.data[50 * 100 + 45], 1.0);
+    for pressure in [64, 128, 192, 255] {
+        let data = binary.data().iter().map(|&value| if value == 0 { 0 } else { pressure }).collect();
+        let selection = Mask::new(100, 100, data).unwrap();
+        assert_eq!(area(&selection, &settings), redraw);
+        let weights = blend_weights(&selection, &settings);
+        for (index, &weight) in weights.data.iter().enumerate() {
+            let expected = if redraw.data()[index] == 0 { 0.0 } else { baseline.data[index] * (f32::from(pressure) / 255.0) };
+            assert_eq!(weight, expected, "pixel {index} at pressure {pressure}");
         }
     }
 }
@@ -171,7 +151,7 @@ fn cut_plans_context_and_keeps_model_aspect_within_a_step() {
     let redraw = area(&selection, &AreaSettings::default());
     let auto = plan_cut(canvas, &redraw, Context::Auto, 1024, 16).unwrap();
     assert_eq!(auto, Cut { rect: (715, 515, 670, 670), target: (1024, 1024) });
-    let bounds = plan_cut(canvas, &redraw, Context::SelectionBounds, 1024, 16).unwrap();
+    let bounds = plan_cut(canvas, &redraw, Context::SelectionBounds(0), 1024, 16).unwrap();
     assert_eq!(bounds.rect, (971, 771, 158, 158));
     let whole = plan_cut(canvas, &redraw, Context::Whole, 1024, 16).unwrap();
     assert_eq!(whole, Cut { rect: (0, 0, 4096, 2048), target: (1024, 512) });
@@ -189,7 +169,7 @@ fn cut_plans_context_and_keeps_model_aspect_within_a_step() {
     assert!((f64::from(auto.target.1) - 400.0 / 802.0 * f64::from(auto.target.0)).abs() < 16.0);
 
     let sliver = mask(1, 1000, |_, _| true);
-    let portrait = plan_cut(sliver.size(), &sliver, Context::SelectionBounds, 512, 16).unwrap();
+    let portrait = plan_cut(sliver.size(), &sliver, Context::SelectionBounds(0), 512, 16).unwrap();
     assert_eq!(portrait.target, (16, 512));
 }
 
@@ -281,7 +261,30 @@ fn invalid_geometry_and_non_rgba_input_return_stable_codes() {
     assert_code(match_colour(&rgba, &rgb, &selection, &selection).unwrap_err(), "region_bad_channels");
     assert_code(untouched_outside(&rgba, &wrong_size, &selection).unwrap_err(), "region_size_mismatch");
 
-    let weights = blend_weights(&selection, &AreaSettings::default(), 1.0);
+    let weights = blend_weights(&selection, &AreaSettings::default());
     assert_code(stitch(&rgba, &rgb, &weights).unwrap_err(), "region_bad_channels");
     assert_code(stitch(&rgba, &wrong_size, &weights).unwrap_err(), "region_size_mismatch");
+}
+
+#[test]
+fn context_padding_is_a_clipped_margin_in_source_pixels_only_for_selection_bounds() {
+    use super::{RegionContext, RegionSettings};
+    let canvas = (800, 600);
+    let centre = mask(800, 600, |x, y| (240..320).contains(&x) && (230..270).contains(&y));
+    let plan = |selection: &Mask, context, context_padding| {
+        let settings = RegionSettings { context, context_padding, ..Default::default() };
+        plan_cut(canvas, selection, (&settings).into(), 240, 8).unwrap()
+    };
+    let bounds = RegionContext::SelectionBounds;
+    assert_eq!(plan(&centre, bounds, None), plan(&centre, bounds, Some(0)));
+    assert_eq!(plan(&centre, bounds, Some(0)).rect, (240, 230, 80, 40));
+    assert_eq!(plan(&centre, bounds, Some(20)), Cut { rect: (220, 210, 120, 80), target: (240, 160) });
+    let corner = mask(800, 600, |x, y| x < 64 && y >= 560);
+    assert_eq!(plan(&corner, bounds, Some(16)).rect, (0, 544, 80, 56));
+    let opposite = mask(800, 600, |x, y| x >= 770 && y < 14);
+    assert_eq!(plan(&opposite, bounds, Some(16)).rect, (754, 0, 46, 30));
+    assert_eq!(plan(&corner, bounds, Some(2048)).rect, (0, 0, 800, 600));
+    for context in [RegionContext::Auto, RegionContext::Whole] {
+        assert_eq!(plan(&centre, context, Some(2048)), plan(&centre, context, None));
+    }
 }

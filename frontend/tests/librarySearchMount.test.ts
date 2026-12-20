@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showInLibrary } from "../src/components/library/libraryNav";
+import { storeGalleryPreferences } from "../src/components/library/galleryPreferences";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch } from "../src/components/library/librarySearch";
 import { SAVED_VIEWS_KEY, saveLibraryView } from "../src/components/library/savedViewsStorage";
@@ -38,6 +39,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   host?.remove();
+  localStorage.removeItem("art-studio:galleryPreferences");
   useProjects.setState({ current: null });
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -582,6 +584,7 @@ describe("work search mounted in Library", () => {
   });
 
   it("restores a saved seed with one live head request and ignores an older continuation", async () => {
+    storeGalleryPreferences({ size: 192, aspect: "square", blurMature: false, groupByPrompt: false });
     const saved = saveLibraryView("Random foxes", {
       ...DEFAULTS, words: "fox", scope: "all", rating: "liked", sort: "random", randomSeed: 0xffff_ffff,
     });
@@ -641,7 +644,7 @@ describe("work search mounted in Library", () => {
       ["pending", { favorite: false, disliked: false, kept: false }],
       ["kept", { kept: true }], ["liked", { favorite: true }], ["disliked", { disliked: true }], ["any", {}],
     ] as const) {
-      await choose(value);
+      await act(async () => host.querySelector<HTMLInputElement>(`.lb-review-filter input[value="${value}"]`)!.click());
       expect(read).toHaveBeenLastCalledWith({ ...base, ...flags }, false);
     }
   });
@@ -705,6 +708,7 @@ describe("work search mounted in Library", () => {
   });
 
   it("follows fresh random cursors on reread and retries a stale continuation at the same seed's head", async () => {
+    storeGalleryPreferences({ size: 192, aspect: "square", blurMature: false, groupByPrompt: false });
     vi.useFakeTimers();
     const first = work("first random work", 2);
     const second = work("second random work", 5);
@@ -764,6 +768,7 @@ describe("work search mounted in Library", () => {
   });
 
   it("appends a later page and focuses its first real tile even for a CSS-sensitive ID", async () => {
+    storeGalleryPreferences({ size: 192, aspect: "square", blurMature: false, groupByPrompt: false });
     const first = work("first", 2);
     const later = work('work["later"]', 1);
     const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([first], 2))
@@ -778,6 +783,7 @@ describe("work search mounted in Library", () => {
   });
 
   it("keeps the selected Library tile on page failure and focuses the first added tile after palette retry", async () => {
+    storeGalleryPreferences({ size: 192, aspect: "square", blurMature: false, groupByPrompt: false });
     useProjects.setState({ current: { id: "project-a", name: "Alpha", revision: 1, pinned: false, boards: [] } });
     const first = work("first", 4);
     const older = work('work["older"]', 3);
@@ -846,6 +852,7 @@ describe("work search mounted in Library", () => {
   });
 
   it("retries from the palette without stealing focus after a project change and unregisters on unmount", async () => {
+    storeGalleryPreferences({ size: 192, aspect: "square", blurMature: false, groupByPrompt: false });
     const project = { id: "project-a", name: "Alpha", revision: 1, pinned: false, boards: [] };
     useProjects.setState({ current: project });
     const first = work("project A first", 4);
@@ -991,6 +998,7 @@ describe("work search mounted in Library", () => {
   });
 
   it("preserves both bounds for more and refresh, and drops the old cursor when only until changes", async () => {
+    storeGalleryPreferences({ size: 192, aspect: "square", blurMature: false, groupByPrompt: false });
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 6, 16, 12));
     const first = work("first dated work", 4);
@@ -1188,6 +1196,7 @@ describe("work search mounted in Library", () => {
 });
 
 it("prefetches once at the gallery boundary, retries errors and keeps keyboard focus and scroll position", async () => {
+  storeGalleryPreferences({ size: 192, aspect: "square", blurMature: false, groupByPrompt: false });
   const latest = mockPageBoundaries();
   const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([work("start", 5)], 5))
     .mockResolvedValueOnce({ works: [work("older", 4)], next: 4 })
@@ -1218,6 +1227,7 @@ it("prefetches once at the gallery boundary, retries errors and keeps keyboard f
 });
 
 it("drops a queued end-of-list callback after the library filter changes", async () => {
+  storeGalleryPreferences({ size: 192, aspect: "square", blurMature: false, groupByPrompt: false });
   const latest = mockPageBoundaries();
   const read = vi.spyOn(art, "works").mockResolvedValueOnce(page([work("original", 5)], 5))
     .mockResolvedValueOnce(page([work("new", 5)], 5))

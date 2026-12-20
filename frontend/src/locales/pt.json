@@ -2253,6 +2253,8 @@
     "jpegHint": "JPEG sem parâmetros de geração. As áreas transparentes ficam brancas.",
     "downloadPng": "Baixar PNG",
     "zoomOut": "Reduzir",
+    "showBoxes": "Mostrar caixas",
+    "hideBoxes": "Ocultar caixas",
     "zoomIn": "Ampliar",
     "toggleZoom": "Ajustar à janela ou tamanho real",
     "parameters": "Parâmetros",
@@ -2627,6 +2629,8 @@
   },
   "canvasRegion": {
     "settings": "Ajustes de retoque local",
+    "contextPadding": "Margem da máscara",
+    "contextPaddingHint": "Pixels de contexto em cada lado. O recorte inclui a borda suave. A margem não aumenta a máscara.",
     "feather": "Suavizar borda",
     "generate": "Gerar",
     "resolution": "Tamanho da área",
@@ -2688,6 +2692,7 @@
     "loadingReview": "Carregando resultados para revisar…",
     "resultPreview": "Prévia do resultado",
     "accept": "Aceitar como camada",
+    "restoreMask": "Restaurar máscara",
     "acceptHidden": "Aceitar como camada oculta",
     "opacity": "Opacidade",
     "referenceOnly": "Este modelo não aceita máscaras. Ele recebe o recorte marcado e o estúdio aplica a máscara ao resultado.",
@@ -2725,7 +2730,7 @@
     },
     "context": {
       "auto": "Automático",
-      "selection_bounds": "Limites da seleção",
+      "selection_bounds": "Máscara e margem",
       "whole": "Imagem inteira"
     },
     "verb": {
@@ -2760,7 +2765,7 @@
     },
     "error": {
       "source_missing": "Não há imagem de origem. Abra um trabalho da biblioteca como origem.",
-      "source_changed": "A tela não corresponde mais à imagem de origem imutável. Abra um trabalho correspondente da biblioteca.",
+      "source_changed": "A tela mudou. Para editar esta versão, selecione uma área e gere novamente.",
       "region_size_mismatch": "As dimensões da máscara, da origem ou do resultado não correspondem. Confira o tamanho da tela e refaça a seleção.",
       "region_empty_selection": "A máscara está vazia. Selecione uma área e tente novamente.",
       "mask_encoding": "Não foi possível codificar a máscara como PNG.",

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutE
 import { createPortal } from "react-dom";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Columns2, Copy, Film, Maximize, Maximize2, Minimize, PanelRight, Pause, Play, Repeat2, Pencil, Sparkles, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns2, Copy, Film, Maximize, Maximize2, Minimize, PanelRight, Pause, Play, Repeat2, Pencil, Scan, Sparkles, Image as ImageIcon, X, ZoomIn, ZoomOut } from "lucide-react";
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from "react-zoom-pan-pinch";
-import { art, type Work } from "../../lib/art";
+import { art, type DetectorReport, type Work } from "../../lib/art";
 import { useCommands } from "../../lib/commands";
 import { LocalEscapeScope, useEscapeLayer } from "../../lib/escape";
 import { topModal } from "../../lib/modal";
@@ -45,7 +45,20 @@ const DETAILS_OVERLAY = "(max-width: 1099px)";
 const LINE_PIXELS = 33;
 const PAGE_PIXELS = 800;
 
-type PictureBoxes = { boxes?: { label: string; score: number; x: number; y: number; w: number; h: number }[]; space?: { width: number; height: number } };
+type PictureBoxes = { boxes: NonNullable<DetectorReport["boxes"]>; space: NonNullable<DetectorReport["box_space"]> };
+
+function pictureBoxes(work: Work): PictureBoxes | undefined {
+  const reports = work.detectors ?? work.metrics?.detectors;
+  for (const report of [work.detector, work.metrics?.detector, ...Object.values(reports ?? {})]) {
+    const space = report?.box_space;
+    if (!space || !Number.isFinite(space.width) || !Number.isFinite(space.height) ||
+        space.width <= 0 || space.height <= 0 || !Array.isArray(report?.boxes)) continue;
+    const boxes = report.boxes.filter(box => box && typeof box.label === "string" &&
+      [box.x, box.y, box.w, box.h].every(Number.isFinite) && box.x >= 0 && box.y >= 0 &&
+      box.x < space.width && box.y < space.height && box.w > 0 && box.h > 0);
+    if (boxes.length) return { boxes, space };
+  }
+}
 
 function Picture({ item, setScale, ref, detector }: {
   item: LightboxItem; setScale: Dispatch<SetStateAction<PictureScale>>; ref: Ref<PictureApi>; detector?: PictureBoxes;
@@ -215,14 +228,14 @@ function Picture({ item, setScale, ref, detector }: {
               onLoad={(event) => arrived(event.currentTarget)}
               onError={() => setFailed(true)}
             />
-            {detector?.boxes && detector.boxes.length > 0 && detector.space && detector.space.width > 0 && detector.space.height > 0 && (
+            {detector && (
               <div className="lx-boxes" aria-hidden="true">
                 {detector.boxes.map((box, index) => (
                   <div key={index} className="lx-box" style={{
-                    left: `${(box.x / detector.space!.width) * 100}%`,
-                    top: `${(box.y / detector.space!.height) * 100}%`,
-                    width: `${(box.w / detector.space!.width) * 100}%`,
-                    height: `${(box.h / detector.space!.height) * 100}%`,
+                    left: `${(box.x / detector.space.width) * 100}%`,
+                    top: `${(box.y / detector.space.height) * 100}%`,
+                    width: `${(Math.min(box.w, detector.space.width - box.x) / detector.space.width) * 100}%`,
+                    height: `${(Math.min(box.h, detector.space.height - box.y) / detector.space.height) * 100}%`,
                   }}>
                     <span>{box.label}</span>
                   </div>
@@ -378,6 +391,11 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
   const shownItems = items.filter(one => one.remote || one.id === currentId || !omit.has(one.id));
   const project = currentProjectId() ?? info.work?.project ?? null;
   const scope = JSON.stringify([currentId, project, projectVersion]);
+  const detector = !compare && local && info.work?.id === currentId ? pictureBoxes(info.work) : undefined;
+  const [boxScope, setBoxScope] = useState<string | null>(null);
+  if (boxScope !== null && (boxScope !== scope || !detector)) setBoxScope(null);
+  const showBoxes = boxScope === scope;
+  const boxesLabel = t(showBoxes ? "viewer.hideBoxes" : "viewer.showBoxes");
   const [picked, setPicked] = useState<{ scope: string; item: LightboxItem } | null>(null);
   const extra = picked?.scope === scope && !omit.has(picked.item.id) ? picked.item : null;
   const parentId = info.work?.parent?.work ?? recipeSource?.work ?? recipeSource?.of ?? null;
@@ -642,10 +660,7 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
         {feedback}
         <div className="lx-stage">
           <Picture key={item.id} item={item} setScale={setScale} ref={picture}
-            detector={info.work?.id === item.id ? (() => {
-              const report = info.work.detector ?? info.work.metrics?.detector;
-              return report ? { boxes: report.boxes, space: report.box_space } : undefined;
-            })() : undefined} />
+            detector={showBoxes ? detector : undefined} />
           {compare && <Compare base={item} other={other} options={options} onOther={setChosen} mode={mode} onMode={setMode} onClose={() => setCompare(false)}
             archive={local && (info.work || info.error !== null) ? (
               <CompareArchive key={scope} project={project} omit={omit} empty={!other} selected={otherId ?? undefined}
@@ -698,6 +713,10 @@ export default function Lightbox({ blurMature, items, currentId, onChange, onClo
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomOut"), "viewer-zoom-out")} aria-label={t("viewer.zoomOut")} onClick={() => picture.current?.zoomOut()}><ZoomOut size={18} /></button>
             <button type="button" className="lx-btn lx-pct" title={withKey(scaleLabel, scaleAction)} aria-label={scaleLabel} onClick={() => scale.zoomed ? picture.current?.fit() : picture.current?.actual()}>{`${Math.round(scale.value * 100)}%`}</button>
             <button type="button" className="lx-btn" title={withKey(t("viewer.zoomIn"), "viewer-zoom-in")} aria-label={t("viewer.zoomIn")} onClick={() => picture.current?.zoomIn()}><ZoomIn size={18} /></button>
+            {detector && (
+              <button type="button" className="lx-btn lx-toggle-boxes" title={boxesLabel} aria-label={boxesLabel}
+                aria-pressed={showBoxes} onClick={() => setBoxScope(showBoxes ? null : scope)}><Scan size={18} aria-hidden="true" /></button>
+            )}
             <button ref={compareButton} type="button" className="lx-btn" title={withKey(t("viewer.compare.toggle"), "viewer-compare")} aria-label={t("viewer.compare.toggle")} aria-pressed={compare} onClick={() => openCompare()}><Columns2 size={18} /></button>
             <button ref={stripButton} type="button" className="lx-btn" title={withKey(t("viewer.strip.toggle"), "viewer-strip")} aria-label={t("viewer.strip.toggle")} aria-pressed={strip} onClick={toggleStrip}><Film size={18} /></button>
             {showSlideshow && (

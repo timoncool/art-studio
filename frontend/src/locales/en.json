@@ -2238,6 +2238,8 @@
     "jpegHint": "JPEG omits generation settings and uses white for transparent areas.",
     "downloadPng": "Download PNG",
     "zoomOut": "Zoom out",
+    "showBoxes": "Show boxes",
+    "hideBoxes": "Hide boxes",
     "zoomIn": "Zoom in",
     "toggleZoom": "Fit to window or actual size",
     "parameters": "Parameters",
@@ -2610,6 +2612,8 @@
   },
   "canvasRegion": {
     "settings": "Inpainting settings",
+    "contextPadding": "Mask padding",
+    "contextPaddingHint": "Pixels of surrounding image visible on each side. The crop always includes the feathered edge. Padding does not grow the mask.",
     "feather": "Feather",
     "generate": "Generate",
     "resolution": "Patch size",
@@ -2671,6 +2675,7 @@
     "loadingReview": "Loading review results…",
     "resultPreview": "Result preview",
     "accept": "Accept as layer",
+    "restoreMask": "Restore mask",
     "acceptHidden": "Accept as hidden layer",
     "opacity": "Opacity",
     "referenceOnly": "This model has no mask input. It receives the marked crop; the studio applies the mask to the result.",
@@ -2707,7 +2712,7 @@
     },
     "context": {
       "auto": "Auto",
-      "selection_bounds": "Selection bounds",
+      "selection_bounds": "Mask + padding",
       "whole": "Whole image"
     },
     "verb": {
@@ -2742,7 +2747,7 @@
     },
     "error": {
       "source_missing": "No source work. Open a library work as the source.",
-      "source_changed": "The canvas no longer matches its immutable source. Open a matching library work to continue.",
+      "source_changed": "The canvas changed. To edit this version, select an area and generate again.",
       "region_size_mismatch": "The mask, source or result has the wrong dimensions. Check the canvas size and select again.",
       "region_empty_selection": "The mask is empty. Select an area and try again.",
       "mask_encoding": "The mask could not be encoded as PNG.",

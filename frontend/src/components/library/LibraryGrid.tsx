@@ -26,7 +26,7 @@ type LibraryGridProps = {
   thumbWidth: number;
   selection: Selection;
   onSelection: (selection: Selection) => void;
-  onOpen: (id: string, button: HTMLButtonElement) => void;
+  onOpen: (id: string, button: HTMLButtonElement, galleryOrder?: WorkSummary[]) => void;
   titleOf: (work: WorkSummary) => string;
   pickLabel: (title: string) => string;
   locale: string;
@@ -150,12 +150,26 @@ function updatePointer(event: PointerEvent<HTMLDivElement>, current: MarqueeDrag
   current.moved ||= Math.max(Math.abs(event.clientX - current.start.x), Math.abs(event.clientY - current.start.y)) >= 4 * zoom;
 }
 
-function columnCount(grid: HTMLDivElement) {
-  const cells = Array.from(grid.children);
-  const first = cells[0]?.getBoundingClientRect();
-  if (!first?.width) return 1;
-  const nextRow = cells.findIndex((cell) => Math.abs(cell.getBoundingClientRect().top - first.top) > 1);
-  return nextRow < 0 ? cells.length : nextRow;
+// In a short, non-virtual gallery the first row may contain just one tile
+// before a date heading. Inspect the actual item rows, never the headings.
+function verticalNeighbour(grid: HTMLDivElement, index: number, direction: 1 | -1) {
+  const cells = grid.querySelectorAll<HTMLElement>("[data-grid-work]");
+  if (!cells[index]?.getBoundingClientRect().width) return index + direction;
+  const top = (i: number) => cells[i].getBoundingClientRect().top;
+  const same = (a: number, b: number) => Math.abs(top(a) - top(b)) < 1;
+  let first = index;
+  while (first > 0 && same(first - 1, index)) first--;
+  let start = first;
+  let end = first;
+  if (direction < 0) {
+    if (!first) return -1;
+    while (start > 0 && same(start - 1, first - 1)) start--;
+  } else {
+    while (start < cells.length && same(start, index)) start++;
+    end = start;
+    while (end < cells.length && same(end, start)) end++;
+  }
+  return start === cells.length ? start : Math.min(start + index - first, end - 1);
 }
 
 export function HoverPicture({id,width,height,thumbWidth}: {id:string; width:number; height:number; thumbWidth:number}) {
@@ -189,26 +203,26 @@ export default function LibraryGrid({
     defaultValue: string; count?: number; number?: string;
   }) => string);
   const dimensions = useId();
-  const order = useMemo(() => works.map(({ id }) => id), [works]);
   const selected = useMemo(() => new Set(selection.cells), [selection.cells]);
-  const hasSelection = useMemo(() => selected.size > 0 && order.some((id) => selected.has(id)), [order, selected]);
   const [localGrouping, setGrouped] = useState(false);
   const grouped = stackControl?.grouped ?? localGrouping;
   const [stackViews, setStackViews] = useState(new Map<string, StackView>());
   const stacks = useMemo(() => grouped ? exactPromptStacks(works) : [], [grouped, works]);
   const stackSelection = grouped ? selected : null;
-  const { representatives, collapsedStacks, collapsedMembers, members, visible } = useMemo(() => {
+  const { representatives, collapsedStacks, collapsedMembers, members, visible, ordered } = useMemo(() => {
     const representatives = new Map(stacks
       .filter(({ id }) => stackViews.get(id) !== "disbanded")
       .map((stack) => [stack.representative.id, stack]));
     const collapsedStacks = new Map<string, string>();
     const collapsedMembers = new Map<string, string>();
-    // Keep the selected sort and date order, even when a prompt recurs across
-    // several days. Identify each member, not only the leading thumbnail.
+    // A stack occupies the position and date of its first ready work. Keep
+    // originals intact for metadata, Lightbox, and restoring the flat order.
+    const covers = new Map<string, WorkSummary>();
     const members = new Map<string, { group: number; index: number; total: number; selected: boolean }>();
     let group = 0;
     for (const stack of representatives.values()) {
       group++;
+      for (const id of stack.workIds) covers.set(id, stack.representative);
       const selected = stack.workIds.some(id => stackSelection?.has(id));
       if (stackViews.get(stack.id) === "expanded" || selected) {
         stack.workIds.forEach((id, index) => members.set(id, { group, index: index + 1, total: stack.count, selected }));
@@ -217,19 +231,34 @@ export default function LibraryGrid({
       collapsedStacks.set(stack.representative.id, stack.id);
       for (const id of stack.workIds.slice(1)) collapsedMembers.set(id, stack.representative.id);
     }
-    const visible = works.filter(({ id }) => !collapsedMembers.has(id))
+    let ordered = works;
+    if (representatives.size) {
+      const byId = new Map(works.map(work => [work.id, work]));
+      ordered = [];
+      for (const work of works) {
+        if (!covers.has(work.id)) ordered.push(work);
+        else {
+          const stack = representatives.get(work.id);
+          if (stack) for (const id of stack.workIds) ordered.push(byId.get(id)!);
+        }
+      }
+    }
+    const visible = ordered.filter(({ id }) => !collapsedMembers.has(id))
       .map((work) => ({
-        work, key: collapsedStacks.get(work.id) ?? `work:${work.id}`,
+        work, date: (covers.get(work.id) ?? work).created_at,
+        key: collapsedStacks.get(work.id) ?? `work:${work.id}`,
         stackControls: representatives.has(work.id), stackIndex: members.has(work.id),
       }));
-    return { representatives, collapsedStacks, collapsedMembers, members, visible };
+    return { representatives, collapsedStacks, collapsedMembers, members, visible, ordered };
   }, [stacks, stackViews, works, stackSelection]);
+  const order = useMemo(() => visible.map(({ work }) => work.id), [visible]);
+  const hasSelection = selected.size > 0 && order.some(id => selected.has(id));
   if (stackViews.size > 0) {
     const candidates = new Set(stacks.map(({ id }) => id));
     const currentViews = [...stackViews].filter(([id]) => candidates.has(id));
     if (currentViews.length !== stackViews.size) setStackViews(new Map(currentViews));
   }
-  const { mounted, start, style, columns: virtualColumns, reveal } = useGalleryWindow(
+  const { mounted, start, style, vertical, reveal } = useGalleryWindow(
     gridRef, visible, size, aspect === "square", groupByDate, !!scoreField, filter,
   );
   const [focused, setFocused] = useState<string | null>(null);
@@ -268,7 +297,7 @@ export default function LibraryGrid({
     }
 
     let destination = id;
-    if (!order.includes(id)) {
+    if (!order.includes(id) && !collapsedMembers.has(id)) {
       const index = before.indexOf(id);
       const loaded = new Set(order);
       destination = order[Math.max(0, Math.min(index, order.length - 1))];
@@ -400,7 +429,7 @@ export default function LibraryGrid({
     const target = event.target;
     const ctrl = event.ctrlKey || event.metaKey;
     let action: (() => void) | undefined;
-    if (ctrl && event.key.toLowerCase() === "a" && order.length > 0) action = () => onSelection(selectAll(order));
+    if (ctrl && event.key.toLowerCase() === "a" && order.length > 0) action = () => onSelection(selectAll(ordered.map(work => work.id)));
     else if (event.key === "Escape" && hasSelection) action = () => onSelection(NO_SELECTION);
     else if (target instanceof HTMLButtonElement && target.classList.contains("lb-tile") && !ctrl) {
       const id = target.dataset.workId;
@@ -413,16 +442,18 @@ export default function LibraryGrid({
         const grid = event.currentTarget;
         const tiles = Array.from(grid.querySelectorAll<HTMLButtonElement>(".lb-tile"));
         const index = start + tiles.indexOf(target);
-        const vertical = event.key === "ArrowDown" || event.key === "ArrowUp";
-        const columns = vertical ? virtualColumns ?? columnCount(grid) : 1;
+        const adjacent = (direction: 1 | -1) => vertical?.(index, direction) ?? verticalNeighbour(grid, index, direction);
         let next: number | undefined;
         switch (event.key) {
           case "ArrowRight": next = index + 1; break;
           case "ArrowLeft": next = index - 1; break;
-          case "ArrowDown": next = index + columns; break;
+          case "ArrowDown": next = adjacent(1); break;
           case "ArrowUp":
-            if (index < columns && !event.shiftKey) action = onFirstUp;
-            else next = index - columns;
+            next = adjacent(-1);
+            if (next < 0 && !event.shiftKey) {
+              next = undefined;
+              action = onFirstUp;
+            }
             break;
         }
         if (next !== undefined) {
@@ -455,11 +486,11 @@ export default function LibraryGrid({
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) focusedControl.current = null;
       }}>
-      {mounted.map(({ work, key }, offset) => {
+      {mounted.map(({ work, key, date }, offset) => {
         const index = start + offset;
-        const day = groupByDate && work.created_at > 0 ? dayKeyOf(work.created_at) : null;
-        const prev = index > 0 ? visible[index - 1].work : null;
-        const prevDay = prev && groupByDate && prev.created_at > 0 ? dayKeyOf(prev.created_at) : null;
+        const day = groupByDate && date > 0 ? dayKeyOf(date) : null;
+        const prev = index > 0 ? visible[index - 1] : null;
+        const prevDay = prev && groupByDate && prev.date > 0 ? dayKeyOf(prev.date) : null;
         const showDay = day !== null && day !== prevDay;
           const { id } = work;
           const title = titleOf(work);
@@ -484,7 +515,7 @@ export default function LibraryGrid({
             disbandLabel={t("library.stacks.disband", { defaultValue: "Disband stack" })}
             tabIndex={tabIndex} onExpand={collapsed ? () => changeStack(stack.id, id, "expanded") : undefined}
             onDisband={() => changeStack(stack.id, id, "disbanded")} />;
-          const heading = showDay ? <div key={`day-${day}`} className="lb-date-head" role="presentation">{dateHeadingOf(work.created_at, locale)}</div> : null;
+          const heading = showDay ? <div key={`day-${day}`} className="lb-date-head" role="presentation">{dateHeadingOf(date, locale)}</div> : null;
           if (collapsed) {
             return (
               <Fragment key={key}>{heading}<div className="lb-cell" role="listitem" aria-posinset={index + 1} aria-setsize={visible.length} data-grid-work={id}
@@ -515,6 +546,7 @@ export default function LibraryGrid({
                     pointerStart.current = null;
                     const ctrl = event.ctrlKey || event.metaKey;
                     if (ctrl || event.shiftKey) onSelection(pick(selection, order, id, { ctrl, shift: event.shiftKey }, from));
+                    else if (grouped) onOpen(id, event.currentTarget, ordered);
                     else onOpen(id, event.currentTarget);
                   }}>
                   <HoverPicture key={id} id={id} width={work.width} height={work.height} thumbWidth={thumbWidth} />

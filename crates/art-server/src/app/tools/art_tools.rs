@@ -93,6 +93,10 @@ fn region_area() -> Value {
             "blend": { "type": "integer", "minimum": 0, "default": 25 },
             "softness": { "type": "integer", "minimum": 0, "default": 0 },
             "context": { "type": "string", "enum": ["auto", "selection_bounds", "whole"], "default": "auto" },
+            "context_padding": {
+                "type": "integer", "minimum": 0, "maximum": 2048, "default": 0,
+                "description": "Extra source pixels on each side of selection_bounds, clipped at the canvas. Does not expand the mask. Ignored for auto and whole."
+            },
             "each_area": { "type": "boolean", "default": false },
             "target_long_side": {
                 "type": "integer", "minimum": 1, "maximum": 8192,

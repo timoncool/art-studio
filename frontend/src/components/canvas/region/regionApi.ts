@@ -63,7 +63,7 @@ export type VisionPort = {
 
 export const operations = ["fill", "add", "replace", "edit", "remove", "extend", "refine"] as const;
 export type Operation = (typeof operations)[number];
-export type Area = { expansion: number; blend: number; softness: number; context: "auto" | "selection_bounds" | "whole"; each_area: boolean; target_long_side?: number };
+export type Area = { expansion: number; blend: number; softness: number; context: "auto" | "selection_bounds" | "whole"; each_area: boolean; context_padding?: number; target_long_side?: number };
 export type RegionOptions = {
   model: string; prompt: string; strength: number; negative?: string; steps?: number; seed?: number;
   guidance?: number; sampler?: string; scheduler?: string; loras?: LoraRef[]; raw?: Record<string, unknown>;

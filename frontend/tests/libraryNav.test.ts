@@ -11,6 +11,7 @@ import { UNDO_MS } from "../src/components/create/feedLogic";
 import type { LightboxProps } from "../src/components/viewer/Lightbox";
 import { art, type IndexedWork, type WorksPage } from "../src/lib/art";
 import { WORKS_CHANGED } from "../src/lib/mcpBridge";
+import { storeGalleryPreferences, storedGalleryPreferences } from "../src/components/library/galleryPreferences";
 import en from "../src/locales/en.json";
 import { useStore } from "../src/store";
 
@@ -71,6 +72,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   host?.remove();
+  localStorage.removeItem("art-studio:galleryPreferences");
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -98,12 +100,31 @@ describe("viewing work through gallery updates", () => {
     const toggles = host.querySelectorAll<HTMLButtonElement>(".lb-stack-toggle");
     expect(toggles).toHaveLength(1);
     expect(toggles[0].closest(".lb-results-toolbar")).not.toBeNull();
-    await click(toggles[0]);
+    expect(toggles[0].getAttribute("aria-pressed")).toBe("true");
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(pages).toHaveBeenCalledTimes(2);
     expect(host.querySelector("[data-stack-representative]")?.getAttribute("aria-label")).toBe("Show stack (2)");
     await click(toggles[0]);
     expect(host.querySelectorAll(".lb-tile[data-work-id]")).toHaveLength(2);
+    expect(toggles[0].getAttribute("aria-pressed")).toBe("false");
+    expect(storedGalleryPreferences().groupByPrompt).toBe(false);
+    await click(toggles[0]);
+    expect(host.querySelector("[data-stack-representative]")).not.toBeNull();
+  });
+
+  it("opens each review filter without disturbing the current model", async () => {
+    vi.spyOn(art, "works").mockResolvedValue(searchPage([work("one", 1)]));
+    await mount();
+    await act(async () => useLibrarySearch.getState().setFilters({ models: ["test"] }));
+    for (const value of ["kept", "liked", "disliked", "pending", "any"]) {
+      const radio = host.querySelector<HTMLInputElement>('.lb-review-filter input[value="' + value + '"]')!;
+      await act(async () => radio.click());
+      const { rating, review, models } = useLibrarySearch.getState().state;
+      expect(radio.checked).toBe(true);
+      expect(rating).toBe(value === "liked" || value === "disliked" ? value : "any");
+      expect(review).toBe(value === "pending" || value === "kept" ? value : undefined);
+      expect(models).toEqual(["test"]);
+    }
   });
 
   it("builds folders from the same filtered library and continues the same result pages", async () => {
@@ -156,6 +177,7 @@ describe("viewing work through gallery updates", () => {
   });
 
   it("does not expose disk inventory to a filtered search or keep fetching after leaving Folders", async () => {
+    storeGalleryPreferences({ size: 192, aspect: "square", blurMature: false, groupByPrompt: false });
     const listing = vi.spyOn(art, "workFolders").mockResolvedValue({ folders: ["Private"] });
     const read = vi.spyOn(art, "works").mockResolvedValue(searchPage([{ ...work("lake", 2), folder: "Lake" }], 2));
     await mount();

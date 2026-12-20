@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { ModelCard } from "../../../lib/art";
 import { MAX_SEED } from "../../create/form/seed";
 import type { Area } from "./regionApi";
-import { areaForModel, DEFAULT_AREA, initialState, MAX_BAND, patchSizes, regionMethod, regionSampling, type Draft } from "./regionState";
+import { areaForModel, DEFAULT_AREA, initialState, MAX_BAND, MAX_CONTEXT_PADDING, patchSizes, regionMethod, regionSampling, type Draft } from "./regionState";
 
 const contexts = ["auto", "selection_bounds", "whole"] as const;
 
@@ -22,6 +22,13 @@ export default function RegionSettings({ model, draft, change }: {
   const strengthLabel = t(method === "reference_only" ? "canvasRegion.opacity" : "canvasRegion.strength");
   const max = method === "img2img" ? model.caps.max_refine_strength ?? 1 : 1;
   const strength = Math.min(draft.strength, max);
+  const padding = area.context_padding ?? 0;
+  const paddingLabel = t("canvasRegion.contextPadding") + " · " + t("create.pixelUnit");
+  const setPadding = (value: number) => {
+    if (Number.isInteger(value) && value >= 0 && value <= MAX_CONTEXT_PADDING) {
+      change({ area: { ...area, context_padding: value } });
+    }
+  };
   const size = area.target_long_side ?? sizes.native;
   const summary = `${size} ${t("create.pixelUnit")} · ${t("create.stepsN", { count: steps })}`;
   const number = (key: "steps" | "guidance" | "seed", label: string, fallback: number | undefined,
@@ -73,14 +80,28 @@ export default function RegionSettings({ model, draft, change }: {
           }} />
       </label>
       <label>{t("canvasRegion.area.context")}
-        <select value={area.context} onChange={(event) => change({ area: { ...area, context: event.currentTarget.value as Area["context"] } })}>
+        <select name="context" value={area.context} onChange={(event) => {
+          const next = { ...area, context: event.currentTarget.value as Area["context"] };
+          if (next.context === "selection_bounds") next.context_padding ??= 64;
+          else delete next.context_padding;
+          change({ area: next });
+        }}>
           {contexts.map(value => <option key={value} value={value}>{t(`canvasRegion.context.${value}`)}</option>)}
         </select>
       </label>
+      {area.context === "selection_bounds" &&
+        <div className="region-context-padding" title={t("canvasRegion.contextPaddingHint")}>
+          <label htmlFor={id + "-padding"}>{paddingLabel}</label>
+          <div>
+            <input type="range" id={id + "-padding"} name="context_padding" min={0} max={MAX_CONTEXT_PADDING}
+              value={padding} aria-description={t("canvasRegion.contextPaddingHint")}
+              onChange={event => setPadding(event.currentTarget.valueAsNumber)} />
+            <input type="number" name="context_padding_px" min={0} max={MAX_CONTEXT_PADDING}
+              aria-label={paddingLabel} value={padding} onChange={event => setPadding(Number(event.currentTarget.value))} />
+          </div>
+        </div>}
       <button type="button" onClick={() => {
-        const next = { ...area, blend: DEFAULT_AREA.blend, context: DEFAULT_AREA.context };
-        delete next.target_long_side;
-        change({ area: next, strength: initialState.draft.strength, sampling: undefined });
+        change({ area: { ...DEFAULT_AREA, each_area: area.each_area }, operation: null, strength: initialState.draft.strength, sampling: undefined });
       }}>{t("canvasRegion.reset")}</button>
     </div>
   </>;

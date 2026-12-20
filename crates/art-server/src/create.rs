@@ -1649,6 +1649,55 @@ mod tests {
         assert_eq!(refused(json!({ "model": "mock", "operation": "extend", "source": { "work": wider }, "extend": { "left": 3 } })).await, "geometry_refused");
     }
 
+    /// Run a real sky extension through the queue without touching the user's library.
+    #[tokio::test]
+    #[ignore = "needs local SDCPP, Krea Turbo weights, a source PNG and an idle GPU"]
+    async fn live_extend_sky_keeps_the_source_and_uses_context() {
+        let root = tempfile::tempdir().unwrap();
+        let base = std::path::PathBuf::from(std::env::var_os("ART_TEST_INPAINT_ROOT").unwrap());
+        assert!(std::env::var_os("ART_STUDIO_MODELS_ROOT").is_some());
+        let input = std::fs::read(std::env::var_os("ART_TEST_SKY_PNG").unwrap()).unwrap();
+        let source = image::load_from_memory(&input).unwrap().to_rgb8();
+        let (width, height) = source.dimensions();
+        let top = 240;
+        let mut deps = deps(root.path());
+        let made = submit(&deps, recipe(json!({
+            "model": "mock", "prompt": "sky", "width": 96, "height": 64, "steps": 2,
+        }))).await.unwrap();
+        let parent = finished(&deps, &made).await[0]["result"]["work"].as_str().unwrap().to_owned();
+        std::fs::copy(base.join("engines.json"), root.path().join("engines.json")).unwrap();
+        deps.engines = Arc::new(Engines::new(root.path()).with_fixture_weights(&base));
+        let upload = deps.library.add_input(&input).unwrap();
+        let task = submit(&deps, recipe(json!({
+            "model": "krea2-turbo", "prompt": "красивое голубое небо", "operation": "extend",
+            "steps": 8, "seed": 8772926537683456_u64,
+            "width": width, "height": height + top, "extend": { "top": top }, "extend_context": 384,
+            "source": { "input": upload.id, "of": parent, "preserve_alpha": true },
+        }))).await.unwrap();
+        assert_eq!(task.units.len(), 1);
+        let end = deps.jobs.wait(&task.units[0].job_id, 180).await.unwrap();
+        let work = end["result"]["work"].as_str().unwrap_or_else(|| panic!("extension failed: {end}"));
+        let output = deps.library.image(work).unwrap();
+        let result = crate::library::open_picture(&output).unwrap().into_rgb8();
+        assert_eq!(result.dimensions(), (width, height + top));
+        for (x, y, pixel) in source.enumerate_pixels() {
+            assert_eq!(result.get_pixel(x, y + top), pixel, "source pixel {x},{y}");
+        }
+        let row_delta = |y| {
+            let total: u64 = (0..width).map(|x| {
+                let a = result.get_pixel(x, y);
+                let b = result.get_pixel(x, y - 1);
+                (0..3).map(|i| u64::from(a[i].abs_diff(b[i]))).sum::<u64>()
+            }).sum();
+            total as f64 / (3.0 * f64::from(width))
+        };
+        eprintln!("sky preserved={} seam_delta={} above={} below={}", width * height, row_delta(top), row_delta(top-1), row_delta(top+1));
+        if let Some(path) = std::env::var_os("ART_TEST_SKY_RESULT") {
+            let mut out = std::fs::File::create_new(path).unwrap();
+            result.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn canvas_extend_replays_the_uploaded_rgba_at_the_expanded_anchor() {
         let root = tempfile::tempdir().unwrap();

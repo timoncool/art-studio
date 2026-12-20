@@ -1,6 +1,7 @@
 import { ApiError } from "../../lib/api";
 import { art, type ModelCard, type Size } from "../../lib/art";
 import { useCanvas, type CanvasTab } from "./canvasStore";
+import { captureComposite } from "./captureComposite";
 import type { CanvasBounds, CanvasSelection } from "./canvasTypes";
 import { coverage, outcome, pixels, regionApi, type Host, type RegionOptions } from "./region/regionApi";
 import { areaForModel, regionSampling, DEFAULT_AREA, frameSides, MAX_FRAME_PIXELS, MAX_FRAME_SIDE, operationReason, prepareRun, regionMethod, rememberRun, useRegion, type Reason } from "./region/regionState";
@@ -67,8 +68,14 @@ export function canvasContext(tab: CanvasTab | undefined, model: ModelCard | und
 
 export function isCurrentContext(tab: CanvasTab) {
   const active = activeContextTab(useCanvas.getState());
+  // Autosave replaces transient PNGs with media hashes and rebuilds doc,
+  // without making an edit. A different generation or frame is still stale.
+  const saving = tab.saving || !!tab.pendingHistory || tab.saved !== tab.generation;
+  const sameDocument = active?.doc === tab.doc || (saving && active?.doc.id === tab.doc.id &&
+    active.doc.pid === tab.doc.pid && active.doc.sourceWork === tab.doc.sourceWork &&
+    active.doc.frame === tab.doc.frame && active.doc.width === tab.doc.width && active.doc.height === tab.doc.height);
   return active?.key === tab.key && active.incarnation === tab.incarnation
-    && active.generation === tab.generation && active.doc === tab.doc
+    && active.generation === tab.generation && sameDocument
     && active.selection === tab.selection && active.previews === tab.previews
     && !active.previews.size && !active.busy && !active.transitioning && !active.painting && !active.pendingStroke;
 }
@@ -77,7 +84,7 @@ export async function launchCanvasContext(tab: CanvasTab, model: ModelCard, opti
   const decision = canvasContext(tab, model, options.prompt);
   const { signal } = controller;
   if (decision.kind === "create" || decision.reason || options.model !== model.id) throw new ApiError("result_invalid", "");
-  const { doc, selection, key, incarnation, generation } = tab;
+  const { doc, selection, key } = tab;
   const regionKey = JSON.stringify([doc.pid, doc.id, doc.sourceWork]);
   const draft = useRegion.getState().documents[regionKey]?.draft;
   const area = areaForModel(draft?.area ?? DEFAULT_AREA, model);
@@ -108,12 +115,10 @@ export async function launchCanvasContext(tab: CanvasTab, model: ModelCard, opti
     const host: Pick<Host, "doc" | "selection" | "captureComposite" | "layerPixels"> = {
       doc, selection,
       layerPixels: (id) => useCanvas.getState().layerPixels(key, id),
-      async captureComposite() {
+      captureComposite: () => captureComposite(key, () => {
         check();
-        const png = await useCanvas.getState().compositePixels(key);
-        check();
-        return { png, stamp: { incarnation, generation, width: doc.width, height: doc.height } };
-      },
+        return useCanvas.getState();
+      }),
     };
     // The run only needs the document and its pixels; the composer has no canvas viewport.
     const limit = decision.kind !== "extend" && regionMethod(model.caps) === "img2img" ? model.caps.max_refine_strength ?? 1 : 1;
@@ -135,7 +140,8 @@ export async function launchCanvasContext(tab: CanvasTab, model: ModelCard, opti
         const failed = attempt?.checks.find((item) => !item.passed);
         useRegion.getState().stage(regionKey, {
           id: result.work, source: run.source_work, status: result.status, size: run.size, bounds: run.bounds,
-          run: rememberRun(run),
+          run: rememberRun(run), sourceStamp: run.compositeStamp,
+          ...(ticket.receipt ? { receipt: { workId: result.work, launch: ticket.receipt } } : {}),
           review: attempt && failed ? { step: attempt.step, check: failed.name, value: failed.value, limit: failed.limit } : null,
         });
       }

@@ -2253,6 +2253,8 @@
     "jpegHint": "JPEG sans paramètres de génération. Les zones transparentes deviennent blanches.",
     "downloadPng": "Télécharger le PNG",
     "zoomOut": "Dézoomer",
+    "showBoxes": "Afficher les cadres",
+    "hideBoxes": "Masquer les cadres",
     "zoomIn": "Zoomer",
     "toggleZoom": "Ajuster à la fenêtre ou taille réelle",
     "parameters": "Paramètres",
@@ -2627,6 +2629,8 @@
   },
   "canvasRegion": {
     "settings": "Réglages de retouche locale",
+    "contextPadding": "Marge du masque",
+    "contextPaddingHint": "Pixels de contexte de chaque côté. Le contour progressif reste inclus. La marge ne modifie pas le masque.",
     "feather": "Contour progressif",
     "generate": "Générer",
     "resolution": "Taille de zone",
@@ -2688,6 +2692,7 @@
     "loadingReview": "Chargement des résultats à vérifier…",
     "resultPreview": "Aperçu du résultat",
     "accept": "Accepter comme calque",
+    "restoreMask": "Rétablir le masque",
     "acceptHidden": "Accepter comme calque masqué",
     "opacity": "Opacité",
     "referenceOnly": "Ce modèle ne prend pas de masque. Il reçoit la zone marquée et le studio applique le masque au résultat.",
@@ -2725,7 +2730,7 @@
     },
     "context": {
       "auto": "Automatique",
-      "selection_bounds": "Limites de la sélection",
+      "selection_bounds": "Masque + marge",
       "whole": "Image entière"
     },
     "verb": {
@@ -2760,7 +2765,7 @@
     },
     "error": {
       "source_missing": "La source manque. Ouvrez une œuvre de la bibliothèque comme source.",
-      "source_changed": "La toile ne correspond plus à la source d’origine. Ouvrez une œuvre correspondante dans la bibliothèque.",
+      "source_changed": "La toile a changé. Pour modifier cette version, sélectionnez une zone et relancez la génération.",
       "region_size_mismatch": "Les dimensions du masque, de la source ou du résultat ne correspondent pas. Vérifiez la taille de la toile et refaites la sélection.",
       "region_empty_selection": "Le masque est vide. Sélectionnez une zone et réessayez.",
       "mask_encoding": "Le masque n’a pas pu être encodé en PNG.",

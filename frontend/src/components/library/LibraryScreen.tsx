@@ -41,7 +41,7 @@ import LibraryTrashNotice from "./LibraryTrashNotice";
 import LibraryGrid from "./LibraryGrid";
 import LibraryFolders from "./LibraryFolders";
 import LibraryDetectorNav from "./LibraryDetectorNav";
-import LibraryFilterFields from "./LibraryFilterFields";
+import LibraryFilterFields, { LibraryReviewFilter } from "./LibraryFilterFields";
 import { activeScore } from "./scoreRange";
 import LibraryQuickActions from "./LibraryQuickActions";
 import { applyQuickCleanup, clearedState, QUICK_CLEANUPS, quickCleanupOf, type QuickCleanupId } from "./quickActions";
@@ -164,7 +164,8 @@ export default function LibraryScreen() {
   const [added, setAdded] = useState<{ id: string } | null>(null);
   const screen = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
-  const [grouped, setGrouped] = useState(false);
+  // A prompt opened from the Queries tab is already a single, expanded group.
+  const grouped = promptExact === undefined && (preferences.groupByPrompt ?? true);
   const stackToggle = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const worksModeButton = useRef<HTMLButtonElement>(null);
@@ -281,12 +282,12 @@ export default function LibraryScreen() {
     const id = useLibraryNav.getState().take();
     if (id) readWork(id);
   }, [request, readWork]);
-  const openWork = (id: string, button: HTMLButtonElement) => {
+  const openWork = (id: string, button: HTMLButtonElement, galleryOrder?: WorkSummary[]) => {
     openRequest.current += 1;
     opener.current = button;
     restoreFocus.current = true;
     setAskFault(null);
-    setViewing({ id, works: visibleWorks });
+    setViewing({ id, works: galleryOrder ?? visibleWorks });
   };
   const selectWork = (id: string) => {
     if (id !== viewedId) recallRequest.current += 1;
@@ -470,6 +471,7 @@ export default function LibraryScreen() {
   };
   const blankLibrary = works.length === 0 && phase === "ready" && !filtered;
   const groups = <>
+    {mode === "works" && <LibraryReviewFilter />}
     <SearchFilterGroups store={useLibrarySearch} projectName={projectName} mode="sidebar" reviewControls={mode === "works"}
       modelName={modelName} operationName={(id) => searchOperationLabel(t, id)} />
     {mode !== "prompts" && <LibraryColorFilter value={searchState.color}
@@ -602,10 +604,10 @@ export default function LibraryScreen() {
                   <option value="random">{t("library.sort.random")}</option>
                 </select>
               </label>
-              <button type="button" ref={stackToggle} className="cr-chip lb-stack-toggle" title={t("library.stacks.toggle")}
-                aria-pressed={grouped} onClick={() => setGrouped(value => !value)}>
+              {promptExact === undefined && <button type="button" ref={stackToggle} className="cr-chip lb-stack-toggle" title={t("library.stacks.toggle")}
+                aria-pressed={grouped} onClick={() => storeGalleryPreferences({ ...preferences, groupByPrompt: !grouped })}>
                 <Layers2 size={16} aria-hidden="true" /><span>{t("library.stacks.toggle")}</span>
-              </button>
+              </button>}
               <details className="lb-gallery-settings lb-popover" onBlur={(event) => {
                 if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
               }} onKeyDown={(event) => {

@@ -17,11 +17,12 @@ const tiles = ["first", "second", "third"].map((id, index): WorkSummary => ({
   favorite: false, disliked: false,
 }));
 
+let reports: Record<string, Pick<Work, "detector" | "detectors">> = {};
 const request = vi.fn(async (url: string, options: RequestInit) => {
   const tile = tiles.find(({ id }) => url === `${BASE}/works/${id}`);
   if (!tile || (options.method && options.method !== "GET")) throw new Error(`Unexpected request: ${url}`);
   const work: Work = {
-    ...tile, file: `${tile.id}.png`, recipe: { model: tile.model }, parent: undefined,
+    ...tile, ...reports[tile.id], file: `${tile.id}.png`, recipe: { model: tile.model }, parent: undefined,
     task: tile.task ?? undefined, project: tile.project ?? undefined,
     origin: { engine: "fixture", engine_version: "1", model: tile.model, family: "fixture", place: "local", seed: tile.seed, settings: {} },
     timings: { load_ms: 0, steps_ms: 0, decode_ms: 0 },
@@ -33,6 +34,7 @@ let root: Root;
 let host: HTMLDivElement;
 
 beforeEach(() => {
+  reports = {};
   request.mockClear();
   vi.stubGlobal("fetch", request);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -97,6 +99,74 @@ async function mount() {
   expect(document.activeElement).toBe(viewer());
   return { opener, selected, closed, refresh: (items: WorkSummary[], selectedByOwner?: string) => act(async () => refresh(items, selectedByOwner)) };
 }
+
+describe("detector overlays", () => {
+  const box = { label: "face", score: 0.92, x: 16, y: 12, w: 32, h: 24 };
+  const space = { width: 64, height: 48 };
+  const report = { boxes: [box, { ...box, w: 0 }], box_space: space };
+
+  it("shows only valid boxes on demand and opens the same picture with boxes hidden", async () => {
+    reports.first = { detector: report };
+    vi.stubGlobal("ResizeObserver", class {
+      private callback: () => void;
+      constructor(callback: () => void) { this.callback = callback; }
+      observe(node: HTMLElement) {
+        if (!node.classList.contains("lx-area")) return;
+        Object.defineProperties(node, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
+        this.callback();
+      }
+      disconnect() {}
+    });
+    const { opener } = await mount();
+    const overlay = () => viewer()!.querySelector(".lx-boxes");
+    const show = button(en.viewer.showBoxes);
+    expect(show.title).toBe(en.viewer.showBoxes);
+    expect(show.getAttribute("aria-pressed")).toBe("false");
+    expect(overlay()).toBeNull();
+    await click(show);
+    expect(button(en.viewer.hideBoxes)).toBe(show);
+    expect(show.title).toBe(en.viewer.hideBoxes);
+    expect(show.getAttribute("aria-pressed")).toBe("true");
+    expect(overlay()?.querySelectorAll(".lx-box")).toHaveLength(1);
+    expect(overlay()?.textContent).toBe("face");
+    expect(overlay()?.querySelector<HTMLElement>(".lx-box")?.style.left).toBe("25%");
+    await click(show);
+    expect(overlay()).toBeNull();
+    await click(show);
+    await click(button(en.a11y.close));
+    expect(viewer()).toBeNull();
+    await click(opener);
+    expect(button(en.viewer.showBoxes).getAttribute("aria-pressed")).toBe("false");
+    expect(overlay()).toBeNull();
+  });
+
+  it("does not offer a toggle without usable coordinates", async () => {
+    reports.second = { detector: { boxes: [box], box_space: { width: 0, height: 48 } } };
+    reports.third = { detector: { boxes: [{ ...box, h: 0 }, { ...box, x: 64 }], box_space: space } };
+    await mount();
+    for (const tile of film()) {
+      await click(tile);
+      expect(button(en.viewer.showBoxes)).toBeNull();
+      expect(button(en.viewer.hideBoxes)).toBeNull();
+    }
+  });
+
+  it("uses the current frame's reports and never shows a toggle in Compare", async () => {
+    reports.first = { detectors: { library: report } };
+    reports.third = { detector: report };
+    await mount();
+    await click(button(en.viewer.showBoxes));
+    await click(film()[1]);
+    expect(button(en.viewer.hideBoxes)).toBeNull();
+    expect(button(en.viewer.showBoxes)).toBeNull();
+    await click(film()[2]);
+    expect(button(en.viewer.showBoxes).getAttribute("aria-pressed")).toBe("false");
+    await click(button(en.viewer.showBoxes));
+    await click(button(en.viewer.compare.toggle));
+    expect(button(en.viewer.hideBoxes)).toBeNull();
+    expect(button(en.viewer.showBoxes)).toBeNull();
+  });
+});
 
 describe("the viewer film strip", () => {
   it("toggles with T, navigates with both arrows and returns focus on Escape", async () => {

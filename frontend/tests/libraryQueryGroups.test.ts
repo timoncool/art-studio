@@ -41,7 +41,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(initial: Selection = NO_SELECTION) {
+async function mount(initial: Selection = NO_SELECTION, groupByDate = false) {
   const i18n = createInstance();
   await i18n.init({ lng: "en", resources: { en: { translation: {} } } });
   const request = vi.fn<typeof fetch>();
@@ -55,7 +55,7 @@ async function mount(initial: Selection = NO_SELECTION) {
     const visibleSelection = pruned(selection, visibleWorks.map(({ id }) => id));
     if (visibleSelection !== selection) setSelection(visibleSelection);
     return createElement(LibraryGrid, {
-      works: visibleWorks, gridRef, selection: visibleSelection, onOpen, locale: "en",
+      works: visibleWorks, gridRef, groupByDate, selection: visibleSelection, onOpen, locale: "en",
       size: 192, aspect: "square", thumbWidth: 384, onFirstUp: () => {},
       titleOf: ({ prompt }) => prompt, pickLabel: (title) => `Select ${title}`,
       onSelection: (next) => { onSelection(next); setSelection(next); },
@@ -102,7 +102,7 @@ describe("Works exact-prompt stacks", () => {
     expect(document.activeElement).toBe(expand());
     expect(await key(expand(), "Enter")).toBe(false);
     await click(expand());
-    expect(renderedIds()).toEqual(visibleIds(loaded));
+    expect(renderedIds()).toEqual(visibleIds([other, first, second, third, caseVariant, spaceVariant, blank, alsoBlank, unready]));
     expect(document.activeElement).toBe(tiles()[1]);
     expect(tiles()[1].getAttribute("aria-label")).toBe(first.prompt);
     const members = [...host.querySelectorAll<HTMLElement>("[data-stack]")];
@@ -123,10 +123,72 @@ describe("Works exact-prompt stacks", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("lays out 49 frames at the cover date, then the neighbouring stack, preserving original dates for Lightbox", async () => {
+    const { render, onOpen, onSelection } = await mount(NO_SELECTION, true);
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    const photos = Array.from({ length: 49 }, (_, i) => ({
+      ...work("a" + i, "forest"), created_at: i ? yesterday.getTime() : today.getTime(),
+    }));
+    const b1 = { ...work("b1", "sunset"), created_at: yesterday.getTime() };
+    const b2 = { ...b1, id: "b2" };
+    const solo = { ...other, created_at: yesterday.getTime() };
+    await render([photos[0], b1, photos[1], solo, ...photos.slice(2), b2]);
+    await click(groupToggle());
+    await click(button("Show stack (49)"));
+    expect(renderedIds()).toEqual([...photos, solo].map(w => w.id));
+    const headings = host.querySelectorAll(".lb-date-head");
+    expect([...headings].map(h => h.textContent)).toEqual(["Today", "Yesterday"]);
+    expect(headings[1].previousElementSibling).toBe(tiles()[48].parentElement);
+    expect(host.querySelectorAll("[data-stack-join]")).toHaveLength(48);
+    await click(tiles()[1]);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("a1", tiles()[1], [...photos, b1, b2, solo]);
+    await click(button("Show stack (2)"));
+    expect(renderedIds()).toEqual([...photos, b1, b2, solo].map(w => w.id));
+    expect(tiles()[48].parentElement?.dataset.stack).not.toBe(tiles()[49].parentElement?.dataset.stack);
+    expect(tiles()[48].parentElement?.dataset.stackJoin).toBeUndefined();
+    await act(async () => tiles()[0].focus());
+    await key(tiles()[0], "ArrowRight", { shiftKey: true });
+    expect(document.activeElement).toBe(tiles()[1]);
+    expect(onSelection).toHaveBeenLastCalledWith({ anchor: "a0", cells: ["a0", "a1"] });
+    await act(async () => {
+      tiles()[48].dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+    });
+    expect(onSelection).toHaveBeenLastCalledWith({ anchor: "a0", cells: photos.map(w => w.id) });
+    await key(tiles()[1], "Escape");
+    await click(button("Collapse stack (49)"));
+    expect(renderedIds()).toEqual(["b1", "b2", "other"]);
+  });
+
+  it("navigates by virtual rows without inserting a day break between a cover and its members", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    const { render } = await mount(NO_SELECTION, true);
+    host.className = "lb-screen";
+    Object.defineProperty(host, "clientHeight", { value: 450 });
+    const grid = host.querySelector<HTMLElement>(".lb-grid")!;
+    Object.defineProperty(grid, "clientWidth", { value: 600 });
+    grid.style.columnGap = "8px";
+    const older = Array.from({ length: 150 }, (_, i) => work("old-" + i, "other " + i));
+    await render([{ ...first, created_at: 86401 }, older[0], second, ...older.slice(1)]);
+    await click(groupToggle());
+    await click(expand());
+    expect(tiles().length).toBeLessThan(150);
+    const headings = host.querySelectorAll(".lb-date-head");
+    expect(headings[1].previousElementSibling).toBe(tiles()[1].parentElement);
+    expect(grid.style.gridTemplateColumns).toContain("repeat(3,");
+    await key(tiles()[1], "ArrowDown");
+    expect(document.activeElement).toBe(tiles()[3]);
+    await key(tiles()[4], "ArrowUp");
+    expect(document.activeElement).toBe(tiles()[1]);
+    expect(tiles()[1].dataset.workId).toBe(second.id);
+  });
+
   it("reveals selected members and selects only real loaded IDs, preserving focus and selection through filters", async () => {
     const { onSelection, render, request } = await mount({ cells: [second.id], anchor: second.id });
     await click(groupToggle());
-    expect(renderedIds()).toEqual(visibleIds(loaded));
+    expect(renderedIds()).toEqual(visibleIds([other, first, second, third, caseVariant, spaceVariant, blank, alsoBlank, unready]));
     const selectedTile = tiles().find((tile) => tile.dataset.workId === second.id)!;
     expect(selectedTile.parentElement?.dataset.selected).toBe("true");
     await act(async () => selectedTile.focus());
@@ -139,7 +201,7 @@ describe("Works exact-prompt stacks", () => {
 
     await act(async () => expand().focus());
     expect(await key(expand(), "a", { ctrlKey: true })).toBe(true);
-    const ids = visibleIds(loaded).filter((id) => id !== first.id);
+    const ids = visibleIds([other, caseVariant, second, third, spaceVariant, blank, alsoBlank, unready]);
     expect(onSelection).toHaveBeenLastCalledWith({ cells: ids, anchor: other.id });
     expect(renderedIds()).toEqual(ids);
     expect(tiles().every((tile) => tile.parentElement?.dataset.selected === "true")).toBe(true);

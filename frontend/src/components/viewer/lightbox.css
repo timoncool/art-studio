@@ -104,6 +104,11 @@ body[data-settings-layer] > .lx-overlay { z-index: 67; }
   .lx-toolbar .lx-btn { flex: 0 1 36px; min-width: 28px; }
   .lx-toolbar .lx-pct { flex: 0 0 48px; padding: 0 4px; }
 }
+@container (max-width: 390px) {
+  .lx-toolbar:has(.lx-toggle-boxes) { gap: 0; }
+  .lx-toolbar:has(.lx-toggle-boxes) .lx-btn { min-width: 24px; }
+  .lx-toolbar:has(.lx-toggle-boxes) .lx-pct { flex-basis: 42px; }
+}
 .lx-say { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 6; margin: 0; padding: 8px 14px; border-radius: 8px; background: rgba(0, 0, 0, 0.7); font-size: 13px; }
 
 .lx-cmp { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 56px 24px 72px; background: rgba(0, 0, 0, 0.94); }
@@ -167,13 +172,15 @@ body[data-settings-layer] > .lx-overlay { z-index: 67; }
 .lx-archive label { display: flex; gap: 8px; align-items: center; }
 .lx-archive input { flex: 1; min-width: 0; }
 .lx-archive-results {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); overflow-y: auto;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(72px, 100%), 1fr));
+  /* The scroll viewport can shrink; the square thumbnail tracks must not. */
+  grid-auto-rows: max-content; align-content: start; min-height: 0; overflow-y: auto;
   gap: 8px; padding: 4px; overscroll-behavior: contain; font-size: 13px;
 }
 .lx-archive-results > :not(.lx-archive-tile) { grid-column: 1/-1; text-align: center; }
-.lx-archive-tile { aspect-ratio: 1; overflow: hidden; border-radius: 8px; background: var(--color-surface-2); }
+.lx-archive-tile { position: relative; align-self: start; width: 100%; min-width: 0; aspect-ratio: 1; overflow: hidden; border-radius: 8px; background: var(--color-surface-2); }
 .lx-archive-tile:hover, .lx-archive-tile[aria-pressed="true"] { outline: 2px solid var(--color-accent); }
-.lx-archive-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lx-archive-tile img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .lx-archive-tile img[data-blurred] { filter: blur(12px); transform: scale(1.35); }
 @container (max-width: 560px) {
   .lx-archive-trigger span, .lx-cmp-bar:has(.lx-archive-trigger) .lx-cmp-pick span { display: none; }

@@ -8,11 +8,12 @@ use image::{imageops, ImageBuffer, Luma};
 use serde_json::{json, Value};
 
 use super::{
-    area, blend_weights, crop, extent, grow, match_colour, plan_cut, require_rgba, require_size,
+    area, blend_weights, crop, extent, grow, match_colour, Context, require_rgba, require_size,
     stitch, uncrop, untouched_outside, AreaSettings, Cut, Mask, RegionAttempt, RegionError, RegionOperation, RegionRun,
     RegionSpec, Weights,
 };
 use super::area::dilated_data;
+use super::cut::plan_cut_bounds;
 use crate::app::Localize;
 use crate::create::{self, CreateError, Deps};
 use crate::jobs::{self, JobKind, JobMeta, ProgressFn};
@@ -97,6 +98,9 @@ fn supported(
     if !(0.0 < options.strength && options.strength <= 1.0) {
         return Err(RegionError::invalid("options.strength ∈ (0, 1]"));
     }
+    if spec.settings.context_padding.is_some_and(|padding| padding > 2048) {
+        return Err(RegionError::invalid("area.context_padding: 0..=2048 px"));
+    }
     if extent(&AreaSettings::from(&spec.settings)) > MAX_RADIUS {
         return Err(RegionError::invalid(format!("expansion + max(blend, 3 × softness + 8) ≤ {MAX_RADIUS}")));
     }
@@ -154,46 +158,58 @@ fn supported(
     Ok((model, step))
 }
 
-fn selections(selection: &Mask, each_area: bool) -> Result<Vec<Mask>, RegionError> {
+fn expanded((x, y, w, h): Rect, (width, height): (u32, u32), padding: u32) -> Rect {
+    let left = x.saturating_sub(padding);
+    let top = y.saturating_sub(padding);
+    (left, top, (x + w + padding).min(width) - left, (y + h + padding).min(height) - top)
+}
+
+// Share one label plane between components, even when their bounding boxes overlap.
+fn selections(selection: &Mask, each_area: bool) -> Result<(Vec<Rect>, Vec<u8>), RegionError> {
     if !each_area {
-        return Ok(vec![selection.clone()]);
+        return Ok((vec![selection.bounds().ok_or_else(RegionError::empty_selection)?], Vec::new()));
     }
     let (width, height) = selection.size();
-    let width_usize = width as usize;
-    let mut remaining = selection.data().to_vec();
-    let mut masks = Vec::new();
-    for start in 0..remaining.len() {
-        if remaining[start] == 0 {
+    let stride = width as usize;
+    let mut labels = vec![0; selection.data().len()];
+    let mut boxes = Vec::new();
+    let mut stack = Vec::new();
+    for start in 0..labels.len() {
+        if labels[start] != 0 || selection.data()[start] == 0 {
             continue;
         }
-        if masks.len() == MAX_AREAS {
+        if boxes.len() == MAX_AREAS {
             return Err(RegionError::invalid(format!("each_area ≤ {MAX_AREAS}")));
         }
-        let mut data = vec![0; remaining.len()];
-        data[start] = std::mem::take(&mut remaining[start]);
-        let mut stack = vec![start];
+        let label = (boxes.len() + 1) as u8;
+        let (mut left, mut top, mut right, mut bottom) = (width, height, 0, 0);
+        labels[start] = label;
+        stack.push(start);
         while let Some(index) = stack.pop() {
-            let (x, y) = (index % width_usize, index / width_usize);
+            let (x, y) = ((index % stride) as u32, (index / stride) as u32);
+            left = left.min(x);
+            right = right.max(x + 1);
+            top = top.min(y);
+            bottom = bottom.max(y + 1);
             let neighbours = [
                 (x > 0).then(|| index - 1),
-                (x + 1 < width_usize).then(|| index + 1),
-                (y > 0).then(|| index - width_usize),
-                (y + 1 < height as usize).then(|| index + width_usize),
+                (x + 1 < width).then(|| index + 1),
+                (y > 0).then(|| index - stride),
+                (y + 1 < height).then(|| index + stride),
             ];
             for next in neighbours.into_iter().flatten() {
-                if remaining[next] != 0 {
-                    data[next] = std::mem::take(&mut remaining[next]);
+                if labels[next] == 0 && selection.data()[next] != 0 {
+                    labels[next] = label;
                     stack.push(next);
                 }
             }
         }
-        masks.push(Mask::new(width, height, data)?);
+        boxes.push((left, top, right - left, bottom - top));
     }
-    Ok(masks)
+    Ok((boxes, labels))
 }
 
 struct PatchArea {
-    selection: Mask,
     picked: Mask,
     redraw: Mask,
     bounds: Rect,
@@ -215,18 +231,13 @@ fn cropped_mask(mask: &Mask, rect: Rect) -> Result<Mask, RegionError> {
     Mask::new(rect.2, rect.3, rect_data(mask.data(), mask.size().0, rect))
 }
 
-fn local_weights(selection: &Mask, bounds: Rect, settings: &AreaSettings, strength: f32) -> Result<Weights, RegionError> {
-    let (canvas_width, canvas_height) = selection.size();
-    let (x, y, width, height) = bounds;
-    let halo = settings.softness * 3;
-    let left = x.saturating_sub(halo);
-    let top = y.saturating_sub(halo);
-    let right = (x + width + halo).min(canvas_width);
-    let bottom = (y + height + halo).min(canvas_height);
-    // The halo keeps the blur's edge normalization tied to the actual canvas, not the redraw bounds.
-    let padded = cropped_mask(selection, (left, top, right - left, bottom - top))?;
-    let weights = blend_weights(&padded, settings, strength);
-    Ok(Weights { size: (width, height), data: rect_data(&weights.data, weights.size.0, (x - left, y - top, width, height)) })
+// The extra ROI halo keeps Gaussian edge normalization tied to the true canvas.
+fn local_weights(padded: &Mask, bounds: Rect, settings: &AreaSettings) -> Result<Weights, RegionError> {
+    let weights = blend_weights(padded, settings);
+    if weights.size == (bounds.2, bounds.3) {
+        return Ok(weights);
+    }
+    Ok(Weights { size: (bounds.2, bounds.3), data: rect_data(&weights.data, weights.size.0, bounds) })
 }
 
 fn cut_grid(size: &SizeRule) -> Result<SizeRule, RegionError> {
@@ -244,39 +255,62 @@ fn cut_grid(size: &SizeRule) -> Result<SizeRule, RegionError> {
     Ok(grid)
 }
 
-fn plan_areas(
-    source: &Pixels, selection: &Mask, spec: &RegionSpec, model: &Resolved, step: Step, check_cancel: &impl Fn() -> Result<(), RegionError>,
-) -> Result<Vec<PatchArea>, RegionError> {
+fn plan_areas<'a>(
+    source: &Pixels, selection: &'a Mask, spec: &RegionSpec, model: &Resolved, step: Step, check_cancel: &impl Fn() -> Result<(), RegionError>,
+) -> Result<impl ExactSizeIterator<Item = Result<PatchArea, RegionError>> + 'a, RegionError> {
     let settings = AreaSettings::from(&spec.settings);
     let defaults = &model.family.defaults;
     bounded((defaults.width, defaults.height))?;
     let grid = cut_grid(&model.family.size)?;
     let multiple = grid.multiple;
     let target_side = spec.settings.target_long_side.unwrap_or_else(|| defaults.width.max(defaults.height).max(multiple));
-    selections(selection, spec.settings.each_area)?.into_iter().map(|selection| {
+    let canvas = (source.width, source.height);
+    let radius = extent(&settings);
+    // Padding is measured from the selection, not added on top of the redraw band.
+    let context = match Context::from(&spec.settings) {
+        Context::SelectionBounds(px) => Context::SelectionBounds(px.saturating_sub(radius)),
+        other => other,
+    };
+    let (boxes, labels) = selections(selection, spec.settings.each_area)?;
+    // Validate every cut before inference, but materialize only one ROI at a time.
+    let mut plans = Vec::with_capacity(boxes.len());
+    for rect in boxes {
         check_cancel()?;
-        let redraw = area(&selection, &settings);
-        let mut cut = plan_cut((source.width, source.height), &redraw, spec.settings.context.into(), target_side, multiple)?;
+        let bounds = expanded(rect, canvas, radius);
+        let mut cut = plan_cut_bounds(canvas, bounds, context, target_side, multiple)?;
         cut.target = grid.nearest(cut.target.0, cut.target.1);
-        let bounds = redraw.bounds().ok_or_else(RegionError::empty_selection)?;
-        let picked = cropped_mask(&selection, bounds)?;
-        let redraw = cropped_mask(&redraw, bounds)?;
-        // Refine already applies denoising strength; a second inward ramp would erase thin strokes.
-        // Reference-only models have no denoising input: strength controls compositing instead.
-        let mut weights = match step {
-            Step::NativeMask | Step::MarkedReference => local_weights(&selection, bounds, &settings, spec.options.strength)?,
-            Step::Img2Img | Step::ReferenceOnly => local_weights(&selection, bounds, &settings, 1.0)?,
-        };
-        if matches!(step, Step::ReferenceOnly) {
-            for weight in &mut weights.data {
-                *weight *= spec.options.strength;
+        plans.push((bounds, cut));
+    }
+    let strength = spec.options.strength;
+    Ok(plans.into_iter().enumerate().map(move |(index, (bounds, cut))| {
+        let halo = expanded(bounds, canvas, settings.softness * 3);
+        let (left, top, width, height) = halo;
+        let mut data = rect_data(selection.data(), canvas.0, halo);
+        if !labels.is_empty() {
+            let label = (index + 1) as u8;
+            for (y, row) in data.chunks_exact_mut(width as usize).enumerate() {
+                let start = (top as usize + y) * canvas.0 as usize + left as usize;
+                for (value, &owner) in row.iter_mut().zip(&labels[start..]) {
+                    if owner != label { *value = 0; }
+                }
             }
         }
-        Ok(PatchArea { selection, picked, redraw, bounds, cut, weights })
-    }).collect()
+        let padded = Mask::new(width, height, data)?;
+        let local = (bounds.0 - left, bounds.1 - top, bounds.2, bounds.3);
+        let mut weights = local_weights(&padded, local, &settings)?;
+        let picked = if halo == bounds { padded } else { cropped_mask(&padded, local)? };
+        let redraw = area(&picked, &settings);
+        // Source-backed requests apply strength at inference. Reference-only uses opacity.
+        if matches!(step, Step::ReferenceOnly) {
+            for weight in &mut weights.data {
+                *weight *= strength;
+            }
+        }
+        Ok(PatchArea { picked, redraw, bounds, cut, weights })
+    }))
 }
 
-fn coverage(selection: &Mask, cut: &Cut, expansion: u32, step: Step) -> Result<Pixels, RegionError> {
+fn coverage(selection: &Mask, (ox, oy, _, _): Rect, cut: &Cut, expansion: u32, step: Step) -> Result<Pixels, RegionError> {
     let picked = selection.data();
     let data = match step {
         Step::NativeMask => {
@@ -292,13 +326,21 @@ fn coverage(selection: &Mask, cut: &Cut, expansion: u32, step: Step) -> Result<P
     let (width, height) = cut.target;
     let reduced_width = cut_width.min(width);
     let reduced_height = cut_height.min(height);
-    let stride = selection.size().0 as usize;
+    let (roi_width, roi_height) = selection.size();
+    let stride = roi_width as usize;
     // Each reduced cell retains the strongest coverage among the source pixels it overlaps.
     let fragment = ImageBuffer::from_fn(reduced_width, reduced_height, |x, y| {
         let x0 = left + x * cut_width / reduced_width;
         let x1 = left + ((x + 1) * cut_width).div_ceil(reduced_width);
         let y0 = top + y * cut_height / reduced_height;
         let y1 = top + ((y + 1) * cut_height).div_ceil(reduced_height);
+        // Keep the full cut's sampling grid (including Whole), but read only
+        // its intersection with the mask ROI. Everything else is transparent.
+        let x0 = x0.saturating_sub(ox);
+        let x1 = x1.saturating_sub(ox).min(roi_width);
+        let y0 = y0.saturating_sub(oy);
+        let y1 = y1.saturating_sub(oy).min(roi_height);
+        if x0 >= x1 || y0 >= y1 { return Luma([0]); }
         let mut strongest = 0;
         for row in y0..y1 {
             let offset = row as usize * stride;
@@ -353,12 +395,12 @@ fn region_request(source: &Pixels, patch: &PatchArea, spec: &RegionSpec, model: 
     };
     let (operation, prompt, mask) = match step {
         Step::NativeMask => {
-            let mask = coverage(&patch.selection, cut, spec.settings.expansion, step)?;
+            let mask = coverage(&patch.picked, patch.bounds, cut, spec.settings.expansion, step)?;
             (Operation::Fill, local_prompt(), Some(mask))
         }
         Step::Img2Img => (Operation::Refine, local_prompt(), None),
         Step::MarkedReference | Step::ReferenceOnly => {
-            let mask = coverage(&patch.selection, cut, spec.settings.expansion, step)?;
+            let mask = coverage(&patch.picked, patch.bounds, cut, spec.settings.expansion, step)?;
             let graded = mask.data.iter().any(|&covered| (1..255).contains(&covered));
             let operation = if matches!(step, Step::ReferenceOnly) { Operation::Create } else { Operation::Edit };
             (operation, marked_prompt(spec, graded), Some(mask))
@@ -504,8 +546,7 @@ pub(crate) fn run_region(
     progress(json!({ "stage": "preparing" }));
     let (model, step) = supported(deps, selection, (source.width, source.height), spec)?;
     let patches = plan_areas(source, selection, spec, &model, step, &check_cancel)?;
-    let settings = AreaSettings::from(&spec.settings);
-    let entire_area = area(selection, &settings);
+    let mut union = vec![0; selection.data().len()];
     let loras: Vec<_> = spec.options.loras.iter().map(|lora| (lora.asset.clone(), lora.weight)).collect();
     let base_seed = spec.options.seed.map_or_else(create::new_seed, |seed| create::seed_of(seed, 0));
     let mut engine_result = None;
@@ -513,9 +554,18 @@ pub(crate) fn run_region(
     let mut sink = RegionProgress { progress, pass: 0, passes: patches.len(), step };
     let mut merged = source.clone();
     let mut best = vec![0.0; selection.data().len()];
-    for patch in &patches {
+    for patch in patches {
+        let patch = patch?;
         check_cancel()?;
-        let mut request = region_request(source, patch, spec, &model, step, base_seed)?;
+        // Dilation distributes over union: no full-canvas distance map is needed.
+        let (x, y, w, _) = patch.bounds;
+        for (row, values) in patch.redraw.data().chunks_exact(w as usize).enumerate() {
+            let start = (y as usize + row) * source.width as usize + x as usize;
+            for (target, &value) in union[start..].iter_mut().zip(values) {
+                *target |= value;
+            }
+        }
+        let mut request = region_request(source, &patch, spec, &model, step, base_seed)?;
         let current = create::prepare_canvas_request(deps, &spec.options.model, &mut request, &loras)?;
         if current.model.engine != model.model.engine || current.model.set != model.model.set || current.family != model.family {
             return Err(RegionError::failed(&spec.options.model));
@@ -535,11 +585,12 @@ pub(crate) fn run_region(
         let generated = redraw_pixels(output.image, &patch.cut, patch.bounds)?;
         let matched = match_patch_colour(&original, generated, &patch.redraw, &patch.picked)?;
         let stitched = stitch(&original, &matched, &patch.weights)?;
-        merge_patch(&mut merged, &stitched, patch, &mut best);
+        merge_patch(&mut merged, &stitched, &patch, &mut best);
         sink.pass += 1;
     }
     check_cancel()?;
     // Only enforce the mask contract. High-contrast edges and the subject are artistic choices.
+    let entire_area = Mask::new(source.width, source.height, union)?;
     let outside = untouched_outside(source, &merged, &entire_area)?;
     if !outside.passed {
         return Err(RegionError::failed("region outside mask"));

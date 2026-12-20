@@ -1,5 +1,5 @@
 import { dragWork } from "../../create/feedDrag";
-import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Images, Loader2, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { art } from "../../../lib/art";
 import type en from "../../../locales/en.json";
@@ -28,14 +28,14 @@ function ProgressLine({ progress, preparing, stopping }: { progress: Progress | 
 
 export default function ResultStrip({
   previewing, togglePreview, count, index, item, navigate, busy, preparing, waiting, stopping, progress, cancelled,
-  error, stop, move, accept, discard, undoDiscard, undoAccept, toLibrary, retry, retryLast,
+  error, stop, move, accept, discard, undoDiscard, undoAccept, toLibrary, restoreMask, retry, retryLast,
 }: {
   previewing: boolean; togglePreview: () => void; count: number; index: number; item: Staged | null;
   navigate: (index: number) => void; busy: boolean; preparing: boolean; waiting: boolean; stopping: boolean;
   progress: Progress | null; cancelled: boolean; error: unknown;
   stop: () => void; move: (() => void) | null; accept: ((hidden: boolean) => void) | null; discard: (() => void) | null;
   undoDiscard: (() => void) | null; undoAccept: (() => void) | null; toLibrary: (() => void) | null;
-  retry: (() => void) | null; retryLast: (() => void) | null;
+  restoreMask: (() => void) | null; retry: (() => void) | null; retryLast: (() => void) | null;
 }) {
   const { t, i18n } = useTranslation();
   const format = new Intl.NumberFormat(i18n.resolvedLanguage);
@@ -58,9 +58,18 @@ export default function ResultStrip({
             {accept && <button type="button" className="region-primary" disabled={busy} onClick={() => accept(false)}>{t("canvasRegion.accept")}</button>}
             {accept && <button type="button" disabled={busy} onClick={() => accept(true)}>{t("canvasRegion.acceptHidden")}</button>}
           </>}
-          {toLibrary && <button type="button" onClick={toLibrary}>{t("canvasRegion.toLibrary")}</button>}
+          {toLibrary && <button type="button" className="region-secondary" onClick={toLibrary}
+            aria-label={t("canvasRegion.toLibrary")} title={t("canvasRegion.toLibrary")}>
+            <Images size={15} aria-hidden /><span>{t("canvasRegion.toLibrary")}</span>
+          </button>}
+        </>}
+        {restoreMask && <button type="button" disabled={busy} onClick={restoreMask}>{t("canvasRegion.restoreMask")}</button>}
+        {item && <>
           {retry && <button type="button" disabled={busy} onClick={retry}>{t("canvasRegion.retry")}</button>}
-          {discard && <button type="button" disabled={busy} onClick={discard}>{t("canvasRegion.discard")}</button>}
+          {discard && <button type="button" className="region-secondary" disabled={busy} onClick={discard}
+            aria-label={t("canvasRegion.discard")} title={t("canvasRegion.discard")}>
+            <Trash2 size={15} aria-hidden /><span>{t("canvasRegion.discard")}</span>
+          </button>}
           {undoDiscard && <button type="button" onClick={undoDiscard}>{t("canvasRegion.undoDiscard")}</button>}
         </>}
         {undoAccept && <button type="button" disabled={busy} onClick={undoAccept}>{t("canvasRegion.undoAccept")}</button>}

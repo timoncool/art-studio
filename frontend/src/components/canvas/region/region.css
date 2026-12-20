@@ -29,7 +29,23 @@
   padding: 0.4rem 0.5rem;
 }
 
+.region-results { container: result-actions / inline-size; }
 .region-results-line { flex-wrap: wrap; }
+.region-secondary svg { display: none; }
+@container result-actions (max-width: 52rem) {
+  .region-secondary span { display: none; }
+  .region-secondary svg { display: block; }
+  .region-results .region-secondary {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.9rem;
+    min-height: 1.9rem;
+  }
+}
+@container result-actions (max-width: 40rem) {
+  .region-results-line { gap: 0.25rem; }
+  .region-results-line button { padding-inline: 0.3rem; }
+}
 .region-results p,
 .region-panel p { margin-block: 0.3rem; }
 .region-panel summary { cursor: pointer; font-weight: 600; }
@@ -172,6 +188,9 @@
   padding-top: .45rem;
   border-top: 1px solid var(--color-border);
 }
+.region-context-padding { min-width: 0; display: grid; gap: .2rem; }
+.region-context-padding > div { display: grid; grid-template-columns: minmax(0, 1fr) 4.25rem; gap: .4rem; }
+.region-context-padding input[type="range"] { padding: 0; margin: 0; accent-color: var(--color-accent); }
 .region-settings > label { display: grid; gap: .2rem; min-width: 0; }
 .region-settings :is(input, select, button) { width: 100%; min-width: 0; min-height: 2rem; }
 .region-bar .region-settings select { max-width: 100%; text-overflow: ellipsis; }

@@ -3,6 +3,7 @@ import { act, StrictMode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { storeGalleryPreferences } from "../src/components/library/galleryPreferences";
 import LibraryScreen from "../src/components/library/LibraryScreen";
 import { useLibrarySearch } from "../src/components/library/librarySearch";
 import CommandPalette from "../src/components/shell/CommandPalette";
@@ -23,6 +24,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  localStorage.removeItem("art-studio:galleryPreferences");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -83,6 +85,7 @@ async function openPalette(query: string) {
 }
 
 it("keeps a selected result and the More control keyboard-recoverable through a refused page", async () => {
+  storeGalleryPreferences({ size: 192, aspect: "square", blurMature: false, groupByPrompt: false });
   const first = work("original result", 4);
   const next = work('work["new"]', 3);
   const last = work("another new result", 2);

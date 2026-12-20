@@ -408,6 +408,30 @@ describe("the advanced Upscale dialog", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("distinguishes a restored unsupported ONNX upscaler from a missing file and never queues it", async () => {
+    vi.spyOn(art, "work").mockResolvedValue(work("selected"));
+    vi.spyOn(art, "assets").mockResolvedValue([{
+      id: "unsupported", name: "Restored model", kind: "upscaler", sub_kind: null, family: null, base: null,
+      bytes: 1024, verified: true, file: "models/upscaler/other/test.ONNX", triggers: [], description: null,
+      cover: false, examples: [], problems: [],
+    }]);
+    const restore = restoreUpscaleRecipe({
+      kind: "image_upscale", source_work: "selected", mode: "upscaler", scale: { kind: "factor", factor: 2 },
+      upscaler_asset: "unsupported", tile: 256, overlap: 32,
+    })!;
+    const onSubmit = vi.fn<Props["onSubmit"]>();
+    await mount({ restore, onSubmit });
+    await act(async () => {});
+    const choice = form().querySelectorAll<HTMLSelectElement>("select")[2].selectedOptions[0];
+    expect(choice.textContent).toBe("Restored model");
+    expect(choice.disabled).toBe(true);
+    expect(form().textContent).toContain("ONNX · models.compat.notSupported");
+    expect(form().textContent).not.toContain("upscale.noUpscalers");
+    expect(enqueue().disabled).toBe(true);
+    act(() => { submit(); });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it("shows the OpenModelDB shortcut when none is installed and blocks a missing restored upscaler", async () => {
     vi.spyOn(art, "work").mockResolvedValue(work("selected"));
     vi.spyOn(art, "assets").mockResolvedValue([]);

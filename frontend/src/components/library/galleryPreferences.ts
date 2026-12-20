@@ -6,6 +6,7 @@ export type GalleryPreferences = {
   size: (typeof GALLERY_SIZES)[number];
   aspect: "square" | "natural";
   blurMature: boolean;
+  groupByPrompt?: boolean;
 };
 
 const STORAGE_KEY = "art-studio:galleryPreferences";
@@ -21,7 +22,10 @@ export function storedGalleryPreferences(): GalleryPreferences {
       const size = GALLERY_SIZES.find((option) => option === value.size);
       const aspect = value.aspect;
       if (size !== undefined && (aspect === "square" || aspect === "natural")) {
-        return { size, aspect, blurMature: "blurMature" in value && value.blurMature === true };
+        return {
+          size, aspect, blurMature: "blurMature" in value && value.blurMature === true,
+          ...("groupByPrompt" in value && typeof value.groupByPrompt === "boolean" && { groupByPrompt: value.groupByPrompt }),
+        };
       }
     }
     console.error("[ERROR] the stored gallery preferences are invalid");

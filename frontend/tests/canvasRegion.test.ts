@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/lib/api";
 import { art, type ModelCard, type Size } from "../src/lib/art";
 import CanvasSession from "../src/components/canvas/CanvasSession";
+import { launchCanvasContext } from "../src/components/canvas/contextLaunch";
 import { documentApi, documentTools } from "../src/components/canvas/canvasApi";
 import { createCanvasStore, useCanvas } from "../src/components/canvas/canvasStore";
 import type { CanvasNode, LayerTag, MediaRef, StoredDocument } from "../src/components/canvas/canvasTypes";
@@ -19,7 +20,7 @@ import OperationSelector from "../src/components/canvas/region/OperationSelector
 import {
   band, boxBetween, DEFAULT_AREA, defaultOperation, deferDiscard, DISCARD_MS, exactInsertion, frameBounds,
   captureRegionSource, initialState, insertResult, moveFrameEdge, operationReason, prepareRun, regionMethod, registeredMask, regionBarPosition, rememberRun, smartPrompt, stageJob, useRegion, visionRequests, hoverRequests, maskAlpha, maskCoverage, summarizeMask,
-  areaForModel, effectiveOperation, inpaintChoice, patchSizes, usesLocalPrompt, type Staged,
+  areaForModel, effectiveOperation, inpaintChoice, patchSizes, regionPreset, usesLocalPrompt, type Staged,
 } from "../src/components/canvas/region/regionState";
 
 const size = { width: 3, height: 2 };
@@ -100,7 +101,7 @@ function drawing() {
 function serve(files: Record<string, Blob> = { source: full }, works?: {
   source?: Size & { id: string };
   result?: Size & { id: string; parent: { work: string }; project?: string; task?: string; operation?: string; origin?: { seed: number };
-    recipe?: { model?: string; source_input?: string; source?: { input: string; of: string; preserve_alpha: boolean } } };
+    recipe?: { model?: string; source_input?: string; mask_input?: string; source?: { input: string; of: string; preserve_alpha: boolean } } };
 }) {
   let upload = 0;
   const calls = vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -155,6 +156,136 @@ afterEach(() => {
 });
 
 describe("canvas region request", () => {
+  it("accepts a bottom-composer result over brush strokes, keeps it for the next mask and undo", async () => {
+    drawing();
+    vi.stubGlobal("crypto", webcrypto);
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const original = raster([1, 1, 1, 1, 1, 1]);
+    const edited = raster([9, 200, 9, 9, 200, 9]);
+    const nextMask = raster([255, 0, 0, 0, 0, 0]);
+    const fixture = {
+      ...size, id: "result", project: "project", parent: { work: "source" }, operation: "edit",
+      origin: { seed: 1 }, recipe: { model: model.id, mask_input: "mask-id", source_input: "composite-id" },
+    };
+    serve({ source: original, result: edited }, { result: fixture });
+    vi.spyOn(art, "models").mockResolvedValue([model]);
+    vi.spyOn(vision, "status").mockResolvedValue({ backend: "fixture", points: false, text: false, background: false, depth: false });
+    vi.spyOn(regionApi, "watch").mockResolvedValue({ work: "result", work_id: "result", status: "accepted", attempts: [] })
+      .mockResolvedValueOnce({ work: "result", work_id: "result", status: "accepted", attempts: [] })
+      .mockResolvedValueOnce({ work: "second", work_id: "second", status: "accepted", attempts: [] });
+    const launch = vi.spyOn(regionApi, "launch");
+    const media = new Map([["original", original]]);
+    let current: StoredDocument = {
+      pid: "project", id: "tab", head: "original", active: "original", revision: 1, steps: [], points: [],
+      document: { ...size, merged: { hash: "original" }, work_ids: ["source"],
+        stack: [{ kind: "layer", name: "photo", x: 0, y: 0, visible: true, opacity: 1, op: "svg:src-over", png: { hash: "original" } }] },
+    };
+    const history = new Map([[current.head, current]]);
+    let releaseSave!: () => void;
+    const delayed = new Promise<void>(resolve => { releaseSave = resolve; });
+    vi.spyOn(documentApi, "get").mockImplementation(async () => current);
+    vi.spyOn(documentApi, "media").mockImplementation(async (_, _id, hash) => media.get(hash)!);
+    vi.spyOn(documentApi, "upload").mockImplementation(async png => {
+      const input_id = "upload-" + media.size;
+      media.set(input_id, png);
+      return { input_id };
+    });
+    vi.spyOn(documentApi, "save").mockImplementation(async (_, _id, { document }, revision) => {
+      if (document.stack[0].kind === "stack") await delayed;
+      const head = "head-" + (revision + 1);
+      const hash = (ref: MediaRef) => "hash" in ref ? ref : { hash: ref.input_id };
+      const node = (item: CanvasNode<MediaRef>): CanvasNode => item.kind === "stack"
+        ? { ...item, children: item.children.map(node) } : { ...item, png: hash(item.png) };
+      current = { ...current, head, active: head, revision: revision + 1,
+        document: { ...document, stack: document.stack.map(node), merged: hash(document.merged) } };
+      history.set(head, current);
+      return current;
+    });
+    vi.spyOn(documentApi, "checkout").mockImplementation(async (_, _id, step, revision) => {
+      current = { ...history.get(step)!, revision: revision + 1 };
+      return current;
+    });
+    const previous = useCanvas.getState();
+    const mount = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(mount);
+    const key = JSON.stringify(["project", "tab", "source"]);
+    const button = (label: string) => [...mount.querySelectorAll<HTMLButtonElement>(".region-results button")]
+      .find(button => button.textContent === label);
+    try {
+      useCanvas.setState({ tools: new Set(documentTools), tabs: {}, order: [], active: null });
+      await previous.openProject("project", "tab");
+      const tabKey = useCanvas.getState().active!;
+      const tab = () => useCanvas.getState().tabs[tabKey];
+      await act(async () => root.render(createElement(CanvasSession)));
+      await act(async () => {
+        previous.addLayer(tabKey, { name: "Brush", kind: "raster", png: full });
+        previous.changeView(tabKey, { selection: { mask, bounds, areas: 1 } });
+        await launchCanvasContext(tab(), model, options, new AbortController());
+      });
+      const first = useRegion.getState().documents[key].staged[0];
+      expect(first.receipt?.launch.head.head).toBe(tab().head);
+      expect(first.receipt?.launch.head.layerIds).toHaveLength(2);
+      expect(await launch.mock.calls[0][0].composite?.text()).toBe(await full.text());
+      const before = tab().head;
+      const accept = () => button(i18n.t("canvasRegion.accept"))!.click();
+      const restore = () => button(i18n.t("canvasRegion.restoreMask"))!.click();
+      const clearSelection = () => previous.changeView(tabKey, { tool: "brush", selection: null });
+      await act(async () => clearSelection());
+      await act(async () => restore());
+      expect(tab().tool).toBe("maskBrush");
+      expect(tab().selection?.mask).toBe(launch.mock.calls[0][0].kind === "region" && launch.mock.calls[0][0].mask);
+      expect(launch).toHaveBeenCalledTimes(1);
+      expect(mount.querySelector(".region-candidate")).toBeNull();
+      const showPreview = mount.querySelector<HTMLButtonElement>(".region-results button[aria-pressed]")!;
+      await act(async () => showPreview.click());
+      expect(mount.querySelector(".region-candidate")).not.toBeNull();
+      fixture.parent.work = "different";
+      await act(async () => accept());
+      expect(useRegion.getState().documents[key].error).toMatchObject({ code: "result_invalid" });
+      expect(tab().layers).toHaveLength(2);
+      expect(mount.querySelector(".region-candidate")).toBeNull();
+      expect(button(i18n.t("canvasRegion.accept"))).toBeDefined();
+      fixture.parent.work = "source";
+      await act(async () => accept());
+      expect(tab().layers[0].meta.regionWork).toBe("result");
+      releaseSave();
+      await act(async () => { expect(await previous.flush(tabKey)).toBe(true); });
+      expect(useRegion.getState().documents[key].error).toBeNull();
+      const acceptedHead = tab().head;
+      await act(async () => clearSelection());
+      await act(async () => restore());
+      expect(tab().head).toBe(acceptedHead);
+      expect(tab().selection?.bounds).toEqual(bounds);
+      expect(launch).toHaveBeenCalledTimes(1);
+      expect(tab().layers[0].meta).toMatchObject({ regionWork: "result", generatedSource: {
+        sourceHeads: [{ head: before }], mediaIds: { source: { id: "composite-id" }, mask: { id: "mask-id" } },
+      } });
+      expect(mount.querySelector(".region-candidate")).toBeNull();
+      await act(async () => {
+        previous.changeView(tabKey, { selection: { mask: nextMask, bounds: { x: 0, y: 0, width: 1, height: 1 }, areas: 1 } });
+        await launchCanvasContext(tab(), model, options, new AbortController());
+      });
+      expect(tab().layers[0].meta.regionWork).toBe("result");
+      expect(await launch.mock.calls[1][0].composite?.text()).toBe(await edited.text());
+      expect(launch.mock.calls[1][0].sourceHead?.head).toBe(tab().head);
+      const undo = button(i18n.t("canvasRegion.undoAccept"));
+      expect(undo).toBeDefined();
+      await act(async () => undo!.click());
+      expect(tab().head).toBe(before);
+      expect(mount.querySelector(".region-candidate")).toBeNull();
+      expect(tab().layers).toHaveLength(2);
+      expect(await (await previous.compositePixels(tabKey)).text()).toBe(await full.text());
+      await act(async () => accept());
+      expect(useRegion.getState().documents[key].error).toMatchObject({ code: "source_changed" });
+      expect(tab().layers).toHaveLength(2);
+    } finally {
+      releaseSave();
+      await act(async () => root.unmount());
+      useCanvas.setState(previous, true);
+      mount.remove();
+    }
+  });
+
   it("persists saved coverage and prompt without merging the input as pixels", async () => {
     vi.stubGlobal("crypto", webcrypto);
     let stored: StoredDocument = {
@@ -348,6 +479,22 @@ describe("canvas region request", () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
         field.dispatchEvent(new Event("input", { bubbles: true }));
       });
+      const context = document.querySelector<HTMLSelectElement>(".region-settings select[name=context]")!;
+      const chooseContext = (mode: string) => act(async () => {
+        context.value = mode;
+        context.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await chooseContext("selection_bounds");
+      expect(state().draft.area.context_padding).toBe(64);
+      await typeSetting("context_padding", "256");
+      expect(state().draft.area.context_padding).toBe(256);
+      await typeSetting("context_padding_px", "173");
+      expect(state().draft.area.context_padding).toBe(173);
+      await typeSetting("context_padding_px", "2049");
+      expect(state().draft.area.context_padding).toBe(173);
+      await chooseContext("whole");
+      expect(state().draft.area).not.toHaveProperty("context_padding");
+      await chooseContext("auto");
       await typeSetting("steps", "2");
       await typeSetting("seed", "0");
       expect(resolution().value).toBe("");
@@ -1603,15 +1750,31 @@ describe("region operations on plain refine models", () => {
     expect(patchSizes({ ...card, size: { ...card.size, max_side: 16384, max_pixels: 0 } }).sides.at(-1)).toBe(8192);
   });
 
-  it("projects old choices onto a local redraw but keeps the original choice for reference models", () => {
+  it("keeps resolution and area split while switching editing presets without a second job", () => {
+    const area = { ...DEFAULT_AREA, each_area: true, target_long_side: 1024 };
+    const refine = regionPreset("refine", area);
+    expect(refine).toMatchObject({ operation: "refine", strength: 0.5,
+      area: { ...area, expansion: 0, blend: 8, context: "selection_bounds", context_padding: 64 } });
+    const replace = regionPreset("replace", refine.area!);
+    expect(replace).toMatchObject({ operation: "replace", strength: 0.95,
+      area: { ...area, expansion: 6, blend: 16, context: "selection_bounds", context_padding: 128 } });
+    const remove = regionPreset("remove", replace.area!);
+    expect(remove.area).not.toHaveProperty("context_padding");
+    expect(remove.area?.context).toBe("auto");
+    expect(regionPreset("fill", remove.area!).area).toEqual(area);
+    expect(operationReason(effectiveOperation("replace", model, ""), model, "", false, null)).toBe("needPrompt");
+  });
+
+  it("preserves explicit local presets but groups ordinary edit and add into redraw", () => {
     const plain = { ...model, caps: { ...model.caps, mask: "none" as const } };
     const guided = { ...plain, caps: { ...plain.caps, refine: false, edit_by_words: true, references: 1 } };
     for (const op of ["fill", "edit", "add", "replace", "refine"] as const) {
       expect(effectiveOperation(op, guided, "bird")).toBe(op);
       for (const local of [model, plain]) {
         expect(usesLocalPrompt(local)).toBe(true);
-        expect(effectiveOperation(op, local, "")).toBe("fill");
-        expect(effectiveOperation(op, local, "bird")).toBe("edit");
+        const preset = op === "replace" || op === "refine";
+        expect(effectiveOperation(op, local, "")).toBe(preset ? op : "fill");
+        expect(effectiveOperation(op, local, "bird")).toBe(preset ? op : "edit");
       }
     }
     expect(usesLocalPrompt(guided)).toBe(false);
@@ -1652,9 +1815,11 @@ describe("region operations on plain refine models", () => {
       trigger().focus();
       await key("ArrowDown");
       expect(mount.querySelector('[role="listbox"]')).toBeNull();
-      expect(rows()).toHaveLength(2);
+      expect(rows()).toHaveLength(4);
       expect(rows()[0].textContent).toContain(i18n.t("canvasRegion.outcome.redraw"));
-      expect(rows()[1].textContent).toContain(i18n.t("canvasRegion.reason.needSelection"));
+      expect(rows()[1].textContent).toContain(i18n.t("canvasRegion.verb.refine"));
+      expect(rows()[2].textContent).toContain(i18n.t("canvasRegion.verb.replace"));
+      expect(rows()[3].textContent).toContain(i18n.t("canvasRegion.reason.needSelection"));
       await key("End");
       await key("Enter");
       expect(select).not.toHaveBeenCalled();

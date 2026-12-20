@@ -60,7 +60,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const [height, setHeight] = useState(savedScale?.kind === "size" ? String(savedScale.height) : "");
   const [selectedModel, setSelectedModel] = useState(saved?.model ?? initialModel ?? "");
   const [upscaler, setUpscaler] = useState(saved?.upscaler ?? "");
-  const [assets, setAssets] = useState<Asset[] | null>();
+  const [installed, setAssets] = useState<Asset[] | null>();
   const [assetAttempt, setAssetAttempt] = useState(0);
   const [catalogue, setCatalogue] = useState<"idle" | "loading" | "failed">("idle");
   const opening = catalogue === "loading";
@@ -72,7 +72,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
 
   useEffect(() => {
     let current = true;
-    void art.assets({ kind: "upscaler" }).then((list) => { if (current) setAssets(list.filter((asset) => !/\.onnx$/i.test(asset.file))); }, () => { if (current) setAssets(null); });
+    void art.assets({ kind: "upscaler" }).then((list) => { if (current) setAssets(list); }, () => { if (current) setAssets(null); });
     return () => { current = false; };
   }, [assetAttempt]);
 
@@ -121,8 +121,11 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
   const selectedStrength = matchingRestore ? strength : Math.min(strength, maxStrength);
   const exceedsCurrentStrength = matchingRestore && (mode === "detail" || mode === "huge") && card && strength > maxStrength;
   const missingSavedModel = Boolean(matchingRestore && (mode === "detail" || mode === "huge") && selectedModel && !card);
+  const assets = installed == null ? installed : installed.filter((asset) => !/\.onnx$/i.test(asset.file));
   const chosenUpscaler = assets?.find(({ id }) => id === upscaler);
   const missingSavedUpscaler = Boolean(assets && matchingRestore && mode === "upscaler" && upscaler && !chosenUpscaler);
+  const unsupported = missingSavedUpscaler ? installed?.find(({ id }) => id === upscaler) : undefined;
+  const onlyOnnx = assets?.length === 0 && Boolean(installed?.length);
   const draftScale: UpscaleDraft["scale"] | undefined =
     scale === "source_size" ? (sourceSize && { kind: "source_size", width: sourceSize.width, height: sourceSize.height })
       : scale === "width" ? { kind: "width", width: numberOf(width) }
@@ -283,7 +286,7 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
                   <select className="cr-input" disabled={!assets?.length} value={chosenUpscaler?.id ?? (missingSavedUpscaler ? upscaler : "")}
                     onChange={(event) => setUpscaler(event.target.value)}>
                     <option value="">{t("upscale.chooseUpscaler")}</option>
-                    {missingSavedUpscaler && <option value={upscaler} disabled>{t("upscale.restoreMissingUpscaler", { upscaler })}</option>}
+                    {missingSavedUpscaler && <option value={upscaler} disabled>{unsupported?.name || t("upscale.restoreMissingUpscaler", { upscaler })}</option>}
                     {assets?.map((one) => <option key={one.id} value={one.id}>{one.sub_kind ? one.name + " (" + one.sub_kind + ")" : one.name}</option>)}
                   </select>
                 </label>
@@ -297,7 +300,8 @@ function UpscaleDialog({ workId, models, initialModel, initialFactor = 2, restor
                       setAssetAttempt((n) => n + 1);
                     }}>{t("create.prompt.retry")}</button>
                   </>}
-                  {assets?.length === 0 && <span className="upscale-note">{t("upscale.noUpscalers")}</span>}
+                  {(unsupported || onlyOnnx) && <span role="status" className="upscale-note">ONNX · {t("models.compat.notSupported")}</span>}
+                  {installed?.length === 0 && <span className="upscale-note">{t("upscale.noUpscalers")}</span>}
                   <button type="button" className="cr-chip" onClick={() => void openCatalogue()} aria-busy={opening}>
                     {opening && <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden />}
                     {t("upscale.openOpenmodeldb")}

@@ -9,7 +9,7 @@ import type { Reason } from "./regionState";
 import "./operationSelector.css";
 
 const guided = ["edit", "add", "replace", "fill", "refine", "remove"] as const;
-const local = ["fill", "remove"] as const;
+const local = ["fill", "refine", "replace", "remove"] as const;
 
 export default function OperationSelector({ operation, grouped, reasonFor, select }: {
   operation: Operation;
@@ -22,7 +22,7 @@ export default function OperationSelector({ operation, grouped, reasonFor, selec
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const choices: readonly Operation[] = grouped ? local : guided;
-  const selected = grouped && operation !== "remove" ? "fill" : operation;
+  const selected = grouped && !choices.includes(operation) ? "fill" : operation;
   const [at, highlight] = useState<Operation | null>(null);
   const [mount, setMount] = useState<Element | null>(null);
   const setAt = (candidate: Operation) => {
@@ -31,15 +31,20 @@ export default function OperationSelector({ operation, grouped, reasonFor, selec
   };
   const active = at && choices.includes(at) ? at : selected;
   const open = at !== null;
-  const key = (value: Operation) => grouped && value !== "remove" ? "redraw" : value;
+  const key = (value: Operation) => grouped && value === "fill" ? "redraw" : value;
   const label = (value: Operation) => t(`canvasRegion.verb.${key(value)}`);
   const detail = (value: Operation) => t(`canvasRegion.outcome.${key(value)}`);
+  // Selecting a preset is not a submission. Let the user pick Replace first.
+  const disabled = (value: Operation) => {
+    const reason = reasonFor(value);
+    return reason === "needPrompt" ? null : reason;
+  };
   const close = () => highlight(null);
   const choose = (value: Operation) => {
-    if (reasonFor(value)) return;
-    select(value);
+    if (disabled(value)) return;
     close();
     trigger.current?.focus({ preventScroll: true });
+    select(value);
   };
   useEscapeLayer(close, open, false, trigger);
 
@@ -121,7 +126,7 @@ export default function OperationSelector({ operation, grouped, reasonFor, selec
       <div ref={list} id={id} className="region-operation-list" data-region-ui role="listbox"
         aria-label={t("canvasRegion.operation")} onMouseDown={(e) => e.preventDefault()}>
         {choices.map((value) => {
-          const reason = reasonFor(value);
+          const reason = disabled(value);
           return <div key={value} id={id + value} role="option" aria-selected={selected === value}
             data-active={active === value || undefined} aria-disabled={!!reason} onClick={() => choose(value)}>
             <span>{label(value)} {selected === value && <Check size={14} aria-hidden />}</span>

@@ -207,6 +207,7 @@ describe("Library gallery preferences", () => {
   });
 
   it("replays the failed cursor after a preferences change", async () => {
+    storeGalleryPreferences({ size: 192, aspect: "square", blurMature: false, groupByPrompt: false });
     const list = vi.spyOn(art, "works")
       .mockResolvedValueOnce(searchPage([portrait], 2))
       .mockRejectedValueOnce(new Error("page failed"))

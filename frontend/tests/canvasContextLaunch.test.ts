@@ -317,6 +317,11 @@ describe("Create canvas context", () => {
       host.remove();
     });
 
+    // The saved head and digest are captured asynchronously before the POST.
+    const submitted = () => act(async () => {
+      await vi.waitFor(() => expect(regionApi.launch).toHaveBeenCalledTimes(1));
+    });
+
     it.each(["automatic", "manual", "failed"] as const)("routes %s mask generation to the displayed local model exactly once", async mode => {
       const maskModel: ModelCard = { ...model, id: "edit-turbo", name: "Fibo Edit", family: "fibo2-edit-turbo", inpaint: "dedicated" };
       const soft: ModelCard = { ...incompatible, inpaint: "software", name: "Local soft" };
@@ -331,7 +336,7 @@ describe("Create canvas context", () => {
       });
       expect(host.textContent).toContain(expected.name);
       await act(async () => host.querySelector<HTMLButtonElement>(".cr-main")!.click());
-      expect(regionApi.launch).toHaveBeenCalledTimes(1);
+      await submitted();
       const run = vi.mocked(regionApi.launch).mock.calls[0][0];
       if (run.kind !== "region") throw Error("expected region");
       expect(run.options.model).toBe(expected.id);
@@ -503,6 +508,7 @@ describe("Create canvas context", () => {
         useCreate.setState({ prompt: "красивое голубое небо // draft", extendContext: 192, seed: "42", steps: "8" });
       });
       await act(async () => host.querySelector<HTMLButtonElement>(".cr-main")!.click());
+      await submitted();
       expect(regionApi.launch).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ kind: "extend", recipe: expect.objectContaining({
           prompt: "красивое голубое небо", extend_context: 192, seed: 42, steps: 8, extend: { left: 2, top: 0, right: 0, bottom: 0 },
@@ -513,6 +519,7 @@ describe("Create canvas context", () => {
     it("routes an ordinary Create press to the active frame, not the Create endpoint", async () => {
       const ordinary = vi.spyOn(art, "create");
       await act(async () => host.querySelector<HTMLButtonElement>(".cr-main")!.click());
+      await submitted();
       expect(regionApi.launch).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ kind: "region", operation: "refine", bounds: interior, first: false }), expect.any(AbortSignal),
       );
@@ -531,6 +538,7 @@ describe("Create canvas context", () => {
           }));
         }
       });
+      await submitted();
       expect(regionApi.launch).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ kind: "region", operation: "refine", first: true }), expect.any(AbortSignal),
       );

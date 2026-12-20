@@ -164,6 +164,11 @@ impl Pass {
             .min(768. / self.source.width.max(self.source.height) as f64);
         let w = ((self.source.width as f64 * scale).round() as u32).max(1);
         let h = ((self.source.height as f64 * scale).round() as u32).max(1);
+        // Neighbours must reach distinct decoded texels even in a small preview.
+        let stride = (
+            win.width.div_ceil(image.width),
+            win.height.div_ceil(image.height),
+        );
         let sample = |x: u32, y: u32| {
             image.pixel(
                 (x - win.x) * image.width / win.width,
@@ -180,7 +185,8 @@ impl Pass {
                 if self.inside(sx, sy) {
                     pixel.copy_from_slice(&self.source.pixel(sx, sy)[..3]);
                 } else {
-                    pixel.copy_from_slice(&self.blend(sx, sy, sample(sx, sy), sample));
+                    let corrected = self.blend(sx, sy, sample(sx, sy), stride, sample);
+                    pixel.copy_from_slice(&corrected);
                 }
             }
         }
@@ -202,7 +208,8 @@ impl Pass {
         x: u32,
         y: u32,
         pixel: &[u8],
-        sample: impl FnOnce(u32, u32) -> &'a [u8],
+        stride: (u32, u32),
+        sample: impl Fn(u32, u32) -> &'a [u8],
     ) -> [u8; 3] {
         let s = self.sides;
         let bx = x.clamp(s.left, self.source.width - s.right - 1);
@@ -214,10 +221,46 @@ impl Pass {
         // Fade the correction, not the texture, over the new pixels only.
         let t = d as f32 / 48.;
         let fade = 1. - t * t * (3. - 2. * t);
-        let edge = self.source.pixel(bx, by);
-        let decoded = sample(bx, by);
+        // A single anomalous edge pixel would paint a 48 px streak (a
+        // square at a corner). Filter only the signed seam offsets,
+        // never of the generated texture. At a corner follow both edges.
+        let win = self.window;
+        let left = s.left.max(win.x);
+        let top = s.top.max(win.y);
+        let right = (self.source.width - s.right).min(win.x + win.width) - 1;
+        let bottom = (self.source.height - s.bottom).min(win.y + win.height) - 1;
+        let left_x = bx.saturating_sub(stride.0).max(left);
+        let right_x = bx.saturating_add(stride.0).min(right);
+        let top_y = by.saturating_sub(stride.1).max(top);
+        let bottom_y = by.saturating_add(stride.1).min(bottom);
+        let (a, b) = if left < bx && bx < right {
+            ((left_x, by), (right_x, by))
+        } else if top < by && by < bottom {
+            ((bx, top_y), (bx, bottom_y))
+        } else {
+            let nx = if bx == left { right_x } else { left_x };
+            let ny = if by == top { bottom_y } else { top_y };
+            ((nx, by), (bx, ny))
+        };
+        let offset = |(u, v)| -> [i16; 3] {
+            let edge = self.source.pixel(u, v);
+            let decoded = sample(u, v);
+            std::array::from_fn(|c| i16::from(edge[c]) - i16::from(decoded[c]))
+        };
+        let mid = offset((bx, by));
+        let lo = offset(a);
+        let hi = offset(b);
         std::array::from_fn(|c| {
-            let v = pixel[c] as f32 + fade * (edge[c] as f32 - decoded[c] as f32);
+            // Interpolate only when the neighbours agree more with each
+            // other than either does with the centre. Thus one bad neighbour
+            // cannot pull an otherwise smooth gradient towards itself.
+            let nearest = mid[c].abs_diff(lo[c]).min(mid[c].abs_diff(hi[c]));
+            let delta = if nearest > lo[c].abs_diff(hi[c]) {
+                f32::from(lo[c] + hi[c]) * 0.5
+            } else {
+                f32::from(mid[c])
+            };
+            let v = pixel[c] as f32 + fade * delta;
             v.round().clamp(0., 255.) as u8
         })
     }
@@ -238,7 +281,7 @@ impl Pass {
                 if self.inside(x, y) {
                     continue;
                 }
-                let p = self.blend(x, y, image.pixel(col, row), |bx, by| {
+                let p = self.blend(x, y, image.pixel(col, row), (1, 1), |bx, by| {
                     image.pixel(bx - win.x, by - win.y)
                 });
                 let at = (y * out.width + x) as usize * 3;
@@ -253,6 +296,80 @@ impl Pass {
 mod tests {
     use super::*;
     use art_engine_api::{Mask, Operation, Source};
+    fn sky() -> Pass {
+        let mut source = Pixels::filled(160, 160, 3, 0);
+        for (i, pixel) in source.data.chunks_exact_mut(3).enumerate() {
+            let y = (i / 160) as u8;
+            pixel.copy_from_slice(&[y / 2 + 20, y / 2 + 60, y / 2 + 100]);
+        }
+        Pass {
+            source,
+            window: Window {
+                x: 0,
+                y: 0,
+                width: 160,
+                height: 160,
+            },
+            sides: Sides {
+                left: 64,
+                top: 64,
+                ..Default::default()
+            },
+        }
+    }
+
+    #[test]
+    fn sky_outliers_do_not_streak_into_the_strip_or_corner() {
+        let pass = sky();
+        let mut painted = pass.source.clone();
+        for (i, p) in painted.data.chunks_exact_mut(3).enumerate() {
+            let (x, y) = (i % 160, i / 160);
+            // Fine generated detail must survive the tone adjustment.
+            let texture = if x < 64 || y < 64 { (i % 7) as u8 } else { 0 };
+            p[0] += 24 + texture;
+            p[1] -= 16;
+            p[2] += 8;
+        }
+        let clean = pass.finish(painted.clone()).unwrap();
+        for (x, y) in [(64, 110), (111, 64), (64, 64), (64, 159), (159, 64)] {
+            let i = (y * 160 + x) * 3;
+            painted.data[i..i + 3].copy_from_slice(&[255, 0, 255]);
+        }
+        assert_eq!(pass.preview(painted.clone()), clean);
+        assert_eq!(pass.finish(painted).unwrap(), clean);
+        for y in 64..160 {
+            for x in 64..160 {
+                assert_eq!(clean.pixel(x, y), pass.source.pixel(x, y));
+            }
+        }
+        // Halfway across the correction band, the signed offsets halve.
+        let texture = ((110 * 160 + 40) % 7) as u8;
+        assert_eq!(clean.pixel(40, 110), &[75 + texture + 12, 107, 159]);
+    }
+
+    #[test]
+    fn zero_seam_offset_preserves_every_generated_detail() {
+        let pass = sky();
+        let mut painted = pass.source.clone();
+        for (i, pixel) in painted.data.chunks_exact_mut(3).enumerate() {
+            if i % 160 < 64 || i / 160 < 64 {
+                pixel.copy_from_slice(&[i as u8, 100, (i % 31) as u8]);
+            }
+        }
+        assert_eq!(pass.preview(painted.clone()), painted);
+        assert_eq!(pass.finish(painted.clone()).unwrap(), painted);
+    }
+
+    #[test]
+    fn preview_outlier_is_filtered_at_the_decoded_resolution() {
+        let pass = sky();
+        let mut image = Pixels::filled(40, 40, 3, 120);
+        let baseline = pass.preview(image.clone());
+        let at = (27 * 40 + 16) * 3;
+        image.data[at..at + 3].fill(255);
+        assert_eq!(pass.preview(image), baseline);
+    }
+
     #[test]
     fn all_four_context_strips_overlap_and_preserve_original_and_full_preview() {
         let rule = SizeRule {

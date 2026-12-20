@@ -7,7 +7,7 @@ export function dayKeyOf(createdAt: number): string {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 }
 
-type Entry = { work: WorkSummary; key: string; stackControls: boolean; stackIndex: boolean };
+type Entry = { work: WorkSummary; date: number; key: string; stackControls: boolean; stackIndex: boolean };
 type Row = { start: number; top: number; heading: number; height: number };
 
 function rowAt(rows: Row[], offset: number) {
@@ -35,8 +35,8 @@ export function useGalleryWindow(
     const rows: Row[] = [];
     let top = 0, day = "", height = 0, count = 0;
     for (let index = 0; index < entries.length; index++) {
-      const { work, stackControls, stackIndex } = entries[index];
-      const current = dates && work.created_at > 0 ? dayKeyOf(work.created_at) : "";
+      const { work, date, stackControls, stackIndex } = entries[index];
+      const current = dates && date > 0 ? dayKeyOf(date) : "";
       const heading = current !== "" && current !== day;
       if (!count || count === columns || heading) {
         if (count) top += height + gap;
@@ -107,7 +107,7 @@ export function useGalleryWindow(
   }, [ref, layout]);
 
   if (!layout) return { start: 0, mounted: entries };
-  const { rows, columns, physical, scale } = layout;
+  const { rows, physical, scale } = layout;
   const first = Math.min(range.first, rows.length - 1);
   const start = rows[first].start;
   const mounted = entries.slice(start, rows[range.last]?.start);
@@ -124,9 +124,17 @@ export function useGalleryWindow(
     setRange({ first: Math.max(0, current - 2), last: Math.min(rows.length, current + 4), shift: row.top - row.top / scale });
   };
   return {
-    start, mounted, columns, reveal,
+    start, mounted, reveal,
+    vertical: (index: number, direction: 1 | -1) => {
+      const current = rows.findLastIndex(row => row.start <= index);
+      const next = current + direction;
+      if (next < 0) return -1;
+      if (next >= rows.length) return entries.length;
+      const column = index - rows[current].start;
+      return Math.min(rows[next].start + column, (rows[next + 1]?.start ?? entries.length) - 1);
+    },
     style: {
-      gridTemplateRows: tracks.join(" "), gridTemplateColumns: `repeat(${columns}, min(100%, var(--lb-tile-size)))`,
+      gridTemplateRows: tracks.join(" "), gridTemplateColumns: `repeat(${layout.columns}, min(100%, var(--lb-tile-size)))`,
       height: physical, paddingTop: Math.max(0, rows[first].top - range.shift), alignContent: "start", overflowAnchor: "none",
     },
   };

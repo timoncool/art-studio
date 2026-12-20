@@ -72,7 +72,7 @@ pub(crate) fn grow(mask: &Mask, px: u32) -> Mask {
 pub(super) fn dilated_data(mask: &Mask, px: u32, coverage: impl Fn(usize) -> u8) -> Vec<u8> {
     let width = mask.width as usize;
     let limit = u64::from(px).pow(2);
-    nearest_pixels(mask, true)
+    nearest_pixels(mask)
         .into_iter()
         .enumerate()
         .map(|(index, nearest)| {
@@ -85,13 +85,11 @@ pub(crate) fn area(mask: &Mask, settings: &AreaSettings) -> Mask {
     grow(mask, extent(settings))
 }
 
-/// Selection coverage scales the inner weight after outward blending and blur:
-/// 1 at full strength, otherwise min(1, d/f), where edge pixels have depth d = 0 and
-/// f = max(32, round(0.10 × the longer selection side × strength)).
-pub(crate) fn blend_weights(mask: &Mask, settings: &AreaSettings, strength: f32) -> Weights {
-    assert!(strength > 0.0 && strength <= 1.0, "strength must be in (0, 1]");
+/// The source already receives denoising strength. Keep selected coverage intact
+/// and feather outwards from that pressure, not an opaque copy of the selection.
+pub(crate) fn blend_weights(mask: &Mask, settings: &AreaSettings) -> Weights {
     let (width, height) = (mask.width as usize, mask.height as usize);
-    let nearest = nearest_pixels(mask, true);
+    let nearest = nearest_pixels(mask);
     let expansion = u64::from(settings.expansion);
     let expansion_limit = expansion.pow(2);
     let area_limit = u64::from(extent(settings)).pow(2);
@@ -115,29 +113,12 @@ pub(crate) fn blend_weights(mask: &Mask, settings: &AreaSettings, strength: f32)
         gaussian_blur(&mut data, width, height, settings.softness);
     }
 
-    if strength == 1.0 {
-        for (weight, &coverage) in data.iter_mut().zip(&mask.data) {
-            if coverage != 0 {
-                *weight = f32::from(coverage) / 255.0;
-            }
-        }
-    } else if let Some((_, _, selection_width, selection_height)) = mask.bounds() {
-        let falloff = (0.10 * selection_width.max(selection_height) as f64 * f64::from(strength)).round().max(32.0);
-        let nearest_outside = nearest_pixels(mask, false);
-        for (index, (weight, &coverage)) in data.iter_mut().zip(&mask.data).enumerate() {
-            if coverage != 0 {
-                let (x, y) = (index % width, index / width);
-                let canvas_depth = x.min(width - 1 - x).min(y.min(height - 1 - y)) as f64;
-                let selection_depth = (squared_distance(index, nearest_outside[index], width) as f64).sqrt() - 1.0;
-                let depth_weight = (canvas_depth.min(selection_depth) / falloff).min(1.0) as f32;
-                *weight = depth_weight * (f32::from(coverage) / 255.0);
-            }
-        }
-    }
-
     for (index, (weight, site)) in data.iter_mut().zip(nearest).enumerate() {
-        if squared_distance(index, site, width) > area_limit {
+        if site == NO_PIXEL || squared_distance(index, site, width) > area_limit {
             *weight = 0.0;
+        } else {
+            let pressure = f32::from(mask.data[site]) / 255.0;
+            *weight = if index == site { pressure } else { *weight * pressure };
         }
     }
     Weights { size: mask.size(), data }
@@ -185,14 +166,14 @@ pub(super) fn squared_distance(index: usize, nearest: usize, width: usize) -> u6
     dx.pow(2).saturating_add(dy.pow(2))
 }
 
-pub(super) fn nearest_pixels(mask: &Mask, inside: bool) -> Vec<usize> {
+fn nearest_pixels(mask: &Mask) -> Vec<usize> {
     let (width, height) = (mask.width as usize, mask.height as usize);
     let mut nearest = vec![NO_PIXEL; mask.data.len()];
     let mut costs = Vec::with_capacity(width.max(height));
     let mut envelope = Vec::with_capacity(width.max(height));
     for (row, (coverage, sites)) in mask.data.chunks_exact(width).zip(nearest.chunks_exact_mut(width)).enumerate() {
         costs.clear();
-        costs.extend(coverage.iter().map(|&value| if (value != 0) == inside { 0 } else { u64::MAX }));
+        costs.extend(coverage.iter().map(|&value| if value != 0 { 0 } else { u64::MAX }));
         transform_line(&costs, &mut envelope, |x, site| {
             if site != NO_PIXEL {
                 sites[x] = row * width + site;

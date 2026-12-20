@@ -2253,6 +2253,8 @@
     "jpegHint": "JPEG sin parámetros de generación. La transparencia se sustituye por blanco.",
     "downloadPng": "Descargar PNG",
     "zoomOut": "Alejar",
+    "showBoxes": "Mostrar recuadros",
+    "hideBoxes": "Ocultar recuadros",
     "zoomIn": "Acercar",
     "toggleZoom": "Ajustar a la ventana o tamaño real",
     "parameters": "Parámetros",
@@ -2627,6 +2629,8 @@
   },
   "canvasRegion": {
     "settings": "Ajustes de relleno local",
+    "contextPadding": "Margen de máscara",
+    "contextPaddingHint": "Píxeles de contexto a cada lado. El recorte incluye el difuminado. El margen no amplía la máscara.",
     "feather": "Desvanecer borde",
     "generate": "Generar",
     "resolution": "Tamaño del área",
@@ -2688,6 +2692,7 @@
     "loadingReview": "Cargando resultados para revisar…",
     "resultPreview": "Vista previa del resultado",
     "accept": "Aceptar como capa",
+    "restoreMask": "Restaurar máscara",
     "acceptHidden": "Aceptar como capa oculta",
     "opacity": "Opacidad",
     "referenceOnly": "Este modelo no admite máscaras. Recibe el recorte marcado y el estudio aplica la máscara al resultado.",
@@ -2725,7 +2730,7 @@
     },
     "context": {
       "auto": "Automático",
-      "selection_bounds": "Límites de la selección",
+      "selection_bounds": "Máscara y margen",
       "whole": "Imagen completa"
     },
     "verb": {
@@ -2760,7 +2765,7 @@
     },
     "error": {
       "source_missing": "No hay imagen de origen. Abre una obra de la biblioteca como origen.",
-      "source_changed": "El lienzo ya no coincide con la imagen de origen inmutable. Abre una obra de la biblioteca que coincida.",
+      "source_changed": "El lienzo ha cambiado. Para editar esta versión, selecciona un área y vuelve a generar.",
       "region_size_mismatch": "Las dimensiones de la máscara, el origen o el resultado no coinciden. Comprueba el tamaño del lienzo y vuelve a seleccionar.",
       "region_empty_selection": "La máscara está vacía. Selecciona una zona y vuelve a intentarlo.",
       "mask_encoding": "No se pudo codificar la máscara en PNG.",

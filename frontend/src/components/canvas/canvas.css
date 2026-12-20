@@ -162,10 +162,6 @@
   display: none;
 }
 
-.cv-results:not(:empty) {
-  border-top: 1px solid var(--color-border);
-}
-
 .cv-viewport {
   position: relative;
   flex: 1;
@@ -517,7 +513,6 @@
 .cv-rail-docked { flex: none; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px; overflow: visible; border-inline-end: 0; }
 .cv-viewport-docked { position: absolute; inset: 0; }
 .cv-viewport-docked:not([data-composite-ready]) { opacity: 0; pointer-events: none; }
-.cv-results-docked:not(:empty) { border-top: 0; }
 .cv-dock-status { display: flex; flex-direction: column; gap: 4px; }
 .cv-dock-status:empty { display: none; }
 .cv-done { align-self: flex-start; }.cv-rail-docked .canvas-manual-rail { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 4px; width: auto; padding: 0; }

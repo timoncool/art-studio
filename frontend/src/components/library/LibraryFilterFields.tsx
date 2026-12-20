@@ -1,9 +1,39 @@
+import { useId } from "react";
+import { ArchiveX, Check, Star } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { artifactPresets, metricPresets, validArtifact, validMetricTag } from "../create/search/worksQuery";
 import { useLibrarySearch } from "./librarySearch";
 import LibraryScoreRange from "./LibraryScoreRange";
 
 const DETECTOR_CATEGORIES = ["human_waste", "blood", "religious_hate", "copyrights", "weapons_and_military", "celebrity"] as const;
+
+export function LibraryReviewFilter() {
+  const { t } = useTranslation();
+  const name = useId();
+  const state = useLibrarySearch((search) => search.state);
+  const apply = useLibrarySearch((search) => search.applyState);
+  const current = state.rating === "any" ? state.review ?? "any" : state.rating;
+  const options = [
+    { value: "any", label: t("libraryReview.all"), Icon: null },
+    { value: "pending", label: t("libraryReview.pending"), Icon: null },
+    { value: "liked", label: t("libraryReview.favorite"), Icon: Star },
+    { value: "kept", label: t("libraryReview.keptFilter"), Icon: Check },
+    { value: "disliked", label: t("libraryReview.trash"), Icon: ArchiveX },
+  ] as const;
+  return <fieldset className="lb-review-filter">
+    <legend className="cr-kick">{t("libraryReview.review")}</legend>
+    <div>
+      {options.map(({ value, label, Icon }) =>
+        <label key={value}>
+          <input type="radio" name={name} value={value} checked={current === value}
+            onChange={() => apply({ ...state, rating: value === "liked" || value === "disliked" ? value : "any",
+              review: value === "pending" || value === "kept" ? value : undefined })} />
+          {Icon && <Icon size={13} aria-hidden="true" />}
+          <span>{label}</span>
+        </label>)}
+    </div>
+  </fieldset>;
+}
 
 export default function LibraryFilterFields({ visible }: { visible: boolean }) {
   const { t } = useTranslation();
@@ -13,22 +43,6 @@ export default function LibraryFilterFields({ visible }: { visible: boolean }) {
   const metricOptions = metricPresets.map((tag) => ({ tag, label: t(`media.${tag}`) }));
   const metricValue = metricOptions.find((item) => item.tag === searchState.metricTag)?.label ?? searchState.metricTag ?? "";
   return <>
-    <fieldset className="grid min-w-0 gap-2">
-      <legend className="cr-kick">{t("libraryReview.review")}</legend>
-      <select className="lb-filter-input" aria-label={t("libraryReview.review")}
-        value={searchState.rating === "any" ? searchState.review ?? "any" : searchState.rating}
-        onChange={(event) => {
-          const value = event.currentTarget.value;
-          applySearchState({ ...searchState, rating: value === "liked" || value === "disliked" ? value : "any",
-            review: value === "pending" || value === "kept" ? value : undefined });
-        }}>
-        <option value="any">{t("libraryReview.all")}</option>
-        <option value="pending">{t("libraryReview.pending")}</option>
-        <option value="kept">{t("libraryReview.keptFilter")}</option>
-        <option value="liked">{t("libraryReview.favorite")}</option>
-        <option value="disliked">{t("libraryReview.trash")}</option>
-      </select>
-    </fieldset>
     <fieldset className="grid min-w-0 gap-2">
       <legend className="cr-kick">{t("libraryReview.tags")}</legend>
       <input type="search" maxLength={80} list="library-metric-tags" key={metricValue}

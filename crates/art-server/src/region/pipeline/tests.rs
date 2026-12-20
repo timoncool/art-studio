@@ -214,6 +214,8 @@ async fn live_inpaint_single_pass_preserves_unselected_pixels() {
     fill.settings.expansion = 0;
     fill.settings.blend = 0;
     fill.settings.target_long_side = Some(512);
+    fill.settings.context_padding = std::env::var("ART_TEST_INPAINT_PADDING").ok()
+        .map(|value| value.parse().expect("ART_TEST_INPAINT_PADDING is in source pixels"));
     fill.options.model = std::env::var("ART_TEST_INPAINT_MODEL").unwrap();
     fill.options.strength = 0.85;
     fill.options.prompt = "a bright red apple on a white table, studio photograph".into();
@@ -353,14 +355,51 @@ fn local_feathering_matches_full_canvas_weights_at_internal_and_canvas_edges() {
             data[start..start + 12].fill(255);
         }
         let selection = Mask::new(size.0, size.1, data).unwrap();
-        for (softness, strength) in [(8, 1.0), (16, 0.6)] {
+        for softness in [8, 16] {
             let settings = AreaSettings { softness, ..Default::default() };
             let bounds = area(&selection, &settings).bounds().unwrap();
-            let expected = blend_weights(&selection, &settings, strength);
-            let local = local_weights(&selection, bounds, &settings, strength).unwrap();
+            let expected = blend_weights(&selection, &settings);
+            let halo = expanded(bounds, size, 3 * softness);
+            let padded = cropped_mask(&selection, halo).unwrap();
+            let local = local_weights(&padded, (bounds.0 - halo.0, bounds.1 - halo.1, bounds.2, bounds.3), &settings).unwrap();
             assert_eq!(local.size, (bounds.2, bounds.3));
             assert!(local.data.len() < selection.data().len());
             assert_eq!(local.data, rect_data(&expected.data, size.0, bounds));
+        }
+    }
+}
+
+#[tokio::test]
+async fn thin_strokes_survive_partial_strength_and_never_gain_opacity_at_the_edge() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, _) = deps(root.path(), true, true);
+    let model = models::resolve(&deps.engines, MODEL).unwrap();
+    let source = Pixels::filled(SIDE, SIDE, 4, 64);
+    let mut fill = spec(RegionOperation::Fill, 0);
+    fill.settings.expansion = 4;
+    fill.settings.blend = 8;
+    for (x, y, width) in [(0, 0, 1), (125, 124, 2)] {
+        let mut data = vec![0; (SIDE * SIDE) as usize];
+        for (row, pressure) in [64, 255].into_iter().enumerate() {
+            let start = ((y + row as u32) * SIDE + x) as usize;
+            data[start..start + width as usize].fill(pressure);
+        }
+        let selection = Mask::new(SIDE, SIDE, data).unwrap();
+        for step in [Step::NativeMask, Step::MarkedReference, Step::Img2Img, Step::ReferenceOnly] {
+            for strength in [0.65, 0.999, 1.0] {
+                fill.options.strength = strength;
+                let patches = plan_areas(&source, &selection, &fill, &model, step, &|| Ok(())).unwrap();
+                let patch = patches.into_iter().next().unwrap().unwrap();
+                let (left, top, stride, _) = patch.bounds;
+                let at = |dx: u32, dy: u32| patch.weights.data[((y + dy - top) * stride + x + dx - left) as usize];
+                let opacity = if matches!(step, Step::ReferenceOnly) { strength } else { 1.0 };
+                for dx in 0..width + 4 {
+                    assert_eq!(at(dx, 0), (64.0 / 255.0) * opacity);
+                    assert_eq!(at(dx, 1), opacity);
+                }
+                assert!(at(width + 4, 0) < at(width, 0));
+                assert_eq!(at(width + 11, 0), 0.0);
+            }
         }
     }
 }
@@ -556,7 +595,8 @@ async fn marked_reference_preserves_pressure_in_expansion_and_stitch() {
         }
 
         let patches = plan_areas(&source, &selection, &fill, &model, Step::NativeMask, &|| Ok(())).unwrap();
-        let native = region_request(&source, &patches[0], &fill, &model, Step::NativeMask, 7).unwrap();
+        let patch = patches.into_iter().next().unwrap().unwrap();
+        let native = region_request(&source, &patch, &fill, &model, Step::NativeMask, 7).unwrap();
         assert!(native.references.is_empty());
         assert_eq!(native.mask.unwrap().image.data, expected_native);
     }
@@ -805,4 +845,122 @@ async fn target_long_side_resizes_only_the_model_input_and_replays_on_the_model_
     let requests = engine.requests.lock().unwrap();
     let sizes: Vec<_> = requests.iter().map(|r| (r.width, r.height)).collect();
     assert_eq!(sizes, [(320, 160), (320, 160), (256, 128)]);
+}
+
+#[tokio::test]
+async fn context_padding_is_measured_from_selection_and_cannot_trim_the_redraw() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, _) = deps(root.path(), true, true);
+    let model = models::resolve(&deps.engines, MODEL).unwrap();
+    let (source, selection) = scene();
+    let mut fill = spec(RegionOperation::Fill, 0);
+    fill.settings.expansion = 3;
+    fill.settings.blend = 13;
+    // Selection: [122, 134)². Redraw radius: 16.
+    for (padding, rect) in [
+        (0, (106, 106, 44, 44)), (8, (106, 106, 44, 44)), (16, (106, 106, 44, 44)), (32, (90, 90, 76, 76)),
+    ] {
+        fill.settings.context_padding = Some(padding);
+        let patch = plan_areas(&source, &selection, &fill, &model, Step::NativeMask, &|| Ok(())).unwrap().next().unwrap().unwrap();
+        assert_eq!(patch.bounds, (106, 106, 44, 44));
+        assert_eq!(patch.cut.rect, rect);
+    }
+}
+
+#[tokio::test]
+async fn component_rois_match_full_canvas_feather_and_mask_sampling_even_in_whole_context() {
+    let root = tempfile::tempdir().unwrap();
+    let (deps, _) = deps(root.path(), true, true);
+    let model = models::resolve(&deps.engines, MODEL).unwrap();
+    let (width, height) = (305, 175);
+    let source = Pixels::filled(width, height, 4, 64);
+    let mut all = vec![0; (width * height) as usize];
+    // First two components' expansion and blur overlap. The last touches the far corner.
+    let mut individual = Vec::new();
+    for (left, top, w, h, pressure) in [(0, 0, 3, 5, 64), (5, 1, 1, 1, 255), (301, 173, 4, 2, 128)] {
+        let mut data = vec![0; all.len()];
+        for y in top..top + h {
+            for x in left..left + w {
+                let i = (y * width + x) as usize;
+                all[i] = pressure;
+                data[i] = pressure;
+            }
+        }
+        individual.push(Mask::new(width, height, data).unwrap());
+    }
+    let selection = Mask::new(width, height, all).unwrap();
+    let mut fill = spec(RegionOperation::Fill, 2);
+    fill.settings.each_area = true;
+    fill.settings.context_padding = Some(40);
+    let settings = AreaSettings::from(&fill.settings);
+    for context in [RegionContext::SelectionBounds, RegionContext::Whole] {
+        fill.settings.context = context;
+        let patches = plan_areas(&source, &selection, &fill, &model, Step::NativeMask, &|| Ok(())).unwrap();
+        assert_eq!(patches.len(), individual.len());
+        for (patch, reference) in patches.zip(&individual) {
+            let patch = patch.unwrap();
+            let redraw = area(reference, &settings);
+            assert_eq!(Some(patch.bounds), redraw.bounds());
+            assert_eq!(patch.picked, cropped_mask(reference, patch.bounds).unwrap());
+            assert_eq!(patch.redraw, cropped_mask(&redraw, patch.bounds).unwrap());
+            assert!(patch.picked.data().len() < selection.data().len() / 8);
+            let weights = blend_weights(reference, &settings);
+            assert_eq!(patch.weights.data, rect_data(&weights.data, width, patch.bounds));
+            let full = (0, 0, width, height);
+            assert_eq!(patch.cut.rect, if context == RegionContext::Whole { full } else { expanded(reference.bounds().unwrap(), (width, height), 40) });
+            for step in [Step::NativeMask, Step::MarkedReference, Step::ReferenceOnly] {
+                let local = coverage(&patch.picked, patch.bounds, &patch.cut, settings.expansion, step).unwrap();
+                let expected = coverage(reference, full, &patch.cut, settings.expansion, step).unwrap();
+                assert_eq!(local, expected);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn context_padding_exposes_neighbours_without_widening_the_edit_on_any_route() {
+    let mut source = Pixels::filled(384, 256, 4, 255);
+    let mut coverage = vec![0; 384 * 256];
+    for (i, pixel) in source.data.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i % 384, i / 384);
+        pixel.copy_from_slice(&[x as u8, y as u8, 115, 220]);
+        if (16..112).contains(&x) && (80..144).contains(&y) {
+            coverage[i] = 255;
+        }
+    }
+    let selection = Mask::new(384, 256, coverage).unwrap();
+    for op in [Operation::Fill, Operation::Refine, Operation::Edit, Operation::Create] {
+        let root = tempfile::tempdir().unwrap();
+        let (deps, engine) = deps_with(root.path(), op == Operation::Fill, op == Operation::Edit, op == Operation::Refine);
+        engine.reference_only.store(op == Operation::Create, Ordering::SeqCst);
+        let mut fill = spec(RegionOperation::Fill, 0);
+        fill.options.prompt = "two contrasting panes".into();
+        fill.options.strength = 0.75;
+        fill.settings.expansion = 0;
+        fill.settings.blend = 0;
+        fill.settings.context_padding = Some(32);
+        fill.settings.target_long_side = Some(144);
+        let run = super::run_region(&deps, &source, &selection, &fill, &progress()).unwrap();
+        assert_eq!(run.recipe["area"]["context_padding"], 32);
+        assert_eq!((run.image.width, run.image.height), (384, 256));
+        assert!(untouched_outside(&source, &run.image, &selection).unwrap().passed, "{op:?}");
+        assert_ne!(run.image, source, "{op:?}");
+        let requests = engine.requests.lock().unwrap();
+        let [input] = requests.as_slice() else { panic!("expected one edit") };
+        assert_eq!(input.operation, op);
+        // Left margin clips at x=0; the remaining 16 px are not moved to the right.
+        assert_eq!((input.width, input.height), (144, 128));
+        if let Some(crop) = &input.source {
+            assert_eq!(crop.strength, 0.75);
+            assert_eq!(crop.image.pixel(0, 0), &[0, 48, 115]);
+            assert_eq!(crop.image.pixel(143, 127), &[143, 175, 115]);
+        }
+        if op == Operation::Fill {
+            let mask = &input.mask.as_ref().unwrap().image;
+            for (i, &value) in mask.data.iter().enumerate() {
+                let inside = (16..112).contains(&(i % 144)) && (32..96).contains(&(i / 144));
+                assert_eq!(value, if inside { 255 } else { 0 });
+            }
+        }
+    }
 }

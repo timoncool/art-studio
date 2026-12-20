@@ -114,7 +114,7 @@ export function SearchFilterGroups({ store, projectName, modelName, operationNam
           disabled: facets !== null && count === 0 && !state.models.includes(value),
         }))} onChoose={(value) => toggle("models", value)}>
         {hiddenModelCount > 0 && (
-          <button type="button" className={mode === "sidebar" ? "cr-chip" : undefined}
+          <button type="button" className={mode === "sidebar" ? "lb-models-more" : undefined}
             role={mode === "menu" ? "menuitem" : undefined} tabIndex={mode === "menu" ? -1 : undefined}
             aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
             {expanded ? t("create.search.less") : t("create.search.more", {

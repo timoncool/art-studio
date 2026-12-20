@@ -795,9 +795,17 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
   // A previous model's candidate stays in the results strip, but does not
   // obscure the source after a switch. It can still be previewed explicitly.
   const sameModel = available?.run?.kind !== "region" || available.run.options.model === model?.id;
+  // Undo/checkout reopens a different revision without a pointer event.
+  // Keep the candidate accessible in the strip, never overlay it automatically.
+  const previewStamp = available?.sourceStamp ?? available?.run?.compositeStamp;
+  const sameRevision = useCanvas(store => {
+    if (!previewStamp) return true;
+    const tab = store.active ? store.tabs[store.active] : undefined;
+    return tab?.incarnation === previewStamp.incarnation && tab.generation === previewStamp.generation;
+  });
   const preview = available && !state.waiting && !state.preparing &&
     (selected ? selected.id === available.id && selected.preview && (available.run?.kind !== "region" || selected.modelId === model?.id)
-      : latest === available.id && sameModel) ? available : null;
+      : latest === available.id && sameModel && sameRevision) ? available : null;
   const choose = (position: number, visible = true) => {
     const next = group[position];
     if (next && latest) setChoice({ latest, id: next.id, preview: visible, modelId: model?.id });
@@ -814,6 +822,10 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
     return () => viewport.removeEventListener("pointerdown", dismiss, true);
   }, [host.viewport, latest, preview]);
   const undoNow = undo?.doc === doc ? undo : null;
+  // Use the selected result, not the most recent request. After accepting the
+  // last candidate, keep its mask available alongside Undo on the new layer.
+  const maskItem = item ?? (undoNow && candidates.find(candidate =>
+    candidate.id === doc.layers.find(layer => layer.id === undoNow.id)?.meta.regionWork));
   const showResults = group.length > 0 || state.preparing || !!state.waiting
     || state.stopping || state.cancelled || state.error != null || !!undoNow;
 
@@ -994,6 +1006,38 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
       if (!controller.signal.aborted) setActing(false);
     }
   };
+  const restoreMask = (staged: Staged) => {
+    void perform(async (signal) => {
+      const run = staged.run;
+      requireSize(staged.size, doc);
+      let mask: Blob;
+      if (run?.kind === "region" && "mask" in run) {
+        mask = run.mask;
+      } else {
+        // Historical results and layer-derived masks may lack a local blob.
+        // Read the submitted input, not a layer that may since have moved.
+        const work = await regionApi.work(staged.id);
+        signal.throwIfAborted();
+        if (work.id !== staged.id || work.parent?.work !== source || !work.recipe.mask_input) {
+          throw new ApiError("result_invalid", "");
+        }
+        requireSize(work, doc);
+        mask = await vision.input(work.recipe.mask_input, signal);
+      }
+      const summary = summarizeMask(await maskCoverage(mask, doc), doc);
+      signal.throwIfAborted();
+      if (!summary) throw new ApiError("region_empty_selection", "");
+      const current = live.current;
+      if (current.doc !== doc || current.selection !== host.selection || current.tool !== host.tool) {
+        throw new ApiError("source_changed", "");
+      }
+      if (item) choose(currentIndex, false);
+      setLayerMaskSource(null);
+      setObjectMask(null);
+      current.setSelection({ mask, ...summary });
+      current.setTool("maskBrush");
+    });
+  };
   const accept = (hidden: boolean) => {
     if (!selectedForAccept || insertion.current || read().discarding[selectedForAccept.id]) return;
     void perform(async (signal) => {
@@ -1012,6 +1056,9 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
         }
       } catch (error) {
         insertion.current = null;
+        // Never leave a failed insertion looking like an applied layer.
+        // The candidate remains available in the strip for preview or retry.
+        if (!signal.aborted) choose(currentIndex, false);
         if (error instanceof ArtError && error.code === "canvas_stale_action") throw new ApiError("source_changed", "");
         throw error;
       }
@@ -1179,6 +1226,9 @@ function DocumentRegion({ host, slots, docKey }: RegionProps & { docKey: string 
       accept={selectedForAccept ? accept : null} discard={available ? discard : null}
       undoDiscard={discardUndo ? () => { discardUndo(); } : null} undoAccept={undoNow ? undoAccept : null}
       toLibrary={item && !discardUndo ? () => showInLibrary(item.id) : null}
+      restoreMask={maskItem && !discardUndo && maskItem.run?.kind !== "extend" &&
+        maskItem.size.width === doc.width && maskItem.size.height === doc.height
+        ? () => restoreMask(maskItem) : null}
       retry={available ? () => retry(available.run, available) : null}
       retryLast={state.last ? () => retry(state.last) : null}
     />, slots.results)}

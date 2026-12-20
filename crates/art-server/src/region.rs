@@ -9,10 +9,12 @@ mod stitch;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+use self::cut::plan_cut;
 pub(crate) use self::{
     area::{area, blend_weights, extent, grow, AreaSettings, Mask, Weights},
     checks::{untouched_outside, CheckResult},
-    cut::{crop, plan_cut, uncrop, Context, Cut},
+    cut::{crop, uncrop, Context, Cut},
     stitch::{match_colour, stitch},
 };
 pub(crate) use pipeline::{enqueue_region, enqueue_region_request, read_selection, run_region, REVIEW_PURPOSE};
@@ -58,11 +60,11 @@ pub(crate) enum RegionContext {
     Whole,
 }
 
-impl From<RegionContext> for Context {
-    fn from(context: RegionContext) -> Self {
-        match context {
+impl From<&RegionSettings> for Context {
+    fn from(settings: &RegionSettings) -> Self {
+        match settings.context {
             RegionContext::Auto => Self::Auto,
-            RegionContext::SelectionBounds => Self::SelectionBounds,
+            RegionContext::SelectionBounds => Self::SelectionBounds(settings.context_padding.unwrap_or(0)),
             RegionContext::Whole => Self::Whole,
         }
     }
@@ -75,6 +77,9 @@ pub(crate) struct RegionSettings {
     pub(crate) blend: u32,
     pub(crate) softness: u32,
     pub(crate) context: RegionContext,
+    /// Extra visible source pixels around selection bounds, never a larger edit mask.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) context_padding: Option<u32>,
     pub(crate) each_area: bool,
     /// Long side of each model input, not the dimensions of the saved canvas.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -84,7 +89,7 @@ pub(crate) struct RegionSettings {
 impl Default for RegionSettings {
     fn default() -> Self {
         let AreaSettings { expansion, blend, softness } = AreaSettings::default();
-        Self { expansion, blend, softness, context: RegionContext::default(), each_area: false, target_long_side: None }
+        Self { expansion, blend, softness, context: RegionContext::default(), context_padding: None, each_area: false, target_long_side: None }
     }
 }
 

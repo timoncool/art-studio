@@ -2223,6 +2223,8 @@
     "jpegHint": "JPEG 不含生成参数，透明区域将变为白色。",
     "downloadPng": "下载 PNG",
     "zoomOut": "缩小",
+    "showBoxes": "显示检测框",
+    "hideBoxes": "隐藏检测框",
     "zoomIn": "放大",
     "toggleZoom": "适应窗口或实际大小",
     "parameters": "参数",
@@ -2593,6 +2595,8 @@
   },
   "canvasRegion": {
     "settings": "局部重绘设置",
+    "contextPadding": "蒙版边距",
+    "contextPaddingHint": "模型在每侧可见的周围像素。始终包含羽化区域，不扩大蒙版。",
     "feather": "羽化",
     "generate": "生成",
     "resolution": "区域尺寸",
@@ -2654,6 +2658,7 @@
     "loadingReview": "正在加载待审核结果…",
     "resultPreview": "结果预览",
     "accept": "接受为图层",
+    "restoreMask": "恢复蒙版",
     "acceptHidden": "接受为隐藏图层",
     "opacity": "不透明度",
     "referenceOnly": "此模型不支持蒙版。模型接收标记过的裁剪区域，工作室将蒙版应用于结果。",
@@ -2689,7 +2694,7 @@
     },
     "context": {
       "auto": "自动",
-      "selection_bounds": "选区边界",
+      "selection_bounds": "蒙版和边距",
       "whole": "整张图像"
     },
     "verb": {
@@ -2724,7 +2729,7 @@
     },
     "error": {
       "source_missing": "没有源图。请打开图库中的作品作为源图。",
-      "source_changed": "画布与原始源图不再一致。请打开匹配的图库作品继续。",
+      "source_changed": "画布已更改。要编辑当前版本，请选择区域并重新生成。",
       "region_size_mismatch": "蒙版、源图或结果的尺寸不正确。请检查画布大小并重新选择。",
       "region_empty_selection": "蒙版为空。请选择区域并重试。",
       "mask_encoding": "无法将蒙版编码为 PNG。",

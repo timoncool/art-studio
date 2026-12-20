@@ -1,12 +1,12 @@
 use art_engine_api::Pixels;
 use image::{imageops, ImageBuffer, Rgba, RgbaImage};
 
-use super::{pixel_count, require_rgba, require_size, Mask, RegionError};
+use super::{pixel_count, require_rgba, require_size, RegionError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Context {
     Auto,
-    SelectionBounds,
+    SelectionBounds(u32),
     Whole,
 }
 
@@ -16,15 +16,26 @@ pub(crate) struct Cut {
     pub(crate) target: (u32, u32),
 }
 
+#[cfg(test)]
 pub(crate) fn plan_cut(
     canvas: (u32, u32),
-    area: &Mask,
+    area: &super::Mask,
     context: Context,
     target_long_side: u32,
     step: u32,
 ) -> Result<Cut, RegionError> {
     require_size(area.size(), canvas)?;
-    let (x, y, width, height) = area.bounds().ok_or_else(RegionError::empty_selection)?;
+    let bounds = area.bounds().ok_or_else(RegionError::empty_selection)?;
+    plan_cut_bounds(canvas, bounds, context, target_long_side, step)
+}
+
+pub(super) fn plan_cut_bounds(
+    canvas: (u32, u32),
+    (x, y, width, height): (u32, u32, u32, u32),
+    context: Context,
+    target_long_side: u32,
+    step: u32,
+) -> Result<Cut, RegionError> {
     let rect = match context {
         Context::Auto => {
             let bbox_margin = ((u64::from(width) + u64::from(height)) / 4) as u32;
@@ -33,7 +44,15 @@ pub(crate) fn plan_cut(
             let (top, bottom) = context_span(y, height, margin, canvas.1);
             (left, top, right - left, bottom - top)
         }
-        Context::SelectionBounds => (x, y, width, height),
+        Context::SelectionBounds(padding) => {
+            // Clip each side independently. Unlike Auto, do not reallocate
+            // missing context to the opposite edge or enforce a minimum crop.
+            let left = x.saturating_sub(padding);
+            let top = y.saturating_sub(padding);
+            let right = (x + width).saturating_add(padding).min(canvas.0);
+            let bottom = (y + height).saturating_add(padding).min(canvas.1);
+            (left, top, right - left, bottom - top)
+        }
         Context::Whole => (0, 0, canvas.0, canvas.1),
     };
 

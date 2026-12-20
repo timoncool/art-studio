@@ -1103,7 +1103,6 @@
 .cr-hud-tools .cv-rail-docked .cv-text-rail { flex-direction: column; gap: 3px; }
 .cr-hud-layers .cr-hud-body > div, .cr-hud-history .cr-hud-body > div { flex: none; min-width: 0; }
 .cr-hud-results { flex: none; max-height: 36%; overflow: auto; overscroll-behavior: contain; }
-.cr-hud-results:has(.region-results) { border-top: 1px solid var(--color-border); }
 .cr-hud-results .region-results-line { justify-content: center; }
 .cr-launch-row .cr-neuralize { margin-inline-start: auto; min-height: 44px; padding: 0 16px; border-radius: 10px; border-color: color-mix(in oklab, var(--color-accent) 45%, var(--color-border)); background: color-mix(in oklab, var(--color-accent) 10%, var(--color-surface)); color: var(--color-accent); font-weight: 600; font-size: 14px; white-space: nowrap; }
 .cr-launch-row .cr-neuralize:hover:not(:disabled) { background: color-mix(in oklab, var(--color-accent) 16%, var(--color-surface)); }

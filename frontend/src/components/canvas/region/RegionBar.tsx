@@ -7,7 +7,7 @@ import type { ModelCard } from "../../../lib/art";
 import type { Bounds, Host, Operation, Point } from "./regionApi";
 import RegionSettings from "./RegionSettings";
 import OperationSelector from "./OperationSelector";
-import { inpaintChoice, inpaintReady, regionBarPosition, regionMethod, usesLocalPrompt, type Draft, type Reason } from "./regionState";
+import { inpaintChoice, inpaintReady, regionBarPosition, regionMethod, regionPreset, usesLocalPrompt, type Draft, type Reason } from "./regionState";
 
 const EDGE = 6;
 function floatingPosition(row: HTMLElement, offset: Point, viewport: HTMLElement) {
@@ -141,7 +141,10 @@ export default function RegionBar({ box: forwardedBox, host, docked, toggleDock,
           {!savedPrompt && <PromptVoice value={draft.words} label={t("canvasRegion.prompt")} onChange={next => change({ words: next })}
             fieldKey={JSON.stringify(["region", host.doc.pid, host.doc.id, host.activeLayerId, draft.operation, anchor])} />}
           <OperationSelector key={model?.id} operation={operation} grouped={grouped} reasonFor={reasonFor}
-            select={(value) => change({ operation: value })} />
+            select={(value) => {
+              change(regionPreset(value, draft.area));
+              if (!savedPrompt && reasonFor(value) === "needPrompt") prompt.current?.focus();
+            }} />
           <button type="button" className="region-primary" aria-label={t("canvasRegion.generate")}
             title={t("canvasRegion.generate")} disabled={busy || reason !== null} onClick={run} aria-busy={launching}>
             <ArrowUp size={16} aria-hidden />

@@ -54,6 +54,38 @@
 .lb-filters { min-width: 0; align-self: start; font-size: 13px; }
 .lb-filter-trigger { justify-self: start; white-space: nowrap; }
 .lb-filter-groups { display: grid; gap: 12px; padding: 8px 12px; border: 1px solid var(--color-border); border-radius: 8px; }
+.lb-models-more {
+  justify-self: start;
+  min-height: 24px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font-size: 12px;
+  cursor: pointer;
+  text-underline-offset: 3px;
+}
+.lb-models-more:is(:hover, :focus-visible) { text-decoration: underline; }
+.lb-review-filter > div { display: flex; flex-wrap: wrap; gap: 3px; }
+.lb-review-filter label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.lb-review-filter input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.lb-review-filter label:hover { background: var(--color-surface-2); }
+.lb-review-filter label:has(:checked) {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.lb-review-filter label:has(:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .lb-filter-groups fieldset { margin: 0; padding: 0; border: 0; }
 .lb-filter-groups label > span { min-width: 0; overflow-wrap: anywhere; }
 .lb-filter-groups small { margin-inline-start: auto; color: var(--color-muted); font-variant-numeric: tabular-nums; }

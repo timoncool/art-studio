@@ -190,8 +190,29 @@ export function usesLocalPrompt(model?: ModelCard) {
 }
 
 export function effectiveOperation(requested: Operation, model: ModelCard | undefined, words: string): Operation {
-  if (requested === "remove" || requested === "extend" || !usesLocalPrompt(model)) return requested;
+  if (requested === "remove" || requested === "refine" || requested === "replace" ||
+    requested === "extend" || !usesLocalPrompt(model)) return requested;
   return words.trim() ? "edit" : "fill";
+}
+
+export const MAX_CONTEXT_PADDING = 2048;
+
+// A preset only sets the editing intent, denoise and mask neighbourhood.
+// Keep the chosen model, prompt, render size, seed, sampling and area split.
+export function regionPreset(operation: Operation, area: Area): Partial<Draft> {
+  const base = { ...area, ...DEFAULT_AREA, each_area: area.each_area };
+  delete base.context_padding;
+  switch (operation) {
+    case "refine":
+      return { operation, strength: 0.5, area: { ...base, expansion: 0, blend: 8, context: "selection_bounds", context_padding: 64 } };
+    case "replace":
+    case "add":
+      return { operation, strength: 0.95, area: { ...base, expansion: 6, blend: 16, context: "selection_bounds", context_padding: 128 } };
+    case "remove":
+      return { operation, strength: 1, area: { ...base, expansion: 8, blend: 24 } };
+    default:
+      return { operation, strength: initialState.draft.strength, area: base };
+  }
 }
 
 export function operationReason(operation: Operation, model: ModelCard | undefined, prompt: string, outside: boolean, frame: Bounds | null): Reason | null {

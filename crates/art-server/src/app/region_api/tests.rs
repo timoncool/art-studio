@@ -80,6 +80,9 @@ async fn http_and_mcp_accept_first_edit_and_keep_legacy_reviews_readable() {
     });
     for (field, value, code) in [
         ("operation", json!("not_a_mode"), "region_invalid"),
+        ("area", json!({"context": "selection_bounds", "context_padding": 2049}), "region_invalid"),
+        ("area", json!({"context_padding": -1}), "region_invalid"),
+        ("area", json!({"context_padding": 1.5}), "region_invalid"),
         ("area", json!({"target_long_side": 0}), "region_invalid"),
         ("area", json!({"target_long_side": 56}), "region_invalid"),
         ("area", json!({"target_long_side": 129}), "region_invalid"),
@@ -122,7 +125,7 @@ async fn http_and_mcp_accept_first_edit_and_keep_legacy_reviews_readable() {
     }
     let mut events = crate::app::subscribe_events();
     let mut manual = body;
-    manual["area"] = json!({"target_long_side": 256});
+    manual["area"] = json!({"context": "selection_bounds", "context_padding": 2048, "target_long_side": 256});
     let (status, queued) = request(&router, Method::POST, "/region/edit", Some(manual)).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
     let job = queued["job_id"].as_str().unwrap();
@@ -142,6 +145,7 @@ async fn http_and_mcp_accept_first_edit_and_keep_legacy_reviews_readable() {
     assert_eq!(saved.parent.unwrap().relation, "region_edit");
     assert_eq!(saved.project.as_deref(), Some(project.as_str()));
     assert_eq!(saved.recipe["mask_input"], selection);
+    assert_eq!(saved.recipe["area"]["context_padding"], 2048);
     assert_eq!(saved.recipe["area"]["target_long_side"], 256);
     assert!(saved.recipe.get("source_input").is_none());
     assert!(result.get("overlay").is_none());
@@ -346,6 +350,7 @@ async fn composite_input_drives_region_pixels_while_replay_preserves_the_parent(
     assert_eq!(saved.parent.as_ref().map(|record| record.work.as_str()), Some(parent.as_str()));
     assert_eq!(saved.recipe["source_input"], source_input);
     assert_eq!(saved.recipe["mask_input"], selection);
+    assert!(saved.recipe["area"].get("context_padding").is_none());
     assert!(saved.recipe["area"].get("target_long_side").is_none());
     let rendered = rgba(&state, id);
     assert_eq!(rendered.pixel(0, 0), composite.pixel(0, 0));
