@@ -53,7 +53,12 @@ No application version bump, installer, or release tag is involved in a catalogu
    archive checks in `scripts/` against the real candidate binaries, not just their filenames.
 2. On Windows run `./scripts/publish-components.ps1` with the owner's configured signer.
    It checks HEAD and both live sources, fetches changed assets, verifies sizes and hashes,
-   signs and checks the pair with the client. This runs verifier tests, not an app distribution build.
+   signs and checks the pair with the client. For a models-only update you can use
+   `-PinnedModelMetadata` instead of fetching all quantizations. This requires immutable
+   Hugging Face revisions and verifies the path, size and SHA-256 with both the LFS index
+   and the download endpoint. It rejects other sources and executable components. The
+   client still hashes each downloaded file before installation. This checks distribution
+   metadata, not generation quality on each variant. This runs verifier tests, not an app distribution build.
    The transaction fixtures use a separate test signer. Keep credentials out of the repository.
 3. Run `node --test scripts/*.test.mjs`, `./scripts/test-components-publish-transaction.ps1`
    and `cargo test --workspace --locked`. The source reproduction test expects the finalized

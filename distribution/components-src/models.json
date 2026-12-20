@@ -351,6 +351,42 @@
       "dest": "models/image/krea2-turbo-Q4_K_M.gguf"
     },
     {
+      "id": "image-lora-krea2-turbo-3step",
+      "name": "Krea 2 Turbo · 3-step Distill",
+      "role": "lora",
+      "url": "https://huggingface.co/lvladikov/Krea2-Turbo-Distill-3step-LoRA/resolve/885b61599dd1c152f293ad0bc52426a8a8ac4a42/krea2_turbo_3step_rank_64_lora_comfyui.safetensors",
+      "bytes": 438141072,
+      "sha256": "3631128d2155baea39820be5b3c8d3713b1a4396ccacc2d11272d3c50c57b0c9",
+      "dest": "models/lora/krea2_turbo_3step_rank_64_lora_comfyui.safetensors"
+    },
+    {
+      "id": "image-lora-krea2-turbo-4step",
+      "name": "Krea 2 Turbo · 4-step Distill",
+      "role": "lora",
+      "url": "https://huggingface.co/lvladikov/Krea2-Turbo-Distill-4step-LoRA/resolve/d4d6c8e9edb60587f9f6531b89995e668d5982dc/krea2_turbo_4step_rank_64_lora_comfyui.safetensors",
+      "bytes": 438141176,
+      "sha256": "27a3d1644fa1a8c137b8549591e50acc4746f8e9bc736fccff80e506a8ee8ac7",
+      "dest": "models/lora/krea2_turbo_4step_rank_64_lora_comfyui.safetensors"
+    },
+    {
+      "id": "image-lora-moss-sft-3step",
+      "name": "MOSS Image SFT · 3-step Draft v1.0",
+      "role": "lora",
+      "url": "https://huggingface.co/akhaliq/MOSS-Image-SFT-4-steps/resolve/2ded95c37a029360245926fe72e475e30039bbfb/moss_image_sft_3step_v1.0.safetensors",
+      "bytes": 1189176752,
+      "sha256": "cde8e7e8cadab93c7081cca1892bc73aaced8bdb583c7dfb9903d2f4e66aa4b2",
+      "dest": "models/lora/moss_image_sft_3step_v1.0.safetensors"
+    },
+    {
+      "id": "image-lora-moss-sft-4step",
+      "name": "MOSS Image SFT · 4-step Turbo v2.0",
+      "role": "lora",
+      "url": "https://huggingface.co/akhaliq/MOSS-Image-SFT-4-steps/resolve/2ded95c37a029360245926fe72e475e30039bbfb/moss_image_sft_4step_v2.0.safetensors",
+      "bytes": 1189176752,
+      "sha256": "154c7f1455c3bf9925945c2f1ea2e4f09d0d0c67256081384a094b2b585f913f",
+      "dest": "models/lora/moss_image_sft_4step_v2.0.safetensors"
+    },
+    {
       "id": "image-lora-krea2-identity-edit",
       "name": "Krea 2 identity edit",
       "role": "lora",
@@ -1275,6 +1311,76 @@
       "quant": "Q4_K_M"
     },
     {
+      "id": "image-qwen-image-21-turbo-q6_k_xl",
+      "name": "Qwen-Image 2.1 Turbo Q6_K_XL",
+      "role": "diffusion",
+      "quant": "Q6_K_XL",
+      "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/bd53e520a64472adaff780da0b2f2d7eb1605e30/qwen-image-2.1-turbo-Q6_K_XL.gguf",
+      "bytes": 6718506816,
+      "sha256": "809a2a16e48aff8cbc7ecb668570b15f5645c8244f68963c2e7926562b668ce2",
+      "dest": "models/image/qwen-image-2.1-turbo-Q6_K_XL.gguf"
+    },
+    {
+      "id": "image-qwen-image-21-q6_k_xl",
+      "name": "Qwen-Image 2.1 Q6_K_XL",
+      "role": "diffusion",
+      "quant": "Q6_K_XL",
+      "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-GGUF/resolve/2c31ccd392b367a6637841a143813320a02dff55/qwen-image-2.1-Q6_K_XL.gguf",
+      "bytes": 6718506720,
+      "sha256": "9410ad28f20018e7f2f300a06eed7e48db144286d02f0a6d4208d4dbd266691b",
+      "dest": "models/image/qwen-image-2.1-Q6_K_XL.gguf"
+    },
+    {
+      "id": "image-minimax-h3-image-q5_k_s",
+      "name": "MiniMax H3-Image Q5_K_S",
+      "role": "diffusion",
+      "quant": "Q5_K_S",
+      "url": "https://huggingface.co/unsloth/MiniMax-H3-Image-GGUF/resolve/0d25c7349e007529691bbc0f4426b579fce7de01/minimax_h3_image_pruned-Q5_K_S.gguf",
+      "bytes": 13934375648,
+      "sha256": "6602eb06a4c9a1dd10e7bdc6ceb749ef4ff7b1b08b1197c8a9ed44b4531c873d",
+      "dest": "models/image/minimax_h3_image_pruned-Q5_K_S.gguf"
+    },
+    {
+      "id": "image-minimax-h3-image-ud-q5_k_xl",
+      "name": "MiniMax H3-Image UD-Q5_K_XL",
+      "role": "diffusion",
+      "quant": "UD-Q5_K_XL",
+      "url": "https://huggingface.co/unsloth/MiniMax-H3-Image-GGUF/resolve/0d25c7349e007529691bbc0f4426b579fce7de01/minimax_h3_image_pruned-UD-Q5_K_XL.gguf",
+      "bytes": 15472470752,
+      "sha256": "a9aff4bf769394644968ce50f3b0405578049ee9ad3416ff1117a00c2a48a15f",
+      "dest": "models/image/minimax_h3_image_pruned-UD-Q5_K_XL.gguf"
+    },
+    {
+      "id": "image-ideogram46-dev-q5_k_m",
+      "name": "Ideogram 4.6 dev Q5_K_M",
+      "role": "diffusion",
+      "quant": "Q5_K_M",
+      "url": "https://huggingface.co/realrebelai/Ideogram-4.6-Dev_GGUFs/resolve/d66e7963a28403c6d09b0225277ef53202dcfa6d/ideogram-4.6-dev-Q5_K_M.gguf",
+      "bytes": 8972756704,
+      "sha256": "e6da1cc92f751cae34cb6588ef89276a622e6870fa7a65f45be13bc6687fd06f",
+      "dest": "models/image/ideogram-4.6-dev-Q5_K_M.gguf"
+    },
+    {
+      "id": "image-ideogram46-dev-q6_k",
+      "name": "Ideogram 4.6 dev Q6_K",
+      "role": "diffusion",
+      "quant": "Q6_K",
+      "url": "https://huggingface.co/realrebelai/Ideogram-4.6-Dev_GGUFs/resolve/d66e7963a28403c6d09b0225277ef53202dcfa6d/ideogram-4.6-dev-Q6_K.gguf",
+      "bytes": 9580017376,
+      "sha256": "c36a5ba5bdf2f02510b45abd7fc19c26fb6edea36fa0b1f0b502dad9819d8e5d",
+      "dest": "models/image/ideogram-4.6-dev-Q6_K.gguf"
+    },
+    {
+      "id": "image-ideogram46-dev-q8_0",
+      "name": "Ideogram 4.6 dev Q8_0",
+      "role": "diffusion",
+      "quant": "Q8_0",
+      "url": "https://huggingface.co/leejet/Ideogram-4.6-dev-GGUF/resolve/b04f25e3dbe125cfbcd83d4eeea372eef9ebd70b/ideogram_4.6-Q8_0.gguf",
+      "bytes": 10140666976,
+      "sha256": "84dd83b70bbec8537c59dfc98017f4137f75344d1d36ee6898023182319e6c24",
+      "dest": "models/image/ideogram_4.6-Q8_0.gguf"
+    },
+    {
       "id": "detector-mobileclip2-s2",
       "name": "MobileCLIP2-S2 vision",
       "role": "detector",
@@ -1609,6 +1715,12 @@
           }
         },
         {
+          "quant": "Q6_K_XL",
+          "files": {
+            "diffusion_model": "image-qwen-image-21-turbo-q6_k_xl"
+          }
+        },
+        {
           "quant": "Q8_0",
           "files": {
             "diffusion_model": "image-qwen-image-21-turbo-q8_0"
@@ -1644,7 +1756,7 @@
           "slot": "llm_vision",
           "role": "projector",
           "required": false,
-          "default": true,
+          "default": false,
           "files": [
             "image-projector-qwen3-vl-8b"
           ]
@@ -1823,6 +1935,12 @@
           }
         },
         {
+          "quant": "Q6_K_XL",
+          "files": {
+            "diffusion_model": "image-qwen-image-21-q6_k_xl"
+          }
+        },
+        {
           "quant": "Q8_0",
           "files": {
             "diffusion_model": "image-qwen-image-21-q8_0"
@@ -1858,7 +1976,7 @@
           "slot": "llm_vision",
           "role": "projector",
           "required": false,
-          "default": true,
+          "default": false,
           "files": [
             "image-projector-qwen3-vl-8b"
           ]
@@ -2076,7 +2194,7 @@
       "extras": [
         {
           "file": "image-projector-qwen3-vl-4b",
-          "default": true
+          "default": false
         }
       ]
     },
@@ -2318,9 +2436,21 @@
           }
         },
         {
+          "quant": "Q5_K_S",
+          "files": {
+            "diffusion_model": "image-minimax-h3-image-q5_k_s"
+          }
+        },
+        {
           "quant": "Q5_K_M",
           "files": {
             "diffusion_model": "image-minimax-h3-image-q5_k_m"
+          }
+        },
+        {
+          "quant": "UD-Q5_K_XL",
+          "files": {
+            "diffusion_model": "image-minimax-h3-image-ud-q5_k_xl"
           }
         },
         {
@@ -2684,7 +2814,7 @@
           "slot": "llm_vision",
           "role": "projector",
           "required": false,
-          "default": true,
+          "default": false,
           "files": [
             "image-projector-qwen3-vl-4b"
           ]
@@ -2860,11 +2990,19 @@
       "extras": [
         {
           "file": "image-projector-qwen3-vl-4b",
-          "default": true
+          "default": false
         },
         {
           "file": "image-lora-krea2-identity-edit",
-          "default": true
+          "default": false
+        },
+        {
+          "file": "image-lora-krea2-turbo-3step",
+          "default": false
+        },
+        {
+          "file": "image-lora-krea2-turbo-4step",
+          "default": false
         }
       ]
     },
@@ -3008,7 +3146,7 @@
           "slot": "llm_vision",
           "role": "projector",
           "required": false,
-          "default": true,
+          "default": false,
           "files": [
             "image-projector-qwen3-vl-8b-ablit",
             "image-projector-qwen3-vl-8b"
@@ -3232,6 +3370,14 @@
         },
         {
           "file": "image-lora-moss-edit-hq",
+          "default": false
+        },
+        {
+          "file": "image-lora-moss-sft-3step",
+          "default": false
+        },
+        {
+          "file": "image-lora-moss-sft-4step",
           "default": false
         }
       ],
@@ -3672,7 +3818,7 @@
           "slot": "llm_vision",
           "role": "projector",
           "required": false,
-          "default": true,
+          "default": false,
           "files": [
             "image-projector-qwen3-vl-4b"
           ]
@@ -4522,6 +4668,24 @@
           "quant": "Q4_K_M",
           "files": {
             "diffusion_model": "image-ideogram46-dev-q4_k_m"
+          }
+        },
+        {
+          "quant": "Q5_K_M",
+          "files": {
+            "diffusion_model": "image-ideogram46-dev-q5_k_m"
+          }
+        },
+        {
+          "quant": "Q6_K",
+          "files": {
+            "diffusion_model": "image-ideogram46-dev-q6_k"
+          }
+        },
+        {
+          "quant": "Q8_0",
+          "files": {
+            "diffusion_model": "image-ideogram46-dev-q8_0"
           }
         }
       ],

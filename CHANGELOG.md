@@ -5,7 +5,12 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ## Unreleased
 
+## 2026-12-20 — 0.0.2
+
 ### Changed
+
+- **Seven optional quants and four speed adapters.** The catalogue adds seven optional GGUF choices across Ideogram 4.6, Qwen Image 2.1 / Turbo and MiniMax H3, plus three- and four-step LoRAs for Krea 2 Turbo and MOSS Image SFT. Automatic model selection is unchanged.
+- **Resume from the latest picture.** A fresh window shows the newest available picture. Opening an inpainted result no longer prompts you to reload models. Restore the last mask without running a new job.
 
 - **Random prompts.** Edit `prompts/examples.txt` in the studio data folder, one UTF-8 prompt per line. Rolls read the latest file, without restarting the studio.
 - **Spot removal.** MI-GAN restores the brushed area on a new layer, indicates the first load and keeps pixels outside the brush intact. Undo restores the original stack.

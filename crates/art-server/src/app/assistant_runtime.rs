@@ -676,7 +676,7 @@ impl AssistantRuntime {
             let mut done_before = 0u64;
             let result = (|| -> Result<(), String> {
                 let client = reqwest::blocking::Client::builder()
-                    .user_agent("art-studio/0.0.1")
+                    .user_agent(concat!("art-studio/", env!("CARGO_PKG_VERSION")))
                     .timeout(std::time::Duration::from_secs(3600))
                     .build()
                     .map_err(|e| e.to_string())?;

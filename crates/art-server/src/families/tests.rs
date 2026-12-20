@@ -146,13 +146,8 @@ fn selection_evidence_rejects_unknown_variants_and_unpinned_sources() {
 }
 
 #[test]
-fn draft_quantizations_are_explicit_options_not_new_automatic_downloads() {
-    let source: serde_json::Value = serde_json::from_str(include_str!("../../../../distribution/components-next/models.json")).unwrap();
-    let mut combined = serde_json::to_value(shipped()).unwrap();
-    for key in ["files", "families", "sets"] {
-        combined[key] = source[key].clone();
-    }
-    let draft = doc::parse(&combined.to_string()).unwrap();
+fn additional_quantizations_are_explicit_options_not_new_automatic_downloads() {
+    let doc = doc();
     let empty = Lengths::default();
     for (id, quant, bytes) in [
         ("ideogram4-6", "Q5_K_M", 8_972_756_704u64),
@@ -163,9 +158,9 @@ fn draft_quantizations_are_explicit_options_not_new_automatic_downloads() {
         ("minimax-h3-image", "Q5_K_S", 13_934_375_648),
         ("minimax-h3-image", "UD-Q5_K_XL", 15_472_470_752),
     ] {
-        let family = draft.family(id).unwrap();
-        let choice = sets::pick(&draft, family, 24 * GIB, &empty, Some(quant)).unwrap();
-        let files = files_of(&draft, family, &choice.chosen, &empty);
+        let family = doc.family(id).unwrap();
+        let choice = sets::pick(doc, family, 24 * GIB, &empty, Some(quant)).unwrap();
+        let files = files_of(doc, family, &choice.chosen, &empty);
         let weights = files.iter().find(|file| file.role == PartRole::Diffusion).unwrap();
         assert_eq!(weights.quant.as_deref(), Some(quant));
         assert_eq!(weights.bytes, bytes);
@@ -176,15 +171,15 @@ fn draft_quantizations_are_explicit_options_not_new_automatic_downloads() {
         let mut baseline = family.clone();
         baseline.variants.retain(|variant| variant.quant != quant);
         for gb in [0, 8, 12, 16, 24, 48] {
-            let before = sets::pick(&draft, &baseline, gb * GIB, &empty, None).unwrap();
-            let after = sets::pick(&draft, family, gb * GIB, &empty, None).unwrap();
+            let before = sets::pick(doc, &baseline, gb * GIB, &empty, None).unwrap();
+            let after = sets::pick(doc, family, gb * GIB, &empty, None).unwrap();
             assert_eq!(before.chosen.variant.quant, after.chosen.variant.quant, "{id}: {gb} GB");
         }
-        let only = Lengths::with(&draft, &[&weights.id]);
-        assert_eq!(sets::pick(&draft, family, 24 * GIB, &only, None).unwrap().chosen.variant.quant, quant);
-        let both = Lengths::with(&draft, &[&weights.id, &family.variants[0].files["diffusion_model"]]);
-        assert_ne!(sets::pick(&draft, family, 24 * GIB, &both, None).unwrap().chosen.variant.quant, quant);
-        assert_eq!(sets::in_use(&draft, family, 24 * GIB, &both, Some(quant)).unwrap().chosen.variant.quant, quant);
+        let only = Lengths::with(doc, &[&weights.id]);
+        assert_eq!(sets::pick(doc, family, 24 * GIB, &only, None).unwrap().chosen.variant.quant, quant);
+        let both = Lengths::with(doc, &[&weights.id, &family.variants[0].files["diffusion_model"]]);
+        assert_ne!(sets::pick(doc, family, 24 * GIB, &both, None).unwrap().chosen.variant.quant, quant);
+        assert_eq!(sets::in_use(doc, family, 24 * GIB, &both, Some(quant)).unwrap().chosen.variant.quant, quant);
     }
 }
 

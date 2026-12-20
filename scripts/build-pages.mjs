@@ -6,7 +6,9 @@ import { BACKEND_BENCH, MODEL_BENCH } from '../docs/site/models.mjs';
 import { STUDIO } from '../docs/site/studio.mjs';
 import { recentWork, recentLabel } from '../docs/site/recent.mjs';
 
-const VERSION = JSON.parse(readFileSync(new URL('../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8')).version;
+const BUILD_VERSION = JSON.parse(readFileSync(new URL('../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8')).version;
+// A preview tag must not change the fallback URLs under releases/latest.
+const VERSION = STUDIO.stable ?? BUILD_VERSION;
 const PACKAGES = [
   { id: 'windows', file: `Art.Studio_${VERSION}_x64-setup.exe`, ends: '-setup.exe' },
   { id: 'portable', file: `Art-Studio-${VERSION}-portable-windows-x64.zip`, ends: '-portable-windows-x64.zip' },
@@ -82,9 +84,11 @@ function page(lang) {
   ).join('\n');
 
   const download = `<a class="btn primary" href="${REPO}/releases/latest">${escape(s.ctaDownload)}<small data-release>v${VERSION}</small></a>`;
+  const preview = VERSION === BUILD_VERSION ? '' :
+    ` · <a href="${REPO}/releases/tag/v${BUILD_VERSION}">${escape(STUDIO.previewLabel[lang])} v${BUILD_VERSION}</a>`;
   const platforms = `<p class="platforms">${PACKAGES.map(
     ({ id, file: name }) => `<a href="${REPO}/releases/latest/download/${name}" data-package="${id}">${escape(s.platforms[id])}</a>`,
-  ).join(' · ')}</p>`;
+  ).join(' · ')}${preview}</p>`;
 
   const tiles = STUDIO.bento
     .map(({ feature, shot: name }) => {

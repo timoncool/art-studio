@@ -13,7 +13,7 @@
 [![Estrellas](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
 [![Último commit](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
 [![CI](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![Estado](https://img.shields.io/badge/status-beta_0.0.1-3b82f6?style=flat-square)](#estado)
+[![Estado](https://img.shields.io/badge/status-beta_0.0.2-3b82f6?style=flat-square)](#estado)
 
 **[Sitio web](https://timoncool.github.io/art-studio/es.html)** · **[Descargar](https://github.com/timoncool/art-studio/releases/latest)**
 
@@ -21,6 +21,8 @@
 
 </div>
 
+> **[Versión de prueba 0.0.2](https://github.com/timoncool/art-studio/releases/tag/v0.0.2)** · [7 GGUF + 4 LoRA](https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md)
+>
 > **Beta pública (0.0.1).** Descarga los instaladores para Windows, Linux y macOS en la página de [Releases](https://github.com/timoncool/art-studio/releases/latest). El motor y el catálogo de modelos se actualizan de forma independiente a la aplicación.
 
 ## Qué es

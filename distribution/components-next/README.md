@@ -1,5 +1,5 @@
-# Next catalogue — unsigned candidate
+# Next catalogue
 
-This is the next models table, **not** an installed catalogue. It includes seven additional GGUF choices and four optional speed adapters; the existing projection files are optional outside vision tasks. Do not point the app or the updater at this directory.
+The 0.0.2 candidate was promoted to `../components-src/models.json` for catalogue 10. The checked-in candidate is a snapshot, not a second distribution channel. The app reads only the signed pair under `docs/components/1/`.
 
-To validate the candidate, stage this models.json with the current components-src/engines.json in a temporary source directory and call buildCatalogue(output, { sourceDirectory }) from scripts/build-components-catalogue.mjs. The Rust draft_quantizations test also loads this candidate with the released engine definitions. Verify all missing files with the publication workflow, then promote the table and its signed result together. Keep the released components-src/ table reproducible independently.
+For the next iteration, start from the latest source table, test the candidate against the current engine definitions with `buildCatalogue` in a temporary directory, then follow the [publication steps](../components-src/README.md). Do not edit the signed files by hand.

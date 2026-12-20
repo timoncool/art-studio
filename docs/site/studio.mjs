@@ -3,7 +3,9 @@ export const STUDIO = {
   name: 'Art Studio',
   repo: 'https://github.com/timoncool/art-studio',
   site: 'https://timoncool.github.io/art-studio/',
-  updated: '2026-12-06',
+  updated: '2026-12-20',
+  stable: '0.0.1',
+  previewLabel: {"ru": "Тестовая версия", "en": "Preview", "es": "Versión de prueba", "pt": "Versão de teste", "zh": "预览版", "fr": "Version de test"},
   hero: '01-create',
   bento: [
     { feature: 0, shot: '02-home' },

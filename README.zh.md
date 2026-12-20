@@ -13,7 +13,7 @@
 [![星标](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
 [![最近提交](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
 [![持续集成](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![测试版](https://img.shields.io/badge/status-beta_0.0.1-3b82f6?style=flat-square)](#开发状态)
+[![测试版](https://img.shields.io/badge/status-beta_0.0.2-3b82f6?style=flat-square)](#开发状态)
 
 **[官网](https://timoncool.github.io/art-studio/zh.html)** · **[下载](https://github.com/timoncool/art-studio/releases/latest)**
 
@@ -21,6 +21,8 @@
 
 </div>
 
+> **[预览版 0.0.2](https://github.com/timoncool/art-studio/releases/tag/v0.0.2)** · [7 GGUF + 4 LoRA](https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md)
+>
 > **公开测试版（0.0.1）。** 请在 [Releases](https://github.com/timoncool/art-studio/releases/latest) 页面下载 Windows、Linux 和 macOS 安装包。引擎和模型目录可独立于应用程序更新。
 
 ## 项目简介

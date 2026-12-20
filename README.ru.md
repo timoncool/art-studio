@@ -13,10 +13,12 @@
 [![Звёзды](https://img.shields.io/github/stars/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/stargazers)
 [![Последний коммит](https://img.shields.io/github/last-commit/timoncool/art-studio?style=flat-square)](https://github.com/timoncool/art-studio/commits/main)
 [![CI](https://img.shields.io/github/actions/workflow/status/timoncool/art-studio/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/timoncool/art-studio/actions/workflows/ci.yml)
-[![Бета](https://img.shields.io/badge/status-beta_0.0.1-3b82f6?style=flat-square)](#состояние-проекта)
+[![Бета](https://img.shields.io/badge/status-beta_0.0.2-3b82f6?style=flat-square)](#состояние-проекта)
 
 </div>
 
+> **[Тестовая версия 0.0.2](https://github.com/timoncool/art-studio/releases/tag/v0.0.2)** · [7 GGUF + 4 LoRA](https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md)
+>
 > **Открытая бета (0.0.1).** Установщики для Windows, Linux и macOS — на странице [Releases](https://github.com/timoncool/art-studio/releases/latest). Сборки движка и каталог моделей обновляются независимо от самого приложения.
 
 **[Сайт](https://timoncool.github.io/art-studio/ru.html)** · **[Скачать](https://github.com/timoncool/art-studio/releases/latest)**
