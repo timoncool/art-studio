@@ -350,6 +350,7 @@ families-state-needs-program-update = S'installe, mais ne se lancera pas encore 
 families-state-needs-engine-update = S'installe, mais ne se lancera pas encore : { $family } demande une version plus récente du moteur d'images. Mettez le moteur à jour dans Réglages → Moteurs.
 families-state-no-set = S'installe, mais ne se lancera pas : le programme n'a pas d'ensemble de modèles pour { $family }.
 families-state-lora-not-enabled = S'installe, mais ne se lancera pas encore : le moteur de cette version n'applique pas de LoRA à { $family }.
+families-state-check-on-load = Sélectionnez une base installée. Le moteur vérifie la compatibilité au chargement du fichier.
 families-state-own-files-not-used = S'installe, mais ne se lancera pas : le programme n'utilise pas encore les fichiers de ce type ajoutés à la main.
 families-state-multipart-gguf = Non pris en charge : le modèle est découpé en plusieurs parties GGUF. Prenez le même modèle en un seul fichier.
 families-state-format = Non pris en charge : { $file } n'est pas un fichier GGUF ou safetensors.

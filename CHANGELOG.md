@@ -5,6 +5,11 @@ per version with `### Added`, `### Changed`, `### Fixed`, each item starting wit
 
 ## Unreleased
 
+### Changed
+
+- **Community models.** The signed catalogue now delivers featured fine-tunes and previews without an app update. Use the installed base automatically or choose a different one in My models when the author specifies it. The engine checks compatibility at load time instead of requiring identical tensor names and shapes.
+- **Readable descriptions.** Model pages, installed files, LoRA details and assistant replies now display Markdown headings, emphasis, lists, links and tables.
+
 ## 2026-12-20 — 1.0.0
 
 ### Changed

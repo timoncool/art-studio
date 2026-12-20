@@ -113,8 +113,8 @@ svg.tone-bad { color: var(--color-bad); }
 .md-cols { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 24px; padding: 24px; align-items: start; }
 .md-left, .md-right { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .md-block { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.md-desc { margin: 0; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.md-desc.clamp { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
+.md-desc { margin: 0; font-size: 13.5px; line-height: 1.55; }
+.md-desc.clamp { max-height: 12.4em; overflow: hidden; }
 .md-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
 .md-example { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .md-example-pic { position: relative; display: block; aspect-ratio: 2 / 3; padding: 0; border-radius: 10px; overflow: hidden; background: var(--color-surface-2); cursor: zoom-in; outline: 2px solid transparent; outline-offset: 2px; transition: outline-color var(--base); }

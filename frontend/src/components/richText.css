@@ -1,0 +1,14 @@
+.rich-text { min-width: 0; overflow-wrap: anywhere; white-space: normal; user-select: text; }
+.rich-text :where(p, li) { white-space: pre-line; }
+.rich-text :where(p:empty, a:empty) { display: none; }
+.rich-text > * + * { margin-top: .6em; }
+.rich-text :is(h1,h2,h3,h4,h5,h6) { font-size: 1.06em; font-weight: 650; line-height: 1.35; }
+.rich-text :is(h1,h2) { font-size: 1.15em; }
+.rich-text :is(ul,ol) { padding-inline-start: 1.5em; list-style: revert; }
+.rich-text a { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; }
+.rich-text blockquote { padding-inline-start: .75em; border-inline-start: 2px solid var(--color-border); }
+.rich-text pre, .rich-table { max-width: 100%; overflow-x: auto; }
+.rich-text pre, .rich-text code { background: var(--color-surface-2); border-radius: 4px; }
+.rich-text pre { padding: .65em; white-space: pre; }
+.rich-text :is(th,td) { padding: .3em .55em; border: 1px solid var(--color-border); }
+.rich-text hr { border-color: var(--color-border); }

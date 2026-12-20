@@ -4,6 +4,7 @@ import { Check, LayoutGrid, List, Power, Search, Star, X } from "lucide-react";
 import { art, type Asset } from "../../../../lib/art";
 import { fmtBytes } from "../../../../lib/format";
 import { useStore } from "../../../../store";
+import RichText from "../../../RichText";
 import Cover from "../../../models/Cover";
 import { blurRadius } from "../../../models/modelsLogic";
 import { useModels } from "../../../models/modelsStore";
@@ -39,7 +40,7 @@ function Detail({ pick, modelName, apply }: { pick: Pick; modelName: string; app
       <b className="lr-detail-name">{asset.name}</b>
       <small className="lr-muted">{asset.base ? t("lora.for", { base: asset.base }) : t("lora.baseUnknown")} · {t("lora.size", { size: fmtBytes(asset.bytes) })}</small>
       {fit !== "ok" && <p className={`lr-reason${stops(fit) ? " bad" : ""}`}><Reason fit={fit} asset={asset} model={modelName} /></p>}
-      {asset.description && <p className="lr-text">{asset.description}</p>}
+      {asset.description && <RichText className="lr-text" text={asset.description} />}
       {words.length > 0 && (
         <div className="lr-chips" aria-label={t("lora.triggers")}>
           {words.map((word) => <span key={word} className="md-chip">{word}</span>)}

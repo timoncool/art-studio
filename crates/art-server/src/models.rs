@@ -540,7 +540,6 @@ fn all(engines: &Engines, offer_part_downloads: bool) -> Vec<(Card, Resolved)> {
 /// An unrecognised download remains visible in Assets, never as its base.
 pub(crate) fn include_checkpoints(root: &Path, rows: &mut Vec<(Card, Resolved)>, only: Option<&str>) {
     use crate::assets::checkpoints;
-    let mut signatures = HashMap::new();
     for entry in checkpoints::installed(root) {
         if only.is_some_and(|id| id != entry.id) || rows.iter().any(|(card, _)| card.id == entry.id) {
             continue;
@@ -548,10 +547,9 @@ pub(crate) fn include_checkpoints(root: &Path, rows: &mut Vec<(Card, Resolved)>,
         let Some((base, route)) = rows.iter().find(|(card, _)| card.id == entry.family
             && card.engine == art_engine_sdcpp::ENGINE_ID && card.place == Place::Local && card.unavailable.is_none()) else { continue };
         let mut diffusion = route.model.set.parts.iter().filter(|part| part.role == Role::Diffusion);
-        let Some(original) = diffusion.next() else { continue };
-        if diffusion.next().is_some() { continue; }
-        let Some(expected) = *signatures.entry(original.path.clone()).or_insert_with(|| checkpoints::signature(&original.path)) else { continue };
-        if checkpoints::signature(&entry.path) != Some(expected) { continue; }
+        if diffusion.next().is_none() || diffusion.next().is_some() || checkpoints::readable(&entry.path).is_none() {
+            continue;
+        }
         let mut card = base.clone();
         card.id = entry.id;
         card.name = entry.name;
@@ -574,7 +572,7 @@ pub(crate) fn checkpoint_fixture(root: &Path) -> Vec<(Card, Resolved)> {
     let (mut card, mut route) = all(&Engines::bare(), false).into_iter().find(|(card, _)| card.id == "krea2-turbo").unwrap();
     card.unavailable = None;
     let base = root.join("example.safetensors");
-    std::fs::write(&base, crate::assets::tests::tiny_safetensors(serde_json::json!({}))).unwrap();
+    // The original file need not have the same layout or even be read here.
     route.model.set.parts = vec![
         ModelPart { role: Role::Diffusion, slot: "diffusion".into(), path: base },
         ModelPart { role: Role::Vae, slot: "vae".into(), path: root.join("vae.safetensors") },

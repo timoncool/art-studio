@@ -341,6 +341,7 @@ families-state-needs-program-update = 可以安装，但暂时无法运行：{ $
 families-state-needs-engine-update = 可以安装，但暂时无法运行：{ $family } 需要更新的图片引擎版本。请在“设置 → 引擎”中更新引擎。
 families-state-no-set = 可以安装，但无法运行：程序中没有 { $family } 的模型组合。
 families-state-lora-not-enabled = 可以安装，但暂时无法运行：此版本的引擎不会把 LoRA 应用到 { $family }。
+families-state-check-on-load = 选择已安装的基础模型。引擎会在加载文件时检查兼容性。
 families-state-own-files-not-used = 可以安装，但无法运行：程序暂不使用手动添加的这类文件。
 families-state-multipart-gguf = 不支持：模型被切成多个 GGUF 分卷。请获取单个文件的同一模型。
 families-state-format = 不支持：{ $file } 不是 GGUF 或 safetensors 文件。

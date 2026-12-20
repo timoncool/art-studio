@@ -1,3 +1,4 @@
+import RichText from "./RichText";
 import AccessoryDownloads from "./models/AccessoryDownloads";
 import PromptVoice from "./voice/PromptVoice";
 import { useEffect, useRef, useState } from "react";
@@ -415,7 +416,7 @@ export default function AssistantPanel({ onClose }: { onClose: () => void }) {
         ) : (
           <div key={entry.id} className="space-y-1.5">
             {entry.tools.length > 0 && <ul className="space-y-1">{entry.tools.map((tool) => <ToolChip key={tool.id} tool={tool} />)}</ul>}
-            {entry.text && <p className="text-[12px] leading-relaxed whitespace-pre-wrap break-words">{entry.text}</p>}
+            {entry.text && <RichText className="text-[12px] leading-relaxed" text={entry.text} />}
             {!entry.text && !entry.error && busy && entry === entries[entries.length - 1] && entry.tools.every((tool) => tool.state !== "running") && (
               <Loader2 size={14} className="animate-spin text-[var(--color-accent)]" />
             )}

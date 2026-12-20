@@ -129,9 +129,15 @@ fn pick<'a>(sel: &'a Value, key: &str) -> Option<&'a str> {
 /// The slots `POST /engine/select {key, value}` may set, the quantization chosen per model (`quant.<family>`)
 /// among them. The proxy changes only through its own form, where the password goes to the secret store and the
 /// route is rebuilt at once.
+fn checkpoint_key(key: &str) -> bool {
+    key.strip_prefix(crate::assets::checkpoints::PREFIX)
+        .is_some_and(|sha| sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 pub fn is_selection_key(key: &str) -> bool {
     matches!(key, "local_backend" | "gpu_index" | "run_mode" | "huggingface_mirror" | "cloud_daily_limit_usd" | "stall_seconds" | "offline" | "families_url" | "download_limit_kbps" | "storage_format" | "image_metrics" | "save_preview_gif" | "preview_mode" | "preview_interval" | "preview_source")
         || super::rules::is_key(key)
+        || checkpoint_key(key)
         || quant_family(key).is_some()
         || part_target(crate::families::doc(), key).is_some()
 }
@@ -151,6 +157,8 @@ pub fn stall_limit(mroot: &Path) -> std::time::Duration {
 /// Whether `value` is one the slot takes.
 pub fn is_selection_value(key: &str, value: &str) -> bool {
     match key {
+        _ if checkpoint_key(key) => value == "auto" || crate::families::doc().family(value)
+            .is_some_and(|family| family.engine == art_engine_sdcpp::ENGINE_ID),
         "local_backend" => matches!(value, "auto" | "gpu" | "vulkan" | "cpu"),
         "gpu_index" => value == "auto" || value.parse::<u32>().is_ok_and(|i| i < 64),
         "run_mode" => matches!(value, "local" | "cloud" | "mixed"),

@@ -2,6 +2,7 @@
 //! to the base name claimed by a site. No user-supplied paths in recipes.
 use std::{collections::BTreeMap, fs::File, io::{BufReader, Read}, path::{Path, PathBuf}};
 use art_engine_api::{EngineError, ModelSet, Role};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 use super::{scan::Index, sidecar, Kind};
 
@@ -17,6 +18,7 @@ pub(crate) struct Installed {
 
 pub(crate) fn installed(root: &Path) -> Vec<Installed> {
     let Ok(canonical) = root.canonicalize() else { return vec![] };
+    let selection = crate::engines::selection::load_selection(&crate::app::models_root(root));
     Index::known_checkpoints(root).into_iter().filter_map(|(path, known)| {
         let relative = path.strip_prefix(root).ok()?;
         if relative.components().count() != 4 || !path.symlink_metadata().ok()?.is_file()
@@ -25,13 +27,13 @@ pub(crate) fn installed(root: &Path) -> Vec<Installed> {
             return None;
         }
         let record = sidecar::read(&path).ok()??;
-        let family = record.family?;
+        let folder = record.family.as_deref().unwrap_or(super::layout::NO_FAMILY);
         if record.kind != Kind::Checkpoint || !record.verified || record.bytes != known.bytes
             || known.header_error.is_some() || known.sha256.len() != 64
             || !known.sha256.bytes().all(|b| b.is_ascii_hexdigit())
             || !record.sha256.eq_ignore_ascii_case(&known.sha256)
             || !matches!(record.origin?.source.as_str(), "hf" | "civitai")
-            || path.parent()? != root.join("models/checkpoint").join(&family) {
+            || path.parent()? != root.join("models/checkpoint").join(folder) {
             return None;
         }
         let name = path.file_stem()?.to_str()?.to_owned();
@@ -45,6 +47,9 @@ pub(crate) fn installed(root: &Path) -> Vec<Installed> {
             _ => return None,
         };
         let id = format!("{PREFIX}{}", known.sha256.to_lowercase());
+        // A manual choice changes only the recipe, never the verified file path.
+        let family = selection.get(&id).and_then(|value| value.as_str())
+            .filter(|value| *value != "auto").or(record.family.as_deref())?.to_owned();
         Some(Installed { family, path, id, name, format })
     }).collect()
 }
@@ -129,7 +134,8 @@ fn gguf(path: &Path) -> Option<Layout> {
     (end.checked_add(last)? < bytes).then_some(names)
 }
 
-pub(crate) fn signature(path: &Path) -> Option<[u8; 32]> {
+// Check the container, not the engine's tensor naming, fusion or optional layers.
+pub(crate) fn readable(path: &Path) -> Option<()> {
     let tensors = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "gguf" => gguf(path)?,
         "safetensors" | "sft" => {
@@ -143,15 +149,7 @@ pub(crate) fn signature(path: &Path) -> Option<[u8; 32]> {
         }
         _ => return None,
     };
-    if tensors.is_empty() { return None; }
-    let mut hash = Sha256::new();
-    for (name, shape) in tensors {
-        hash.update((name.len() as u64).to_le_bytes());
-        hash.update(name.as_bytes());
-        hash.update((shape.len() as u64).to_le_bytes());
-        for d in shape { hash.update(d.to_le_bytes()); }
-    }
-    Some(hash.finalize().into())
+    (!tensors.is_empty() && tensors.values().flatten().all(|d| *d > 0)).then_some(())
 }
 
 #[cfg(test)]
@@ -184,7 +182,7 @@ mod tests {
         let found = installed(root.path());
         assert_eq!(found.len(), 2);
         assert_ne!(found[0].id, found[1].id);
-        assert_eq!(signature(&found[0].path), signature(&found[1].path));
+        assert!(found.iter().all(|entry| readable(&entry.path).is_some()));
         let mut routes = crate::models::checkpoint_fixture(root.path());
         crate::models::include_checkpoints(root.path(), &mut routes, None);
         assert_eq!(routes.len(), 3);
@@ -199,13 +197,19 @@ mod tests {
             parts: vec![art_engine_api::ModelPart { slot:"diffusion".into(), path:found[0].path.clone(), role:Role::Diffusion }],
         };
         verify(root.path(), &set).unwrap();
+        let settings = crate::app::models_root(root.path());
+        crate::engines::selection::set_selection(&settings, &found[0].id, "krea2-raw").unwrap();
+        assert!(verify(root.path(), &set).is_err());
+        assert_eq!(installed(root.path()).iter().find(|e| e.id == found[0].id).unwrap().family, "krea2-raw");
+        crate::engines::selection::set_selection(&settings, &found[0].id, "auto").unwrap();
+        verify(root.path(), &set).unwrap();
         std::fs::write(&found[0].path, b"replaced").unwrap();
         assert!(verify(root.path(), &set).is_err());
         assert_eq!(installed(root.path()).len(), 1);
     }
 
     #[test]
-    fn gguf_header_matches_tensor_layout_not_filename_or_quant() {
+    fn different_tensor_shapes_are_left_to_engine_but_truncated_headers_are_rejected() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("example-Q8_0.gguf");
         let safe = root.path().join("example.safetensors");
@@ -222,12 +226,12 @@ mod tests {
         bytes.extend(0u64.to_le_bytes());
         bytes.resize(68, 0);
         std::fs::write(&path, &bytes).unwrap();
-        assert!(signature(&safe).is_some());
-        assert_eq!(signature(&path), signature(&safe));
+        assert!(readable(&safe).is_some());
+        assert_eq!(readable(&path), readable(&safe));
         bytes[37] = 4;
         std::fs::write(&path, &bytes).unwrap();
-        assert_ne!(signature(&path), signature(&safe));
+        assert!(readable(&path).is_some());
         std::fs::write(&path, &bytes[..35]).unwrap();
-        assert!(signature(&path).is_none());
+        assert!(readable(&path).is_none());
     }
 }

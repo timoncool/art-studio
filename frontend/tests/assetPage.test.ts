@@ -41,7 +41,10 @@ it("selects the installed checkpoint by digest, never just a similar base or an 
   expect(host.textContent).toContain(fr.models.checkpointOffline);
   const action = () => host.querySelector<HTMLButtonElement>(".md-left .md-btn");
   expect(action()).toBeNull();
-  await act(() => { useCreate.setState({ models: [base, card] }); });
+  await act(() => { useCreate.setState({ models: [{ ...base, engine: "sdcpp" }, card] }); });
+  const selector = host.querySelector("select[aria-describedby=checkpoint-warning]");
+  expect(selector).not.toBeNull();
+  expect(host.querySelector("#checkpoint-warning")?.textContent).toContain(fr.models.checkpointWarning);
   await act(() => action()!.click());
   expect(selected).toBe(card.id);
   expect(useStore.getState().section).toBe("create");

@@ -4095,6 +4095,10 @@
       "target": "Local: {{model}} · {{width}} × {{height}}",
       "noLoras": "Without the example’s LoRAs"
     },
+    "checkpointFamily": "Base model",
+    "checkpointAuto": "Auto",
+    "checkpointWarning": "Only change the base if you know which model the file was made for. The wrong base may fail to load, freeze the app or produce poor results.",
+    "checkpointCheck": "Select an installed base. The engine checks compatibility when loading the file.",
     "checkpointOffline": "Saved, but not available for generation. Select local mode, install the base model and use a verified compatible GGUF or SafeTensors file.",
     "toCreate": "To the generator",
     "needs": "Needs: {{list}}",

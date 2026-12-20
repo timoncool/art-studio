@@ -353,6 +353,7 @@ families-state-needs-program-update = Ставится, но пока не за�
 families-state-needs-engine-update = Ставится, но пока не запустится: { $family } нужна более новая сборка движка картинок. Обновите движок в «Настройки → Движки».
 families-state-no-set = Ставится, но не запустится: в программе нет набора для { $family }.
 families-state-lora-not-enabled = Ставится, но пока не запустится: движок этой сборки не применяет LoRA к { $family }.
+families-state-check-on-load = Для запуска выберите установленную базу. Совместимость проверит движок при загрузке файла.
 families-state-own-files-not-used = Ставится, но не запустится: файлы этого вида, добавленные вручную, программа пока не использует.
 families-state-multipart-gguf = Не поддерживается: модель разрезана на несколько частей GGUF. Возьмите ту же модель одним файлом.
 families-state-format = Не поддерживается: { $file } — не файл GGUF или safetensors.

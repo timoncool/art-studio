@@ -1,3 +1,4 @@
+import RichText from "../RichText";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { BadgeDollarSign, Bell, BellOff, Eye, EyeOff, Star, StarOff, ChevronLeft, ChevronRight, CircleSlash, Download, ExternalLink, FolderOpen, GitFork, KeyRound, Loader2, RotateCw, Sparkles, UserCheck, UserMinus, X } from "lucide-react";
@@ -21,7 +22,7 @@ import Failure from "./Failure";
 import InstallSheet from "./InstallSheet";
 import LoraSheet from "./LoraSheet";
 import { AccessMark } from "./ModelTile";
-import { authorKey, baseWord, blurRadius, dateWord, earlierOf, exampleLoras, exampleRecipe, fileJobId, fileVerdict, ignoredModel, ignoredOf, ignoredVersion, modelSiteUrl, picksSum, plainText, shownJob, versionMarks, type Family } from "./modelsLogic";
+import { authorKey, baseWord, blurRadius, dateWord, earlierOf, exampleLoras, exampleRecipe, fileJobId, fileVerdict, ignoredModel, ignoredOf, ignoredVersion, modelSiteUrl, picksSum, shownJob, versionMarks, type Family } from "./modelsLogic";
 import { MINE, useModels } from "./modelsStore";
 import { fileKey, ofPage, usePicks } from "./picksStore";
 import { addToPrompt, cancelExampleDownload, sendToCreate } from "./toCreate";
@@ -82,7 +83,7 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
   const setInstalling = (file: FileRef | null) => useModels.getState().setInstalling(file ? file.name : null);
   const [lorasOf, setLorasOf] = useState<Example | null>(null);
   const source = sources.find((one) => one.id === entry.source);
-  const description = useMemo(() => (entry.description ? plainText(entry.description) : ""), [entry.description]);
+  const description = entry.description?.trim() ?? "";
   // Body is keyed by the open entry/version. Never persist this temporary
   // choice or carry it to a different preview after a catalogue refresh.
   const [revealed, setRevealed] = useState<Set<Example>>(() => new Set());
@@ -147,7 +148,7 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
         {description && (
           <section className="md-block">
             <span className="md-kick">{t("models.page.description")}</span>
-            <p className={`md-desc${whole || !isLong(description) ? "" : " clamp"}`}>{description}</p>
+            <RichText className={whole || !isLong(description) ? "md-desc" : "md-desc clamp"} text={description} />
             {isLong(description) && <button type="button" className="md-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? t("models.page.less") : t("models.page.more")}</button>}
           </section>
         )}
@@ -200,6 +201,7 @@ function Body({ entry, version, install, families }: { entry: Entry; version: Ve
       <div className="md-right">
         <section className="md-block">
           <span className="md-kick">{t("models.page.download")}</span>
+          {entry.kind === "checkpoint" && <p className="md-quiet">{t("models.checkpointCheck")}</p>}
           {requested && !exact && <p className="md-quiet" role="status">{t("editions.changed")}</p>}
           {exact && selectedFiles.length < version.files.length && <button type="button" className="md-btn"
             aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>

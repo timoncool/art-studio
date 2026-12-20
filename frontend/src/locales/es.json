@@ -4120,6 +4120,10 @@
       "target": "Modelo local: {{model}} · {{width}} × {{height}}",
       "noLoras": "Sin las LoRA del ejemplo"
     },
+    "checkpointFamily": "Modelo base",
+    "checkpointAuto": "Automática",
+    "checkpointWarning": "Cambia la base solo si sabes para qué modelo se creó el archivo. Una base incorrecta puede provocar errores de carga, bloqueos de la aplicación o malos resultados.",
+    "checkpointCheck": "Elige una base instalada. El motor comprueba la compatibilidad al cargar el archivo.",
     "checkpointOffline": "Archivo guardado, pero no disponible para generar. Usa el modo local, el modelo base instalado y un archivo GGUF o SafeTensors compatible y verificado.",
     "toCreate": "Al generador",
     "needs": "Necesita: {{list}}",

@@ -92,6 +92,7 @@ pub(crate) fn state(reason: &str, name: &str) -> String {
         "needs_engine_update" => t!("families-state-needs-engine-update", family = name.to_string()),
         "no_set" => t!("families-state-no-set", family = name.to_string()),
         "lora_not_enabled" => t!("families-state-lora-not-enabled", family = name.to_string()),
+        "check_on_load" => t!("families-state-check-on-load"),
         "own_files_not_used" => t!("families-state-own-files-not-used"),
         "multipart_gguf" => t!("families-state-multipart-gguf"),
         "format" => t!("families-state-format", file = name.to_string()),

@@ -350,6 +350,7 @@ families-state-needs-program-update = Installs, but will not run yet: { $family 
 families-state-needs-engine-update = Installs, but will not run yet: { $family } needs a newer build of the picture engine. Update the engine in Settings → Engines.
 families-state-no-set = Installs, but will not run: the program has no model set for { $family }.
 families-state-lora-not-enabled = Installs, but will not run yet: the engine of this build does not apply LoRAs to { $family }.
+families-state-check-on-load = Select an installed base. The engine checks compatibility when loading the file.
 families-state-own-files-not-used = Installs, but will not run: the program does not use files of this kind added by hand yet.
 families-state-multipart-gguf = Not supported: the model is cut into several GGUF parts. Take the same model as one file.
 families-state-format = Not supported: { $file } is not a GGUF or safetensors file.

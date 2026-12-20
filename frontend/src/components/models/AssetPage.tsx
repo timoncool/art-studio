@@ -1,6 +1,8 @@
+import RichText from "../RichText";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ExternalLink, FileSearch, ShieldAlert, ShieldCheck, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
+import { api } from "../../lib/api";
 import { named } from "../../lib/a11y";
 import type { Asset, KeptExample, Media } from "../../lib/catalog";
 import { catalog } from "../../lib/catalogClient";
@@ -16,7 +18,7 @@ import Lightbox from "../viewer/Lightbox";
 import type { LightboxItem } from "../viewer/lightboxLogic";
 import { useAssets } from "./assetsStore";
 import Cover from "./Cover";
-import { baseWord, blurRadius, exampleRecipe, plainText, type Family } from "./modelsLogic";
+import { baseWord, blurRadius, exampleRecipe, type Family } from "./modelsLogic";
 import { useModels } from "./modelsStore";
 import { addToPrompt, sendToCreate } from "./toCreate";
 
@@ -36,6 +38,23 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
   const close = () => useAssets.getState().open(null);
   const id = asset.kind === "checkpoint" && asset.verified ? "checkpoint-" + asset.sha256.toLowerCase() : null;
   const checkpoint = useCreate(s => id && s.models.find(m => m.id === id && m.place === "local" && !m.unavailable));
+  const models = useCreate(s => s.models);
+  const bases = models.filter(m => m.place === "local" && m.engine === "sdcpp" && !m.unavailable && m.id === m.family);
+  const [savingBase, setSavingBase] = useState(false);
+  const [baseError, setBaseError] = useState("");
+  const changeBase = async (family: string) => {
+    if (!id || savingBase) return;
+    setSavingBase(true);
+    setBaseError("");
+    try {
+      await api.setSelection(id, family);
+      await useCreate.getState().load();
+    } catch (error) {
+      setBaseError(String(error));
+    } finally {
+      setSavingBase(false);
+    }
+  };
   const chooseCheckpoint = () => {
     if (!checkpoint || !useCreate.getState().models.includes(checkpoint)) return;
     useCreate.getState().set({ modelId: checkpoint.id });
@@ -53,7 +72,7 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
     return () => { document.querySelector<HTMLElement>(`[data-tile="${CSS.escape(`asset:${id}`)}"]`)?.focus(); };
   }, [asset.id]);
 
-  const description = useMemo(() => (asset.description ? plainText(asset.description) : ""), [asset.description]);
+  const description = asset.description?.trim() ?? "";
   const shown: LightboxItem[] = useMemo(
     () => asset.examples.filter((example) => blurRadius(example.adult_level, EXAMPLE_TILE, adult) === 0).map((example) => ({
       id: String(example.n), prompt: example.prompt ?? "", width: example.width ?? 0, height: example.height ?? 0,
@@ -105,14 +124,29 @@ export default function AssetPage({ asset, families }: { asset: Asset; families:
         <div className="md-cols">
           <div className="md-left">
             {asset.kind === "checkpoint" && <section className="md-block">
-              {checkpoint
+              {id && bases.length > 0 && <>
+                <label className="flex items-center gap-2">
+                  <span className="md-kick">{t("models.checkpointFamily")}</span>
+                  <select aria-describedby="checkpoint-warning" className="min-w-0 flex-1" disabled={savingBase}
+                    value={checkpoint && checkpoint.family !== asset.family ? checkpoint.family : "auto"} onChange={e => void changeBase(e.target.value)}>
+                    <option value="auto">{t("models.checkpointAuto")}{asset.family && " · " + (bases.find(m => m.id === asset.family)?.name ?? asset.family)}</option>
+                    {bases.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                </label>
+                <p id="checkpoint-warning" className="flex items-start gap-2 text-xs leading-relaxed">
+                  <TriangleAlert size={15} className="mt-0.5 shrink-0 text-[var(--color-warn)]" aria-hidden="true" />
+                  {t("models.checkpointWarning")}
+                </p>
+                {baseError && <p role="alert">{baseError}</p>}
+              </>}
+              {checkpoint && !savingBase
                 ? <button type="button" className="md-btn" onClick={chooseCheckpoint}><Sparkles size={14} />{t("models.toCreate")}</button>
-                : <p className="md-quiet">{t("models.checkpointOffline")}</p>}
+                : (!id || !bases.length) && <p className="md-quiet">{t("models.checkpointOffline")}</p>}
             </section>}
             {description && (
               <section className="md-block">
                 <span className="md-kick">{t("models.page.description")}</span>
-                <p className="md-desc">{description}</p>
+                <RichText className="md-desc" text={description} />
               </section>
             )}
             <section className="md-block">

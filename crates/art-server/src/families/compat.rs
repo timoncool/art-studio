@@ -1,4 +1,4 @@
-//! Whether a family or a file works here, in three honest states: it works, it installs and will not run (with
+//! A checkpoint is checked by the engine at load time. Other files work, install without running (with
 //! the reason), or it is not supported and an install is refused. "Works" is what the engines of this build say,
 //! never what the document claims.
 
@@ -12,6 +12,7 @@ use crate::catalog::Kind;
 #[serde(rename_all = "snake_case")]
 pub(crate) enum State {
     Works,
+    CheckOnLoad,
     InstallsWontRun,
     NotSupported,
 }
@@ -84,6 +85,7 @@ pub(crate) fn of_kind(doc: &Doc, kind: Kind, family: Option<&str>, runs: &dyn Ru
     let weights = matches!(kind, Kind::Checkpoint | Kind::Lora | Kind::Vae);
     match (kind, family.and_then(|id| doc.family(id))) {
         _ if !weights => said(State::InstallsWontRun, "own_files_not_used", ""),
+        (Kind::Checkpoint, _) => said(State::CheckOnLoad, "check_on_load", ""),
         (_, None) => said(State::InstallsWontRun, "no_recipe", ""),
         (_, Some(family)) if !runs.family(&family.id) => said(State::InstallsWontRun, "family_not_enabled", &family.name),
         (Kind::Lora, Some(family)) if runs.lora(&family.id) => said(State::Works, "works", &family.name),

@@ -4070,6 +4070,10 @@
       "target": "本地：{{model}} · {{width}} × {{height}}",
       "noLoras": "不使用示例中的 LoRA"
     },
+    "checkpointFamily": "基础模型",
+    "checkpointAuto": "自动",
+    "checkpointWarning": "仅在明确知道此文件适用于哪个模型时才更改基础模型。选错可能导致加载失败、应用卡死或生成效果不佳。",
+    "checkpointCheck": "选择已安装的基础模型。引擎会在加载文件时检查兼容性。",
     "checkpointOffline": "文件已保存，但暂时无法生成。请切换到本地模式、安装基础模型并使用已验证且兼容的 GGUF 或 SafeTensors 文件。",
     "toCreate": "发送到生成器",
     "needs": "需要：{{list}}",

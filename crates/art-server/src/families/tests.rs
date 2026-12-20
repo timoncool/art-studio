@@ -785,7 +785,7 @@ fn compatibility_has_three_honest_states() {
     assert_eq!(of("sdxl_style.safetensors", Kind::Lora, Some("sdxl")), (State::InstallsWontRun, "no_recipe"));
     assert_eq!(of("model-00001-of-00003.gguf", Kind::Checkpoint, Some("flux3-klein")), (State::NotSupported, "multipart_gguf"));
     assert_eq!(of("model.ckpt", Kind::Checkpoint, Some("flux3-klein")), (State::NotSupported, "format"));
-    assert_eq!(of("model-Q4_K_M.gguf", Kind::Checkpoint, Some("flux3-klein")), (State::InstallsWontRun, "own_files_not_used"));
+    assert_eq!(of("model-Q4_K_M.gguf", Kind::Checkpoint, Some("flux3-klein")), (State::CheckOnLoad, "check_on_load"));
     assert_eq!(of("4x.pth", Kind::Upscaler, None), (State::InstallsWontRun, "own_files_not_used"));
     struct Upscaling;
     impl Runs for Upscaling {
