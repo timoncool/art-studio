@@ -24,7 +24,7 @@ export function issueReportUrl(version: string, gpu?: { name?: string | null; dr
 }
 
 export const DONATE = {
-  lava: "https://app.lava.top/timoncool",
+  lava: "https://app.lava.top/products/b2b5622d-76aa-4f3f-a551-863974877dc5/46fa7e6f-7a34-4c7c-b171-fab47d03eae0?currency=USD",
   boosty: "https://boosty.to/neuro_art",
   page: "https://timoncool.github.io/art-studio/donate.html",
 };

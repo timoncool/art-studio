@@ -82,7 +82,7 @@ describe("About blocks", () => {
     const el = await show("en");
     const links = [...el.querySelectorAll("section")[2].querySelectorAll("a")];
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
-      "https://app.lava.top/timoncool",
+      "https://app.lava.top/products/b2b5622d-76aa-4f3f-a551-863974877dc5/46fa7e6f-7a34-4c7c-b171-fab47d03eae0?currency=USD",
       "https://boosty.to/neuro_art",
       "https://timoncool.github.io/art-studio/donate.html?from=app&lang=en",
     ]);
