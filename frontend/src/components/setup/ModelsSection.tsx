@@ -7,7 +7,7 @@ import { api, SELECTION_CHANGED, slot, SetupError, type EngineSettings, type Set
 import { SETTINGS_CHANGED, useChanged } from "../../lib/mcpBridge";
 import { useSetupStatus } from "../../lib/useSetupStatus";
 import { useDownloadErrorText, useGpuReasonText } from "../../lib/setupText";
-import { fmtBytes } from "../../lib/format";
+import { fmtBytes, fmtMemory } from "../../lib/format";
 import GpuNotice from "../GpuNotice";
 import DownloadProgress from "../DownloadProgress";
 import ModelsFolder from "../ModelsFolder";
@@ -64,7 +64,7 @@ export default function ModelsSection({ parts }: { parts?: boolean } = {}) {
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${c.installed ? "bg-[var(--color-accent)]" : "bg-[var(--color-muted)]"}`} />
         <div className="min-w-0 flex-1">
           <div className="text-[12px] font-medium break-words">{c.name} {c.purpose && <Hint text={c.purpose} />}</div>
-          <div className="mono text-[10px] text-[var(--color-muted)] break-words">{c.vram ? `${fmtBytes(c.vram)} VRAM · ` : ""}{fmtBytes(c.size)} {t("settings.disk")}{c.installed ? "" : ` · ${t("settings.notInstalled")}`}</div>
+          <div className="mono text-[10px] text-[var(--color-muted)] break-words">{c.vram ? `${fmtMemory(c.vram)} VRAM · ` : ""}{fmtBytes(c.size)} {t("settings.disk")}{c.installed ? "" : ` · ${t("settings.notInstalled")}`}</div>
           {c.takenFrom && <div className="text-[10px] text-[var(--color-accent)]">{takenFromLabel(t, c.takenFrom)}</div>}
         </div>
         {active ? (

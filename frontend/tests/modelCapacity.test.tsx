@@ -11,8 +11,15 @@ import { missingFor } from "../src/components/create/modelDownload";
 import { useModelPick, type ModelView } from "../src/components/create/modelPick";
 import { api, type SetupComponent, type SetupStatus } from "../src/lib/api";
 import { art, type ModelCard } from "../src/lib/art";
-import { fmtBytes } from "../src/lib/format";
+import { fmtBytes, fmtMemory } from "../src/lib/format";
 import en from "../src/locales/en.json";
+
+it("matches the monitor for VRAM without changing decimal download sizes", () => {
+  const card = 24564 * 1024 ** 2;
+  expect(fmtMemory(card)).toMatch(/^24[.]0 /);
+  expect(fmtMemory(512 * 1024 ** 2)).toMatch(/^512 /);
+  expect(fmtBytes(card)).toMatch(/^25[.]8 /);
+});
 
 const encoder = "text-encoder-revision";
 const weights = "installed-weights";

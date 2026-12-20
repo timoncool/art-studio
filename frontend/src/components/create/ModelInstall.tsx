@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Download, Pause, Play } from "lucide-react";
-import { fmtBytes } from "../../lib/format";
+import { fmtBytes, fmtMemory } from "../../lib/format";
 import ConfirmDialog from "../ConfirmDialog";
 import { startBaseDownload } from "./startBaseDownload";
 import { missingFor } from "./modelDownload";
@@ -23,7 +23,7 @@ export function InstallConfirm({ install }: { install: ModelInstall }) {
     : [
       t("create.install.expectedBytes", { total: fmtBytes(need.total), download: fmtBytes(need.bytes), disk: fmtBytes(need.space) }),
       free != null ? t(fits ? "settings.dlFree" : "settings.dlNoSpace", { free: fmtBytes(free) }) : "",
-      need.vram > 0 ? t("settings.dlVram", { vram: fmtBytes(need.vram) }) : "",
+      need.vram > 0 ? t("settings.dlVram", { vram: fmtMemory(need.vram) }) : "",
     ].filter(Boolean).join(" ");
   return <ConfirmDialog title={t("settings.dlTitle", { name: names })} message={message} confirmLabel={t("setup.downloadOne")}
     disabled={!canConfirm} onConfirm={() => { if (canConfirm && need.kind === "missing") return install.start(need.ids); }}

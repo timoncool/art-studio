@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SetupComponent, SetupStatus } from "../lib/api";
 import { setConsent, useConsent } from "../lib/consents";
-import { fmtBytes } from "../lib/format";
+import { fmtBytes, fmtMemory } from "../lib/format";
 import ConfirmDialog from "./ConfirmDialog";
 
 // The question before a download: what is taken, its size, the free space and the video memory.
@@ -32,7 +32,7 @@ export default function DownloadConfirm({ ids, status, onConfirm, onCancel }: {
   const message = [
     t("settings.dlSize", { size: fmtBytes(size), need: fmtBytes(need) }),
     status.freeBytes != null ? t(fits ? "settings.dlFree" : "settings.dlNoSpace", { free: fmtBytes(status.freeBytes) }) : "",
-    vram ? t("settings.dlVram", { vram: fmtBytes(vram) }) : "",
+    vram ? t("settings.dlVram", { vram: fmtMemory(vram) }) : "",
   ].filter(Boolean).join(" ");
   const extra = (
     <label className="inline-flex items-center gap-2 text-[13px] cursor-pointer">

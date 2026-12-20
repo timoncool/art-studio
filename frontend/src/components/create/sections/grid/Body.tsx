@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } 
 import { useTranslation } from "react-i18next";
 import { ArrowUp, Plus, X } from "lucide-react";
 import type { ModelCard } from "../../../../lib/art";
-import { fmtBytes } from "../../../../lib/format";
+import { fmtMemory } from "../../../../lib/format";
 import { axisCount, cellCount, rangeValues } from "../../../../lib/grids";
 import Hint from "../../../Hint";
 import { currentGridPlan, useCreate } from "../../createStore";
@@ -306,7 +306,7 @@ function PlanLine({ model }: { model: ModelCard | undefined }) {
   const parts = [
     t("grid.plan.pictures", { count: cells }),
     seconds > 0 ? t(unknown > 0 ? "grid.plan.timeAtLeast" : "grid.plan.time", { time: t(time.key, time.values ?? {}) }) : t("grid.plan.timeUnknown"),
-    vram > 0 ? t("grid.plan.memory", { size: fmtBytes(vram) }) : null,
+    vram > 0 ? t("grid.plan.memory", { size: fmtMemory(vram) }) : null,
     loads > 1 ? t("grid.plan.loads", { count: loads }) : null,
   ].filter(Boolean);
   return (

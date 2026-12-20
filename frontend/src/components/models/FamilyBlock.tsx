@@ -3,7 +3,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, ChevronRight, Download, ExternalLink, RefreshCw, SlidersHorizontal, Sparkles, Star } from "lucide-react";
 import { named } from "../../lib/a11y";
-import { fmtBytes } from "../../lib/format";
+import { fmtBytes, fmtMemory } from "../../lib/format";
 import { familyCoverUrl } from "../../lib/familyCovers";
 import { api } from "../../lib/api";
 import type { ModelInstall } from "../create/useModelInstall";
@@ -499,7 +499,7 @@ export default function FamilyBlock({ query = "", tools }: { query?: string; too
         <button type="button" className={onlyLocal ? "md-pick on" : "md-pick"} aria-pressed={onlyLocal} onClick={() => setOnlyLocal(!onlyLocal)}>
           {t("models.baseCatalog.local")}
         </button>
-        {overview.vram_bytes > 0 && <span className="md-quiet mono">{t("models.baseCatalog.vram", { vram: fmtBytes(overview.vram_bytes) })}</span>}
+        {overview.vram_bytes > 0 && <span className="md-quiet mono">{t("models.baseCatalog.vram", { vram: fmtMemory(overview.vram_bytes) })}</span>}
       </div>
       {!active || (!version && !chosen) ? <p className="md-quiet">{t("models.sets.emptyFilter")}</p> :
         <div className="fm-browser">
