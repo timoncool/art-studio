@@ -23,6 +23,8 @@
 
 > **[Art Studio 1.0.0](CHANGELOG.md)** Descarga los instaladores para Windows, Linux y macOS en la página de [Releases](https://github.com/timoncool/art-studio/releases/latest). El motor y el catálogo de modelos se actualizan de forma independiente a la aplicación.
 
+**Mac (Apple Silicon, macOS 13+).** Abre el DMG, arrastra Art Studio a Aplicaciones y ábrelo desde allí. Para generar imágenes en local, descarga los archivos sugeridos desde la aplicación. No necesitas instalar Metal por separado.
+
 ## Qué es
 
 **Art Studio** es un estudio de escritorio para crear imágenes con los modelos abiertos más recientes en tu propia
@@ -48,6 +50,8 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 
 Otros clientes: `{ "mcpServers": { "art-studio": { "type": "streamable-http", "url": "http://127.0.0.1:8798/mcp" } } }`.
 La guía que ofrece el servidor está en [docs/mcp-skill.md](docs/mcp-skill.md); empieza con la herramienta `studio_status`.
+
+**API HTTP local.** Otras aplicaciones pueden usar el estudio sin un asistente de IA. Comprueba que `GET /health` devuelva `app: "art-studio"` y `status: "ok"`, y llama a `GET /models`. En `http://127.0.0.1:8798/api/openapi.json` se describen las rutas, los métodos, los parámetros y los esquemas de las solicitudes. Para crear y editar imágenes, consulta los esquemas de argumentos con MCP `tools/list` y comprueba los parámetros con `image_plan` antes de generar.
 
 ## Estado
 

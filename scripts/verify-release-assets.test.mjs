@@ -348,3 +348,17 @@ for (const [description, modify, diagnostic] of invalidCases) {
     });
   }
 }
+
+test('a staged Windows and Linux launch still requires both and never silently skips an existing DMG', async t => {
+  const { directory, path } = await fixture(t);
+  const check = (...args) => spawnSync(process.execPath,
+    [script, '--write-checksums', '--staging', directory, '--version', version, '--studio-only', ...args], { encoding: 'utf8' });
+  await Promise.all([...Object.values(components), inventoryName].map(name => unlink(path(name))));
+  assert.match(check('--defer-macos').stderr, /Unexpected files/);
+  await unlink(path(dmg));
+  assert.match(check().stderr, /Apple Silicon DMG/);
+  verifySuccess(check('--defer-macos'));
+  assert.equal((await readFile(path(sumsName), 'utf8')).trim().split('\n').length, 6);
+  await unlink(path(appimage));
+  assert.match(check('--defer-macos').stderr, /Linux x86-64 AppImage/);
+});

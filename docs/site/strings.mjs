@@ -15,7 +15,7 @@ export const STRINGS = {
     platforms: {
       windows: 'Windows',
       portable: 'Windows Portable ZIP',
-      macos: 'macOS (Apple silicon)',
+      macos: 'macOS 13+ (Apple Silicon)',
       appimage: 'Linux AppImage',
       deb: 'Linux .deb',
     },
@@ -61,8 +61,8 @@ export const STRINGS = {
     ],
     startTitle: 'How to start',
     steps: [
-      ['Install', 'run the installer, unpack the portable ZIP, or open the AppImage / DMG.'],
-      ['Pick a model set', 'the first-run check detects your GPU and recommends a Q4–Q8 set that fits your VRAM.'],
+      ['Install', 'Run the installer, extract the portable ZIP or launch the AppImage. On Mac, open the DMG and drag Art Studio to Applications.'],
+      ['Pick a model set', 'Check the download size. Art Studio fetches the engine and missing model files. You can skip setup and explore first.'],
       ['Write or dictate', 'type a prompt, speak it into the mic, or attach a reference image.'],
       ['Generate & refine', 'compare results in the feed or grids, edit regions on the Canvas and export.'],
     ],
@@ -124,7 +124,7 @@ export const STRINGS = {
     platforms: {
       windows: 'Windows',
       portable: 'Windows Portable ZIP',
-      macos: 'macOS (Apple silicon)',
+      macos: 'macOS 13+ (Apple Silicon)',
       appimage: 'Linux AppImage',
       deb: 'Linux .deb',
     },
@@ -170,8 +170,8 @@ export const STRINGS = {
     ],
     startTitle: 'Как начать',
     steps: [
-      ['Установите', 'запустите установщик, распакуйте портативный ZIP или откройте AppImage / DMG.'],
-      ['Выберите набор', 'первый запуск определит видеокарту и предложит набор в подходящем кванте Q4–Q8.'],
+      ['Установите', 'Запустите установщик, распакуйте ZIP или откройте AppImage. На Mac откройте DMG и перетащите Art Studio в «Программы».'],
+      ['Выберите набор', 'Проверьте объём загрузки. Студия скачает движок и недостающие файлы модели. Можно пропустить этот шаг и сначала осмотреться.'],
       ['Напишите или скажите', 'введите промпт, надиктуйте голосом или прикрепите референс.'],
       ['Генерируйте и дорабатывайте', 'сравнивайте варианты в ленте или сетках, правьте области на Холсте.'],
     ],
@@ -233,7 +233,7 @@ export const STRINGS = {
     platforms: {
       windows: 'Windows',
       portable: 'Windows Portable ZIP',
-      macos: 'macOS (Apple silicon)',
+      macos: 'macOS 13+ (Apple Silicon)',
       appimage: 'Linux AppImage',
       deb: 'Linux .deb',
     },
@@ -261,8 +261,8 @@ export const STRINGS = {
     ],
     startTitle: 'Cómo empezar',
     steps: [
-      ['Instala', 'ejecuta el instalador, descomprime el ZIP portátil o abre AppImage / DMG.'],
-      ['Elige una colección', 'el primer inicio detecta tu GPU y recomienda modelos Q4–Q8 compatibles.'],
+      ['Instala', 'Ejecuta el instalador, extrae el ZIP portátil o abre la AppImage. En Mac, abre el DMG y arrastra Art Studio a Aplicaciones.'],
+      ['Elige una colección', 'Revisa el tamaño de la descarga. El estudio descarga el motor y los archivos que faltan. Puedes omitir este paso y explorar la aplicación.'],
       ['Escribe o dicta', 'introduce el prompt, usa el micrófono o adjunta imágenes de referencia.'],
       ['Genera y perfecciona', 'compara resultados y edita detalles en el Lienzo.'],
     ],
@@ -324,7 +324,7 @@ export const STRINGS = {
     platforms: {
       windows: 'Windows',
       portable: 'Windows Portable ZIP',
-      macos: 'macOS (Apple silicon)',
+      macos: 'macOS 13+ (Apple Silicon)',
       appimage: 'Linux AppImage',
       deb: 'Linux .deb',
     },
@@ -352,8 +352,8 @@ export const STRINGS = {
     ],
     startTitle: 'Pour commencer',
     steps: [
-      ['Installez', 'lancez l’installeur, extrayez le ZIP portable ou ouvrez l’AppImage / DMG.'],
-      ['Choisissez un pack', 'le premier lancement détecte votre GPU et recommande un pack Q4–Q8 adapté.'],
+      ['Installez', 'Lancez le programme d’installation, extrayez le ZIP ou ouvrez l’AppImage. Sur Mac, ouvrez le DMG et glissez Art Studio dans Applications.'],
+      ['Choisissez un pack', 'Vérifiez la taille du téléchargement. Le studio récupère le moteur et les fichiers manquants. Vous pouvez ignorer cette étape pour découvrir l’application.'],
       ['Écrivez ou dictez', 'saisissez le prompt, dictez au micro ou ajoutez des images de référence.'],
       ['Générez et affinez', 'comparez les résultats et retouchez sur le Canevas.'],
     ],
@@ -415,7 +415,7 @@ export const STRINGS = {
     platforms: {
       windows: 'Windows',
       portable: 'Windows Portable ZIP',
-      macos: 'macOS (Apple silicon)',
+      macos: 'macOS 13+ (Apple Silicon)',
       appimage: 'Linux AppImage',
       deb: 'Linux .deb',
     },
@@ -443,8 +443,8 @@ export const STRINGS = {
     ],
     startTitle: 'Como começar',
     steps: [
-      ['Instale', 'execute o instalador, extraia o ZIP portátil ou abra o AppImage / DMG.'],
-      ['Escolha um conjunto', 'o primeiro uso detecta sua GPU e recomenda um conjunto Q4–Q8 compatível.'],
+      ['Instale', 'Execute o instalador, extraia o ZIP portátil ou abra o AppImage. No Mac, abra o DMG e arraste o Art Studio para Aplicativos.'],
+      ['Escolha um conjunto', 'Confira o tamanho do download. O estúdio baixa o motor e os arquivos que faltam. Você pode pular esta etapa para explorar o aplicativo.'],
       ['Escreva ou dite', 'digite o prompt, fale no microfone ou anexe imagens de referência.'],
       ['Gere e refine', 'compare resultados e edite detalhes no Canvas.'],
     ],
@@ -506,7 +506,7 @@ export const STRINGS = {
     platforms: {
       windows: 'Windows',
       portable: 'Windows 便携 ZIP',
-      macos: 'macOS (Apple silicon)',
+      macos: 'macOS 13+ (Apple Silicon)',
       appimage: 'Linux AppImage',
       deb: 'Linux .deb',
     },
@@ -534,8 +534,8 @@ export const STRINGS = {
     ],
     startTitle: '快速开始',
     steps: [
-      ['安装', '运行安装程序、解压便携版 ZIP，或打开 AppImage / DMG。'],
-      ['选择模型组合', '首次启动自动检测显卡并推荐适配显存的 Q4–Q8 组合。'],
+      ['安装', '运行安装程序、解压便携版 ZIP 或打开 AppImage。Mac 用户请打开 DMG，将 Art Studio 拖到“应用程序”文件夹。'],
+      ['选择模型组合', '确认下载大小后，工作室会下载引擎和缺少的模型文件。也可以先跳过这一步，体验界面。'],
       ['输入或口述', '输入提示词、点击麦克风语音口述，或添加参考图。'],
       ['生成与精修', '在信息流或对比网格中筛选效果，并在画布中局部精修。'],
     ],

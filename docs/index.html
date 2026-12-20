@@ -26,7 +26,7 @@
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="https://timoncool.github.io/art-studio/og-en.jpg" />
 <link rel="preload" as="image" href="screenshots/en-01-create.webp" fetchpriority="high" />
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/","inLanguage":"en","description":"Free, open-source native desktop studio for Windows, macOS and Linux: generate and edit images locally with FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 and Z-Image Turbo. Built-in Qwen3.5 VLM assistant, voice prompt dictation, layered canvas, comparison grids and MCP.","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"1.0.0","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-en.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/en-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-20"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Art Studio","url":"https://timoncool.github.io/art-studio/","inLanguage":"en","description":"Free, open-source native desktop studio for Windows, macOS and Linux: generate and edit images locally with FLUX.3 Klein, Qwen-Image 2.1, Krea 2 Turbo, Ideogram 4.0, Fibo 2.0, MiniMax H3 and Z-Image Turbo. Built-in Qwen3.5 VLM assistant, voice prompt dictation, layered canvas, comparison grids and MCP.","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS 13, Linux","softwareVersion":"0.0.1","downloadUrl":"https://github.com/timoncool/art-studio/releases/latest","isAccessibleForFree":true,"license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"image":"https://timoncool.github.io/art-studio/og-en.jpg","screenshot":"https://timoncool.github.io/art-studio/screenshots/en-01-create.webp","codeRepository":"https://github.com/timoncool/art-studio","dateModified":"2026-12-20"}</script>
 <style>
 :root {
   --bg: #0b0b0e;
@@ -241,11 +241,11 @@ body:has(.viewer[open]) { overflow: hidden; }
     <h1>Create and edit images locally.</h1>
     <p class="lead">One native desktop app for open image model families, layered canvas editing, comparison grids, built-in VLM assistant and local voice dictation. No Python, no cloud required.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release>v1.0.0</small></a>
+      <a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release>v0.0.1</small></a>
       <a class="btn" href="#recent-work">Recent workflows</a>
       <a class="btn" href="donate.html?lang=en">Support the project</a>
     </div>
-    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_1.0.0_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_1.0.0_aarch64.dmg" data-package="macos">macOS (Apple silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-1.0.0-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a></p>
+    <p class="platforms"><a href="https://github.com/timoncool/art-studio/releases/latest/download/Art.Studio_0.0.1_x64-setup.exe" data-package="windows">Windows</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-portable-windows-x64.zip" data-package="portable">Windows Portable ZIP</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio_0.0.1_aarch64.dmg" data-package="macos">macOS 13+ (Apple Silicon)</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-x86_64-experimental.AppImage" data-package="appimage">Linux AppImage</a> · <a href="https://github.com/timoncool/art-studio/releases/latest/download/Art-Studio-0.0.1-linux-amd64-experimental.deb" data-package="deb">Linux .deb</a> · <a href="https://github.com/timoncool/art-studio/blob/main/CHANGELOG.md">Preview v1.0.0</a></p>
     <p class="note">Windows 10/11 x64 (CUDA 13, CUDA 12, Vulkan, CPU), Linux x86-64 (CUDA 13, CUDA 12, Vulkan, CPU) and macOS Apple Silicon (Metal). Models and engines download inside the app with SHA-256 verification.</p>
     <figure class="hero-shot"><button type="button" class="shot-open"><img src="screenshots/en-01-create.webp" alt="Create: prompt, voice dictation, references, live preview and model settings." width="923" height="1024" fetchpriority="high" /></button></figure>
   </section>
@@ -361,12 +361,12 @@ Rust axum ┘        │
   <section id="start">
     <h2>How to start</h2>
     <ol class="steps">
-      <li><b>Install</b><span>run the installer, unpack the portable ZIP, or open the AppImage / DMG.</span></li>
-      <li><b>Pick a model set</b><span>the first-run check detects your GPU and recommends a Q4–Q8 set that fits your VRAM.</span></li>
+      <li><b>Install</b><span>Run the installer, extract the portable ZIP or launch the AppImage. On Mac, open the DMG and drag Art Studio to Applications.</span></li>
+      <li><b>Pick a model set</b><span>Check the download size. Art Studio fetches the engine and missing model files. You can skip setup and explore first.</span></li>
       <li><b>Write or dictate</b><span>type a prompt, speak it into the mic, or attach a reference image.</span></li>
       <li><b>Generate &amp; refine</b><span>compare results in the feed or grids, edit regions on the Canvas and export.</span></li>
     </ol>
-    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release>v1.0.0</small></a></div>
+    <div class="cta"><a class="btn primary" href="https://github.com/timoncool/art-studio/releases/latest">Download for Windows<small data-release>v0.0.1</small></a></div>
   </section>
 
   <section id="faq">

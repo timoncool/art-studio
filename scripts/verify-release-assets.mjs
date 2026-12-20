@@ -15,7 +15,8 @@ const components = [
 ];
 
 const usage = [
-  'Usage: node scripts/verify-release-assets.mjs (--check | --write-checksums) --staging <dir> --version <version> (--studio-only | --component-inventory <json>)',
+  'Usage: node scripts/verify-release-assets.mjs (--check | --write-checksums) --staging <dir> --version <version> (--studio-only [--defer-macos] | --component-inventory <json>)',
+  'Use --defer-macos only for the initial Windows and Linux release; include the DMG in the subsequent full check.',
   'Use --studio-only for the seven desktop files alone. Do not mix it with separate component archives.',
   'Stage files directly in <dir>. List each built archive in the inventory object using keys component/platform.',
   '  art-trainer-cpu and art-plugin-animation: windows-x86_64, linux-x86_64, macos-aarch64',
@@ -26,7 +27,7 @@ const usage = [
   'The updater signature is compared as text. Verify the signer separately.',
 ].join('\n');
 
-function selectAssets(names, version, inventory) {
+function selectAssets(names, version, inventory, deferMac) {
   function select(slot, matches) {
     const candidates = names.filter(matches).sort();
     if (candidates.length !== 1) {
@@ -45,10 +46,10 @@ function selectAssets(names, version, inventory) {
     name.endsWith('_' + version + '_amd64.deb') || name === 'Art-Studio-' + version + '-linux-amd64-experimental.deb');
   const appimage = select('Linux x86-64 AppImage', (name) =>
     name.endsWith('_' + version + '_amd64.AppImage') || name === 'Art-Studio-' + version + '-linux-x86_64-experimental.AppImage');
-  const dmg = select('macOS Apple Silicon DMG', (name) => name.endsWith('_' + version + '_aarch64.dmg'));
+  const dmg = deferMac ? null : select('macOS Apple Silicon DMG', (name) => name.endsWith('_' + version + '_aarch64.dmg'));
   const updater = select('latest.json', (name) => name === 'latest.json');
   if (inventory === undefined) {
-    const desktop = [installer, signature, portable, deb, appimage, dmg, updater].sort();
+    const desktop = [installer, signature, portable, deb, appimage, ...(dmg ? [dmg] : []), updater].sort();
     const unexpected = names.filter((name) => name !== sumsName && !desktop.includes(name));
     if (unexpected.length) throw new Error('Unexpected files in studio-only staging: ' + unexpected.join(', '));
     return { installer, signature, portable, updater, names: desktop };
@@ -135,6 +136,7 @@ async function main() {
       staging: { type: 'string' },
       version: { type: 'string' },
       'component-inventory': { type: 'string' },
+      'defer-macos': { type: 'boolean' },
       'studio-only': { type: 'boolean' },
       help: { type: 'boolean' },
     },
@@ -146,6 +148,7 @@ async function main() {
 
   const { check, 'write-checksums': write, staging, version, 'component-inventory': inventory } = values;
   if (Boolean(check) === Boolean(write) || !staging || !version ||
+      (values['defer-macos'] && !values['studio-only']) ||
       Boolean(values['studio-only']) === Boolean(inventory) ||
       !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(version)) {
     throw new Error(usage);
@@ -153,7 +156,7 @@ async function main() {
 
   const directory = resolve(staging);
   const manifest = values['studio-only'] ? undefined : JSON.parse(await readFile(inventory, 'utf8'));
-  const assets = selectAssets(await readdir(directory), version, manifest);
+  const assets = selectAssets(await readdir(directory), version, manifest, values['defer-macos']);
   for (const name of assets.names) {
     if (/[\r\n\\]/.test(name)) throw new Error('Unsupported checksum filename: ' + JSON.stringify(name));
     const stat = await lstat(join(directory, name));

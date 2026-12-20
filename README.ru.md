@@ -19,6 +19,8 @@
 
 > **[Art Studio 1.0.0](CHANGELOG.md)** Установщики для Windows, Linux и macOS — на странице [Releases](https://github.com/timoncool/art-studio/releases/latest). Сборки движка и каталог моделей обновляются независимо от самого приложения.
 
+**Mac (Apple Silicon, macOS 13+).** Откройте DMG, перетащите Art Studio в «Программы» и запустите оттуда. Для локальной генерации скачайте предложенные файлы в самой студии. Отдельно устанавливать Metal не нужно.
+
 **[Сайт](https://timoncool.github.io/art-studio/ru.html)** · **[Скачать](https://github.com/timoncool/art-studio/releases/latest)**
 
 ![Art Studio — создание изображения](docs/screenshots/ru-01-create.webp)
@@ -48,6 +50,8 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 
 Настройка для других клиентов: `{ "mcpServers": { "art-studio": { "type": "streamable-http", "url": "http://127.0.0.1:8798/mcp" } } }`.
 Руководство для агентов, которое отдаёт сервер: [docs/mcp-skill.md](docs/mcp-skill.md). Начните с инструмента `studio_status`.
+
+**Локальный HTTP API.** Другие программы могут работать со студией без ИИ-агента. Проверьте, что `GET /health` возвращает `app: "art-studio"` и `status: "ok"`, затем запросите `GET /models`. По адресу `http://127.0.0.1:8798/api/openapi.json` доступны пути, методы, параметры и схемы тел запросов. Для генерации и правки схемы аргументов отдаёт MCP через `tools/list`. Проверить параметры без запуска можно через `image_plan`.
 
 ## Состояние проекта
 

@@ -19,6 +19,8 @@
 
 > **[Art Studio 1.0.0](CHANGELOG.md)** Download installers for Windows, Linux and macOS on the [Releases](https://github.com/timoncool/art-studio/releases/latest) page. Engine builds and model catalogues update independently from the app.
 
+**Mac (Apple silicon, macOS 13+).** Open the DMG, drag Art Studio to Applications and launch it there. For local generation, download the suggested files in the app. No separate Metal installer is needed.
+
 **[Website](https://timoncool.github.io/art-studio/)** · **[Download](https://github.com/timoncool/art-studio/releases/latest)**
 
 ![Art Studio — creating a picture](docs/screenshots/en-01-create.webp)
@@ -48,6 +50,8 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 
 Other clients: `{ "mcpServers": { "art-studio": { "type": "streamable-http", "url": "http://127.0.0.1:8798/mcp" } } }`.
 The skill the server serves is [docs/mcp-skill.md](docs/mcp-skill.md); start with the tool `studio_status`.
+
+**Local HTTP API.** Other applications can use Art Studio without an AI assistant. Check `GET /health` for `app: "art-studio"` and `status: "ok"`, then call `GET /models`. At `http://127.0.0.1:8798/api/openapi.json` you’ll find routes, methods, parameters and request body schemas. For generation and editing, use MCP `tools/list` for argument schemas and `image_plan` to check a recipe before submitting it.
 
 ## Status
 

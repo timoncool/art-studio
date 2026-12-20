@@ -23,6 +23,8 @@
 
 > **[Art Studio 1.0.0](CHANGELOG.md)** 请在 [Releases](https://github.com/timoncool/art-studio/releases/latest) 页面下载 Windows、Linux 和 macOS 安装包。引擎和模型目录可独立于应用程序更新。
 
+**Mac（Apple 芯片，macOS 13 或更高版本）.** 打开 DMG，将 Art Studio 拖入“应用程序”文件夹，然后从该文件夹启动。要在本地生成图片，请在应用内下载推荐的文件，无需单独安装 Metal。
+
 ## 项目简介
 
 **Art Studio** 是一款桌面图像工作室，让你用自己的显卡运行最新的开放图像模型。写下想要的画面，选择模型，就能在作品流中查看结果、对比效果、继续调整或保存。应用会自行下载模型、LoRA 和引擎，并在运行前估算显存需求，告诉你当前显卡能否运行所选模型。
@@ -39,6 +41,8 @@ claude mcp add --transport http art-studio http://127.0.0.1:8798/mcp
 
 其他客户端的配置：`{ "mcpServers": { "art-studio": { "type": "streamable-http", "url": "http://127.0.0.1:8798/mcp" } } }`。
 服务提供的技能说明见 [docs/mcp-skill.md](docs/mcp-skill.md)；请先调用 `studio_status` 工具。
+
+**本地 HTTP API。** 其他应用无需 AI 助手即可使用工作室。先确认 `GET /health` 返回 `app: "art-studio"` 和 `status: "ok"`，再调用 `GET /models`。`http://127.0.0.1:8798/api/openapi.json` 列出了路径、方法、参数和请求体结构。生成和编辑图片时，可通过 MCP 的 `tools/list` 获取参数结构，并用 `image_plan` 在生成前检查参数。
 
 ## 开发状态
 
