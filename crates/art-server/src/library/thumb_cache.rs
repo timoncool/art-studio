@@ -196,7 +196,7 @@ mod cache_dir {
 
     pub(super) fn is_plain_directory(file: &File) -> io::Result<bool> {
         let metadata = file.metadata()?;
-        Ok(metadata.is_dir() && !super::is_link(&metadata))
+        Ok(metadata.is_dir() && !metadata.file_type().is_symlink())
     }
 
     pub(super) fn identity(dir: &File) -> io::Result<(u64, u64)> {

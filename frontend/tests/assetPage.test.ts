@@ -57,8 +57,9 @@ it("shows only recorded frequencies and inserts the original trigger word", asyn
       { word: "\u00c9lan", from: "site" },
       { word: "Elan", from: "sidecar" },
       { word: "\u03bf\u03c2", from: "site" },
-      { word: "zero", from: "header" },
-      { word: "malformed", from: "header" },
+      { word: "zero", from: "site" },
+      { word: "malformed", from: "sidecar" },
+      { word: "dataset-only", from: "header" },
     ],
     licence: null, description: null, installed_at: null, cover: false, examples: [], copies: [], problems: [],
   };
@@ -75,6 +76,7 @@ it("shows only recorded frequencies and inserts the original trigger word", asyn
   });
   useCreate.getState().set({ prompt: "" });
   const tags = [
+    { word: "dataset-only", count: 123 },
     { word: "unmatched", count: 12 },
     { word: " MATCHED ", count: 3 },
     { word: "\u03bf\u03c3", count: 5 },
@@ -88,7 +90,7 @@ it("shows only recorded frequencies and inserts the original trigger word", asyn
   await render({ ...asset, header: { tags } });
 
   const buttons = [...host.querySelectorAll<HTMLButtonElement>(".md-words button")];
-  const words = asset.triggers.map(({ word }) => word);
+  const words = ["Unmatched", "matched", "Élan", "Elan", "ος", "zero", "malformed"];
   expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(words);
   expect(buttons.map((button) => button.firstChild?.textContent)).toEqual(words);
   expect(buttons.map((button) => button.querySelector("small")?.textContent)).toEqual([
@@ -98,6 +100,13 @@ it("shows only recorded frequencies and inserts the original trigger word", asyn
   expect(useCreate.getState().prompt).toBe("matched");
   act(() => buttons[2].click());
   expect(useCreate.getState().prompt).toBe("matched, \u00c9lan");
+
+  useCreate.getState().set({ prompt: "" });
+  const all = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    button => button.textContent === i18n.t("models.page.allToPrompt"),
+  );
+  act(() => all!.click());
+  expect(useCreate.getState().prompt).toBe(words.join(", "));
 
   await render({ ...asset, id: "without-header" });
   expect([...host.querySelectorAll(".md-words button")].map((button) => button.textContent)).toEqual(words);

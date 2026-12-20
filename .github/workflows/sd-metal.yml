@@ -1,0 +1,131 @@
+name: Build macOS Metal engine
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-metal:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: engine
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout the pinned SDCPP source
+        uses: actions/checkout@v4
+        with:
+          path: engine
+          repository: timoncool/stable-diffusion.cpp
+          persist-credentials: false
+          ref: afa86a6824994b0cab220ab0807a3165a7229ed0
+          submodules: recursive
+
+      - name: Configure and build Metal shared engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = afa86a6824994b0cab220ab0807a3165a7229ed0
+          git submodule status --recursive
+          test "$(uname -m)" = arm64
+          COMMIT=$(git rev-parse HEAD | cut -c1-7)
+          echo "COMMIT=$COMMIT" >> "$GITHUB_ENV"
+          echo "[..] Building stable-diffusion.cpp $COMMIT for macOS arm64 Metal"
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DSD_BUILD_EXAMPLES=OFF \
+            -DSD_BUILD_SHARED_LIBS=ON \
+            -DSD_BUILD_SHARED_GGML_LIB=ON \
+            -DBUILD_SHARED_LIBS=ON \
+            -DGGML_BACKEND_DL=ON \
+            -DGGML_CPU_ALL_VARIANTS=OFF \
+            -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 \
+            -DGGML_LLAMAFILE=ON \
+            -DSD_GGML_LIB_PREFIX=sd- \
+            -DGGML_NATIVE=OFF \
+            -DSD_METAL=ON \
+            -DGGML_METAL=ON \
+            -DGGML_METAL_EMBED_LIBRARY=ON \
+            -DGGML_ACCELERATE=ON \
+            -DGGML_OPENMP=OFF
+          cmake --build build --config Release -j "$(sysctl -n hw.ncpu)"
+
+      - name: Stage, audit rpaths, and archive
+        run: |
+          set -euo pipefail
+          STAGE="stage-macos-metal"
+          mkdir -p "$STAGE"
+          find build/bin -maxdepth 1 \( -name '*.dylib' -o -name '*.so' \) \( -type f -o -type l \) -exec cp -a {} "$STAGE/" \;
+          ls -la "$STAGE"
+
+          # Verify required libraries exist and have no absolute/runner/homebrew links or bare libggml.dylib
+          test -f "$STAGE/libstable-diffusion.dylib"
+          test -e "$STAGE/libsd-ggml.dylib"
+          test -e "$STAGE/libsd-ggml-base.dylib"
+          test -f "$STAGE/libggml-metal.so"
+          cpu_variants="$(ls "$STAGE"/libggml-cpu*.so 2>/dev/null | wc -l | tr -d ' ')"
+          if [ "$cpu_variants" -lt 1 ]; then
+            echo "[ERROR] No libggml-cpu*.so backend variants present in stage"
+            exit 1
+          fi
+          if ls "$STAGE"/libggml.dylib "$STAGE"/libggml-base.dylib 2>/dev/null; then
+            echo "[ERROR] Unprefixed libggml*.dylib present in stage"
+            exit 1
+          fi
+
+          shopt -s nullglob
+          for lib in "$STAGE"/*.dylib "$STAGE"/*.so; do
+            if [ -L "$lib" ]; then continue; fi
+            echo "=== otool -L $lib ==="
+            otool -L "$lib"
+            lipo -verify_arch arm64 "$lib"
+            rpaths="$(otool -l "$lib" | awk '/cmd LC_RPATH/ {getline; getline; print $2}')"
+            if grep -q '^/' <<<"$rpaths"; then
+              echo "[ERROR] Absolute LC_RPATH in $lib: $rpaths"
+              exit 1
+            fi
+            if otool -L "$lib" | grep -E '/Users/|/opt/homebrew/|/usr/local/|@rpath/libggml\.|@rpath/libggml-base\.'; then
+              echo "[ERROR] Bad install name or dependency in $lib"
+              exit 1
+            fi
+          done
+
+          ARCHIVE="sd-${COMMIT}-macos-metal-arm64.tar.gz"
+          nm -gU "$STAGE/libstable-diffusion.dylib" > engine.symbols
+          nm -gU "$STAGE/libsd-ggml.dylib" > ggml.symbols
+          node ../scripts/check-sdcpp-exports.mjs macos engine.symbols ggml.symbols
+          export COPYFILE_DISABLE=1
+          tar -czf "$ARCHIVE" -C "$STAGE" .
+          shasum -a 256 "$ARCHIVE" | tee "${ARCHIVE}.sha256"
+          stat -f '%z %N' "$ARCHIVE"
+          check=$(mktemp -d)
+          tar -xzf "$ARCHIVE" -C "$check"
+          python3 - "$check" "$COMMIT" <<'PY'
+          import ctypes, pathlib, sys
+          folder = pathlib.Path(sys.argv[1])
+          lib = ctypes.CDLL(str(folder / 'libstable-diffusion.dylib'))
+          lib.sd_commit.restype = ctypes.c_char_p
+          revision = lib.sd_commit().decode()
+          print("Loaded SDCPP", revision)
+          if not revision.startswith(sys.argv[2]):
+              sys.exit("Engine revision mismatch")
+          for path in folder.glob("libggml-*.so"):
+              ctypes.CDLL(str(path))
+              print("Loaded", path.name)
+          PY
+          echo "ARCHIVE=engine/$ARCHIVE" >> "$GITHUB_ENV"
+          echo "[OK] $ARCHIVE"
+
+      - name: Upload macOS Metal artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sd-${{ env.COMMIT }}-macos-metal-arm64
+          path: |
+            ${{ env.ARCHIVE }}
+            ${{ env.ARCHIVE }}.sha256
+          if-no-files-found: error
+          retention-days: 14
