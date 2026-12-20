@@ -324,6 +324,7 @@ export const art = {
     const given = Object.entries(query).filter(([, value]) => value).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
     return call<{ assets: Asset[] }>(`/assets${given.length ? `?${given.join("&")}` : ""}`).then((answer) => answer.assets);
   },
+  promptExamples: () => call<{ prompts: string[]; path: string }>("/prompts/examples", { cache: "no-store" }),
   /** Ready prompts to start from and prompts that show the syntax; the service's language when `lang` is not given. */
   randomPrompts: (query: { count?: number; lang?: string } = {}) => {
     const given = Object.entries(query).filter(([, value]) => value != null).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);

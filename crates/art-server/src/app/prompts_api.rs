@@ -22,6 +22,53 @@ use crate::AppState;
 #[cfg(test)]
 mod tests;
 
+const BUNDLED_EXAMPLES: &str = include_str!("../../../../prompts/examples.txt");
+const EXAMPLE_LIMIT: u64 = 4 * 1024 * 1024;
+
+// Re-read on each dice roll, including when the editor replaces the file atomically.
+// Never truncate an existing list, even when it is temporarily empty or invalid.
+fn read_examples(root: &std::path::Path) -> std::io::Result<String> {
+    use std::{fs, io::{Error, ErrorKind, Read, Write}};
+    let dir = root.join("prompts");
+    fs::create_dir_all(&dir)?;
+    if dir.canonicalize()?.parent() != Some(root.canonicalize()?.as_path()) {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let path = dir.join("examples.txt");
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if !meta.is_file() || meta.len() > EXAMPLE_LIMIT => return Err(ErrorKind::InvalidData.into()),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(mut file) => { file.write_all(BUNDLED_EXAMPLES.as_bytes())?; }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(e) => return Err(e),
+        _ => {}
+    }
+    let mut text = String::new();
+    fs::File::open(&path)?.take(EXAMPLE_LIMIT + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > EXAMPLE_LIMIT {
+        return Err(Error::from(ErrorKind::InvalidData));
+    }
+    Ok(text)
+}
+
+pub(super) async fn prompt_examples(State(state): State<AppState>) -> Response {
+    let root = state.repo_root;
+    let source = tokio::task::spawn_blocking(move || read_examples(&root)).await;
+    let text = match &source {
+        Ok(Ok(contents)) => contents.as_str(),
+        _ => BUNDLED_EXAMPLES,
+    };
+    let mut seen = std::collections::HashSet::new();
+    let prompts: Vec<_> = text.trim_start_matches('\u{feff}').lines().map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#') && seen.insert(*line)).collect();
+    ([(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(json!({ "prompts": prompts, "path": "prompts/examples.txt" }))).into_response()
+}
+
 /// The most wildcards a list answers at once.
 const LIST_LIMIT: usize = 2000;
 const VARIANTS_LISTED: u32 = 200;

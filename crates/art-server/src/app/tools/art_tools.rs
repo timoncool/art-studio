@@ -657,13 +657,34 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "vision_device",
-            description: "Save Auto, CPU or CUDA for vision selection. Returns vision status; restart only when device.restart_required is true.",
+            description: "Save Auto, CPU, CUDA or Vulkan for vision selection. Vulkan accelerates the EdgeTAM and SAM3 image encoders only; check device.vulkan_available first. Returns vision status; restart only when device.restart_required is true.",
             schema: || {
-                let mut schema = object(json!({"device":{"type":"string","enum":["auto","cpu","cuda"]}}), &["device"]);
+                let mut schema = object(json!({"device":{"type":"string","enum":["auto","cpu","cuda","vulkan"]}}), &["device"]);
                 schema["additionalProperties"] = json!(false);
                 schema
             },
             call: |args| post("/vision/device".into(), args.clone()),
+        },
+        Tool {
+            name: "vision_erase",
+            description: "Erase details from one local crop with MI-GAN without changing the canvas or library. Pass bare base64 PNGs of equal dimensions up to 2048 x 2048; white mask pixels erase, black pixels keep. Returns image_png as a base64 RGB PNG.",
+            schema: || {
+                let png = json!({"type":"string", "minLength":1, "maxLength":crate::vision::erase::MAX_BASE64});
+                let mut schema = object(json!({"image_png":png, "mask_png":png}), &["image_png", "mask_png"]);
+                schema["additionalProperties"] = json!(false);
+                schema
+            },
+            call: |args| {
+                if args.as_object().is_none_or(|body| body.len() != 2) {
+                    return Err("expected image_png and mask_png".into());
+                }
+                for key in ["image_png", "mask_png"] {
+                    if args[key].as_str().is_none_or(|s| s.is_empty() || s.len() > crate::vision::erase::MAX_BASE64) {
+                        return Err(format!("{key}: invalid base64 PNG size"));
+                    }
+                }
+                post("/vision/erase".into(), args.clone())
+            },
         },
         Tool {
             name: "vision_preview",

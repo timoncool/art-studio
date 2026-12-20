@@ -241,7 +241,7 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
   the file's site marked installed, newer or newer on another base; an update never jumps to another base),
   `asset_delete` (to the system's recycle bin), `assets_scan` (take the files put into the folders by hand).
 - The words of a prompt: `prompt_compose` (the final text for a seed, nothing queued), `prompt_variants` (how many
-  texts a prompt makes, and a numbered list), `prompt_random` (ready prompts and examples of the syntax);
+  texts a prompt makes, and a numbered list), `prompt_examples` (reads the current UTF-8 prompts/examples.txt, one example per line; duplicates, empty lines and # comments are ignored), `prompt_random` (ready prompts and examples of the syntax);
   wildcards `wildcards_list`, `wildcard_get`, `wildcard_put`, `wildcards_delete`, `wildcards_import`; styles
   `styles_list`, `style_get`, `style_create`, `style_update`, `style_delete`, `style_image` (the cover),
   `style_render_preview` (render the cover on a common subject), `styles_import`, `styles_export`.
@@ -341,15 +341,23 @@ Address: `http://127.0.0.1:8798/mcp` while the studio runs (`ART_STUDIO_PORT` ch
 
 - `vision_status` (`GET /vision/status`): reports `backend` (`unavailable`, `fixture`, or `onnx`) and the
   wired `points`, `text`, `background` (fast/precise) and `depth` capabilities without opening a session.
-  The `device` object distinguishes saved `requested` (auto/cpu/cuda) from `active` (cpu/cuda), with
-  `cuda_available` (hardware and library preflight, not proof that all graph nodes run on GPU) and `restart_required`.
+  The `device` object distinguishes saved `requested` (auto/cpu/cuda/vulkan) from `active` (cpu/cuda/vulkan).
+  `cuda_available` and `vulkan_available` indicate startup preflight, not successful inference.
+  `restart_required` compares the saved choice with the current plan and retry policy.
+  Explicit `vulkan` targets only the EdgeTAM and SAM3 image encoders. Their decoders and text run on CPU.
   In Auto mode a CUDA provider or session initialization failure changes the plan to CPU, reports
   `cuda_available: false` for this session and keeps the saved preference. This does not retry inference failures.
 - `vision_device` (`POST /vision/device`): save an object like `{"device":"auto"}` for the next startup.
-  Allowed `device` values are `auto`, `cpu` and `cuda`. Switching between Auto and explicit CUDA may also
-  require a restart because it changes the retry policy.
-  Auto prefers CUDA when available. Unavailable explicit CUDA is refused. Returns the same fields as
+  Allowed `device` values are `auto`, `cpu`, `cuda` and `vulkan`. Auto selects CUDA when available,
+  otherwise CPU, never Vulkan. Switching between Auto and explicit CUDA can require a restart because it
+  changes the retry policy. Saving an unavailable accelerator returns HTTP 400 without changing the file.
+  If a saved accelerator is unavailable at startup, the preference is retained and CPU is active.
+  Returns the same fields as
   `vision_status`; current sessions and the generator are not modified.
+- `vision_erase` (POST /vision/erase): local MI-GAN v2. Send image_png and mask_png as base64 PNGs
+  without a data URI prefix, same dimensions, up to 2048 px per side. White mask pixels are
+  removed, black preserved. Returns image_png (RGB PNG). The tool does not write to the canvas.
+  The verified model belongs under models/MI-GAN/migan_pipeline_v2.onnx.
 - `vision_preview` (`POST /vision/preview`): same point and box request as `vision_select`, available when
   `vision_status.preview` is true. Returns a grayscale PNG of the union at source resolution, or HTTP 204
   for no selection. MCP wraps PNG bytes as image content. The preview does not create any library inputs.

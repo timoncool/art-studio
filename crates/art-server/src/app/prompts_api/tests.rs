@@ -652,3 +652,23 @@ async fn a_style_made_from_a_work_takes_its_text_negative_and_settings_and_the_b
     let (_, stored) = call(&app, local("GET", &format!("/prompts/styles/{}", made["id"].as_str().unwrap()), None)).await;
     assert_eq!(stored["prompt"], "a red kite");
 }
+
+#[tokio::test]
+async fn dice_uses_local_examples_without_overwriting_replacements() {
+    let root = tempfile::tempdir().unwrap();
+    let router = app(root.path());
+    let path = root.path().join("prompts/examples.txt");
+    let request = || local("GET", "/prompts/examples", None);
+    let (status, body) = call(&router, request()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["path"], "prompts/examples.txt");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), BUNDLED_EXAMPLES);
+    assert_eq!(body["prompts"].as_array().unwrap().len(), 200);
+    let replacement = "\u{feff} Жук в саду \r\n# comment\r\n\r\nAnother example\nЖук в саду\n";
+    std::fs::write(&path, replacement).unwrap();
+    assert_eq!(call(&router, request()).await.1["prompts"], json!(["Жук в саду", "Another example"]));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), replacement);
+    std::fs::write(&path, "").unwrap();
+    assert_eq!(call(&router, request()).await.1["prompts"], json!([]));
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+}

@@ -48,6 +48,12 @@ pub(super) fn tools() -> Vec<Tool> {
             call: |args| post("/prompts/variants".into(), body_without(args, &[])),
         },
         Tool {
+            name: "prompt_examples",
+            description: "Read the current local dice examples from prompts/examples.txt. One UTF-8 prompt per line.",
+            schema: super::nothing,
+            call: |_| get("/prompts/examples".into()),
+        },
+        Tool {
             name: "prompt_random",
             description: "Ready prompts to start from (count of them, 1 to 8) and prompts that use the syntax and need no wildcard, in a language: the window's by default (en, ru, zh, es, fr, pt).",
             schema: || object(json!({ "lang": { "type": "string", "enum": ["en", "ru", "zh", "es", "fr", "pt"] }, "count": { "type": "integer", "minimum": 1, "maximum": 8 } }), &[]),

@@ -7,7 +7,8 @@ import { art, type Composed, type ModelCard, type PromptStyle } from "../src/lib
 import { useCreate } from "../src/components/create/createStore";
 import EyePanel from "../src/components/create/prompt/EyePanel";
 import PromptBlock from "../src/components/create/prompt/PromptBlock";
-import { bundledSource, rollWithBundled, serviceSource } from "../src/components/create/prompt/dice";
+import { bundledSource, EmptyPromptError, pickExample, rollWithBundled, serviceSource } from "../src/components/create/prompt/dice";
+import { currentProjectId, setCurrentProjectId } from "../src/components/projects/current";
 import { usePromptUi } from "../src/components/create/prompt/promptUi";
 import { useWildcardNames, type WildcardNames } from "../src/components/create/prompt/wildcardNames";
 import { useStyle } from "../src/components/create/sections/style/store";
@@ -224,6 +225,27 @@ describe("the final prompt preview", () => {
 describe("the dice", () => {
   const bundled = bundledSource(["own example"], () => "");
 
+  it("reads the editable examples file again on every roll", async () => {
+    const path = "prompts/examples.txt";
+    let line = "first";
+    service(() => json({ path, prompts: [line] }));
+    expect(await art.promptExamples()).toEqual({ path, prompts: ["first"] });
+    line = "second";
+    expect(await art.promptExamples()).toEqual({ path, prompts: ["second"] });
+    expect(asked).toHaveLength(2);
+    for (const request of asked) {
+      expect(request.url).toMatch(/\/prompts\/examples$/);
+      expect(request.init.cache).toBe("no-store");
+    }
+  });
+
+  it("skips duplicates, the current prompt and the previous roll after undo", () => {
+    expect(pickExample(["a", " a ", "b", "c", ""], " b ", "a", () => 0)).toBe("c");
+    expect(pickExample(["a", " a ", "b"], "", null, () => 0.5)).toBe("b");
+    expect(pickExample([" a "], "a", null)).toBeNull();
+    expect(() => pickExample([" "], "", null)).toThrow(EmptyPromptError);
+  });
+
   it("takes the studio's prompt, not the one in the field, and shows no failure", async () => {
     const ask = async () => ({ prompts: ["same", "other"] });
     const rolled = await rollWithBundled(serviceSource(ask, "en", () => "same"), bundled);
@@ -247,10 +269,10 @@ describe("the dice", () => {
   it("keeps the current prompt when a dice response is stale", async () => {
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: en } } });
-    type Samples = Awaited<ReturnType<typeof art.randomPrompts>>;
+    type Samples = Awaited<ReturnType<typeof art.promptExamples>>;
     const pending: { resolve: (samples: Samples) => void; reject: (error: Error) => void }[] = [];
     const failure = new Error("Dice service unavailable");
-    const ask = vi.spyOn(art, "randomPrompts").mockImplementation(() =>
+    const ask = vi.spyOn(art, "promptExamples").mockImplementation(() =>
       new Promise((resolve, reject) => pending.push({ resolve, reject })),
     );
     service((url) => {
@@ -287,10 +309,9 @@ describe("the dice", () => {
     );
     const roll = () => act(async () => button("A random ready prompt")!.click());
     const reply = (request: number, text: string) => act(async () => {
-      pending[request].resolve({ language: "en", prompts: [text], syntax: [] });
+      pending[request].resolve({ path: "prompts/examples.txt", prompts: [text] });
     });
     const reject = (request: number) => act(async () => {
-      ask.mockRejectedValueOnce(failure);
       pending[request].reject(failure);
     });
     const original = document.execCommand;
@@ -305,17 +326,25 @@ describe("the dice", () => {
       await render();
       await roll();
       await roll();
-      await reply(1, "newer");
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(button("A random ready prompt")!.getAttribute("aria-busy")).toBe("true");
+      expect(button("A random ready prompt")!.getAttribute("aria-description")).toContain("prompts/examples.txt");
+      await reply(0, "newer");
       expect(boxRef.current!.value).toBe("newer");
       const undo = usePromptUi.getState().undo;
       expect(undo).toMatchObject({ text: "draft" });
-      await reply(0, "older");
-      expect(boxRef.current!.value).toBe("newer");
-      expect(usePromptUi.getState().undo).toBe(undo);
       expect(edit).toHaveBeenCalledTimes(1);
       await act(async () => button("Undo")!.click());
       expect(boxRef.current!.value).toBe("draft");
       expect(button("Undo")?.disabled).toBe(true);
+
+      const project = currentProjectId();
+      await roll();
+      setCurrentProjectId(project === "other" ? null : "other");
+      setCurrentProjectId(project);
+      await reply(1, "other project's selection");
+      expect(boxRef.current!.value).toBe("draft");
+      expect(edit).toHaveBeenCalledTimes(2);
 
       await roll();
       await act(async () => input("typed"));
@@ -346,10 +375,26 @@ describe("the dice", () => {
       await act(async () => button("Undo")!.click());
       expect(boxRef.current!.value).toBe("typed");
 
+      await render({ ...model, family: "ideogram4-6" });
+      const source = JSON.stringify({
+        high_level_description: "old",
+        compositional_deconstruction: { background: "bg", elements: [{ type: "object", desc: "red", bbox: [1, 1, 100, 100] }] },
+        extra: "keep",
+      });
+      await act(async () => input(source));
+      await roll();
+      await reply(7, "new scene");
+      expect(usePromptUi.getState().undo?.text).toBe(source);
+      const scene = () => host.querySelector<HTMLTextAreaElement>(".pf-struct-scene")?.value;
+      expect(scene()).toBe("new scene");
+      await act(async () => button("Undo")!.click());
+      expect(scene()).toBe("old");
+
       await roll();
       await act(async () => root.unmount());
       mounted = false;
-      await reject(7);
+      await reject(8);
+      expect(ask).toHaveBeenCalledTimes(9);
       expect(usePromptUi.getState()).toMatchObject({ undo: null, diceError: null, diceBundled: false, editRefused: false });
       expect(edit).toHaveBeenCalledTimes(4);
     } finally {

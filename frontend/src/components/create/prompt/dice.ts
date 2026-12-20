@@ -4,6 +4,19 @@ export type PromptSource = () => Promise<string>;
 /** A source answered with no text at all. */
 export class EmptyPromptError extends Error {}
 
+/** A file is a pool, not a pre-rolled result. Blank or duplicate lines don't
+ * affect the odds. With one usable line already displayed, leave Undo alone. */
+export function pickExample(lines: readonly string[], current: string, previous: string | null, random = Math.random): string | null {
+  const unique = new Set(Array.isArray(lines)
+    ? lines.flatMap(line => typeof line === "string" && line.trim() ? [line.trim()] : [])
+    : []);
+  if (!unique.size) throw new EmptyPromptError();
+  unique.delete(current.trim());
+  if (previous && unique.size > 1) unique.delete(previous);
+  const choices = [...unique];
+  return choices.length ? choices[Math.floor(random() * choices.length)] : null;
+}
+
 /** Takes a prompt from the source, trying `tries` times; the last failure is thrown as it was. */
 export async function rollPrompt(source: PromptSource, tries = 2): Promise<string> {
   let failure: unknown = null;

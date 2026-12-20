@@ -12,7 +12,8 @@ import { useCreate } from "../createStore";
 import { useStyle } from "../sections/style/store";
 import AvoidRow from "./AvoidRow";
 import { avoidReasonKey } from "./avoid";
-import { EmptyPromptError, bundledSource, rollWithBundled, serviceSource } from "./dice";
+import { EmptyPromptError, pickExample } from "./dice";
+import { currentProjectVersion } from "../../projects/current";
 import FaultNote from "./FaultNote";
 import { countBadge, errorRange } from "./faults";
 import { syntaxFix } from "../sections/style";
@@ -41,7 +42,7 @@ const WildcardsPanel = lazy(() => import("./WildcardsPanel"));
 const EXAMPLES = ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"] as const;
 
 /** The prompt of the Create screen: its toolbar, the box with the syntax and the suggestions, the camera card, "Avoid" and the guide. */
-export default function PromptBlock({ boxRef, onFieldChange, model, mode, value, onChange, placeholder, showImprove = true, toolSlot }: {
+export default function PromptBlock({ boxRef, onFieldChange, model, mode, value, onChange, placeholder, showImprove = true, toolSlot, collapseTools = false }: {
   boxRef: RefObject<HTMLTextAreaElement | null>;
   onFieldChange?: (field: HTMLTextAreaElement | null) => void;
   model: ModelCard | undefined;
@@ -51,6 +52,7 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   placeholder: string;
   showImprove?: boolean;
   toolSlot?: HTMLElement | null;
+  collapseTools?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const view = usePromptUi((s) => s.view);
@@ -86,8 +88,8 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   const moreBox = useRef<HTMLSpanElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const hasSyntax = /\{[^}]*\||__[a-zA-Z0-9/_-]+__/.test(value);
-  const showEye = chosenCount > 0 || eyeOpen || hasSyntax;
-  const showVariants = variantsOpen || !!fault || Boolean(badge) || hasSyntax;
+  const showEye = !collapseTools && (chosenCount > 0 || eyeOpen || hasSyntax);
+  const showVariants = !collapseTools && (variantsOpen || !!fault || Boolean(badge) || hasSyntax);
   useEffect(() => {
     if (!moreOpen) return;
     const away = (event: MouseEvent) => {
@@ -111,6 +113,9 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   const closeWildcards = () => useWildcards.getState().setOpen(false);
 
   const promptRevision = useRef(0);
+  const rolling = useRef(false);
+  const [diceBusy, setDiceBusy] = useState(false);
+  const lastExample = useRef<string | null>(null);
   const modelId = model?.id;
   const draftSelection = useRef<{
     text: string;
@@ -145,7 +150,7 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   const replaceAll = (text: string) => {
     const box = boxRef.current;
     if (box?.isConnected) return replace(box, text, { show: true, undoable: true });
-    const before = useCreate.getState().prompt;
+    const before = value;
     changePrompt(text);
     const ui = usePromptUi.getState();
     ui.setEditRefused(false);
@@ -171,18 +176,42 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
     boxRef.current?.focus();
   };
   const roll = async () => {
+    if (rolling.current) return;
+    if (isIdeogramFamily(model?.family) && !structured && /^\s*\{\s*"/.test(value)) {
+      setDiceError(t("assistant.checkScene"));
+      return;
+    }
+    rolling.current = true;
+    setDiceBusy(true);
     const revision = ++promptRevision.current;
+    const project = currentProjectVersion();
+    const fresh = () => revision === promptRevision.current && project === currentProjectVersion();
     setDiceError(null);
-    const examples = EXAMPLES.map((id) => t(`create.examples.${id}`));
-    const current = () => boxRef.current?.value ?? useCreate.getState().prompt;
+    const current = structured ? structured.high_level_description ?? "" : value;
+    const apply = (example: string | null) => {
+      if (!example) return;
+      const next = structured ? JSON.stringify({ ...structured, high_level_description: example }) : example;
+      if (replaceAll(next)) lastExample.current = example;
+    };
     const words = (problem: unknown) => (problem instanceof EmptyPromptError ? t("create.prompt.diceEmpty") : problem instanceof Error ? problem.message : String(problem));
     try {
-      const rolled = await rollWithBundled(serviceSource(art.randomPrompts, i18n.language.split("-")[0], current), bundledSource(examples, current));
-      if (revision !== promptRevision.current) return;
-      replaceAll(rolled.text);
-      if (rolled.serviceFailure !== null) setDiceError(words(rolled.serviceFailure), true);
-    } catch (problem) {
-      if (revision === promptRevision.current) setDiceError(words(problem));
+      let choice: string | null;
+      try {
+        const { prompts } = await art.promptExamples();
+        if (!fresh()) return;
+        choice = pickExample(prompts, current, lastExample.current);
+      } catch (problem) {
+        if (!fresh()) return;
+        const examples = EXAMPLES.map(id => t(`create.examples.${id}`));
+        choice = pickExample(examples, current, lastExample.current);
+        apply(choice);
+        setDiceError(words(problem), true);
+        return;
+      }
+      apply(choice);
+    } finally {
+      rolling.current = false;
+      setDiceBusy(false);
     }
   };
 
@@ -205,7 +234,7 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
   const group = t("create.prompt.group");
   useCommands("prompt", mode ? [] : [
     { id: "prompt.clear", label: t("create.prompt.clear"), group, run: clear },
-    { id: "prompt.dice", label: t("create.prompt.dice"), group, run: () => void roll() },
+    { id: "prompt.dice", label: t("create.prompt.dice"), group, disabled: diceBusy, run: () => void roll() },
     { id: "prompt.guide", label: t("create.prompt.guide"), group, run: toggleGuide },
     { id: "prompt.history", label: t("create.history.title"), group, run: () => setHistoryOpen(true) },
     {
@@ -264,7 +293,7 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
       <div className="pf-bar">
         {model && isIdeogramFamily(model.family) &&
           <Zones model={model} value={value} apply={replaceAll} showTrigger={!structuredActive} />}
-        {!structuredActive && (toolSlot ? (
+        {!collapseTools && !structuredActive && (toolSlot ? (
           <Tip text={t(view === "text" ? "create.prompt.viewFrame" : "create.prompt.viewText")}>
             <button type="button" className={`cr-icon${view === "frame" ? " on" : ""}`} aria-pressed={view === "frame"}
               aria-label={t(view === "text" ? "create.prompt.viewFrame" : "create.prompt.viewText")}
@@ -277,12 +306,12 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
             </button>
           ))}
         </span>)}
-        <Tip text={t("create.prompt.styles")}>
+        {!collapseTools && <Tip text={t("create.prompt.styles")}>
           <button ref={stylesButton} type="button" className={`cr-icon pf-icon-count${stylesOpen || chosenCount > 0 ? " on" : ""}`} aria-label={t("create.prompt.styles")} aria-expanded={stylesOpen}
             onClick={() => (stylesOpen ? closeStyles() : useStyle.getState().open())}>
             <Palette size={16} />{chosenCount > 0 && <span className="pf-count mono">{chosenCount}</span>}
           </button>
-        </Tip>
+        </Tip>}
         {showVariants && (
           <Tip text={fault ? t("prompts.variants.faulty") : t("create.prompt.variants")}>
             <button ref={variantsButton} type="button" className={`cr-icon pf-icon-count${variantsOpen || fault ? " on" : ""}`} aria-label={badge ? t("prompts.variants.labelled", { total: badge }) : t("create.prompt.variants")} aria-expanded={variantsOpen}
@@ -305,12 +334,12 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
             </button>
           </Tip>
         )}
-        <Tip text={t("create.prompt.undo")}>
+        {!collapseTools && <><Tip text={t("create.prompt.undo")}>
           <button type="button" className={`cr-icon${undo ? " on" : ""}`} disabled={!undo} aria-label={t("create.prompt.undo")} onClick={back}><Undo2 size={16} /></button>
         </Tip>
         <Tip text={t("create.history.title")}>
           <button ref={historyButton} type="button" className={`cr-icon${historyOpen ? " on" : ""}`} aria-label={t("create.history.title")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}><History size={16} /></button>
-        </Tip>
+        </Tip></>}
         <span className="cr-more" ref={moreBox}>
           <Tip text={t("create.prompt.moreTools")}>
             <button ref={moreButton} type="button" className={`cr-icon${moreOpen || wildcardsOpen || guideOpen ? " on" : ""}`} aria-label={t("create.prompt.moreTools")} aria-haspopup="menu" aria-expanded={moreOpen}
@@ -321,6 +350,20 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
           {moreOpen && (
             <Popover anchor={moreButton} className="pf-list pf-more-pop" role="menu" label={t("create.prompt.moreTools")} align="right">
               <div className="cr-menu" style={{ position: "static", border: 0, boxShadow: "none", padding: 0, background: "transparent" }}>
+                {collapseTools && <>
+                  {!structuredActive && <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setView(view === "frame" ? "text" : "frame"); }}>
+                    <PanelsTopLeft size={15} />{t(view === "text" ? "create.prompt.viewFrame" : "create.prompt.viewText")}
+                  </button>}
+                  <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); useStyle.getState().open(); }}>
+                    <Palette size={15} />{t("create.prompt.styles")}
+                  </button>
+                  <button type="button" role="menuitem" disabled={!undo} onClick={() => { setMoreOpen(false); back(); }}>
+                    <Undo2 size={15} />{t("create.prompt.undo")}
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setHistoryOpen(true); }}>
+                    <History size={15} />{t("create.history.title")}
+                  </button>
+                </>}
                 {!showVariants && (
                   <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); useVariants.getState().setOpen(!variantsOpen); }}>
                     <Shuffle size={15} />{t("create.prompt.variants")}
@@ -356,8 +399,11 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
         <Tip text={t("create.prompt.clear")}>
           <button type="button" className="cr-icon" aria-label={t("create.prompt.clear")} disabled={value === ""} onClick={clear}><Eraser size={16} /></button>
         </Tip>
-        <Tip text={t("create.prompt.dice")}>
-          <button type="button" className="cr-icon" aria-label={t("create.prompt.dice")} onClick={() => void roll()}><Dices size={16} /></button>
+        <Tip text={t("create.prompt.diceHint")}>
+          <button type="button" className="cr-icon" aria-label={t("create.prompt.dice")} aria-description={t("create.prompt.diceHint")}
+            aria-disabled={diceBusy} aria-busy={diceBusy} onClick={() => void roll()}>
+            {diceBusy ? <Loader2 className="motion-safe:animate-spin" size={16} /> : <Dices size={16} />}
+          </button>
         </Tip>
       </div>
       {view === "frame" && !structured && <FrameCard value={value} onChange={fromCard} />}
@@ -407,8 +453,8 @@ export default function PromptBlock({ boxRef, onFieldChange, model, mode, value,
       )}
       <AvoidRow state={avoid} />
       {guideOpen && <GuidePanel anchor={moreButton} model={model} onClose={closeGuide} onUse={replaceAll} />}
-      {historyOpen && <HistoryPanel anchor={historyButton} onClose={() => setHistoryOpen(false)} onUse={replaceAll} />}
-      {stylesOpen && <LazyPart floating onClose={closeStyles}><Picker anchor={stylesButton} onClose={closeStyles} /></LazyPart>}
+      {historyOpen && <HistoryPanel anchor={collapseTools ? moreButton : historyButton} onClose={() => setHistoryOpen(false)} onUse={replaceAll} />}
+      {stylesOpen && <LazyPart floating onClose={closeStyles}><Picker anchor={collapseTools ? moreButton : stylesButton} onClose={closeStyles} /></LazyPart>}
       {variantsOpen && <LazyPart floating onClose={closeVariants}><VariantsPanel anchor={showVariants ? variantsButton : moreButton} onClose={closeVariants} onUse={replaceAll} /></LazyPart>}
       {eyeOpen && <LazyPart floating onClose={closeEye}><EyePanel anchor={showEye ? eyeButton : moreButton} model={model} onClose={closeEye} /></LazyPart>}
       {wildcardsOpen && <LazyPart floating onClose={closeWildcards}><WildcardsPanel anchor={moreButton} onClose={closeWildcards} /></LazyPart>}

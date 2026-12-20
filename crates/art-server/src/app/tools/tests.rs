@@ -212,11 +212,27 @@ fn every_route_is_a_tool() {
 }
 
 #[test]
+fn erase_tool_limits_base64_before_copying_payloads() {
+    let tool = tools().iter().find(|tool| tool.name == "vision_erase").unwrap();
+    let schema = (tool.schema)();
+    for key in ["image_png", "mask_png"] {
+        assert_eq!(schema["properties"][key]["maxLength"], crate::vision::erase::MAX_BASE64);
+    }
+    let mut args = json!({ "mask_png":"a", "image_png":"a" });
+    args["mask_png"] = Value::String("A".repeat(crate::vision::erase::MAX_BASE64 + 1));
+    assert!((tool.call)(&args).is_err());
+    assert!((tool.call)(&json!({"image_png":"a"})).is_err());
+    assert!((tool.call)(&json!({"image_png":"a","mask_png":"b","path":"c"})).is_err());
+}
+
+#[test]
 fn local_estimates_preview_and_device_tools_keep_their_http_contracts() {
     for (name, path, args, read_only) in [
         ("cloud_estimates", "/cloud/estimates", json!({}), true),
         ("vision_status", "/vision/status", json!({}), true),
         ("vision_device", "/vision/device", json!({"device": "auto"}), false),
+        ("vision_device", "/vision/device", json!({"device": "vulkan"}), false),
+        ("vision_erase", "/vision/erase", json!({"image_png":"YWJj","mask_png":"YWJj"}), true),
         ("vision_preview", "/vision/preview", json!({"source_input":"i","box":{"x":0,"y":0,"width":1,"height":1}}), true),
         ("vision_text", "/vision/text", json!({"source_input":"i","text":"boat"}), false),
         ("detector_settings_set", "/detector/settings", json!({"tag_threshold_scale":null}), false),
@@ -227,6 +243,9 @@ fn local_estimates_preview_and_device_tools_keep_their_http_contracts() {
         let tool = tools().iter().find(|tool| tool.name == name).unwrap();
         let call = (tool.call)(&args).unwrap();
         assert_eq!(call.path, path, "{name}");
+        if name == "vision_device" {
+            assert_eq!((tool.schema)()["properties"]["device"]["enum"], json!(["auto", "cpu", "cuda", "vulkan"]));
+        }
         assert_eq!(annotations(name)["readOnlyHint"], read_only, "{name}");
         assert_eq!(annotations(name)["openWorldHint"], false, "{name}");
         if args != json!({}) {

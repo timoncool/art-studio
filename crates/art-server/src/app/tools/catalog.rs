@@ -472,6 +472,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "cloud_estimates",
         "vision_status",
         "vision_preview",
+        "vision_erase",
         "document_media",
         "work_image",
         "work_prompt_groups_similar",
@@ -504,6 +505,7 @@ pub(crate) fn annotations(name: &str) -> Value {
         "prompt_compose",
         "prompt_variants",
         "prompt_random",
+        "prompt_examples",
     ];
     // writes over what was stored, so the earlier content is gone: a client asks first
     const OVERWRITES: &[&str] = &["openrouter_set_key", "journal_clear", "window_command_drop", "jobs_clear", "voice_remove", "detector_preset_create", "detector_presets_rollback", "pipeline_update", "plugin_uninstall"];
