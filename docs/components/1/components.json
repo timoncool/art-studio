@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "product": "art-studio",
-  "sequence": 13,
+  "sequence": 14,
   "published": "2026-12-20",
   "files": [
     {
@@ -1593,10 +1593,10 @@
         ],
         "featured": [
           {
-            "id": "AtomicChat/Qwen-Image-2.1-Turbo-Uncensored-GGUF",
-            "name": "Qwen 2.1 Turbo · AtomicChat Uncensored",
-            "downloads": 520980,
-            "likes": 966
+            "id": "webmp3/Sakura-Qwen-Image-2.1-Turbo-Uncensored-GGUF",
+            "downloads": 52207,
+            "likes": 51,
+            "name": "Sakura Qwen 2.1 Turbo"
           }
         ]
       },
@@ -1857,6 +1857,12 @@
             "downloads": 3893,
             "likes": 136,
             "thumbnail": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/33c45377-05b1-4e8b-aba2-662842a6422b/width=160/144985563.jpeg"
+          },
+          {
+            "id": "KasugaiSakura/Qwen-Image-2.1-Uncensored-Abenzerps-GGUF",
+            "downloads": 145355,
+            "likes": 331,
+            "name": "Qwen 2.1 Uncensored · Abenzerps"
           }
         ]
       },
